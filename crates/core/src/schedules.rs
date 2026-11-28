@@ -18,14 +18,15 @@
 //!   session, task or repository by id, which only the database has, and its next time changes
 //!   as it runs. Deleting a session or a repository deletes the schedules into it through their
 //!   keys; removing a task only archives it, so the removal deletes those into the task and its
-//!   sessions itself ([`Core::schedules_forgotten`]).
+//!   sessions itself ([`Core::schedules_forgotten`]), as soon as the task is archived.
 //! - **Sent by one Swarmed:** the one that keeps house (`presence.rs`), which looks every few
 //!   seconds ([`follow_schedules`]); a command sends nothing. A run is taken off its row before
-//!   anything is sent, and only if the row still says it is due (`schedule_take_if_due`): two
-//!   Swarmeds, or an edit racing a run, never send one twice.
-//! - **Through the queue, never into a turn** (`delivery.rs`): into an idle session it goes at
-//!   once, starting its agent; behind a busy one, or one another Swarmed runs, it waits last in
-//!   the queue, behind what the user queued, and goes when the turn ends. Nothing stops a turn.
+//!   anything is sent, and only if the row still says it is due (`rows.rs`): two Swarmeds, or
+//!   an edit racing a run, never send one twice, and what goes is the row as it was taken.
+//! - **Through the queue, never into a turn** (`delivery.rs`): it waits last in the session's
+//!   queue, behind what the user queued, and goes when the queue sends: at once into an idle
+//!   session, starting its agent, else when the turn ends, or the setup that holds the queue
+//!   does. Nothing stops a turn.
 //! - **Recorded as what it is:** with `scheduled` on the message ([`Scheduled`]): the schedule,
 //!   when it was due and whether it went late. It is not the user's now, so it does not wake a
 //!   snoozed session (`snooze.rs`); a permission request it leads to does. Kept for a new
@@ -39,13 +40,18 @@
 //!   than that was missed while no Swarmed kept house: it is skipped and counted, and the
 //!   schedule runs at its next time. A one-off later than that goes, recorded as late, up to a
 //!   day (`LATE_LIMIT`), and past that is missed and not sent (the user's decision, with no
-//!   setting). A one-off that
-//!   went or was missed keeps its row, without a next time, so that how it went can be read.
-//! - **A closed session pauses it:** a schedule into a closed session cannot send. It is paused,
-//!   saying why, and the house tells the user once ([`AgentEvent::SchedulePaused`], a notice).
-//!   Resuming works its next time out from now; a one-off whose time passed is refused.
+//!   setting). A one-off that went or was missed keeps its row, without a next time, so that
+//!   how it went can be read.
+//! - **Paused when it cannot go:** a schedule whose session is closed, whose task was removed,
+//!   whose repository is gone, or whose new session cannot start is paused, saying why, and the
+//!   house tells the user once ([`AgentEvent::SchedulePaused`], a notice). Its run is not used
+//!   up: resuming works its next time out from now, and a paused one-off whose time passed goes
+//!   then, late, up to a day late, and is missed past that. An edit that sends it elsewhere
+//!   takes off a pause Swarmed made; the user's own stays.
 //! - **Run now** is the user's own ask: the house sends it within seconds, even while the last
-//!   run works. Asked from the command line with no app open, it goes once one keeps house.
+//!   run works and while it is paused; a one-off is done with once it went. Asked when a
+//!   repeating run is due, it is that run, which moves the schedule on and is not counted as
+//!   missed. Asked from the command line with no app open, it goes once one keeps house.
 //! - **It keeps its task:** a task a live schedule points at, itself or through one of its
 //!   sessions, is not put away by itself (`put_away.rs`).
 //! - **Agents may propose, never set** (`configure.rs`): a schedule outlives the session and
@@ -56,21 +62,22 @@
 //!   changing (`elsewhere.rs`).
 
 mod delivery;
+mod rows;
 mod times;
 
 use std::sync::Weak;
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
-use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 use crate::account_usage::seconds_now;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::error::{Error, Result};
-use crate::sessions::{SessionOptions, event_from_json};
-use crate::store::{Store, Task};
+use crate::sessions::SessionOptions;
+use crate::store::Task;
 use crate::{Core, lock, roles};
+use times::LATE_LIMIT;
 pub(crate) use times::MAX_HOURS;
 
 /// The kind of configuration a change of the schedules is published as.
@@ -81,6 +88,21 @@ const PAUSED_BY_YOU: &str = "Paused by you";
 
 /// Why a schedule into a closed session is paused.
 const SESSION_CLOSED: &str = "Its session is closed";
+
+/// Why a schedule into a session that is not there any more is paused.
+const SESSION_GONE: &str = "Its session is gone";
+
+/// Why a schedule into a removed task, or a session of one, is paused.
+const TASK_REMOVED: &str = "Its task was removed";
+
+/// Why a schedule into a repository that is not there any more is paused.
+const REPOSITORY_GONE: &str = "Its repository is gone";
+
+/// Why a schedule whose new session could not start is paused, before what stopped it.
+const START_FAILED: &str = "It could not start its session";
+
+/// How a one-off resumed more than a day past its time went.
+const MISSED_WHILE_PAUSED: &str = "Missed: paused for more than a day past its time";
 
 /// How a run missed while no Swarmed kept house went.
 const MISSED: &str = "Missed: Swarmed was not running";
@@ -299,10 +321,11 @@ pub struct Schedule {
     /// Why it is paused, in words ("Paused by you", "Its session is closed"); `None` while it
     /// runs.
     pub paused: Option<String>,
-    /// When it last ran, in seconds since 1970.
+    /// When it last came due or ran, in seconds since 1970, whether or not it went.
     pub last_at: Option<i64>,
     /// How its last run went, in words: "Sent", "Queued behind a turn", "Started session 42",
-    /// "Sent 2 h late", "Skipped: the previous run is still busy", "Failed: …".
+    /// "Sent 2 h late", "Skipped: the previous run is still busy", "Not sent: its session is
+    /// closed", "Failed: …".
     pub last: Option<String>,
     /// The session its last run went to or started.
     pub last_session: Option<i64>,
@@ -322,301 +345,6 @@ pub struct Scheduled {
     /// Whether it went late: a one-off sent more than ten minutes after its time.
     #[serde(default)]
     pub late: bool,
-}
-
-/// A schedule's row as this Swarmed reads it, with whether Run now was asked for.
-#[derive(Debug, Clone)]
-pub(crate) struct Kept {
-    schedule: Schedule,
-    /// When the user asked for it to run now, if they did and it has not run since.
-    asked_at: Option<i64>,
-}
-
-/// What taking a due run off a schedule's row writes there.
-#[derive(Debug, Clone, Copy)]
-struct Taken<'a> {
-    /// Its next time.
-    next: Option<i64>,
-    /// When it ran.
-    at: i64,
-    /// How the run went, if that is known already: missed or skipped.
-    last: Option<&'a str>,
-    /// How many runs it missed with this one.
-    missed: u32,
-}
-
-const SCHEDULE_SELECT: &str = "SELECT id, prompt, rule, session_id, task_id, project_id, start, \
-                               next_at, asked_at, paused, last_at, last, last_session, missed, \
-                               created_at FROM schedules";
-
-/// Where `target` goes as the columns hold it: the session, the task, the repository, and a
-/// new session's setup as JSON.
-type Columns = (Option<i64>, Option<i64>, Option<i64>, Option<String>);
-
-fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
-    Ok(match target {
-        ScheduleTarget::Session { session_id } => (Some(*session_id), None, None, None),
-        ScheduleTarget::NewSession { task_id, start } => (
-            None,
-            Some(*task_id),
-            None,
-            Some(serde_json::to_string(start)?),
-        ),
-        ScheduleTarget::NewTask { project_id, start } => (
-            None,
-            None,
-            Some(*project_id),
-            Some(serde_json::to_string(start)?),
-        ),
-    })
-}
-
-/// The target the columns hold, or `None` for what this Swarmed cannot read: a newer one's.
-fn target_of(columns: Columns) -> Option<ScheduleTarget> {
-    let start = |json: Option<String>| serde_json::from_str::<SessionSetup>(&json?).ok();
-    match columns {
-        (Some(session_id), ..) => Some(ScheduleTarget::Session { session_id }),
-        (None, Some(task_id), _, json) => Some(ScheduleTarget::NewSession {
-            task_id,
-            start: start(json)?,
-        }),
-        (None, None, Some(project_id), json) => Some(ScheduleTarget::NewTask {
-            project_id,
-            start: start(json)?,
-        }),
-        (None, None, None, _) => None,
-    }
-}
-
-/// The schedule a row holds, or `None` for one this Swarmed cannot read: a rule or a target
-/// a newer Swarmed wrote. It costs only itself: left out of lists, and never run here.
-fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
-    let rule = serde_json::from_str::<ScheduleRule>(&row.get::<_, String>(2)?).ok();
-    let target = target_of((row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?));
-    let (Some(rule), Some(target)) = (rule, target) else {
-        return Ok(None);
-    };
-    let schedule = Schedule {
-        id: row.get(0)?,
-        prompt: row.get(1)?,
-        rule,
-        target,
-        place: String::new(),
-        next_at: row.get(7)?,
-        paused: row.get(9)?,
-        last_at: row.get(10)?,
-        last: row.get(11)?,
-        last_session: row.get(12)?,
-        missed: u32::try_from(row.get::<_, i64>(13)?).unwrap_or(u32::MAX),
-        created_at: row.get(14)?,
-    };
-    Ok(Some(Kept {
-        schedule,
-        asked_at: row.get(8)?,
-    }))
-}
-
-impl Store {
-    /// Every schedule this Swarmed can read, oldest first.
-    fn schedules_kept(&self) -> Result<Vec<Kept>> {
-        let sql = format!("{SCHEDULE_SELECT} ORDER BY id");
-        let mut statement = self.conn.prepare(&sql)?;
-        let rows = statement.query_map([], kept_from_row)?;
-        let kept = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(kept.into_iter().flatten().collect())
-    }
-
-    /// Schedule `id`, if there is one this Swarmed can read.
-    fn schedule_kept(&self, id: i64) -> Result<Option<Kept>> {
-        let sql = format!("{SCHEDULE_SELECT} WHERE id = ?1");
-        let row = self
-            .conn
-            .query_row(&sql, params![id], kept_from_row)
-            .optional()?;
-        Ok(row.flatten())
-    }
-
-    /// The schedule to run first at `now`: one the user asked to run now, or one running and
-    /// due, the one asked for or due first first. One this Swarmed cannot read is passed over.
-    fn schedule_first_due(&self, now: i64) -> Result<Option<Kept>> {
-        let sql = format!(
-            "{SCHEDULE_SELECT} WHERE asked_at IS NOT NULL OR (paused IS NULL AND next_at <= ?1) \
-             ORDER BY COALESCE(asked_at, next_at), id"
-        );
-        let mut statement = self.conn.prepare(&sql)?;
-        let rows = statement.query_map(params![now], kept_from_row)?;
-        let mut readable = rows.filter_map(rusqlite::Result::transpose);
-        Ok(readable.next().transpose()?)
-    }
-
-    /// Writes a new schedule, running from `next_at`, made at `now`; returns its id.
-    fn schedule_insert(&self, new: &NewSchedule, next_at: Option<i64>, now: i64) -> Result<i64> {
-        let (session_id, task_id, project_id, start) = columns_of(&new.target)?;
-        self.conn.execute(
-            "INSERT INTO schedules (prompt, rule, session_id, task_id, project_id, start, \
-             next_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                new.prompt,
-                serde_json::to_string(&new.rule)?,
-                session_id,
-                task_id,
-                project_id,
-                start,
-                next_at,
-                now
-            ],
-        )?;
-        Ok(self.conn.last_insert_rowid())
-    }
-
-    /// Gives schedule `id` a new prompt, time and place, running from `next_at` unless it is
-    /// paused. Says whether it was there.
-    fn schedule_update(&self, id: i64, new: &NewSchedule, next_at: Option<i64>) -> Result<bool> {
-        let (session_id, task_id, project_id, start) = columns_of(&new.target)?;
-        let changed = self.conn.execute(
-            "UPDATE schedules SET prompt = ?2, rule = ?3, session_id = ?4, task_id = ?5, \
-             project_id = ?6, start = ?7, \
-             next_at = CASE WHEN paused IS NULL THEN ?8 ELSE NULL END WHERE id = ?1",
-            params![
-                id,
-                new.prompt,
-                serde_json::to_string(&new.rule)?,
-                session_id,
-                task_id,
-                project_id,
-                start,
-                next_at
-            ],
-        )?;
-        Ok(changed > 0)
-    }
-
-    /// Pauses schedule `id` for `paused`, or with `None` lets it run from `next_at`.
-    fn schedule_set_paused(
-        &self,
-        id: i64,
-        paused: Option<&str>,
-        next_at: Option<i64>,
-    ) -> Result<()> {
-        self.conn.execute(
-            "UPDATE schedules SET paused = ?2, next_at = ?3 WHERE id = ?1",
-            params![id, paused, next_at],
-        )?;
-        Ok(())
-    }
-
-    /// Pauses schedule `id` for `why` if it runs, and says whether it did: one paused already
-    /// is left, so that the user is told once.
-    fn schedule_pause_if_running(&self, id: i64, why: &str) -> Result<bool> {
-        let changed = self.conn.execute(
-            "UPDATE schedules SET paused = ?2, next_at = NULL WHERE id = ?1 AND paused IS NULL",
-            params![id, why],
-        )?;
-        Ok(changed > 0)
-    }
-
-    /// Notes that the user asked schedule `id` to run now, at `at`. Says whether it was there.
-    fn schedule_ask(&self, id: i64, at: i64) -> Result<bool> {
-        let changed = self.conn.execute(
-            "UPDATE schedules SET asked_at = ?2 WHERE id = ?1",
-            params![id, at],
-        )?;
-        Ok(changed > 0)
-    }
-
-    /// Takes the run of schedule `id` that is due at `due` off its row, as `taken` says, if
-    /// the row still says it is due then and the schedule runs; says whether it did. A run
-    /// another Swarmed took, or an edit, pause or removal since the row was read, is left.
-    fn schedule_take_if_due(&self, id: i64, due: i64, taken: &Taken<'_>) -> Result<bool> {
-        let changed = self.conn.execute(
-            "UPDATE schedules SET next_at = ?3, last_at = ?4, last = COALESCE(?5, last), \
-             missed = missed + ?6 WHERE id = ?1 AND next_at = ?2 AND paused IS NULL",
-            params![id, due, taken.next, taken.at, taken.last, taken.missed],
-        )?;
-        Ok(changed > 0)
-    }
-
-    /// Takes the run the user asked for at `asked` off schedule `id`'s row, ran at `at`, if it
-    /// is still asked for; says whether it did. A one-off is done with then.
-    fn schedule_take_asked(&self, id: i64, asked: i64, at: i64, once: bool) -> Result<bool> {
-        let changed = self.conn.execute(
-            "UPDATE schedules SET asked_at = NULL, last_at = ?3, \
-             next_at = CASE WHEN ?4 THEN NULL ELSE next_at END \
-             WHERE id = ?1 AND asked_at = ?2",
-            params![id, asked, at, once],
-        )?;
-        Ok(changed > 0)
-    }
-
-    /// Writes how schedule `id`'s run went, and the session it went to or started.
-    fn schedule_ran(&self, id: i64, last: &str, session: Option<i64>) -> Result<()> {
-        self.conn.execute(
-            "UPDATE schedules SET last = ?2, last_session = COALESCE(?3, last_session) \
-             WHERE id = ?1",
-            params![id, last, session],
-        )?;
-        Ok(())
-    }
-
-    /// Deletes schedule `id`; says whether it was there.
-    fn schedule_delete(&self, id: i64) -> Result<bool> {
-        let changed = self
-            .conn
-            .execute("DELETE FROM schedules WHERE id = ?1", params![id])?;
-        Ok(changed > 0)
-    }
-
-    /// Deletes the schedules into task `task` and into its sessions; says how many there were.
-    fn schedules_delete_into_task(&self, task: i64) -> Result<usize> {
-        let deleted = self.conn.execute(
-            "DELETE FROM schedules WHERE task_id = ?1 \
-             OR session_id IN (SELECT id FROM sessions WHERE task_id = ?1)",
-            params![task],
-        )?;
-        Ok(deleted)
-    }
-
-    /// Whether a schedule that runs, with a time to come, points at task `task` or at one of
-    /// its sessions.
-    pub(crate) fn schedule_live_into_task(&self, task: i64) -> Result<bool> {
-        let live = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM schedules WHERE paused IS NULL \
-             AND next_at IS NOT NULL AND (task_id = ?1 \
-             OR session_id IN (SELECT id FROM sessions WHERE task_id = ?1)))",
-            params![task],
-            |row| row.get(0),
-        )?;
-        Ok(live)
-    }
-
-    /// Whether any schedule goes into session `session`.
-    pub(crate) fn schedules_into_session(&self, session: i64) -> Result<bool> {
-        let any = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM schedules WHERE session_id = ?1)",
-            params![session],
-            |row| row.get(0),
-        )?;
-        Ok(any)
-    }
-
-    /// Which run of a schedule sent session `session`'s latest message, if one did.
-    fn latest_message_scheduled(&self, session: i64) -> Result<Option<Scheduled>> {
-        // The event's type is the first thing in its JSON, which keeps this prefix match.
-        let latest: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT event FROM session_events WHERE session_id = ?1 AND event LIKE ?2 \
-                 ORDER BY id DESC LIMIT 1",
-                params![session, "{\"type\":\"user_message\"%"],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let event = latest.as_deref().map(event_from_json);
-        Ok(match event {
-            Some(AgentEvent::UserMessage { scheduled, .. }) => scheduled,
-            _ => None,
-        })
-    }
 }
 
 /// Refuses a rule that cannot run, or a one-off whose time is not later than `now`.
@@ -690,12 +418,19 @@ impl Core {
     }
 
     /// Gives schedule `id` a new prompt, time and place, refused as [`Core::schedule_add`]
-    /// refuses them, and returns every schedule. It runs from now; a paused one stays paused.
+    /// refuses them, and returns every schedule. It runs from now. A pause by the user stays;
+    /// one Swarmed made, its place closed or gone or its session unable to start, is taken off
+    /// by an edit that sends it elsewhere, since its reason no longer holds.
     pub fn schedule_edit(&self, id: i64, new: &NewSchedule) -> Result<Vec<Schedule>> {
-        self.schedule(id)?;
+        let old = self.schedule(id)?;
         self.schedule_checked(new)?;
         let next = first_from(&new.rule, seconds_now());
-        if !self.store().schedule_update(id, new, next)? {
+        let by_swarmed = old
+            .paused
+            .as_deref()
+            .is_some_and(|why| why != PAUSED_BY_YOU);
+        let unpause = by_swarmed && old.target != new.target;
+        if !self.store().schedule_update(id, new, next, unpause)? {
             return Err(Error::ScheduleNotFound(id));
         }
         self.schedules_changed();
@@ -703,27 +438,46 @@ impl Core {
     }
 
     /// Pauses schedule `id`, or with `paused` false lets it run again from now, and returns
-    /// every schedule. Resuming is refused for a one-off whose time has passed
-    /// ([`Error::SchedulePast`]) and for a place that is gone or a closed session.
+    /// every schedule. A one-off that went or was missed has nothing to pause, and a schedule
+    /// that runs nothing to resume: either is left as it is. A one-off resumed after its time
+    /// goes late, up to a day late, and is missed past that. Resuming is refused for a place
+    /// that is gone or a closed session.
     pub fn schedule_pause(&self, id: i64, paused: bool) -> Result<Vec<Schedule>> {
         let schedule = self.schedule(id)?;
-        if paused {
-            self.store()
-                .schedule_set_paused(id, Some(PAUSED_BY_YOU), None)?;
-        } else {
-            self.schedule_resume(&schedule)?;
+        let done = schedule.paused.is_none() && schedule.next_at.is_none();
+        match (paused, schedule.paused.is_some()) {
+            (true, _) if done => return self.schedules(),
+            (false, false) => return self.schedules(),
+            (true, _) => {
+                self.store()
+                    .schedule_set_paused(id, Some(PAUSED_BY_YOU), None)?;
+            }
+            (false, true) => self.schedule_resume(&schedule)?,
         }
         self.schedules_changed();
         self.schedules()
     }
 
-    /// Lets `schedule` run again from now, as [`Core::schedule_pause`] does.
+    /// Lets paused `schedule` run again from now, as [`Core::schedule_pause`] does. A paused
+    /// one-off never went, so one whose time passed while it was paused goes now, late, if that
+    /// was at most a day ago, and is missed if it was longer.
     fn schedule_resume(&self, schedule: &Schedule) -> Result<()> {
         self.target_checked(&schedule.target)?;
-        let next = first_from(&schedule.rule, seconds_now());
-        let next = next.ok_or(Error::SchedulePast)?;
-        self.store()
-            .schedule_set_paused(schedule.id, None, Some(next))
+        let now = seconds_now();
+        match schedule.rule {
+            ScheduleRule::Once { at } if at <= now && now - at <= LATE_LIMIT => self
+                .store()
+                .schedule_set_paused(schedule.id, None, Some(at)),
+            ScheduleRule::Once { at } if at <= now => {
+                self.store()
+                    .schedule_missed_on_resume(schedule.id, now, MISSED_WHILE_PAUSED)
+            }
+            _ => {
+                let next = first_from(&schedule.rule, now).ok_or(Error::SchedulePast)?;
+                self.store()
+                    .schedule_set_paused(schedule.id, None, Some(next))
+            }
+        }
     }
 
     /// Asks for schedule `id` to run now, paused or not, and even while its last run works.
@@ -756,19 +510,15 @@ impl Core {
     }
 
     /// Runs the schedule that is due first, or that the user asked to run now, if this is the
-    /// Swarmed that keeps house, and says which. Must be called from within a tokio runtime.
+    /// Swarmed that keeps house, and says which. One left for a later look, its task set up by
+    /// another Swarmed, is passed over for the next. Must be called from within a tokio runtime.
     pub async fn schedules_due(self: &std::sync::Arc<Self>) -> Result<Option<i64>> {
         if lock(&self.house).is_none() {
             return Ok(None);
         }
         let now = seconds_now();
-        let due = self.store().schedule_first_due(now)?;
-        let Some(kept) = due else {
-            return Ok(None);
-        };
-        let id = kept.schedule.id;
-        self.run_schedule(kept, now).await?;
-        Ok(Some(id))
+        let due = self.store().schedules_due_now(now)?;
+        first_that_runs(self, due, now).await
     }
 
     /// Tells every front end that the schedules are no longer what they read.
@@ -894,6 +644,22 @@ impl Core {
             format!("{} / {}", project.name, task.name)
         })
     }
+}
+
+/// Runs the first of `due`, read at `now`, that runs now, and says which; one left for a later
+/// look is passed over.
+async fn first_that_runs(
+    core: &std::sync::Arc<Core>,
+    due: Vec<rows::Kept>,
+    now: i64,
+) -> Result<Option<i64>> {
+    for kept in due {
+        let id = kept.schedule.id;
+        if core.run_schedule(kept, now).await? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 /// Runs schedules as they come due, for a front end that stays.

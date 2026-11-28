@@ -635,6 +635,9 @@ impl Core {
     /// one: a schedule starts agent work unattended later (`schedules.rs`).
     fn configure_schedule(&self, from: i64, op: &str, asked: &Asked<'_>) -> Result<String> {
         let reach = self.reach_of(&self.session(from)?)?;
+        if !["list", "save", "remove"].contains(&op) {
+            return Err(refused("`op` is one of list, save, remove"));
+        }
         if op == "list" {
             let schedules = self.schedules()?;
             let lines: Vec<String> = schedules

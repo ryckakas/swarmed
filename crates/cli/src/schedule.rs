@@ -43,7 +43,8 @@ pub(crate) struct AddArgs {
     place: Place,
     #[command(flatten)]
     when: When,
-    /// With `--every`, the first time: HH:MM, YYYY-MM-DD HH:MM or RFC 3339; without it, now.
+    /// With `--every`, the first time: HH:MM, YYYY-MM-DD HH:MM or RFC 3339; without it, the
+    /// next whole minute.
     #[arg(long, value_name = "TIME", requires = "every")]
     from: Option<String>,
     /// With `--weekdays`, the time of day, HH:MM.
@@ -75,7 +76,7 @@ struct When {
     /// Once: HH:MM for the next such time, YYYY-MM-DD HH:MM, or RFC 3339.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
-    /// Every this many hours, 1 to 168, from `--from`.
+    /// Every this many hours, 1 to 168, from `--from` or the next whole minute.
     #[arg(long, value_name = "HOURS")]
     every: Option<u32>,
     /// Every day at this time of day, HH:MM.
@@ -124,6 +125,13 @@ fn days_of(text: &str) -> Result<Vec<Weekday>> {
     text.split(',').map(day).collect()
 }
 
+/// The next whole minute after `now`, in seconds since 1970: where `--every` starts without
+/// `--from`. Now itself would race the clock: a second later, the core would count it as
+/// passed and start an interval later.
+fn next_minute(now: &Zoned) -> i64 {
+    (now.timestamp().as_second() / 60 + 1) * 60
+}
+
 /// When `args` asks a schedule to run, with `now` for the day and time zone a time leaves out.
 fn rule_of(args: &AddArgs, now: &Zoned) -> Result<ScheduleRule> {
     let when = &args.when;
@@ -133,10 +141,9 @@ fn rule_of(args: &AddArgs, now: &Zoned) -> Result<ScheduleRule> {
     }
     if let Some(hours) = when.every {
         let from = match &args.from {
-            Some(from) => until_time(from, now)?,
-            None => now.timestamp(),
+            Some(from) => until_time(from, now)?.as_second(),
+            None => next_minute(now),
         };
-        let from = from.as_second();
         return Ok(ScheduleRule::Every { hours, from });
     }
     if let Some(time) = &when.daily {
@@ -297,13 +304,15 @@ mod tests {
                 from: second("2026-11-28T09:00:00Z")
             }
         );
+        // Without `--from`, from the next whole minute: now itself would race the clock.
+        let now = berlin("2026-11-28 08:30:20");
         let args = add(&["hi", "--session", "4", "--every", "3"]).expect("parses");
         let rule = rule_of(&args, &now).expect("reads");
         assert_eq!(
             rule,
             ScheduleRule::Every {
                 hours: 3,
-                from: now.timestamp().as_second()
+                from: second("2026-11-28T07:31:00Z")
             }
         );
     }

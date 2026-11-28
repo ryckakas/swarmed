@@ -737,3 +737,400 @@ async fn an_agent_can_only_propose_a_schedule_until_the_user_accepts_it() {
         "{detail}"
     );
 }
+
+/// Makes schedule `id` a one-off at `at`, due then, as if it had been set for that time.
+fn once_at(fx: &common::Fixture, id: i64, at: i64) {
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    let rule = format!("{{\"kind\":\"once\",\"at\":{at}}}");
+    db.execute(
+        "UPDATE schedules SET rule = ?2, next_at = ?3 WHERE id = ?1",
+        rusqlite::params![id, rule, at],
+    )
+    .expect("writes");
+}
+
+/// The schedule pauses published among `events`.
+fn pauses(events: Vec<SessionEvent>) -> Vec<AgentEvent> {
+    events
+        .into_iter()
+        .map(|event| event.event)
+        .filter(|event| matches!(event, AgentEvent::SchedulePaused { .. }))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_one_off_whose_session_closed_goes_late_once_it_is_reopened_and_resumed() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    let schedule = added(&core, &into_session(id, "after the break", in_an_hour()));
+    core.session_close(id, false).expect("closes");
+    // Its time came two hours ago, while its session was closed.
+    let at = now() - 2 * 3600;
+    once_at(&fx, schedule.id, at);
+    let mut bus = core.subscribe();
+    core.schedules_due().await.expect("runs");
+    let paused = core.schedule(schedule.id).expect("kept");
+    assert_eq!(paused.paused.as_deref(), Some("Its session is closed"));
+    assert_eq!(
+        paused.last.as_deref(),
+        Some("Not sent: its session is closed")
+    );
+    assert_eq!(paused.missed, 0);
+    assert_eq!(pauses(heard(&mut bus)).len(), 1);
+
+    core.session_reopen(id).expect("reopens");
+    core.schedule_pause(schedule.id, false).expect("resumes");
+    let resumed = core.schedule(schedule.id).expect("kept");
+    assert_eq!((resumed.paused, resumed.next_at), (None, Some(at)));
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(schedule.id));
+    let (text, run) = sent_in_a_turn(&mut bus, id).await.expect("sent");
+    assert_eq!(text, "after the break");
+    assert!(run.late);
+    assert_eq!(run.due, at);
+    let sent = core.schedule(schedule.id).expect("kept");
+    assert_eq!(sent.last.as_deref(), Some("Sent 2 h late"));
+    assert_eq!(sent.next_at, None);
+    // A one-off that went has nothing to pause or resume.
+    core.schedule_pause(schedule.id, true).expect("leaves it");
+    core.schedule_pause(schedule.id, false).expect("leaves it");
+    assert_eq!(core.schedule(schedule.id).expect("kept"), sent);
+    idle(&core, id).await;
+
+    // Resumed more than a day past its time, it is missed and not sent.
+    let stale = added(&core, &into_session(id, "too late", in_an_hour()));
+    once_at(&fx, stale.id, now() - 25 * 3600);
+    core.schedule_pause(stale.id, true).expect("pauses");
+    core.schedule_pause(stale.id, false).expect("resumes");
+    let missed = core.schedule(stale.id).expect("kept");
+    assert_eq!(
+        (missed.paused, missed.next_at, missed.missed),
+        (None, None, 1)
+    );
+    assert_eq!(
+        missed.last.as_deref(),
+        Some("Missed: paused for more than a day past its time")
+    );
+    assert_eq!(core.schedules_due().await.expect("looks"), None);
+}
+
+#[tokio::test]
+async fn a_new_session_that_cannot_start_pauses_its_schedule_and_leaves_no_session_behind() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let (_, task) = core.task("demo", "one").expect("there");
+    let schedule = added(
+        &core,
+        &NewSchedule {
+            prompt: "check the dependencies".to_string(),
+            rule: hourly(),
+            target: ScheduleTarget::NewSession {
+                task_id: task.id,
+                start: plain_setup(),
+            },
+        },
+    );
+    // Its agent was taken out since.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    let start = r#"{"agent":"gone","model":null,"supervision":"ask","effort":null}"#;
+    db.execute(
+        "UPDATE schedules SET start = ?2 WHERE id = ?1",
+        rusqlite::params![schedule.id, start],
+    )
+    .expect("writes");
+    due_at(&fx, schedule.id, now());
+    let mut bus = core.subscribe();
+    core.schedules_due().await.expect("runs");
+    let paused = core.schedule(schedule.id).expect("kept");
+    let why = paused.paused.clone().expect("paused");
+    assert!(why.starts_with("It could not start its session: "), "{why}");
+    assert_eq!(paused.next_at, None);
+    assert!(
+        paused
+            .last
+            .as_deref()
+            .is_some_and(|last| last.starts_with("Not sent: it could not start its session"))
+    );
+    assert_eq!(core.sessions("demo", "one").expect("lists"), []);
+    assert_eq!(pauses(heard(&mut bus)).len(), 1);
+    // Looked at again, it stays paused, and says nothing more.
+    core.schedules_due().await.expect("looks");
+    assert_eq!(pauses(heard(&mut bus)), []);
+}
+
+#[tokio::test]
+async fn a_schedule_into_a_removed_task_pauses_and_keeps_its_run() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    let schedule = added(&core, &into_session(id, "hello", hourly()));
+    // Archived by a Swarmed that knows nothing of schedules.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE tasks SET archived_at = CURRENT_TIMESTAMP WHERE name = 'one'",
+        [],
+    )
+    .expect("archives");
+    due_at(&fx, schedule.id, now());
+    let mut bus = core.subscribe();
+    core.schedules_due().await.expect("runs");
+    let paused = core.schedule(schedule.id).expect("kept");
+    assert_eq!(paused.paused.as_deref(), Some("Its task was removed"));
+    assert_eq!(paused.missed, 0);
+    assert_eq!(pauses(heard(&mut bus)).len(), 1);
+    assert_eq!(core.session_events(id).expect("reads"), []);
+}
+
+/// A setup that waits for a file called `go` in the worktree, then ends.
+const WAITS_FOR_GO: &str = "[hooks]\nsetup = \"while [ ! -f go ]; do sleep 0.05; done\"\n";
+
+/// Starts task `two` from `prompt`, its setup waiting for `go`.
+async fn being_set_up(
+    fx: &common::Fixture,
+    core: &Arc<Core>,
+    prompt: &str,
+) -> (swarmed_core::TaskStarted, swarmed_core::SetupGoing) {
+    common::write_config(fx, WAITS_FOR_GO);
+    let first = swarmed_core::FirstSession {
+        prompt: prompt.to_string(),
+        ..swarmed_core::FirstSession::default()
+    };
+    let options = NewTaskOptions::default();
+    let starting = core.task_start(
+        "demo",
+        "two",
+        options,
+        first,
+        Auth::default(),
+        &hooks::discard,
+    );
+    starting.await.expect("starts the task")
+}
+
+fn queued_texts(core: &Core, id: i64) -> Vec<String> {
+    let queue = core.session_queue(id).expect("reads");
+    queue.into_iter().map(|message| message.text).collect()
+}
+
+#[tokio::test]
+async fn a_run_into_an_idle_session_whose_setup_holds_its_queue_waits_for_the_setup() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let (started, going) = being_set_up(&fx, &core, "set it up").await;
+    let id = started.session.id;
+    let schedule = added(&core, &into_session(id, "after the setup", hourly()));
+    due_at(&fx, schedule.id, now());
+    core.schedules_due().await.expect("runs");
+    let after = core.schedule(schedule.id).expect("kept");
+    assert_eq!(after.last.as_deref(), Some("Queued behind a turn"));
+    // Behind what waits already, and nothing said yet.
+    assert_eq!(queued_texts(&core, id), ["set it up", "after the setup"]);
+    let said = core.session_events(id).expect("reads");
+    assert!(
+        !said
+            .iter()
+            .any(|event| matches!(event, AgentEvent::UserMessage { .. }))
+    );
+
+    let mut bus = core.subscribe();
+    std::fs::write(started.task.worktree_path.join("go"), "").expect("test setup");
+    going.finished().await.expect("sets up");
+    let (text, run) = sent_in_a_turn(&mut bus, id).await.expect("sent");
+    assert_eq!(text, "after the setup");
+    assert_eq!(run.schedule, schedule.id);
+}
+
+#[tokio::test]
+async fn a_new_session_while_its_task_is_set_up_waits_for_the_setup() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let (started, going) = being_set_up(&fx, &core, "set it up").await;
+    let schedule = added(
+        &core,
+        &NewSchedule {
+            prompt: "check the dependencies".to_string(),
+            rule: hourly(),
+            target: ScheduleTarget::NewSession {
+                task_id: started.task.id,
+                start: plain_setup(),
+            },
+        },
+    );
+    due_at(&fx, schedule.id, now());
+    core.schedules_due().await.expect("runs");
+    let made = core
+        .schedule(schedule.id)
+        .expect("kept")
+        .last_session
+        .expect("a session");
+    assert!(core.session(made).expect("there").waits_for_setup);
+    let queue = core.session_queue(made).expect("reads");
+    assert_eq!(queue.len(), 1);
+    assert_eq!(
+        queue[0].scheduled.map(|run| run.schedule),
+        Some(schedule.id)
+    );
+
+    let mut bus = core.subscribe();
+    std::fs::write(started.task.worktree_path.join("go"), "").expect("test setup");
+    going.finished().await.expect("sets up");
+    let (text, _) = sent_in_a_turn(&mut bus, made).await.expect("sent");
+    assert_eq!(text, "check the dependencies");
+}
+
+#[tokio::test]
+async fn run_now_when_a_run_is_due_is_that_run_and_counts_nothing_missed() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    let schedule = added(&core, &into_session(id, "hourly", hourly()));
+    let due = now();
+    due_at(&fx, schedule.id, due);
+    core.schedule_run_now(schedule.id).expect("asks");
+    let mut bus = core.subscribe();
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(schedule.id));
+    let (_, run) = sent_in_a_turn(&mut bus, id).await.expect("sent");
+    assert_eq!(run.due, due);
+    let after = core.schedule(schedule.id).expect("kept");
+    assert_eq!(after.missed, 0);
+    assert!(after.next_at.is_some_and(|next| next > now()));
+    assert_eq!(core.schedules_due().await.expect("looks"), None);
+}
+
+#[tokio::test]
+async fn run_now_is_not_skipped_while_the_last_run_works_goes_while_paused_and_ends_a_one_off() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    // Busy with what the schedule sent: a run due now would be skipped, Run now is not.
+    let busy = new_session(&core).id;
+    let slow = added(&core, &into_session(busy, "slow", hourly()));
+    due_at(&fx, slow.id, now());
+    core.schedules_due().await.expect("runs");
+    core.schedule_run_now(slow.id).expect("asks");
+    core.schedules_due().await.expect("runs");
+    let after = core.schedule(slow.id).expect("kept");
+    assert_eq!(after.missed, 0);
+    assert_eq!(after.last.as_deref(), Some("Queued behind a turn"));
+    assert_eq!(queued_texts(&core, busy), ["slow"]);
+
+    // Paused, it goes all the same, and stays paused.
+    let idle_one = new_session(&core).id;
+    let paused = added(&core, &into_session(idle_one, "while paused", hourly()));
+    core.schedule_pause(paused.id, true).expect("pauses");
+    core.schedule_run_now(paused.id).expect("asks");
+    let mut bus = core.subscribe();
+    core.schedules_due().await.expect("runs");
+    let (text, _) = sent_in_a_turn(&mut bus, idle_one).await.expect("sent");
+    assert_eq!(text, "while paused");
+    let after = core.schedule(paused.id).expect("kept");
+    assert_eq!(after.paused.as_deref(), Some("Paused by you"));
+    idle(&core, idle_one).await;
+
+    // A one-off is done with once it went.
+    let once = added(&core, &into_session(idle_one, "only once", in_an_hour()));
+    core.schedule_run_now(once.id).expect("asks");
+    core.schedules_due().await.expect("runs");
+    let (text, _) = sent_in_a_turn(&mut bus, idle_one).await.expect("sent");
+    assert_eq!(text, "only once");
+    assert_eq!(core.schedule(once.id).expect("kept").next_at, None);
+    assert_eq!(core.schedules_due().await.expect("looks"), None);
+}
+
+#[tokio::test]
+async fn a_row_this_swarmed_cannot_read_is_passed_over() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    let readable = added(&core, &into_session(id, "readable", hourly()));
+    due_at(&fx, readable.id, now());
+    // A rule and a place a newer Swarmed wrote, both due first.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "INSERT INTO schedules (prompt, rule, session_id, next_at, created_at) \
+         VALUES ('monthly', '{\"kind\":\"monthly\",\"day\":1}', ?1, ?2, ?2)",
+        rusqlite::params![id, now() - 60],
+    )
+    .expect("writes");
+    db.execute(
+        "INSERT INTO schedules (prompt, rule, next_at, created_at) \
+         VALUES ('nowhere', '{\"kind\":\"daily\",\"time\":\"09:00\"}', ?1, ?1)",
+        rusqlite::params![now() - 60],
+    )
+    .expect("writes");
+    let listed: Vec<i64> = core
+        .schedules()
+        .expect("lists")
+        .iter()
+        .map(|schedule| schedule.id)
+        .collect();
+    assert_eq!(listed, [readable.id]);
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(readable.id));
+}
+
+#[tokio::test]
+async fn deleting_a_repository_deletes_its_schedules() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    added(&core, &into_session(id, "hello", hourly()));
+    let project_id = core.project("demo").expect("there").id;
+    added(
+        &core,
+        &NewSchedule {
+            prompt: "start something".to_string(),
+            rule: in_an_hour(),
+            target: ScheduleTarget::NewTask {
+                project_id,
+                start: plain_setup(),
+            },
+        },
+    );
+    assert_eq!(core.schedules().expect("lists").len(), 2);
+    core.project_remove("demo", true, &hooks::discard)
+        .await
+        .expect("removes");
+    assert_eq!(core.schedules().expect("lists"), []);
+}
+
+#[tokio::test]
+async fn an_agent_neither_sees_nor_reaches_the_schedules_of_another_repository() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let other = fx.repo.parent().expect("a parent").join("other");
+    std::fs::create_dir(&other).expect("test setup");
+    common::git(&other, &["init", "--quiet", "-b", "main"]);
+    std::fs::write(other.join("README.md"), "other\n").expect("test setup");
+    common::git(&other, &["add", "."]);
+    common::git(&other, &["commit", "--quiet", "-m", "init"]);
+    core.project_add(&other, None).await.expect("adds");
+    core.task_new("other", "there", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let stranger = core
+        .session_new("other", "there", &SessionOptions::default())
+        .expect("test setup")
+        .id;
+    let theirs = added(&core, &into_session(stranger, "their own prompt", hourly()));
+    let session = new_session(&core);
+    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
+    let socket = core.paths().tools_socket();
+    listening(&socket).await;
+
+    let list = serde_json::json!({ "kind": "schedule", "op": "list" });
+    let (ok, listed) = configure(&socket, session.id, list).await;
+    assert!(ok, "{listed}");
+    assert!(!listed.contains("their own prompt"), "{listed}");
+    let remove = serde_json::json!({ "kind": "schedule", "op": "remove", "id": theirs.id });
+    let (ok, said) = configure(&socket, session.id, remove).await;
+    assert!(!ok, "{said}");
+    let into = serde_json::json!({
+        "kind": "schedule", "op": "save", "text": "x", "session": stranger,
+        "rule": { "kind": "daily", "time": "09:00" }
+    });
+    let (ok, said) = configure(&socket, session.id, into).await;
+    assert!(!ok, "{said}");
+    let unknown = serde_json::json!({ "kind": "schedule", "op": "add", "text": "x" });
+    let (ok, said) = configure(&socket, session.id, unknown).await;
+    assert!(!ok && said.contains("list, save, remove"), "{said}");
+    assert_eq!(core.schedules().expect("lists").len(), 1);
+}

@@ -790,14 +790,37 @@ describe("the mock's schedules", () => {
     it("skip a run due while the previous one is still busy, and count it", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
+        const hourly = { kind: "every" as const, hours: 1, from: inSeconds(5) };
+        const id = (await api.scheduleAdd({ ...daily(3, "slow"), rule: hourly })).at(-1)?.id ?? 0;
+        await vi.advanceTimersByTimeAsync(6000);
+        expect((await sessionOf(api, 3))?.status).toBe("working");
+        await vi.advanceTimersByTimeAsync(3600_000);
+        const ran = (await api.schedules()).find((one) => one.id === id);
+        expect(ran).toMatchObject({ missed: 1, last: "Skipped: the previous run is still busy" });
+    });
+
+    it("run now whatever the previous run does, and end a one-off with it", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        // Run now on the sample one-off: it goes once, at once, and not again at its time.
+        await api.scheduleRunNow(1);
+        await vi.advanceTimersByTimeAsync(2000);
+        const sentByIt = async () =>
+            (await api.sessionEvents(3)).filter(
+                (event) => event.type === "user_message" && event.scheduled?.schedule === 1,
+            );
+        expect(await sentByIt()).toHaveLength(1);
+        expect((await api.schedules())[0]?.next_at).toBeNull();
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(await sentByIt()).toHaveLength(1);
+        // Busy with its own run, a schedule asked to run now is not skipped.
         const id = (await api.scheduleAdd(daily(3, "slow"))).at(-1)?.id ?? 0;
         await api.scheduleRunNow(id);
         await vi.advanceTimersByTimeAsync(2000);
-        expect((await sessionOf(api, 3))?.status).toBe("working");
         await api.scheduleRunNow(id);
         await vi.advanceTimersByTimeAsync(2000);
         const ran = (await api.schedules()).find((one) => one.id === id);
-        expect(ran).toMatchObject({ missed: 1, last: "Skipped: the previous run is still busy" });
+        expect(ran?.missed).toBe(0);
     });
 
     it("queue a run behind a busy turn, marked, and start a new session for one", async () => {

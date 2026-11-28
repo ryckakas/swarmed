@@ -341,7 +341,7 @@ export interface Schedule extends NewSchedule {
     next_at: number | null;
     /** Why it is paused, in words; `null` while it runs. */
     paused: string | null;
-    /** When it last ran, in seconds since 1970. */
+    /** When it last came due or ran, in seconds since 1970, whether or not it went. */
     last_at: number | null;
     /** How the last run went, in words: "Sent", "Skipped: …", "Failed: …". */
     last: string | null;

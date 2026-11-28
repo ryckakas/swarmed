@@ -493,6 +493,8 @@ impl Core {
             git::worktree_prune(repo).await.ok();
         }
         self.store().task_archive(task.id)?;
+        // At once: what follows may fail, and no key follows an archived task.
+        self.schedules_forgotten(task.id)?;
         self.forget_note(&project.name, &task.name)?;
         self.forget_setup_files(task.id);
         notes.extend(self.browser_forget(task.id).await);
@@ -501,7 +503,6 @@ impl Core {
             notes.push(format!("its checkpoints could not be deleted: {error}"));
         }
         self.sessions_forgotten(task.id)?;
-        self.schedules_forgotten(task.id)?;
         if options.delete_branch {
             notes.extend(self.delete_branch_of(&project, repo, &task).await);
         }

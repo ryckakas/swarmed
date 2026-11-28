@@ -150,7 +150,8 @@ into one feature's details has them moved to that module.
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what acts by itself (sending
   messages, stopping agents: `continue_after_limit`, the put-away rules), and what holds secrets.
-  An environment's variable values are never told to an agent, only their names.
+  The one exception: a schedule sends by itself, but is only proposed, made on the user's yes
+  (`schedules.rs`). An environment's variable values are never told to an agent, only their names.
   `ENVIRONMENT_GUIDE` stays true as hooks and their variables change.
 - **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
   tools, `start_task` and `show_browser` are asked about; a session with a role uses its session

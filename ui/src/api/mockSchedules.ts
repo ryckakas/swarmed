@@ -16,10 +16,12 @@ import type {
 // The sample's schedules, kept and fired as the core does it (`schedules.rs`): each has a timer
 // to its next time; when it comes, its prompt goes through the session's queue (at once to an
 // idle session, behind a busy one), into a new session of a task, or into a new task, marked
-// `scheduled`. A run due while the previous one is still busy is skipped and counted as missed.
-// Every change, and every run, is told on session 0 as `config_changed` of kind `schedule`, and
-// a schedule that cannot send is paused and told as `schedule_paused`. What the core refuses is
-// refused here too, with its words.
+// `scheduled`. A run due while the previous one is still busy is skipped and counted as missed;
+// Run now is not, goes while paused, and ends a one-off. A schedule whose place is closed or
+// gone, or whose new session cannot start, is paused and told as `schedule_paused`, its run not
+// used up: a one-off resumed after its time goes then, up to a day late. Every change, and
+// every run, is told on session 0 as `config_changed` of kind `schedule`. What the core refuses
+// is refused here too, with its words.
 
 /** What the schedules need of the sample agent. */
 export interface ScheduleHost {
@@ -48,6 +50,36 @@ export interface ScheduleHost {
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
+
+/** How late a run may be and still count as on time, in seconds, as the core's `GRACE`. */
+const GRACE = 10 * 60;
+
+const PAUSED_BY_YOU = "Paused by you";
+const SESSION_CLOSED = "Its session is closed";
+const START_FAILED = "It could not start its session";
+
+/** A new session for a run could not be started; its message says why. */
+class StartFailed extends Error {}
+
+/** How a run that did not go because of `why` went, in words, as the core says it. */
+function notSent(why: string): string {
+    return `Not sent: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+}
+
+/** Why a run into `target` cannot go, as the core says it; `null` if it can. */
+function blockedBy(target: ScheduleTarget, host: ScheduleHost): string | null {
+    if (target.kind === "session") {
+        const state = host.sessionState(target.session_id);
+        if (state === "open") {
+            return null;
+        }
+        return state === "closed" ? SESSION_CLOSED : "Its session is gone";
+    }
+    if (targetRefusal(target, host) === null) {
+        return null;
+    }
+    return target.kind === "new_session" ? "Its task was removed" : "Its repository is gone";
+}
 
 /** How long after Run now the run goes: within seconds, as the core's clock looks. */
 const RUN_NOW_MS = 1500;
@@ -231,9 +263,9 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
             id: 3,
             where: "Draft the release notes (storefront / dark-mode)",
             next_at: null,
-            paused: "Its session is closed",
+            paused: SESSION_CLOSED,
             last_at: lastWorkday(now, "18:00"),
-            last: "Failed: session 14 is closed",
+            last: notSent(SESSION_CLOSED),
             created_at: loaded - 14 * DAY,
         },
     ];
@@ -278,9 +310,17 @@ export class MockSchedules {
         return this.changed();
     }
 
+    /**
+     * Changes a schedule. A pause Swarmed made, its place closed or gone, is taken off by an
+     * edit that sends it elsewhere; the user's own stays.
+     */
     edit(id: number, made: NewSchedule): Schedule[] {
         const schedule = this.found(id);
         this.refuse(made);
+        const moved = JSON.stringify(made.target) !== JSON.stringify(schedule.target);
+        if (moved && schedule.paused !== null && schedule.paused !== PAUSED_BY_YOU) {
+            schedule.paused = null;
+        }
         Object.assign(schedule, made, {
             where: whereOf(made.target, this.host.projects()),
             next_at: schedule.paused === null ? nextAfter(made.rule, seconds(Date.now())) : null,
@@ -289,25 +329,47 @@ export class MockSchedules {
         return this.changed();
     }
 
+    /**
+     * Pauses a schedule, or resumes a paused one. A one-off that went has nothing to pause,
+     * and a schedule that runs nothing to resume: either is left as it is.
+     */
     pause(id: number, paused: boolean): Schedule[] {
         const schedule = this.found(id);
-        if (paused) {
-            schedule.paused = "Paused by you";
+        const done = schedule.paused === null && schedule.next_at === null;
+        if (paused && !done) {
+            schedule.paused = PAUSED_BY_YOU;
             schedule.next_at = null;
+        } else if (!paused && schedule.paused !== null) {
+            this.resume(schedule);
         } else {
-            const why = targetRefusal(schedule.target, this.host);
-            if (why !== null) {
-                throw new Error(`${why}: point the schedule somewhere else to resume it`);
-            }
-            const next = nextAfter(schedule.rule, seconds(Date.now()));
-            if (next === null) {
-                throw new Error("its time has passed: edit it to a time still to come");
-            }
-            schedule.paused = null;
-            schedule.next_at = next;
+            return this.list();
         }
         this.arm(schedule);
         return this.changed();
+    }
+
+    /**
+     * Lets a paused schedule run again from now. A paused one-off never went: one whose time
+     * passed goes now, late, up to a day late, and is missed past that.
+     */
+    private resume(schedule: Schedule) {
+        const why = targetRefusal(schedule.target, this.host);
+        if (why !== null) {
+            throw new Error(`${why}: point the schedule somewhere else to resume it`);
+        }
+        const now = seconds(Date.now());
+        const { rule } = schedule;
+        schedule.paused = null;
+        if (rule.kind !== "once" || rule.at > now) {
+            schedule.next_at = nextAfter(rule, now);
+        } else if (now - rule.at <= DAY) {
+            schedule.next_at = rule.at;
+        } else {
+            schedule.next_at = null;
+            schedule.missed += 1;
+            schedule.last_at = now;
+            schedule.last = "Missed: paused for more than a day past its time";
+        }
     }
 
     remove(id: number): Schedule[] {
@@ -318,15 +380,45 @@ export class MockSchedules {
         return this.changed();
     }
 
-    /** Runs a schedule within seconds, as if due, without moving its next time. */
+    /** Runs a schedule within seconds, as the core's Run now does (`runAsked`). */
     runNow(id: number) {
         this.found(id);
-        setTimeout(() => {
-            const schedule = this.schedules.find((one) => one.id === id);
-            if (schedule) {
-                void this.run(schedule, seconds(Date.now())).then(() => this.changed());
-            }
-        }, RUN_NOW_MS);
+        setTimeout(() => void this.runAsked(id), RUN_NOW_MS);
+    }
+
+    /**
+     * Run now: it goes whatever the previous run is doing, paused or not. A one-off is done
+     * with then; asked while a repeating run is due, it is that run, and moves the schedule on.
+     * A place closed or gone pauses it instead, told once.
+     */
+    private async runAsked(id: number) {
+        const schedule = this.schedules.find((one) => one.id === id);
+        if (!schedule) {
+            return;
+        }
+        const why = blockedBy(schedule.target, this.host);
+        if (why !== null) {
+            this.pauseFor(schedule, why, schedule.paused === null);
+            this.changed();
+            return;
+        }
+        const now = seconds(Date.now());
+        const due = this.foldedDue(schedule, now);
+        if (schedule.rule.kind === "once") {
+            schedule.next_at = null;
+        } else if (due !== null) {
+            schedule.next_at = nextAfter(schedule.rule, now);
+        }
+        await this.run(schedule, due ?? now, true);
+        this.arm(schedule);
+        this.changed();
+    }
+
+    /** The time due a run asked for at `now` stands for: a repeating one's, due on time. */
+    private foldedDue(schedule: Schedule, now: number): number | null {
+        const due = schedule.next_at;
+        const onTime = due !== null && due <= now && now - due <= GRACE;
+        return schedule.rule.kind !== "once" && onTime ? due : null;
     }
 
     private found(id: number): Schedule {
@@ -376,8 +468,15 @@ export class MockSchedules {
             this.arm(schedule);
             return;
         }
+        // A place closed or gone pauses it before the run is taken: a one-off keeps its time.
+        const why = blockedBy(schedule.target, this.host);
+        if (why !== null) {
+            this.pauseFor(schedule, why, true);
+            this.changed();
+            return;
+        }
         schedule.next_at = nextAfter(schedule.rule, due);
-        await this.run(schedule, due);
+        await this.run(schedule, due, false);
         this.arm(schedule);
         this.changed();
     }
@@ -396,10 +495,14 @@ export class MockSchedules {
         return this.host.isBusy(session) && said?.type === "user_message" && mine(said.scheduled);
     }
 
-    /** Sends the schedule's prompt where it goes, and keeps how that went. */
-    private async run(schedule: Schedule, due: number) {
+    /**
+     * Sends the schedule's prompt where it goes, and keeps how that went. A due run is skipped
+     * while the previous one is still busy; one asked for with Run now is not. A new session
+     * that cannot start pauses the schedule; any other failure only says so.
+     */
+    private async run(schedule: Schedule, due: number, asked: boolean) {
         schedule.last_at = seconds(Date.now());
-        if (this.stillBusy(schedule)) {
+        if (!asked && this.stillBusy(schedule)) {
             schedule.missed += 1;
             schedule.last = "Skipped: the previous run is still busy";
             return;
@@ -410,8 +513,12 @@ export class MockSchedules {
             schedule.last = last;
             schedule.last_session = session;
         } catch (error) {
-            schedule.last = `Failed: ${error instanceof Error ? error.message : String(error)}`;
-            this.pauseFor(schedule, error);
+            const why = error instanceof Error ? error.message : String(error);
+            if (error instanceof StartFailed) {
+                this.pauseFor(schedule, `${START_FAILED}: ${why}`, true);
+            } else {
+                schedule.last = `Failed: ${why}`;
+            }
         }
     }
 
@@ -420,28 +527,43 @@ export class MockSchedules {
         scheduled: Scheduled,
     ): Promise<{ last: string; session: number }> {
         const { prompt, target } = schedule;
-        const why = targetRefusal(target, this.host);
-        if (why !== null) {
-            throw new Error(why);
-        }
         if (target.kind === "session") {
             const now = this.host.deliver(target.session_id, prompt, scheduled);
             return { last: now ? "Sent" : "Queued behind a turn", session: target.session_id };
         }
         const session =
             target.kind === "new_session"
-                ? this.host.startSession(target.task_id, target.start, prompt, scheduled)
+                ? this.startSession(target.task_id, target.start, prompt, scheduled)
                 : await this.host.startTask(target.project_id, target.start, prompt, scheduled);
         return { last: `Started session ${session}`, session };
     }
 
-    /** Pauses a schedule that could not send, and tells the windows why, once. */
-    private pauseFor(schedule: Schedule, error: unknown) {
-        const why = error instanceof Error ? error.message : String(error);
-        const said = /closed/.test(why) ? "Its session is closed" : `It could not send: ${why}`;
-        schedule.paused = said;
+    /** Starts a run's new session; one that cannot start says so as `StartFailed`. */
+    private startSession(
+        taskId: number,
+        start: SessionSetup,
+        prompt: string,
+        scheduled: Scheduled,
+    ): number {
+        try {
+            return this.host.startSession(taskId, start, prompt, scheduled);
+        } catch (error) {
+            throw new StartFailed(error instanceof Error ? error.message : String(error));
+        }
+    }
+
+    /**
+     * Pauses a schedule that cannot send, for `why`, and keeps that its run did not go; tells
+     * the windows when `told` says this pause is the one that paused it.
+     */
+    private pauseFor(schedule: Schedule, why: string, told: boolean) {
+        schedule.paused ??= why;
         schedule.next_at = null;
-        this.host.announce({ type: "schedule_paused", schedule: schedule.id, why: said });
+        schedule.last_at = seconds(Date.now());
+        schedule.last = notSent(why);
+        if (told) {
+            this.host.announce({ type: "schedule_paused", schedule: schedule.id, why });
+        }
     }
 }
 

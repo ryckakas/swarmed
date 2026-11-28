@@ -447,12 +447,13 @@ clocks it comes an hour earlier or later on the wall.
 
 **Where.** One of three:
 
-- **A session**, a chat's too: each time into the same session. It goes at once if the session
-  is idle, starting its agent if need be, and waits last in its queue, behind what you queued,
-  while a turn is under way. It never stops a turn. If the session is closed, the schedule
-  pauses and says so, with a notification; reopen the session and resume it.
+- **A session**, a chat's too: each time into the same session. It waits last in the session's
+  queue, behind what you queued, and goes when the session takes the next message: at once if
+  it is idle, starting its agent if need be, else when the turn under way ends, or the task's
+  setup does. It never stops a turn.
 - **A new session in a task**, each time, running on the agent, model, effort and supervision
-  chosen for it. While the task is being set up, the prompt waits for the setup.
+  chosen for it. While the task is being set up, the prompt waits for the setup; while another
+  Swarmed sets it up, the run waits to be made until that setup is over.
 - **A new task in a repository**, named as a new task is, in the repository's default
   environment, with its first session as chosen; its prompt goes once the task is set up. Only
   a schedule that runs once can start a task: each would make a worktree and run `setup`.
@@ -461,6 +462,14 @@ A run that comes due while the previous run of the same schedule still works (it
 waiting in the queue, its session busy with it, or the session it started still busy or waiting
 for its setup) is skipped and counted as missed.
 
+**Paused when it cannot go.** A schedule whose session is closed, whose task was removed or
+whose repository is gone, or whose new session cannot start (its agent or role is not there any
+more), pauses and says why, with a notification, once. Its run is not used up: fix what stopped
+it, such as reopening the session, and resume it. A one-off whose time passed while it was
+paused goes when it is resumed, marked as late, up to a day late; later than that it is marked
+missed. A session a run made and could not start is deleted again. Editing a schedule to go
+elsewhere takes such a pause off; a pause of yours stays until you resume it.
+
 **Only while Swarmed runs.** Only the first app to arrive on the data directory sends schedules
 (the one that keeps house), so a prompt is never sent twice; when it quits, an app that arrived
 second takes over. The command line keeps schedules and never sends them. A run up to ten
@@ -468,7 +477,9 @@ minutes late counts as on time. A repeating schedule that missed runs while no a
 them, counts them as missed, and runs at its next time. A one-off whose time passed while no
 app ran is sent when one next runs, marked as late in the conversation, unless it is more than
 a day late: then it is marked missed and not sent. **Run now** sends a schedule within seconds,
-or once the app runs.
+or once the app runs, whatever its previous run is doing and paused or not; a one-off is done
+with once it went. Pressed while a repeating schedule is due, it is that run, and nothing is
+counted as missed.
 
 **Recorded as sent by the schedule.** The message is marked as scheduled in the conversation.
 It does not wake a snoozed session, as a message you write does; a permission request the turn

@@ -1,19 +1,33 @@
-//! A run of a schedule: taken off its row first, then sent where it goes, and how it went
+//! A run of a schedule: looked at, taken off its row, sent where it goes, and how it went
 //! written back.
 //!
-//! It is sent as a message to a session is (`continue_now` in `continuation.rs`,
-//! `peer_message` in `peers.rs`): at once into an idle session, starting its agent, and last in
-//! the queue of a busy one, or one another Swarmed runs, to go when its turn ends. Nothing here
-//! stops a turn. A new session is made as `peer_spawn_asked` makes one, and a new task as the
-//! window's New task starts one, with its prompt waiting for the setup.
+//! - **Looked at before it is taken.** A place that is closed or gone (a closed session, a
+//!   removed task, a repository that is gone) and a new session that cannot start (an agent or
+//!   a role there is not) pause the schedule, saying why, once, and take nothing: a one-off
+//!   keeps its time, and goes, late, when it is resumed (`schedule_resume`). A run into a new
+//!   session in a task another Swarmed sets up is not taken at all: it stays due, and is looked
+//!   at again next time.
+//! - **Sent as it was taken** (`rows.rs`): what goes is the prompt, rule and place the take
+//!   returned, so an edit racing a run never sends the old prompt to the new place.
+//! - **Through the queue, never into a turn,** as `continue_now` in `continuation.rs` sends:
+//!   the prompt waits last in the session's queue, behind what the user queued, and goes at
+//!   once only when the session is idle and its queue sends, which it does not while a setup
+//!   here holds it or the user edits its first message. A busy session, or one another Swarmed
+//!   runs, sends it when its turn ends.
+//! - **A new session made for nothing goes again:** one that fails to start, or to be sent
+//!   its prompt, is deleted, and the schedule paused, so that an agent removed since does not
+//!   leave an empty session behind every run. A new task is started as the window's New task
+//!   starts one, its prompt waiting for the setup.
 
 use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 
-use super::times::{self, Run};
+use super::rows::{Asking, Kept, Taken, Took};
+use super::times::{self, GRACE, Run};
 use super::{
-    Kept, MISSED, SESSION_CLOSED, SKIPPED, Schedule, ScheduleTarget, Scheduled, SessionSetup, Taken,
+    MISSED, REPOSITORY_GONE, SESSION_CLOSED, SESSION_GONE, SKIPPED, START_FAILED, Schedule,
+    ScheduleTarget, Scheduled, SessionSetup, TASK_REMOVED,
 };
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
@@ -28,19 +42,51 @@ use crate::{Core, FirstSession, NewTaskOptions, hooks, queue};
 /// words to make a name of.
 const UNNAMED_TASK: &str = "scheduled";
 
+/// How a run whose schedule a newer Swarmed changed, as it was taken, went.
+const UNREADABLE: &str = "Failed: a newer Swarmed changed this schedule as it ran";
+
+/// Whether a run can be taken now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Blocked {
+    /// It can.
+    No,
+    /// Its place is closed or gone, or its session cannot start: the schedule pauses, why.
+    Pause(String),
+    /// Another Swarmed sets its task up: it stays due, for a later look.
+    Waits,
+}
+
 /// Where a run went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Went {
     /// Sent into the session at once.
     Sent(i64),
-    /// Last in the session's queue, behind a turn.
+    /// Last in the session's queue, to go when it sends.
     Queued(i64),
     /// Into a new session, made for it.
     Started(i64),
     /// Into a new task, with its first session.
     StartedTask { name: String, session: i64 },
-    /// Nowhere: its session is closed, and the schedule was paused.
-    Paused,
+    /// Nowhere: the schedule was paused, why.
+    Paused(String),
+}
+
+/// What a run passed over writes: the schedule's next time, when, how it went, and how many
+/// runs it missed with it.
+type PassedOver<'a> = (Option<i64>, i64, &'a str, u32);
+
+/// `why`, a reason that starts a sentence, inside one: "Its session is closed" is "its session
+/// is closed".
+fn lowered(why: &str) -> String {
+    let mut chars = why.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(chars).collect()
+    })
+}
+
+/// How a run that did not go because of `why` went, in words.
+fn not_sent(why: &str) -> String {
+    format!("Not sent: {}", lowered(why))
 }
 
 impl Went {
@@ -50,7 +96,7 @@ impl Went {
             Self::Sent(_) => {
                 return late.map_or_else(|| "Sent".to_string(), |late| format!("Sent {late} late"));
             }
-            Self::Paused => return format!("Not sent: {}", SESSION_CLOSED.to_lowercase()),
+            Self::Paused(why) => return not_sent(why),
             Self::Queued(_) => "Queued behind a turn".to_string(),
             Self::Started(id) => format!("Started session {id}"),
             Self::StartedTask { name, .. } => format!("Started task {name}"),
@@ -66,111 +112,232 @@ impl Went {
         match self {
             Self::Sent(id) | Self::Queued(id) | Self::Started(id) => Some(*id),
             Self::StartedTask { session, .. } => Some(*session),
-            Self::Paused => None,
+            Self::Paused(_) => None,
         }
     }
 }
 
 impl Core {
-    /// Runs `kept`, read at `now` as due or asked for: takes the run off its row, if the row
-    /// still stands, then sends it, or counts it as missed or skipped.
-    pub(super) async fn run_schedule(self: &Arc<Self>, kept: Kept, now: i64) -> Result<()> {
-        let schedule = kept.schedule;
-        if let Some(asked) = kept.asked_at {
+    /// Runs `kept`, read at `now` as due or asked for, and says whether it did anything: a run
+    /// left for a later look did not.
+    pub(super) async fn run_schedule(self: &Arc<Self>, kept: Kept, now: i64) -> Result<bool> {
+        let Kept { schedule, asked_at } = kept;
+        if let Some(asked) = asked_at {
             return self.run_asked(&schedule, asked, now).await;
         }
         let Some(due) = schedule.next_at else {
-            return Ok(());
+            return Ok(false);
         };
-        let run = times::run_of(&schedule.rule, due, now, &TimeZone::system());
-        match run {
-            Run::Missed { count, next } => {
-                let taken = Taken {
-                    next,
-                    at: now,
-                    last: Some(MISSED),
-                    missed: count,
-                };
-                self.pass_over(schedule.id, due, &taken)
-            }
-            Run::Goes { next, .. } if self.previous_busy(&schedule) => {
-                let taken = Taken {
-                    next,
-                    at: now,
-                    last: Some(SKIPPED),
-                    missed: 1,
-                };
-                self.pass_over(schedule.id, due, &taken)
-            }
-            Run::Goes { late, next } => {
-                let scheduled = Scheduled {
-                    schedule: schedule.id,
-                    due,
-                    late,
-                };
-                self.run_due(&schedule, scheduled, next, now).await
-            }
-        }
+        self.run_due(&schedule, due, now).await
     }
 
-    /// Takes the run `scheduled` off `schedule`'s row, moving it on to `next`, if the row still
-    /// says it is due, and sends it.
-    async fn run_due(
-        self: &Arc<Self>,
-        schedule: &Schedule,
-        scheduled: Scheduled,
-        next: Option<i64>,
-        now: i64,
-    ) -> Result<()> {
+    /// Runs `schedule`'s run due at `due`: missed and counted, paused for its place, left for
+    /// a later look, skipped while its last run works, or taken and sent.
+    async fn run_due(self: &Arc<Self>, schedule: &Schedule, due: i64, now: i64) -> Result<bool> {
+        let (late, next) = match times::run_of(&schedule.rule, due, now, &TimeZone::system()) {
+            // A missed run sends nothing, wherever it goes.
+            Run::Missed { count, next } => {
+                self.pass_over(schedule.id, due, (next, now, MISSED, count))?;
+                return Ok(true);
+            }
+            Run::Goes { late, next } => (late, next),
+        };
+        match self.blocked(&schedule.target) {
+            Blocked::Waits => return Ok(false),
+            Blocked::Pause(why) => {
+                let paused = self.store().schedule_pause_due(
+                    schedule.id,
+                    due,
+                    &why,
+                    (now, &not_sent(&why)),
+                )?;
+                self.told_paused(schedule.id, paused, &why);
+                return Ok(true);
+            }
+            Blocked::No => {}
+        }
+        if self.previous_busy(schedule) {
+            self.pass_over(schedule.id, due, (next, now, SKIPPED, 1))?;
+            return Ok(true);
+        }
         let taken = Taken {
             next,
             at: now,
             last: None,
             missed: 0,
         };
-        if !self
+        let took = self
             .store()
-            .schedule_take_if_due(schedule.id, scheduled.due, &taken)?
-        {
-            return Ok(());
-        }
-        self.deliver_and_record(schedule, scheduled, now).await
+            .schedule_take_if_due(schedule.id, due, &taken)?;
+        let scheduled = Scheduled {
+            schedule: schedule.id,
+            due,
+            late,
+        };
+        self.deliver_took(schedule, took, scheduled, now).await?;
+        Ok(true)
     }
 
-    /// Takes the run due at `due` off schedule `id` as `taken` says, sending nothing.
-    fn pass_over(&self, id: i64, due: i64, taken: &Taken<'_>) -> Result<()> {
-        if self.store().schedule_take_if_due(id, due, taken)? {
+    /// Takes the run due at `due` off schedule `id`, moved on as `passed` says, and sends
+    /// nothing.
+    fn pass_over(&self, id: i64, due: i64, passed: PassedOver<'_>) -> Result<()> {
+        let (next, at, last, missed) = passed;
+        let taken = Taken {
+            next,
+            at,
+            last: Some(last),
+            missed,
+        };
+        if self.store().schedule_take_if_due(id, due, &taken)? != Took::Left {
             self.schedules_changed();
         }
         Ok(())
     }
 
-    /// Sends the run the user asked for at `asked`, if it is still asked for: whatever the
-    /// previous run is doing, since they asked.
-    async fn run_asked(self: &Arc<Self>, schedule: &Schedule, asked: i64, now: i64) -> Result<()> {
-        let once = schedule.rule.is_once();
-        if !self
-            .store()
-            .schedule_take_asked(schedule.id, asked, now, once)?
-        {
-            return Ok(());
-        }
-        let scheduled = Scheduled {
-            schedule: schedule.id,
-            due: asked,
-            late: false,
-        };
-        self.deliver_and_record(schedule, scheduled, now).await
-    }
-
-    /// Sends `schedule`'s prompt as its run `scheduled`, and writes how it went on its row.
-    async fn deliver_and_record(
+    /// Sends the run the user asked for at `asked`, whatever the previous run is doing, since
+    /// they asked, unless its place is closed or gone. Asked for when a repeating run was due,
+    /// it is that run: the schedule moves on, and nothing is counted as missed.
+    async fn run_asked(
         self: &Arc<Self>,
         schedule: &Schedule,
+        asked: i64,
+        now: i64,
+    ) -> Result<bool> {
+        match self.blocked(&schedule.target) {
+            Blocked::Waits => return Ok(false),
+            Blocked::Pause(why) => {
+                self.pause_asked(schedule, asked, &why, now)?;
+                return Ok(true);
+            }
+            Blocked::No => {}
+        }
+        let once = schedule.rule.is_once();
+        let folded = schedule
+            .next_at
+            .filter(|due| !once && *due <= now && now - due <= GRACE);
+        let zone = TimeZone::system();
+        let next = folded.and_then(|_| times::next_after(&schedule.rule, now, &zone));
+        let asking = Asking {
+            asked,
+            at: now,
+            once,
+            folded,
+            next,
+        };
+        let took = self.store().schedule_take_asked(schedule.id, &asking)?;
+        let scheduled = Scheduled {
+            schedule: schedule.id,
+            due: folded.unwrap_or(asked),
+            late: false,
+        };
+        self.deliver_took(schedule, took, scheduled, now).await?;
+        Ok(true)
+    }
+
+    /// Drops the run the user asked for at `asked` off `schedule`, whose place is closed or
+    /// gone, and pauses it for `why`, telling the user if it was not paused already.
+    fn pause_asked(&self, schedule: &Schedule, asked: i64, why: &str, now: i64) -> Result<()> {
+        let last = not_sent(why);
+        let dropped = self
+            .store()
+            .schedule_pause_asked(schedule.id, asked, why, (now, &last))?;
+        if dropped && schedule.paused.is_none() {
+            self.told_paused(schedule.id, true, why);
+        } else if dropped {
+            self.schedules_changed();
+        }
+        Ok(())
+    }
+
+    /// Tells every front end that schedule `id` was paused for `why`, once: when `paused`
+    /// says this pause is the one that paused it.
+    fn told_paused(&self, id: i64, paused: bool, why: &str) {
+        if !paused {
+            return;
+        }
+        let why = why.to_string();
+        self.live
+            .publish_apart(AgentEvent::SchedulePaused { schedule: id, why });
+        self.schedules_changed();
+    }
+
+    /// Whether a run into `target` can be taken now: not into a closed or gone place, nor a
+    /// new session that cannot start; not yet into a task another Swarmed sets up.
+    fn blocked(&self, target: &ScheduleTarget) -> Blocked {
+        match target {
+            ScheduleTarget::Session { session_id } => self.session_blocked(*session_id),
+            ScheduleTarget::NewSession { task_id, start } => self.task_blocked(*task_id, start),
+            ScheduleTarget::NewTask { project_id, start } => {
+                self.repository_blocked(*project_id, start)
+            }
+        }
+    }
+
+    /// Whether a task with a session as `start` says can be started in repository `id`.
+    fn repository_blocked(&self, id: i64, start: &SessionSetup) -> Blocked {
+        if !matches!(self.store().project_by_id(id), Ok(Some(_))) {
+            return Blocked::Pause(REPOSITORY_GONE.to_string());
+        }
+        self.start_blocked(start)
+    }
+
+    /// Whether session `id` can be written to: there, open, and in a task not removed.
+    fn session_blocked(&self, id: i64) -> Blocked {
+        let Ok(session) = self.session(id) else {
+            return Blocked::Pause(SESSION_GONE.to_string());
+        };
+        if self.store().session_is_closed(id).unwrap_or(false) {
+            return Blocked::Pause(SESSION_CLOSED.to_string());
+        }
+        if self.live_task(session.task_id).is_err() {
+            return Blocked::Pause(TASK_REMOVED.to_string());
+        }
+        Blocked::No
+    }
+
+    /// Whether a session as `start` says can be made in task `task_id` now.
+    fn task_blocked(&self, task_id: i64, start: &SessionSetup) -> Blocked {
+        let Ok(task) = self.live_task(task_id) else {
+            return Blocked::Pause(TASK_REMOVED.to_string());
+        };
+        if matches!(self.setting_up(&task), Some(SettingUp::Elsewhere)) {
+            return Blocked::Waits;
+        }
+        self.start_blocked(start)
+    }
+
+    /// Whether a session as `start` says can start: its agent and role are there.
+    fn start_blocked(&self, start: &SessionSetup) -> Blocked {
+        match self.setup_checked(start) {
+            Ok(()) => Blocked::No,
+            Err(error) => Blocked::Pause(format!("{START_FAILED}: {error}")),
+        }
+    }
+
+    /// Sends the run `took` holds, as `schedule`'s run `scheduled`, and writes how it went on
+    /// its row. Nothing taken sends nothing.
+    async fn deliver_took(
+        self: &Arc<Self>,
+        schedule: &Schedule,
+        took: Took,
         scheduled: Scheduled,
         now: i64,
     ) -> Result<()> {
-        let went = self.schedule_deliver(schedule, scheduled).await;
+        let run = match took {
+            Took::Left => return Ok(()),
+            Took::Unreadable => {
+                self.store().schedule_ran(schedule.id, UNREADABLE, None)?;
+                self.schedules_changed();
+                return Ok(());
+            }
+            Took::Taken(run) => Schedule {
+                prompt: run.prompt,
+                rule: run.rule,
+                target: run.target,
+                ..schedule.clone()
+            },
+        };
+        let went = self.schedule_deliver(&run, scheduled).await;
         let late = scheduled.late.then(|| times::lateness(now - scheduled.due));
         let (last, session) = match went {
             Ok(went) => (went.said(late.as_deref()), went.session()),
@@ -192,12 +359,13 @@ impl Core {
             ..Origin::default()
         };
         let prompt = schedule.prompt.as_str();
+        let id = schedule.id;
         match &schedule.target {
             ScheduleTarget::Session { session_id } => {
-                self.deliver_into(schedule.id, *session_id, prompt, origin)
+                self.deliver_into(id, *session_id, prompt, origin)
             }
             ScheduleTarget::NewSession { task_id, start } => {
-                self.deliver_new_session(*task_id, start, prompt, origin)
+                self.deliver_new_session(id, (*task_id, start), prompt, origin)
             }
             ScheduleTarget::NewTask { project_id, start } => {
                 self.deliver_new_task(*project_id, start, prompt, scheduled)
@@ -206,12 +374,11 @@ impl Core {
         }
     }
 
-    /// Sends `prompt` into session `id`: at once if it is idle, starting its agent, else last
-    /// in its queue. A closed session pauses schedule `schedule` instead, and the user is told.
+    /// Sends `prompt`, schedule `schedule`'s, through session `id`'s queue, starting its agent
+    /// if it is not running. One another Swarmed runs keeps it until that run is over.
     fn deliver_into(&self, schedule: i64, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
-        if self.store().session_is_closed(id)? {
-            self.pause_for(schedule, SESSION_CLOSED)?;
-            return Ok(Went::Paused);
+        if self.session(id)?.title.is_empty() {
+            self.name_later(id, prompt);
         }
         if self.runs_elsewhere(id) {
             self.wait_last(id, prompt, origin)?;
@@ -219,17 +386,27 @@ impl Core {
             return Ok(Went::Queued(id));
         }
         self.session_start(id, Auth::default())?;
+        self.through_queue(schedule, id, prompt, origin)
+    }
+
+    /// Puts `prompt` last in session `id`'s queue and, if the session is idle, sends from its
+    /// queue as a turn's end does: not while its task's setup here holds it. Says whether
+    /// schedule `schedule`'s message left the queue.
+    fn through_queue(&self, schedule: i64, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
         // Held until the message has gone or waits: a turn that ends meanwhile sends it then.
         let _pressing = self.live.queues.pressing();
+        self.wait_last(id, prompt, origin)?;
         let busy = self
             .session(id)
             .is_ok_and(|session| is_busy_status(session.status));
-        if busy {
-            self.wait_last(id, prompt, origin)?;
-            return Ok(Went::Queued(id));
+        if !busy {
+            queue::send_next_by_itself(&self.outbox(), id)?;
         }
-        self.send_as(id, prompt, origin)?;
-        Ok(Went::Sent(id))
+        if self.live.queues.holds_scheduled(id, schedule) {
+            Ok(Went::Queued(id))
+        } else {
+            Ok(Went::Sent(id))
+        }
     }
 
     /// Puts `prompt` last in session `id`'s queue, behind what the user queued.
@@ -239,23 +416,14 @@ impl Core {
         queue::publish(&self.store, &self.live, id)
     }
 
-    /// Pauses schedule `id` for `why`, and tells every front end once: one paused already is
-    /// left as it is.
-    fn pause_for(&self, id: i64, why: &str) -> Result<()> {
-        if self.store().schedule_pause_if_running(id, why)? {
-            let why = why.to_string();
-            self.live
-                .publish_apart(AgentEvent::SchedulePaused { schedule: id, why });
-        }
-        Ok(())
-    }
-
-    /// Makes a session in task `task_id` as `start` says and sends it `prompt`; while the task
-    /// is set up here, the prompt waits for the setup instead, as a new task's does.
+    /// Makes a session in task `task_id` as `start` says and sends it `prompt`, schedule
+    /// `schedule`'s; while the task is set up here, the prompt waits for the setup instead, as
+    /// a new task's does. A session that cannot start, or be sent the prompt, is deleted, and
+    /// the schedule paused.
     fn deliver_new_session(
         &self,
-        task_id: i64,
-        start: &SessionSetup,
+        schedule: i64,
+        (task_id, start): (i64, &SessionSetup),
         prompt: &str,
         origin: Origin,
     ) -> Result<Went> {
@@ -267,9 +435,24 @@ impl Core {
             self.keep_for_setup(task.id, session.id, prompt, origin)?;
             return Ok(Went::Started(session.id));
         }
-        self.session_start(session.id, Auth::default())?;
-        self.send_as(session.id, prompt, origin)?;
-        Ok(Went::Started(session.id))
+        let sent = self
+            .session_start(session.id, Auth::default())
+            .and_then(|()| self.through_queue(schedule, session.id, prompt, origin));
+        match sent {
+            Ok(_) => Ok(Went::Started(session.id)),
+            Err(error) => self.start_failed(schedule, session.id, &error),
+        }
+    }
+
+    /// Deletes `session`, which a run of schedule `schedule` made and could not start or send
+    /// to, and pauses the schedule, saying `error`, once.
+    fn start_failed(&self, schedule: i64, session: i64, error: &Error) -> Result<Went> {
+        // An error only means it is gone already.
+        self.session_delete(session).ok();
+        let why = format!("{START_FAILED}: {error}");
+        let paused = self.store().schedule_pause_if_running(schedule, &why)?;
+        self.told_paused(schedule, paused, &why);
+        Ok(Went::Paused(why))
     }
 
     /// Starts a task in repository `project_id` as the window's New task does, in the
@@ -394,7 +577,9 @@ mod tests {
         };
         assert_eq!(task.said(Some("3 h")), "Started task fix-login, 3 h late");
         assert_eq!(task.session(), Some(43));
-        assert_eq!(Went::Paused.said(None), "Not sent: its session is closed");
-        assert_eq!(Went::Paused.session(), None);
+        let paused = Went::Paused(SESSION_CLOSED.to_string());
+        assert_eq!(paused.said(None), "Not sent: its session is closed");
+        assert_eq!(paused.session(), None);
+        assert_eq!(lowered(""), "");
     }
 }
