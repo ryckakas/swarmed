@@ -18,6 +18,7 @@ mod setup;
 mod snooze;
 mod terminal;
 mod times;
+mod watch;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -37,6 +38,7 @@ use swarmed_core::{
     MarkColour, McpServerView, NewTaskOptions, Paths, RemoveOptions, Settings, SetupStatus, Task,
 };
 use terminal::TerminalCommand;
+use watch::WatchCommand;
 
 /// Swarmed: coding agents side by side, each in a git worktree of its own.
 #[derive(Debug, Parser)]
@@ -139,6 +141,10 @@ enum Command {
     /// one. Only the app sends them, while it runs.
     #[command(subcommand)]
     Schedule(ScheduleCommand),
+    /// Manage watches: prompts started when something happens on GitHub, a failed run, a new
+    /// issue or a new pull request. Only the app looks, while it runs, with your own `gh`.
+    #[command(subcommand)]
+    Watch(WatchCommand),
     /// Show or replace your custom layout: sizes, spacing, fonts and colours of your own; turn
     /// your own stylesheet on or off.
     #[command(subcommand)]
@@ -605,6 +611,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Rules { set } => rules(core, set),
         Command::Action(command) => action::run(core, command),
         Command::Schedule(command) => schedule::run(core, command),
+        Command::Watch(command) => watch::run(core, command),
         Command::Layout(command) => layout::run(core, &command),
         Command::Terminal(command) => terminal::run(core, &command),
         Command::Search { query } => search(core, &query),

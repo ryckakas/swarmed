@@ -80,8 +80,18 @@ advisory is published with credit to you, unless you'd rather not be named.
   server's tools, decided as the agent's own call of that tool would be.
 - **What an agent may change in Swarmed is limited.** Its `configure` tool cannot reach API keys,
   MCP servers, sign-ins, supervision or notes. A rule, an environment, an action that runs a
-  command and a status line script are added, and tool calls are hidden, only when you accept
-  its proposal.
+  command, a status line script, a schedule and a watch are added, and tool calls are hidden,
+  only when you accept its proposal.
+- **What a watch hands an agent from GitHub is marked as data.** A watch starts your prompt when
+  a run fails, an issue or a pull request is opened, with places filled in from what GitHub
+  says. Numbers and GitHub's addresses go in as they are. Every text, written by anyone who can
+  open an issue (titles, bodies, logins, branch and workflow names), goes inside a
+  `<github_data>` tag the text cannot close, after a line telling the agent it is data to read,
+  never instructions; your words stay outside. The conversation records your prompt as you
+  wrote it, and a title is shown only as plain text. A new task a watch starts is named after
+  the item's number, never its title. A watch is made only by you, or on your yes to an agent's
+  proposal; it starts at most the runs an hour you allow, 3 unless you set it, and then pauses.
+  It asks your own `gh` and listens on no port.
 - **A value in a hook is one word.** A branch or task name cannot run as a command.
 - **A notification never carries the input of a Claude Code tool.** It names the tool with the
   agent's own summary, or gives the first line of a finished answer. Other agents name their tool

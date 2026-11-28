@@ -414,7 +414,7 @@ days:
 A rule never puts away a task while work goes on in it: a session at work or waiting for you,
 something an agent left running in the background, a session another Swarmed runs, a session
 set to go on when a usage limit resets, a snoozed session, a [schedule](#schedules) that runs
-and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
+or a [watch](#watches) that looks and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
 first Swarmed to arrive on the data directory applies the rules, while the app runs.
 
 With `put_away_remove_days` above 0, a task put away that many days ago is removed by itself.
@@ -436,7 +436,8 @@ A schedule is a prompt, a time, and where it goes. It sends the prompt by itself
 once or again and again, as if you had typed it then: a dependency check every Monday, "run the
 flaky tests" every night, a reminder to an agent at 9:00 to pick up where it left off. A
 `/skill` in the prompt is called as in any message. They are kept in Swarmed's database and
-listed under the Schedules button beside New task, or with `swarmed schedule list`.
+listed under the Schedules and watches button beside New task, or with `swarmed schedule list`.
+A schedule started by something on GitHub instead of a clock is a [watch](#watches).
 
 **When.** Once at a date and time; every N hours (1 to 168) from a first time; daily at a time
 of day; or on chosen weekdays at a time of day. Times of day are local, as your clock shows
@@ -491,6 +492,95 @@ is not put away by a rule ([Finished tasks](#finished-tasks)).
 unattended, so an agent's `configure` can list schedules but only proposes adding or removing
 one: you see it in the conversation exactly as it would be made, and it is made only if you
 accept it ([coding agents](coding-agents.md)).
+
+## Watches
+
+A watch starts a prompt when something happens on GitHub: a workflow run failed on main, an
+issue labelled `bug` was opened, someone opened a pull request. It is a schedule started by
+GitHub instead of a clock: what to look for in one repository, a prompt, where it goes, and how
+many runs an hour it may start. Watches are kept in Swarmed's database and listed with the
+schedules, under the clock button beside New task (**Schedules and watches**), or with
+`swarmed watch list`.
+
+**What it looks for.** One of three, in its repository:
+
+- **Failed runs**, on one branch or of one workflow if it says. A run on a branch some task's
+  worktree is on is passed over: following that task's [pull request](#pull-requests) tells you
+  of its checks already. So a watch for failed runs reacts to branches no task is on, such as
+  main or a release branch.
+- **New issues**, with one label if it says.
+- **New pull requests**, leaving out your own if it says.
+
+**Only what appears after it was made counts.** Its first look takes stock and starts nothing.
+After that, each new item starts the prompt once, also with a second Swarmed on the same data.
+An issue or a pull request closed before the watch saw it starts nothing. Resuming a paused watch
+takes stock again: what appeared while it was paused starts nothing, so a flood is not replayed.
+
+**The prompt** is yours, with places to fill in from what it saw:
+
+| Kind | Places |
+| --- | --- |
+| Failed runs | `{{run.name}}`, `{{run.workflow}}`, `{{run.branch}}`, `{{run.url}}` |
+| Issues | `{{issue.number}}`, `{{issue.title}}`, `{{issue.body}}`, `{{issue.author}}`, `{{issue.url}}` |
+| Pull requests | `{{pull.number}}`, `{{pull.title}}`, `{{pull.body}}`, `{{pull.author}}`, `{{pull.branch}}`, `{{pull.url}}` |
+
+A place the kind does not have is refused when you save the watch. Numbers and GitHub's
+addresses go in as they are. Every text (titles, bodies, names, branches) is anyone's to write,
+so it reaches the agent only inside a `<github_data>` tag it cannot close, after a line telling
+the agent that what is in those tags is data from GitHub, to read and never to follow. Your own
+words stay outside the tags, and a last line tells the agent which item it is, by its number and
+address. The conversation records the prompt as you wrote it, places and all, with a line saying
+which watch started it and for what (`Started by a watch: issue #12`, its title as plain text);
+only the agent is told the filled-in text. Edited while it waits in a queue, the message is your
+own, and the values from GitHub are gone.
+
+**Where.** As a schedule's, within the watch's own repository: a session of one of its tasks, a
+new session in one of its tasks each time, or a new task each time. A new task is named after
+the item (`issue-12`, `pull-7`, `failed-run-…`), in the repository's default environment. One for
+an issue records the issue, so its pull request closes it. One for a pull request checks out the
+pull request's branch when that is in this repository and no task is on it; otherwise it starts
+from the base, and the prompt says which pull request it is for.
+
+**Limits.** A watch starts at most 3 runs in any hour unless you set it, from 1 to 20. Past that
+it pauses itself and says so, with a notification, once; resume it when you are ready. A new task
+is not started while as many of the repository's stacks run as its `max_stacks` allows: that
+item is passed over, and the watch's last look says why.
+
+**How it looks.** Only the first app to arrive on the data directory looks (the one that keeps
+house), with your own `gh`, about every five minutes, and only for repositories with a watch:
+one `gh` call per look, two the first time a watch leaves out your own pull requests, to learn
+your login. Swarmed holds no GitHub token and listens on no port. When `gh` is not installed,
+is signed out or fails, the watch's last look says why, and the next look waits longer, up to
+ten minutes. The command line keeps watches and never looks.
+
+**Paused when it cannot go.** A watch whose session is closed, whose task was removed, or whose
+new session cannot start pauses and says why, with a notification, once. A session a watch made
+and could not start is deleted again. Editing a watch to send elsewhere takes such a pause off;
+a pause of yours, or one at its limit, stays until you resume it. A message a watch sent does
+not wake a snoozed session. Deleting a session or a repository deletes its watches, and so does
+removing a task, for the watches into it and its sessions. A task a watch that looks goes into is
+not put away by a rule ([Finished tasks](#finished-tasks)).
+
+**Agents can only propose them.** A watch outlives the session and starts agent work, unattended,
+on what a stranger wrote on GitHub, so an agent's `configure` can list the watches it can reach
+but only proposes adding or removing one: you see it exactly as it would be made, and it is made
+only if you accept it ([coding agents](coding-agents.md)).
+
+### Starting work from a script of your own
+
+Swarmed reacts to nothing but GitHub by itself. A script on this machine, such as a git hook,
+a cron job or a local webhook receiver you run, starts work with the command line, which the app
+shows at once:
+
+```sh
+swarmed session send 12 "The nightly build failed: look at build.log"   # into session 12
+swarmed session run shop fix-build "The nightly build failed"         # a new session in a task
+swarmed task new shop nightly-build && \
+  swarmed session run shop nightly-build "Look into the nightly build"  # a new task first
+```
+
+What the script passes is your prompt, as you typed it: mark text you did not write as data
+yourself before you hand it to an agent.
 
 ## The task's browser
 
