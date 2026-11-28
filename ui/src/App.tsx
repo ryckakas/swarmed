@@ -26,6 +26,7 @@ import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StylesheetNotice } from "./components/StylesheetNotice";
 import { TaskPanel } from "./components/TaskPanel";
 import { UsageNotice } from "./components/UsageNotice";
+import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
 import { PANEL_WIDTH, sidebarOf, widestPanel } from "./resize";
 import { connect, useStore } from "./store";
@@ -120,6 +121,7 @@ export function App() {
             <SnoozeDialog />
             <SchedulesDialog />
             <ScheduleDialog />
+            <WatchDialog />
             <EnvironmentsDialog />
             <IssuesDialog />
             <CloudDialog />

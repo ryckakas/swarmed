@@ -208,6 +208,25 @@ describe("toItems", () => {
         expect(items[1]).not.toHaveProperty("scheduled");
     });
 
+    it("marks a message a watch sent, its prompt as written, and no typed one", () => {
+        const watched = {
+            watch: 3,
+            kind: "issue" as const,
+            number: 12,
+            url: "https://github.com/o/r/issues/12",
+            title: "Login loops",
+        };
+        const items = toItems([
+            { type: "user_message", text: "Fix {{issue.title}}", watched },
+            { type: "user_message", text: "typed" },
+        ]);
+        expect(items).toMatchObject([
+            { kind: "user", text: "Fix {{issue.title}}", watched },
+            { kind: "user" },
+        ]);
+        expect(items[1]).not.toHaveProperty("watched");
+    });
+
     it("describes what a session loaded", () => {
         const [item] = toItems([
             {

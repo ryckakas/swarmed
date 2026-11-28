@@ -6,6 +6,7 @@ import type {
     ScreenSection,
     Tokens,
     ToolCalls,
+    Watched,
 } from "./api/types";
 import type { ListedElement } from "./elements";
 import { type GitHubMentioned, splitMentioned } from "./githubMentions";
@@ -42,6 +43,8 @@ export type Item =
           atReset: boolean;
           /** The schedule that sent it, when it was due, and whether it went late; absent if typed. */
           scheduled?: Scheduled;
+          /** What a watch saw that sent it, its title GitHub's: plain text only; absent if typed. */
+          watched?: Watched;
           /** What apps shown in the conversation left for the agent with it. */
           contexts?: SentContext[];
       }
@@ -280,6 +283,7 @@ interface MessageFrom {
     remote: boolean;
     atReset: boolean;
     scheduled?: Scheduled;
+    watched?: Watched;
 }
 
 /** A message as the transcript shows it: the user's own, or one another session left. */
@@ -332,6 +336,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
                 remote: event.remote === true,
                 atReset: event.at_reset === true,
                 ...(event.scheduled === undefined ? {} : { scheduled: event.scheduled }),
+                ...(event.watched === undefined ? {} : { watched: event.watched }),
             });
         case "text":
             return { kind: "text", key, text: event.text, streaming: false };

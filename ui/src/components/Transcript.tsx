@@ -40,6 +40,7 @@ import { useRedrawAt } from "../useRedrawAt";
 import { useRoll } from "../useRoll";
 import { useScrollSpot } from "../useScrollSpot";
 import { useWords } from "../useWords";
+import { watchedSaid } from "../watches";
 import type { Words } from "../wording";
 import { activityWords, pickWord, wordsFor } from "../wording";
 import { SentContexts } from "./AppContexts";
@@ -404,6 +405,8 @@ function UserSaid(props: {
             {item.scheduled && (
                 <p className="said-from">{scheduledSaid(item.scheduled, new Date())}</p>
             )}
+            {/* Its title is anyone's on GitHub: text alone, never Markdown, links or mentions. */}
+            {item.watched && <p className="said-from">{watchedSaid(item.watched)}</p>}
             <Said text={item.text} mentioned={{ ...item, sessionId }} />
             <MentionList
                 sessions={mentionedApart(item.text, item.sessions)}

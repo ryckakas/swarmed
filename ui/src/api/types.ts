@@ -360,6 +360,74 @@ export interface Scheduled {
     late: boolean;
 }
 
+/** What a watch looks for on GitHub, in its repository (`watches.rs`). */
+export type WatchFor =
+    /** Workflow runs that failed, on `branch` and of `workflow` if they say. */
+    | { kind: "failed_runs"; branch?: string | null; workflow?: string | null }
+    /** Issues opened, with `label` if it says. */
+    | { kind: "issues"; label?: string | null }
+    /** Pull requests opened, leaving out the user's own with `not_mine`. */
+    | { kind: "pulls"; not_mine?: boolean };
+
+/** What a watch saw on GitHub; `other` for a kind a newer Swarmed knows. */
+export type WatchedKind = "run" | "issue" | "pull" | "other";
+
+/**
+ * What marks a message a watch sent: the watch, what it saw by its number or run id, where that
+ * is, and its title, which anyone on GitHub wrote: drawn as plain text only, never as Markdown.
+ */
+export interface Watched {
+    watch: number;
+    kind: WatchedKind;
+    number: number;
+    url: string;
+    title: string;
+}
+
+/** A watch as it is made or changed: its repository, what it looks for, a prompt and where. */
+export interface NewWatch {
+    project_id: number;
+    looks_for: WatchFor;
+    /** The prompt as the user wrote it, with places to fill in such as `{{issue.title}}`. */
+    prompt: string;
+    /** Where, within its repository. */
+    target: ScheduleTarget;
+    /** How many runs it may start in any hour, 1 to 20. */
+    per_hour: number;
+}
+
+/** One run a watch started, or tried to. */
+export interface WatchRun {
+    at: number;
+    kind: WatchedKind;
+    number: number;
+    /** What GitHub calls it: plain text only. */
+    title: string;
+    url: string;
+    /** How it went, in words: "Sent", "Started task issue-12", "Failed: …". */
+    went: string;
+    session_id: number | null;
+    task_id: number | null;
+}
+
+/** A watch as the core keeps it. */
+export interface Watch extends NewWatch {
+    id: number;
+    /** Its repository's name. */
+    project: string;
+    /** Where it goes, in words: "A new task in storefront". */
+    where: string;
+    /** Why it is paused, in words; `null` while it looks. */
+    paused: string | null;
+    /** When it last looked, in seconds since 1970; `null` before its first look. */
+    looked_at: number | null;
+    /** How its last look went, in words: "Took stock: …", "Nothing new", "Could not look: …". */
+    look: string | null;
+    /** The runs it started, the latest first, a few at most. */
+    started: WatchRun[];
+    created_at: number;
+}
+
 /** What the agents report their work has cost, in US dollars at API prices. */
 export interface Costs {
     today: number;
@@ -1029,6 +1097,8 @@ export interface QueuedMessage {
     at_reset?: boolean;
     /** The schedule that put it there, if one did. */
     scheduled?: Scheduled;
+    /** What a watch saw that put it there, if one did; `text` is the prompt as written. */
+    watched?: Watched;
 }
 
 /** What a new task and its first session are called, as a model named them. */
@@ -1430,6 +1500,8 @@ export type AgentEvent =
           at_reset?: boolean;
           from_session?: number;
           scheduled?: Scheduled;
+          /** What a watch saw that sent it; `text` is then the prompt as written, unfilled. */
+          watched?: Watched;
       }
     | {
           type: "init";
@@ -1483,7 +1555,8 @@ export type AgentEvent =
     /**
      * Swarmed's configuration was changed, from a session or, with session id 0 and the kind
      * `file`, in one of its files on disk: what was read of it is out of date. With session id 0
-     * and the kind `schedule`, the schedules changed or one ran, here or in another Swarmed.
+     * and the kind `schedule`, the schedules changed or one ran, here or in another Swarmed; with
+     * `watch`, the watches changed or one looked.
      */
     | { type: "config_changed"; kind: string }
     /** The session got a mark, or lost the one it had when `colour` is `null`. */
@@ -1508,6 +1581,11 @@ export type AgentEvent =
      * says so. It belongs to no session: it comes with session id 0, and is never stored.
      */
     | { type: "schedule_paused"; schedule: number; why: string }
+    /**
+     * A watch paused by itself: at its limit for the hour, or what it sends into is closed or
+     * gone. Like `schedule_paused`, it comes with session id 0, and is never stored.
+     */
+    | { type: "watch_paused"; watch: number; why: string }
     /**
      * What a Claude Code session heard changed the account's usage. It belongs to no session:
      * it comes with session id 0, and every session shows it.
