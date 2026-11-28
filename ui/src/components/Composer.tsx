@@ -109,6 +109,7 @@ function appContextsFor(id: number, typed: string): AppContext[] {
 /**
  * The message box of an existing session. What it holds is the session's draft in the store,
  * so it is still there after another session was opened, and no other session sees it.
+ * Feedback on a pending plan replaces that waiting turn only when the user chose Propose changes.
  */
 export function Composer({ session }: { session: Session }) {
     const words = useWords();
@@ -122,6 +123,7 @@ export function Composer({ session }: { session: Session }) {
     const toggleTerminal = useStore((state) => state.toggleTerminal);
     const report = useStore((state) => state.report);
     const input = useRef<HTMLTextAreaElement>(null);
+    const revision = usePlanRevision(id, input);
     const recalling = useRecall(id, session.spawned, draft);
     const busy = waitsItsTurn(status);
     const commands = useSlashCommands(id, status);
@@ -150,7 +152,7 @@ export function Composer({ session }: { session: Session }) {
         editDraft(id, NO_DRAFT);
         recalling.forget();
         // What was pasted large or quoted goes out in full, in place of the token for it.
-        // A busy agent is not interrupted: the message waits its turn, and can still be changed.
+        // Messages wait their turn unless explicitly sent now or as feedback on a pending plan.
         const typed = expandTokens(text.trim());
         // The sessions, pull requests and issues its tokens name, as typed: not a token that is
         // only words of a paste.
@@ -169,7 +171,7 @@ export function Composer({ session }: { session: Session }) {
                 // Kept now: a message that comes back has them as files, not to be kept twice.
                 unsent = { ...draft, files: attached, images: [] };
                 const going = { files: attached, sessions, github, elements };
-                return sendOrQueue(id, message, going, atOnce, now);
+                return sendOrQueue(id, message, going, atOnce, now, revision);
             })
             // Pastes and quotes are only forgotten once they are sent: a message that comes
             // back still has their tokens in it.
@@ -190,6 +192,7 @@ export function Composer({ session }: { session: Session }) {
                 <TerminalPane id={id} busy={busy} />
             ) : (
                 <>
+                    <PlanRevisionNotice sessionId={id} />
                     <MessageQueue sessionId={id} busy={busy} hearsMidTurn={hearsMidTurn} />
                     <AppContextChips sessionId={id} />
                     <ComposerBox
@@ -204,7 +207,11 @@ export function Composer({ session }: { session: Session }) {
                         onSendNow={() => send(true)}
                         onStop={status === "working" ? stop : undefined}
                         canSend={canSend}
-                        placeholder={status === "idle" ? words.reply : PLACEHOLDER[status]}
+                        placeholder={messagePlaceholder(
+                            status,
+                            words.reply,
+                            revision !== undefined,
+                        )}
                         suggestion={busy ? null : suggestion}
                         inputRef={input}
                         commands={commands}
@@ -225,6 +232,45 @@ export function Composer({ session }: { session: Session }) {
                     </ComposerBox>
                 </>
             )}
+        </div>
+    );
+}
+
+function messagePlaceholder(status: Session["status"], reply: string, revising: boolean): string {
+    if (revising) {
+        return "What should change in this plan?";
+    }
+    return status === "idle" ? reply : PLACEHOLDER[status];
+}
+
+/** Gives an explicitly requested composer the keyboard, keeping the draft exactly as typed. */
+function usePlanRevision(id: number, input: RefObject<HTMLTextAreaElement | null>) {
+    const revision = useStore((state) => state.planRevisions[id]);
+    // A fresh intent object lets another click focus the same unchanged draft again.
+    useEffect(() => {
+        if (revision !== undefined) {
+            input.current?.focus();
+        }
+    }, [revision, input]);
+    return revision;
+}
+
+function PlanRevisionNotice({ sessionId }: { sessionId: number }) {
+    const revision = useStore((state) => state.planRevisions[sessionId]);
+    const setPlanRevision = useStore((state) => state.setPlanRevision);
+    if (revision === undefined) {
+        return null;
+    }
+    return (
+        <div className="composer-revision">
+            <span>Send feedback to revise this plan. Plan mode stays on.</span>
+            <button
+                type="button"
+                className="button"
+                onClick={() => setPlanRevision(sessionId, null)}
+            >
+                Cancel
+            </button>
         </div>
     );
 }

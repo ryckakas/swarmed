@@ -10,6 +10,7 @@ import {
     pinTarget,
     targetOf,
 } from "./ordering";
+import { type PlanRevision, revisionPending } from "./pending";
 import { draftOf, messageSent, withEdited } from "./rewind";
 import { type Attached, delivered, githubRead, NO_DRAFT, NOTHING_ATTACHED } from "./sending";
 import { standing } from "./setup";
@@ -25,6 +26,8 @@ import { findSession, findSessionHome } from "./tree";
  * button as much as the message box, must not take an open request away. With `atOnce` it does not wait: for a command
  * Swarmed does itself. With `now` the turn under way is stopped and the message goes ahead of
  * what waits. Rejects if the message could not be handed over.
+ * A composer's `revision` requests that only while its exact plan is still pending, checked
+ * after preparation. Other senders never take a plan request away merely because its box is open.
  */
 export async function sendOrQueue(
     id: number,
@@ -32,6 +35,7 @@ export async function sendOrQueue(
     attached: Attached = NOTHING_ATTACHED,
     atOnce = false,
     now = false,
+    revision?: PlanRevision,
 ): Promise<void> {
     // The pull requests and issues it names are read first, so that sending waits on nothing.
     await githubRead(api, placeOf(id).home?.project.name, attached.github);
@@ -39,7 +43,33 @@ export async function sendOrQueue(
     // sent straight into it would take an open request away.
     const { session, home } = placeOf(id);
     // While its task is set up, a session waits as a busy one does: what is typed goes after.
-    return delivered(api, standing(session?.status, home?.task), id, text, attached, atOnce, now);
+    const state = useStore.getState();
+    const revising =
+        !atOnce &&
+        revision !== undefined &&
+        state.planRevisions[id] === revision &&
+        revisionPending(state.events[id], revision);
+    if (revising) {
+        // Claim it before delivery: another submission cannot stop the same waiting turn twice.
+        state.setPlanRevision(id, null);
+    }
+    try {
+        await delivered(
+            api,
+            standing(session?.status, home?.task),
+            id,
+            text,
+            attached,
+            atOnce,
+            now || revising,
+        );
+    } catch (error) {
+        if (revising && useStore.getState().planRevisions[id] === undefined) {
+            // A failed handover can be tried again, only if this plan still waits.
+            useStore.getState().setPlanRevision(id, revision);
+        }
+        throw error;
+    }
 }
 
 /** Session `id` and where it belongs, as the store has them now. */
