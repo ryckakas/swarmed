@@ -3173,15 +3173,19 @@ class MockAgent {
         // A role that hands its plan on leaves plan mode for its own supervision; one that
         // carries its plan out, for auto mode, as the sample's default supervision is.
         const then = kept ? sampleHandsOnIn(role) : "auto";
-        this.interrupts.set(id, () => {
-            this.decisions.delete(id);
-            this.publish(
-                id,
-                { type: "permission_withdrawn", request_id: `request-${toolId}` },
-                null,
-            );
-            this.publish(id, mockTurnEnd(true), "idle");
-        });
+        // The plan can be stopped only once its request is shown, as `ask` publishes it: stopped
+        // sooner, the request would still arrive, beside the next turn's plan.
+        setTimeout(() => {
+            this.interrupts.set(id, () => {
+                this.decisions.delete(id);
+                this.publish(
+                    id,
+                    { type: "permission_withdrawn", request_id: `request-${toolId}` },
+                    null,
+                );
+                this.publish(id, mockTurnEnd(true), "idle");
+            });
+        }, PACE * 2);
         this.decisions.set(id, (approved) => {
             this.interrupts.delete(id);
             const { content, reply } = planAnswered(approved, kept);

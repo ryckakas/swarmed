@@ -58,6 +58,29 @@ describe("the mock's revised plans", () => {
         ).toBe(true);
         expect(await api.sessionQueue(3)).toEqual([]);
     });
+
+    it("lets a plan be stopped only once its request is shown, so none arrives after its turn", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionConfigure(3, { supervision: "plan", model: null, effort: null });
+        await api.sessionSend(3, "add login");
+        // Sent at once while the plan is still on its way: it waits for the request.
+        await vi.advanceTimersByTimeAsync(100);
+        await api.sessionMessageNow(3, "check invalid passwords");
+        await vi.advanceTimersByTimeAsync(5000);
+        const events = await api.sessionEvents(3);
+        expect(events.some((event) => event.type === "permission_withdrawn")).toBe(false);
+        const open = toItems(events).filter((item) => item.kind === "permission");
+        expect(open).toHaveLength(1);
+        expect(open[0]).toMatchObject({
+            toolName: PLAN_TOOL,
+            input: { plan: expect.stringContaining("add login") },
+        });
+        expect((await sessionOf(api, 3))?.status).toBe("waiting");
+        expect((await api.sessionQueue(3)).map((message) => message.text)).toEqual([
+            "check invalid passwords",
+        ]);
+    });
 });
 
 describe("the mock's notes", () => {
