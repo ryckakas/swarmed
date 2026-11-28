@@ -1400,6 +1400,77 @@ async fn an_approved_plan_ends_plan_mode_and_a_refused_one_keeps_it() {
 }
 
 #[tokio::test]
+async fn plan_feedback_replaces_the_waiting_turn_without_approving_it() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let session = planning_session(&core);
+    core.session_send(session.id, "add a login page")
+        .expect("sends");
+    let (mut request, tool) = permission_request(&mut bus).await;
+    assert_eq!(tool, PLAN_TOOL);
+    let empty = core.session_message_now(session.id, "  ", &Attached::default(), Auth::default());
+    assert!(matches!(empty, Err(Error::EmptyMessage)), "{empty:?}");
+    core.session_enqueue(session.id, "after approval")
+        .expect("queues");
+
+    for feedback in [
+        "keep passwords out of logs",
+        "also test invalid credentials",
+    ] {
+        core.session_message_now(session.id, feedback, &Attached::default(), Auth::default())
+            .expect("sends feedback now");
+        let stopped = turn(&mut bus, session.id).await;
+        assert!(
+            stopped
+                .iter()
+                .any(|event| matches!(event, AgentEvent::TurnDone { is_error: true, .. }))
+        );
+        let (revised, tool) = permission_request(&mut bus).await;
+        assert_eq!(tool, PLAN_TOOL);
+        assert_ne!(request, revised);
+        request = revised;
+        assert_eq!(
+            core.session(session.id).expect("reads").supervision,
+            Supervision::Plan
+        );
+        assert_eq!(
+            core.session_queue(session.id).expect("reads")[0].text,
+            "after approval"
+        );
+        let stored = core.session_events(session.id).expect("reads");
+        assert_eq!(
+            stored
+                .iter()
+                .filter(|event| matches!(
+                    event, AgentEvent::UserMessage { text, .. } if text == feedback
+                ))
+                .count(),
+            1
+        );
+        assert!(stored.iter().any(|event| matches!(
+            event, AgentEvent::PermissionRequest { input, request_id, .. }
+                if request_id == &request && input["plan"].as_str().is_some_and(|plan| plan.contains(feedback))
+        )));
+        assert!(
+            !stored
+                .iter()
+                .any(|event| matches!(event, AgentEvent::SupervisionChanged { .. }))
+        );
+    }
+
+    core.session_allow(session.id, &request).expect("approves");
+    let approved = turn(&mut bus, session.id).await;
+    assert!(approved.contains(&text("carrying out the plan")));
+    assert_eq!(
+        core.session(session.id).expect("reads").supervision,
+        Settings::default().default_supervision
+    );
+    let later = turn(&mut bus, session.id).await;
+    assert!(later.contains(&text("echo: after approval")));
+}
+
+#[tokio::test]
 async fn allowing_an_ordinary_request_leaves_plan_mode_alone() {
     let fx = fixture();
     let core = core_with_task(&fx).await;

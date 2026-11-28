@@ -17,6 +17,7 @@ import {
     withEvent,
     withStreamed,
 } from "./store";
+import { PLAN_TOOL } from "./transcript";
 import { findSession, findSessionHome } from "./tree";
 
 const text = (value: string): AgentEvent => ({ type: "text", text: value });
@@ -27,7 +28,82 @@ const published = (sessionId: number, event: AgentEvent): SessionEvent => ({
 });
 
 beforeEach(() => {
-    useStore.setState({ projects: [], events: {}, selectedSessionId: null, problem: null });
+    useStore.setState({
+        projects: [],
+        events: {},
+        planRevisions: {},
+        selectedSessionId: null,
+        problem: null,
+    });
+});
+
+describe("proposing plan changes", () => {
+    const plan = (requestId: string): AgentEvent => ({
+        type: "permission_request",
+        request_id: requestId,
+        tool_name: PLAN_TOOL,
+        input: { plan: "Read, then change." },
+        description: null,
+    });
+    beforeEach(() => useStore.setState({ events: { 3: [plan("p1")] }, drafts: {} }));
+
+    it("opens the composer without touching its draft or answering, across session switches", async () => {
+        const api = createMockApi();
+        const draft = { text: "already drafted", files: ["/a"], images: [] };
+        useStore.setState({ terminalOpen: true, drafts: { 3: draft } });
+        useStore.getState().proposePlanChanges(3, "p1");
+        expect(useStore.getState().terminalOpen).toBe(false);
+        expect(useStore.getState().drafts[3]).toBe(draft);
+        expect(useStore.getState().events[3]).toEqual([plan("p1")]);
+        const revision = useStore.getState().planRevisions[3];
+        await useStore.getState().open(api, 4);
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().planRevisions[3]).toBe(revision);
+        useStore.getState().proposePlanChanges(3, "p1");
+        expect(useStore.getState().planRevisions[3]).not.toBe(revision);
+        expect(useStore.getState().drafts[3]).toBe(draft);
+        useStore.getState().setPlanRevision(3, null);
+        expect(useStore.getState().planRevisions[3]).toBeUndefined();
+        expect(useStore.getState().drafts[3]).toBe(draft);
+    });
+
+    it("drops stale intent on an answer or a new request, and can revise the next plan", () => {
+        useStore.getState().proposePlanChanges(3, "p1");
+        useStore
+            .getState()
+            .apply(published(3, { type: "permission_answered", request_id: "p1", allowed: false }));
+        expect(useStore.getState().planRevisions).toEqual({});
+        useStore.getState().proposePlanChanges(3, "p1");
+        expect(useStore.getState().planRevisions).toEqual({});
+        useStore.getState().apply(published(3, plan("p2")));
+        useStore.getState().proposePlanChanges(3, "p2");
+        expect(useStore.getState().planRevisions[3]?.requestId).toBe("p2");
+        useStore.getState().apply(
+            published(3, {
+                type: "turn_done",
+                is_error: true,
+                result: null,
+                cost_usd: null,
+                duration_ms: null,
+            }),
+        );
+        expect(useStore.getState().planRevisions).toEqual({});
+    });
+
+    it("forgets revision intent with closed, deleted, and removed sessions", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [3, 4, 5]) {
+            useStore.setState((state) => ({ events: { ...state.events, [id]: [plan("p1")] } }));
+            useStore.getState().proposePlanChanges(id, "p1");
+        }
+        await useStore.getState().deleteSession(api, 4);
+        expect(Object.keys(useStore.getState().planRevisions)).toEqual(["3", "5"]);
+        await useStore.getState().close(api, 5, false);
+        expect(Object.keys(useStore.getState().planRevisions)).toEqual(["3"]);
+        useStore.getState().forgetTasks([2]);
+        expect(useStore.getState().planRevisions).toEqual({});
+    });
 });
 
 describe("appendEvent", () => {
