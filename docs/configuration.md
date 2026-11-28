@@ -436,7 +436,7 @@ A schedule is a prompt, a time, and where it goes. It sends the prompt by itself
 once or again and again, as if you had typed it then: a dependency check every Monday, "run the
 flaky tests" every night, a reminder to an agent at 9:00 to pick up where it left off. A
 `/skill` in the prompt is called as in any message. They are kept in Swarmed's database and
-listed in Settings, or with `swarmed schedule list`.
+listed under the Schedules button beside New task, or with `swarmed schedule list`.
 
 **When.** Once at a date and time; every N hours (1 to 168) from a first time; daily at a time
 of day; or on chosen weekdays at a time of day. Times of day are local, as your clock shows
