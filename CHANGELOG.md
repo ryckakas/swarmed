@@ -15,6 +15,11 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- Long activity messages in the transcript now fit on one line with an ellipsis, keeping the
+  working indicator and running token count visible.
+
 ## [0.4.14] - 2026-11-28
 
 ### Added
