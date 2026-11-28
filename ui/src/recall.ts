@@ -47,16 +47,17 @@ export function recallDirection(
 /**
  * The messages the user sent to a session, newest first, as they typed them: a skill's call as
  * `/name …`, not what it expanded to, what it mentions as tokens, and attached
- * files apart from the text. A message another
- * session left is not the user's and is left out, and the same message sent again right after
- * itself is offered once. So is the first message of a session another one started (`spawned`):
+ * files apart from the text. A message another session left, or one a schedule sent, is not
+ * the user's and is left out, and the same message sent again right after itself is offered
+ * once. So is the first message of a session another one started (`spawned`):
  * the core records what that session's agent wrote, and what it added, as the first message.
  */
 export function sentMessages(events: AgentEvent[], spawned = false): Draft[] {
     const first = spawned ? events.findIndex((event) => event.type === "user_message") : -1;
     const sent: Draft[] = [];
     for (const event of events.filter((_, index) => index !== first).toReversed()) {
-        if (event.type !== "user_message" || isFromSession(event.text)) {
+        const typed = event.type === "user_message" && event.scheduled === undefined;
+        if (!typed || isFromSession(event.text)) {
             continue;
         }
         // Images pasted into it are files of the session's by now, and come back as such; the

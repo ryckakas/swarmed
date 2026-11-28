@@ -1,0 +1,513 @@
+// Schedules: a prompt, a time, and where it goes (`schedules.rs` in the core). Pure, so it can be
+// tested; the list, the editor and Send later only act on it.
+//
+// A schedule sends its prompt once at a date and time, or again and again: every N hours from a
+// first time, daily at a time, or on chosen weekdays at a time, all in local time. It goes into
+// a session (sent at once to an idle one, queued behind a busy one), into a new session of a task
+// each run, or, for a one-off only, into a new task of a repository. The core keeps them, fires
+// them in the Swarmed that keeps house, and says how each run went; the window only shows that
+// (`ruleSaid`, `nextSaid`, `lastSaid`) and builds what the editor sends (`scheduleOf`), refusing
+// in the form what the core would refuse (`formProblem`). A run due while the previous one is
+// still busy is skipped and counted as missed, and a one-off more than a day late is missed,
+// not sent: the core decides both, and the row says so.
+//
+// A message a schedule sent carries `scheduled` (`AgentEvent`'s `user_message`): the transcript
+// says so over it (`scheduledSaid`), ↑ in the message box passes over it, as the user did not
+// type it, and it wakes no snoozed session.
+
+import type {
+    NewSchedule,
+    Project,
+    Schedule,
+    Scheduled,
+    ScheduleRule,
+    ScheduleTarget,
+    SessionSetup,
+    Weekday,
+} from "./api/types";
+import { repositoriesOf } from "./chats";
+import { fieldTime, timeOfField } from "./snooze";
+import { type Words, wordsFor } from "./wording";
+
+/** The days of the week in the order a week is written, Monday first. */
+export const WEEKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/** Each day's short name, as a schedule's line writes it. */
+export const DAY_NAMES: Record<Weekday, string> = {
+    mon: "Mon",
+    tue: "Tue",
+    wed: "Wed",
+    thu: "Thu",
+    fri: "Fri",
+    sat: "Sat",
+    sun: "Sun",
+};
+
+/** The working days, which a schedule on weekdays starts on. */
+const WORKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
+
+/** The most hours apart a repeating schedule runs, as the core allows: a week. */
+export const MOST_HOURS = 168;
+
+/** Short names by `Date.getDay()`, Sunday first, as a date is written. */
+const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** A time, in seconds since 1970, as a local time of day: "09:00". */
+export function clockOf(at: number): string {
+    const date = new Date(at * 1000);
+    return `${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** Whether two dates fall on the same local day. */
+function sameDay(one: Date, other: Date): boolean {
+    return one.toDateString() === other.toDateString();
+}
+
+/** `now`'s local day moved on by `days`. */
+function dayAfter(now: Date, days: number): Date {
+    const day = new Date(now.getTime());
+    day.setDate(day.getDate() + days);
+    return day;
+}
+
+/** A day, local: "Tue 1 Dec", with the year when it is not `now`'s. */
+function dayOf(date: Date, now: Date): string {
+    const day = `${SHORT_DAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+    return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+}
+
+/** A time, in seconds since 1970, as a day and a time of day: "Tue 1 Dec 09:00". */
+export function dayAndTime(at: number, now: Date): string {
+    return `${dayOf(new Date(at * 1000), now)} ${clockOf(at)}`;
+}
+
+/**
+ * A time, in seconds since 1970, as seen from `now`: "today 09:00", "tomorrow 09:00",
+ * "yesterday 09:00", or further off its day and time.
+ */
+export function whenSaid(at: number, now: Date): string {
+    const date = new Date(at * 1000);
+    const near: [Date, string][] = [
+        [now, "today"],
+        [dayAfter(now, 1), "tomorrow"],
+        [dayAfter(now, -1), "yesterday"],
+    ];
+    const named = near.find(([day]) => sameDay(day, date));
+    return named ? `${named[1]} ${clockOf(at)}` : dayAndTime(at, now);
+}
+
+/** Days as a schedule's line lists them, in the week's order: "Mon, Wed". */
+export function daysSaid(days: Weekday[]): string {
+    return WEEKDAYS.filter((day) => days.includes(day))
+        .map((day) => DAY_NAMES[day])
+        .join(", ");
+}
+
+/** When a schedule runs, in words: "Once, Tue 1 Dec 09:00", "Every 6 hours", "Daily at 09:00". */
+export function ruleSaid(rule: ScheduleRule, now: Date): string {
+    switch (rule.kind) {
+        case "once":
+            return `Once, ${dayAndTime(rule.at, now)}`;
+        case "every":
+            return rule.hours === 1 ? "Every hour" : `Every ${rule.hours} hours`;
+        case "daily":
+            return `Daily at ${rule.time}`;
+        case "weekdays":
+            return `Weekdays ${daysSaid(rule.days)} at ${rule.time}`;
+    }
+}
+
+/** When a schedule runs next, in words: "Next today 09:00", or why it does not run again. */
+export function nextSaid(schedule: Schedule, now: Date): string {
+    if (schedule.paused !== null) {
+        return "Paused";
+    }
+    if (schedule.next_at !== null) {
+        return `Next ${whenSaid(schedule.next_at, now)}`;
+    }
+    return schedule.rule.kind === "once" ? "Not again: it ran once" : "No next run";
+}
+
+/** How a schedule's last run went, in words: "Last today 09:00: Sent"; `null` before any. */
+export function lastSaid(schedule: Schedule, now: Date): string | null {
+    if (schedule.last_at === null && schedule.last === null) {
+        return null;
+    }
+    const when = schedule.last_at === null ? "Last" : `Last ${whenSaid(schedule.last_at, now)}`;
+    return schedule.last === null ? when : `${when}: ${schedule.last}`;
+}
+
+/**
+ * Whether a schedule offers Pause or Resume: not a one-off that went or was missed, which has
+ * nothing left to pause.
+ */
+export function pausable(schedule: Schedule): boolean {
+    return schedule.paused !== null || schedule.next_at !== null;
+}
+
+/** How many runs a schedule missed, in words; `null` for none. */
+export function missedSaid(missed: number): string | null {
+    if (missed <= 0) {
+        return null;
+    }
+    return missed === 1 ? "Missed 1 run" : `Missed ${missed} runs`;
+}
+
+/** The schedules as the list shows them: the next to run first, then those that will not. */
+export function inListOrder(schedules: Schedule[]): Schedule[] {
+    const next = (schedule: Schedule) => schedule.next_at ?? Number.POSITIVE_INFINITY;
+    return schedules.toSorted((one, other) => next(one) - next(other) || one.id - other.id);
+}
+
+/**
+ * What the transcript says over a message a schedule sent: that it did, and when it was due if
+ * it went late, by the time alone on `now`'s day and by its day further off. A message still
+ * waiting in the queue says so by `lead`.
+ */
+export function scheduledSaid(
+    scheduled: Scheduled,
+    now: Date,
+    lead = "Sent by a schedule",
+): string {
+    if (!scheduled.late) {
+        return lead;
+    }
+    const due = new Date(scheduled.due * 1000);
+    const at = sameDay(due, now)
+        ? clockOf(scheduled.due)
+        : `${dayOf(due, now)}, ${clockOf(scheduled.due)}`;
+    return `${lead}, late: it was due at ${at}`;
+}
+
+/** When a schedule sends: the kinds of its rule. */
+export type When = ScheduleRule["kind"];
+
+/** Where a schedule sends: the kinds of its target. */
+export type Where = ScheduleTarget["kind"];
+
+/** A schedule as the editor holds it while it is written: every field, used or not. */
+export interface ScheduleForm {
+    prompt: string;
+    when: When;
+    /** A one-off's time, and every N hours' first run, as a `datetime-local` field holds it. */
+    at: string;
+    /** Every how many hours, as typed. */
+    hours: string;
+    /** The time of day of a daily schedule and one on weekdays, `HH:MM`. */
+    time: string;
+    days: Weekday[];
+    where: Where;
+    sessionId: number | null;
+    taskId: number | null;
+    projectId: number | null;
+    /** How a new session, or a new task's first one, starts. */
+    start: SessionSetup;
+}
+
+/** Where a new schedule starts out going: the session on screen if there is one. */
+export interface Place {
+    where: Where;
+    sessionId: number | null;
+    taskId: number | null;
+    projectId: number | null;
+}
+
+/** The open tasks, in the tree's order: those a schedule can go into. */
+function openTasks(projects: Project[]) {
+    return projects.flatMap((project) =>
+        project.tasks.filter((task) => !task.archived).map((task) => ({ project, task })),
+    );
+}
+
+/**
+ * Where a new schedule goes until the user says otherwise: the session on screen, its task and
+ * repository; with none on screen, a new session of the first open task, or a new task of the
+ * first repository.
+ */
+export function placeFor(projects: Project[], selected: number | null): Place {
+    const tasks = openTasks(projects);
+    const home = tasks.find(({ task }) => task.sessions.some((one) => one.id === selected));
+    const repositories = repositoriesOf(projects);
+    const repository = home && !home.project.chats ? home.project : repositories[0];
+    const task = home?.task ?? tasks[0]?.task;
+    const session = home ? selected : (tasks.flatMap(({ task }) => task.sessions)[0]?.id ?? null);
+    const where: Where = home ? "session" : task ? "new_session" : "new_task";
+    return {
+        where,
+        sessionId: session,
+        taskId: task?.id ?? null,
+        projectId: repository?.id ?? null,
+    };
+}
+
+/**
+ * The time a new one-off starts on: the next full hour at least a quarter of an hour from
+ * `now`, in seconds since 1970.
+ */
+export function nextFullHour(now: Date): number {
+    const at = new Date(now.getTime() + 15 * MINUTE_MS + HOUR_MS - 1);
+    at.setMinutes(0, 0, 0);
+    return Math.floor(at.getTime() / 1000);
+}
+
+/** A form for a new schedule, going to `place`, its new sessions started as `start`. */
+export function newForm(now: Date, place: Place, start: SessionSetup, prompt = ""): ScheduleForm {
+    return {
+        prompt,
+        when: "once",
+        at: fieldTime(nextFullHour(now)),
+        hours: "6",
+        time: "09:00",
+        days: WORKDAYS,
+        ...place,
+        start,
+    };
+}
+
+/** The form for changing `schedule`, every field it does not use as a new form has it. */
+export function formOf(schedule: NewSchedule, blank: ScheduleForm): ScheduleForm {
+    return {
+        ...blank,
+        prompt: schedule.prompt,
+        ...ruleFields(schedule.rule),
+        ...targetFields(schedule.target),
+    };
+}
+
+function ruleFields(rule: ScheduleRule): Partial<ScheduleForm> {
+    switch (rule.kind) {
+        case "once":
+            return { when: "once", at: fieldTime(rule.at) };
+        case "every":
+            return { when: "every", hours: String(rule.hours), at: fieldTime(rule.from) };
+        case "daily":
+            return { when: "daily", time: rule.time };
+        case "weekdays":
+            return { when: "weekdays", time: rule.time, days: rule.days };
+    }
+}
+
+function targetFields(target: ScheduleTarget): Partial<ScheduleForm> {
+    switch (target.kind) {
+        case "session":
+            return { where: "session", sessionId: target.session_id };
+        case "new_session":
+            return { where: "new_session", taskId: target.task_id, start: target.start };
+        case "new_task":
+            return { where: "new_task", projectId: target.project_id, start: target.start };
+    }
+}
+
+/**
+ * The form with its schedule running `when`. A new task each run is for a one-off only: one
+ * that comes to repeat goes to a new session of a task instead.
+ */
+export function withWhen(form: ScheduleForm, when: When): ScheduleForm {
+    const where = when !== "once" && form.where === "new_task" ? "new_session" : form.where;
+    return { ...form, when, where };
+}
+
+/** The form with `day` chosen, or no longer. */
+export function withDay(form: ScheduleForm, day: Weekday): ScheduleForm {
+    const days = form.days.includes(day)
+        ? form.days.filter((one) => one !== day)
+        : WEEKDAYS.filter((one) => one === day || form.days.includes(one));
+    return { ...form, days };
+}
+
+/** Where a schedule running `when` can go: a new task only for a one-off. */
+export function placesFor(when: When): Where[] {
+    return when === "once" ? ["session", "new_session", "new_task"] : ["session", "new_session"];
+}
+
+/** Every how many hours the form says, if it is a whole number the core takes. */
+function hoursOf(form: ScheduleForm): number | null {
+    const hours = Number(form.hours.trim());
+    const fits = form.hours.trim() !== "" && Number.isInteger(hours);
+    return fits && hours >= 1 && hours <= MOST_HOURS ? hours : null;
+}
+
+/** Whether a time of day is written as the core takes it: `HH:MM`, 00:00 to 23:59. */
+export function isTimeOfDay(time: string): boolean {
+    const parts = /^(\d{2}):(\d{2})$/.exec(time);
+    return parts !== null && Number(parts[1]) < 24 && Number(parts[2]) < 60;
+}
+
+/** What is wrong with when the form sends, as `formProblem` says it; `null` if nothing. */
+function whenProblem(form: ScheduleForm, now: number): string | null {
+    const at = timeOfField(form.at);
+    switch (form.when) {
+        case "once":
+            if (at === null) {
+                return "Choose the date and time to send it at.";
+            }
+            return at * 1000 <= now ? "That time has passed: choose one still to come." : null;
+        case "every":
+            if (hoursOf(form) === null) {
+                return `Every 1 to ${MOST_HOURS} hours, in whole hours: a week at most.`;
+            }
+            return at === null ? "Choose when it runs first." : null;
+        case "weekdays":
+            if (form.days.length === 0) {
+                return "Choose at least one day.";
+            }
+            return isTimeOfDay(form.time) ? null : "Choose the time of day.";
+        case "daily":
+            return isTimeOfDay(form.time) ? null : "Choose the time of day.";
+    }
+}
+
+/** What is wrong with where the form sends, as `formProblem` says it; `null` if nothing. */
+function whereProblem(form: ScheduleForm, words: Words): string | null {
+    const { task, repository } = words.terms;
+    switch (form.where) {
+        case "session":
+            return form.sessionId === null ? `Choose the ${words.session} to send it to.` : null;
+        case "new_session":
+            return form.taskId === null ? `Choose the ${task} to start it in.` : null;
+        case "new_task":
+            if (form.when !== "once") {
+                return (
+                    `A new ${task} each run is only for a schedule that runs once: send one ` +
+                    `that repeats to a ${words.session}, or to a new ${words.session} of a ${task}.`
+                );
+            }
+            return form.projectId === null ? `Choose the ${repository} to start it in.` : null;
+    }
+}
+
+/**
+ * What stops the form from being saved, as the core would refuse it: no prompt, a one-off at a
+ * time already past at `now` (in milliseconds since 1970), every N hours outside 1 to 168, no
+ * weekday, no time of day, nowhere to go, or a new task each run for one that repeats. `null`
+ * when it can be saved.
+ */
+export function formProblem(
+    form: ScheduleForm,
+    now: number,
+    words: Words = wordsFor("plain"),
+): string | null {
+    if (form.prompt.trim() === "") {
+        return `Write the ${words.terms.prompt} to send.`;
+    }
+    return whenProblem(form, now) ?? whereProblem(form, words);
+}
+
+/** The rule the form says; its fields are as `formProblem` lets through. */
+function ruleOf(form: ScheduleForm): ScheduleRule {
+    const at = timeOfField(form.at) ?? 0;
+    switch (form.when) {
+        case "once":
+            return { kind: "once", at };
+        case "every":
+            return { kind: "every", hours: hoursOf(form) ?? 1, from: at };
+        case "daily":
+            return { kind: "daily", time: form.time };
+        case "weekdays":
+            return {
+                kind: "weekdays",
+                days: WEEKDAYS.filter((day) => form.days.includes(day)),
+                time: form.time,
+            };
+    }
+}
+
+/** Where the form sends; its fields are as `formProblem` lets through. */
+function targetOf(form: ScheduleForm): ScheduleTarget {
+    switch (form.where) {
+        case "session":
+            return { kind: "session", session_id: form.sessionId ?? 0 };
+        case "new_session":
+            return { kind: "new_session", task_id: form.taskId ?? 0, start: form.start };
+        case "new_task":
+            return { kind: "new_task", project_id: form.projectId ?? 0, start: form.start };
+    }
+}
+
+/** The schedule the form says, to save: check it with `formProblem` first. */
+export function scheduleOf(form: ScheduleForm): NewSchedule {
+    return { prompt: form.prompt.trim(), rule: ruleOf(form), target: targetOf(form) };
+}
+
+/** A choice in one of the editor's menus: its value, and what it says. */
+export type Choice = [value: string, label: string];
+
+/**
+ * The open sessions a schedule can go to, as the editor's menu lists them: "title (repository /
+ * task)", as the core names where a schedule goes. One it goes to already that is not among
+ * them, such as a closed one, is listed first by `kept`, so that the menu still shows it.
+ */
+export function sessionChoices(
+    projects: Project[],
+    untitled: string,
+    kept: Choice | null = null,
+): Choice[] {
+    const open = openTasks(projects).flatMap(({ project, task }) =>
+        task.sessions.map(
+            (session): Choice => [
+                String(session.id),
+                `${session.title || untitled} (${project.name} / ${task.name})`,
+            ],
+        ),
+    );
+    const missing = kept !== null && !open.some(([value]) => value === kept[0]);
+    return missing ? [kept, ...open] : open;
+}
+
+/** The open tasks a schedule can start a session in, as "repository / task". */
+export function taskChoices(projects: Project[], kept: Choice | null = null): Choice[] {
+    const open = openTasks(projects).map(
+        ({ project, task }): Choice => [String(task.id), `${project.name} / ${task.name}`],
+    );
+    const missing = kept !== null && !open.some(([value]) => value === kept[0]);
+    return missing ? [kept, ...open] : open;
+}
+
+/** The repositories a one-off can start a task in. */
+export function repositoryChoices(projects: Project[], kept: Choice | null = null): Choice[] {
+    const open = repositoriesOf(projects).map(
+        (project): Choice => [String(project.id), project.name],
+    );
+    const missing = kept !== null && !open.some(([value]) => value === kept[0]);
+    return missing ? [kept, ...open] : open;
+}
+
+/**
+ * The choice that keeps a schedule's own target in the editor's menu, named as the core names
+ * it, for when it is no longer among the open ones; `null` for a new schedule.
+ */
+export function keptChoice(schedule: Schedule | null, where: Where): Choice | null {
+    if (schedule === null || schedule.target.kind !== where) {
+        return null;
+    }
+    return [String(targetId(schedule.target)), schedule.where];
+}
+
+/** The id of what a schedule goes to: the session, the task or the repository. */
+function targetId(target: ScheduleTarget): number {
+    switch (target.kind) {
+        case "session":
+            return target.session_id;
+        case "new_session":
+            return target.task_id;
+        case "new_task":
+            return target.project_id;
+    }
+}
+
+/**
+ * What the editor is asked to open on: a schedule to change, or a new one, with the words of a
+ * session's message box when Send later opened it.
+ */
+export interface ScheduleAsk {
+    /** The schedule to change; `null` for a new one. */
+    editing: Schedule | null;
+    /** The session whose box the prompt was taken from, and its words, emptied once saved. */
+    fromBox: { sessionId: number; text: string } | null;
+}

@@ -16,6 +16,8 @@ import { NoteDialog } from "./components/NoteDialog";
 import { RemoveDialog } from "./components/RemoveDialog";
 import { Resizer, useStoredWidth } from "./components/Resizer";
 import { RewindDialog } from "./components/RewindDialog";
+import { ScheduleDialog } from "./components/ScheduleDialog";
+import { SchedulesDialog } from "./components/SchedulesDialog";
 import { SearchDialog } from "./components/SearchDialog";
 import { SessionPane } from "./components/SessionPane";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -116,6 +118,8 @@ export function App() {
             <SearchDialog />
             <NoteDialog />
             <SnoozeDialog />
+            <SchedulesDialog />
+            <ScheduleDialog />
             <EnvironmentsDialog />
             <IssuesDialog />
             <CloudDialog />

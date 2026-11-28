@@ -3121,9 +3121,17 @@ code {
 
 /* Adding things */
 
-.new-task-button {
+/* New task, with Schedules beside it on the same line: New task keeps the rest of the row. */
+.new-task-row {
     flex: none;
+    display: flex;
+    gap: var(--space-2);
     margin: 0 var(--space-3) var(--space-2);
+}
+
+.new-task-button {
+    flex: 1;
+    min-width: 0;
     padding: 6px var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
@@ -3136,6 +3144,35 @@ code {
 
 .new-task-button:hover {
     border-color: var(--faint);
+}
+
+/* As tall as New task beside it, whatever the layout makes that, and as wide as a button. */
+.schedules-button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: calc(32px * var(--button-zoom, 1));
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--muted);
+}
+
+.schedules-button svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.schedules-button:hover,
+.schedules-button:focus-visible {
+    border-color: var(--faint);
+    color: var(--text);
 }
 
 .sidebar-bottom {
@@ -5444,6 +5481,14 @@ code {
     padding: 0 var(--space-2) var(--space-1);
 }
 
+/* A waiting message a schedule put there says so over its words, as a sent one does. */
+.queue-from {
+    margin: 0;
+    padding: var(--space-1) var(--space-2) 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
 .queue-editing {
     display: flex;
     flex-direction: column;
@@ -6659,6 +6704,13 @@ code {
     color: var(--text);
 }
 
+/* Nothing to act on yet, such as Send later over an empty box. */
+.icon-picker:disabled {
+    border-color: var(--line);
+    color: var(--faint);
+    opacity: 0.6;
+}
+
 /* Effort as a signal meter: bars that are filled count, the rest only mark the scale. */
 .icon-picker .effort-bar {
     fill: color-mix(in srgb, currentcolor 28%, transparent);
@@ -7505,6 +7557,157 @@ code {
     margin-right: auto;
 }
 
+/* The schedules: each a row with what it sends, where and when, and its buttons. */
+.schedules-empty,
+.schedules-hint {
+    margin: 0 0 var(--space-3);
+    color: var(--muted);
+}
+
+.schedules-hint {
+    font-size: var(--text-sm);
+}
+
+.schedule-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.schedule-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.schedule-said {
+    display: grid;
+    flex: 1 1 28ch;
+    gap: 2px;
+    min-width: 0;
+}
+
+.schedule-said p {
+    margin: 0;
+}
+
+/* Its prompt on one line: the whole of it is in its title, and in the editor. */
+.schedule-prompt {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.schedule-where,
+.schedule-when,
+.schedule-went {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.schedule-when,
+.schedule-went {
+    font-variant-numeric: tabular-nums;
+}
+
+.schedule-paused {
+    color: var(--pollen);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.schedule-buttons {
+    flex-wrap: wrap;
+}
+
+/* The schedule editor: a prompt, when, and where, each a label over its controls. */
+.schedule-form .settings-label {
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.schedule-field {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.schedule-field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.schedule-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.schedule-hours {
+    width: 8ch;
+}
+
+.schedule-words {
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.schedule-days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.schedule-day {
+    min-width: 6ch;
+    padding: 3px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-xs);
+}
+
+.schedule-day:hover,
+.schedule-day:focus-visible {
+    border-color: var(--faint);
+    color: var(--text);
+}
+
+.schedule-day[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--sky) 60%, transparent);
+    background: color-mix(in srgb, var(--sky) 18%, transparent);
+    color: var(--sky);
+}
+
+.schedule-blocked,
+.schedule-note {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-xs);
+}
+
+.schedule-blocked {
+    color: var(--muted);
+}
+
+.schedule-note {
+    color: var(--faint);
+}
+
 .environment-stacks {
     width: 10ch;
 }
@@ -7840,6 +8043,11 @@ kbd {
 
 .key-input:focus-visible {
     border-color: var(--faint);
+}
+
+/* A schedule's fields keep their own width on a line of several. */
+.schedule-line .key-input {
+    flex: none;
 }
 
 /* The palettes to choose from, each drawn in its own colours. */

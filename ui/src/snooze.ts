@@ -10,8 +10,9 @@
 // It wakes early when it needs the user: the core takes the snooze off when the user writes to
 // it, on a permission request or a question, when it stops with an error, and when it is closed;
 // the window mirrors that from the events (`wakesSnoozed`, applied in `applySessionEvent` in
-// `tree.ts`). Only what the user wrote wakes it: a message another session left it, or the one
-// Swarmed sends by itself as a usage limit resets, does not. Nor does a turn that ends well. It wakes on time with nothing stored changing: the window keeps the time
+// `tree.ts`). Only what the user wrote wakes it: a message another session left it, the one
+// Swarmed sends by itself as a usage limit resets, or one a schedule sent, does not. Nor does a
+// turn that ends well. It wakes on time with nothing stored changing: the window keeps the time
 // it goes by (`snoozeNow` in the store), and a timer (`useSnoozeWakes`) moves that on when the
 // next one is due, which only draws again.
 //
@@ -40,12 +41,14 @@ const AFTER_WAKE_MS = 500;
 /**
  * Whether `event`, published with `status`, wakes its session from a snooze, as the core has it:
  * the user writing to it, a permission request or a question, or an error. A message another
- * session left (`from_session`) or the one sent as a usage limit resets (`at_reset`) is not the
- * user's, and wakes nothing; nor does a turn that ends well.
+ * session left (`from_session`), the one sent as a usage limit resets (`at_reset`) or one a
+ * schedule sent (`scheduled`) is not the user's, and wakes nothing; nor does a turn that ends
+ * well.
  */
 export function wakesSnoozed(event: AgentEvent, status: SessionStatus | null): boolean {
     if (event.type === "user_message") {
-        return event.at_reset !== true && event.from_session === undefined;
+        const byItself = event.at_reset === true || event.scheduled !== undefined;
+        return !byItself && event.from_session === undefined;
     }
     return event.type === "permission_request" || status === "errored";
 }

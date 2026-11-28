@@ -305,6 +305,61 @@ export interface Template {
     text: string;
 }
 
+/** A day of the week, as a schedule names it. */
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** When a schedule sends its prompt. Times of day are local, `HH:MM`. */
+export type ScheduleRule =
+    /** Once, at `at`, in seconds since 1970. */
+    | { kind: "once"; at: number }
+    /** First at `from`, in seconds since 1970, then every `hours` (1 to 168). */
+    | { kind: "every"; hours: number; from: number }
+    | { kind: "daily"; time: string }
+    | { kind: "weekdays"; days: Weekday[]; time: string };
+
+/** Where a schedule sends its prompt. */
+export type ScheduleTarget =
+    | { kind: "session"; session_id: number }
+    /** A new session of the task each run, started as `start` says. */
+    | { kind: "new_session"; task_id: number; start: SessionSetup }
+    /** A new task of the repository, for a schedule that runs once only. */
+    | { kind: "new_task"; project_id: number; start: SessionSetup };
+
+/** A schedule as it is made or changed: a prompt, a time, and where it goes. */
+export interface NewSchedule {
+    prompt: string;
+    rule: ScheduleRule;
+    target: ScheduleTarget;
+}
+
+/** A schedule as the core keeps it (`schedules.rs`). */
+export interface Schedule extends NewSchedule {
+    id: number;
+    /** Where it goes, in words: "Fix login (demo / one)". */
+    where: string;
+    /** When it runs next, in seconds since 1970; `null` while paused, or a one-off that went. */
+    next_at: number | null;
+    /** Why it is paused, in words; `null` while it runs. */
+    paused: string | null;
+    /** When it last ran, in seconds since 1970. */
+    last_at: number | null;
+    /** How the last run went, in words: "Sent", "Skipped: …", "Failed: …". */
+    last: string | null;
+    /** The session the last run went to or started. */
+    last_session: number | null;
+    /** How many runs it missed, while no Swarmed ran or the previous run was still busy. */
+    missed: number;
+    created_at: number;
+}
+
+/** What marks a message a schedule sent: which, when it was due, and whether it went late. */
+export interface Scheduled {
+    schedule: number;
+    /** When it was due, in seconds since 1970. */
+    due: number;
+    late: boolean;
+}
+
 /** What the agents report their work has cost, in US dollars at API prices. */
 export interface Costs {
     today: number;
@@ -972,6 +1027,8 @@ export interface QueuedMessage {
     text: string;
     /** Whether Swarmed put it there by itself, when the usage limit that stopped the session reset. */
     at_reset?: boolean;
+    /** The schedule that put it there, if one did. */
+    scheduled?: Scheduled;
 }
 
 /** What a new task and its first session are called, as a model named them. */
@@ -1362,8 +1419,9 @@ export type AgentEvent =
     /**
      * What the user wrote; `remote` when typed on claude.ai or in the Claude app, `at_reset`
      * when Swarmed sent it by itself as the usage limit that stopped the session reset, and
-     * `from_session` the session whose agent left it (`send_message`), absent for the user's
-     * own. Only the user's own wakes a snoozed session.
+     * `from_session` the session whose agent left it (`send_message`), and `scheduled` the
+     * schedule that sent it; all absent for the user's own. Only the user's own wakes a snoozed
+     * session.
      */
     | {
           type: "user_message";
@@ -1371,6 +1429,7 @@ export type AgentEvent =
           remote?: boolean;
           at_reset?: boolean;
           from_session?: number;
+          scheduled?: Scheduled;
       }
     | {
           type: "init";
@@ -1423,7 +1482,8 @@ export type AgentEvent =
     | { type: "config_answered"; request_id: string; accepted: boolean }
     /**
      * Swarmed's configuration was changed, from a session or, with session id 0 and the kind
-     * `file`, in one of its files on disk: what was read of it is out of date.
+     * `file`, in one of its files on disk: what was read of it is out of date. With session id 0
+     * and the kind `schedule`, the schedules changed or one ran, here or in another Swarmed.
      */
     | { type: "config_changed"; kind: string }
     /** The session got a mark, or lost the one it had when `colour` is `null`. */
@@ -1443,6 +1503,11 @@ export type AgentEvent =
      * session id 0, and the tree is read again.
      */
     | { type: "tree_changed" }
+    /**
+     * A schedule could not send, such as into a session that was closed, and was paused: `why`
+     * says so. It belongs to no session: it comes with session id 0, and is never stored.
+     */
+    | { type: "schedule_paused"; schedule: number; why: string }
     /**
      * What a Claude Code session heard changed the account's usage. It belongs to no session:
      * it comes with session id 0, and every session shows it.

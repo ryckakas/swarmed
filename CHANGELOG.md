@@ -27,6 +27,17 @@ notice adds its line under Unreleased.
   morning's and the evening's hours are in Settings → Sessions → Snooze times.
   `swarmed session snooze <id> --until <time>` or `--for <duration>`, and
   `swarmed session wake <id>`, do the same from the command line.
+- **Schedules.** A prompt sent at a time, or again and again, while you are away: a dependency
+  check every Monday, the flaky tests every night, a nudge to an agent at 9:00. The clock beside
+  New task lists your schedules and adds one: once at a date and time, every few hours, daily,
+  or on the weekdays you choose, in local time; into a session, into a new session of a task
+  each run, or, for a one-off, into a new task. Each row says when it runs next and how its last
+  run went, with Pause, Run now, Edit and Remove. **Send later…**, the clock in a session's
+  message box (⌘⌥↩), makes a one-off of what you typed. A scheduled prompt waits its turn behind
+  a busy agent; a run due while the previous one is still busy, or missed while Swarmed was not
+  running, is skipped and counted, and a one-off more than a day late is not sent. The
+  transcript marks what a schedule sent, and ↑ in the message box passes over it.
+  `swarmed schedule add|list|pause|resume|run|remove` does the same from the command line.
 
 ### Fixed
 

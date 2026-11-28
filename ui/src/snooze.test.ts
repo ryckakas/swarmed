@@ -105,6 +105,9 @@ describe("a snoozed session", () => {
         // Another session's message and the one sent as a limit resets are not the user's.
         expect(wakesSnoozed({ ...typed, from_session: 9 }, "working")).toBe(false);
         expect(wakesSnoozed({ ...typed, at_reset: true }, "working")).toBe(false);
+        // Nor is one a schedule sent.
+        const scheduled = { schedule: 1, due: 1_800_000_000, late: false };
+        expect(wakesSnoozed({ ...typed, scheduled }, "working")).toBe(false);
         const asked = {
             type: "permission_request" as const,
             request_id: "r",

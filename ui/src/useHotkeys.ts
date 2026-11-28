@@ -221,7 +221,7 @@ const OVER_A_DIALOG = new Set<HotkeyId>(["settings", "text-larger", "text-smalle
 const ANSWERS = new Set<HotkeyId>(["allow", "deny"]);
 
 /** Shortcuts the message box acts on itself, where what is typed is: left to it here. */
-const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now"]);
+const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
 /**
  * Whether a key press is a shortcut for the window to act on: not one something else acted on

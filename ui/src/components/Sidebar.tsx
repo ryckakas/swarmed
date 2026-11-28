@@ -43,6 +43,7 @@ import { type Words, withArticle, wordsFor } from "../wording";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
 import {
+    ClockIcon,
     CloseIcon,
     CloudIcon,
     PlusIcon,
@@ -63,6 +64,7 @@ export function Sidebar() {
     const startNew = useStore((state) => state.startNew);
     const showSettings = useStore((state) => state.showSettings);
     const showInbox = useStore((state) => state.showInbox);
+    const showSchedules = useStore((state) => state.showSchedules);
     const showBanner = useStore((state) => state.showBanner);
     const version = useStore((state) => state.version);
     const update = useStore((state) => state.update);
@@ -110,10 +112,23 @@ export function Sidebar() {
                     </button>
                 )}
             </div>
-            {/* A chat needs no repository, so a task can always be started. */}
-            <button type="button" className="new-task-button" onClick={() => startNew()}>
-                {words.startTask}
-            </button>
+            <div className="new-task-row">
+                {/* A chat needs no repository, so a task can always be started. */}
+                <button type="button" className="new-task-button" onClick={() => startNew()}>
+                    {words.startTask}
+                </button>
+                <button
+                    type="button"
+                    className="schedules-button"
+                    aria-label="Schedules"
+                    title="Schedules: prompts sent at a time, or again and again"
+                    onClick={() => showSchedules(true)}
+                >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <ClockIcon />
+                    </svg>
+                </button>
+            </div>
             <div className="sidebar-scroll">
                 {/* The room the rows have, without a scroll bar: what they draw short by. */}
                 <div className="sidebar-rows">

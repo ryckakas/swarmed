@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+import { sampleProjects } from "./api/mock";
+import type { Schedule, SessionSetup } from "./api/types";
+import {
+    clockOf,
+    dayAndTime,
+    formOf,
+    formProblem,
+    inListOrder,
+    keptChoice,
+    lastSaid,
+    missedSaid,
+    newForm,
+    nextFullHour,
+    nextSaid,
+    pausable,
+    placeFor,
+    placesFor,
+    repositoryChoices,
+    ruleSaid,
+    type ScheduleForm,
+    scheduledSaid,
+    scheduleOf,
+    sessionChoices,
+    taskChoices,
+    whenSaid,
+    withDay,
+    withWhen,
+} from "./schedules";
+import { fieldTime } from "./snooze";
+import { wordsFor } from "./wording";
+
+// Noon on Saturday 28 November 2026, in the time zone the tests run in.
+const NOW = new Date(2026, 10, 28, 12, 0);
+const at = (...parts: [number, number, number, number, number]) =>
+    Math.floor(new Date(...parts).getTime() / 1000);
+const START: SessionSetup = { agent: null, model: null, supervision: "auto", effort: null };
+const PLACE = { where: "session" as const, sessionId: 7, taskId: 3, projectId: 1 };
+
+function schedule(change: Partial<Schedule>): Schedule {
+    return {
+        id: 1,
+        prompt: "Check the dependencies",
+        rule: { kind: "daily", time: "09:00" },
+        target: { kind: "session", session_id: 7 },
+        where: "Fix login (demo / one)",
+        next_at: null,
+        paused: null,
+        last_at: null,
+        last: null,
+        last_session: null,
+        missed: 0,
+        created_at: at(2026, 10, 1, 9, 0),
+        ...change,
+    };
+}
+
+const form = (change: Partial<ScheduleForm> = {}): ScheduleForm => ({
+    ...newForm(NOW, PLACE, START, "Run the flaky tests"),
+    ...change,
+});
+
+describe("times in words", () => {
+    it("writes a time of day with two digits each", () => {
+        expect(clockOf(at(2026, 10, 28, 9, 5))).toBe("09:05");
+    });
+
+    it("writes a day and a time, with the year only when it is another", () => {
+        expect(dayAndTime(at(2026, 11, 1, 9, 0), NOW)).toBe("Tue 1 Dec 09:00");
+        expect(dayAndTime(at(2027, 0, 4, 9, 0), NOW)).toBe("Mon 4 Jan 2027 09:00");
+    });
+
+    it("says today, tomorrow and yesterday near now, and the day further off", () => {
+        expect(whenSaid(at(2026, 10, 28, 18, 0), NOW)).toBe("today 18:00");
+        expect(whenSaid(at(2026, 10, 29, 9, 0), NOW)).toBe("tomorrow 09:00");
+        expect(whenSaid(at(2026, 10, 27, 9, 0), NOW)).toBe("yesterday 09:00");
+        expect(whenSaid(at(2026, 11, 1, 9, 0), NOW)).toBe("Tue 1 Dec 09:00");
+    });
+});
+
+describe("ruleSaid", () => {
+    it("says each kind of rule", () => {
+        expect(ruleSaid({ kind: "once", at: at(2026, 11, 1, 9, 0) }, NOW)).toBe(
+            "Once, Tue 1 Dec 09:00",
+        );
+        expect(ruleSaid({ kind: "every", hours: 6, from: 0 }, NOW)).toBe("Every 6 hours");
+        expect(ruleSaid({ kind: "every", hours: 1, from: 0 }, NOW)).toBe("Every hour");
+        expect(ruleSaid({ kind: "daily", time: "09:00" }, NOW)).toBe("Daily at 09:00");
+    });
+
+    it("lists the weekdays in the week's order, whatever order they were chosen in", () => {
+        const rule = {
+            kind: "weekdays" as const,
+            days: ["wed" as const, "mon" as const],
+            time: "09:00",
+        };
+        expect(ruleSaid(rule, NOW)).toBe("Weekdays Mon, Wed at 09:00");
+    });
+});
+
+describe("a schedule's row", () => {
+    it("says when it runs next, that it is paused, or that a one-off went", () => {
+        expect(nextSaid(schedule({ next_at: at(2026, 10, 29, 9, 0) }), NOW)).toBe(
+            "Next tomorrow 09:00",
+        );
+        expect(nextSaid(schedule({ paused: "Its session is closed" }), NOW)).toBe("Paused");
+        const once = schedule({ rule: { kind: "once", at: at(2026, 10, 27, 9, 0) } });
+        expect(nextSaid(once, NOW)).toBe("Not again: it ran once");
+    });
+
+    it("says how the last run went, and nothing before the first", () => {
+        expect(lastSaid(schedule({}), NOW)).toBeNull();
+        const ran = schedule({ last_at: at(2026, 10, 28, 9, 0), last: "Queued behind a turn" });
+        expect(lastSaid(ran, NOW)).toBe("Last today 09:00: Queued behind a turn");
+    });
+
+    it("offers Pause or Resume, but not for a one-off that went", () => {
+        expect(pausable(schedule({ next_at: 100 }))).toBe(true);
+        expect(pausable(schedule({ paused: "Paused by you" }))).toBe(true);
+        expect(pausable(schedule({ rule: { kind: "once", at: 100 } }))).toBe(false);
+    });
+
+    it("counts missed runs, and says nothing of none", () => {
+        expect(missedSaid(0)).toBeNull();
+        expect(missedSaid(1)).toBe("Missed 1 run");
+        expect(missedSaid(3)).toBe("Missed 3 runs");
+    });
+
+    it("lists the next to run first, and those that will not run last", () => {
+        const later = schedule({ id: 1, next_at: 200 });
+        const sooner = schedule({ id: 2, next_at: 100 });
+        const paused = schedule({ id: 3, next_at: null });
+        expect(inListOrder([paused, later, sooner]).map((one) => one.id)).toEqual([2, 1, 3]);
+    });
+});
+
+describe("scheduledSaid", () => {
+    it("says a message came from a schedule", () => {
+        const scheduled = { schedule: 1, due: at(2026, 10, 28, 9, 0), late: false };
+        expect(scheduledSaid(scheduled, NOW)).toBe("Sent by a schedule");
+    });
+
+    it("says when a late one was due: the time alone today, with its day before", () => {
+        const today = { schedule: 1, due: at(2026, 10, 28, 9, 0), late: true };
+        expect(scheduledSaid(today, NOW)).toBe("Sent by a schedule, late: it was due at 09:00");
+        const before = { ...today, due: at(2026, 10, 27, 9, 0) };
+        expect(scheduledSaid(before, NOW)).toBe(
+            "Sent by a schedule, late: it was due at Fri 27 Nov, 09:00",
+        );
+        expect(scheduledSaid(today, NOW, "From a schedule")).toBe(
+            "From a schedule, late: it was due at 09:00",
+        );
+    });
+});
+
+describe("the editor's form", () => {
+    it("starts a one-off on the next full hour at least a quarter of an hour away", () => {
+        expect(nextFullHour(NOW)).toBe(at(2026, 10, 28, 13, 0));
+        expect(nextFullHour(new Date(2026, 10, 28, 12, 50))).toBe(at(2026, 10, 28, 14, 0));
+        expect(form().at).toBe(fieldTime(at(2026, 10, 28, 13, 0)));
+    });
+
+    it("builds each kind of rule from the form", () => {
+        const once = scheduleOf(form({ at: "2026-12-01T09:00" }));
+        expect(once.rule).toEqual({ kind: "once", at: at(2026, 11, 1, 9, 0) });
+        const every = scheduleOf(form({ when: "every", hours: " 6 ", at: "2026-12-01T09:00" }));
+        expect(every.rule).toEqual({ kind: "every", hours: 6, from: at(2026, 11, 1, 9, 0) });
+        expect(scheduleOf(form({ when: "daily", time: "08:30" })).rule).toEqual({
+            kind: "daily",
+            time: "08:30",
+        });
+        const weekdays = scheduleOf(form({ when: "weekdays", days: ["fri", "mon"] }));
+        expect(weekdays.rule).toEqual({ kind: "weekdays", days: ["mon", "fri"], time: "09:00" });
+    });
+
+    it("builds each kind of target, and trims the prompt", () => {
+        const into = scheduleOf(form({ prompt: "  Go on \n" }));
+        expect(into.prompt).toBe("Go on");
+        expect(into.target).toEqual({ kind: "session", session_id: 7 });
+        expect(scheduleOf(form({ where: "new_session" })).target).toEqual({
+            kind: "new_session",
+            task_id: 3,
+            start: START,
+        });
+        expect(scheduleOf(form({ where: "new_task" })).target).toEqual({
+            kind: "new_task",
+            project_id: 1,
+            start: START,
+        });
+    });
+
+    it("reads a schedule back into the form it was made from", () => {
+        const made = form({ when: "weekdays", days: ["mon", "wed"], time: "07:15" });
+        const back = formOf(scheduleOf(made), newForm(NOW, PLACE, START));
+        expect(back).toEqual(made);
+    });
+
+    it("sends a schedule that comes to repeat to a new session, never a new task", () => {
+        const one = form({ where: "new_task" });
+        expect(withWhen(one, "daily").where).toBe("new_session");
+        expect(withWhen(form(), "daily").where).toBe("session");
+        expect(withWhen(withWhen(one, "daily"), "once").where).toBe("new_session");
+        expect(placesFor("once")).toContain("new_task");
+        expect(placesFor("every")).not.toContain("new_task");
+    });
+
+    it("toggles a day, keeping the week's order", () => {
+        const days = withDay(withDay(form({ days: ["fri"] }), "mon"), "fri").days;
+        expect(days).toEqual(["mon"]);
+        expect(withDay(form({ days: ["fri"] }), "mon").days).toEqual(["mon", "fri"]);
+    });
+});
+
+describe("formProblem", () => {
+    const now = NOW.getTime();
+    const words = wordsFor("plain");
+
+    it("lets a complete form through", () => {
+        expect(formProblem(form(), now, words)).toBeNull();
+    });
+
+    it("refuses an empty prompt", () => {
+        expect(formProblem(form({ prompt: "  " }), now, words)).toBe("Write the prompt to send.");
+    });
+
+    it("refuses a one-off at a time already past, or none", () => {
+        expect(formProblem(form({ at: "2026-11-28T11:00" }), now, words)).toMatch(/has passed/);
+        expect(formProblem(form({ at: "" }), now, words)).toMatch(/Choose the date/);
+    });
+
+    it("takes every 1 to 168 whole hours, and nothing else", () => {
+        const every = (hours: string) => formProblem(form({ when: "every", hours }), now, words);
+        expect(every("1")).toBeNull();
+        expect(every("168")).toBeNull();
+        for (const hours of ["0", "169", "2.5", "", "six"]) {
+            expect(every(hours)).toMatch(/1 to 168/);
+        }
+    });
+
+    it("refuses weekdays with none chosen, and a time of day that is not one", () => {
+        expect(formProblem(form({ when: "weekdays", days: [] }), now, words)).toBe(
+            "Choose at least one day.",
+        );
+        expect(formProblem(form({ when: "daily", time: "25:00" }), now, words)).toBe(
+            "Choose the time of day.",
+        );
+    });
+
+    it("refuses a new task each run for a schedule that repeats", () => {
+        const repeating = form({ when: "daily", where: "new_task" });
+        expect(formProblem(repeating, now, words)).toMatch(/only for a schedule that runs once/);
+        expect(formProblem(form({ where: "new_task" }), now, words)).toBeNull();
+    });
+
+    it("refuses nowhere to go", () => {
+        expect(formProblem(form({ sessionId: null }), now, words)).toMatch(/session to send/);
+        const task = form({ where: "new_session", taskId: null });
+        expect(formProblem(task, now, words)).toMatch(/task to start/);
+        const repository = form({ where: "new_task", projectId: null });
+        expect(formProblem(repository, now, words)).toMatch(/repository to start/);
+    });
+});
+
+describe("where a schedule goes", () => {
+    const projects = sampleProjects();
+    const repositories = projects.filter((project) => !project.chats);
+    const firstRepository = repositories[0];
+    const home = repositories.find((project) => project.tasks.some((t) => t.sessions.length > 0));
+    const task = home?.tasks.find((one) => one.sessions.length > 0);
+    const session = task?.sessions[0];
+
+    it("goes to the session on screen, in its task and repository", () => {
+        expect(session).toBeDefined();
+        const place = placeFor(projects, session?.id ?? null);
+        expect(place).toEqual({
+            where: "session",
+            sessionId: session?.id,
+            taskId: task?.id,
+            projectId: home?.id,
+        });
+    });
+
+    it("goes to a new session of the first task with none on screen", () => {
+        const place = placeFor(projects, null);
+        expect(place.where).toBe("new_session");
+        expect(place.projectId).toBe(firstRepository?.id);
+    });
+
+    it("lists open sessions by title, repository and task, keeping a closed one it had", () => {
+        const choices = sessionChoices(projects, "New session");
+        const label = `${session?.title} (${home?.name} / ${task?.name})`;
+        expect(choices).toContainEqual([String(session?.id), label]);
+        const kept = sessionChoices(projects, "New session", ["9999", "Gone (demo / one)"]);
+        expect(kept[0]).toEqual(["9999", "Gone (demo / one)"]);
+        const again = sessionChoices(projects, "New session", choices[0] ?? null);
+        expect(again).toEqual(choices);
+    });
+
+    it("lists tasks and repositories, never the chats as a repository", () => {
+        expect(taskChoices(projects)).toContainEqual([
+            String(task?.id),
+            `${home?.name} / ${task?.name}`,
+        ]);
+        const names = repositoryChoices(projects).map(([, name]) => name);
+        expect(names).toEqual(repositories.map((project) => project.name));
+    });
+
+    it("keeps a schedule's own target in its menu by the core's name for it", () => {
+        const into = schedule({ target: { kind: "new_session", task_id: 4, start: START } });
+        expect(keptChoice(into, "new_session")).toEqual(["4", "Fix login (demo / one)"]);
+        expect(keptChoice(into, "session")).toBeNull();
+        expect(keptChoice(null, "session")).toBeNull();
+    });
+});

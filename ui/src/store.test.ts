@@ -1390,3 +1390,74 @@ describe("a snoozed session", () => {
         expect(useStore.getState().snoozing).toBeNull();
     });
 });
+
+describe("schedules", () => {
+    const listening = () => {
+        const counts = { schedules: 0, settings: 0 };
+        let heard: (event: SessionEvent) => void = () => {};
+        const base = createMockApi();
+        const api: Api = {
+            ...base,
+            schedules: async () => {
+                counts.schedules += 1;
+                return base.schedules();
+            },
+            settings: async () => {
+                counts.settings += 1;
+                return base.settings();
+            },
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        return { api, counts, hear: (event: SessionEvent) => heard(event) };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it("are read again on a change of them only once read, and nothing else is", async () => {
+        const { api, counts, hear } = listening();
+        useStore.setState({ schedules: null });
+        const disconnect = connect(api);
+        await settle();
+        const settings = counts.settings;
+        hear(published(0, { type: "config_changed", kind: "schedule" }));
+        await settle();
+        // Nothing shows them before the list is opened.
+        expect(counts.schedules).toBe(0);
+
+        await useStore.getState().readSchedules(api);
+        hear(published(0, { type: "config_changed", kind: "schedule" }));
+        await settle();
+        expect(counts.schedules).toBe(2);
+        expect(counts.settings).toBe(settings);
+        expect(useStore.getState().schedules?.length).toBeGreaterThan(0);
+        expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+
+    it("take a late answer only if none asked for later was taken", async () => {
+        const { api } = listening();
+        const list = await api.schedules();
+        let answerFirst: (value: typeof list) => void = () => {};
+        const first = new Promise<typeof list>((resolve) => {
+            answerFirst = resolve;
+        });
+        const reading = useStore.getState().readSchedules(api, first);
+        await useStore.getState().readSchedules(api, Promise.resolve(list.slice(1)));
+        answerFirst(list);
+        await reading;
+        expect(useStore.getState().schedules).toEqual(list.slice(1));
+    });
+
+    it("say on the problem line that one was paused, and why", async () => {
+        const { api, hear } = listening();
+        const disconnect = connect(api);
+        await settle();
+        useStore.setState({ problem: null });
+        hear(published(0, { type: "schedule_paused", schedule: 3, why: "Its session is closed" }));
+        expect(useStore.getState().problem).toBe("A schedule was paused: Its session is closed.");
+        expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+});

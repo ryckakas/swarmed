@@ -10,6 +10,7 @@ import type {
     Pull,
     QueuedMessage,
     RemoveTarget,
+    Schedule,
     SessionEvent,
     SessionSettings,
     Settings,
@@ -34,6 +35,7 @@ import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
 import { type Dismissed, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import { type ReviewComment, withComment } from "./review";
+import type { ScheduleAsk } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
 import { heard, readFrom, type SetupSeen } from "./setup";
@@ -506,6 +508,20 @@ interface State {
     /** The prompts the user keeps to send again. */
     templates: Template[];
     setTemplates(templates: Template[]): void;
+    /** The schedules, as the core last said; `null` until they are read. */
+    schedules: Schedule[] | null;
+    /**
+     * Reads the schedules again, or takes `answer`, a change's answer, in their place. Answers
+     * are taken in the order they were asked: one that arrives late does not put back a list a
+     * later one replaced.
+     */
+    readSchedules(api: Api, answer?: Promise<Schedule[]>): Promise<void>;
+    /** Whether the list of schedules is open. */
+    schedulesOpen: boolean;
+    showSchedules(open: boolean): void;
+    /** What the schedule editor is open on: a schedule to change, or a new one; `null` if shut. */
+    scheduling: ScheduleAsk | null;
+    askToSchedule(ask: ScheduleAsk | null): void;
     /** Whether the search across conversations is open. */
     searchOpen: boolean;
     showSearch(open: boolean): void;
@@ -614,6 +630,7 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "setup",
     "pull_read",
     "task_removed",
+    "schedule_paused",
 ]);
 
 /**
@@ -1462,6 +1479,12 @@ export const useStore = create<State>((set, get) => ({
     compare: (comparison) => set({ comparing: comparison }),
     templates: [],
     setTemplates: (templates) => set({ templates }),
+    schedules: null,
+    readSchedules: (api, answer) => takeSchedules(answer ?? api.schedules()),
+    schedulesOpen: false,
+    showSchedules: (open) => set({ schedulesOpen: open }),
+    scheduling: null,
+    askToSchedule: (ask) => set({ scheduling: ask }),
     searchOpen: false,
     showSearch: (open) => set({ searchOpen: open }),
     inboxOpen: false,
@@ -1617,6 +1640,18 @@ function readConfiguration(api: Api) {
 /** Every answer about the user's stylesheet, taken in the order asked (`answersInOrder`). */
 const stylesheetAnswers = answersInOrder();
 
+/** Every list of schedules, read or answered to a change, taken in the order asked. */
+const scheduleAnswers = answersInOrder();
+
+/** Keeps the schedules `answer` gives, unless an answer asked for later was kept before it. */
+async function takeSchedules(answer: Promise<Schedule[]>) {
+    const read = scheduleAnswers.ask();
+    const schedules = await answer;
+    if (scheduleAnswers.takes(read)) {
+        useStore.setState((state) => ({ schedules: unlessSame(state.schedules, schedules) }));
+    }
+}
+
 /**
  * Asks the core about the user's stylesheet, by reading, saving or accepting it, and keeps the
  * answer only if none asked for later was kept before it: a read begun before an acceptance
@@ -1679,8 +1714,9 @@ function heardOfRemoval(removed: Removed) {
  * sessions or cloud tasks put in another order, here or in another window, or changed by
  * another Swarmed process such as the command line, and the tree is read again; the account's
  * usage, which every session shows; a configuration file changed on disk, and the
- * configuration is read again; or a task put away long enough removed by itself, forgotten
- * and said (`heardOfRemoval`). Nothing else is done with it. Whether the event was that.
+ * configuration is read again, or the schedules alone when they changed or one ran; a task
+ * put away long enough removed by itself, forgotten and said (`heardOfRemoval`); or a schedule
+ * that could not send paused, and said. Nothing else is done with it. Whether the event was that.
  */
 function heardApart(api: Api, event: SessionEvent): boolean {
     if (event.session_id !== 0) {
@@ -1697,12 +1733,41 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "setup") {
         heardOfSetup(api, heard.progress);
     } else if (heard.type === "config_changed") {
-        readConfiguration(api);
-        useStore.getState().noteActionsChanged();
+        heardOfChange(api, heard.kind);
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
+    } else if (heard.type === "schedule_paused") {
+        useStore.setState((state) => ({ problem: saidToo(state.problem, pausedSaid(heard.why)) }));
     }
     return true;
+}
+
+/**
+ * The configuration changed: the schedules alone, read again, for a change of them or a run,
+ * here or in another Swarmed (`schedule`); anything else, the configuration and the actions.
+ */
+function heardOfChange(api: Api, kind: string) {
+    if (kind === "schedule") {
+        readSchedulesIfShown(api);
+        return;
+    }
+    readConfiguration(api);
+    useStore.getState().noteActionsChanged();
+}
+
+/**
+ * Reads the schedules again if they were read before: until the list is first opened, which
+ * reads them, nothing shows them.
+ */
+function readSchedulesIfShown(api: Api) {
+    if (useStore.getState().schedules !== null) {
+        void reporting(() => useStore.getState().readSchedules(api));
+    }
+}
+
+/** What the problem line says of a schedule that could not send and was paused. */
+function pausedSaid(why: string): string {
+    return `A schedule was paused: ${why.replace(/\.$/, "")}.`;
 }
 
 /** Reads the end of a task's setup log into the store. Not reading it costs nothing. */
@@ -1767,8 +1832,7 @@ function readTreeIfChanged(api: Api, event: SessionEvent) {
 /** An agent changed Swarmed's configuration from a session: what was read of it is out of date. */
 function heardOfConfiguration(api: Api, event: SessionEvent) {
     if (event.event.type === "config_changed") {
-        readConfiguration(api);
-        useStore.getState().noteActionsChanged();
+        heardOfChange(api, event.event.kind);
     }
 }
 
@@ -1815,6 +1879,7 @@ export function connect(api: Api): () => void {
         // A turn's end may be among what was missed, and with it the end of its running count.
         useStore.setState({ events: {}, accountUsage: null, turnTokens: {} });
         readAccountUsage(api);
+        readSchedulesIfShown(api);
         void refresh(api);
         if (selectedSessionId !== null) {
             void open(api, selectedSessionId);

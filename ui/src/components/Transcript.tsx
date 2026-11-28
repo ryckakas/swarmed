@@ -12,6 +12,7 @@ import { offersPutAway } from "../putAway";
 import { resetWhen } from "../rateLimit";
 import { commitsSaid, messageWords, rewoundSaid } from "../rewind";
 import { roleChangedSaid } from "../roles";
+import { scheduledSaid } from "../schedules";
 import { screenHtml } from "../screens";
 import { useStore } from "../store";
 import {
@@ -400,6 +401,9 @@ function UserSaid(props: {
         <div className="said">
             {item.remote && <p className="said-from">Typed on claude.ai</p>}
             {item.atReset && <p className="said-from">Sent by itself when the usage limit reset</p>}
+            {item.scheduled && (
+                <p className="said-from">{scheduledSaid(item.scheduled, new Date())}</p>
+            )}
             <Said text={item.text} mentioned={{ ...item, sessionId }} />
             <MentionList
                 sessions={mentionedApart(item.text, item.sessions)}
