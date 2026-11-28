@@ -5152,6 +5152,7 @@ code {
 
 .permission-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
 }
 
@@ -5269,6 +5270,16 @@ code {
 .composer {
     flex: none;
     padding: var(--space-2) var(--space-8) var(--space-4);
+}
+
+.composer-revision {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-sm);
 }
 
 /* Files a message points the agent at: by name, the whole path on hover. */

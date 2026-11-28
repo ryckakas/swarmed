@@ -17,16 +17,9 @@ notice adds its line under Unreleased.
 
 ### Added
 
-- **Snooze a session.** Not now, but not done either: press ⌘⇧D, the clock on a session's row
-  or the one in its header, and choose in 1 hour, this evening, tomorrow morning, next Monday
-  or a time of your own. The session leaves its task's list, the inbox and the Dock's count,
-  and waits in a Snoozed fold under its task, with its time and a Wake button. Its agent keeps
-  running. It comes back by itself at its time, and earlier when you write to it, it asks for
-  something or it fails; a turn that ends well, or a message another session leaves it, does
-  not wake it. A task whose last session you snooze folds, and unfolds when one wakes. The
-  morning's and the evening's hours are in Settings → Sessions → Snooze times.
-  `swarmed session snooze <id> --until <time>` or `--for <duration>`, and
-  `swarmed session wake <id>`, do the same from the command line.
+- **Propose changes to a plan.** Open the session's message box from a plan approval prompt,
+  keep your draft, and send feedback to discuss revisions. The session stays in plan mode
+  until you approve the plan, with its role restrictions still in force.
 - **Schedules.** A prompt sent at a time, or again and again, while you are away: a dependency
   check every Monday, the flaky tests every night, a nudge to an agent at 9:00. The clock beside
   New task lists your schedules and adds one: once at a date and time, every few hours, daily,
@@ -38,6 +31,21 @@ notice adds its line under Unreleased.
   running, is skipped and counted, and a one-off more than a day late is not sent. The
   transcript marks what a schedule sent, and ↑ in the message box passes over it.
   `swarmed schedule add|list|pause|resume|run|remove` does the same from the command line.
+
+## [0.4.14] - 2026-11-28
+
+### Added
+
+- **Snooze a session.** Not now, but not done either: press ⌘⇧D, the clock on a session's row
+  or the one in its header, and choose in 1 hour, this evening, tomorrow morning, next Monday
+  or a time of your own. The session leaves its task's list, the inbox and the Dock's count,
+  and waits in a Snoozed fold under its task, with its time and a Wake button. Its agent keeps
+  running. It comes back by itself at its time, and earlier when you write to it, it asks for
+  something or it fails; a turn that ends well, or a message another session leaves it, does
+  not wake it. A task whose last session you snooze folds, and unfolds when one wakes. The
+  morning's and the evening's hours are in Settings → Sessions → Snooze times.
+  `swarmed session snooze <id> --until <time>` or `--for <duration>`, and
+  `swarmed session wake <id>`, do the same from the command line.
 
 ### Fixed
 
@@ -1251,7 +1259,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.13...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.14...HEAD
+[0.4.14]: https://github.com/ryckakas/swarmed/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/ryckakas/swarmed/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/ryckakas/swarmed/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/ryckakas/swarmed/compare/v0.4.10...v0.4.11

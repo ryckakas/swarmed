@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, PLAN_TOOL, Supervision};
 use swarmed_core::{
-    Core, Error, MAX_DEPTH, NewTaskOptions, Session, SessionOptions, SessionSettings, hooks,
+    Attached, Core, Error, MAX_DEPTH, NewTaskOptions, Session, SessionOptions, SessionSettings,
+    hooks,
 };
 
 /// A core with a repository `demo` and a task `one` in it, whose agents reach each other.
@@ -556,6 +557,48 @@ async fn approved(
         _ => None,
     });
     (told.expect("the plan's call ended"), events)
+}
+
+#[tokio::test]
+async fn plan_feedback_keeps_role_restrictions_until_and_after_approval() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    for (role, after) in [
+        ("planner", Supervision::Auto),
+        ("reviewer", Supervision::Plan),
+    ] {
+        let session = new_session(&core, Some(role));
+        core.session_start(session.id, Auth::Subscription)
+            .expect("starts");
+        core.session_send(session.id, "build the export")
+            .expect("plans");
+        let (_, tool) = requested(&mut bus).await;
+        assert_eq!(tool, PLAN_TOOL);
+        core.session_message_now(
+            session.id,
+            "test errors too",
+            &Attached::default(),
+            Auth::default(),
+        )
+        .expect("sends feedback");
+        turn(&mut bus, session.id).await;
+        let (request, tool) = requested(&mut bus).await;
+        assert_eq!(tool, PLAN_TOOL);
+        let still = core.session(session.id).expect("reads");
+        assert_eq!(still.role.as_deref(), Some(role));
+        assert_eq!(still.supervision, Supervision::Plan);
+        core.session_allow(session.id, &request).expect("approves");
+        let events = turn(&mut bus, session.id).await;
+        assert!(events.iter().any(|event| matches!(event,
+            AgentEvent::ToolResult { content, is_error: true, .. }
+                if content.contains("changes no files")
+        )));
+        assert!(!events.iter().any(|event| matches!(event,
+            AgentEvent::Text { text } if text == "carrying out the plan"
+        )));
+        assert_eq!(supervision_of(&core, session.id), after);
+    }
 }
 
 #[tokio::test]

@@ -272,7 +272,14 @@ Anthropic, Google Gemini) as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_
 Swarmed picks the first of those modes the agent has; the app offers Plan for Claude Code alone.
 An agent with neither an agent nor an auto mode has its permission requests allowed by Swarmed
 in Auto, so it runs unsupervised there: use Ask for it. Permission requests and questions are
-answered in the conversation. Approving a plan moves the
+answered in the conversation. A plan offers **Approve plan**, **Keep planning** and
+**Propose changes**. Propose changes opens and focuses the session's message box, keeping
+anything already drafted. The request stays pending while you write. Sending feedback stops
+that waiting turn and sends your message ahead of anything queued, so you can discuss changes
+and receive a revised plan for approval. Plan mode and the session's role restrictions stay
+in force throughout the discussion. Cancel in the message box leaves your draft and the
+pending request in place. Keep planning declines the plan without sending feedback.
+Approving a plan moves the
 session to the default supervision from the settings, or to Ask if that default is Plan itself.
 Models and effort are chosen per session, and can change mid-session.
 

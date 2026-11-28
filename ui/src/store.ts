@@ -29,6 +29,7 @@ import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
+import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
 import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
@@ -107,6 +108,12 @@ interface State {
      * memory: it lasts as long as the window, and nothing typed and unsent is written anywhere.
      */
     drafts: Record<number, Draft>;
+    /** Plans the user chose to discuss, tied to their exact pending requests, in memory only. */
+    planRevisions: Record<number, PlanRevision>;
+    /** Opens the composer for feedback on this pending plan without changing its draft. */
+    proposePlanChanges(sessionId: number, requestId: string): void;
+    /** Keeps a pending plan's revision intent, or clears it on cancellation or delivery. */
+    setPlanRevision(sessionId: number, revision: PlanRevision | null): void;
     /** Changes what the message box of session `sessionId` holds. */
     editDraft(sessionId: number, change: Partial<Draft>): void;
     /**
@@ -848,6 +855,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         queues: without(state.queues, sessionIds),
         queuesHeard: without(state.queuesHeard, sessionIds),
         drafts: without(state.drafts, sessionIds),
+        planRevisions: without(state.planRevisions, sessionIds),
         recalls: without(state.recalls, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
         scrolls: withoutPlaces(state.scrolls, sessionIds),
@@ -912,6 +920,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         ),
         // Put away, it cannot be written to; and its task can go while it is put away.
         drafts: without(state.drafts, [sessionId]),
+        planRevisions: without(state.planRevisions, [sessionId]),
         recalls: without(state.recalls, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
@@ -1169,12 +1178,31 @@ async function putTaskAway(
     }
 }
 
+/** Opens the existing composer only for a plan that still awaits the user's decision. */
+function planProposed(state: State, id: number, requestId: string): Partial<State> {
+    const revision = { requestId };
+    return revisionPending(state.events[id], revision)
+        ? { planRevisions: withEntry(state.planRevisions, id, revision), terminalOpen: false }
+        : {};
+}
+
+/** Replaces or clears an intent, refusing to restore one after its request has gone. */
+function planRevisionSet(state: State, id: number, revision: PlanRevision | null): Partial<State> {
+    const kept = revisionPending(state.events[id], revision ?? undefined) ? revision : null;
+    return { planRevisions: withEntry(state.planRevisions, id, kept) };
+}
+
 export const useStore = create<State>((set, get) => ({
     projects: [],
     load: "loading",
     selectedSessionId: null,
     draftProject: null,
     drafts: {},
+    planRevisions: {},
+    proposePlanChanges: (sessionId, requestId) =>
+        set((state) => planProposed(state, sessionId, requestId)),
+    setPlanRevision: (sessionId, revision) =>
+        set((state) => planRevisionSet(state, sessionId, revision)),
     editDraft: (sessionId, change) =>
         set((state) => ({ drafts: withDraft(state.drafts, sessionId, change) })),
     putDraftBack: (sessionId, unsent) =>
@@ -1543,6 +1571,11 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({
             ...withEventApplied(state, published),
             events: appendEvent(state.events, published),
+            planRevisions: revisionsAfter(
+                state.planRevisions,
+                state.events[published.session_id],
+                published,
+            ),
             subAgents: withSubAgents(state.subAgents, published),
             edits: countEdit(state, published),
             turnTokens: withTurnTokens(state.turnTokens, published),
@@ -1877,7 +1910,7 @@ export function connect(api: Api): () => void {
     const reload = () => {
         const { selectedSessionId, open } = useStore.getState();
         // A turn's end may be among what was missed, and with it the end of its running count.
-        useStore.setState({ events: {}, accountUsage: null, turnTokens: {} });
+        useStore.setState({ events: {}, planRevisions: {}, accountUsage: null, turnTokens: {} });
         readAccountUsage(api);
         readSchedulesIfShown(api);
         void refresh(api);
