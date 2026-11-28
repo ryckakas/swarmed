@@ -4926,16 +4926,33 @@ code {
     content: "▾";
 }
 
-.tool-name {
-    color: var(--sky);
-    font-weight: 600;
+.tool-label {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+    overflow: hidden;
 }
 
+.tool-name,
 .tool-summary {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.tool-name {
+    flex: none;
+    max-width: 100%;
+    color: var(--sky);
+    font-weight: 600;
+}
+
+/* Some agents put a command in the title itself. Opening the row shows all of it. */
+.tool[open] > summary .tool-name {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .tool-state {
