@@ -3627,7 +3627,7 @@ class MockAgent {
     private readonly closedSessions = new Map<number, Session[]>();
 
     close(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
         for (const task of this.tasks()) {
             const closing = task.sessions.filter((candidate) => candidate.id === id);
@@ -3643,7 +3643,7 @@ class MockAgent {
 
     /** Gone for good, from the open ones and the closed ones alike. */
     delete(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
         for (const task of this.tasks()) {
             const others = (sessions: Session[]) =>
@@ -3688,7 +3688,7 @@ class MockAgent {
     interrupt(id: number): boolean {
         // The user is back: the session goes on when they say, not when a limit resets.
         this.cancelContinuation(id);
-        const stopped = this.stopSlow(id);
+        const stopped = this.stopInterruptible(id);
         if (stopped) {
             this.sendQueued(id);
         }
@@ -3698,7 +3698,7 @@ class MockAgent {
     /** Stops a session's agent, as putting its task away does: its turn ends, and it goes on
      * by itself at no reset. */
     stopAgent(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
     }
 
@@ -3711,7 +3711,7 @@ class MockAgent {
     }
 
     /** Ends an interruptible turn and nothing else; whether there was one. */
-    private stopSlow(id: number): boolean {
+    private stopInterruptible(id: number): boolean {
         const stop = this.interrupts.get(id);
         this.interrupts.delete(id);
         stop?.();
