@@ -192,7 +192,7 @@ export function Composer({ session }: { session: Session }) {
                 <TerminalPane id={id} busy={busy} />
             ) : (
                 <>
-                    <PlanRevisionNotice sessionId={id} />
+                    <PlanRevisionNotice sessionId={id} input={input} />
                     <MessageQueue sessionId={id} busy={busy} hearsMidTurn={hearsMidTurn} />
                     <AppContextChips sessionId={id} />
                     <ComposerBox
@@ -255,20 +255,27 @@ function usePlanRevision(id: number, input: RefObject<HTMLTextAreaElement | null
     return revision;
 }
 
-function PlanRevisionNotice({ sessionId }: { sessionId: number }) {
+function PlanRevisionNotice({
+    sessionId,
+    input,
+}: {
+    sessionId: number;
+    input: RefObject<HTMLTextAreaElement | null>;
+}) {
     const revision = useStore((state) => state.planRevisions[sessionId]);
     const setPlanRevision = useStore((state) => state.setPlanRevision);
     if (revision === undefined) {
         return null;
     }
+    // Cancel goes with its notice: the box takes the keyboard, or nothing would have it.
+    const cancel = () => {
+        setPlanRevision(sessionId, null);
+        input.current?.focus();
+    };
     return (
         <div className="composer-revision">
             <span>Send feedback to revise this plan. Plan mode stays on.</span>
-            <button
-                type="button"
-                className="button"
-                onClick={() => setPlanRevision(sessionId, null)}
-            >
+            <button type="button" className="button" onClick={cancel}>
                 Cancel
             </button>
         </div>
