@@ -2,8 +2,9 @@
 //! decision, has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's worktree to another branch; a
 //! task's pull request whose checks failed or passed, that someone reviewed or commented on,
 //! that conflicts with its base, or that was merged or closed; and a task put away that was
-//! removed by itself, as the settings say (`put_away.rs`), with what the removal passed over.
-//! That one belongs to no session: its notice has session id 0.
+//! removed by itself, as the settings say (`put_away.rs`), with what the removal passed over;
+//! and a schedule that paused itself, its session closed (`schedules.rs`). Those two belong to
+//! no session: their notices have session id 0.
 
 use serde::Serialize;
 
@@ -107,6 +108,17 @@ fn removed_notice(project: &str, task: &str, days: u32, notes: &[String]) -> Not
     }
 }
 
+/// What to say of a schedule that paused itself for `why`, going where `place` says if that is
+/// still known.
+fn paused_notice(place: Option<&str>, why: &str) -> Notice {
+    let body = place.map_or_else(|| why.to_string(), |place| format!("{place}\n{why}"));
+    Notice {
+        session_id: 0,
+        title: "Schedule paused".to_string(),
+        body,
+    }
+}
+
 /// The first line of `text`, cut to what fits a notification.
 fn glance(text: &str) -> String {
     let line = text.lines().find(|line| !line.trim().is_empty());
@@ -143,6 +155,11 @@ impl Core {
         {
             let told = self.settings()?.notifications;
             return Ok(told.then(|| removed_notice(project, task, *days, notes)));
+        }
+        if let AgentEvent::SchedulePaused { schedule, why } = &event.event {
+            let told = self.settings()?.notifications;
+            let place = self.schedule(*schedule).ok().map(|schedule| schedule.place);
+            return Ok(told.then(|| paused_notice(place.as_deref(), why)));
         }
         // Asked for every event, pieces of a reply included: look nothing up for most of them.
         let candidate = matches!(
@@ -335,6 +352,18 @@ mod tests {
             removed_notice("demo", "one", 30, &notes).body,
             "demo / one\nthe branch richi/one was kept: its commits are nowhere else; \
              teardown failed"
+        );
+    }
+
+    #[test]
+    fn a_schedule_that_paused_itself_says_where_it_goes_and_why() {
+        let notice = paused_notice(Some("Fix login (demo / one)"), "Its session is closed");
+        assert_eq!(notice.session_id, 0);
+        assert_eq!(notice.title, "Schedule paused");
+        assert_eq!(notice.body, "Fix login (demo / one)\nIts session is closed");
+        assert_eq!(
+            paused_notice(None, "Its session is closed").body,
+            "Its session is closed"
         );
     }
 

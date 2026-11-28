@@ -45,7 +45,8 @@ use crate::toolserver::{
     take_views,
 };
 use crate::{
-    Core, elsewhere, git, lock, parents, peers, publish, remote, returned, roles, snooze, views,
+    Core, Scheduled, elsewhere, git, lock, parents, peers, publish, remote, returned, roles,
+    snooze, views,
 };
 
 /// How long a session title derived from the first message may be.
@@ -139,6 +140,7 @@ impl SessionStatus {
             | AgentEvent::Reordered { .. }
             | AgentEvent::TreeChanged
             | AgentEvent::TaskRemoved { .. }
+            | AgentEvent::SchedulePaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
             | AgentEvent::Background { .. }
@@ -265,8 +267,8 @@ pub struct Session {
     /// Until when the user snoozed it, in seconds since 1970 (`snooze.rs`): front ends leave
     /// it out of sight until then. `None` for awake; a time that has passed is as good as
     /// none. A message the user writes to it, a permission request, an exit with an error and
-    /// closing it clear it; another session's message, the one sent at a usage limit's reset
-    /// and a turn that ends well do not. A fork starts without one.
+    /// closing it clear it; another session's message, the one sent at a usage limit's reset,
+    /// one a schedule sent and a turn that ends well do not. A fork starts without one.
     pub snoozed_until: Option<i64>,
 }
 
@@ -1479,18 +1481,18 @@ impl Core {
     /// Starts a turn with `text` in a running session, whatever `text` is, recorded as left by
     /// session `from_session`'s agent if it is given, else as the user's.
     pub(crate) fn send_from(&self, id: i64, text: &str, from_session: Option<i64>) -> Result<()> {
+        self.send_as(id, text, Origin::from_session(from_session))
+    }
+
+    /// Starts a turn with `text` in a running session, whatever `text` is, recorded as from
+    /// whom `origin` says.
+    pub(crate) fn send_as(&self, id: i64, text: &str, origin: Origin) -> Result<()> {
         self.live.sender(id)?;
         if self.session(id)?.title.is_empty() {
             self.name_later(id, text);
         }
         let with = (&*self.terminals, &self.paths);
-        send_text(
-            &self.store,
-            &self.live,
-            with,
-            id,
-            (text, false, from_session),
-        )
+        send_text(&self.store, &self.live, with, id, text, origin)
     }
 
     /// Lets a pending permission request go ahead. Does nothing if it is no longer pending.
@@ -1883,22 +1885,50 @@ impl Core {
         self.forget_images(id);
         self.forget_run_lock(id);
         self.browser_address_forget(id);
+        // The schedules into it go with it, by their key.
+        let scheduled = self.store().schedules_into_session(id)?;
         self.store().session_delete(id)?;
+        if scheduled {
+            self.schedules_changed();
+        }
         // Only told, not recorded: there is no session left to record it in.
         self.live.note(&self.store, id, AgentEvent::Deleted)
     }
 }
 
+/// Who a message is from when the user did not type it now, as it is recorded
+/// ([`AgentEvent::UserMessage`]) and waits in a queue (`queue.rs`). The default is the user's
+/// own, typed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Origin {
+    /// Swarmed sent it by itself, when the usage limit that stopped the session reset.
+    pub(crate) at_reset: bool,
+    /// The session whose agent left it, if another session wrote it (`peers.rs`).
+    pub(crate) from_session: Option<i64>,
+    /// The schedule that sent it at its time, if one did (`schedules.rs`).
+    pub(crate) scheduled: Option<Scheduled>,
+}
+
+impl Origin {
+    /// What another session's agent left, or the user's own for `None`.
+    pub(crate) fn from_session(from_session: Option<i64>) -> Self {
+        Self {
+            from_session,
+            ..Self::default()
+        }
+    }
+}
+
 /// Starts a turn with `text` in a running session: records the message, then hands it to the
-/// agent together with what happened in the session's terminal since its last turn. `at_reset`
-/// says Swarmed sent it by itself, when the usage limit that stopped the session reset, and
-/// `from_session` which session's agent left it, if another session wrote it.
+/// agent together with what happened in the session's terminal since its last turn. `origin`
+/// says who it is from when the user did not type it now.
 pub(crate) fn send_text(
     store: &Mutex<Store>,
     live: &Live,
     (terminals, paths): (&Terminals, &Paths),
     id: i64,
-    (text, at_reset, from_session): (&str, bool, Option<i64>),
+    text: &str,
+    origin: Origin,
 ) -> Result<()> {
     let commands = live.sender(id)?;
     let no_rewind = live.not_taking_back(store, id)?;
@@ -1922,8 +1952,9 @@ pub(crate) fn send_text(
     let event = AgentEvent::UserMessage {
         text: text.to_string(),
         remote: false,
-        at_reset,
-        from_session,
+        at_reset: origin.at_reset,
+        from_session: origin.from_session,
+        scheduled: origin.scheduled,
     };
     live.note(store, id, event)?;
     drop(no_rewind);
@@ -2164,6 +2195,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::Reordered { .. }
             | AgentEvent::TreeChanged
             | AgentEvent::TaskRemoved { .. }
+            | AgentEvent::SchedulePaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
     )
@@ -3106,6 +3138,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                     remote: false,
                     at_reset: false,
                     from_session: told.from_session,
+                    scheduled: None,
                 });
             }
             // Sent from here, and recorded then. What is neither came through Remote Control,
@@ -3119,6 +3152,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 remote: true,
                 at_reset: false,
                 from_session: None,
+                scheduled: None,
             })
         }
         AgentEvent::Exited { .. } => {

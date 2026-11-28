@@ -501,6 +501,7 @@ impl Core {
             notes.push(format!("its checkpoints could not be deleted: {error}"));
         }
         self.sessions_forgotten(task.id)?;
+        self.schedules_forgotten(task.id)?;
         if options.delete_branch {
             notes.extend(self.delete_branch_of(&project, repo, &task).await);
         }
@@ -675,6 +676,8 @@ impl Core {
             );
         }
         self.store().project_delete(project.id)?;
+        // Its schedules went with it, by their keys.
+        self.schedules_changed();
         self.forget_notes(name)?;
         self.forget_snapshots(name)?;
         forget_file(&self.paths.project_environments(name))?;

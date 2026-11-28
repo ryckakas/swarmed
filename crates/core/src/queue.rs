@@ -29,10 +29,10 @@ use crate::agent::{AgentCommand, AgentEvent, Auth};
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
-use crate::sessions::{Live, Told, is_busy_status, send_text, skill_called};
+use crate::sessions::{Live, Origin, Told, is_busy_status, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
-use crate::{Core, lock};
+use crate::{Core, Scheduled, lock};
 
 /// A message waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +49,21 @@ pub struct QueuedMessage {
     /// the user wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_session: Option<i64>,
+    /// The schedule that put it there at its time (`schedules.rs`), while the session was
+    /// busy. Absent from what the user wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<Scheduled>,
+}
+
+impl QueuedMessage {
+    /// Who it is from, as it is recorded once it is sent.
+    fn origin(&self) -> Origin {
+        Origin {
+            at_reset: self.at_reset,
+            from_session: self.from_session,
+            scheduled: self.scheduled,
+        }
+    }
 }
 
 /// How long a hold on a waiting message lasts unless it is renewed. An open edit box renews it
@@ -122,25 +137,19 @@ impl Queues {
         waiting.get(&session).is_some_and(|queue| !queue.is_empty())
     }
 
-    /// Puts a message last in the queue, left by session `from_session`'s agent if it is given.
-    fn push(&self, session: i64, text: &str, from_session: Option<i64>) {
-        let message = QueuedMessage {
-            from_session,
-            ..self.message(text)
-        };
+    /// Puts a message last in the queue, from whom `origin` says: behind what waits already,
+    /// what the user queued among it.
+    pub(crate) fn push(&self, session: i64, text: &str, origin: Origin) {
+        let message = self.message(text, origin);
         lock(&self.waiting)
             .entry(session)
             .or_default()
             .push(message);
     }
 
-    /// Puts a message first in the queue, ahead of those waiting, left by session
-    /// `from_session`'s agent if it is given.
-    fn push_front(&self, session: i64, text: &str, from_session: Option<i64>) {
-        let message = QueuedMessage {
-            from_session,
-            ..self.message(text)
-        };
+    /// Puts a message first in the queue, ahead of those waiting, from whom `origin` says.
+    fn push_front(&self, session: i64, text: &str, origin: Origin) {
+        let message = self.message(text, origin);
         lock(&self.waiting)
             .entry(session)
             .or_default()
@@ -150,24 +159,32 @@ impl Queues {
     /// Puts the message that continues a session when the usage limit that stopped it resets
     /// first in its queue: what the user queued meanwhile goes after it.
     pub(crate) fn push_front_at_reset(&self, session: i64, text: &str) {
-        let message = QueuedMessage {
+        let origin = Origin {
             at_reset: true,
-            ..self.message(text)
+            ..Origin::default()
         };
-        lock(&self.waiting)
-            .entry(session)
-            .or_default()
-            .insert(0, message);
+        self.push_front(session, text, origin);
     }
 
-    fn message(&self, text: &str) -> QueuedMessage {
+    fn message(&self, text: &str, origin: Origin) -> QueuedMessage {
         let id = self.ids.fetch_add(1, Ordering::Relaxed) + 1;
         QueuedMessage {
             id,
             text: text.to_string(),
-            at_reset: false,
-            from_session: None,
+            at_reset: origin.at_reset,
+            from_session: origin.from_session,
+            scheduled: origin.scheduled,
         }
+    }
+
+    /// Whether a message schedule `schedule` put there waits in the session's queue.
+    pub(crate) fn holds_scheduled(&self, session: i64, schedule: i64) -> bool {
+        let of = |message: &QueuedMessage| {
+            message
+                .scheduled
+                .is_some_and(|scheduled| scheduled.schedule == schedule)
+        };
+        self.list(session).iter().any(of)
     }
 
     /// Gives a waiting message new text, which makes it the user's own; text with nothing in
@@ -182,6 +199,7 @@ impl Queues {
             // The user's own words now, whatever put the message there.
             message.at_reset = false;
             message.from_session = None;
+            message.scheduled = None;
         }
     }
 
@@ -319,11 +337,12 @@ impl Queues {
     // in the queue after it had gone to the agent.
 
     /// Puts `text` last in the session's queue as the message it keeps for its task's setup,
-    /// and keeps it in the database until it goes.
-    fn keep(&self, store: &Mutex<Store>, session: i64, text: &str) -> Result<()> {
+    /// from whom `origin` says, and keeps it in the database until it goes. The database keeps
+    /// the text alone: after a restart it is the user's again (`keep_again`).
+    fn keep(&self, store: &Mutex<Store>, session: i64, text: &str, origin: Origin) -> Result<()> {
         let mut kept = lock(&self.kept);
         lock(store).session_keep_setup_prompt(session, Some(text))?;
-        let message = self.message(text);
+        let message = self.message(text, origin);
         kept.insert(session, message.id);
         lock(&self.waiting)
             .entry(session)
@@ -342,7 +361,7 @@ impl Queues {
         let Some(text) = lock(store).session_setup_prompt(session)? else {
             return Ok(false);
         };
-        let message = self.message(&text);
+        let message = self.message(&text, Origin::default());
         kept.insert(session, message.id);
         lock(&self.waiting)
             .entry(session)
@@ -423,8 +442,8 @@ pub(crate) fn wait_again(store: &Mutex<Store>, live: &Live, session: i64, told: 
         return;
     }
     for message in told.iter().rev() {
-        live.queues
-            .push_front(session, &message.typed, message.from_session);
+        let origin = Origin::from_session(message.from_session);
+        live.queues.push_front(session, &message.typed, origin);
     }
     // An error only means the session is gone, and its queue with it.
     publish(store, live, session).ok();
@@ -452,8 +471,7 @@ pub(crate) fn send_next(outbox: &Outbox, session: i64) -> Result<()> {
     let with = (&*outbox.terminals, &outbox.paths);
     // The pull requests and issues it mentions as they are now, not as when it was typed.
     let text = fresh_list(&message.text, &live.github);
-    let origin = (&*text, message.at_reset, message.from_session);
-    let sent = send_text(store, live, with, session, origin);
+    let sent = send_text(store, live, with, session, &text, message.origin());
     if sent.is_err() {
         live.queues.put_back(session, message);
     } else {
@@ -516,10 +534,18 @@ impl Core {
         Ok(self.live.queues.list(id))
     }
 
-    /// Puts `text`, the message a new session is made with, in its queue to wait for its
-    /// task's setup, and keeps it in the database until it goes.
-    pub(crate) fn keep_for_setup(&self, task: i64, id: i64, text: &str) -> Result<()> {
-        self.live.queues.keep(&self.store, id, text)?;
+    /// Puts `text`, the message a new session is made with, from whom `origin` says, in its
+    /// queue to wait for its task's setup, and keeps it in the database until it goes. Only its
+    /// text is kept there: one that waits through a restart goes as the user's, without its
+    /// origin.
+    pub(crate) fn keep_for_setup(
+        &self,
+        task: i64,
+        id: i64,
+        text: &str,
+        origin: Origin,
+    ) -> Result<()> {
+        self.live.queues.keep(&self.store, id, text, origin)?;
         self.live.queues.hold_too(task, id);
         self.github_follow_waiting();
         publish(&self.store, &self.live, id)
@@ -567,7 +593,9 @@ impl Core {
         if text.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
-        self.live.queues.push(id, text, from_session);
+        self.live
+            .queues
+            .push(id, text, Origin::from_session(from_session));
         self.queued_for(id);
         self.github_follow_waiting();
         self.queue_changed(id)
@@ -654,7 +682,7 @@ impl Core {
         let running = self.live.is_running(id);
         self.session_start(id, auth)?;
         let pressing = self.live.queues.pressing();
-        self.live.queues.push_front(id, text, None);
+        self.live.queues.push_front(id, text, Origin::default());
         self.send_first_now(id, running, pressing)
     }
 
@@ -777,8 +805,12 @@ mod tests {
     #[test]
     fn a_message_another_session_left_keeps_its_sender_until_the_user_changes_it() {
         let queues = Queues::default();
-        queues.push(1, "Message from session 4: done", Some(4));
-        queues.push(1, "and mine", None);
+        queues.push(
+            1,
+            "Message from session 4: done",
+            Origin::from_session(Some(4)),
+        );
+        queues.push(1, "and mine", Origin::default());
         let senders: Vec<Option<i64>> = queues
             .list(1)
             .iter()
@@ -791,9 +823,33 @@ mod tests {
     }
 
     #[test]
+    fn a_scheduled_message_waits_last_and_is_the_users_own_once_they_change_it() {
+        let queues = Queues::default();
+        queues.push(1, "mine", Origin::default());
+        let scheduled = Scheduled {
+            schedule: 5,
+            due: 1_000,
+            late: false,
+        };
+        let origin = Origin {
+            scheduled: Some(scheduled),
+            ..Origin::default()
+        };
+        queues.push(1, "Run the flaky tests", origin);
+        let waiting = queues.list(1);
+        assert_eq!(waiting[1].scheduled, Some(scheduled));
+        assert_eq!(waiting[1].origin(), origin);
+        assert!(queues.holds_scheduled(1, 5));
+        assert!(!queues.holds_scheduled(1, 6));
+        queues.edit(1, waiting[1].id, "Run the flaky tests twice");
+        assert_eq!(queues.list(1)[1].scheduled, None);
+        assert!(!queues.holds_scheduled(1, 5));
+    }
+
+    #[test]
     fn a_hold_that_is_not_renewed_lapses() {
         let queues = Queues::default();
-        queues.push(1, "first", None);
+        queues.push(1, "first", Origin::default());
         let id = queues.list(1)[0].id;
         assert!(queues.hold(1, id));
         assert!(queues.first_held(1));

@@ -79,6 +79,7 @@ mod repolore;
 mod returned;
 mod rewind;
 mod roles;
+mod schedules;
 mod search;
 pub mod secrets;
 mod sessions;
@@ -182,6 +183,10 @@ pub use queue::QueuedMessage;
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
 pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};
+pub use schedules::{
+    NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup, Weekday,
+    follow_schedules,
+};
 pub use search::SearchHit;
 pub use secrets::ApiKeyInfo;
 use secrets::{MemorySecrets, SecretStore};

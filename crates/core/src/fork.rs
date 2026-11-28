@@ -237,6 +237,7 @@ mod tests {
             remote: false,
             at_reset: false,
             from_session: None,
+            scheduled: None,
         }
     }
 

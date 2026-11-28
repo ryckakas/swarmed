@@ -11,7 +11,7 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, Core, SESSION_ENV, Session, SessionEvent, SessionOptions,
+    Attached, BackgroundCount, Core, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
     SessionSettings, SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
@@ -1066,26 +1066,34 @@ fn refused(status: &str, raw: &Value) -> bool {
 }
 
 /// The line a message to the session is shown as, with where it came from if not from here:
-/// typed on claude.ai, or sent by Swarmed when the usage limit that stopped the session reset.
-fn said(text: &str, remote: bool, at_reset: bool) -> String {
-    let from = match (remote, at_reset) {
-        (true, _) => "[claude.ai] ",
-        (_, true) => "[sent at the limit's reset] ",
+/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset, or
+/// sent by a schedule at its time, late or not.
+fn said(event: &AgentEvent) -> Option<String> {
+    let AgentEvent::UserMessage {
+        text,
+        remote,
+        at_reset,
+        scheduled,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let from = match (remote, at_reset, scheduled) {
+        (true, ..) => "[claude.ai] ",
+        (_, true, _) => "[sent at the limit's reset] ",
+        (.., Some(Scheduled { late: true, .. })) => "[scheduled, late] ",
+        (.., Some(_)) => "[scheduled] ",
         _ => "",
     };
-    format!("> {from}{text}")
+    Some(format!("> {from}{text}"))
 }
 
 /// The line an event is shown as, or `None` for events not worth a line.
 pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
     match event {
         // A message another session left says so in its own words.
-        AgentEvent::UserMessage {
-            text,
-            remote,
-            at_reset,
-            ..
-        } => Some(said(text, *remote, *at_reset)),
+        AgentEvent::UserMessage { .. } => said(event),
         AgentEvent::RemoteControl {
             state, url, detail, ..
         } => remote_line(*state, url.as_deref(), detail.as_deref()),

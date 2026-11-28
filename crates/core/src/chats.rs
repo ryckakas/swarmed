@@ -137,6 +137,7 @@ impl Core {
         notes.extend(self.browser_forget(chat.id).await);
         self.forget_note(&home.name, &chat.name)?;
         self.sessions_forgotten(chat.id)?;
+        self.schedules_forgotten(chat.id)?;
         Ok(notes)
     }
 }

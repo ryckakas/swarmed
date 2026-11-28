@@ -18,10 +18,10 @@ use crate::chats::CHATS;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::pasted::Pasted;
-use crate::sessions::{Session, SessionOptions};
+use crate::sessions::{Origin, Session, SessionOptions};
 use crate::store::Task;
 use crate::tasks::NewTaskOptions;
-use crate::{Core, paths, with_files};
+use crate::{Core, Scheduled, paths, with_files};
 
 /// The first session of a task started from a prompt, and what it is sent.
 #[derive(Debug, Clone, Default)]
@@ -45,13 +45,15 @@ pub struct FirstSession {
 }
 
 /// A first session, and the session it works for from its start, if another's agent started
-/// its task.
+/// its task, or the schedule that started it (`schedules.rs`).
 #[derive(Debug)]
 pub(crate) struct Handed {
     /// What the task starts with.
     pub(crate) first: FirstSession,
     /// The session whose agent started the task.
     pub(crate) parent: Option<i64>,
+    /// The schedule whose run started the task, which its prompt is recorded as sent by.
+    pub(crate) scheduled: Option<Scheduled>,
 }
 
 /// A task just started, and its first session.
@@ -112,6 +114,7 @@ impl Core {
         let handed = Handed {
             first,
             parent: None,
+            scheduled: None,
         };
         self.task_start_handed(project, name, options, handed, auth, sink)
             .await
@@ -129,7 +132,11 @@ impl Core {
         auth: Auth,
         sink: OutputSink<'_>,
     ) -> Result<(TaskStarted, SetupGoing)> {
-        let Handed { first, parent } = handed;
+        let Handed {
+            first,
+            parent,
+            scheduled,
+        } = handed;
         paths::validate_name(name)?;
         if first.prompt.trim().is_empty() {
             return Err(Error::EmptyMessage);
@@ -154,7 +161,11 @@ impl Core {
         }
         let files = self.with_images(session.id, &first.files, &images)?;
         let message = with_files(&prompt, &files)?;
-        self.keep_for_setup(made.task.id, session.id, &message)?;
+        let origin = Origin {
+            scheduled,
+            ..Origin::default()
+        };
+        self.keep_for_setup(made.task.id, session.id, &message, origin)?;
         let started = TaskStarted {
             task: made.task.clone(),
             session,
