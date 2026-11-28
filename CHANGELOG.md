@@ -15,6 +15,12 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Propose changes to a plan.** Open the session's message box from a plan approval prompt,
+  keep your draft, and send feedback to discuss revisions. The session stays in plan mode
+  until you approve the plan, with its role restrictions still in force.
+
 ### Fixed
 
 - Long activity messages in the transcript now fit on one line with an ellipsis, keeping the

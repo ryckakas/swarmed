@@ -117,7 +117,9 @@ import type {
 // returns an image, `app` calls an MCP tool whose server attached an app to it
 // (`mockApps.ts`), and `browse` opens the task's browser with `show_browser` and acts in its
 // own tab there, which the pane goes to. In plan mode it
-// presents a plan. On the sample Claude Code a plain answer, `delegate` and `slow` count the
+// presents a plan. Propose changes leaves its request pending until feedback stops the waiting
+// turn and starts a revised plan, still in plan mode. This can be repeated before approval.
+// On the sample Claude Code a plain answer, `delegate` and `slow` count the
 // turn's tokens as they go (`mockTokens.ts`); on the sample Codex and OpenCode a plain answer
 // and a stopped `slow` say what the turn used only at its end, and nothing counts before.
 //
@@ -2687,7 +2689,7 @@ class MockAgent {
         this.later(id, { type: "text", text: `Taken in: ${told.text}` }, "working");
     }
 
-    /** Sends what was typed ahead of what waits, stopping a `slow` turn first. */
+    /** Sends what was typed ahead of what waits, stopping a slow turn or a pending plan first. */
     sendTypedNow(id: number, text: string) {
         const queue = this.enqueue(id, text);
         const typed = queue[queue.length - 1];
@@ -2697,9 +2699,9 @@ class MockAgent {
     }
 
     /**
-     * Sends a waiting message ahead of the others, stopping a `slow` turn first. Any other turn
-     * under way cannot be stopped here, so the message goes first when it ends: like the core,
-     * the mock never sends into a busy agent.
+     * Sends a waiting message ahead of the others, stopping a slow turn or pending plan first.
+     * Any other turn under way cannot be stopped here, so the message goes first when it ends:
+     * like the core, the mock never sends into a busy agent.
      */
     sendNow(id: number, message: number) {
         const queue = this.queue(id);
@@ -3171,7 +3173,21 @@ class MockAgent {
         // A role that hands its plan on leaves plan mode for its own supervision; one that
         // carries its plan out, for auto mode, as the sample's default supervision is.
         const then = kept ? sampleHandsOnIn(role) : "auto";
+        // The plan can be stopped only once its request is shown, as `ask` publishes it: stopped
+        // sooner, the request would still arrive, beside the next turn's plan.
+        setTimeout(() => {
+            this.interrupts.set(id, () => {
+                this.decisions.delete(id);
+                this.publish(
+                    id,
+                    { type: "permission_withdrawn", request_id: `request-${toolId}` },
+                    null,
+                );
+                this.publish(id, mockTurnEnd(true), "idle");
+            });
+        }, PACE * 2);
         this.decisions.set(id, (approved) => {
+            this.interrupts.delete(id);
             const { content, reply } = planAnswered(approved, kept);
             const result: AgentEvent = {
                 type: "tool_result",
@@ -3611,7 +3627,7 @@ class MockAgent {
     private readonly closedSessions = new Map<number, Session[]>();
 
     close(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
         for (const task of this.tasks()) {
             const closing = task.sessions.filter((candidate) => candidate.id === id);
@@ -3627,7 +3643,7 @@ class MockAgent {
 
     /** Gone for good, from the open ones and the closed ones alike. */
     delete(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
         for (const task of this.tasks()) {
             const others = (sessions: Session[]) =>
@@ -3668,11 +3684,11 @@ class MockAgent {
         throw new Error(`session ${id} not found`);
     }
 
-    /** Stops a `slow` turn, as the user does: the next waiting message then goes, as in the core. */
+    /** Stops a slow turn or pending plan: the next waiting message then goes, as in the core. */
     interrupt(id: number): boolean {
         // The user is back: the session goes on when they say, not when a limit resets.
         this.cancelContinuation(id);
-        const stopped = this.stopSlow(id);
+        const stopped = this.stopInterruptible(id);
         if (stopped) {
             this.sendQueued(id);
         }
@@ -3682,7 +3698,7 @@ class MockAgent {
     /** Stops a session's agent, as putting its task away does: its turn ends, and it goes on
      * by itself at no reset. */
     stopAgent(id: number) {
-        this.stopSlow(id);
+        this.stopInterruptible(id);
         this.continuations.schedule(id, null);
     }
 
@@ -3694,8 +3710,8 @@ class MockAgent {
         }
     }
 
-    /** Ends a `slow` turn and nothing else; whether there was one. */
-    private stopSlow(id: number): boolean {
+    /** Ends an interruptible turn and nothing else; whether there was one. */
+    private stopInterruptible(id: number): boolean {
         const stop = this.interrupts.get(id);
         this.interrupts.delete(id);
         stop?.();

@@ -21,7 +21,8 @@ interface Props {
 
 /**
  * The agent asking for a decision: questions it puts to the user are answered where they
- * stand, anything else is allowed or denied.
+ * stand, anything else is allowed or denied. A plan can also be discussed through the composer
+ * while its request stays pending, until the user sends feedback or answers it.
  */
 export function PermissionPrompt(props: Props) {
     const questions = questionsOf(props.toolName, props.input);
@@ -35,6 +36,7 @@ export function PermissionPrompt(props: Props) {
 /** The agent asking to do something. It is the loudest thing on screen until it is answered. */
 function ToolPrompt(props: Props) {
     const report = useStore((state) => state.report);
+    const proposePlanChanges = useStore((state) => state.proposePlanChanges);
     const { sessionId, requestId, toolName, input, description } = props;
     // The prompt leaves the transcript when the app confirms the answer. Until then the buttons
     // show the click was taken, and cannot be pressed twice.
@@ -87,6 +89,16 @@ function ToolPrompt(props: Props) {
                 >
                     {sent === "deny" ? words.denying : words.deny}
                 </button>
+                {toolName === PLAN_TOOL && (
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => proposePlanChanges(sessionId, requestId)}
+                        disabled={sent !== null}
+                    >
+                        Propose changes
+                    </button>
+                )}
             </div>
         </section>
     );
