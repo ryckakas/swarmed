@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "./api/types";
-import { shortcutRequest } from "./pending";
+import { revisionPending, shortcutRequest } from "./pending";
 import { SKIPPED } from "./questions";
-import { toItems } from "./transcript";
+import { PLAN_TOOL, toItems } from "./transcript";
 
 const request = (requestId: string, toolName: string, input: unknown): AgentEvent => ({
     type: "permission_request",
@@ -14,6 +14,35 @@ const request = (requestId: string, toolName: string, input: unknown): AgentEven
 const push = request("r1", "Bash", { command: "git push" });
 const question = request("q1", "AskUserQuestion", {
     questions: [{ question: "Which one?", header: "", options: [{ label: "This" }] }],
+});
+
+describe("plan revision feedback", () => {
+    const plan = request("p1", PLAN_TOOL, { plan: "Read, then change." });
+    const revision = { requestId: "p1" };
+
+    it("belongs only to the exact latest pending plan, never an ordinary tool or question", () => {
+        expect(revisionPending([plan], revision)).toBe(true);
+        expect(revisionPending([plan], undefined)).toBe(false);
+        expect(revisionPending([plan], { requestId: "p0" })).toBe(false);
+        expect(revisionPending([plan, push], revision)).toBe(false);
+        expect(revisionPending([plan, question], revision)).toBe(false);
+        expect(revisionPending([push], { requestId: "r1" })).toBe(false);
+    });
+
+    it("expires when answered, withdrawn, replaced, or its turn ends", () => {
+        const closing: AgentEvent[] = [
+            { type: "permission_answered", request_id: "p1", allowed: true },
+            { type: "permission_answered", request_id: "p1", allowed: false },
+            { type: "permission_withdrawn", request_id: "p1" },
+            { type: "user_message", text: "another message" },
+            { type: "turn_done", is_error: true, result: null, cost_usd: null, duration_ms: null },
+            { type: "exited", code: 0, stderr: "" },
+            request("p2", PLAN_TOOL, {}),
+        ];
+        for (const event of closing) {
+            expect(revisionPending([plan, event], revision), event.type).toBe(false);
+        }
+    });
 });
 
 describe("shortcutRequest", () => {

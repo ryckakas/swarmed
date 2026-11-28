@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
 import type { BrowserEvent, SessionEvent } from "./types";
 
@@ -10,6 +11,77 @@ const sessionOf = async (api: ReturnType<typeof createMockApi>, id: number) =>
         .flatMap((project) => project.tasks)
         .flatMap((task) => task.sessions)
         .find((session) => session.id === id);
+
+describe("the mock's revised plans", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("stops a pending plan, delivers feedback once ahead of the queue, and waits for approval again", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionConfigure(3, { supervision: "plan", model: null, effort: null });
+        await api.sessionSend(3, "add login");
+        await vi.advanceTimersByTimeAsync(5000);
+        await api.sessionEnqueue(3, "after approval");
+        for (const feedback of ["check invalid passwords", "test expired sessions too"]) {
+            await api.sessionMessageNow(3, feedback);
+            await vi.advanceTimersByTimeAsync(5000);
+            const events = await api.sessionEvents(3);
+            const open = toItems(events).filter((item) => item.kind === "permission");
+            expect(open).toHaveLength(1);
+            expect(open[0]).toMatchObject({
+                toolName: PLAN_TOOL,
+                input: { plan: expect.stringContaining(feedback) },
+            });
+            expect(
+                events.filter((event) => event.type === "user_message" && event.text === feedback),
+            ).toHaveLength(1);
+            expect(events.some((event) => event.type === "supervision_changed")).toBe(false);
+            expect((await sessionOf(api, 3))?.supervision).toBe("plan");
+            expect((await api.sessionQueue(3)).map((message) => message.text)).toEqual([
+                "after approval",
+            ]);
+        }
+        const plan = toItems(await api.sessionEvents(3)).findLast(
+            (item) => item.kind === "permission",
+        );
+        expect(plan?.kind).toBe("permission");
+        if (plan?.kind !== "permission") {
+            throw new Error("the revised plan must await approval");
+        }
+        await api.sessionAllow(3, plan.requestId);
+        await vi.advanceTimersByTimeAsync(10000);
+        expect((await sessionOf(api, 3))?.supervision).toBe("auto");
+        expect(
+            (await api.sessionEvents(3)).some(
+                (event) => event.type === "text" && event.text === "Starting on the plan.",
+            ),
+        ).toBe(true);
+        expect(await api.sessionQueue(3)).toEqual([]);
+    });
+
+    it("lets a plan be stopped only once its request is shown, so none arrives after its turn", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionConfigure(3, { supervision: "plan", model: null, effort: null });
+        await api.sessionSend(3, "add login");
+        // Sent at once while the plan is still on its way: it waits for the request.
+        await vi.advanceTimersByTimeAsync(100);
+        await api.sessionMessageNow(3, "check invalid passwords");
+        await vi.advanceTimersByTimeAsync(5000);
+        const events = await api.sessionEvents(3);
+        expect(events.some((event) => event.type === "permission_withdrawn")).toBe(false);
+        const open = toItems(events).filter((item) => item.kind === "permission");
+        expect(open).toHaveLength(1);
+        expect(open[0]).toMatchObject({
+            toolName: PLAN_TOOL,
+            input: { plan: expect.stringContaining("add login") },
+        });
+        expect((await sessionOf(api, 3))?.status).toBe("waiting");
+        expect((await api.sessionQueue(3)).map((message) => message.text)).toEqual([
+            "check invalid passwords",
+        ]);
+    });
+});
 
 describe("the mock's notes", () => {
     it("are kept per repository and per task, and marked in the tree", async () => {
