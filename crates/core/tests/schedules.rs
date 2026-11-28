@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use common::{core_with_project, fixture, next, turn};
-use swarmed_core::agent::{AgentEvent, Auth, Supervision};
+use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
     Core, DoneWhy, Error, NewSchedule, NewTaskOptions, RemoveOptions, Schedule, ScheduleRule,
     ScheduleTarget, Scheduled, Session, SessionEvent, SessionOptions, SessionSetup, Settings,
@@ -390,6 +390,7 @@ async fn a_closed_session_pauses_its_schedule_and_says_so_once() {
 async fn a_swarmed_that_does_not_keep_house_sends_nothing() {
     let fx = fixture();
     let core = core_with_task(&fx).await;
+    assert!(!core.house_kept());
     let id = new_session(&core).id;
     let schedule = added(&core, &into_session(id, "hello", hourly()));
     let due = now();
@@ -399,6 +400,12 @@ async fn a_swarmed_that_does_not_keep_house_sends_nothing() {
     let after = core.schedule(schedule.id).expect("kept");
     assert_eq!((after.next_at, after.last_at), (Some(due), None));
     assert_eq!(core.session_events(id).expect("reads"), []);
+    // Another that arrives keeps house, which this one sees without taking it.
+    let other =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    other.arrive().expect("arrives");
+    assert!(core.house_kept());
+    assert_eq!(core.schedules_due().await.expect("looks"), None);
 }
 
 #[tokio::test]

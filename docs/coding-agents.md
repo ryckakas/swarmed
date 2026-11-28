@@ -682,9 +682,12 @@ which calls they ask about.
 
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
 line's pieces, the looks, which levels the usage notice says, whether turns end with a line, the terminal's
-settings, and removing an action, a prompt or the status line's script. Adding a rule, saving an environment, an action that runs a command, a status
-line script, or hiding tool calls it can only propose: the change is shown in the conversation and made when you
-accept it. API keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
+settings, removing an action, a prompt or the status line's script, and listing the
+[schedules](configuration.md#schedules) it can reach. Adding a rule, saving an environment, an action that runs a command, a status
+line script, hiding tool calls, or adding or removing a schedule it can only propose: the change is shown in the conversation and made when you
+accept it. A schedule it proposes goes into its own session unless it names another it can
+reach, a task of its repository for a new session each time, or, once only, a new task; a new
+session runs on the proposing session's agent and settings, which the proposal shows. API keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
 tells an agent the names of an environment's variables, never their values. Nor can it change
 how many sessions may work for one, nor the [roles' models and efforts](#a-roles-model-and-effort):
 an agent must not raise its own ceiling, nor choose what every session of a role costs. Nor

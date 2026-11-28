@@ -29,6 +29,7 @@ swarmed session parent 12 7                           # session 12 works for 7 n
 swarmed session role 12 reviewer                      # what session 12 is for now (`none` for no role)
 swarmed session close 7 --with-workers                # and every session that works for it, however far down
 swarmed session snooze 12 --until 09:00               # out of sight until then (or --for 2h); `wake` brings it back
+swarmed schedule add "Run the flaky tests" --session 12 --weekdays mon,thu --time 09:00   # the app sends it then
 swarmed pr list shop login                            # the pull requests and issues # offers
 swarmed session turns 12                              # each turn with the files it changed
 swarmed session turn-diff 12 1                        # what the second message's turn changed
@@ -143,6 +144,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `rules` | print or replace the rules every agent is given |
 | `note` | print or replace the note on a project or a task |
 | `action` | manage the buttons of your own that send a prompt or run a command |
+| `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or now), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |

@@ -9,13 +9,13 @@
 
 use anyhow::{Result, anyhow};
 use clap::Args;
-use jiff::civil::{DateTime, Time};
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, Zoned};
 use swarmed_core::{Core, Session};
 
 use crate::limits::span;
 use crate::say;
+use crate::times::{local, until_time};
 
 /// Until when `swarmed session snooze` puts a session out of sight: one of the two.
 #[derive(Debug, Args)]
@@ -28,27 +28,6 @@ pub(crate) struct SnoozeWhen {
     /// How long from now: `90m`, `2h`, `1d`, `1h30m`.
     #[arg(long = "for", value_name = "DURATION")]
     lasting: Option<String>,
-}
-
-/// The time `text` names, read as `--until` takes it, with `now` for the day and time zone it
-/// leaves out.
-fn until_time(text: &str, now: &Zoned) -> Result<Timestamp> {
-    let text = text.trim();
-    if let Ok(exact) = text.parse::<Timestamp>() {
-        return Ok(exact);
-    }
-    if let Ok(local) = text.parse::<DateTime>() {
-        return Ok(local.to_zoned(now.time_zone().clone())?.timestamp());
-    }
-    let time = text
-        .parse::<Time>()
-        .map_err(|_| anyhow!("`{text}` is not a time: use HH:MM, YYYY-MM-DD HH:MM or RFC 3339"))?;
-    let today = now.with().time(time).build()?;
-    if today.timestamp() > now.timestamp() {
-        return Ok(today.timestamp());
-    }
-    let tomorrow = today.date().tomorrow()?.to_datetime(time);
-    Ok(tomorrow.to_zoned(now.time_zone().clone())?.timestamp())
 }
 
 /// The time `text` from `now` is, read as `--for` takes it.
@@ -68,14 +47,6 @@ fn asked(when: &SnoozeWhen, now: &Zoned) -> Result<i64> {
         (None, None) => return Err(anyhow!("say until when: --until or --for")),
     };
     Ok(time.as_second())
-}
-
-/// `at`, in seconds since 1970, as the local clock shows it: day, date and time.
-fn local(at: i64, zone: TimeZone) -> String {
-    Timestamp::from_second(at).map_or_else(
-        |_| at.to_string(),
-        |at| at.to_zoned(zone).strftime("%a %d %b %H:%M").to_string(),
-    )
 }
 
 /// What is said of `session` while it is snoozed at `now`, in seconds since 1970: until when,
@@ -107,6 +78,8 @@ pub(crate) fn wake(core: &Core, id: i64) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::DateTime;
+
     use super::*;
 
     /// Now, as a clock in Berlin shows it at `at`.
@@ -127,32 +100,6 @@ mod tests {
             until: until.map(str::to_string),
             lasting: lasting.map(str::to_string),
         }
-    }
-
-    #[test]
-    fn a_time_of_day_is_its_next_coming() {
-        let now = berlin("2026-11-28 08:30");
-        let later = until_time("09:00", &now).expect("reads");
-        assert_eq!(later, exact("2026-11-28T08:00:00Z"));
-        let passed = until_time("08:00", &now).expect("reads");
-        assert_eq!(passed, exact("2026-11-29T07:00:00Z"));
-        // The very minute it is now has come already.
-        let now = berlin("2026-11-28 09:00");
-        let same = until_time("09:00", &now).expect("reads");
-        assert_eq!(same, exact("2026-11-29T08:00:00Z"));
-    }
-
-    #[test]
-    fn a_date_and_time_is_local_and_an_offset_is_kept() {
-        let now = berlin("2026-11-28 08:30");
-        let local = until_time("2026-12-01 09:00", &now).expect("reads");
-        assert_eq!(local, exact("2026-12-01T08:00:00Z"));
-        let iso = until_time("2026-12-01T09:00", &now).expect("reads");
-        assert_eq!(iso, local);
-        let offset = until_time("2026-12-01T09:00:00-05:00", &now).expect("reads");
-        assert_eq!(offset, exact("2026-12-01T14:00:00Z"));
-        assert!(until_time("tomorrow", &now).is_err());
-        assert!(until_time("25:00", &now).is_err());
     }
 
     #[test]

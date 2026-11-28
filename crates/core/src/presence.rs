@@ -50,15 +50,29 @@ impl Core {
         }
     }
 
+    /// Whether a Swarmed keeps house now, this one or another, without taking that place: one
+    /// is there to send schedules and continuations (`schedules.rs`, `continuation.rs`).
+    #[must_use]
+    pub fn house_kept(&self) -> bool {
+        lock(&self.house).is_some() || crate::elsewhere::held_elsewhere(&self.house_lock())
+    }
+
+    /// The file whose lock says which Swarmed keeps house.
+    fn house_lock(&self) -> std::path::PathBuf {
+        self.paths.data_dir.join("run").join("first.lock")
+    }
+
     /// Whether this is the Swarmed that arrived first, taking that place if nobody has it.
     pub(crate) fn keeps_house(&self) -> Result<bool> {
         let mut house = lock(&self.house);
         if house.is_some() {
             return Ok(true);
         }
-        let folder = self.paths.data_dir.join("run");
-        std::fs::create_dir_all(&folder)?;
-        let file = File::create(folder.join("first.lock"))?;
+        let path = self.house_lock();
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let file = File::create(path)?;
         match file.try_lock() {
             Ok(()) => {
                 *house = Some(file);

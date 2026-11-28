@@ -2796,6 +2796,66 @@ fn the_ui_can_keep_an_action_as_it_holds_it_and_answer_a_proposal() {
 }
 
 #[test]
+fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    let task_id = app.ok("task_new", task)["id"].clone();
+    let how = json!({ "model": null, "supervision": "auto", "effort": null });
+    let options = json!({ "project": "demo", "task": "one", "agent": null, "how": how });
+    let session = app.ok("session_new", options)["id"].clone();
+    assert_eq!(app.ok("schedules", json!({})), json!([]));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs();
+    let later = i64::try_from(now).expect("fits") + 3600;
+    // As the window sends it: the rule and the place tagged by `kind`.
+    let schedule = json!({
+        "prompt": "Run the flaky tests",
+        "rule": { "kind": "once", "at": later },
+        "target": { "kind": "session", "session_id": session },
+    });
+    let kept = app.ok("schedule_add", json!({ "schedule": schedule }));
+    let id = kept[0]["id"].clone();
+    assert_eq!(
+        kept[0]["where"],
+        json!(format!("Session {session} (demo / one)"))
+    );
+    assert_eq!(kept[0]["next_at"], json!(later));
+    assert_eq!(kept[0]["paused"], json!(null));
+    assert_eq!(kept[0]["missed"], json!(0));
+    let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
+    let edited = json!({
+        "prompt": "Check the dependencies",
+        "rule": { "kind": "weekdays", "days": ["mon", "thu"], "time": "09:00" },
+        "target": { "kind": "new_session", "task_id": task_id, "start": start },
+    });
+    let kept = app.ok("schedule_edit", json!({ "id": id, "schedule": edited }));
+    assert_eq!(kept[0]["where"], "A new session in demo / one");
+    assert_eq!(kept[0]["rule"]["days"], json!(["mon", "thu"]));
+    let paused = app.ok("schedule_pause", json!({ "id": id, "paused": true }));
+    assert_eq!(paused[0]["paused"], "Paused by you");
+    assert_eq!(paused[0]["next_at"], json!(null));
+    let resumed = app.ok("schedule_pause", json!({ "id": id, "paused": false }));
+    assert_eq!(resumed[0]["paused"], json!(null));
+    app.ok("schedule_run_now", json!({ "id": id }));
+    assert_eq!(app.ok("schedules", json!({})), resumed);
+    // A repeating schedule may not start a new task each time.
+    let project_id = app.ok("overview", json!({}))[0]["id"].clone();
+    let repeating = json!({
+        "prompt": "x",
+        "rule": { "kind": "daily", "time": "09:00" },
+        "target": { "kind": "new_task", "project_id": project_id, "start": start },
+    });
+    app.invoke("schedule_add", json!({ "schedule": repeating }))
+        .expect_err("refused");
+    assert_eq!(app.ok("schedule_remove", json!({ "id": id })), json!([]));
+    app.invoke("schedule_run_now", json!({ "id": id }))
+        .expect_err("gone");
+}
+
+#[test]
 fn the_ui_can_keep_a_skill_change_it_hold_it_back_and_remove_it() {
     let app = app();
     assert_eq!(app.ok("skills", json!({})), json!([]));
