@@ -23,7 +23,8 @@
 //!   seconds ([`follow_schedules`]); a command sends nothing. A run is taken off its row before
 //!   anything is sent, and only if the row still says it is due (`rows.rs`): two Swarmeds, or
 //!   an edit racing a run, never send one twice, and what goes is the row as it was taken.
-//! - **Through the queue, never into a turn** (`delivery.rs`): it waits last in the session's
+//! - **Through the queue, never into a turn** (`sending.rs`, which watches send through too:
+//!   `watches.rs`): it waits last in the session's
 //!   queue, behind what the user queued, and goes when the queue sends: at once into an idle
 //!   session, starting its agent, else when the turn ends, or the setup that holds the queue
 //!   does. Nothing stops a turn.
@@ -63,6 +64,7 @@
 
 mod delivery;
 mod rows;
+mod sending;
 mod times;
 
 use std::sync::Weak;
@@ -77,6 +79,8 @@ use crate::error::{Error, Result};
 use crate::sessions::SessionOptions;
 use crate::store::Task;
 use crate::{Core, lock, roles};
+pub(crate) use rows::{columns_of, target_of};
+pub(crate) use sending::{Blocked, NewTaskPlan, Went, lowered};
 use times::LATE_LIMIT;
 pub(crate) use times::MAX_HOURS;
 
@@ -542,7 +546,7 @@ impl Core {
 
     /// Refuses a place that is not there: a session that is gone, closed or of a removed task,
     /// a removed task, a repository that is gone or the chats', an agent or role there is not.
-    fn target_checked(&self, target: &ScheduleTarget) -> Result<()> {
+    pub(crate) fn target_checked(&self, target: &ScheduleTarget) -> Result<()> {
         match target {
             ScheduleTarget::Session { session_id } => self.open_session_checked(*session_id),
             ScheduleTarget::NewSession { task_id, start } => {
@@ -580,7 +584,7 @@ impl Core {
     }
 
     /// Refuses an agent or a role there is not.
-    fn setup_checked(&self, start: &SessionSetup) -> Result<()> {
+    pub(crate) fn setup_checked(&self, start: &SessionSetup) -> Result<()> {
         if let Some(agent) = &start.agent {
             self.agents_now().backend(agent)?;
         }

@@ -6,11 +6,12 @@
 //! - **Done at once**: prompts, actions that send a prompt, what the status line shows, and
 //!   the app's appearance. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
-//!   line's script, hiding tool calls, and adding or removing a schedule (listing them is done
-//!   at once). These outlive the session: a rule is given to every agent from then on, a
-//!   command runs later, a schedule starts agent work unattended later (`schedules.rs`), and
-//!   with tool calls hidden no conversation shows what its agent does. An agent that read something hostile on a page or in a
-//!   repository could plant any of them. So the change is only shown in the conversation, exactly
+//!   line's script, hiding tool calls, and adding or removing a schedule or a watch (listing
+//!   them is done at once). These outlive the session: a rule is given to every agent from
+//!   then on, a command runs later, a schedule starts agent work unattended later
+//!   (`schedules.rs`), a watch starts it on text a stranger wrote on GitHub (`watches.rs`), and
+//!   with tool calls hidden no conversation shows what its agent does. An agent that read
+//!   something hostile on a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
 //!   permissions are.
 //! - **Not reachable at all**: API keys, MCP servers and their secrets, Swarmed's built-in servers
@@ -51,8 +52,10 @@ use crate::settings::{Layout, LimitWarnings, MAX_RULES_BYTES, MathShown, Setting
 use crate::store::Project;
 use crate::termconfig::terminal_schema;
 use crate::{
-    Core, NewSchedule, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup, lock,
+    Core, NewSchedule, NewWatch, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup, lock,
 };
+
+mod watching;
 
 /// A change an agent asked for that the user has to agree to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +92,10 @@ enum Change {
     },
     /// A schedule deleted, with what the user is shown of it.
     ScheduleRemove { id: i64, detail: String },
+    /// A new watch, with what the user is shown of it.
+    WatchAdd { watch: NewWatch, detail: String },
+    /// A watch deleted, with what the user is shown of it.
+    WatchRemove { id: i64, detail: String },
 }
 
 /// One line of a proposal's detail, left out when there is nothing to say.
@@ -106,6 +113,7 @@ impl Change {
             Self::EnvironmentSave { .. } | Self::EnvironmentRemove { .. } => "environment",
             Self::ToolCallsHidden => "appearance",
             Self::ScheduleAdd { .. } | Self::ScheduleRemove { .. } => "schedule",
+            Self::WatchAdd { .. } | Self::WatchRemove { .. } => "watch",
         }
     }
 
@@ -133,6 +141,8 @@ impl Change {
             Self::ToolCallsHidden => "Hide tool calls in every conversation?".to_string(),
             Self::ScheduleAdd { .. } => "Add this schedule?".to_string(),
             Self::ScheduleRemove { .. } => "Remove this schedule?".to_string(),
+            Self::WatchAdd { .. } => "Add this watch?".to_string(),
+            Self::WatchRemove { .. } => "Remove this watch?".to_string(),
         }
     }
 
@@ -160,9 +170,10 @@ impl Change {
             }
             Self::EnvironmentRemove { .. } => String::new(),
             Self::ToolCallsHidden => HIDDEN_CALLS.to_string(),
-            Self::ScheduleAdd { detail, .. } | Self::ScheduleRemove { detail, .. } => {
-                detail.clone()
-            }
+            Self::ScheduleAdd { detail, .. }
+            | Self::ScheduleRemove { detail, .. }
+            | Self::WatchAdd { detail, .. }
+            | Self::WatchRemove { detail, .. } => detail.clone(),
         }
     }
 }
@@ -336,6 +347,8 @@ impl Core {
             }
             Change::ScheduleAdd { schedule, .. } => self.schedule_add(schedule).map(drop),
             Change::ScheduleRemove { id, .. } => self.schedule_remove(*id).map(drop),
+            Change::WatchAdd { watch, .. } => self.watch_add(watch).map(drop),
+            Change::WatchRemove { id, .. } => self.watch_remove(*id).map(drop),
         }
     }
 
@@ -775,13 +788,14 @@ impl Core {
             "terminal" => self.configure_terminal(op, &asked),
             "environment" => self.configure_environment(from, op, &asked),
             "schedule" => self.configure_schedule(from, op, &asked),
+            "watch" => self.configure_watch(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule. \
+                 terminal, environment, schedule, watch. \
                  API keys, MCP servers, sign-ins, permissions, notes, how many sessions may \
                  work for one, the roles' models and efforts and the user's own stylesheet \
                  cannot be changed by an agent.",

@@ -103,6 +103,7 @@ mod usage;
 mod usage_copy;
 mod vars;
 mod views;
+mod watches;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
@@ -219,6 +220,10 @@ pub use usage::{ProcessUsage, SessionUsage, Usage, WorktreeUsage};
 pub use usage_copy::UsageAsk;
 pub use views::VIEW_POLICY;
 use views::ViewStore;
+pub use watches::{
+    LOOK_EVERY, MAX_PER_HOUR, NewWatch, PER_HOUR, Watch, WatchFor, WatchRun, Watched, WatchedKind,
+    follow_watches,
+};
 
 /// The entry point: one value per data directory, shared by everything a front end does.
 #[derive(Debug)]

@@ -45,8 +45,8 @@ use crate::toolserver::{
     take_views,
 };
 use crate::{
-    Core, Scheduled, elsewhere, git, lock, parents, peers, publish, remote, returned, roles,
-    snooze, views,
+    Core, Scheduled, Watched, elsewhere, git, lock, parents, peers, publish, remote, returned,
+    roles, snooze, views,
 };
 
 /// How long a session title derived from the first message may be.
@@ -141,6 +141,7 @@ impl SessionStatus {
             | AgentEvent::TreeChanged
             | AgentEvent::TaskRemoved { .. }
             | AgentEvent::SchedulePaused { .. }
+            | AgentEvent::WatchPaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
             | AgentEvent::Background { .. }
@@ -1885,11 +1886,15 @@ impl Core {
         self.forget_images(id);
         self.forget_run_lock(id);
         self.browser_address_forget(id);
-        // The schedules into it go with it, by their key.
+        // The schedules and watches into it go with it, by their key.
         let scheduled = self.store().schedules_into_session(id)?;
+        let watched = self.store().watches_into_session(id)?;
         self.store().session_delete(id)?;
         if scheduled {
             self.schedules_changed();
+        }
+        if watched {
+            self.watches_changed();
         }
         // Only told, not recorded: there is no session left to record it in.
         self.live.note(&self.store, id, AgentEvent::Deleted)
@@ -1899,7 +1904,7 @@ impl Core {
 /// Who a message is from when the user did not type it now, as it is recorded
 /// ([`AgentEvent::UserMessage`]) and waits in a queue (`queue.rs`). The default is the user's
 /// own, typed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Origin {
     /// Swarmed sent it by itself, when the usage limit that stopped the session reset.
     pub(crate) at_reset: bool,
@@ -1907,6 +1912,12 @@ pub(crate) struct Origin {
     pub(crate) from_session: Option<i64>,
     /// The schedule that sent it at its time, if one did (`schedules.rs`).
     pub(crate) scheduled: Option<Scheduled>,
+    /// What a watch saw on GitHub that sent it, if one did (`watches.rs`).
+    pub(crate) watched: Option<Watched>,
+    /// What the agent is told in place of the text recorded, if that differs: a watch's
+    /// prompt with what it saw filled in, GitHub's words marked as data. Kept in memory only,
+    /// and never shown: the message recorded is the prompt the user wrote.
+    pub(crate) filled: Option<String>,
 }
 
 impl Origin {
@@ -1932,9 +1943,12 @@ pub(crate) fn send_text(
 ) -> Result<()> {
     let commands = live.sender(id)?;
     let no_rewind = live.not_taking_back(store, id)?;
+    // What a watch filled in is the agent's alone: what is recorded is the prompt as written.
+    let typed = text;
+    let told = origin.filled.as_deref().unwrap_or(text);
     // A message that calls a skill the agent would not know by name is sent with what the
     // skill says. Worked out before anything is recorded; what is recorded is what was typed.
-    let called = skill_called(store, paths, id, text);
+    let called = skill_called(store, paths, id, told);
     // A fork's agent has not heard the conversation it starts from: it is told with the first
     // message. Looked up before the message is recorded, and the user's own words are
     // recorded as they typed them.
@@ -1950,18 +1964,18 @@ pub(crate) fn send_text(
         .count();
     drop(events);
     let event = AgentEvent::UserMessage {
-        text: text.to_string(),
+        text: typed.to_string(),
         remote: false,
         at_reset: origin.at_reset,
         from_session: origin.from_session,
         scheduled: origin.scheduled,
+        watched: origin.watched,
     };
     live.note(store, id, event)?;
     drop(no_rewind);
     let shared = terminals.take_unshared(id);
     let moved = moved_since(store, live, id);
-    let typed = text;
-    let text = called.as_deref().unwrap_or(text);
+    let text = called.as_deref().unwrap_or(told);
     let text = &earlier.map_or_else(
         || text.to_string(),
         |earlier| fork::with_carried(text, &earlier),
@@ -2196,6 +2210,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::TreeChanged
             | AgentEvent::TaskRemoved { .. }
             | AgentEvent::SchedulePaused { .. }
+            | AgentEvent::WatchPaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
     )
@@ -2220,8 +2235,8 @@ pub(crate) struct Told {
     pub(crate) sent: String,
     /// What the user typed, which is what is recorded.
     pub(crate) typed: String,
-    /// The session whose agent left it, if another session wrote it (`peers.rs`).
-    pub(crate) from_session: Option<i64>,
+    /// Who it is from, as it is recorded once heard, or waits again if it never is.
+    pub(crate) origin: Origin,
 }
 
 /// The sessions whose agent is running, and the channel their events are published on.
@@ -3137,8 +3152,9 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                     text: told.typed,
                     remote: false,
                     at_reset: false,
-                    from_session: told.from_session,
-                    scheduled: None,
+                    from_session: told.origin.from_session,
+                    scheduled: told.origin.scheduled,
+                    watched: told.origin.watched,
                 });
             }
             // Sent from here, and recorded then. What is neither came through Remote Control,
@@ -3153,6 +3169,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 at_reset: false,
                 from_session: None,
                 scheduled: None,
+                watched: None,
             })
         }
         AgentEvent::Exited { .. } => {
@@ -3319,7 +3336,7 @@ mod tests {
         let told = |sent: &str, typed: &str, from_session: Option<i64>| Told {
             sent: sent.to_string(),
             typed: typed.to_string(),
-            from_session,
+            origin: Origin::from_session(from_session),
         };
         live.tell(7, told("never said back", "/lost", Some(3)))
             .expect("tells");
@@ -3329,7 +3346,7 @@ mod tests {
             .expect("tells");
         let heard = |text: &str| {
             live.heard(7, text)
-                .map(|told| (told.typed, told.from_session))
+                .map(|told| (told.typed, told.origin.from_session))
         };
         // One the agent never says back does not keep the next from being recorded.
         assert_eq!(heard("something else"), None);
@@ -3344,7 +3361,7 @@ mod tests {
         let never: Vec<(String, Option<i64>)> = live
             .never_heard(7)
             .into_iter()
-            .map(|told| (told.typed, told.from_session))
+            .map(|told| (told.typed, told.origin.from_session))
             .collect();
         assert_eq!(never, [("/lost".to_string(), Some(3))]);
         assert!(live.never_heard(7).is_empty());

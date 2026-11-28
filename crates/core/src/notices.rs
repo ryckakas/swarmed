@@ -3,8 +3,9 @@
 //! task's pull request whose checks failed or passed, that someone reviewed or commented on,
 //! that conflicts with its base, or that was merged or closed; and a task put away that was
 //! removed by itself, as the settings say (`put_away.rs`), with what the removal passed over;
-//! and a schedule that paused itself, its session closed (`schedules.rs`). Those two belong to
-//! no session: their notices have session id 0.
+//! and a schedule or a watch that paused itself, its session closed or a watch at its limit
+//! (`schedules.rs`, `watches.rs`). Those belong to no session: their notices have session
+//! id 0.
 
 use serde::Serialize;
 
@@ -108,13 +109,13 @@ fn removed_notice(project: &str, task: &str, days: u32, notes: &[String]) -> Not
     }
 }
 
-/// What to say of a schedule that paused itself for `why`, going where `place` says if that is
-/// still known.
-fn paused_notice(place: Option<&str>, why: &str) -> Notice {
+/// What to say of a schedule or a watch, `what`, that paused itself for `why`, `place` saying
+/// what it is if that is still known: where a schedule goes, what a watch looks for and where.
+fn paused_notice(what: &str, place: Option<&str>, why: &str) -> Notice {
     let body = place.map_or_else(|| why.to_string(), |place| format!("{place}\n{why}"));
     Notice {
         session_id: 0,
-        title: "Schedule paused".to_string(),
+        title: format!("{what} paused"),
         body,
     }
 }
@@ -159,7 +160,14 @@ impl Core {
         if let AgentEvent::SchedulePaused { schedule, why } = &event.event {
             let told = self.settings()?.notifications;
             let place = self.schedule(*schedule).ok().map(|schedule| schedule.place);
-            return Ok(told.then(|| paused_notice(place.as_deref(), why)));
+            return Ok(told.then(|| paused_notice("Schedule", place.as_deref(), why)));
+        }
+        if let AgentEvent::WatchPaused { watch, why } = &event.event {
+            let told = self.settings()?.notifications;
+            let watch = self.watch(*watch).ok();
+            let place =
+                watch.map(|watch| format!("{} in {}", watch.looks_for.said(), watch.project));
+            return Ok(told.then(|| paused_notice("Watch", place.as_deref(), why)));
         }
         // Asked for every event, pieces of a reply included: look nothing up for most of them.
         let candidate = matches!(
@@ -357,12 +365,16 @@ mod tests {
 
     #[test]
     fn a_schedule_that_paused_itself_says_where_it_goes_and_why() {
-        let notice = paused_notice(Some("Fix login (demo / one)"), "Its session is closed");
+        let notice = paused_notice(
+            "Schedule",
+            Some("Fix login (demo / one)"),
+            "Its session is closed",
+        );
         assert_eq!(notice.session_id, 0);
         assert_eq!(notice.title, "Schedule paused");
         assert_eq!(notice.body, "Fix login (demo / one)\nIts session is closed");
         assert_eq!(
-            paused_notice(None, "Its session is closed").body,
+            paused_notice("Schedule", None, "Its session is closed").body,
             "Its session is closed"
         );
     }

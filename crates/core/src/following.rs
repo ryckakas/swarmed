@@ -729,7 +729,7 @@ impl Core {
     }
 
     /// The user's login on GitHub, asked of `gh` once.
-    async fn github_login(&self, gh: &Path, dir: &Path) -> Option<String> {
+    pub(crate) async fn github_login(&self, gh: &Path, dir: &Path) -> Option<String> {
         if let Some(me) = lock(&self.following.me).clone() {
             return Some(me);
         }
