@@ -36,6 +36,8 @@ notice adds its line under Unreleased.
 
 - Long activity messages in the transcript now fit on one line with an ellipsis, keeping the
   working indicator and running token count visible.
+- Long tool titles and commands fit on one line in collapsed calls and groups. Open a row to
+  see its full title, or open an individual call to see its full input and output.
 
 ## [0.4.14] - 2026-11-28
 

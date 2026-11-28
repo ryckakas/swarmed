@@ -38,9 +38,9 @@ function sameCall(a: CallProps, b: CallProps): boolean {
 }
 
 /**
- * One tool call on one line; opening it shows the arguments and the result. The images it
- * returned stand under the line, open or not. A call that has not changed is not drawn again
- * while a reply is written piece by piece below it.
+ * One tool call on one line when folded; opening it shows the full title, arguments and
+ * result. Its images stand under the call, open or not. A call that has not changed is not
+ * drawn again while a reply is written piece by piece below it.
  */
 export const ToolCall = memo(function ToolCall(call: CallProps) {
     const { id, name, input, result, moved, sessionId, sendsFrom } = call;
@@ -63,8 +63,7 @@ export const ToolCall = memo(function ToolCall(call: CallProps) {
                 onToggle={(event) => event.currentTarget.open && setOpened(true)}
             >
                 <summary>
-                    <span className="tool-name">{name}</span>
-                    <span className="tool-summary">{summarize(input)}</span>
+                    <ToolLabel name={name} input={input} />
                     {offered && <SendToBackground sessionId={sendsFrom} callId={id} />}
                     {state !== "done" && <span className="tool-state">{state}</span>}
                     {state === "done" && moved && <span className="tool-state">{MOVED}</span>}
@@ -78,6 +77,16 @@ export const ToolCall = memo(function ToolCall(call: CallProps) {
         </>
     );
 }, sameCall);
+
+/** The tool's title and argument preview share the space left by the count and status. */
+function ToolLabel({ name, input }: Pick<ToolShown, "name" | "input">) {
+    return (
+        <span className="tool-label">
+            <span className="tool-name">{name}</span>
+            <span className="tool-summary">{summarize(input)}</span>
+        </span>
+    );
+}
 
 /**
  * A call's input or result, opened, with a button that copies it as shown. A result with no
@@ -168,9 +177,9 @@ function sameRun(a: RunProps, b: RunProps): boolean {
 
 /**
  * Tool calls that followed each other, folded into one line that counts them and names the
- * last one used. The images they returned stay in view under it, folded or not; opening it
- * lists the calls as they show on their own, each with its own. While the agent works, the
- * line counts up as calls join it.
+ * last one used. Opening it shows the last call's full title and lists the calls individually.
+ * The images they returned stay in view, under the group when folded and under their calls
+ * when open. While the agent works, the line counts up as calls join it.
  */
 export const ToolRun = memo(function ToolRun({ calls, sessionId, sendsFrom }: RunProps) {
     // The calls are only laid out once somebody opens the run to read them.
@@ -193,8 +202,7 @@ export const ToolRun = memo(function ToolRun({ calls, sessionId, sendsFrom }: Ru
                     <span className="tool-run-count">
                         {count === 1 ? "1 tool call" : `${count} tool calls`}
                     </span>
-                    <span className="tool-name">{last.name}</span>
-                    <span className="tool-summary">{summarize(last.input)}</span>
+                    <ToolLabel name={last.name} input={last.input} />
                     {offered && <SendToBackground sessionId={sendsFrom} callId={last.id} />}
                     {failed > 0 && (
                         <span className="tool-state tool-run-failed">{failed} failed</span>
