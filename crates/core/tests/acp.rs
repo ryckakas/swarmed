@@ -585,7 +585,17 @@ async fn a_request_titled_with_its_command_is_named_by_its_kind() {
 
 #[tokio::test]
 async fn a_partial_permission_request_keeps_the_tool_input_already_shown() {
-    for detail in ["missing", "null", "empty"] {
+    let command = json!({ "command": "ls" });
+    for (detail, announced, expected) in [
+        ("missing", &command, &command),
+        ("null", &command, &command),
+        ("empty", &command, &command),
+        (
+            "context",
+            &json!({ "command": "ls", "cwd": "/before" }),
+            &json!({ "command": "ls", "cwd": "/work" }),
+        ),
+    ] {
         let fx = fixture();
         let backend = scripted_agent(&[("FAKE_ACP_PERMISSION_INPUT", detail)]);
         let core = core_with(&fx, backend).await;
@@ -593,12 +603,13 @@ async fn a_partial_permission_request_keeps_the_tool_input_already_shown() {
         let id = started(&core, Supervision::Ask);
         core.session_send(id, "run: ls").expect("sends");
         let (events, request) = until_asked(&mut bus, id).await;
-        let input = json!({ "command": "ls" });
-        assert!(events.iter().any(
-            |event| matches!(event, AgentEvent::ToolUse { input: shown, .. } if shown == &input)
-        ));
         assert!(
-            matches!(&request, AgentEvent::PermissionRequest { input: asked, .. } if asked == &input),
+            events.iter().any(
+                |event| matches!(event, AgentEvent::ToolUse { input, .. } if input == announced)
+            )
+        );
+        assert!(
+            matches!(&request, AgentEvent::PermissionRequest { input, .. } if input == expected),
             "{detail}: {request:?}"
         );
     }
@@ -626,8 +637,11 @@ async fn concurrent_approvals_keep_their_own_details_and_answers() {
         (
             "Edit files",
             json!({
-                "locations": [{ "path": "/work/note.txt" }],
-                "content": [{ "path": "/work/note.txt", "oldText": null, "newText": "hello\n" }],
+                "locations": [{ "path": "/work/note.txt" }, { "path": "/work/obsolete.txt" }],
+                "content": [
+                    { "path": "/work/note.txt", "oldText": null, "newText": "hello\n", "kind": "add" },
+                    { "path": "/work/obsolete.txt", "oldText": "old\n", "newText": "", "kind": "delete" },
+                ],
             }),
         ),
         (

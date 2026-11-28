@@ -33,7 +33,7 @@ Set FAKE_ACP_MODES=a,b to have modes of its own by these names, standing at the 
 echo then ends by naming the mode it was put into.
 Set FAKE_ACP_TITLE_COMMAND=1 to title a shell call with the command itself, as some agents do.
 Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reported arguments
-from the permission request.
+from the permission request, or context to update only the working directory.
 Set FAKE_ACP_STAY=<file> to carry on after its input has closed, adding to that file as long
 as it lives.
 """
@@ -146,7 +146,9 @@ def permission_details(session):
     update(session, {"sessionUpdate": "tool_call", "toolCallId": "edit", "title": "Editing files",
                      "kind": "edit", "status": "in_progress", "content": [
                          {"type": "diff", "path": "/work/note.txt", "oldText": None,
-                          "newText": "hello\n", "_meta": {"kind": "add"}}]})
+                          "newText": "hello\n", "_meta": {"kind": "add"}},
+                         {"type": "diff", "path": "/work/obsolete.txt", "oldText": "old\n",
+                          "newText": "", "_meta": {"kind": "delete"}}]})
     update(session, {"sessionUpdate": "tool_call", "toolCallId": "mcp", "title": "mcp.demo.echo",
                      "kind": "execute", "status": "in_progress",
                      "rawInput": {"server": "demo", "tool": "echo", "arguments": {"value": "hi"}}})
@@ -154,7 +156,7 @@ def permission_details(session):
     state["session"] = session
     for call in [
         {"toolCallId": "edit", "title": "Edit files", "kind": "edit", "status": "pending",
-         "locations": [{"path": "/work/note.txt"}]},
+         "locations": [{"path": "/work/note.txt"}, {"path": "/work/obsolete.txt"}]},
         {"toolCallId": "mcp", "kind": "execute", "status": "pending"},
         {"toolCallId": "unknown", "kind": "execute", "rawInput": {}},
     ]:
@@ -353,23 +355,28 @@ def on_prompt(request_id, params):
         state["pending_prompt"] = None
     elif text.startswith("run:"):
         command = text[4:].strip()
+        detail = os.environ.get("FAKE_ACP_PERMISSION_INPUT")
+        tool_input = {"command": command}
+        if detail == "context":
+            tool_input["cwd"] = "/before"
         state["tool"] = "call-1"
         chunk(session, "I will run it.")
         # As some real agents do: announce the call first, send its arguments in an update.
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Terminal",
                          "kind": "execute", "status": "pending", "rawInput": {}})
         update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call-1",
-                         "status": "in_progress", "rawInput": {"command": command}})
+                         "status": "in_progress", "rawInput": tool_input})
         state["requests"] += 1
         state["permission_id"] = state["requests"]
         title = command if TITLE_COMMAND else "Terminal"
         request = {"toolCallId": "call-1", "title": title, "kind": "execute",
                    "rawInput": {"command": command}}
-        detail = os.environ.get("FAKE_ACP_PERMISSION_INPUT")
         if detail == "missing":
             del request["rawInput"]
         elif detail in ("null", "empty"):
             request["rawInput"] = None if detail == "null" else {}
+        elif detail == "context":
+            request["rawInput"] = {"cwd": "/work"}
         send({"id": state["requests"], "method": "session/request_permission", "params": {
             "sessionId": session,
             "toolCall": request,

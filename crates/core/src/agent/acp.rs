@@ -746,11 +746,11 @@ impl Conversation {
         let mut known = tool;
         let id = str_of(tool, "toolCallId");
         if let Some(call) = id.and_then(|id| self.voice(child)?.tool_mut(id)) {
-            merge_tool(call, tool);
+            merge_permission(call, tool);
             known = call;
         }
         let name = str_of(known, "name").unwrap_or_else(|| tool_name(known));
-        let details = (name.to_string(), permission_input(known));
+        let details = (name.to_string(), permission_input(known, name));
         if let Some(id) = id {
             self.announce_tool(id, child);
         }
@@ -1247,23 +1247,40 @@ fn raw_input(tool: &Value) -> Option<&Value> {
 
 /// Copies what a later message says about a tool call onto what is known of it.
 fn merge_tool(known: &mut Value, later: &Value) {
+    merge_tool_fields(known, later);
     // An agent can repeat an empty input as a placeholder after reporting the arguments.
-    let input = raw_input(later);
-    for key in ["name", "title", "kind", "rawInput", "locations", "content"] {
-        let value = if key == "rawInput" {
-            input
-        } else {
-            later.get(key).filter(|value| !value.is_null())
-        };
-        if let (Some(value), Some(known)) = (value, known.as_object_mut()) {
+    if let (Some(known), Some(input)) = (known.as_object_mut(), raw_input(later)) {
+        known.insert("rawInput".to_string(), input.clone());
+    }
+}
+
+/// An approval can add just the execution context to an already supplied argument object.
+fn merge_permission(known: &mut Value, request: &Value) {
+    let previous = known.get_mut("rawInput").and_then(Value::as_object_mut);
+    let additions = raw_input(request).and_then(Value::as_object);
+    if let (Some(previous), Some(additions)) = (previous, additions) {
+        previous.extend(additions.clone());
+        merge_tool_fields(known, request);
+    } else {
+        merge_tool(known, request);
+    }
+}
+
+fn merge_tool_fields(known: &mut Value, later: &Value) {
+    let Some(known) = known.as_object_mut() else {
+        return;
+    };
+    for key in ["name", "title", "kind", "locations", "content"] {
+        if let Some(value) = later.get(key).filter(|value| !value.is_null()) {
             known.insert(key.to_string(), value.clone());
         }
     }
 }
 
 /// The arguments and the ACP fields that can describe an operation before it runs.
-fn permission_input(tool: &Value) -> Value {
+fn permission_input(tool: &Value, name: &str) -> Value {
     let input = raw_input(tool);
+    let title = permission_title(tool, name);
     let details = |key: &str| {
         tool.get(key)
             .and_then(Value::as_array)
@@ -1274,13 +1291,16 @@ fn permission_input(tool: &Value) -> Value {
         .filter_map(permission_location)
         .collect();
     let content: Vec<_> = details("content").filter_map(permission_content).collect();
-    if locations.is_empty() && content.is_empty() {
+    if locations.is_empty() && content.is_empty() && (input.is_none() || title.is_none()) {
         return input
             .cloned()
-            .or_else(|| permission_title(tool).map(Value::from))
+            .or_else(|| title.map(Value::from))
             .unwrap_or(Value::Null);
     }
     let mut shown = serde_json::Map::new();
+    if let Some(title) = title {
+        shown.insert("title".into(), Value::from(title));
+    }
     if let Some(input) = input {
         shown.insert("arguments".into(), input.clone());
     }
@@ -1293,13 +1313,13 @@ fn permission_input(tool: &Value) -> Value {
     Value::Object(shown)
 }
 
-/// A descriptive title can be the only detail in a request with a separate tool name.
-fn permission_title(tool: &Value) -> Option<&str> {
-    let name = str_of(tool, "name")?;
+/// The title can carry the action when the heading uses a separate tool name.
+fn permission_title<'a>(tool: &'a Value, name: &str) -> Option<&'a str> {
     str_of(tool, "title").filter(|title| {
         !title.trim().is_empty()
             && !title.eq_ignore_ascii_case(name)
             && !str_of(tool, "kind").is_some_and(|kind| title.eq_ignore_ascii_case(kind))
+            && Some(*title) != tool_command(tool)
     })
 }
 
@@ -1313,11 +1333,7 @@ fn permission_location(location: &Value) -> Option<Value> {
 
 fn permission_content(block: &Value) -> Option<Value> {
     match str_of(block, "type")? {
-        "diff" => Some(json!({
-            "path": str_of(block, "path")?,
-            "oldText": str_of(block, "oldText"),
-            "newText": str_of(block, "newText"),
-        })),
+        "diff" => permission_diff(block),
         "content" => block
             .pointer("/content/text")
             .and_then(Value::as_str)
@@ -1327,6 +1343,24 @@ fn permission_content(block: &Value) -> Option<Value> {
     }
 }
 
+fn permission_diff(block: &Value) -> Option<Value> {
+    let mut diff = json!({
+        "path": str_of(block, "path")?,
+        "oldText": str_of(block, "oldText"),
+        "newText": str_of(block, "newText"),
+    });
+    // Codex can send the same newText when it empties or deletes a file.
+    if let Some(kind) = block.pointer("/_meta/kind").and_then(Value::as_str) {
+        diff["kind"] = Value::from(kind);
+    }
+    Some(diff)
+}
+
+fn tool_command(tool: &Value) -> Option<&str> {
+    tool.get("rawInput")
+        .and_then(|input| str_of(input, "command").or_else(|| str_of(input, "CommandLine")))
+}
+
 /// A tool call's display name: its title, or failing that its programmatic name or kind.
 ///
 /// Some agents title a shell call with the command itself. That is an argument, not a name:
@@ -1334,10 +1368,7 @@ fn permission_content(block: &Value) -> Option<Value> {
 /// notification. Such a call uses its programmatic name or kind.
 fn tool_name(tool: &Value) -> &str {
     let title = str_of(tool, "title");
-    let command = tool
-        .get("rawInput")
-        .and_then(|input| str_of(input, "command").or_else(|| str_of(input, "CommandLine")));
-    let repeats_command = title.is_some() && title == command;
+    let repeats_command = title.is_some() && title == tool_command(tool);
     let kind = str_of(tool, "kind");
     let name = if repeats_command {
         str_of(tool, "name").or(kind)
@@ -1558,6 +1589,25 @@ mod tests {
         );
         assert!(raw_input(&known).is_some());
         assert_eq!(known["title"], "Terminal");
+    }
+
+    #[test]
+    fn a_permission_shows_a_descriptive_title_alongside_the_arguments() {
+        let mut tool = json!({
+            "name": "Terminal",
+            "title": "cargo test",
+            "kind": "execute",
+            "rawInput": { "cwd": "/work" },
+        });
+        assert_eq!(
+            permission_input(&tool, "Terminal"),
+            json!({ "title": "cargo test", "arguments": { "cwd": "/work" } })
+        );
+        tool["rawInput"]["command"] = json!("cargo test");
+        assert_eq!(
+            permission_input(&tool, "Terminal"),
+            json!({ "command": "cargo test", "cwd": "/work" })
+        );
     }
 
     #[test]
