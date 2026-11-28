@@ -135,7 +135,7 @@ export function Transcript(props: Props) {
                             <Spawning />
                             {/* Only the word is read out as it changes: the count changes
                                 many times a second, and is there to be read when wanted. */}
-                            <span aria-live="polite">
+                            <span className="activity-message" aria-live="polite">
                                 <Activity events={events} />
                             </span>
                             <TokensSoFar place={place} />
