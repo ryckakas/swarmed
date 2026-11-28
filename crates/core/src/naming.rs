@@ -31,8 +31,9 @@ pub struct TaskNaming {
 }
 
 /// `title` as a task name: its first few words in lower case, joined by dashes. Letters and
-/// digits outside ASCII are left out, since the name becomes a branch and a folder.
-fn name_from(title: &str) -> String {
+/// digits outside ASCII are left out, since the name becomes a branch and a folder. A schedule
+/// that starts a task makes its name so when nothing named it (`schedules.rs`).
+pub(crate) fn name_from(title: &str) -> String {
     let lowered = title.to_ascii_lowercase();
     let words = lowered
         .split(|c: char| !c.is_ascii_alphanumeric())

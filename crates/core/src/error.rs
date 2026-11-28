@@ -468,6 +468,27 @@ pub enum Error {
         /// The time asked for, in seconds since 1970.
         until: i64,
     },
+    /// No schedule has this id (`schedules.rs`).
+    #[error("schedule {0} not found: list the schedules to see which there are")]
+    ScheduleNotFound(i64),
+    /// A schedule that runs once was set for a time that has passed (`schedules.rs`).
+    #[error("a schedule that runs once cannot be set for a time that has passed: pick a later one")]
+    SchedulePast,
+    /// A repeating schedule was to start a new task each time (`schedules.rs`): each would make
+    /// a worktree and run its setup.
+    #[error(
+        "only a schedule that runs once can start a new task: choose once, or have it start a \
+         new session in a task each time"
+    )]
+    ScheduleRepeatsNewTask,
+    /// A schedule's time, hours, weekdays or place cannot be read or used; says why, and what
+    /// to do (`schedules.rs`).
+    #[error("{0}")]
+    ScheduleInvalid(String),
+    /// What a schedule goes into, a task or a repository, is not there, or was removed
+    /// (`schedules.rs`).
+    #[error("{0} is not there any more: choose where the schedule goes again")]
+    ScheduleNowhere(String),
     /// The session's agent has not been started, or has exited.
     #[error("session {0} is not running")]
     SessionNotRunning(i64),

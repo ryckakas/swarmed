@@ -770,3 +770,149 @@ describe("the mock's snoozes", () => {
         expect((await sessionOf(api, 8))?.snoozed_until).toBeNull();
     });
 });
+
+describe("the mock's schedules", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
+    const start = { agent: null, model: null, supervision: "auto" as const, effort: null };
+    const daily = (sessionId: number, prompt = "Check the build.") => ({
+        prompt,
+        rule: { kind: "daily" as const, time: "09:00" },
+        target: { kind: "session" as const, session_id: sessionId },
+    });
+
+    it("start with a one-off due a minute after load, one on weekdays and one paused", async () => {
+        const api = createMockApi();
+        const [oneOff, weekdays, paused] = await api.schedules();
+        expect(oneOff?.rule.kind).toBe("once");
+        expect(oneOff?.target).toEqual({ kind: "session", session_id: 3 });
+        const due = (oneOff?.next_at ?? 0) - Date.now() / 1000;
+        expect(due).toBeGreaterThan(55);
+        expect(due).toBeLessThanOrEqual(60);
+        expect(weekdays?.rule).toMatchObject({ kind: "weekdays", time: "09:00" });
+        expect(weekdays?.missed).toBe(2);
+        expect(paused?.paused).toBe("Its session is closed");
+        expect(paused?.next_at).toBeNull();
+    });
+
+    it("send the one-off into its session a minute after load, marked, and say so", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const told: SessionEvent[] = [];
+        await api.onSessionEvent((event) => told.push(event));
+        await vi.advanceTimersByTimeAsync(61_000);
+        const sent = (await api.sessionEvents(3)).findLast(
+            (event) => event.type === "user_message",
+        );
+        expect(sent).toMatchObject({
+            type: "user_message",
+            scheduled: { schedule: 1, late: false },
+        });
+        const [oneOff] = await api.schedules();
+        expect(oneOff).toMatchObject({ last: "Sent", last_session: 3, next_at: null });
+        const changed = { session_id: 0, event: { type: "config_changed", kind: "schedule" } };
+        expect(told).toContainEqual(expect.objectContaining(changed));
+    });
+
+    it("refuse what the core refuses", async () => {
+        const api = createMockApi();
+        const once = { kind: "once" as const, at: inSeconds(-60) };
+        await expect(api.scheduleAdd({ ...daily(3), rule: once })).rejects.toThrow("passed");
+        const newTask = { kind: "new_task" as const, project_id: 1, start };
+        await expect(api.scheduleAdd({ ...daily(3), target: newTask })).rejects.toThrow(
+            "only for a schedule that runs once",
+        );
+        await expect(api.scheduleAdd(daily(3, "  "))).rejects.toThrow("empty");
+        await api.sessionClose(8, false);
+        await expect(api.scheduleAdd(daily(8))).rejects.toThrow("closed");
+        const none = { kind: "weekdays" as const, days: [], time: "09:00" };
+        await expect(api.scheduleAdd({ ...daily(3), rule: none })).rejects.toThrow("weekday");
+    });
+
+    it("are added, changed, paused, resumed and removed, each told as a change", async () => {
+        const api = createMockApi();
+        const told: SessionEvent[] = [];
+        await api.onSessionEvent((event) => told.push(event));
+        const added = (await api.scheduleAdd(daily(3))).at(-1);
+        const id = added?.id ?? 0;
+        expect(added?.where).toBe(
+            "Why does the CSV export drop the VAT column? (storefront / invoice-export)",
+        );
+        expect(added?.next_at).not.toBeNull();
+        const edited = await api.scheduleEdit(id, { ...daily(3), prompt: "Check it again." });
+        expect(edited.find((one) => one.id === id)?.prompt).toBe("Check it again.");
+        const paused = await api.schedulePause(id, true);
+        expect(paused.find((one) => one.id === id)).toMatchObject({ next_at: null });
+        expect(paused.find((one) => one.id === id)?.paused).not.toBeNull();
+        const resumed = await api.schedulePause(id, false);
+        expect(resumed.find((one) => one.id === id)).toMatchObject({ paused: null });
+        expect((await api.scheduleRemove(id)).some((one) => one.id === id)).toBe(false);
+        const changes = told.filter((one) => one.event.type === "config_changed");
+        expect(changes).toHaveLength(5);
+    });
+
+    it("refuse to resume one whose session is gone", async () => {
+        const api = createMockApi();
+        await expect(api.schedulePause(3, false)).rejects.toThrow("point the schedule");
+    });
+
+    it("skip a run due while the previous one is still busy, and count it", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const hourly = { kind: "every" as const, hours: 1, from: inSeconds(5) };
+        const id = (await api.scheduleAdd({ ...daily(3, "slow"), rule: hourly })).at(-1)?.id ?? 0;
+        await vi.advanceTimersByTimeAsync(6000);
+        expect((await sessionOf(api, 3))?.status).toBe("working");
+        await vi.advanceTimersByTimeAsync(3600_000);
+        const ran = (await api.schedules()).find((one) => one.id === id);
+        expect(ran).toMatchObject({ missed: 1, last: "Skipped: the previous run is still busy" });
+    });
+
+    it("run now whatever the previous run does, and end a one-off with it", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        // Run now on the sample one-off: it goes once, at once, and not again at its time.
+        await api.scheduleRunNow(1);
+        await vi.advanceTimersByTimeAsync(2000);
+        const sentByIt = async () =>
+            (await api.sessionEvents(3)).filter(
+                (event) => event.type === "user_message" && event.scheduled?.schedule === 1,
+            );
+        expect(await sentByIt()).toHaveLength(1);
+        expect((await api.schedules())[0]?.next_at).toBeNull();
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(await sentByIt()).toHaveLength(1);
+        // Busy with its own run, a schedule asked to run now is not skipped.
+        const id = (await api.scheduleAdd(daily(3, "slow"))).at(-1)?.id ?? 0;
+        await api.scheduleRunNow(id);
+        await vi.advanceTimersByTimeAsync(2000);
+        await api.scheduleRunNow(id);
+        await vi.advanceTimersByTimeAsync(2000);
+        const ran = (await api.schedules()).find((one) => one.id === id);
+        expect(ran?.missed).toBe(0);
+    });
+
+    it("queue a run behind a busy turn, marked, and start a new session for one", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const into = (await api.scheduleAdd(daily(2))).at(-1)?.id ?? 0;
+        await api.scheduleRunNow(into);
+        await vi.advanceTimersByTimeAsync(2000);
+        const queued = await api.sessionQueue(2);
+        expect(queued.at(-1)).toMatchObject({ scheduled: { schedule: into } });
+        expect((await api.schedules()).find((one) => one.id === into)?.last).toBe(
+            "Queued behind a turn",
+        );
+        const target = { kind: "new_session" as const, task_id: 7, start };
+        const fresh = (await api.scheduleAdd({ ...daily(2), target })).at(-1)?.id ?? 0;
+        await api.scheduleRunNow(fresh);
+        await vi.advanceTimersByTimeAsync(2000);
+        const run = (await api.schedules()).find((one) => one.id === fresh);
+        expect(run?.last).toMatch(/^Started session \d+$/);
+        const started = await api.sessionEvents(run?.last_session ?? 0);
+        expect(started[0]).toMatchObject({ type: "user_message", scheduled: { schedule: fresh } });
+    });
+});

@@ -12,7 +12,7 @@ import {
 import { api } from "../api";
 import type { SlashCommand, Template } from "../api/types";
 import { type Edit, editFor } from "../editing";
-import { matchHotkey } from "../hotkeys";
+import { type HotkeyId, matchHotkey } from "../hotkeys";
 import type { PastedImage } from "../images";
 import { signAt } from "../mentions";
 import { isLargePaste, tokenFor, withToken } from "../pastes";
@@ -40,6 +40,8 @@ interface Props {
     onSend(): void;
     /** What the shortcut that sends now does: stops the agent and sends; Enter's send if absent. */
     onSendNow?: () => void;
+    /** What the shortcut that sends later does: opens Send later; nothing if absent. */
+    onSendLater?: (() => void) | undefined;
     /** Shown instead of Send while the agent works; also what Esc does. */
     onStop?: (() => void) | undefined;
     canSend: boolean;
@@ -128,6 +130,7 @@ export function ComposerBox(props: Props) {
                 onChange,
                 onSend,
                 onSendNow: props.onSendNow ?? onSend,
+                onSendLater: props.onSendLater,
                 onStop,
             });
         }
@@ -277,7 +280,27 @@ interface Typing {
     onChange(value: string): void;
     onSend(): void;
     onSendNow(): void;
+    onSendLater: (() => void) | undefined;
     onStop: (() => void) | undefined;
+}
+
+/**
+ * The shortcuts that send what is typed, now or later: in the table with the rest, they act
+ * here, where the text is. Whether `event` was one of them, and acted on.
+ */
+function sentByShortcut(event: KeyboardEvent<HTMLTextAreaElement>, typing: Typing): boolean {
+    const id = event.nativeEvent.isComposing ? null : matchHotkey(event);
+    const acts: Partial<Record<HotkeyId, (() => void) | undefined>> = {
+        "send-now": typing.onSendNow,
+        "send-later": typing.onSendLater,
+    };
+    const act = id === null ? undefined : acts[id];
+    if (act === undefined) {
+        return false;
+    }
+    event.preventDefault();
+    act();
+    return true;
 }
 
 function typed(event: KeyboardEvent<HTMLTextAreaElement>, typing: Typing) {
@@ -292,10 +315,8 @@ function typed(event: KeyboardEvent<HTMLTextAreaElement>, typing: Typing) {
         event.preventDefault();
         return applyEdit(edit, box, onChange);
     }
-    // The shortcut that sends now is in the table with the rest; it acts here, where the text is.
-    if (matchHotkey(event) === "send-now" && !event.nativeEvent.isComposing) {
-        event.preventDefault();
-        return typing.onSendNow();
+    if (sentByShortcut(event, typing)) {
+        return;
     }
     // Enter sends; Shift+Enter is a new line. Enter that confirms an IME candidate is neither.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

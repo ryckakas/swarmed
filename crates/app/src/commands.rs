@@ -25,11 +25,11 @@ use swarmed_core::{
     ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice, FileChange,
     FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail, IssueFilter,
     IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport, MergeRules,
-    MergeWhen, MouseInput, NewTaskOptions, PickedElement, Project, ProjectOverview, Pull,
-    PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions, RewindCheck, RewindDone, Role,
-    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand,
-    Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened,
-    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, hooks,
+    MergeWhen, MouseInput, NewSchedule, NewTaskOptions, PickedElement, Project, ProjectOverview,
+    Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions, RewindCheck, RewindDone, Role,
+    Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, Skill,
+    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
+    TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -785,6 +785,47 @@ pub(crate) fn action_move(
     by: i32,
 ) -> Command<Vec<Action>> {
     Ok(core.action_move(project.as_deref(), &name, by)?)
+}
+
+/// Every schedule, oldest first, with where each goes in words.
+#[tauri::command(async)]
+pub(crate) fn schedules(core: CoreState<'_>) -> Command<Vec<Schedule>> {
+    Ok(core.schedules()?)
+}
+
+/// Keeps a new schedule; returns every schedule.
+#[tauri::command]
+pub(crate) fn schedule_add(core: CoreState<'_>, schedule: NewSchedule) -> Command<Vec<Schedule>> {
+    Ok(core.schedule_add(&schedule)?)
+}
+
+/// Gives a schedule a new prompt, time and place; returns every schedule.
+#[tauri::command]
+pub(crate) fn schedule_edit(
+    core: CoreState<'_>,
+    id: i64,
+    schedule: NewSchedule,
+) -> Command<Vec<Schedule>> {
+    Ok(core.schedule_edit(id, &schedule)?)
+}
+
+/// Pauses a schedule, or with `paused` false lets it run again from now; returns every
+/// schedule.
+#[tauri::command]
+pub(crate) fn schedule_pause(core: CoreState<'_>, id: i64, paused: bool) -> Command<Vec<Schedule>> {
+    Ok(core.schedule_pause(id, paused)?)
+}
+
+/// Deletes a schedule; returns every schedule left.
+#[tauri::command]
+pub(crate) fn schedule_remove(core: CoreState<'_>, id: i64) -> Command<Vec<Schedule>> {
+    Ok(core.schedule_remove(id)?)
+}
+
+/// Asks for a schedule to run now: the Swarmed that keeps house sends it within seconds.
+#[tauri::command]
+pub(crate) fn schedule_run_now(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.schedule_run_now(id)?)
 }
 
 /// Puts a mark on a session, or takes it off when `colour` is `none`.

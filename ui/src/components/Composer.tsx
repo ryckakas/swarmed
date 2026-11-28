@@ -5,11 +5,13 @@ import type { AgentEvent, Session, SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn, withElementToken } from "../elements";
 import { githubOf } from "../githubMentions";
+import { writtenHotkey } from "../hotkeys";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../pastes";
 import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
+import type { ScheduleAsk } from "../schedules";
 import { type Draft, filesWith, NO_DRAFT, waitsItsTurn } from "../sending";
 import { boxOpensChoice, goesAtOnce } from "../slash";
 import { appliedEffort } from "../statusline";
@@ -22,6 +24,7 @@ import { AppContextChips } from "./AppContexts";
 import { ComposerBox } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
+import { ClockIcon } from "./IconButton";
 import { MessageQueue } from "./MessageQueue";
 import { ModePicker, TerminalIcon } from "./ModePicker";
 import {
@@ -98,6 +101,11 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
     );
 }
 
+/** What Send later opens the schedule editor on: what session `id`'s box holds, into it, once. */
+function sendLaterAsk(id: number, text: string): ScheduleAsk {
+    return { editing: null, fromBox: { sessionId: id, text } };
+}
+
 /**
  * What apps left for session `id`'s agent, taken to go with a message: never with a command,
  * which would take it for words of its own.
@@ -122,6 +130,7 @@ export function Composer({ session }: { session: Session }) {
     const terminal = useStore((state) => state.terminalOpen);
     const toggleTerminal = useStore((state) => state.toggleTerminal);
     const report = useStore((state) => state.report);
+    const askToSchedule = useStore((state) => state.askToSchedule);
     const input = useRef<HTMLTextAreaElement>(null);
     const revision = usePlanRevision(id, input);
     const recalling = useRecall(id, session.spawned, draft);
@@ -185,6 +194,8 @@ export function Composer({ session }: { session: Session }) {
     };
     const send = useSendOrChoose(id, draft, commands, sendMessage);
     const stop = () => void api.sessionInterrupt(id).catch(report);
+    // A one-off of what is typed, into this session, at a time to choose.
+    const later = text.trim() === "" ? undefined : () => askToSchedule(sendLaterAsk(id, text));
 
     return (
         <div className="composer">
@@ -205,6 +216,7 @@ export function Composer({ session }: { session: Session }) {
                         sessionId={id}
                         onSend={() => send()}
                         onSendNow={() => send(true)}
+                        onSendLater={later}
                         onStop={status === "working" ? stop : undefined}
                         canSend={canSend}
                         placeholder={messagePlaceholder(
@@ -228,6 +240,18 @@ export function Composer({ session }: { session: Session }) {
                             onClick={toggleTerminal}
                         >
                             <TerminalIcon />
+                        </button>
+                        <button
+                            type="button"
+                            className="icon-picker"
+                            aria-label="Send later…"
+                            title={`Send later…: what is typed, at a time you choose (${writtenHotkey("send-later")})`}
+                            disabled={later === undefined}
+                            onClick={later}
+                        >
+                            <svg viewBox="0 0 16 16" aria-hidden="true">
+                                <ClockIcon />
+                            </svg>
                         </button>
                     </ComposerBox>
                 </>

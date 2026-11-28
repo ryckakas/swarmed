@@ -6,9 +6,10 @@
 //! - **Done at once**: prompts, actions that send a prompt, what the status line shows, and
 //!   the app's appearance. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
-//!   line's script, and hiding tool calls. These outlive the session: a rule is given to every
-//!   agent from then on, a command runs later, and with tool calls hidden no conversation
-//!   shows what its agent does. An agent that read something hostile on a page or in a
+//!   line's script, hiding tool calls, and adding or removing a schedule (listing them is done
+//!   at once). These outlive the session: a rule is given to every agent from then on, a
+//!   command runs later, a schedule starts agent work unattended later (`schedules.rs`), and
+//!   with tool calls hidden no conversation shows what its agent does. An agent that read something hostile on a page or in a
 //!   repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
 //!   permissions are.
@@ -44,10 +45,14 @@ use crate::agent::AgentEvent;
 use crate::environments::Environment;
 use crate::error::Error;
 use crate::layouts::layout_schema;
+use crate::peers::{Access, Reach};
+use crate::schedules::time_named;
 use crate::settings::{Layout, LimitWarnings, MAX_RULES_BYTES, MathShown, Settings, ToolCalls};
 use crate::store::Project;
 use crate::termconfig::terminal_schema;
-use crate::{Core, Result, lock};
+use crate::{
+    Core, NewSchedule, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup, lock,
+};
 
 /// A change an agent asked for that the user has to agree to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +82,13 @@ enum Change {
     EnvironmentRemove { project: String, name: String },
     /// Tool calls left out of every conversation.
     ToolCallsHidden,
+    /// A new schedule, with what the user is shown of it.
+    ScheduleAdd {
+        schedule: NewSchedule,
+        detail: String,
+    },
+    /// A schedule deleted, with what the user is shown of it.
+    ScheduleRemove { id: i64, detail: String },
 }
 
 /// One line of a proposal's detail, left out when there is nothing to say.
@@ -93,6 +105,7 @@ impl Change {
             Self::StatusCommand(_) => "status_line",
             Self::EnvironmentSave { .. } | Self::EnvironmentRemove { .. } => "environment",
             Self::ToolCallsHidden => "appearance",
+            Self::ScheduleAdd { .. } | Self::ScheduleRemove { .. } => "schedule",
         }
     }
 
@@ -118,6 +131,8 @@ impl Change {
                 format!("Remove the environment `{name}` of {project}?")
             }
             Self::ToolCallsHidden => "Hide tool calls in every conversation?".to_string(),
+            Self::ScheduleAdd { .. } => "Add this schedule?".to_string(),
+            Self::ScheduleRemove { .. } => "Remove this schedule?".to_string(),
         }
     }
 
@@ -145,6 +160,9 @@ impl Change {
             }
             Self::EnvironmentRemove { .. } => String::new(),
             Self::ToolCallsHidden => HIDDEN_CALLS.to_string(),
+            Self::ScheduleAdd { detail, .. } | Self::ScheduleRemove { detail, .. } => {
+                detail.clone()
+            }
         }
     }
 }
@@ -316,6 +334,8 @@ impl Core {
                 settings.tool_calls = ToolCalls::Hidden;
                 self.set_settings(&settings)
             }
+            Change::ScheduleAdd { schedule, .. } => self.schedule_add(schedule).map(drop),
+            Change::ScheduleRemove { id, .. } => self.schedule_remove(*id).map(drop),
         }
     }
 
@@ -611,6 +631,132 @@ impl Core {
         self.propose(from, change)
     }
 
+    /// Lists the schedules session `from` can reach at once, or proposes adding or removing
+    /// one: a schedule starts agent work unattended later (`schedules.rs`).
+    fn configure_schedule(&self, from: i64, op: &str, asked: &Asked<'_>) -> Result<String> {
+        let reach = self.reach_of(&self.session(from)?)?;
+        if !["list", "save", "remove"].contains(&op) {
+            return Err(refused("`op` is one of list, save, remove"));
+        }
+        if op == "list" {
+            let schedules = self.schedules()?;
+            let lines: Vec<String> = schedules
+                .iter()
+                .filter(|schedule| self.schedule_reached(reach, &schedule.target))
+                .map(schedule_line)
+                .collect();
+            return Ok(listed(&lines, "No schedules you can reach."));
+        }
+        if op == "remove" {
+            return self.configure_schedule_remove(from, reach, asked);
+        }
+        let schedule = NewSchedule {
+            prompt: asked.word("text").to_string(),
+            rule: rule_asked(asked)?,
+            target: self.schedule_target(from, reach, asked)?,
+        };
+        // Checked now, so the user is not asked about something that cannot be kept.
+        self.schedule_checked(&schedule)?;
+        let detail = self.schedule_detail(&schedule.prompt, &schedule.rule, &schedule.target);
+        self.propose(from, Change::ScheduleAdd { schedule, detail })
+    }
+
+    /// Proposes deleting the schedule a `configure` call names by `id`, one within `reach`.
+    fn configure_schedule_remove(
+        &self,
+        from: i64,
+        reach: Reach,
+        asked: &Asked<'_>,
+    ) -> Result<String> {
+        let id = asked.0.get("id").and_then(Value::as_i64);
+        let id = id.ok_or_else(|| refused("give the schedule's `id`, as listed"))?;
+        let schedule = self.schedule(id)?;
+        if !self.schedule_reached(reach, &schedule.target) {
+            return Err(Error::ScheduleNotFound(id));
+        }
+        let detail = self.schedule_detail(&schedule.prompt, &schedule.rule, &schedule.target);
+        self.propose(from, Change::ScheduleRemove { id, detail })
+    }
+
+    /// Where session `from` asks a schedule to go: a new task in its repository with
+    /// `new_task`, a new session in its repository's task `task`, the session `session` it can
+    /// reach, or itself. A new session runs on `from`'s agent and settings, without its role.
+    fn schedule_target(
+        &self,
+        from: i64,
+        reach: Reach,
+        asked: &Asked<'_>,
+    ) -> Result<ScheduleTarget> {
+        let own = self.session(from)?;
+        let start = SessionSetup {
+            agent: Some(own.agent.clone()),
+            model: own.model.clone(),
+            supervision: self.supervision_without_role(&own)?,
+            effort: own.effort,
+            fast: own.fast,
+            role: None,
+        };
+        if asked.flag("new_task") {
+            let project_id = self.project_of_session(from)?.id;
+            return Ok(ScheduleTarget::NewTask { project_id, start });
+        }
+        let task = asked.word("task");
+        if !task.is_empty() {
+            let project = self.project_of_session(from)?;
+            let (_, task) = self.task(&project.name, task)?;
+            let task_id = task.id;
+            return Ok(ScheduleTarget::NewSession { task_id, start });
+        }
+        let session_id = asked.0.get("session").and_then(Value::as_i64);
+        let session_id = session_id.unwrap_or(from);
+        if session_id != from && self.in_reach(reach, session_id, Access::Write).is_none() {
+            return Err(refused(format!(
+                "there is no open session {session_id} you can reach; `list_sessions` says which \
+                 there are"
+            )));
+        }
+        Ok(ScheduleTarget::Session { session_id })
+    }
+
+    /// Whether a schedule into `target` is within `reach`: into a session or task it reads,
+    /// or a new task in its repository.
+    fn schedule_reached(&self, reach: Reach, target: &ScheduleTarget) -> bool {
+        let task = match target {
+            ScheduleTarget::Session { session_id } => self
+                .session(*session_id)
+                .ok()
+                .and_then(|session| self.task_of(&session).ok()),
+            ScheduleTarget::NewSession { task_id, .. } => {
+                self.store().task_by_id(*task_id).ok().flatten()
+            }
+            ScheduleTarget::NewTask { project_id, .. } => {
+                return match reach {
+                    Reach::Project { project, .. } => project == *project_id,
+                    Reach::All => true,
+                };
+            }
+        };
+        task.is_some_and(|task| reach.reads(&task))
+    }
+
+    /// A schedule as the user is shown it in a proposal, as it will be made: when, where (with
+    /// what a new session runs on) and what.
+    fn schedule_detail(
+        &self,
+        prompt: &str,
+        rule: &ScheduleRule,
+        target: &ScheduleTarget,
+    ) -> String {
+        let place = self.target_said(target);
+        let place = match target {
+            ScheduleTarget::Session { .. } => place,
+            ScheduleTarget::NewSession { start, .. } | ScheduleTarget::NewTask { start, .. } => {
+                format!("{place} ({})", setup_said(start))
+            }
+        };
+        format!("When: {}\nWhere: {place}\nPrompt: {prompt}", rule.said())
+    }
+
     /// The `configure` tool, called by session `from`. The answer is text for the agent.
     pub(crate) fn peer_configure(&self, from: i64, arguments: &Value) -> Result<String> {
         let asked = Asked(arguments);
@@ -628,13 +774,14 @@ impl Core {
             "layout" => self.configure_layout(op, &asked),
             "terminal" => self.configure_terminal(op, &asked),
             "environment" => self.configure_environment(from, op, &asked),
+            "schedule" => self.configure_schedule(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment. \
+                 terminal, environment, schedule. \
                  API keys, MCP servers, sign-ins, permissions, notes, how many sessions may \
                  work for one, the roles' models and efforts and the user's own stylesheet \
                  cannot be changed by an agent.",
@@ -646,6 +793,62 @@ impl Core {
         }
         Ok(done)
     }
+}
+
+/// What a schedule needs to be told, for an agent that gave none or one that cannot be read.
+const RULE_HELP: &str = "give `rule`: {\"kind\": \"once\", \"at\": \"YYYY-MM-DD HH:MM\"}, \
+    {\"kind\": \"every\", \"hours\": 1 to 168, \"from\": \"YYYY-MM-DD HH:MM\"}, \
+    {\"kind\": \"daily\", \"time\": \"HH:MM\"} or \
+    {\"kind\": \"weekdays\", \"days\": [\"mon\", \"thu\"], \"time\": \"HH:MM\"}, in local time";
+
+/// The rule a `configure` call gives for a schedule: its times `at` and `from` written as a
+/// local date and time, RFC 3339, or seconds since 1970.
+fn rule_asked(asked: &Asked<'_>) -> Result<ScheduleRule> {
+    let rule = asked.0.get("rule").filter(|rule| rule.is_object());
+    let mut rule = rule.cloned().ok_or_else(|| refused(RULE_HELP))?;
+    for key in ["at", "from"] {
+        let Some(text) = rule.get(key).and_then(Value::as_str) else {
+            continue;
+        };
+        let at = time_named(text).ok_or_else(|| refused(RULE_HELP))?;
+        rule[key] = Value::from(at);
+    }
+    serde_json::from_value(rule).map_err(|error| refused(format!("`rule`: {error}; {RULE_HELP}")))
+}
+
+/// What a session a schedule starts runs on, in words.
+fn setup_said(start: &SessionSetup) -> String {
+    let agent = start.agent.as_deref().unwrap_or(crate::CLAUDE);
+    let model = start.model.as_deref().unwrap_or("its default model");
+    let mut parts = vec![
+        agent.to_string(),
+        model.to_string(),
+        format!("supervision {}", start.supervision.as_str()),
+    ];
+    parts.extend(
+        start
+            .effort
+            .map(|effort| format!("effort {}", effort.as_str())),
+    );
+    parts.extend(start.fast.then(|| "fast".to_string()));
+    parts.extend(start.role.as_ref().map(|role| format!("role {role}")));
+    parts.join(", ")
+}
+
+/// A schedule as an agent lists it.
+fn schedule_line(schedule: &Schedule) -> String {
+    let state = match (&schedule.paused, schedule.next_at) {
+        (Some(why), _) => format!("paused: {why}"),
+        (None, Some(next)) => format!("next {}", crate::schedules::local_said(next)),
+        (None, None) => "done".to_string(),
+    };
+    format!(
+        "{}: {} → {} ({state}): {}",
+        schedule.id,
+        schedule.rule.said(),
+        schedule.place,
+        schedule.prompt
+    )
 }
 
 /// `lines` as one text, or `none` if there are none.

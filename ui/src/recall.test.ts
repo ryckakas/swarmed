@@ -90,6 +90,12 @@ describe("sentMessages", () => {
         expect(sentMessages([said("mine"), said(left)])).toEqual([draft("mine")]);
     });
 
+    it("leaves out what a schedule sent, which the user did not type", () => {
+        const scheduled = { schedule: 2, due: 1_800_000_000, late: false };
+        const sent: AgentEvent = { type: "user_message", text: "Run the tests.", scheduled };
+        expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
+    });
+
     it("leaves out the first message of a session another one started", () => {
         const events: AgentEvent[] = [
             { type: "text", text: "Starting." },

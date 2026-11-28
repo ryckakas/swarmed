@@ -134,6 +134,8 @@ impl Core {
             }
         }
         self.store().task_archive(chat.id)?;
+        // At once: what follows may fail, and no key follows an archived chat.
+        self.schedules_forgotten(chat.id)?;
         notes.extend(self.browser_forget(chat.id).await);
         self.forget_note(&home.name, &chat.name)?;
         self.sessions_forgotten(chat.id)?;

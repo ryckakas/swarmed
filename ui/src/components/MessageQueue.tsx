@@ -8,6 +8,7 @@ import { splitAppContexts, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, nothingWritten, tokensAgain, withToken } from "../pastes";
 import { editingAfter, queueHeading } from "../queue";
+import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
 import { useStore } from "../store";
 import { splitFiles } from "../transcript";
@@ -183,6 +184,11 @@ function QueuedRow(props: RowProps) {
         return (
             <div className="queue-row">
                 <div className="queue-said">
+                    {message.scheduled && (
+                        <p className="queue-from">
+                            {scheduledSaid(message.scheduled, new Date(), "From a schedule")}
+                        </p>
+                    )}
                     <QueuedText
                         text={shown}
                         sessionId={sessionId}

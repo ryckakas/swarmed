@@ -16,8 +16,10 @@
 //!   `Store::record`) for a message the user writes, in Swarmed or on claude.ai, a permission
 //!   request (a question is one) and an exit with an error, as a message clears a mark. A
 //!   message another session left (`from_session`, `peers.rs`) does not, nor the one Swarmed
-//!   sends by itself when a usage limit resets (`at_reset`): neither is the user's, and a
-//!   planner snoozed until Monday must not come back each time a worker reports. A turn that
+//!   sends by itself when a usage limit resets (`at_reset`), nor one a schedule sends at its
+//!   time (`scheduled`, `schedules.rs`): none is the user's now, and a planner snoozed until
+//!   Monday must not come back each time a worker reports. A permission request a scheduled
+//!   turn leads to still wakes it. A turn that
 //!   ends well does not wake it either: the session is unread when its time comes, and its
 //!   "Finished" notice is not given meanwhile (`notices.rs`). Closing clears it too; a fork
 //!   starts without one.
@@ -49,15 +51,16 @@ use crate::store::Store;
 /// Whether recording `event`, which leads to `status`, wakes its session: the user wrote to
 /// it, here or on claude.ai, its agent asks for a decision, or its agent stopped with an error.
 /// Each needs the user now, whatever time the snooze was for. A message another session left
-/// does not, nor the one Swarmed sends by itself when a usage limit resets: the user did not
-/// write either.
+/// does not, nor the one Swarmed sends by itself when a usage limit resets, nor one a schedule
+/// sent at its time: the user did not write any of them now.
 pub(crate) fn wakes(event: &AgentEvent, status: Option<SessionStatus>) -> bool {
     match event {
         AgentEvent::UserMessage {
             at_reset,
             from_session,
+            scheduled,
             ..
-        } => !at_reset && from_session.is_none(),
+        } => !at_reset && from_session.is_none() && scheduled.is_none(),
         AgentEvent::PermissionRequest { .. } => true,
         _ => status == Some(SessionStatus::Errored),
     }
@@ -114,6 +117,7 @@ mod tests {
             remote: false,
             at_reset: false,
             from_session: None,
+            scheduled: None,
         };
         let request = AgentEvent::PermissionRequest {
             request_id: "r1".to_string(),
@@ -146,6 +150,7 @@ mod tests {
             remote: false,
             at_reset: false,
             from_session: Some(4),
+            scheduled: None,
         };
         assert!(!wakes(&left, status(&left)));
         let at_reset = AgentEvent::UserMessage {
@@ -153,8 +158,22 @@ mod tests {
             remote: false,
             at_reset: true,
             from_session: None,
+            scheduled: None,
         };
         assert!(!wakes(&at_reset, status(&at_reset)));
+        // Nor one a schedule sent at its time: the user wrote it earlier.
+        let scheduled = AgentEvent::UserMessage {
+            text: "Run the flaky tests.".to_string(),
+            remote: false,
+            at_reset: false,
+            from_session: None,
+            scheduled: Some(crate::Scheduled {
+                schedule: 3,
+                due: 1_000,
+                late: false,
+            }),
+        };
+        assert!(!wakes(&scheduled, status(&scheduled)));
         assert!(wakes(&request, SessionStatus::after(&request, true)));
         assert!(wakes(&failed, status(&failed)));
         assert!(!wakes(&stopped, status(&stopped)));
@@ -206,6 +225,7 @@ mod tests {
             remote: false,
             at_reset: false,
             from_session: Some(4),
+            scheduled: None,
         };
         record(left, Some(SessionStatus::Working));
         assert_eq!(snoozed(), Some(later), "a worker's report keeps it");
@@ -214,6 +234,7 @@ mod tests {
             remote: false,
             at_reset: true,
             from_session: None,
+            scheduled: None,
         };
         record(at_reset, Some(SessionStatus::Working));
         assert_eq!(snoozed(), Some(later), "going on at a reset keeps it");
@@ -236,6 +257,7 @@ mod tests {
             remote: true,
             at_reset: false,
             from_session: None,
+            scheduled: None,
         };
         record(message, Some(SessionStatus::Working));
         assert_eq!(snoozed(), None, "a message wakes it, from claude.ai too");

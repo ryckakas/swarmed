@@ -5,7 +5,7 @@ import { movedAmong, pinnedAmong } from "../ordering";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { PLAN_TOOL } from "../transcript";
-import { parentHere, titleFrom } from "../tree";
+import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { browserApi, MockBrowsers } from "./mockBrowser";
@@ -35,6 +35,7 @@ import {
     sampleSupervision,
     sampleSupervisionChosen,
 } from "./mockRoles";
+import { MockSchedules, type ScheduleHost, schedulesApi } from "./mockSchedules";
 import { mockCheck } from "./mockScreenshot";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
@@ -78,9 +79,11 @@ import type {
     PullDraft,
     QueuedMessage,
     RemoteState,
+    Scheduled,
     SearchHit,
     Session,
     SessionEvent,
+    SessionSetup,
     SessionStatus,
     Settings,
     Skill,
@@ -165,6 +168,13 @@ import type {
 //   until then, and wakes into the inbox by itself, with no reload. Snoozing is refused for a
 //   time already past, as the core refuses it; writing to a snoozed session, a permission
 //   request or question (`run:`, `ask`), an error and closing it wake it (`snoozeApi`).
+// - Schedules (`mockSchedules.ts`), listed by the button beside New task: a one-off due a
+//   minute after the window opens (`SAMPLE_ONE_OFF_SECONDS`), sent into invoice-export's "Why
+//   does the CSV export drop the VAT column?", which the scripted agent answers and the
+//   transcript marks as sent by a schedule; one on weekdays at 09:00 into a new session of
+//   `rule-engine`, which missed two runs; and one paused, its session closed. Run now goes after
+//   a second or two. A one-off at a time already past, a new task each run for one that repeats,
+//   an empty prompt and a closed session are refused, as the core refuses them.
 
 // `show` answers with this view: a chart in the app's colours, with buttons that redraw it.
 const SAMPLE_VIEW = `<style>
@@ -1879,6 +1889,17 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
 
 type Listener = (event: SessionEvent) => void;
 
+/** What marks a message Swarmed sent by itself: at a usage limit's reset, or for a schedule. */
+type Marks = Pick<QueuedMessage, "at_reset" | "scheduled">;
+
+/** The marks a message is recorded with: only those it has, none for one the user typed. */
+function marked(marks: Marks): Marks {
+    return {
+        ...(marks.at_reset === true ? { at_reset: true } : {}),
+        ...(marks.scheduled === undefined ? {} : { scheduled: marks.scheduled }),
+    };
+}
+
 /** How long the mock agent takes between events, in milliseconds. */
 const PACE = 350;
 
@@ -2626,6 +2647,62 @@ class MockAgent {
         return this.setQueue(id, [...this.queue(id), { id: this.nextId++, text }]);
     }
 
+    /**
+     * Sends a schedule's prompt through session `id`'s queue, as the core does: at once to an
+     * idle session with nothing waiting, else behind what waits. Whether it went at once.
+     */
+    deliverScheduled(id: number, text: string, scheduled: Scheduled): boolean {
+        const message = { id: this.nextId++, text, scheduled };
+        const waiting = this.queue(id);
+        this.setQueue(id, [...waiting, message]);
+        if (this.isBusy(id) || waiting.length > 0) {
+            return false;
+        }
+        this.sendQueued(id);
+        return true;
+    }
+
+    /** Marks what waits in session `id`'s queue as sent by a schedule: a new task's first message. */
+    markQueued(id: number, scheduled: Scheduled) {
+        this.setQueue(
+            id,
+            this.queue(id).map((message) => ({ ...message, scheduled })),
+        );
+    }
+
+    /** Whether session `id` is open in a task, closed, or not there at all. */
+    sessionState(id: number): "open" | "closed" | "gone" {
+        const kept = this.keptSessions().find((one) => one.session.id === id);
+        if (kept === undefined) {
+            return "gone";
+        }
+        return kept.closed ? "closed" : "open";
+    }
+
+    /** Starts a new session of task `taskId` for a schedule, and sends it `text`; its id. */
+    startScheduled(
+        taskId: number,
+        setup: SessionSetup,
+        text: string,
+        scheduled: Scheduled,
+    ): number {
+        const home = this.tasks().find((task) => task.id === taskId);
+        if (!home) {
+            throw new Error(`task ${taskId} not found`);
+        }
+        const created: Session = {
+            ...this.newSession(taskId),
+            ...setup,
+            agent: setup.agent ?? "claude",
+            fast: setup.fast ?? false,
+            role: setup.role ?? null,
+        };
+        home.sessions.push(created);
+        this.tell(0, { type: "tree_changed" }, null);
+        this.send(created.id, text, { scheduled });
+        return created.id;
+    }
+
     editQueued(id: number, message: number, text: string): QueuedMessage[] {
         const edited = this.queue(id).map((queued) =>
             // Changed, it is the user's own, whatever put it there.
@@ -2666,7 +2743,7 @@ class MockAgent {
         }
         if (first) {
             this.setQueue(id, rest);
-            this.send(id, first.text, first.at_reset === true);
+            this.send(id, first.text, first);
         }
     }
 
@@ -2684,8 +2761,7 @@ class MockAgent {
             id,
             queue.filter((queued) => queued !== told),
         );
-        const reset = told.at_reset ? { at_reset: true } : {};
-        this.later(id, { type: "user_message", text: told.text, ...reset }, "working");
+        this.later(id, { type: "user_message", text: told.text, ...marked(told) }, "working");
         this.later(id, { type: "text", text: `Taken in: ${told.text}` }, "working");
     }
 
@@ -2714,7 +2790,7 @@ class MockAgent {
         }
     }
 
-    private isBusy(id: number): boolean {
+    isBusy(id: number): boolean {
         const sessions = this.tasks().flatMap((task) => task.sessions);
         const status = sessions.find((candidate) => candidate.id === id)?.status;
         return status === "working" || status === "waiting";
@@ -2803,14 +2879,16 @@ class MockAgent {
         this.publish(id, { type: "command_answered", request_id: requestId, said }, null);
     }
 
-    send(id: number, text: string, atReset = false) {
+    /**
+     * Sends `text` to session `id`'s agent, marked as Swarmed sent it by itself (`marks`): as a
+     * usage limit reset, or for a schedule. A message typed by the user has no marks.
+     */
+    send(id: number, text: string, marks: Marks = {}) {
         if (this.command(id, text)) {
             return;
         }
         this.workedOn(id);
-        const message: AgentEvent = atReset
-            ? { type: "user_message", text, at_reset: true }
-            : { type: "user_message", text };
+        const message: AgentEvent = { type: "user_message", text, ...marked(marks) };
         this.publish(id, message, "working");
         // Claude Code says what it loaded at the start of every turn, not once.
         if (this.agentOf(id) === "claude") {
@@ -4053,6 +4131,47 @@ interface Sent {
     elements: number[] | undefined;
 }
 
+/**
+ * What the sample's schedules need of its agent: its sessions and queues, and starting a new
+ * session or task for a run, through `taskStart` as the window starts one.
+ */
+function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHost {
+    return {
+        projects: () => agent.projects,
+        sessionState: (id) => agent.sessionState(id),
+        isBusy: (id) => agent.isBusy(id),
+        history: (id) => agent.history(id),
+        queue: (id) => agent.queue(id),
+        deliver: (id, text, scheduled) => agent.deliverScheduled(id, text, scheduled),
+        startSession: (taskId, start, text, scheduled) =>
+            agent.startScheduled(taskId, start, text, scheduled),
+        startTask: async (projectId, start, text, scheduled) => {
+            const home = agent.projects.find((project) => project.id === projectId);
+            if (!home) {
+                throw new Error(`repository ${projectId} not found`);
+            }
+            const taken = home.tasks.map((one) => one.name);
+            const name = uniqueTaskName(taskNameForPrompt(text), taken);
+            const { session } = await taskStart(home.name, name, {
+                branch: null,
+                environment: "default",
+                setup: start,
+                title: null,
+                prompt: text,
+                files: [],
+                sessions: [],
+                github: [],
+                images: [],
+                issue: null,
+            });
+            agent.markQueued(session.id, scheduled);
+            agent.announce({ type: "tree_changed" });
+            return session.id;
+        },
+        announce: (event) => agent.announce(event),
+    };
+}
+
 export function createMockApi(): Api {
     const agent = new MockAgent();
     const tasks = () => agent.projects.flatMap((project) => project.tasks);
@@ -4120,6 +4239,41 @@ export function createMockApi(): Api {
         const picked = browsers.listed(id, elements);
         return messageFor(agent.projects, id, text, files, sessions, github, picked);
     };
+    const taskSetup = taskSetupApi(setups, {
+        projects: () => agent.projects,
+        make: async (projectName, name, branch, choice) => {
+            if (projectName === CHATS) {
+                return sampleChatNew(agent.projects, name);
+            }
+            const project = agent.projects.find((candidate) => candidate.name === projectName);
+            if (!project) {
+                throw new Error(`project \`${projectName}\` not found`);
+            }
+            const made = branch ?? sampleBranch(settings.branch_prefix, name);
+            for (const line of ["fetching", `making the worktree, on ${made}`]) {
+                for (const listener of hookListeners) {
+                    listener({ project: projectName, task: name, line });
+                }
+                await new Promise((resolve) => setTimeout(resolve, PACE));
+            }
+            const environment = await environmentIn(environments, projectName, choice);
+            const created: Task = {
+                ...task(Date.now(), project.id, name, []),
+                branch: made,
+                environment,
+                setup: "pending",
+                worktree_path: `/Users/you/swarmed/${projectName}/${name}`,
+            };
+            project.tasks.push(created);
+            return created;
+        },
+        newSession: (taskId) => agent.newSession(taskId),
+        keepImages: (id, data) => images.sessionImagesKeep(id, data),
+        enqueue: (id, text) => agent.enqueue(id, text),
+        sendQueued: (id) => agent.sendQueued(id),
+        send: (id, text) => agent.send(id, text),
+    });
+    const schedules = new MockSchedules(scheduleHost(agent, taskSetup.taskStart));
     return {
         overview: async () => structuredClone(agent.projects),
         ...images,
@@ -4134,6 +4288,7 @@ export function createMockApi(): Api {
         ...orderApi(() => agent.projects),
         ...highlightApi(() => agent.projects),
         ...snoozeApi(agent),
+        ...schedulesApi(schedules),
         analytics: async () => sampleAnalytics(new Date()),
         effortDefault: sampleEffortDefault,
         ...setupApi(hookListeners),
@@ -4210,40 +4365,7 @@ export function createMockApi(): Api {
         ...skillApi(),
         ...stackApi(() => agent.projects),
         ...cloudApi(() => agent.projects),
-        ...taskSetupApi(setups, {
-            projects: () => agent.projects,
-            make: async (projectName, name, branch, choice) => {
-                if (projectName === CHATS) {
-                    return sampleChatNew(agent.projects, name);
-                }
-                const project = agent.projects.find((candidate) => candidate.name === projectName);
-                if (!project) {
-                    throw new Error(`project \`${projectName}\` not found`);
-                }
-                const made = branch ?? sampleBranch(settings.branch_prefix, name);
-                for (const line of ["fetching", `making the worktree, on ${made}`]) {
-                    for (const listener of hookListeners) {
-                        listener({ project: projectName, task: name, line });
-                    }
-                    await new Promise((resolve) => setTimeout(resolve, PACE));
-                }
-                const environment = await environmentIn(environments, projectName, choice);
-                const created: Task = {
-                    ...task(Date.now(), project.id, name, []),
-                    branch: made,
-                    environment,
-                    setup: "pending",
-                    worktree_path: `/Users/you/swarmed/${projectName}/${name}`,
-                };
-                project.tasks.push(created);
-                return created;
-            },
-            newSession: (taskId) => agent.newSession(taskId),
-            keepImages: (id, data) => images.sessionImagesKeep(id, data),
-            enqueue: (id, text) => agent.enqueue(id, text),
-            sendQueued: (id) => agent.sendQueued(id),
-            send: (id, text) => agent.send(id, text),
-        }),
+        ...taskSetup,
         taskUnpublished: (_project, name) => {
             const own = tasks().find((task) => task.name === name)?.branch;
             return sampleUnpublished(name, own ?? `you/${name}`);

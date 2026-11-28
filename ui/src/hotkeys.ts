@@ -32,6 +32,7 @@ export type HotkeyId =
     | "allow"
     | "deny"
     | "send-now"
+    | "send-later"
     | "quote"
     | "toggle-panel"
     | "open-editor"
@@ -139,6 +140,13 @@ export const HOTKEYS: Hotkey[] = [
         // A key combination, which gitleaks' rule for keys takes for a secret.
         keys: "cmd+shift+enter", // gitleaks:allow
         label: "Stop the agent and send what is typed now",
+        group: "In a session",
+    },
+    {
+        id: "send-later",
+        // A key combination, which gitleaks' rule for keys takes for a secret.
+        keys: "cmd+alt+enter", // gitleaks:allow
+        label: "Send what is typed later, at a time you choose",
         group: "In a session",
     },
     {

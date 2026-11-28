@@ -106,6 +106,7 @@ async fn what_is_typed_on_claude_ai_is_recorded_as_the_users_and_answered_here()
             remote: true,
             at_reset: false,
             from_session: None,
+            scheduled: None,
         })
     );
     assert_eq!(

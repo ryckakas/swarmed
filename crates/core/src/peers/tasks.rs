@@ -145,6 +145,7 @@ impl Core {
         let handed = Handed {
             first,
             parent: Some(from),
+            scheduled: None,
         };
         let starting = self.task_start_handed(
             &project.name,

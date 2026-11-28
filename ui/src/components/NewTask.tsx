@@ -463,7 +463,7 @@ function Variants({ offered, agents, first, variants, onChange }: VariantsProps)
     );
 }
 
-interface AgentPickersProps {
+export interface AgentPickersProps {
     agents: AgentInfo[];
     agentId: string;
     model: string;
@@ -476,7 +476,7 @@ interface AgentPickersProps {
 }
 
 /** What the session is created with. An effort only goes to an agent that takes one. */
-function setupFor(
+export function setupFor(
     agentId: string,
     model: string,
     supervision: Supervision,
@@ -494,7 +494,7 @@ function setupFor(
 }
 
 /** The agent menu, shown only when there is a choice, and the models of the chosen agent. */
-function AgentPickers(props: AgentPickersProps) {
+export function AgentPickers(props: AgentPickersProps) {
     const words = useWords();
     const { agents, agentId, model, onAgent, onModel, effort, onEffort } = props;
     const agent = agents.find((candidate) => candidate.id === agentId);

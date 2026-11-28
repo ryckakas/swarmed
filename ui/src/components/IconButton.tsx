@@ -199,3 +199,13 @@ export function SnoozeIcon() {
         </>
     );
 }
+
+/** A clock: a time something is set for, as a schedule's. */
+export function ClockIcon() {
+    return (
+        <>
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 4.6V8l2.4 1.6" />
+        </>
+    );
+}

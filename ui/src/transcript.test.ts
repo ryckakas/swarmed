@@ -198,6 +198,16 @@ describe("toItems", () => {
         ]);
     });
 
+    it("marks a message a schedule sent, and no typed one", () => {
+        const scheduled = { schedule: 4, due: 1_800_000_000, late: true };
+        const items = toItems([
+            { type: "user_message", text: "Run the tests.", scheduled },
+            { type: "user_message", text: "typed" },
+        ]);
+        expect(items).toMatchObject([{ kind: "user", scheduled }, { kind: "user" }]);
+        expect(items[1]).not.toHaveProperty("scheduled");
+    });
+
     it("describes what a session loaded", () => {
         const [item] = toItems([
             {

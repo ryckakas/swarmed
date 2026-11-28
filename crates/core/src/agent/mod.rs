@@ -362,6 +362,11 @@ pub enum AgentEvent {
         /// the user's own, typed here or on claude.ai.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from_session: Option<i64>,
+        /// The schedule that sent it by itself, at its time (`schedules.rs`), when the user
+        /// wrote it earlier rather than now. Absent from what was recorded before this, and
+        /// from every message typed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scheduled: Option<crate::Scheduled>,
     },
     /// The agent process is up.
     Init {
@@ -492,10 +497,22 @@ pub enum AgentEvent {
     /// Swarmed's configuration was changed, so front ends read it again. Published and never
     /// stored.
     ConfigChanged {
-        /// Which part: `prompt`, `action`, `rule`, `status_line`, `appearance`, `environment`;
-        /// or `file` when one of its files changed on disk, by another Swarmed process or by
-        /// hand, which is published with session id 0.
+        /// Which part: `prompt`, `action`, `rule`, `status_line`, `appearance`, `environment`,
+        /// `schedule`; or `file` when one of its files changed on disk, by another Swarmed
+        /// process or by hand, which is published with session id 0. A change of the
+        /// schedules (`schedules.rs`), here, by a run or in another Swarmed, is published with
+        /// session id 0 too.
         kind: String,
+    },
+    /// A schedule paused by itself, since it could not send where it goes: its session was
+    /// closed (`schedules.rs`). Published once, by the Swarmed that keeps house, as the
+    /// schedule is paused. It belongs to no session: published with session id 0, which no
+    /// session has, and never recorded.
+    SchedulePaused {
+        /// The schedule, by its id.
+        schedule: i64,
+        /// Why it was paused, in words.
+        why: String,
     },
     /// What happened in the session's terminal since the agent's last turn, which the agent was
     /// given along with the user's message. Recorded by the core.

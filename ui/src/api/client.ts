@@ -45,6 +45,7 @@ import type {
     MergeRules,
     MergeWhen,
     MouseInput,
+    NewSchedule,
     PickedElement,
     Project,
     Pull,
@@ -54,6 +55,7 @@ import type {
     RewindCheck,
     RewindDone,
     RoleInfo,
+    Schedule,
     SearchHit,
     Session,
     SessionEvent,
@@ -142,6 +144,33 @@ export interface Api {
     templateSave(name: string, text: string): Promise<Template[]>;
     /** Drops a kept prompt; returns the rest. */
     templateRemove(name: string): Promise<Template[]>;
+    /** The schedules, each with when it runs next and how its last run went. */
+    schedules(): Promise<Schedule[]>;
+    /**
+     * Keeps a new schedule; returns them all. Refused for an empty prompt, a one-off at a time
+     * already past, a new task each run for one that repeats, a session that is closed or not
+     * there, every N hours outside 1 to 168, and weekdays with none chosen.
+     */
+    scheduleAdd(schedule: NewSchedule): Promise<Schedule[]>;
+    /** Changes a schedule, refused as `scheduleAdd` is and for one that is gone; returns them all. */
+    scheduleEdit(id: number, schedule: NewSchedule): Promise<Schedule[]>;
+    /**
+     * Pauses a schedule, or with `false` lets a paused one run again from now; returns them all.
+     * A one-off resumed after its time goes then, late, up to a day late, and is missed past
+     * that. A one-off that went has nothing to pause, and a running schedule nothing to resume.
+     * Resuming is refused while what it points at is gone or closed.
+     */
+    schedulePause(id: number, paused: boolean): Promise<Schedule[]>;
+    /** Removes a schedule for good; returns the rest. */
+    scheduleRemove(id: number): Promise<Schedule[]>;
+    /**
+     * Runs a schedule now: it goes within seconds while the Swarmed that keeps house runs, or
+     * once one does, whatever its previous run is doing and paused or not. A one-off is done
+     * with once it went. A repeating one keeps its next time, unless a run was due when it was
+     * asked: it is that run, and the schedule moves on. A place closed or gone pauses it
+     * instead. Refused for one that is gone.
+     */
+    scheduleRunNow(id: number): Promise<void>;
     usage(): Promise<Usage>;
     /** What removed tasks left behind, and the snapshots, as can be cleaned up. */
     cleanup(): Promise<Cleanup>;

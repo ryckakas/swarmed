@@ -1,4 +1,12 @@
-import type { AgentEvent, AppCsp, PullChange, ScreenSection, Tokens, ToolCalls } from "./api/types";
+import type {
+    AgentEvent,
+    AppCsp,
+    PullChange,
+    Scheduled,
+    ScreenSection,
+    Tokens,
+    ToolCalls,
+} from "./api/types";
 import type { ListedElement } from "./elements";
 import { type GitHubMentioned, splitMentioned } from "./githubMentions";
 import { shownHtml } from "./htmlview";
@@ -32,6 +40,8 @@ export type Item =
           remote: boolean;
           /** Whether Swarmed sent it by itself, as the usage limit that stopped the session reset. */
           atReset: boolean;
+          /** The schedule that sent it, when it was due, and whether it went late; absent if typed. */
+          scheduled?: Scheduled;
           /** What apps shown in the conversation left for the agent with it. */
           contexts?: SentContext[];
       }
@@ -265,18 +275,21 @@ export function isFromSession(text: string): boolean {
     return FROM_SESSION.test(text);
 }
 
+/** How a message reached the session, besides being typed in the window. */
+interface MessageFrom {
+    remote: boolean;
+    atReset: boolean;
+    scheduled?: Scheduled;
+}
+
 /** A message as the transcript shows it: the user's own, or one another session left. */
-function messageItem(
-    text: string,
-    key: number,
-    { remote, atReset }: { remote: boolean; atReset: boolean },
-): Item {
+function messageItem(text: string, key: number, from: MessageFrom): Item {
     const left = FROM_SESSION.exec(text);
     if (!left) {
         const sent = splitSent(text);
         const { text: typed, contexts } = splitAppContexts(sent.text);
         const apps = contexts.length > 0 ? { contexts } : {};
-        return { kind: "user", key, ...sent, text: typed, ...apps, remote, atReset };
+        return { kind: "user", key, ...sent, text: typed, ...apps, ...from };
     }
     return { kind: "peer", key, from: Number(left[1]), title: left[2] ?? "", text: left[3] ?? "" };
 }
@@ -318,6 +331,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
             return messageItem(event.text, key, {
                 remote: event.remote === true,
                 atReset: event.at_reset === true,
+                ...(event.scheduled === undefined ? {} : { scheduled: event.scheduled }),
             });
         case "text":
             return { kind: "text", key, text: event.text, streaming: false };

@@ -81,7 +81,8 @@
     .activity-swatch,
     .image-chip,
     .issue-badge svg,
-    .copy-button svg
+    .copy-button svg,
+    .schedules-button svg
 ) {
     zoom: var(--icon-zoom, 1);
 }

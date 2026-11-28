@@ -9,9 +9,9 @@ use std::time::Duration;
 use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, BackgroundState, Effort, FakeBackend};
 use swarmed_core::{
-    Action, Attached, BackgroundCount, Core, Error, NewTaskOptions, RemoveOptions, Session,
-    SessionEvent, SessionOptions, SessionSettings, SessionStatus, SettingsReach, follow_others,
-    hooks,
+    Action, Attached, BackgroundCount, Core, Error, NewSchedule, NewTaskOptions, RemoveOptions,
+    ScheduleRule, ScheduleTarget, Session, SessionEvent, SessionOptions, SessionSettings,
+    SessionStatus, SettingsReach, follow_others, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -427,6 +427,32 @@ async fn an_action_added_elsewhere_has_front_ends_read_the_configuration_again()
     assert!(!seen.iter().any(tree_changed), "{seen:?}");
     let actions = here.actions(None).expect("reads");
     assert!(actions.iter().any(|action| action.name == "Test"));
+}
+
+#[tokio::test]
+async fn a_schedule_added_elsewhere_has_front_ends_read_the_schedules_again() {
+    let fx = fixture();
+    let (here, there) = two_cores(&fx).await;
+    let session = new_session(&here);
+    here.notice_others().expect("looks");
+    let mut bus = here.subscribe();
+    let schedule = NewSchedule {
+        prompt: "check the dependencies".to_string(),
+        rule: ScheduleRule::Daily {
+            time: "09:00".to_string(),
+        },
+        target: ScheduleTarget::Session {
+            session_id: session.id,
+        },
+    };
+    there.schedule_add(&schedule).expect("adds");
+    let seen = noticed(&here, &mut bus, |event| {
+        event.session_id == 0
+            && matches!(&event.event, AgentEvent::ConfigChanged { kind } if kind == "schedule")
+    })
+    .await;
+    assert!(!seen.iter().any(tree_changed), "{seen:?}");
+    assert_eq!(here.schedules().expect("lists").len(), 1);
 }
 
 #[tokio::test]

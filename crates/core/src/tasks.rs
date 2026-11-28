@@ -493,6 +493,8 @@ impl Core {
             git::worktree_prune(repo).await.ok();
         }
         self.store().task_archive(task.id)?;
+        // At once: what follows may fail, and no key follows an archived task.
+        self.schedules_forgotten(task.id)?;
         self.forget_note(&project.name, &task.name)?;
         self.forget_setup_files(task.id);
         notes.extend(self.browser_forget(task.id).await);
@@ -675,6 +677,8 @@ impl Core {
             );
         }
         self.store().project_delete(project.id)?;
+        // Its schedules went with it, by their keys.
+        self.schedules_changed();
         self.forget_notes(name)?;
         self.forget_snapshots(name)?;
         forget_file(&self.paths.project_environments(name))?;

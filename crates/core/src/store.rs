@@ -426,6 +426,30 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE sessions ADD COLUMN snoozed_until INTEGER;
 ",
+    // Prompts sent at a time, or again and again (`schedules.rs`): where each goes, a session,
+    // a new session in a task or a new task in a repository, by id, which only the database
+    // has, and its next time, which changes as it runs. The rule and a new session's setup are
+    // JSON. Deleting a session or a repository deletes the schedules into it; removing a task
+    // only archives it, so its removal deletes them itself. Times in seconds since 1970.
+    "
+    CREATE TABLE schedules (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        prompt       TEXT NOT NULL,
+        rule         TEXT NOT NULL,
+        session_id   INTEGER REFERENCES sessions(id) ON DELETE CASCADE,
+        task_id      INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+        project_id   INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+        start        TEXT,
+        next_at      INTEGER,
+        asked_at     INTEGER,
+        paused       TEXT,
+        last_at      INTEGER,
+        last         TEXT,
+        last_session INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+        missed       INTEGER NOT NULL DEFAULT 0,
+        created_at   INTEGER NOT NULL
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

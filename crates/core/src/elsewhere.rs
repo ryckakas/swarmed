@@ -15,6 +15,9 @@
 //!   known by their ending: `.toml`, `.json`, and `.css` for the user's stylesheet, whose
 //!   change the window then asks about (`stylesheet.rs`). The user accepting a stylesheet
 //!   writes no file, only a row, and is published the same way.
+//! - **Schedules.** Their rows are read again with the tree's, and a change, such as one the
+//!   command line made or a run of the house's, is published as [`AgentEvent::ConfigChanged`]
+//!   of kind `schedule` (`schedules.rs`).
 //! - **Settings of a session whose agent runs here.** A model, effort or supervision another
 //!   process stored, as `swarmed session set` does, is passed on to the agent as a change made
 //!   here would be ([`Core::settings_told`]): that process can only store it.
@@ -163,6 +166,14 @@ impl Store {
         Ok(hasher.finish())
     }
 
+    /// A fingerprint of every schedule's row (`schedules.rs`), with its next time and how its
+    /// last run went: apart from the tree's, since front ends read the schedules apart.
+    fn schedules_print(&self) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        self.hash_table("schedules", &mut hasher)?;
+        Ok(hasher.finish())
+    }
+
     /// Adds every row of `table` to a fingerprint, in the order of their ids.
     fn hash_table(&self, table: &str, hasher: &mut DefaultHasher) -> Result<()> {
         let sql = format!("SELECT * FROM {table} ORDER BY id");
@@ -236,23 +247,33 @@ struct Seen {
     /// The latest acceptance of the user's stylesheet (`stylesheet.rs`), which writes no file
     /// and counts as a change of one.
     stylesheet: i64,
+    /// The schedules' rows (`schedules.rs`).
+    schedules: u64,
 }
 
 /// What changed between two looks.
 #[derive(Debug, Default)]
 struct Changes {
     tree: bool,
-    files: bool,
     agents: bool,
+    /// The kinds of configuration that changed, as [`AgentEvent::ConfigChanged`] tells them:
+    /// `file` for a file, `schedule` for the schedules.
+    config: Vec<&'static str>,
 }
 
 impl Changes {
     fn between(last: &Seen, now: &Seen, agents_file: &Path) -> Self {
         let agents = |files: &[FileSeen]| files.iter().find(|file| file.0 == agents_file).cloned();
+        let files = last.files != now.files || last.stylesheet != now.stylesheet;
+        let schedules = last.schedules != now.schedules;
+        let config = [("file", files), ("schedule", schedules)];
         Self {
             tree: last.tree != now.tree || last.stacks != now.stacks,
-            files: last.files != now.files || last.stylesheet != now.stylesheet,
             agents: agents(&last.files) != agents(&now.files),
+            config: config
+                .into_iter()
+                .filter_map(|(kind, changed)| changed.then_some(kind))
+                .collect(),
         }
     }
 }
@@ -316,7 +337,7 @@ impl Core {
     /// order, with status and unread state, never one this core published itself;
     /// [`AgentEvent::TreeChanged`] when repositories, tasks or sessions changed or a stack was
     /// started or stopped; and [`AgentEvent::ConfigChanged`] when a configuration file changed
-    /// on disk. A model, effort or supervision stored elsewhere for a session whose agent runs
+    /// on disk, or the schedules did. A model, effort or supervision stored elsewhere for a session whose agent runs
     /// here is passed on to that agent (`settings_from_elsewhere`). Messages queued for a
     /// session whose agent ran elsewhere are sent once that run is over.
     ///
@@ -344,8 +365,8 @@ impl Core {
             // What could not be read is said in the problem banner, which reads it again.
             self.reload_agents().ok();
         }
-        if changes.files {
-            let kind = "file".to_string();
+        for kind in changes.config {
+            let kind = kind.to_string();
             self.live.publish_apart(AgentEvent::ConfigChanged { kind });
         }
         self.send_what_waited();
@@ -431,12 +452,13 @@ impl Core {
         let version = self.store().data_version()?;
         let mut seen = lock(&self.elsewhere.seen);
         // The rows are read again only after another process committed.
-        let (tree, stylesheet) = match seen.as_ref() {
-            Some(last) if last.version == version => (last.tree, last.stylesheet),
+        let (tree, stylesheet, schedules) = match seen.as_ref() {
+            Some(last) if last.version == version => (last.tree, last.stylesheet, last.schedules),
             _ => {
-                // One lock for both: two in one expression would wait on each other.
+                // One lock for all: two in one expression would wait on each other.
                 let store = self.store();
-                (store.tree_print()?, store.stylesheet_id()?)
+                let tree = store.tree_print()?;
+                (tree, store.stylesheet_id()?, store.schedules_print()?)
             }
         };
         let data = &self.paths.data_dir;
@@ -450,6 +472,7 @@ impl Core {
             .concat(),
             files: config_files(data),
             stylesheet,
+            schedules,
         };
         let agents = self.paths.agents_config();
         let changes = seen.as_ref().map_or_else(Changes::default, |last| {
@@ -721,22 +744,30 @@ mod tests {
             stacks: vec![],
             files,
             stylesheet: 3,
+            schedules: 5,
         };
         let before = seen(vec![file("agents.toml", 1), file("settings.toml", 1)]);
         let settings = seen(vec![file("agents.toml", 1), file("settings.toml", 2)]);
         let agents = seen(vec![file("agents.toml", 2), file("settings.toml", 1)]);
         let path = Path::new("agents.toml");
         let changed = Changes::between(&before, &settings, path);
-        assert!(changed.files && !changed.agents && !changed.tree);
+        assert!(changed.config == ["file"] && !changed.agents && !changed.tree);
         let changed = Changes::between(&before, &agents, path);
-        assert!(changed.files && changed.agents);
+        assert!(changed.config == ["file"] && changed.agents);
         // A stylesheet accepted writes no file, and counts as a file changed.
         let accepted = Seen {
             stylesheet: 4,
             ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
         };
         let changed = Changes::between(&before, &accepted, path);
-        assert!(changed.files && !changed.agents && !changed.tree);
+        assert!(changed.config == ["file"] && !changed.agents && !changed.tree);
+        // A schedule changed is told apart from a file.
+        let scheduled = Seen {
+            schedules: 6,
+            ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
+        };
+        let changed = Changes::between(&before, &scheduled, path);
+        assert!(changed.config == ["schedule"] && !changed.agents && !changed.tree);
     }
 
     #[test]

@@ -413,7 +413,8 @@ days:
 
 A rule never puts away a task while work goes on in it: a session at work or waiting for you,
 something an agent left running in the background, a session another Swarmed runs, a session
-set to go on when a usage limit resets, a snoozed session, or its setup. It tries again a minute later. Only the
+set to go on when a usage limit resets, a snoozed session, a [schedule](#schedules) that runs
+and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
 first Swarmed to arrive on the data directory applies the rules, while the app runs.
 
 With `put_away_remove_days` above 0, a task put away that many days ago is removed by itself.
@@ -428,6 +429,68 @@ work goes on in the task, it tries again a minute later, and only the app does i
 notification and a line in the window say which task went, and what the removal passed over.
 Once above 0, the field in Settings warns that uncommitted changes in done tasks will be lost,
 and that those put away longer already go within a minute.
+
+## Schedules
+
+A schedule is a prompt, a time, and where it goes. It sends the prompt by itself at its time,
+once or again and again, as if you had typed it then: a dependency check every Monday, "run the
+flaky tests" every night, a reminder to an agent at 9:00 to pick up where it left off. A
+`/skill` in the prompt is called as in any message. They are kept in Swarmed's database and
+listed under the Schedules button beside New task, or with `swarmed schedule list`.
+
+**When.** Once at a date and time; every N hours (1 to 168) from a first time; daily at a time
+of day; or on chosen weekdays at a time of day. Times of day are local, as your clock shows
+them, also across a change of clocks: daily at 09:00 is 09:00 in summer and in winter. A time
+the clocks skip (02:30 on the night they go forward) runs at the same time after the change,
+and one they repeat runs once. Every N hours counts hours as they pass, so across a change of
+clocks it comes an hour earlier or later on the wall.
+
+**Where.** One of three:
+
+- **A session**, a chat's too: each time into the same session. It waits last in the session's
+  queue, behind what you queued, and goes when the session takes the next message: at once if
+  it is idle, starting its agent if need be, else when the turn under way ends, or the task's
+  setup does. It never stops a turn.
+- **A new session in a task**, each time, running on the agent, model, effort and supervision
+  chosen for it. While the task is being set up, the prompt waits for the setup; while another
+  Swarmed sets it up, the run waits to be made until that setup is over.
+- **A new task in a repository**, named as a new task is, in the repository's default
+  environment, with its first session as chosen; its prompt goes once the task is set up. Only
+  a schedule that runs once can start a task: each would make a worktree and run `setup`.
+
+A run that comes due while the previous run of the same schedule still works (its message still
+waiting in the queue, its session busy with it, or the session it started still busy or waiting
+for its setup) is skipped and counted as missed.
+
+**Paused when it cannot go.** A schedule whose session is closed, whose task was removed or
+whose repository is gone, or whose new session cannot start (its agent or role is not there any
+more), pauses and says why, with a notification, once. Its run is not used up: fix what stopped
+it, such as reopening the session, and resume it. A one-off whose time passed while it was
+paused goes when it is resumed, marked as late, up to a day late; later than that it is marked
+missed. A session a run made and could not start is deleted again. Editing a schedule to go
+elsewhere takes such a pause off; a pause of yours stays until you resume it.
+
+**Only while Swarmed runs.** Only the first app to arrive on the data directory sends schedules
+(the one that keeps house), so a prompt is never sent twice; when it quits, an app that arrived
+second takes over. The command line keeps schedules and never sends them. A run up to ten
+minutes late counts as on time. A repeating schedule that missed runs while no app ran skips
+them, counts them as missed, and runs at its next time. A one-off whose time passed while no
+app ran is sent when one next runs, marked as late in the conversation, unless it is more than
+a day late: then it is marked missed and not sent. **Run now** sends a schedule within seconds,
+or once the app runs, whatever its previous run is doing and paused or not; a one-off is done
+with once it went. Pressed while a repeating schedule is due, it is that run, and nothing is
+counted as missed.
+
+**Recorded as sent by the schedule.** The message is marked as scheduled in the conversation.
+It does not wake a snoozed session, as a message you write does; a permission request the turn
+leads to still does. A session or repository deleted takes its schedules with it, and so does a
+task removed, for the schedules into it and its sessions. A task a schedule that runs goes into
+is not put away by a rule ([Finished tasks](#finished-tasks)).
+
+**Agents can only propose them.** A schedule outlives the session and starts agent work later,
+unattended, so an agent's `configure` can list schedules but only proposes adding or removing
+one: you see it in the conversation exactly as it would be made, and it is made only if you
+accept it ([coding agents](coding-agents.md)).
 
 ## The task's browser
 

@@ -341,9 +341,14 @@ fn configure_tool() -> Value {
             `variables`. When asked to set a repository up, read how it starts (README, \
             package scripts, compose files, Makefile), list this kind first for the rules \
             and the variables that keep tasks apart, try the commands, then save. \
-            Rules, environments, a command for an action and a script for the status line are \
-            not made at once: they are proposed to the user, who accepts or declines them in \
-            the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
+            schedule: a prompt sent later by itself; give `text` and `rule` ({kind: once, at}, \
+            {kind: every, hours, from}, {kind: daily, time}, {kind: weekdays, days: [mon, …], \
+            time}; local times as YYYY-MM-DD HH:MM and HH:MM). It goes into this session, or \
+            `session`, or a new session in this repository's `task` each time, or, once only, \
+            a new task (`new_task`). Remove one by `id`. \
+            Rules, environments, schedules, a command for an action and a script for the \
+            status line are not made at once: they are proposed to the user, who accepts or \
+            declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
             changed this way. List before you change something you have not seen.",
         "inputSchema": {
             "type": "object",
@@ -352,12 +357,12 @@ fn configure_tool() -> Value {
                     "type": "string",
                     "enum": [
                         "prompt", "action", "rule", "status_line", "appearance", "layout",
-                        "terminal", "environment",
+                        "terminal", "environment", "schedule",
                     ],
                 },
                 "op": { "type": "string", "enum": ["list", "save", "remove"] },
                 "name": text("The name of the prompt, action or environment."),
-                "text": text("A prompt's text, an action's prompt, or a rule."),
+                "text": text("A prompt's text, an action's prompt, a rule, or what a schedule sends."),
                 "command": text("An action's shell command, or the status line's script."),
                 "icon": text("One emoji shown before an action's name."),
                 "everywhere": {
@@ -394,6 +399,11 @@ fn configure_tool() -> Value {
                     "description": "An environment's variables by name; an empty text removes one. \
                         Their values are shown to the user and never read back to you.",
                 },
+                "rule": { "type": "object", "description": "When a schedule runs." },
+                "session": { "type": "integer", "description": "The session a schedule sends into." },
+                "task": text("A task of this repository a schedule starts a new session in each time."),
+                "new_task": { "type": "boolean", "description": "A schedule that starts a new task, once." },
+                "id": { "type": "integer", "description": "The schedule to remove." },
             },
             "required": ["kind", "op"],
         },

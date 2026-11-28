@@ -25,6 +25,7 @@ fn user_message(text: String) -> AgentEvent {
         remote: false,
         at_reset: false,
         from_session: None,
+        scheduled: None,
     }
 }
 

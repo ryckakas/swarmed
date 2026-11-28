@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+jiff = { workspace = true }
 pty-process = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }

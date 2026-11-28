@@ -20,7 +20,7 @@ use std::sync::Arc;
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
     BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
-    follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets,
+    follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
     serve_session_tools, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
@@ -252,6 +252,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::environments, commands::templates, commands::template_save,
         commands::template_remove, commands::actions, commands::action_save,
         commands::action_remove, commands::action_move, commands::session_mark, commands::config_answer,
+        commands::schedules, commands::schedule_add, commands::schedule_edit,
+        commands::schedule_pause, commands::schedule_remove, commands::schedule_run_now,
         commands::skills, commands::skill_body, commands::skill_save, commands::skill_remove,
         commands::skill_share, commands::stack_start, commands::stack_stop, commands::stack_log,
         commands::cloud_delegate,
@@ -342,6 +344,7 @@ fn main() {
     // could start one, as `arrive` says it shows notices.
     let following = follow_others(Arc::clone(&core));
     let resetting = Arc::downgrade(&core);
+    let scheduling = Arc::downgrade(&core);
     let pulling = Arc::downgrade(&core);
     let tidying = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
@@ -370,6 +373,9 @@ fn main() {
             // Sessions a usage limit stopped go on by themselves when it resets, where the user
             // asked for that. Only the first Swarmed on the data sends them.
             drop(tauri::async_runtime::spawn(follow_resets(resetting)));
+            // Schedules send their prompts at their times. Only the first Swarmed on the data
+            // sends them.
+            drop(tauri::async_runtime::spawn(follow_schedules(scheduling)));
             // The pull requests of tasks are followed, and what changed on them is said once.
             // Only the first Swarmed on the data asks GitHub.
             drop(tauri::async_runtime::spawn(follow_pulls(pulling)));
