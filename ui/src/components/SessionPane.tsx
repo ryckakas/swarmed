@@ -8,7 +8,6 @@ import { scrollKey } from "../scrollSpot";
 import { snoozed, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
-import { cachedUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
@@ -23,7 +22,7 @@ import {
     SnoozeIcon,
 } from "./IconButton";
 import { NewTask } from "./NewTask";
-import { CLAUDE, useAgents, useSendsToBackground } from "./options";
+import { CLAUDE, useAgents, useReportsUsage, useSendsToBackground } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RemoteButton } from "./RemoteButton";
@@ -63,10 +62,7 @@ export function SessionPane() {
     const home = session && findSessionHome(projects, session);
     const subView = useStore((state) => state.subView);
     const sendsToBackground = useSendsToBackground(session?.agent ?? "");
-    const reportsUsage = useStore(
-        (state) =>
-            session !== undefined && cachedUsage(state.accountUsages, session.agent) !== null,
-    );
+    const reportsUsage = useReportsUsage(session?.agent);
 
     if (!(session && home)) {
         return <NewTask projects={projects} />;

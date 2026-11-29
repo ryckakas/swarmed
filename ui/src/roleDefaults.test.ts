@@ -9,6 +9,7 @@ const agent = (id: string, models: string[]): AgentInfo => ({
     default_model: null,
     hears_mid_turn: false,
     sends_to_background: false,
+    reports_usage: false,
 });
 
 describe("roleModelChoices", () => {

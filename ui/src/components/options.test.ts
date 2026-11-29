@@ -9,6 +9,7 @@ const opencode: AgentInfo = {
     default_model: "openrouter/openai/gpt-6.2-sol",
     hears_mid_turn: false,
     sends_to_background: false,
+    reports_usage: false,
 };
 
 describe("modelChoices", () => {

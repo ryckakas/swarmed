@@ -554,6 +554,11 @@ impl Store {
     }
 }
 
+/// Whether the account's usage can be read for `agent`: what [`crate::AgentInfo`] says of it.
+pub(crate) fn has_reader(agent: &str) -> bool {
+    readers::reader(agent).is_ok()
+}
+
 /// Each reader's latest figures, loaded from the stored events on first access.
 #[derive(Debug, Default)]
 pub(crate) struct UsageHeard(Mutex<BTreeMap<String, AccountUsage>>);

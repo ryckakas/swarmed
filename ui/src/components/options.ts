@@ -167,6 +167,15 @@ export function useSendsToBackground(id: string): boolean {
 }
 
 /**
+ * Whether the account's usage can be read for agent `id`, so that its sessions have the coins;
+ * `false` with no agent, and until the agents are read. Never taken from the figures: those are unread for a
+ * moment at every reload, and a read that failed would leave none.
+ */
+export function useReportsUsage(id: string | undefined): boolean {
+    return useAgents().some((agent) => agent.id === id && agent.reports_usage);
+}
+
+/**
  * What an agent's default effort came to the last time a session left it to the agent, on
  * `model` or, for `null`, on the agent's default model. `null` until that is known.
  */

@@ -1815,6 +1815,11 @@ export interface AgentInfo {
      * so that the call returns and the turn goes on: Claude Code's Ctrl+B.
      */
     sends_to_background: boolean;
+    /**
+     * Whether the account's usage can be read for it: the core has a usage reader for it. Known
+     * before any figure is heard, and whether or not the figures could be read.
+     */
+    reports_usage: boolean;
 }
 
 /** How a new session should run. */

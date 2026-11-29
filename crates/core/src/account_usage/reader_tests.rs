@@ -25,6 +25,7 @@ async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
             default_model: None,
             hears_mid_turn: false,
             sends_to_background: false,
+            reports_usage: false,
         },
         Arc::new(FakeBackend::default()),
     );
@@ -196,5 +197,36 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":63,"wi
     assert_eq!(
         core.session_events(claude).expect("reads"),
         Vec::<AgentEvent>::new()
+    );
+}
+
+#[tokio::test]
+async fn an_agent_says_whether_its_usage_can_be_read_before_any_figure_is_heard() {
+    let (_dir, mut core, ..) = fixture().await;
+    core.add_agent(
+        AgentInfo {
+            id: "other".into(),
+            name: "Other".into(),
+            models: vec![],
+            default_model: None,
+            hears_mid_turn: false,
+            sends_to_background: false,
+            // Not for whoever registers an agent to say: it has no reader.
+            reports_usage: true,
+        },
+        Arc::new(FakeBackend::default()),
+    );
+    let reports: Vec<(String, bool)> = core
+        .agents()
+        .into_iter()
+        .map(|agent| (agent.id, agent.reports_usage))
+        .collect();
+    assert_eq!(
+        reports,
+        [
+            ("claude".to_string(), true),
+            ("codex".to_string(), true),
+            ("other".to_string(), false),
+        ]
     );
 }

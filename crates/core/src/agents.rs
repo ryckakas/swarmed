@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::account_usage::has_reader;
 use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend};
 use crate::agent_setup::defaults_to_first_listed;
 use crate::error::{Error, Result};
@@ -38,6 +39,10 @@ pub struct AgentInfo {
     /// Whether a command or sub-agent that a tool call waits on can be sent to the background,
     /// so that the call returns and the turn goes on: Claude Code's Ctrl+B.
     pub sends_to_background: bool,
+    /// Whether the account's usage can be read for it: it has a usage reader
+    /// (`account_usage/readers.rs`). The core decides it from its readers by the agent's id,
+    /// whatever is given here.
+    pub reports_usage: bool,
 }
 
 /// One entry of `agents.toml`: an ACP agent and how to start it. A key it does not know is
@@ -134,6 +139,7 @@ fn claude_info() -> AgentInfo {
         default_model: None,
         hears_mid_turn: true,
         sends_to_background: true,
+        reports_usage: has_reader(CLAUDE),
     }
 }
 
@@ -192,6 +198,7 @@ impl Agents {
             // while its work goes on.
             hears_mid_turn: false,
             sends_to_background: false,
+            reports_usage: has_reader(&id),
         };
         let program = PathBuf::from(&entry.command);
         let backend = AcpBackend {
@@ -213,7 +220,10 @@ impl Agents {
     /// Registers an agent directly; how the tests add ones that are not in a file.
     pub(crate) fn insert(&mut self, info: AgentInfo, backend: Arc<dyn AgentBackend>) {
         let agent = Agent {
-            info,
+            info: AgentInfo {
+                reports_usage: has_reader(&info.id),
+                ..info
+            },
             backend,
             gets_shared_mcp_servers: true,
             from_file: false,

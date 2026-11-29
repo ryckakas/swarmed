@@ -3,7 +3,10 @@ import type { AccountUsage } from "./api/types";
 import { untilNextReset } from "./rateLimit";
 import { useStore } from "./store";
 
-/** An own entry means the core has a reader for the agent, including before its first report. */
+/**
+ * The figures last heard for `agent`; `null` while they are unread or it has no reader. Whether
+ * it has one is the agent's to say (`useReportsUsage`), not the figures'.
+ */
 export function cachedUsage(
     usages: Record<string, AccountUsage> | null,
     agent: string,

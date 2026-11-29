@@ -4315,6 +4315,16 @@ export function createMockApi(): Api {
                 default_model: null,
                 hears_mid_turn: true,
                 sends_to_background: true,
+                reports_usage: true,
+            },
+            {
+                id: "codex",
+                name: "Codex",
+                models: [],
+                default_model: null,
+                hears_mid_turn: false,
+                sends_to_background: false,
+                reports_usage: true,
             },
             {
                 id: "opencode",
@@ -4323,6 +4333,7 @@ export function createMockApi(): Api {
                 default_model: "openrouter/openai/gpt-5.6",
                 hears_mid_turn: false,
                 sends_to_background: false,
+                reports_usage: false,
             },
         ],
         // A browser gives no paths, so the sample hands out two that look real.
