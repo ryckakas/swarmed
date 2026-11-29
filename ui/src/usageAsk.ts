@@ -7,7 +7,8 @@
 // held back, counting down, and the answer to the second, new or the same as before: an
 // answer that changed nothing would otherwise look like no answer. The figures last heard
 // stay drawn as they are meanwhile, never dimmed (the user's choice): what is refreshing is
-// said beside them.
+// said beside them. What is said when a reader gave no figures in time is the reader's own
+// word, from the core (`UsageShown.no_answer`).
 
 import type { AccountUsage, AgentEvent } from "./api/types";
 
@@ -24,17 +25,6 @@ export function usageFigures(events: AgentEvent[]): number {
 /** Failures are separate from figures, so a failed refresh cannot look like an answer. */
 export function usageFailures(events: AgentEvent[]): string[] {
     return events.flatMap((event) => (event.type === "usage_read_failed" ? [event.error] : []));
-}
-
-/** What is said when Claude Code gave no figures in time: it gives none to an API key. */
-export const NO_FIGURES =
-    "Claude Code gave no usage figures: it gives them when signed in to a Claude plan";
-
-/** A reader that did not answer, with Claude's existing subscription guidance preserved. */
-export function noFigures(reader: string): string {
-    return reader === "Claude Code"
-        ? NO_FIGURES
-        : `${reader} gave no usage figures. Check its sign-in and try again`;
 }
 
 /**

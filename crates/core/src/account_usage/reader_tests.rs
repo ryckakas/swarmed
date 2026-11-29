@@ -25,7 +25,7 @@ async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
             default_model: None,
             hears_mid_turn: false,
             sends_to_background: false,
-            reports_usage: false,
+            usage: None,
         },
         Arc::new(FakeBackend::default()),
     );
@@ -220,8 +220,10 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":63,"wi
 }
 
 #[tokio::test]
-async fn an_agent_says_whether_its_usage_can_be_read_before_any_figure_is_heard() {
+async fn an_agent_says_how_its_usage_is_shown_before_any_figure_is_heard() {
     let (_dir, mut core, ..) = fixture().await;
+    // Not for whoever registers an agent to say: this one has no reader.
+    let claimed = core.usage_shown("claude").ok();
     core.add_agent(
         AgentInfo {
             id: "other".into(),
@@ -230,24 +232,41 @@ async fn an_agent_says_whether_its_usage_can_be_read_before_any_figure_is_heard(
             default_model: None,
             hears_mid_turn: false,
             sends_to_background: false,
-            // Not for whoever registers an agent to say: it has no reader.
-            reports_usage: true,
+            usage: claimed,
         },
         Arc::new(FakeBackend::default()),
     );
-    let reports: Vec<(String, bool)> = core
-        .agents()
-        .into_iter()
-        .map(|agent| (agent.id, agent.reports_usage))
-        .collect();
+    let agents = core.agents();
+    let shown = |id: &str| {
+        let agent = agents.iter().find(|agent| agent.id == id);
+        agent.expect("offered").usage.clone()
+    };
+    assert_eq!(shown("other"), None);
+    assert!(core.usage_shown("other").is_err());
+
+    // Claude Code's are as they were before there were other readers.
+    let claude = shown("claude").expect("has a reader");
+    assert_eq!((claude.shows, claude.extra), (UsageSide::Used, true));
     assert_eq!(
-        reports,
-        [
-            ("claude".to_string(), true),
-            ("codex".to_string(), true),
-            ("other".to_string(), false),
-        ]
+        claude.unheard,
+        "no usage heard yet: Claude Code reports it after a turn, and `/usage` asks for it"
     );
+    assert_eq!(
+        claude.no_answer,
+        "Claude Code gave no usage figures: it gives them when signed in to a Claude plan"
+    );
+    // A standalone reader's are the same for each, under its agent's own name.
+    let codex = shown("codex").expect("has a reader");
+    assert_eq!((codex.shows, codex.extra), (UsageSide::Remaining, false));
+    assert_eq!(
+        codex.unheard,
+        "no usage heard yet for codex: use --refresh SESSION_ID to ask for it"
+    );
+    assert_eq!(
+        codex.no_answer,
+        "Codex gave no usage figures. Check its sign-in and try again"
+    );
+    assert_eq!(core.usage_shown("codex").ok(), Some(codex));
 }
 
 /// Claude Code's limits when asked, with the 5-hour window at `percent`.

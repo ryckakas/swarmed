@@ -2,8 +2,9 @@
 //!
 //! Each agent whose account's usage can be read has a usage reader (`readers`), a strategy
 //! that says how it is asked, when its answer is whole and how its figures are kept. Every
-//! reader gives the same [`AccountUsage`], which both front ends show; nothing here tells
-//! agents apart for it.
+//! reader gives the same [`AccountUsage`], which both front ends show, and says how to show
+//! it ([`UsageShown`]); nothing here, in the command or in the window tells agents apart for
+//! it.
 //! A reader's figures never mix with another's, even where two services call their windows
 //! the same. They are read from what the sessions recorded when first needed, and published
 //! apart, under session id 0, whenever they change. `answer` waits for a reader's answer,
@@ -576,9 +577,35 @@ impl Store {
     }
 }
 
-/// Whether the account's usage can be read for `agent`: what [`crate::AgentInfo`] says of it.
-pub(crate) fn has_reader(agent: &str) -> bool {
-    readers::reader(agent).is_ok()
+/// How a usage reader's figures are shown: what differs from one agent's account to another's
+/// beyond the figures, said once by its reader so that no front end tells agents apart for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UsageShown {
+    /// Which side of a window is stated.
+    pub shows: UsageSide,
+    /// Whether it reports extra usage, money spent past the plan's limits, beside the windows.
+    pub extra: bool,
+    /// What the command says while no figure has been heard: when they come, or how to ask.
+    pub unheard: String,
+    /// What is said when it was asked and gave no figures in time: the likely reason.
+    pub no_answer: String,
+}
+
+/// Which side of a usage window is stated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageSide {
+    /// How much is used, as Claude Code's own `/usage` has it.
+    Used,
+    /// How much of the allowance remains, with how much is used. A window past its reset
+    /// has a new allowance that is unknown until the reader is asked again.
+    Remaining,
+}
+
+/// How the figures of `agent`, called `name`, are shown, if its account's usage can be read:
+/// what [`crate::AgentInfo`] says of it.
+pub(crate) fn shown(agent: &str, name: &str) -> Option<UsageShown> {
+    Some(readers::reader(agent).ok()?.shown(name))
 }
 
 /// Each reader's latest figures, by its agent's id, read from what the sessions recorded
@@ -646,6 +673,14 @@ impl Core {
             Ok((reader.id().to_string(), usage))
         };
         readers::READERS.iter().map(usage).collect()
+    }
+
+    /// How the figures of `agent`'s account are shown, for an agent with a usage reader, set
+    /// up here or not.
+    pub fn usage_shown(&self, agent: &str) -> Result<UsageShown> {
+        let reader = readers::reader(agent)?;
+        let name = self.agents_now().name(agent);
+        Ok(reader.shown(name.as_deref().unwrap_or(agent)))
     }
 
     /// The last usage heard for `agent`, without starting a process or fetching new figures.

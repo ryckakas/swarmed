@@ -1,9 +1,9 @@
 //! Usage readers: one strategy per agent whose account's usage can be read.
 //!
 //! A reader ([`UsageReader`]) says whose account it reads, how it is asked, when its answer is
-//! whole, and how its figures are kept: read back from the sessions' records, taken in from
-//! an event, and told to every front end. Nothing outside it tells agents apart for any of
-//! that; callers find a reader in [`READERS`] by its agent's id and see the same
+//! whole, how its figures are kept (read back from the sessions' records, taken in from an
+//! event, and told to every front end) and how they are shown ([`UsageShown`]). Nothing
+//! outside it tells agents apart for any of that, in the core, the command or the window; callers find a reader in [`READERS`] by its agent's id and see the same
 //! [`AccountUsage`] from each.
 //!
 //! Two kinds of reader there are. Claude Code's ([`ClaudeReader`]) asks the session's own
@@ -23,7 +23,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{AccountUsage, codex, is_report, millis_now};
+use super::{AccountUsage, UsageShown, UsageSide, codex, is_report, millis_now};
 use crate::Core;
 use crate::agent::{AgentCommand, AgentEvent, Auth};
 use crate::agents::CLAUDE;
@@ -73,6 +73,20 @@ pub(super) trait UsageReader: Debug + Sync {
         };
         usage.clone_from(given);
         true
+    }
+
+    /// How its figures are shown, for an agent called `name`: what remains of each window,
+    /// and no extra usage, unless it says otherwise.
+    fn shown(&self, name: &str) -> UsageShown {
+        let agent = self.id();
+        UsageShown {
+            shows: UsageSide::Remaining,
+            extra: false,
+            unheard: format!(
+                "no usage heard yet for {agent}: use --refresh SESSION_ID to ask for it"
+            ),
+            no_answer: format!("{name} gave no usage figures. Check its sign-in and try again"),
+        }
     }
 
     /// The event that tells every front end its figures, published under session id 0.
@@ -176,6 +190,20 @@ impl UsageReader for ClaudeReader {
 
     fn hear(&self, usage: &mut AccountUsage, event: &AgentEvent, at: i64) -> bool {
         usage.hear(event, at)
+    }
+
+    /// As Claude Code's own `/usage` has it: what is used, and the extra usage with it.
+    fn shown(&self, _name: &str) -> UsageShown {
+        UsageShown {
+            shows: UsageSide::Used,
+            extra: true,
+            unheard: "no usage heard yet: Claude Code reports it after a turn, and `/usage` \
+                      asks for it"
+                .to_string(),
+            no_answer: "Claude Code gave no usage figures: it gives them when signed in to a \
+                        Claude plan"
+                .to_string(),
+        }
     }
 
     fn told(&self, usage: AccountUsage) -> AgentEvent {

@@ -22,7 +22,7 @@ import {
     SnoozeIcon,
 } from "./IconButton";
 import { NewTask } from "./NewTask";
-import { CLAUDE, useAgents, useReportsUsage, useSendsToBackground } from "./options";
+import { CLAUDE, useAgents, useSendsToBackground, useUsageShown } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RemoteButton } from "./RemoteButton";
@@ -62,7 +62,7 @@ export function SessionPane() {
     const home = session && findSessionHome(projects, session);
     const subView = useStore((state) => state.subView);
     const sendsToBackground = useSendsToBackground(session?.agent ?? "");
-    const reportsUsage = useReportsUsage(session?.agent);
+    const usageShown = useUsageShown(session?.agent);
 
     if (!(session && home)) {
         return <NewTask projects={projects} />;
@@ -91,10 +91,11 @@ export function SessionPane() {
                             events={events ?? NO_EVENTS}
                         />
                     )}
-                    {reportsUsage && (
+                    {usageShown && (
                         <UsageButton
                             key={`usage-${session.id}-${session.agent}`}
                             session={session}
+                            shown={usageShown}
                             events={events ?? NO_EVENTS}
                         />
                     )}

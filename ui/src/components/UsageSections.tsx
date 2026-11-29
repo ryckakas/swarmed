@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { AgentEvent } from "../api/types";
+import type { AgentEvent, UsageSide } from "../api/types";
 import { type ExtraUsage, money, onExtraUsageNow, spentShare } from "../extraUsage";
 import {
     accountWindows,
@@ -13,6 +13,7 @@ import {
     windowNotes,
 } from "../rateLimit";
 import { type SpendBasis, sessionSpend, spendBasis } from "../spend";
+import { remainingNote } from "../usageShown";
 import { useAccountUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import type { Words } from "../wording";
@@ -26,15 +27,17 @@ export type UsageLook = "card" | "overview";
 /**
  * The plan's usage limits and the extra usage, those there are, and what the session spent.
  * The first two are the account's newest figures for `agent`, shared by its sessions and
- * kept apart from other readers. Claude's presentation stays as it was; other readers also
- * show the allowance remaining.
+ * kept apart from other readers. `shows` is the reader's word for which side of a window is
+ * stated (`UsageShown`): with `remaining`, the allowance left is said beside what is used.
  */
 export function UsageSections({
     agent,
+    shows,
     events,
     look,
 }: {
     agent: string;
+    shows: UsageSide;
     events: AgentEvent[];
     look: UsageLook;
 }) {
@@ -45,7 +48,7 @@ export function UsageSections({
             <Limits
                 windows={accountWindows(usage, account.now)}
                 look={look}
-                remaining={agent !== "claude"}
+                remaining={shows === "remaining"}
             />
             <Extra
                 usage={usage?.extra ?? null}
@@ -103,7 +106,7 @@ function CardWindow({ window, notes, remaining }: WindowProps) {
         return <ResetWindow window={window} notes={notes} look="card" />;
     }
     const percent = Math.round(window.used * 100);
-    const note = [windowNote(notes), remaining ? `${Math.max(0, 100 - percent)}% remaining` : null]
+    const note = [windowNote(notes), remaining ? remainingNote(percent) : null]
         .filter(Boolean)
         .join(" · ");
     return (
@@ -137,7 +140,7 @@ function OverviewWindow({ window, notes, remaining }: WindowProps) {
             <dd className="usage-window-meter">
                 <Meter share={window.used} level={limitLevel(window)} label={`${percent}%`} />
             </dd>
-            {remaining && <dd className="usage-age">{Math.max(0, 100 - percent)}% remaining</dd>}
+            {remaining && <dd className="usage-age">{remainingNote(percent)}</dd>}
             {notes.age && <dd className="usage-age">{notes.age}</dd>}
         </div>
     );
@@ -201,7 +204,8 @@ function Meter({
 
 /**
  * The account's extra usage this billing period: what is spent against the monthly cap, how
- * old that figure is, and whether turns run on it now, billed. Only Claude Code reports it.
+ * old that figure is, and whether turns run on it now, billed. Drawn for a reader that gave
+ * it: only Claude Code's does.
  */
 function Extra({
     usage,
