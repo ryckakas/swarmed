@@ -21,7 +21,7 @@ use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
     BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
     follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
-    follow_watches, serve_session_tools, serve_tools,
+    follow_watches, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
@@ -338,7 +338,14 @@ fn main() {
         core.set_stylesheet_left_out(true).ok();
     }
     let core = Arc::new(core);
-    let listening = Arc::clone(&core);
+    // Bind before any restored session starts and is given its helper environment.
+    if let Err(error) = tauri::async_runtime::block_on(async { core.serve_session_tools() }) {
+        writeln!(
+            std::io::stderr().lock(),
+            "Could not start session tools: {error}"
+        )
+        .ok();
+    }
     let leaving = Arc::clone(&core);
     let noticing = Arc::clone(&core);
     let resuming = Arc::clone(&core);
@@ -367,9 +374,6 @@ fn main() {
                 app.handle().clone(),
                 noticing,
             )));
-            // Where the sessions' own tool servers reach the core: to see, message and start
-            // other sessions. If it cannot listen, those tools say so; nothing else depends on it.
-            drop(tauri::async_runtime::spawn(serve_session_tools(listening)));
             // What the command line or another Swarmed on the same data writes reaches the
             // window as if this core had written it, and is noticed within a second.
             drop(tauri::async_runtime::spawn(following));

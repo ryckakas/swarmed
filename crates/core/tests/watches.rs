@@ -14,7 +14,6 @@ use swarmed_core::agent::{AgentEvent, FakeBackend, Supervision};
 use swarmed_core::{
     Core, Error, NewTaskOptions, NewWatch, RemoveOptions, ScheduleTarget, SessionEvent,
     SessionOptions, SessionSetup, Watch, WatchFor, Watched, WatchedKind, hooks,
-    serve_session_tools,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -941,17 +940,6 @@ async fn a_watch_that_cannot_look_is_refused() {
     );
 }
 
-/// Waits until something listens on `socket`, for as long as a busy test runner may take.
-async fn listening(socket: &Path) {
-    for _ in 0..1000 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
-}
-
 /// Calls the `configure` tool for `session` and returns whether it worked and what it said.
 async fn configure(socket: &Path, session: i64, arguments: serde_json::Value) -> (bool, String) {
     let request =
@@ -992,9 +980,7 @@ async fn an_agent_can_only_propose_a_watch_until_the_user_accepts_it() {
     let core = house(&fx, &gh).await;
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     let asked = serde_json::json!({
         "kind": "watch", "op": "save", "text": "Triage {{issue.title}}",
