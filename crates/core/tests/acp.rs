@@ -583,6 +583,90 @@ async fn a_request_titled_with_its_command_is_named_by_its_kind() {
     assert!(notice.body.ends_with("Wants to use execute"), "{notice:?}");
 }
 
+#[tokio::test]
+async fn a_partial_permission_request_keeps_the_tool_input_already_shown() {
+    let command = json!({ "command": "ls" });
+    for (detail, announced, expected) in [
+        ("missing", &command, &command),
+        ("null", &command, &command),
+        ("empty", &command, &command),
+        (
+            "context",
+            &json!({ "command": "ls", "cwd": "/before" }),
+            &json!({ "command": "ls", "cwd": "/work" }),
+        ),
+    ] {
+        let fx = fixture();
+        let backend = scripted_agent(&[("FAKE_ACP_PERMISSION_INPUT", detail)]);
+        let core = core_with(&fx, backend).await;
+        let mut bus = core.subscribe();
+        let id = started(&core, Supervision::Ask);
+        core.session_send(id, "run: ls").expect("sends");
+        let (events, request) = until_asked(&mut bus, id).await;
+        assert!(
+            events.iter().any(
+                |event| matches!(event, AgentEvent::ToolUse { input, .. } if input == announced)
+            )
+        );
+        assert!(
+            matches!(&request, AgentEvent::PermissionRequest { input, .. } if input == expected),
+            "{detail}: {request:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn concurrent_approvals_keep_their_own_details_and_answers() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+    core.session_send(id, "permission details").expect("sends");
+
+    let parts = |request| match request {
+        AgentEvent::PermissionRequest {
+            request_id,
+            tool_name,
+            input,
+            ..
+        } => (request_id, tool_name, input),
+        _ => unreachable!("until_asked ends on a request"),
+    };
+    let mut requests = Vec::new();
+    for (name, detail) in [
+        (
+            "Edit files",
+            json!({
+                "locations": [{ "path": "/work/note.txt" }, { "path": "/work/obsolete.txt" }],
+                "content": [
+                    { "path": "/work/note.txt", "oldText": null, "newText": "hello\n", "kind": "add" },
+                    { "path": "/work/obsolete.txt", "oldText": "old\n", "newText": "", "kind": "delete" },
+                ],
+            }),
+        ),
+        (
+            "mcp.demo.echo",
+            json!({ "server": "demo", "tool": "echo", "arguments": { "value": "hi" } }),
+        ),
+        ("execute", json!(null)),
+    ] {
+        let (_, request) = until_asked(&mut bus, id).await;
+        let (request_id, tool_name, input) = parts(request);
+        assert_eq!((tool_name.as_str(), input), (name, detail));
+        requests.push(request_id);
+    }
+    core.session_deny(id, &requests[2], "Details unavailable")
+        .expect("denies the last request");
+    core.session_allow(id, &requests[0])
+        .expect("allows the edit");
+    core.session_deny(id, &requests[1], "Declined")
+        .expect("denies the MCP call");
+    let events = turn(&mut bus, id).await;
+    assert!(events.contains(&text(
+        "unknown: reject-unknown; edit: allow-edit; mcp: reject-mcp; "
+    )));
+}
+
 /// How much the agent that stays after its input closed has written to show it is alive.
 fn beats(file: &Path) -> u64 {
     std::fs::metadata(file).map_or(0, |written| written.len())

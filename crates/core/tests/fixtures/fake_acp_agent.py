@@ -3,6 +3,7 @@
 
 - plain text: streams "echo: <text>" in two chunks;
 - "run: <command>": reports a tool call, asks permission, then reports the outcome;
+- "permission details": asks about interleaved edit, MCP and sparse tool calls;
 - "slow": works until the turn is cancelled;
 - "guidance": says whether Swarmed's guidance came along with the message;
 - "fail": answers the prompt with an error;
@@ -31,6 +32,8 @@ was opened with, right after opening it.
 Set FAKE_ACP_MODES=a,b to have modes of its own by these names, standing at the first. An
 echo then ends by naming the mode it was put into.
 Set FAKE_ACP_TITLE_COMMAND=1 to title a shell call with the command itself, as some agents do.
+Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reported arguments
+from the permission request, or context to update only the working directory.
 Set FAKE_ACP_STAY=<file> to carry on after its input has closed, adding to that file as long
 as it lives.
 """
@@ -136,6 +139,42 @@ def subagent_call(session, call, description):
     update(session, {"sessionUpdate": "tool_call_update", "toolCallId": call, "status": "in_progress",
                      "kind": "think", "title": "subagent",
                      "rawInput": {"agent": "explore", "description": description, "prompt": "Look for it."}})
+
+
+def permission_details(session):
+    """Approval shapes from codex-acp, with synthetic tool inputs and paths."""
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "edit", "title": "Editing files",
+                     "kind": "edit", "status": "in_progress", "content": [
+                         {"type": "diff", "path": "/work/note.txt", "oldText": None,
+                          "newText": "hello\n", "_meta": {"kind": "add"}},
+                         {"type": "diff", "path": "/work/obsolete.txt", "oldText": "old\n",
+                          "newText": "", "_meta": {"kind": "delete"}}]})
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "mcp", "title": "mcp.demo.echo",
+                     "kind": "execute", "status": "in_progress",
+                     "rawInput": {"server": "demo", "tool": "echo", "arguments": {"value": "hi"}}})
+    state["detail_requests"] = {}
+    state["session"] = session
+    for call in [
+        {"toolCallId": "edit", "title": "Edit files", "kind": "edit", "status": "pending",
+         "locations": [{"path": "/work/note.txt"}, {"path": "/work/obsolete.txt"}]},
+        {"toolCallId": "mcp", "kind": "execute", "status": "pending"},
+        {"toolCallId": "unknown", "kind": "execute", "rawInput": {}},
+    ]:
+        state["requests"] += 1
+        call_id = call["toolCallId"]
+        state["detail_requests"][state["requests"]] = call_id
+        send({"id": state["requests"], "method": "session/request_permission", "params": {
+            "sessionId": session, "toolCall": call,
+            "options": [{"optionId": "allow-" + call_id, "name": "Allow", "kind": "allow_once"},
+                        {"optionId": "reject-" + call_id, "name": "Reject", "kind": "reject_once"}]}})
+
+
+def detail_answered(request_id, result):
+    call_id = state["detail_requests"].pop(request_id)
+    outcome = result["outcome"]
+    chunk(state["session"], "%s: %s; " % (call_id, outcome.get("optionId", outcome["outcome"])))
+    if not state["detail_requests"]:
+        finish()
 
 
 def subagent_returns(session, call, child):
@@ -309,25 +348,38 @@ def on_prompt(request_id, params):
     elif text == "slow usage":
         state["usage_on_cancel"] = True
         chunk(session, "working")
+    elif text == "permission details":
+        permission_details(session)
     elif text == "fail":
         send({"id": request_id, "error": {"code": -32000, "message": "auth_required"}})
         state["pending_prompt"] = None
     elif text.startswith("run:"):
         command = text[4:].strip()
+        detail = os.environ.get("FAKE_ACP_PERMISSION_INPUT")
+        tool_input = {"command": command}
+        if detail == "context":
+            tool_input["cwd"] = "/before"
         state["tool"] = "call-1"
         chunk(session, "I will run it.")
         # As some real agents do: announce the call first, send its arguments in an update.
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "Terminal",
                          "kind": "execute", "status": "pending", "rawInput": {}})
         update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call-1",
-                         "status": "in_progress", "rawInput": {"command": command}})
+                         "status": "in_progress", "rawInput": tool_input})
         state["requests"] += 1
         state["permission_id"] = state["requests"]
         title = command if TITLE_COMMAND else "Terminal"
+        request = {"toolCallId": "call-1", "title": title, "kind": "execute",
+                   "rawInput": {"command": command}}
+        if detail == "missing":
+            del request["rawInput"]
+        elif detail in ("null", "empty"):
+            request["rawInput"] = None if detail == "null" else {}
+        elif detail == "context":
+            request["rawInput"] = {"cwd": "/work"}
         send({"id": state["requests"], "method": "session/request_permission", "params": {
             "sessionId": session,
-            "toolCall": {"toolCallId": "call-1", "title": title, "kind": "execute",
-                         "rawInput": {"command": command}},
+            "toolCall": request,
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
                         {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}})
         state["session"] = session
@@ -411,6 +463,8 @@ for line in sys.stdin:
         child_answered(message["result"])
     elif method is None and request_id == state["permission_id"]:
         on_permission_answer(message["result"])
+    elif method is None and request_id in state.get("detail_requests", {}):
+        detail_answered(request_id, message["result"])
 
 # Its input has closed, which asks it to go. An agent that does not take the hint carries on.
 while STAY:

@@ -319,6 +319,17 @@ export function summarize(input: unknown): string {
     return text.length <= SUMMARY_CHARS ? text : `${text.slice(0, SUMMARY_CHARS - 1)}…`;
 }
 
+/** An approval needs the full action details, including arguments a tool row can shorten. */
+export function permissionDetails(input: unknown): string | null {
+    if (typeof input === "string") {
+        return input.trim() ? input : null;
+    }
+    if (input === null || (typeof input === "object" && Object.keys(input).length === 0)) {
+        return null;
+    }
+    return JSON.stringify(input, null, 2) ?? null;
+}
+
 /**
  * Events after which no earlier permission request can still be open. A history written before
  * answers were recorded has only these to go by.

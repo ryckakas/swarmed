@@ -15,6 +15,7 @@ import {
     mayGoToBackground,
     messageNumber,
     movedSaid,
+    permissionDetails,
     planOf,
     sameToolCall,
     shownLines,
@@ -284,6 +285,25 @@ describe("summarize", () => {
         expect(summarize({ a: 1 })).toBe('{"a":1}');
         expect(summarize({ command: "x".repeat(500) })).toHaveLength(120);
         expect(summarize(null)).toBe("null");
+    });
+});
+
+describe("permissionDetails", () => {
+    it("shows the full request with execution context and affected locations", () => {
+        const command = `printf '%s' '${"x".repeat(200)}'`;
+        const input = {
+            arguments: { command, cwd: "/work" },
+            locations: [{ path: "/work/out.txt", line: 1 }],
+        };
+        expect(permissionDetails(input)).toBe(JSON.stringify(input, null, 2));
+    });
+
+    it("identifies empty requests, including older events with empty objects", () => {
+        for (const input of [null, undefined, {}, [], "", "  "]) {
+            expect(permissionDetails(input)).toBeNull();
+        }
+        expect(permissionDetails(false)).toBe("false");
+        expect(permissionDetails("ls -la")).toBe("ls -la");
     });
 });
 

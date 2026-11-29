@@ -34,6 +34,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- Permission prompts show the full action details the agent supplied, including commands,
+  working directories, file changes, and MCP arguments. When details are unavailable, the
+  prompt now says so.
 - Long activity messages in the transcript now fit on one line with an ellipsis, keeping the
   working indicator and running token count visible.
 - Long tool titles and commands fit on one line in collapsed calls and groups. Open a row to
