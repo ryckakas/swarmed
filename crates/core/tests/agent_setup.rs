@@ -39,7 +39,7 @@ fn claude_code_and_codex_can_be_set_up_like_any_other_agent() {
         .into_iter()
         .map(|s| s.id)
         .collect();
-    assert_eq!(ids, ["claude", "codex", "opencode", "antigravity"]);
+    assert_eq!(ids, ["claude", "codex", "opencode", "antigravity", "grok"]);
 
     // Claude Code is installed by its own installer, and needs nothing written down.
     let claude = setup_of(&core, "claude");
@@ -107,6 +107,80 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"sign in first"}}
     let picked = core.agent_models_refresh("opencode").await.expect("keeps");
     assert_eq!(picked.model_source, "openrouter");
     assert_eq!(picked.models.len(), 3);
+}
+
+#[tokio::test]
+async fn grok_build_is_started_in_ask_mode() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let grok = setup_of(&core, "grok");
+    assert_eq!(grok.name, "Grok Build");
+    assert_eq!(
+        grok.install_command,
+        "curl -fsSL https://x.ai/cli/install.sh | bash"
+    );
+    assert!(grok.sign_in.contains("grok login"), "{}", grok.sign_in);
+    assert_eq!(grok.model_source, "agent");
+
+    // A variable the user gave it by hand stays, and an entry without the one Swarmed starts
+    // it with gets it.
+    let config = fx.paths.agents_config();
+    std::fs::write(
+        &config,
+        "[grok]\ncommand = \"grok\"\n[grok.env]\nGROK_LOG = \"debug\"\n",
+    )
+    .expect("writes");
+    // A stand-in that names its one model after what it was started with.
+    let answers = r#"read greeting
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read session
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"grok-'"$GROK_AUTO_PERMISSION_MODE-$GROK_LOG"'"}]}]}}'
+sleep 5"#;
+    executable(&tools.join("grok"), answers);
+    let setup = core.agent_models_refresh("grok").await.expect("asks");
+    // Asked with what it is started with, and nothing of the user's.
+    assert_eq!(setup.models, ["grok-false-"]);
+
+    let written = std::fs::read_to_string(&config).expect("written");
+    let table: toml::Table = toml::from_str(&written).expect("toml");
+    let entry = table["grok"].as_table().expect("an entry");
+    let command = tools.join("grok").to_string_lossy().into_owned();
+    assert_eq!(entry["command"].as_str(), Some(command.as_str()));
+    let args: Vec<&str> = entry["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(args, ["--no-auto-update", "agent", "--no-leader", "stdio"]);
+    let env = entry["env"].as_table().expect("env");
+    let env: Vec<(&str, &str)> = env
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
+        .collect();
+    assert_eq!(
+        env,
+        [
+            ("GROK_AUTO_PERMISSION_MODE", "false"),
+            ("GROK_LOG", "debug"),
+        ]
+    );
+    assert!(core.agents().iter().any(|agent| agent.id == "grok"));
+
+    // A value the user set for it is theirs: configuring again keeps it.
+    let changed = written.replace(
+        "GROK_AUTO_PERMISSION_MODE = \"false\"",
+        "GROK_AUTO_PERMISSION_MODE = \"true\"",
+    );
+    assert_ne!(changed, written, "{written}");
+    std::fs::write(&config, changed).expect("writes");
+    core.agent_configure("grok", None).expect("configures");
+    let written = std::fs::read_to_string(&config).expect("written");
+    let table: toml::Table = toml::from_str(&written).expect("toml");
+    let env = table["grok"]["env"].as_table().expect("env");
+    assert_eq!(env["GROK_AUTO_PERMISSION_MODE"].as_str(), Some("true"));
+    assert_eq!(env["GROK_LOG"].as_str(), Some("debug"));
 }
 
 #[test]

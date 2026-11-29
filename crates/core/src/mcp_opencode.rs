@@ -1,26 +1,58 @@
-//! OpenCode's own MCP servers, read from its configuration, never changed.
+//! OpenCode's own MCP servers and skills, read from its configuration, never changed.
 //!
-//! OpenCode keeps them in `opencode.json` or `opencode.jsonc` in its configuration directory,
-//! under `mcp.servers`, or straight under `mcp` in files written for its earlier versions. Only
-//! the user's own file is read, not those of single projects. They are read twice: to be
-//! shown, where what a server is given in secret (environment values, headers) is named and
-//! never read out; and to be handed to the other agents, where the values go with the server
-//! and nowhere else.
+//! OpenCode keeps its servers in `opencode.json` or `opencode.jsonc` in its configuration
+//! directory, under `mcp.servers`, or straight under `mcp` in files written for its earlier
+//! versions, and its skills in `skill` or `skills` beside them. Only the user's own file is
+//! read, not those of single projects. The servers are read twice: to be shown, where what a
+//! server is given in secret (environment values, headers) is named and never read out; and to
+//! be handed to the other agents, where the values go with the server and nowhere else.
 //!
 //! The same file says which model OpenCode runs on when it is given none (`model`), which
 //! decides whether Swarmed picks one for it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_own::{McpServerView, quoted};
+use crate::own_config::OwnConfig;
+use crate::paths::Paths;
 
 /// What a front end knows OpenCode's servers by.
 pub(crate) const ORIGIN: &str = "opencode";
+
+/// OpenCode, whose servers and skills are in its configuration directory.
+pub(crate) struct OpenCode;
+
+impl OwnConfig for OpenCode {
+    fn id(&self) -> &'static str {
+        ORIGIN
+    }
+
+    fn name(&self) -> &'static str {
+        "OpenCode"
+    }
+
+    fn mcp_place(&self) -> &'static str {
+        "OpenCode's configuration"
+    }
+
+    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
+        opencode_views(&paths.opencode_config_dir)
+    }
+
+    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
+        opencode_servers(&paths.opencode_config_dir)
+    }
+
+    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
+        let dir = &paths.opencode_config_dir;
+        vec![dir.join("skill"), dir.join("skills")]
+    }
+}
 
 /// The servers in OpenCode's configuration directory `dir`, by name. None if there is no
 /// configuration or it cannot be read: this is a look at somebody else's file.
@@ -30,12 +62,6 @@ pub(crate) fn opencode_views(dir: &Path) -> Vec<McpServerView> {
     let mut views: Vec<McpServerView> = servers.iter().filter_map(view).collect();
     views.sort_by(|a, b| a.name.cmp(&b.name));
     views
-}
-
-/// The names of all the servers OpenCode has, switched on or off.
-pub(crate) fn opencode_names(dir: &Path) -> BTreeSet<String> {
-    let views = opencode_views(dir);
-    views.into_iter().map(|view| view.name).collect()
 }
 
 /// The servers in OpenCode's configuration directory `dir` that are switched on, as another

@@ -14,8 +14,9 @@ use std::path::Path;
 
 use crate::agents::CLAUDE;
 use crate::mcp::{self, McpServer};
+use crate::mcp_plugins;
+use crate::own_config::{own_config, own_configs};
 use crate::paths::Paths;
-use crate::{mcp_codex, mcp_opencode, mcp_plugins};
 
 /// The servers of one agent, by the id that agent goes by.
 pub(crate) type Source = (&'static str, Vec<McpServer>);
@@ -53,19 +54,14 @@ impl Paths {
         };
         let claude = self.claude_code_servers(configured);
         let name = |server: &McpServer| server.name.clone();
-        let has = match agent {
-            CLAUDE => claude.iter().map(name).collect(),
-            mcp_codex::ORIGIN => mcp_codex::codex_names(&self.codex_config),
-            mcp_opencode::ORIGIN => mcp_opencode::opencode_names(&self.opencode_config_dir),
-            _ => BTreeSet::new(),
+        let has = if agent == CLAUDE {
+            claude.iter().map(name).collect()
+        } else {
+            own_config(agent).map_or_else(BTreeSet::new, |config| config.mcp_names(self))
         };
-        let codex = mcp_codex::codex_servers(&self.codex_config);
-        let opencode = mcp_opencode::opencode_servers(&self.opencode_config_dir);
-        let sources = vec![
-            (CLAUDE, claude),
-            (mcp_codex::ORIGIN, codex),
-            (mcp_opencode::ORIGIN, opencode),
-        ];
+        let others = own_configs().iter();
+        let others = others.map(|config| (config.id(), config.mcp_servers(self)));
+        let sources = std::iter::once((CLAUDE, claude)).chain(others).collect();
         pooled(agent, sources, &has)
     }
 
@@ -164,5 +160,38 @@ mod tests {
             given("claude", &["docs", "both"]),
             pairs(&[("files", "opencode"), ("tracker", "codex")])
         );
+    }
+
+    #[test]
+    fn grok_is_given_claude_codes_servers_and_none_it_has_itself() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = Paths {
+            data_dir: dir.path().join("data"),
+            worktrees_root: dir.path().join("worktrees"),
+            claude_config: dir.path().join("claude.json"),
+            codex_config: dir.path().join("codex.toml"),
+            opencode_config_dir: dir.path().join("opencode"),
+            grok_config: dir.path().join("grok/config.toml"),
+        };
+        let claude = serde_json::json!({ "mcpServers": {
+            "playwright": { "command": "npx", "args": ["@playwright/mcp"] },
+            "docs": { "command": "claude-docs" },
+        }});
+        std::fs::write(&paths.claude_config, claude.to_string()).expect("writes");
+        // Grok has `docs` itself, switched off, and one more of its own.
+        let grok = "[mcp_servers.docs]\ncommand = \"grok-docs\"\nenabled = false\n\n\
+                    [mcp_servers.search]\nurl = \"https://example.com/mcp\"\n";
+        std::fs::create_dir_all(dir.path().join("grok")).expect("dir");
+        std::fs::write(&paths.grok_config, grok).expect("writes");
+        let (repo, worktree) = (dir.path().join("repo"), dir.path().join("worktree"));
+        let names = |agent: &str| -> Vec<String> {
+            let servers = paths.shared_mcp_servers(agent, &repo, &worktree);
+            servers.into_iter().map(|server| server.name).collect()
+        };
+        // Claude Code's servers reach it from the pool, but for the name it has.
+        assert_eq!(names("grok"), ["playwright"]);
+        // What Grok has switched on goes to the others.
+        assert_eq!(names("claude"), ["search"]);
+        assert_eq!(names("codex"), ["docs", "playwright", "search"]);
     }
 }

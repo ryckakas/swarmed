@@ -677,6 +677,7 @@ mod tests {
             claude_config: dir.join("claude.json"),
             codex_config: dir.join("codex.toml"),
             opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
         }
     }
 

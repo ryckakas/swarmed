@@ -13,6 +13,7 @@ import type {
     UsageShown,
 } from "../api/types";
 import { CLAUDE } from "../claude";
+import { knownAgent } from "../providerIcons";
 import { useStore } from "../store";
 import { usageShownOf } from "../usageShown";
 import { type Words, wordsFor } from "../wording";
@@ -47,17 +48,17 @@ export const MODEL_LABELS: Record<string, string> = {
 export { CLAUDE };
 
 /**
- * Whether sessions on an agent can be given an effort. Claude Code takes one, and so do
- * Codex and Antigravity, whose levels the core matches to the nearest of their own. Other
- * agents offer none.
+ * Whether sessions on an agent can be given an effort, as the table of known agents says
+ * (`providerIcons.ts`); the core matches the level to the nearest of the agent's own. An agent
+ * set up by hand offers none.
  */
 export function takesEffort(agentId: string): boolean {
-    return agentId === CLAUDE || agentId === "codex" || agentId === "antigravity";
+    return knownAgent(agentId)?.effort ?? false;
 }
 
-/** Whether an agent has a fast mode to ask for. Of the ones known here, only Codex does. */
+/** Whether an agent has a fast mode to ask for, as the table of known agents says. */
 export function takesFast(agentId: string): boolean {
-    return agentId === "codex";
+    return knownAgent(agentId)?.fast ?? false;
 }
 
 /** A model name as shown: Claude Code's short names get labels, other names are shown as they are. */

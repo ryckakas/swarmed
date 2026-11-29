@@ -30,13 +30,13 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 ## Agents
 
 - **Any agent, on its own login.** Claude Code runs as you set it up, with your login, settings
-  and plugins. Codex, OpenCode, Antigravity and any agent that speaks the Agent Client Protocol
-  are installed and set up from Settings → Agents. Swarmed never signs you in to anything and
-  keeps no GitHub token: it uses each agent's own login and your `gh`. See
+  and plugins. Codex, OpenCode, Antigravity, Grok Build and any agent that speaks the Agent
+  Client Protocol are installed and set up from Settings → Agents. Swarmed never signs you in
+  to anything and keeps no GitHub token: it uses each agent's own login and your `gh`. See
   [The agents Swarmed knows](coding-agents.md#the-agents-swarmed-knows).
-- **One pool of MCP servers and skills.** A server set up for Claude Code, Codex or OpenCode
-  reaches the other agents too, and so does a skill, without copying anything into their
-  configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool) and
+- **One pool of MCP servers and skills.** A server set up for Claude Code, Codex, OpenCode or
+  Grok Build reaches the other agents too, and so does a skill, without copying anything into
+  their configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool) and
   [Skills](coding-agents.md#skills).
 - **repolore, built in.** [repolore](coding-agents.md#repolore-built-in), which searches your
   own GitHub history, can be built in: Swarmed installs it and gives every session one copy of
@@ -69,7 +69,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 - **Sessions outlive a restart.** Every session is kept on disk with its whole conversation, and
   its task's worktree stays where it was. Write to a session afterwards and its agent carries
-  on where it left off: Claude Code, Codex and OpenCode pick up their own conversation.
+  on where it left off: Claude Code, Codex, OpenCode and Grok Build pick up their own
+  conversation.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,
@@ -175,7 +176,7 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Go on when a limit resets.** A session a usage limit stopped can carry on by itself once it
   resets. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session).
 - **Tokens per turn.** A Claude Code turn counts the tokens it uses while it runs, and Claude
-  Code, Codex, OpenCode and Antigravity say what a turn used when it ends. See
+  Code, Codex, OpenCode, Antigravity and Grok Build say what a turn used when it ends. See
   [The tokens a turn uses](coding-agents.md#the-tokens-a-turn-uses).
 - **What it costs.** What the agents report their work cost, by day and by task, turns by day and
   model in charts, and what Swarmed takes up on disk.

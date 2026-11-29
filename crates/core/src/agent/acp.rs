@@ -39,6 +39,8 @@ mod usage;
 const STDERR_TAIL_CHARS: usize = 2000;
 /// JSON-RPC's code for a method the receiver does not implement.
 const METHOD_NOT_FOUND: i64 = -32601;
+/// ACP's code for a request the agent refuses until it is signed in.
+const AUTH_REQUIRED: i64 = -32000;
 /// The notification OpenCode tells a client that asked for it about a sub-agent with.
 const CHILD_UPDATE: &str = "opencode/session/child_update";
 
@@ -127,6 +129,12 @@ enum Call {
 ///
 /// The mode is not all an agent goes by. Antigravity's own settings decide too: with
 /// `toolPermission` at `always-proceed` there, it never asks, whatever its mode.
+///
+/// Grok Build has no modes. Swarmed starts it in ask mode, by `GROK_AUTO_PERMISSION_MODE=false`
+/// in its environment (`agent_setup.rs`) and by not saying who it is (`initialize_params`), so
+/// that it asks rather than leave it to its own reviewer, and decides each request by the
+/// session's supervision. Its own allow rules, and Claude Code's in `settings.json` and
+/// `settings.local.json`, which it reads too, still let some calls through unasked.
 fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
     let names: &[&str] = match supervision {
         Supervision::Ask => &["read-only", "ask", "default"],
@@ -332,22 +340,8 @@ impl Conversation {
     }
 
     async fn initialize(&mut self) {
-        let params = json!({
-            "protocolVersion": 1,
-            // Swarmed offers no file or terminal services; the agent uses its own tools. It
-            // follows sub-agents, as the protocol has them and as OpenCode tells of them. Codex
-            // reports work left running only to a client that declares JetBrains' AIR, which
-            // changes the shape of all it sends besides, so that is not declared. ACP v2's
-            // `state_update.background` and `terminal/cancel` are the way, once codex-acp
-            // sends them to a client like this one.
-            "clientCapabilities": {
-                "fs": { "readTextFile": false, "writeTextFile": false },
-                "terminal": false,
-                "subagents": {},
-                "_meta": { "opencode/child-session-updates": true },
-            },
-        });
-        self.call(Call::Initialize, "initialize", params).await;
+        self.call(Call::Initialize, "initialize", initialize_params())
+            .await;
     }
 
     /// Opens the conversation: a new one, or the earlier one by whichever way the agent offers.
@@ -650,13 +644,14 @@ impl Conversation {
         let Some(call) = self.calls.remove(&id) else {
             return;
         };
-        let error = message.get("error").map(error_text);
+        let error = message.get("error");
         let result = message.get("result").unwrap_or(&Value::Null);
         match (call, error) {
             (Call::SetOption, _) => {}
             (Call::RestoreModel, _) => self.on_model_restored().await,
-            (Call::Prompt, error) => self.on_turn_end(result, error),
-            (Call::Initialize | Call::OpenSession, Some(error)) => self.failure = Some(error),
+            (Call::Prompt, error) => self.on_turn_end(result, error.map(error_text)),
+            (Call::Initialize, Some(error)) => self.failure = Some(error_text(error)),
+            (Call::OpenSession, Some(error)) => self.failure = Some(not_opened(error)),
             (Call::Initialize, None) => {
                 let capabilities = result
                     .get("agentCapabilities")
@@ -670,7 +665,7 @@ impl Conversation {
 
     fn on_turn_end(&mut self, result: &Value, error: Option<String>) {
         let finished = error.is_none() && str_of(result, "stopReason") == Some("end_turn");
-        let tokens = result.get("usage").and_then(usage::turn_tokens);
+        let tokens = usage::result_tokens(result);
         self.finish_turn(!finished, error, tokens);
     }
 
@@ -1185,6 +1180,29 @@ fn guidance_block(guidance: &str) -> String {
     )
 }
 
+/// What Swarmed tells an agent of itself as it starts it: the protocol it speaks and what it
+/// offers as a client.
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": 1,
+        // Swarmed offers no file or terminal services; the agent uses its own tools. It follows
+        // sub-agents, as the protocol has them and as OpenCode tells of them. Codex reports work
+        // left running only to a client that declares JetBrains' AIR, which changes the shape
+        // of all it sends besides, so that is not declared. ACP v2's `state_update.background`
+        // and `terminal/cancel` are the way, once codex-acp sends them to a client like this
+        // one.
+        "clientCapabilities": {
+            "fs": { "readTextFile": false, "writeTextFile": false },
+            "terminal": false,
+            "subagents": {},
+            "_meta": { "opencode/child-session-updates": true },
+        },
+        // No `clientInfo`, on purpose: Grok Build hands every call of a client that says who
+        // it is to its own auto-review, which decides commands without asking, and asks in its
+        // ask mode only a client that does not (tried with Grok Build 1.0.92).
+    })
+}
+
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
@@ -1193,7 +1211,20 @@ fn error_text(error: &Value) -> String {
     str_of(error, "message").map_or_else(|| error.to_string(), String::from)
 }
 
-/// The options agents name their effort by: Codex's, and Antigravity's.
+/// Why a conversation could not be opened, from the agent's `error`: where it is not signed
+/// in, which only the user can do, said so; else in the agent's own words.
+fn not_opened(error: &Value) -> String {
+    let said = error_text(error);
+    if error.get("code").and_then(Value::as_i64) != Some(AUTH_REQUIRED) {
+        return said;
+    }
+    format!(
+        "The agent says it is not signed in: sign in to it first (Settings → Agents says how \
+         for the agents Swarmed knows). It said: {said}"
+    )
+}
+
+/// The options agents name their effort by: Codex's and Grok Build's, and Antigravity's.
 const EFFORT_OPTIONS: [&str; 2] = ["reasoning_effort", "thought_level"];
 
 /// The one of those a conversation has, if any.
@@ -1491,6 +1522,112 @@ mod tests {
         // An agent with no such choice, or with names nobody knows, is left alone.
         assert_eq!(agent_effort(Effort::High, &[]), None);
         assert_eq!(agent_effort(Effort::High, &levels(&["turbo"])), None);
+    }
+
+    /// What Grok Build 1.0.92 answers to `session/new`, trimmed.
+    fn grok_opened() -> Value {
+        json!({
+            "sessionId": "01a22723-4fc4-77b0-8a02-7633d942c026",
+            "models": {
+                "currentModelId": "grok-4.7",
+                "availableModels": [{ "modelId": "grok-4.7", "name": "Grok 4.7" }],
+            },
+            "configOptions": [
+                { "id": "model", "name": "Model", "category": "model", "type": "select",
+                  "currentValue": "grok-4.7",
+                  "options": [{ "value": "grok-4.7", "name": "Grok 4.7" }] },
+                { "id": "reasoning_effort", "name": "Reasoning Effort",
+                  "category": "thought_level", "type": "select", "currentValue": "high",
+                  "options": [
+                      { "value": "xhigh", "name": "Extra High" },
+                      { "value": "high", "name": "High" },
+                      { "value": "medium", "name": "Medium" },
+                      { "value": "low", "name": "Low" },
+                  ] },
+            ],
+        })
+    }
+
+    #[test]
+    fn grok_has_no_modes_and_its_effort_is_its_reasoning_effort() {
+        let opened = grok_opened();
+        let modes = option_values(&opened, "mode");
+        assert_eq!(modes, Vec::<String>::new());
+        // Supervised from here alone, whatever the supervision.
+        for supervision in [
+            Supervision::Ask,
+            Supervision::Plan,
+            Supervision::Auto,
+            Supervision::Bypass,
+        ] {
+            assert_eq!(agent_mode(supervision, &modes), None, "{supervision:?}");
+        }
+        assert_eq!(effort_option(&opened), Some("reasoning_effort"));
+        assert_eq!(current_value(&opened, "reasoning_effort"), Some("high"));
+        let offered = option_values(&opened, "reasoning_effort");
+        let grok = |effort| agent_effort(effort, &offered);
+        assert_eq!(grok(Effort::Low), Some("low"));
+        assert_eq!(grok(Effort::Medium), Some("medium"));
+        assert_eq!(grok(Effort::Xhigh), Some("xhigh"));
+        // Nothing higher on offer: its highest.
+        assert_eq!(grok(Effort::Max), Some("xhigh"));
+        assert_eq!(current_model(&opened), "grok-4.7");
+    }
+
+    #[test]
+    fn grok_asks_with_options_picked_by_their_kind() {
+        let request = json!({
+            "sessionId": "01a2272a-b155-7041-a5ca-3ca13f9e1aa9",
+            "toolCall": {
+                "toolCallId": "call-3d9bdfbf-9734-4c08-a65e-06698b36bf95-0",
+                "kind": "execute",
+                "title": "Execute `python3 -c 'print(40+2)'`",
+                "rawInput": {
+                    "variant": "Bash",
+                    "command": "python3 -c 'print(40+2)'",
+                    "description": "Evaluate 40 plus 2 in Python",
+                    "is_background": false,
+                },
+            },
+            "options": [
+                { "optionId": "always-allow",
+                  "name": "Yes, and don't ask again for bash commands", "kind": "allow_always" },
+                { "optionId": "allow-once", "name": "Yes, proceed", "kind": "allow_once" },
+                { "optionId": "reject-once",
+                  "name": "No, and tell Grok what to do differently", "kind": "reject_once" },
+                { "optionId": "reject-always",
+                  "name": "No, and don't ask again for this command", "kind": "reject_always" },
+            ],
+        });
+        let pending = pending_permission(&json!(0), &request);
+        assert_eq!(pending.id, json!(0));
+        assert_eq!(pending.allow.as_deref(), Some("allow-once"));
+        assert_eq!(pending.reject.as_deref(), Some("reject-once"));
+    }
+
+    #[test]
+    fn no_client_info_is_sent_as_grok_answers_an_identified_client_with_its_own_reviewer() {
+        let params = initialize_params();
+        assert_eq!(params["protocolVersion"], json!(1));
+        assert!(params.get("clientCapabilities").is_some(), "{params}");
+        // Grok Build asks a client that says who it is nothing: its own reviewer decides.
+        assert!(params.get("clientInfo").is_none(), "{params}");
+    }
+
+    #[test]
+    fn an_agent_not_signed_in_is_said_to_need_signing_in() {
+        let refused = json!({
+            "code": -32000, "message": "Authentication required",
+            "data": "no auth method id provided",
+        });
+        assert_eq!(
+            not_opened(&refused),
+            "The agent says it is not signed in: sign in to it first (Settings → Agents says \
+             how for the agents Swarmed knows). It said: Authentication required"
+        );
+        // Anything else is in the agent's own words.
+        let other = json!({ "code": -32603, "message": "no such session" });
+        assert_eq!(not_opened(&other), "no such session");
     }
 
     #[test]

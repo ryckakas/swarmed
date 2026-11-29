@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import type { McpServerInput, McpServerView } from "../api/types";
-import { iconForAgent } from "../providerIcons";
+import { agentName, iconForAgent } from "../providerIcons";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
@@ -119,25 +119,30 @@ export function McpSettings() {
     );
 }
 
-/** The agents whose own servers are shown, each under a heading that folds its list away. */
+/**
+ * The agents whose own servers are shown, each under a heading that folds its list away, named
+ * by `agentName`.
+ */
 const AGENT_GROUPS = [
     {
         origin: "claude",
-        name: "Claude Code",
         about: "Claude Code's own servers and the connectors of your Claude account. They are managed in Claude Code. Other agents are given the ones in its configuration and its plugins that they lack; connectors stay with Claude Code.",
         none: "None found. Claude Code's own servers and connectors show here once a session has run.",
     },
     {
         origin: "codex",
-        name: "Codex",
         about: "The servers in Codex's own configuration. They are managed in Codex. Other agents are given the ones switched on that they lack.",
         none: "None found in Codex's configuration.",
     },
     {
         origin: "opencode",
-        name: "OpenCode",
         about: "The servers in OpenCode's own configuration. They are managed in OpenCode. Other agents are given the ones switched on that they lack.",
         none: "None found in OpenCode's configuration. It is still given Swarmed's servers and the other agents'.",
+    },
+    {
+        origin: "grok",
+        about: "The servers in Grok Build's own configuration, ~/.grok/config.toml. They are managed in Grok Build. Other agents are given the ones switched on that they lack.",
+        none: "None found in Grok Build's configuration. It is still given Swarmed's servers and the other agents'.",
     },
 ] as const;
 
@@ -159,7 +164,7 @@ function AgentServers(props: { group: (typeof AGENT_GROUPS)[number]; servers: Mc
                     ›
                 </span>
                 <ProviderMark icon={iconForAgent(group.origin)} />
-                <span className="mcp-group-name">{group.name}</span>
+                <span className="mcp-group-name">{agentName(group.origin)}</span>
                 <span className="mcp-group-count">{serverCount(servers)}</span>
             </summary>
             <p className="settings-hint">{servers.length === 0 ? group.none : group.about}</p>

@@ -10,7 +10,7 @@
 //! its way (`builtin_mcp.rs`): one set up here under a built-in's name, or with its program,
 //! keeps the built-in out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -22,8 +22,7 @@ use crate::builtin_mcp::REPOLORE;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::mcp::{self, McpServer, McpTransport};
-use crate::mcp_codex;
-use crate::mcp_opencode;
+use crate::own_config::own_configs;
 use crate::toolserver::SERVER_NAME;
 
 /// One entry of `mcp.toml`. A key it does not know is read past and named (`lenient`).
@@ -53,8 +52,8 @@ type OwnServers = BTreeMap<String, OwnServer>;
 pub struct McpServerView {
     /// The name its tools appear under.
     pub name: String,
-    /// Whose it is: `swarmed` for one set up here, `claude` for one of Claude Code's own,
-    /// `codex` or `opencode` for one of that agent's own.
+    /// Whose it is: `swarmed` for one set up here, `claude` for one of Claude Code's own, and
+    /// another agent's id (`codex`, `opencode`) for one of that agent's own.
     pub origin: String,
     /// `stdio` for a program, `http` for an address, empty if Swarmed cannot tell.
     pub kind: String,
@@ -267,10 +266,9 @@ impl Core {
             .collect();
         let builtin_on = self.store().builtin_mcp_row(REPOLORE)?.0;
         views.extend(self.claude_views(&status, &own, builtin_on));
-        views.extend(mcp_codex::codex_views(&self.paths.codex_config));
-        views.extend(mcp_opencode::opencode_views(
-            &self.paths.opencode_config_dir,
-        ));
+        for config in own_configs() {
+            views.extend(config.mcp_views(&self.paths));
+        }
         Ok(views)
     }
 
@@ -303,9 +301,11 @@ impl Core {
             views.insert(server.name, view);
         }
         // What Claude Code was given of another agent's is listed under that agent.
-        let codex = mcp_codex::codex_names(&self.paths.codex_config);
-        let opencode = mcp_opencode::opencode_names(&self.paths.opencode_config_dir);
-        let shared = |name: &String| codex.contains(name) || opencode.contains(name);
+        let others: BTreeSet<String> = own_configs()
+            .iter()
+            .flat_map(|config| config.mcp_names(&self.paths))
+            .collect();
+        let shared = |name: &String| others.contains(name);
         let builtin = |name: &String| builtin_on && name == REPOLORE;
         for name in status.keys().filter(|name| !shared(name) && !builtin(name)) {
             let reported = || claude_view(name, "", String::new(), Vec::new(), status);

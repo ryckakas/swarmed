@@ -6,10 +6,16 @@
 //! fill it in differently, so two things have to be read per answer:
 //!
 //! - **Cache reads:** codex-acp, OpenCode, Antigravity (`agy`) and claude-agent-acp leave them
-//!   out of `inputTokens`, and Gemini CLI counts them in.
-//! - **Thoughts:** codex-acp, agy and claude-agent-acp count them in `outputTokens`, and
-//!   OpenCode leaves them out of it but in its total. Gemini CLI sends them apart and outside
-//!   its total too, where the total cannot say so, and so its thoughts go uncounted.
+//!   out of `inputTokens`, and Gemini CLI and Grok Build count them in.
+//! - **Thoughts:** codex-acp, agy, claude-agent-acp and Grok Build count them in
+//!   `outputTokens`, and OpenCode leaves them out of it but in its total. Gemini CLI sends them
+//!   apart and outside its total too, where the total cannot say so, and so its thoughts go
+//!   uncounted.
+//!
+//! Grok Build puts its `usage` under `_meta` instead, with the whole turn's counts; the counts
+//! beside it there are its last call to the model only, and are not read. It names its thoughts
+//! `reasoningTokens` and its cache writes `cacheCreationTokens`, which are read where the
+//! protocol's names are missing.
 //!
 //! Swarmed cannot tell agents apart (they are the user's own, in `agents.toml`), so
 //! `totalTokens` decides both, as far as it can. A total under the categories added up says the
@@ -24,21 +30,31 @@
 //!   `on_child_update` reads no usage) or leaves them out (OpenCode). An agent that folds them
 //!   into its own session's usage (agy from 1.5.15, by its changelog) has them counted there.
 //!
-//! Tried with codex-acp 2.7.0, OpenCode 2.3.2 and agy 1.5.13, whose `usage` is the turn's sum.
+//! Tried with codex-acp 2.7.0, OpenCode 2.3.2, agy 1.5.13 and Grok Build 1.0.92, whose `usage`
+//! is the turn's sum.
 
 use serde_json::Value;
 
 use crate::agent::Tokens;
 
+/// What a turn used, read from the `result` of its `session/prompt` response: its `usage`, or
+/// else the one under its `_meta`. `None` when there is neither, or as for [`turn_tokens`].
+pub(super) fn result_tokens(result: &Value) -> Option<Tokens> {
+    let usage = result.get("usage");
+    let usage = usage.or_else(|| result.pointer("/_meta/usage"))?;
+    turn_tokens(usage)
+}
+
 /// What a turn used, read from the `usage` of its `session/prompt` response. `None` when there
 /// is none, it lacks input or output, or it counts nothing.
 pub(super) fn turn_tokens(usage: &Value) -> Option<Tokens> {
     let count = |key: &str| usage.get(key).and_then(Value::as_u64);
+    let either = |key: &str, other: &str| count(key).or_else(|| count(other)).unwrap_or(0);
     let input = count("inputTokens")?;
     let output = count("outputTokens")?;
     let read = count("cachedReadTokens").unwrap_or(0);
-    let written = count("cachedWriteTokens").unwrap_or(0);
-    let thoughts = count("thoughtTokens").unwrap_or(0);
+    let written = either("cachedWriteTokens", "cacheCreationTokens");
+    let thoughts = either("thoughtTokens", "reasoningTokens");
     let apart = input
         .saturating_add(read)
         .saturating_add(written)
@@ -141,6 +157,45 @@ mod tests {
             "thoughtTokens": 15, "totalTokens": 165
         });
         assert_eq!(turn_tokens(&usage), Some(tokens(40, 45)));
+    }
+
+    #[test]
+    fn grok_s_usage_is_read_from_under_its_meta() {
+        // Grok Build 1.0.92: the input holds the cache reads, the output the reasoning. The
+        // counts beside `usage` are its last call to the model only.
+        let result = json!({
+            "stopReason": "end_turn",
+            "_meta": {
+                "sessionId": "01a22725-0967-7dc3-ae8f-2bb009d25bea",
+                "totalTokens": 22231, "modelId": "grok-4.7", "inputTokens": 22142,
+                "outputTokens": 81, "cachedReadTokens": 20864, "reasoningTokens": 80,
+                "usage": {
+                    "inputTokens": 43015, "outputTokens": 164, "totalTokens": 43179,
+                    "cachedReadTokens": 22528, "cacheCreationTokens": 0, "reasoningTokens": 128,
+                    "modelCalls": 2, "costUsdTicks": 532_220_000, "numTurns": 2
+                }
+            }
+        });
+        assert_eq!(result_tokens(&result), Some(tokens(20_487, 164)));
+        // The protocol's own place goes first.
+        let both = json!({
+            "usage": { "inputTokens": 7, "outputTokens": 1 },
+            "_meta": { "usage": { "inputTokens": 9000, "outputTokens": 9 } }
+        });
+        assert_eq!(result_tokens(&both), Some(tokens(7, 1)));
+        assert_eq!(result_tokens(&json!({ "stopReason": "end_turn" })), None);
+    }
+
+    #[test]
+    fn grok_s_names_for_thoughts_and_cache_writes_are_read_too() {
+        // Its reasoning apart and outside the categories, as OpenCode's thoughts are.
+        let usage = json!({
+            "inputTokens": 94, "outputTokens": 3, "totalTokens": 12455,
+            "reasoningTokens": 70, "cachedReadTokens": 12288
+        });
+        assert_eq!(turn_tokens(&usage), Some(tokens(94, 73)));
+        let usage = json!({ "inputTokens": 10, "cacheCreationTokens": 5, "outputTokens": 1 });
+        assert_eq!(turn_tokens(&usage), Some(tokens(15, 1)));
     }
 
     #[test]

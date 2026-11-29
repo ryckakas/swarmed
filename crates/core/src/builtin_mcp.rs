@@ -86,13 +86,14 @@ use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::mcp::{self, McpServer, McpTransport};
 use crate::mcp_own::quoted;
+use crate::own_config::{own_config, own_configs};
 use crate::repolore::{
     self, Doctor, FirstLine, Home, MANAGED_ENV, MANAGER, MINIMUM, Page, Registration, Repolore,
     SERVER_PROGRAM, ServerStatus,
 };
 use crate::sessions::SessionStatus;
 use crate::store::{Store, Task};
-use crate::{Core, lock, mcp_codex, mcp_opencode, mcp_plugins};
+use crate::{Core, lock, mcp_plugins};
 
 /// The built-in repolore's name: what its tools appear under, and what operations take.
 pub const REPOLORE: &str = "repolore";
@@ -530,10 +531,8 @@ fn keyed(said: &[Registration]) -> Vec<(String, &Registration)> {
 fn client_name(client: &str) -> &str {
     match client {
         CLAUDE => "Claude Code",
-        mcp_codex::ORIGIN => "Codex",
-        mcp_opencode::ORIGIN => "OpenCode",
         "swarmed" => "Swarmed",
-        other => other,
+        other => own_config(other).map_or(other, |config| config.name()),
     }
 }
 
@@ -548,8 +547,7 @@ fn removal(said: &Registration) -> Option<Vec<String>> {
     let argv = match (said.client.as_str(), said.scope.as_str()) {
         (CLAUDE, "user") => owned(&["claude", "mcp", "remove", name, "--scope", "user"]),
         (CLAUDE, "plugin") => plugin_removal(said)?,
-        (mcp_codex::ORIGIN, "user") => owned(&["codex", "mcp", "remove", name]),
-        _ => return None,
+        (client, scope) => own_config(client)?.mcp_removal(scope, name)?,
     };
     remover(&argv).is_some().then_some(argv)
 }
@@ -1376,13 +1374,10 @@ impl Core {
                 "Claude Code's plugins",
             ));
         }
-        let place = "Codex's config.toml";
-        for server in mcp_codex::codex_servers(&paths.codex_config) {
-            found.extend(Found::of(mcp_codex::ORIGIN, "user", &server, place));
-        }
-        let place = "OpenCode's configuration";
-        for server in mcp_opencode::opencode_servers(&paths.opencode_config_dir) {
-            found.extend(Found::of(mcp_opencode::ORIGIN, "user", &server, place));
+        for config in own_configs() {
+            let place = config.mcp_place();
+            let of = |server: &McpServer| Found::of(config.id(), "user", server, place);
+            found.extend(config.mcp_servers(paths).iter().filter_map(of));
         }
         let place = "the MCP servers set up in Swarmed";
         found.extend(
@@ -1412,9 +1407,7 @@ impl Core {
                 own.extend(home.map_or_default(|home| mcp_plugins::plugin_servers(&home)));
                 own
             }
-            mcp_codex::ORIGIN => mcp_codex::codex_servers(&paths.codex_config),
-            mcp_opencode::ORIGIN => mcp_opencode::opencode_servers(&paths.opencode_config_dir),
-            _ => Vec::new(),
+            other => own_config(other).map_or_else(Vec::new, |config| config.mcp_servers(paths)),
         }
     }
 

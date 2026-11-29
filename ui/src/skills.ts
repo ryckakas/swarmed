@@ -1,38 +1,45 @@
 // Skills as the settings show them. Pure, so it can be tested.
 
 import type { Skill } from "./api/types";
+import { agentName } from "./providerIcons";
 
 /** Whose skills are shown, in order, with what each is called and the agent whose mark it gets. */
 export const SKILL_ORIGINS: { origin: string; name: string; agent: string; about: string }[] = [
     {
         origin: "claude",
-        name: "Claude Code",
+        name: agentName("claude"),
         agent: "claude",
         about: "From ~/.claude/skills. Claude Code has these by itself; other agents are offered the ticked ones.",
     },
     {
         origin: "plugins",
-        name: "Claude Code plugins",
+        name: `${agentName("claude")} plugins`,
         agent: "claude",
         about: "From the plugins installed in Claude Code for you, named plugin:skill as Claude Code names them. Other agents are offered the ticked ones.",
     },
     {
         origin: "codex",
-        name: "Codex",
+        name: agentName("codex"),
         agent: "codex",
         about: "From ~/.codex/skills. Codex has these by itself; other agents are offered the ticked ones.",
     },
     {
         origin: "opencode",
-        name: "OpenCode",
+        name: agentName("opencode"),
         agent: "opencode",
         about: "From OpenCode's own configuration folder.",
+    },
+    {
+        origin: "grok",
+        name: agentName("grok"),
+        agent: "grok",
+        about: "From ~/.grok/skills. Grok Build has these by itself; other agents are offered the ticked ones.",
     },
     {
         origin: "agents",
         name: "Shared folder",
         agent: "other",
-        about: "From ~/.agents/skills, which Codex and OpenCode read by themselves. Claude Code is offered the ticked ones.",
+        about: "From ~/.agents/skills, which Codex, OpenCode and Grok Build read by themselves. Claude Code is offered the ticked ones.",
     },
 ];
 

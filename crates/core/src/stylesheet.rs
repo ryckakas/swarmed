@@ -286,6 +286,7 @@ mod tests {
             claude_config: at.join("claude.json"),
             codex_config: at.join("codex.toml"),
             opencode_config_dir: at.join("opencode"),
+            grok_config: at.join("grok/config.toml"),
         };
         let backend = std::sync::Arc::new(crate::agent::FakeBackend::default());
         let core = Core::with_backend(paths, backend).expect("opens");
