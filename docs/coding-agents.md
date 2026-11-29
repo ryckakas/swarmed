@@ -540,7 +540,8 @@ Which repositories it indexes, and the rest of its settings, are set on repolore
   counts as in use while it runs, and also while sessions are still connected to it, since each
   would start it again. Until then the row waits, and lists what is left. An old server whose
   folder has no setup left, with neither a configuration file nor an index, has no model to load
-  and is not waited for: that is what an app that still had repolore registered when it started
+  and is not waited for (an index repolore cannot read, while a refresh holds it say, still
+  counts): that is what an app that still had repolore registered when it started
   brings back after your old setup went to the Trash. Claude Desktop is one: it keeps starting
   the servers it read at its start until you quit it. Registrations are
   found by repolore's own doctor, which knows every client it registers with, and in what

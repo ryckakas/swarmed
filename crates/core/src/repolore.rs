@@ -71,6 +71,12 @@ pub(crate) const MANAGED_ENV: &str = "REPOLORE_MANAGED_BY";
 /// Who manages the built-in home.
 pub(crate) const MANAGER: &str = "Swarmed";
 
+/// How repolore's index check begins when there is no index file (`none at <path>`), as
+/// against one it could not read (`<path>: <error>`), which a model may still load from once
+/// it can. Other wording counts as an index, so that a change in it only keeps the built-in
+/// waiting.
+const NO_INDEX: &str = "none at ";
+
 /// How long `version` and `server status` may take: Python starts slowly the first time.
 const QUICK_LIMIT: Duration = Duration::from_secs(60);
 /// How long the doctor may take without asking the network.
@@ -332,6 +338,19 @@ impl Doctor {
         self.checks
             .iter()
             .any(|check| check.name == name && check.ok)
+    }
+
+    /// Whether the home is known to hold nothing a model could be loaded from: the doctor
+    /// named its configuration file, which is not there, and its index check says there is no
+    /// index at all ([`NO_INDEX`]), not one it could not read. An answer lacking any of that
+    /// counts as a home that is set up: missing or odd fields are read as empty, and must not
+    /// read as nothing in the way.
+    pub(crate) fn empty(&self) -> bool {
+        let name = format!("index {}", self.db);
+        let no_index = |check: &DoctorCheck| {
+            check.name == name && !check.ok && check.detail.starts_with(NO_INDEX)
+        };
+        self.paths.config_file.is_some() && !self.configured() && self.checks.iter().any(no_index)
     }
 }
 

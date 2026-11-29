@@ -16,8 +16,9 @@
 //! **One repolore at a time.** Two would hold two models, so the built-in is given to sessions
 //! only while repolore is registered nowhere else and the old home's shared server is not in
 //! use: stopped, and no session connected to it, since each would start it again. An old home
-//! that is not set up, with neither a configuration file nor an index, has no model for its
-//! server to load, so that server stands in no way: an agent that still holds the old
+//! its doctor says holds neither a configuration file nor an index (not merely one it could
+//! not read: `Doctor::empty`) has no model for its server to load, so that server stands in
+//! no way: an agent that still holds the old
 //! registration in memory (Claude Desktop starts again what it read as it started, until it
 //! quits)
 //! brings it back, empty, after the old setup went to the Trash. A row is in one of five
@@ -405,12 +406,13 @@ impl Reading {
     }
 
     /// The old home's shared server, while it stands in the built-in's way: in use, unless the
-    /// old home's doctor said that home is not set up. With neither a configuration file nor an
-    /// index there, it has no model to load, as when an agent that still has the old
-    /// registration in memory brings the server back after the old setup went to the Trash.
-    /// Unasked, or not answering, the old home counts as set up.
+    /// old home's doctor said that home holds nothing ([`Doctor::empty`]). With neither a
+    /// configuration file nor an index there, it has no model to load, as when an agent that
+    /// still has the old registration in memory brings the server back after the old setup
+    /// went to the Trash. Unasked, not answering, or saying less than that, the old home counts
+    /// as set up.
     fn old_server(&self) -> Option<OldServer> {
-        let empty = self.old.as_ref().is_some_and(|old| !old.set_up());
+        let empty = self.old.as_ref().is_some_and(Doctor::empty);
         if empty {
             return None;
         }
@@ -1744,21 +1746,41 @@ mod tests {
             old,
             ..Reading::default()
         };
-        // Neither a configuration file nor an index: no model to load, so clear, and not shown.
-        let empty = connected(Some(Doctor::default()));
-        assert_eq!(clear_from(&empty, 0), Some(true));
-        assert_eq!(empty.old_server(), None);
-        // With an index, it holds the built-in back as before.
-        let indexed = Doctor {
+        let folder = PathBuf::from("/nonexistent-swarmed-test/repolore");
+        let home = |ok, detail: &str| Doctor {
             db: "default".into(),
+            paths: repolore::DoctorPaths {
+                config_file: Some(folder.join("repolore.toml")),
+                data_dir: Some(folder.clone()),
+            },
             checks: vec![DoctorCheck {
                 name: "index default".into(),
-                ok: true,
+                ok,
+                detail: detail.into(),
                 ..DoctorCheck::default()
             }],
             ..Doctor::default()
         };
-        let set_up = connected(Some(indexed));
+        // Neither a configuration file nor an index: no model to load, so clear, and not shown.
+        let empty = connected(Some(home(false, "none at /x/db/default.db")));
+        assert_eq!(clear_from(&empty, 0), Some(true));
+        assert_eq!(empty.old_server(), None);
+        // An answer without its paths says nothing of the configuration file: it waits.
+        let pathless = Doctor {
+            paths: repolore::DoctorPaths::default(),
+            ..home(false, "none at /x/db/default.db")
+        };
+        assert_eq!(clear_from(&connected(Some(pathless)), 0), Some(false));
+        // An index there that could not be read may load a model once it can: it waits.
+        let locked = home(false, "/x/db/default.db: database is locked");
+        assert_eq!(clear_from(&connected(Some(locked)), 0), Some(false));
+        // Without the index check, or with an index, it holds the built-in back as before.
+        let unchecked = Doctor {
+            checks: Vec::new(),
+            ..home(false, "")
+        };
+        assert_eq!(clear_from(&connected(Some(unchecked)), 0), Some(false));
+        let set_up = connected(Some(home(true, "1,234 chunks from 3 repos")));
         assert_eq!(clear_from(&set_up, 0), Some(false));
         assert!(set_up.old_server().is_some());
         // The old home not asked, or not answering, counts as set up.
