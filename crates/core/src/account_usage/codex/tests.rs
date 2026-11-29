@@ -129,8 +129,13 @@ exec sleep 30
 #[cfg(unix)]
 #[tokio::test]
 async fn protocol_failures_do_not_expose_raw_account_errors() {
+    // The request is read before the answer, as a real app server does: a script that answered
+    // and quit unread could be gone before `initialize` is written, failing it on a closed pipe.
     let (_dir, program) = script(
-        "#!/bin/sh\nprintf '%s\\n' '{\"id\":1,\"error\":{\"message\":\"private account data\"}}'\n",
+        r#"#!/bin/sh
+IFS= read -r request
+printf '%s\n' '{"id":1,"error":{"message":"private account data"}}'
+"#,
     );
     let error = read(&program, &SecretEnv::default())
         .await
