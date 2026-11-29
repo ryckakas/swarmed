@@ -63,6 +63,7 @@ mod notices;
 mod open;
 mod order;
 mod overview;
+mod own_config;
 mod parents;
 mod pasted;
 mod paths;

@@ -14,8 +14,9 @@ use std::path::Path;
 
 use crate::agents::CLAUDE;
 use crate::mcp::{self, McpServer};
+use crate::mcp_plugins;
+use crate::own_config::{own_config, own_configs};
 use crate::paths::Paths;
-use crate::{mcp_codex, mcp_opencode, mcp_plugins};
 
 /// The servers of one agent, by the id that agent goes by.
 pub(crate) type Source = (&'static str, Vec<McpServer>);
@@ -53,19 +54,14 @@ impl Paths {
         };
         let claude = self.claude_code_servers(configured);
         let name = |server: &McpServer| server.name.clone();
-        let has = match agent {
-            CLAUDE => claude.iter().map(name).collect(),
-            mcp_codex::ORIGIN => mcp_codex::codex_names(&self.codex_config),
-            mcp_opencode::ORIGIN => mcp_opencode::opencode_names(&self.opencode_config_dir),
-            _ => BTreeSet::new(),
+        let has = if agent == CLAUDE {
+            claude.iter().map(name).collect()
+        } else {
+            own_config(agent).map_or_else(BTreeSet::new, |config| config.mcp_names(self))
         };
-        let codex = mcp_codex::codex_servers(&self.codex_config);
-        let opencode = mcp_opencode::opencode_servers(&self.opencode_config_dir);
-        let sources = vec![
-            (CLAUDE, claude),
-            (mcp_codex::ORIGIN, codex),
-            (mcp_opencode::ORIGIN, opencode),
-        ];
+        let others = own_configs().iter();
+        let others = others.map(|config| (config.id(), config.mcp_servers(self)));
+        let sources = std::iter::once((CLAUDE, claude)).chain(others).collect();
         pooled(agent, sources, &has)
     }
 

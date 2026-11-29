@@ -21,6 +21,7 @@ use crate::agents::CLAUDE;
 use crate::commands;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
+use crate::own_config::{own_config, own_configs};
 use crate::paths::{self, Paths};
 
 /// The file a skill is written in, inside its folder.
@@ -28,11 +29,13 @@ const SKILL_FILE: &str = "SKILL.md";
 /// Whose a skill is, for one kept in Swarmed itself.
 const OWN: &str = "swarmed";
 /// Whose a skill is, for one a plugin installed in Claude Code brought.
-const PLUGINS: &str = "plugins";
+pub(crate) const PLUGINS: &str = "plugins";
+/// Whose a skill is, for one in the folder several agents share, `~/.agents/skills`.
+pub(crate) const AGENTS: &str = "agents";
 /// Whose a skill is, for one kept in the task's repository: in the folder Claude Code reads,
 /// and in the one the other agents read.
-const REPO_CLAUDE: &str = "repo-claude";
-const REPO_AGENTS: &str = "repo-agents";
+pub(crate) const REPO_CLAUDE: &str = "repo-claude";
+pub(crate) const REPO_AGENTS: &str = "repo-agents";
 /// How much of a skill's description goes into what an agent is told at the start.
 const TOLD_CHARS: usize = 220;
 /// How long a skill of Swarmed's own may be, in bytes.
@@ -176,28 +179,42 @@ fn repo_skills(worktree: &Path) -> Vec<Skill> {
 }
 
 /// Whether `agent` reads the skills of `origin` by itself, so that it need not be offered them.
+/// Claude Code reads its own and its plugins'; another agent, what its `OwnConfig` says, or
+/// the rule most follow when Swarmed reads none of its files.
 fn reads_itself(agent: &str, origin: &str) -> bool {
+    if agent == CLAUDE {
+        return matches!(origin, CLAUDE | PLUGINS | REPO_CLAUDE);
+    }
+    own_config(agent).map_or_else(
+        || reads_by_default(agent, origin),
+        |config| config.reads_skills(origin),
+    )
+}
+
+/// Whether `agent`, any but Claude Code, reads the skills of `origin` by itself unless its
+/// `OwnConfig` says otherwise: its own, and those of the folders several agents share, the
+/// user's and the repository's. Codex and OpenCode do.
+pub(crate) fn reads_by_default(agent: &str, origin: &str) -> bool {
     match origin {
-        PLUGINS | REPO_CLAUDE => agent == CLAUDE,
-        REPO_AGENTS => agent != CLAUDE,
-        _ => origin == agent || origin == native_also(agent),
+        PLUGINS | REPO_CLAUDE => false,
+        AGENTS | REPO_AGENTS => true,
+        _ => origin == agent,
     }
 }
 
 impl Paths {
-    /// Where each agent keeps its skills, by whose they are. The folder several agents read
-    /// goes by `agents`.
+    /// Where each agent keeps its skills, by whose they are: Claude Code's, then each of
+    /// those whose own files Swarmed reads (`own_config.rs`). The folder several agents read
+    /// goes last, by `agents`.
     fn skill_folders(&self) -> Vec<(&'static str, PathBuf)> {
         let home = self.claude_config.parent().unwrap_or_else(|| Path::new(""));
-        let codex = self.codex_config.parent().unwrap_or_else(|| Path::new(""));
-        let opencode = &self.opencode_config_dir;
-        vec![
-            (CLAUDE, home.join(".claude").join("skills")),
-            ("codex", codex.join("skills")),
-            ("opencode", opencode.join("skill")),
-            ("opencode", opencode.join("skills")),
-            ("agents", home.join(".agents").join("skills")),
-        ]
+        let mut folders = vec![(CLAUDE, home.join(".claude").join("skills"))];
+        for config in own_configs() {
+            let own = config.skill_folders(self).into_iter();
+            folders.extend(own.map(|folder| (config.id(), folder)));
+        }
+        folders.push((AGENTS, home.join(".agents").join("skills")));
+        folders
     }
 
     fn own_skills_folder(&self) -> PathBuf {
@@ -532,12 +549,6 @@ const SKILLS_HEADING: &str = "\
 Besides any skills of your own, the user has these. Each is a set of instructions for one kind \
 of task. Before doing work that one of them covers, call `use_skill` on the `swarmed` tool \
 server (in Claude Code: `mcp__swarmed__use_skill`) with its name, and follow what it says:";
-
-/// The folder a second set of skills comes from that `agent` reads by itself: Codex and
-/// OpenCode both read the one several agents share.
-fn native_also(agent: &str) -> &'static str {
-    if agent == CLAUDE { "" } else { "agents" }
-}
 
 fn no_skill(name: &str) -> Error {
     Error::Skill(format!("there is no skill called `{name}`"))

@@ -135,6 +135,9 @@ into one feature's details has them moved to that module.
   assume for ACP agents what only Claude Code has (allow rules, appended instructions, its
   config). `agent/claude.rs` alone knows Claude Code's JSON shapes, and tolerates unknown
   messages. `SWARMED_FAKE_AGENT=1` runs the scripted `FakeBackend`.
+- **What Swarmed reads of an agent's own files** is one `OwnConfig` per agent
+  (`own_config.rs`); how it speaks is detected from what it says (`agent/acp.rs`), never looked
+  up by id.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
 - **A `UserMessage` is what the user typed** (`send_text` in `sessions.rs`). What Swarmed adds

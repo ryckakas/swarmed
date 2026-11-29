@@ -1,0 +1,101 @@
+//! What Swarmed reads of each agent's own files: one [`OwnConfig`] per agent, in one registry.
+//!
+//! An agent keeps its own MCP servers and skills in files of its own, which Swarmed reads and
+//! never writes: to show them, to give the other agents what this one has, and to give this one
+//! nothing it would have twice. Each agent whose files Swarmed reads has one implementation,
+//! beside its reader (`mcp_codex.rs`, `mcp_opencode.rs`), listed in [`own_configs`]. Adding an
+//! agent of this kind is one more implementation and one more line there; nothing else looks
+//! an agent up by its id for what is in its files.
+//!
+//! Claude Code is not here: what it has depends on the repository and the worktree, its plugins
+//! and what the user approved in it, and it says what became of each server as it starts. It
+//! stays the case of its own wherever it is read (`mcp_pool.rs`, `builtin_mcp.rs`,
+//! `mcp_own.rs`, `skills.rs`). An agent with no implementation has no files Swarmed reads: it
+//! is given every server of the others and reads the skills `skills::reads_by_default` says.
+//!
+//! What does not belong here is how an agent speaks: its modes, its effort, what it says of
+//! usage and sub-agents. That is detected from what it says (`agent/acp.rs`), never looked up
+//! by id, so that an agent the user added by hand gets it too.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use crate::mcp::McpServer;
+use crate::mcp_own::McpServerView;
+use crate::paths::Paths;
+use crate::{mcp_codex, mcp_opencode, skills};
+
+/// An agent whose own files Swarmed reads: where its MCP servers and its skills are.
+pub(crate) trait OwnConfig: Sync {
+    /// The agent's id, which front ends also know its servers and skills by.
+    fn id(&self) -> &'static str;
+
+    /// The agent's name, as it is shown.
+    fn name(&self) -> &'static str;
+
+    /// The place its servers are kept, as a sentence names it ("Codex's config.toml").
+    fn mcp_place(&self) -> &'static str;
+
+    /// Every server in its configuration, switched on or off, as a front end shows it.
+    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView>;
+
+    /// The names of every server it has, switched on or off: none is given it again.
+    fn mcp_names(&self, paths: &Paths) -> BTreeSet<String> {
+        let views = self.mcp_views(paths);
+        views.into_iter().map(|view| view.name).collect()
+    }
+
+    /// The servers it has switched on, as another agent is given them.
+    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer>;
+
+    /// The command that takes its server `name` out of `scope`, if it has one Swarmed may run.
+    /// `builtin_mcp.rs` still runs only the shapes its `remover` knows.
+    fn mcp_removal(&self, _scope: &str, _name: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The folders it keeps its skills in.
+    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf>;
+
+    /// Whether it reads the skills of `origin` by itself, so that it need not be offered them.
+    fn reads_skills(&self, origin: &str) -> bool {
+        skills::reads_by_default(self.id(), origin)
+    }
+}
+
+/// Every agent whose own files Swarmed reads. The order is the pool's: where two of them name a
+/// server alike, the one earlier here has it.
+static OWN_CONFIGS: &[&dyn OwnConfig] = &[&mcp_codex::Codex, &mcp_opencode::OpenCode];
+
+/// Every agent whose own files Swarmed reads, in the pool's order.
+pub(crate) fn own_configs() -> &'static [&'static dyn OwnConfig] {
+    OWN_CONFIGS
+}
+
+/// The agent `id`, if Swarmed reads its own files.
+pub(crate) fn own_config(id: &str) -> Option<&'static dyn OwnConfig> {
+    own_configs()
+        .iter()
+        .copied()
+        .find(|config| config.id() == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::CLAUDE;
+
+    #[test]
+    fn each_agent_is_registered_once_and_under_no_origin_taken_otherwise() {
+        let ids: Vec<&str> = own_configs().iter().map(|config| config.id()).collect();
+        let unique: BTreeSet<&str> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), ids.len(), "{ids:?}");
+        // Claude Code's and the shared skills folder's are no agent's of this kind.
+        assert!(!ids.contains(&CLAUDE), "{ids:?}");
+        assert!(!ids.contains(&skills::AGENTS), "{ids:?}");
+        for id in ids {
+            assert_eq!(own_config(id).map(OwnConfig::id), Some(id));
+        }
+        assert!(own_config(CLAUDE).is_none());
+    }
+}
