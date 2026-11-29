@@ -51,6 +51,7 @@ mod lenient;
 mod marks;
 pub mod mcp;
 mod mcp_codex;
+mod mcp_grok;
 mod mcp_opencode;
 mod mcp_own;
 mod mcp_plugins;

@@ -28,6 +28,9 @@ struct Known {
     program: &'static str,
     /// The arguments that put it into ACP mode.
     args: &'static [&'static str],
+    /// The environment variables it is started with, written into its `agents.toml` entry,
+    /// where the user can change them.
+    env: &'static [(&'static str, &'static str)],
     /// What installs it.
     install: Install,
     /// Where the models offered for it come from.
@@ -93,6 +96,7 @@ const KNOWN: &[Known] = &[
                 unless you choose otherwise.",
         program: "claude",
         args: &[],
+        env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
         models: Models::BuiltIn,
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
@@ -105,6 +109,7 @@ const KNOWN: &[Known] = &[
         about: "OpenAI's coding agent, on your ChatGPT plan or an OpenAI API key.",
         program: "codex-acp",
         args: &[],
+        env: &[],
         install: Install::Brew("codex-acp"),
         models: Models::Agent,
         sign_in: "To sign in, run `codex login` in a terminal once. Without the Codex CLI, \
@@ -117,6 +122,7 @@ const KNOWN: &[Known] = &[
         about: "An open-source coding agent that runs models from OpenRouter and other providers.",
         program: "opencode",
         args: &["acp"],
+        env: &[],
         install: Install::Brew("anomalyco/tap/opencode-v2"),
         models: Models::OpenRouter(&[
             "openrouter/openai/gpt-6.2-sol",
@@ -132,10 +138,29 @@ const KNOWN: &[Known] = &[
         about: "Google's coding agent, on your Google account: free, Google AI Pro or Ultra.",
         program: "agy",
         args: &["acp"],
+        env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
         models: Models::Agent,
         sign_in: "To sign in, run `agy` in a terminal once and sign in with Google. Versions \
                   before 1.5 cannot be run from here: `agy update` brings it up to date.",
+        built_in: false,
+    },
+    Known {
+        id: "grok",
+        name: "Grok Build",
+        about: "xAI's coding agent, on your Grok sign-in.",
+        program: "grok",
+        // `--no-leader` keeps one process per session, even with Grok's leader mode turned on.
+        args: &["--no-auto-update", "agent", "--no-leader", "stdio"],
+        env: &[
+            // Its own reviewer would otherwise decide what runs unasked, and never ask: started
+            // in ask mode, it asks Swarmed, which answers by the session's supervision.
+            ("GROK_AUTO_PERMISSION_MODE", "false"),
+        ],
+        install: Install::Script("curl -fsSL https://x.ai/cli/install.sh | bash"),
+        models: Models::Agent,
+        sign_in: "To sign in, run `grok login` in a terminal once. An xAI API key is not \
+                  enough: sessions run on that sign-in.",
         built_in: false,
     },
 ];
@@ -201,7 +226,7 @@ pub(crate) fn default_tool_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     if let Some(home) = std::env::home_dir() {
-        dirs.extend([home.join(".local/bin"), home.join(".opencode/bin")]);
+        dirs.extend([".local/bin", ".opencode/bin", ".grok/bin"].map(|dir| home.join(dir)));
     }
     dirs
 }
@@ -221,6 +246,26 @@ fn read_config(path: &Path) -> Result<Table> {
 
 fn strings(values: &[String]) -> Value {
     Value::Array(values.iter().cloned().map(Value::String).collect())
+}
+
+/// Puts `env` into the `env` table of an agent's `entry`, keeping every other variable the
+/// user gave it there.
+fn write_env(entry: &mut Table, env: &[(&str, &str)]) {
+    if env.is_empty() {
+        return;
+    }
+    let table = entry
+        .entry("env")
+        .or_insert_with(|| Value::Table(Table::new()));
+    if !table.is_table() {
+        *table = Value::Table(Table::new());
+    }
+    let Some(table) = table.as_table_mut() else {
+        return;
+    };
+    for (name, value) in env {
+        table.insert((*name).to_string(), Value::String((*value).to_string()));
+    }
 }
 
 /// The model ids in OpenRouter's answer, each with the prefix agents name the provider by.
@@ -330,7 +375,7 @@ impl Core {
             return self.agent_configure(id, None);
         }
         let args: Vec<String> = agent.args.iter().map(ToString::to_string).collect();
-        let models = agent_models::offered(&program, &args)
+        let models = agent_models::offered(&program, &args, agent.env)
             .await
             .map_err(|reason| Error::Install {
                 agent: agent.name.to_string(),
@@ -371,6 +416,7 @@ impl Core {
         entry.insert("name".into(), Value::String(agent.name.to_string()));
         entry.insert("command".into(), Value::String(command));
         entry.insert("args".into(), strings(&args));
+        write_env(entry, agent.env);
         match models {
             Some(models) => drop(entry.insert("models".into(), strings(&models))),
             None => drop(entry.entry("models").or_insert_with(|| strings(&starting))),

@@ -13,6 +13,14 @@
 //! runs to when it says it is done. Codex does not show the call that starts one, so one is
 //! made up for it. A sub-agent that is set to work again is shown again, by a call of its own.
 //! Antigravity tells of no sub-agents in either shape, so its are plain tool calls.
+//!
+//! Grok Build tells of its sub-agents in a shape of its own: its `spawn_subagent` call ends at
+//! once, `_x.ai/session_notification`s say `subagent_spawned` and `subagent_finished` with the
+//! child's session id, and the child's updates come under that id with nothing before them
+//! that announces it. Neither shape is that, so its sub-agents are plain tool calls too, and
+//! what they do is not shown (tried with Grok Build 1.0.92). When one is done, Grok takes it
+//! up in a turn of its own; it sends no `usage_update`, so such a turn ends in Swarmed only
+//! once it has been quiet for a while (`QUIET`), as for its background commands.
 
 use std::collections::HashMap;
 

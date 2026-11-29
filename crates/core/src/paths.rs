@@ -17,11 +17,15 @@ pub struct Paths {
     /// OpenCode's own configuration directory, which is only ever read, for the same reason
     /// and for the model it names as OpenCode's default, if any.
     pub opencode_config_dir: PathBuf,
+    /// Grok Build's own config file, which is only ever read, to show the MCP servers it lists;
+    /// its skills are in `skills` beside it.
+    pub grok_config: PathBuf,
 }
 
 impl Paths {
     /// The default locations, overridable with `SWARMED_DATA_DIR`, `SWARMED_WORKTREES_DIR`,
-    /// `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG` and `SWARMED_OPENCODE_CONFIG_DIR`.
+    /// `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG`, `SWARMED_OPENCODE_CONFIG_DIR` and
+    /// `SWARMED_GROK_CONFIG`.
     pub fn from_env() -> Result<Self> {
         let home = std::env::home_dir().ok_or(Error::NoHome)?;
         let data_dir = std::env::var_os("SWARMED_DATA_DIR")
@@ -34,12 +38,15 @@ impl Paths {
             .map_or_else(|| home.join(".codex/config.toml"), PathBuf::from);
         let opencode_config_dir = std::env::var_os("SWARMED_OPENCODE_CONFIG_DIR")
             .map_or_else(|| home.join(".config/opencode"), PathBuf::from);
+        let grok_config = std::env::var_os("SWARMED_GROK_CONFIG")
+            .map_or_else(|| home.join(".grok/config.toml"), PathBuf::from);
         Ok(Self {
             data_dir,
             worktrees_root,
             claude_config,
             codex_config,
             opencode_config_dir,
+            grok_config,
         })
     }
 

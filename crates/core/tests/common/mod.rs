@@ -68,6 +68,7 @@ pub fn fixture() -> Fixture {
         claude_config: root.join("claude.json"),
         codex_config: root.join("codex.toml"),
         opencode_config_dir: root.join("opencode"),
+        grok_config: root.join("grok/config.toml"),
     };
     Fixture {
         _dir: dir,

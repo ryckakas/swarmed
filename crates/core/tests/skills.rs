@@ -187,6 +187,56 @@ async fn plugins_and_the_repository_bring_skills_for_the_agents_that_would_not_r
 }
 
 #[tokio::test]
+async fn grok_build_is_offered_none_it_reads_itself_and_its_own_go_to_the_others() {
+    let fx = fixture();
+    let core = core_with_skills(&fx).await;
+    let root = fx.paths.claude_config.parent().expect("a folder");
+    let grok = fx.paths.grok_config.parent().expect("a folder");
+    skill(&grok.join("skills"), "explain", "Explain some code.");
+    let design = root.join("cache/design/1.0.0");
+    skill(&design.join("skills"), "mock-up", "Draw a screen.");
+    let installed = serde_json::json!({ "version": 2, "plugins": {
+        "design@official": [{ "scope": "user", "installPath": design }],
+    }});
+    let plugins = root.join(".claude/plugins");
+    std::fs::create_dir_all(&plugins).expect("dir");
+    std::fs::write(
+        plugins.join("installed_plugins.json"),
+        installed.to_string(),
+    )
+    .expect("writes");
+    let worktree = root.join("worktree");
+    skill(
+        &worktree.join(".claude/skills"),
+        "release",
+        "Cut a release.",
+    );
+    skill(&worktree.join(".agents/skills"), "lint", "Run the linters.");
+
+    let listed: Vec<String> = core
+        .skills()
+        .iter()
+        .map(|s| format!("{}/{}", s.origin, s.name))
+        .collect();
+    assert!(listed.contains(&"grok/explain".to_string()), "{listed:?}");
+    // It reads Claude Code's, its plugins', the shared folder's and the repository's itself:
+    // only Codex's is left to offer it.
+    assert_eq!(
+        names(&core.skills_offered("grok", Some(&worktree))),
+        ["deploy"]
+    );
+    // Its own are offered to the others.
+    assert_eq!(
+        names(&core.skills_offered("claude", None)),
+        ["deploy", "explain", "triage"]
+    );
+    assert_eq!(
+        names(&core.skills_offered("codex", None)),
+        ["review", "explain", "design:mock-up"]
+    );
+}
+
+#[tokio::test]
 async fn a_session_is_told_of_its_skills_and_handed_one_when_it_asks() {
     let fx = fixture();
     let core = Arc::new(core_with_skills(&fx).await);

@@ -6,6 +6,11 @@
 //! takes it up in a turn of its own, without saying which shell it was. So a shell is reported
 //! running until the agent starts a turn by itself or goes, and there is no stopping one: the
 //! protocol has no way to stop a single shell.
+//!
+//! Grok Build's background commands come in a shape of its own: the call ends at once with a
+//! `[bg]` title and `rawOutput.type` `BackgroundTaskStarted`, and `_x.ai/session_notification`s
+//! of `background_tasks` say how each stands. That is not read, so they are not shown as
+//! running in the background (tried with Grok Build 1.0.92).
 
 use serde_json::Value;
 

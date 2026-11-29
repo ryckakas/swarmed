@@ -14,10 +14,17 @@ use tokio::process::{ChildStdin, ChildStdout, Command};
 /// How long the agent may take to say what it offers.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
 
-/// The models `program` offers when started with `args`, as it names them. An `Err` says, in
-/// words for the user, why they could not be had.
-pub(crate) async fn offered(program: &Path, args: &[String]) -> Result<Vec<String>, String> {
-    let asking = ask(program, args);
+/// The models `program` offers when started with `args` and the variables `env`, as it names
+/// them. An `Err` says, in words for the user, why they could not be had.
+///
+/// `env` is what Swarmed starts a known agent with, so that it is asked as it runs, never the
+/// user's own variables for it.
+pub(crate) async fn offered(
+    program: &Path,
+    args: &[String],
+    env: &[(&str, &str)],
+) -> Result<Vec<String>, String> {
+    let asking = ask(program, args, env);
     let answer = tokio::time::timeout(ANSWER_TIMEOUT, asking).await;
     let opened = answer.map_err(|_| "it did not answer in time".to_string())??;
     let models = models_in(&opened);
@@ -28,12 +35,13 @@ pub(crate) async fn offered(program: &Path, args: &[String]) -> Result<Vec<Strin
 }
 
 /// Starts the agent and returns what it answers to opening a session.
-async fn ask(program: &Path, args: &[String]) -> Result<Value, String> {
+async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Value, String> {
     let cwd = std::env::temp_dir();
     let mut child = Command::new(program)
         .args(args)
         .current_dir(&cwd)
         .env("PATH", crate::shellenv::path())
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
