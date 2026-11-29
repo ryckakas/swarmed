@@ -1857,7 +1857,13 @@ pub(crate) fn account_usage(core: CoreState<'_>) -> Command<AccountUsage> {
     Ok(core.account_usage()?)
 }
 
-/// Asks the session's Claude Code for the account's usage now, and says when the question
+/// The last usage heard, kept apart by agent. No reader fetches new figures for this call.
+#[tauri::command(async)]
+pub(crate) fn account_usages(core: CoreState<'_>) -> Command<BTreeMap<String, AccountUsage>> {
+    Ok(core.account_usages()?)
+}
+
+/// Asks the session's usage reader for the account's usage now, and says when the question
 /// goes: it waits while Claude Code would answer from its own copy. The answer arrives as
 /// events.
 #[tauri::command]

@@ -17,6 +17,11 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Codex subscription usage.** Codex sessions show the plan's usage and remaining weekly
+  allowance through the coins button and context card. Opening the overview or pressing
+  **Ask again** refreshes it using your signed-in Codex CLI, without a model turn. Figures
+  stay separate from Claude Code's. `swarmed limits --agent codex` reads the last figures;
+  add `--refresh SESSION_ID` to request fresh ones.
 - **Propose changes to a plan.** Open the session's message box from a plan approval prompt,
   keep your draft, and send feedback to discuss revisions. The session stays in plan mode
   until you approve the plan, with its role restrictions still in force.

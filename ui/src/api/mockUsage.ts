@@ -48,6 +48,26 @@ export function sampleAccountUsage(): AccountUsage {
     };
 }
 
+/** Codex has its own quota figures and no Claude extra-usage balance. */
+export function sampleCodexUsage(): AccountUsage {
+    const now = seconds();
+    const windows = [
+        { kind: "codex/primary", name: "5-hour", used: 0.19, resets_at: now + 7200 },
+        { kind: "codex/secondary", name: "weekly", used: 0.63, resets_at: now + 4 * 86_400 },
+    ];
+    return {
+        windows: windows.map((window) => ({
+            ...window,
+            status: "allowed",
+            heard_at: now,
+            asked: true,
+        })),
+        extra: null,
+        billed: null,
+        pays: null,
+    };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }

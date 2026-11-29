@@ -72,6 +72,10 @@ impl AcpBackend {
 }
 
 impl AgentBackend for AcpBackend {
+    fn account_env(&self) -> crate::secrets::SecretEnv {
+        crate::secrets::SecretEnv(self.env.clone())
+    }
+
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
         let mut child = Command::new(&self.program)
             .args(&self.args)

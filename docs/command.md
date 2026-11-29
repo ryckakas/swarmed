@@ -149,7 +149,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `search` | find the sessions where something was said |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
-| `limits` | your plan's usage limits and extra usage as Claude Code last reported them in any session, with how old each figure is; asks nothing |
+| `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
 | `cleanup` | list or delete what removed tasks left behind, and snapshots: removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browser profiles of tasks that are gone |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 

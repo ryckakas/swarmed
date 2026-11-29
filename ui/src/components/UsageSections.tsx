@@ -16,7 +16,6 @@ import { type SpendBasis, sessionSpend, spendBasis } from "../spend";
 import { useAccountUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import type { Words } from "../wording";
-import { CLAUDE } from "./options";
 
 /**
  * How usage is drawn: in the context card, the figures with a thin bar under each; in the
@@ -26,9 +25,9 @@ export type UsageLook = "card" | "overview";
 
 /**
  * The plan's usage limits and the extra usage, those there are, and what the session spent.
- * The first two are the account's, as any Claude Code session last heard them, and shown only
- * for a session on `agent` Claude Code: no other agent reports them, and its account is
- * another.
+ * The first two are the account's newest figures for `agent`, shared by its sessions and
+ * kept apart from other readers. Claude's presentation stays as it was; other readers also
+ * show the allowance remaining.
  */
 export function UsageSections({
     agent,
@@ -39,11 +38,15 @@ export function UsageSections({
     events: AgentEvent[];
     look: UsageLook;
 }) {
-    const account = useAccountUsage();
-    const usage = agent === CLAUDE ? account.usage : null;
+    const account = useAccountUsage(agent);
+    const usage = account.usage;
     return (
         <>
-            <Limits windows={accountWindows(usage, account.now)} look={look} />
+            <Limits
+                windows={accountWindows(usage, account.now)}
+                look={look}
+                remaining={agent !== "claude"}
+            />
             <Extra
                 usage={usage?.extra ?? null}
                 inUse={onExtraUsageNow(usage, account.now)}
@@ -55,10 +58,18 @@ export function UsageSections({
 }
 
 /**
- * Claude Code's usage windows: how much of each is used, when it resets, and how old the
+ * The reader's usage windows: how much of each is used, when it resets, and how old the
  * figures are. One heard before the newest says its own age.
  */
-function Limits({ windows, look }: { windows: LimitWindow[]; look: UsageLook }) {
+function Limits({
+    windows,
+    look,
+    remaining,
+}: {
+    windows: LimitWindow[];
+    look: UsageLook;
+    remaining: boolean;
+}) {
     const words = useWords();
     const newest = newestHeard(windows);
     if (newest === null) {
@@ -75,9 +86,10 @@ function Limits({ windows, look }: { windows: LimitWindow[]; look: UsageLook }) 
             <dl className="context-limits">
                 {windows.map((window) => (
                     <Window
-                        key={window.name}
+                        key={window.kind}
                         window={window}
                         notes={windowNotes(window, newest, now)}
+                        remaining={remaining}
                     />
                 ))}
             </dl>
@@ -86,9 +98,14 @@ function Limits({ windows, look }: { windows: LimitWindow[]; look: UsageLook }) 
 }
 
 /** A window in the context card: its name and share, a thin bar, and when it resets. */
-function CardWindow({ window, notes }: { window: LimitWindow; notes: WindowNotes }) {
+function CardWindow({ window, notes, remaining }: WindowProps) {
+    if (remaining && window.reset) {
+        return <ResetWindow window={window} notes={notes} look="card" />;
+    }
     const percent = Math.round(window.used * 100);
-    const note = windowNote(notes);
+    const note = [windowNote(notes), remaining ? `${Math.max(0, 100 - percent)}% remaining` : null]
+        .filter(Boolean)
+        .join(" · ");
     return (
         <div className="context-limit" data-level={limitLevel(window)}>
             <dt>{capitalized(window.name)}</dt>
@@ -108,7 +125,10 @@ function CardWindow({ window, notes }: { window: LimitWindow; notes: WindowNotes
  * A window in the overview: its name and when it resets, over a bar with its share inside, and
  * under it how old its figure is, if older than the rest.
  */
-function OverviewWindow({ window, notes }: { window: LimitWindow; notes: WindowNotes }) {
+function OverviewWindow({ window, notes, remaining }: WindowProps) {
+    if (remaining && window.reset) {
+        return <ResetWindow window={window} notes={notes} look="overview" />;
+    }
     const percent = Math.round(window.used * 100);
     return (
         <div className="usage-window">
@@ -117,7 +137,30 @@ function OverviewWindow({ window, notes }: { window: LimitWindow; notes: WindowN
             <dd className="usage-window-meter">
                 <Meter share={window.used} level={limitLevel(window)} label={`${percent}%`} />
             </dd>
+            {remaining && <dd className="usage-age">{Math.max(0, 100 - percent)}% remaining</dd>}
             {notes.age && <dd className="usage-age">{notes.age}</dd>}
+        </div>
+    );
+}
+
+interface WindowProps {
+    window: LimitWindow;
+    notes: WindowNotes;
+    remaining: boolean;
+}
+
+/** A snapshot from before the reset cannot give the new window's remaining allowance. */
+function ResetWindow({
+    window,
+    notes,
+    look,
+}: Pick<WindowProps, "window" | "notes"> & { look: UsageLook }) {
+    return (
+        <div className={look === "card" ? "context-limit" : "usage-window"}>
+            <dt>{capitalized(window.name)}</dt>
+            <dd className={look === "card" ? "context-reset" : "usage-reset"}>
+                {notes.resets}. Refresh for current allowance.
+            </dd>
         </div>
     );
 }

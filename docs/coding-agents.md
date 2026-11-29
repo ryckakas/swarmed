@@ -89,9 +89,20 @@ says so. The answer lights them up for a moment, and the overview says when it c
 second, and whether the figures are new or the same as before.
 Nothing is sent to the model, so it costs nothing, and nothing is added to the conversation.
 Typing `/usage` in the session asks the same and shows the answer in the conversation. Either
-way, what Claude Code answers is kept, and every session's card and coins show it. Other agents
-report no usage, so their sessions have no coins and their card shows only what they spent.
+way, what Claude Code answers is kept, and every Claude Code session's card and coins show it.
 `swarmed limits` prints the same figures, with how old each is, and asks nothing.
+
+Codex sessions have coins and usage windows too, including the remaining allowance and reset
+time for each window the account returns. The Codex CLI must be installed and signed in with
+`codex login` to a ChatGPT plan. Opening the overview or pressing **Ask again** starts a
+short-lived `codex app-server` connection and reads the account's quota, without starting a
+model turn or the session's ACP agent. Credentials stay with Codex. The last figures remain
+visible if a refresh fails. Once a window resets, refresh to see its new allowance.
+The overview explains any failure. No timer fetches new figures, and opening
+a session or its context card fetches none. Codex sessions share their figures, separately
+from Claude Code's. `swarmed limits --agent codex` reads those last figures; add
+`--refresh SESSION_ID` with a Codex session's id to request fresh ones. Agents with no usage
+reader have no coins and show only their reported spend.
 
 Once a window is 75% used, which is when Claude Code itself starts to warn, the coins carry a
 small yellow triangle, red once a limit is used up, and their label names the window. The bars

@@ -218,6 +218,9 @@ fn usage_asked(app: &App, id: &Value) {
     let account = app.ok("account_usage", json!({}));
     assert_eq!(account["windows"][0]["kind"], "five_hour");
     assert_eq!(account["windows"][0]["used"], 0.36);
+    let accounts = app.ok("account_usages", json!({}));
+    assert_eq!(accounts["claude"], account);
+    assert_eq!(accounts["codex"]["windows"], json!([]));
 }
 
 /// Lets session `id`, which a usage limit stops, go on by itself when the limit resets, as the

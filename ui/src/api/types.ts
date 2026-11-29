@@ -1311,7 +1311,7 @@ export interface ExtraUsageHeard {
     heard_at: number;
 }
 
-/** The account's usage as any Claude Code session last heard it, which every session shows. */
+/** One agent's account usage, shared by its sessions and kept apart from other agents. */
 export interface AccountUsage {
     /** Every window heard of, each with its newest figure, by kind. */
     windows: UsageWindow[];
@@ -1514,6 +1514,10 @@ export type AgentEvent =
      * it comes with session id 0, and every session shows it.
      */
     | { type: "account_usage"; usage: AccountUsage }
+    /** A reader's normalized snapshot, also published with session id 0 for its agent. */
+    | { type: "agent_usage"; agent: string; usage: AccountUsage }
+    /** A failed refresh leaves the last figures and the session's status unchanged. */
+    | { type: "usage_read_failed"; error: string }
     /**
      * How a task's setup goes: where it is, what it printed, how it ended. It belongs to no
      * session: it comes with session id 0, and is never stored.

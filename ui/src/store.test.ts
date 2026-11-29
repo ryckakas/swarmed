@@ -987,7 +987,7 @@ describe("the account's usage", () => {
         const base = createMockApi();
         const api: Api = {
             ...base,
-            accountUsage: async () => usage(0.4),
+            accountUsages: async () => ({ claude: usage(0.4), codex: usage(0.2) }),
             overview: async () => {
                 refreshes += 1;
                 return base.overview();
@@ -997,14 +997,18 @@ describe("the account's usage", () => {
                 return () => {};
             },
         };
-        useStore.setState({ accountUsage: null });
+        useStore.setState({ accountUsages: null });
         const disconnect = connect(api);
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(useStore.getState().accountUsage).toEqual(usage(0.4));
+        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.4));
         const before = refreshes;
 
         heard(published(0, { type: "account_usage", usage: usage(0.88) }));
-        expect(useStore.getState().accountUsage).toEqual(usage(0.88));
+        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
+        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.2));
+        heard(published(0, { type: "agent_usage", agent: "codex", usage: usage(0.63) }));
+        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.63));
+        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
         // It belongs to no session: nothing is read again for it, and no transcript holds it.
         expect(refreshes).toBe(before);
         expect(useStore.getState().events[0]).toBeUndefined();
@@ -1013,22 +1017,23 @@ describe("the account's usage", () => {
 
     it("is not put back by a read that an event overtook", async () => {
         let heard: (event: SessionEvent) => void = () => {};
-        let answer: (usage: AccountUsage) => void = () => {};
+        let answer: (usage: Record<string, AccountUsage>) => void = () => {};
         const api: Api = {
             ...createMockApi(),
-            accountUsage: () => new Promise((resolve) => (answer = resolve)),
+            accountUsages: () => new Promise((resolve) => (answer = resolve)),
             onSessionEvent: async (listener) => {
                 heard = listener;
                 return () => {};
             },
         };
-        useStore.setState({ accountUsage: null });
+        useStore.setState({ accountUsages: null });
         const disconnect = connect(api);
         await new Promise((resolve) => setTimeout(resolve, 0));
         heard(published(0, { type: "account_usage", usage: usage(0.88) }));
-        answer(usage(0.4));
+        answer({ claude: usage(0.4), codex: usage(0.2) });
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(useStore.getState().accountUsage).toEqual(usage(0.88));
+        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
+        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.2));
         disconnect();
     });
 });

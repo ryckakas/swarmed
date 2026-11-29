@@ -8,6 +8,7 @@ import { scrollKey } from "../scrollSpot";
 import { snoozed, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
+import { cachedUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
@@ -62,6 +63,10 @@ export function SessionPane() {
     const home = session && findSessionHome(projects, session);
     const subView = useStore((state) => state.subView);
     const sendsToBackground = useSendsToBackground(session?.agent ?? "");
+    const reportsUsage = useStore(
+        (state) =>
+            session !== undefined && cachedUsage(state.accountUsages, session.agent) !== null,
+    );
 
     if (!(session && home)) {
         return <NewTask projects={projects} />;
@@ -90,10 +95,9 @@ export function SessionPane() {
                             events={events ?? NO_EVENTS}
                         />
                     )}
-                    {/* Only Claude Code reports the plan's usage. */}
-                    {session.agent === CLAUDE && (
+                    {reportsUsage && (
                         <UsageButton
-                            key={`usage-${session.id}`}
+                            key={`usage-${session.id}-${session.agent}`}
                             session={session}
                             events={events ?? NO_EVENTS}
                         />

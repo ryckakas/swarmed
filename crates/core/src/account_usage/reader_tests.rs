@@ -1,0 +1,200 @@
+use std::sync::Arc;
+
+use serde_json::json;
+
+use super::*;
+use crate::agent::FakeBackend;
+use crate::{AgentInfo, NewTaskOptions, Paths, SessionOptions, SessionStatus};
+
+async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
+    let dir = tempfile::tempdir().expect("creates fixture");
+    let root = dir.path();
+    let paths = Paths {
+        data_dir: root.join("data"),
+        worktrees_root: root.join("worktrees"),
+        claude_config: root.join("claude.json"),
+        codex_config: root.join("codex.toml"),
+        opencode_config_dir: root.join("opencode"),
+    };
+    let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+    core.add_agent(
+        AgentInfo {
+            id: "codex".into(),
+            name: "Codex".into(),
+            models: vec![],
+            default_model: None,
+            hears_mid_turn: false,
+            sends_to_background: false,
+        },
+        Arc::new(FakeBackend::default()),
+    );
+    let task = core
+        .chat_new("usage", &NewTaskOptions::default())
+        .await
+        .expect("creates chat");
+    let claude = core
+        .session_insert(task.id, &SessionOptions::default())
+        .expect("creates Claude session")
+        .id;
+    let codex = core
+        .session_insert(
+            task.id,
+            &SessionOptions {
+                agent: Some("codex".into()),
+                ..SessionOptions::default()
+            },
+        )
+        .expect("creates Codex session")
+        .id;
+    (dir, core, claude, codex)
+}
+
+fn snapshot() -> AccountUsage {
+    AccountUsage {
+        windows: vec![UsageWindow {
+            kind: "seven_day".into(),
+            name: "weekly".into(),
+            used: 0.63,
+            resets_at: Some(2_000_000_000),
+            status: "allowed".into(),
+            heard_at: 100,
+            asked: true,
+        }],
+        ..AccountUsage::default()
+    }
+}
+
+#[tokio::test]
+async fn providers_with_the_same_window_names_stay_apart_live_and_after_restart() {
+    let (_dir, core, claude, codex) = fixture().await;
+    let event = AgentEvent::RateLimit {
+        status: "allowed".into(),
+        resets_at: Some(2_000_000_000),
+        raw: json!({"unifiedWindows": {"seven_day": {"utilization": 0.25}}}),
+    };
+    core.live
+        .note(&core.store, claude, event)
+        .expect("records Claude report");
+    let before = core.account_usage().expect("reads Claude");
+    assert_eq!(before.windows[0].used, 0.25);
+    let mut bus = core.subscribe();
+    core.live
+        .note(
+            &core.store,
+            codex,
+            AgentEvent::AgentUsage {
+                agent: "codex".into(),
+                usage: snapshot(),
+            },
+        )
+        .expect("records Codex snapshot");
+    assert_eq!(core.account_usage().expect("reads Claude"), before);
+    assert_eq!(core.agent_usage("codex").expect("reads Codex"), snapshot());
+    let stored = bus.recv().await.expect("published after storing");
+    assert_eq!(stored.session_id, codex);
+    assert_eq!(stored.status, None);
+    assert_eq!(stored.unread, None);
+    assert_eq!(bus.recv().await.expect("published apart").session_id, 0);
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    core.session_set_agent(codex, "claude")
+        .expect("an unstarted session can switch agents");
+    let reopened =
+        Core::with_backend(core.paths.clone(), Arc::new(FakeBackend::default())).expect("reopens");
+    assert_eq!(reopened.account_usage().expect("reads Claude"), before);
+    assert_eq!(
+        reopened.agent_usage("codex").expect("reads Codex"),
+        snapshot()
+    );
+}
+
+#[tokio::test]
+async fn reader_failures_and_mismatched_snapshots_never_replace_other_accounts() {
+    let (_dir, core, claude, codex) = fixture().await;
+    core.live
+        .note(
+            &core.store,
+            codex,
+            AgentEvent::AgentUsage {
+                agent: "codex".into(),
+                usage: snapshot(),
+            },
+        )
+        .expect("records");
+    core.live
+        .note(
+            &core.store,
+            codex,
+            AgentEvent::UsageReadFailed {
+                error: "Sign in again".into(),
+            },
+        )
+        .expect("reports failure");
+    assert_eq!(
+        core.agent_usage("codex").expect("keeps last figures"),
+        snapshot()
+    );
+    assert_eq!(
+        core.session(codex).expect("exists").status,
+        SessionStatus::Idle
+    );
+    core.live
+        .note(
+            &core.store,
+            claude,
+            AgentEvent::AgentUsage {
+                agent: "claude".into(),
+                usage: AccountUsage::default(),
+            },
+        )
+        .expect("records mismatched event");
+    assert_eq!(
+        core.agent_usage("codex").expect("keeps own figures"),
+        snapshot()
+    );
+    assert_eq!(
+        core.account_usage().expect("reads Claude").windows,
+        Vec::<UsageWindow>::new()
+    );
+    assert!(core.agent_usage("other").is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn codex_reader_does_not_start_or_change_the_sessions_agent() {
+    let (_dir, core, claude, codex) = fixture().await;
+    let source = core.paths.data_dir.join("fixture");
+    let program = core.paths.data_dir.join("codex");
+    std::fs::write(&source, r#"#!/bin/sh
+IFS= read -r request
+printf '%s\n' '{"id":1,"result":{}}'
+IFS= read -r request
+IFS= read -r request
+printf '%s\n' '{"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":63,"windowDurationMins":10080}}}}'
+"#).expect("writes fixture");
+    assert!(
+        std::process::Command::new("install")
+            .args(["-m", "755"])
+            .arg(&source)
+            .arg(&program)
+            .status()
+            .expect("installs fixture")
+            .success()
+    );
+    let mut bus = core.subscribe();
+    readers::CodexReader::start(&core, codex, program).expect("starts reader");
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(5), bus.recv())
+        .await
+        .expect("reader answers")
+        .expect("published");
+    assert!(matches!(answer.event, AgentEvent::AgentUsage { .. }));
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(
+        core.session(codex).expect("exists").status,
+        SessionStatus::Idle
+    );
+    assert_eq!(core.session_events(codex).expect("reads").len(), 1);
+    assert_eq!(
+        core.session_events(claude).expect("reads"),
+        Vec::<AgentEvent>::new()
+    );
+}

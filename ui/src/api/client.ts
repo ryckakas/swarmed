@@ -788,13 +788,16 @@ export interface Api {
      * changes arrive as `account_usage` events.
      */
     accountUsage(): Promise<AccountUsage>;
+    /** Last figures by agent. Keys identify available readers; this fetches no new figures. */
+    accountUsages(): Promise<Record<string, AccountUsage>>;
     /**
-     * Asks the session's Claude Code for the account's usage now, starting it if it is not
+     * Asks the session's reader for account usage now. Claude Code starts if it is not
      * running. Returns once asked, or once the question is set to go when Claude Code's own
      * copy of the figures is old enough for it to fetch them again, and says when; the plan's
      * limits and the extra usage arrive as the session's events, with nothing in the
-     * conversation, and change the account's usage for every session. Only for a Claude Code
-     * session.
+     * conversation, and change the account's usage for its sessions. Other readers report
+     * `agent_usage` or `usage_read_failed` events without
+     * starting the session's agent.
      */
     sessionUsageRefresh(id: number): Promise<UsageAsk>;
     /**

@@ -1,5 +1,9 @@
-//! The account's usage as Claude Code reports it: shared by every session, and asked for by
-//! the user.
+//! Account usage, kept apart by agent and refreshed only when the user asks.
+//!
+//! Reader strategies own their different transports (`readers`): Claude Code's session
+//! commands and Codex's native account connection. Both front ends consume `AccountUsage`.
+//! Claude's original `account_usage` event and accessor remain Claude-only; other readers
+//! record normalized `AgentUsage` snapshots and publish them apart for their own sessions.
 //!
 //! Usage limits belong to the account, not to a session. Claude Code reports them after each
 //! turn (`rate_limit`, only some windows) and when asked (`usage_limits`, every limit, with the
@@ -15,19 +19,25 @@
 //! Nothing asks on its own, on a timer or when a figure is looked at: the user's choice, so
 //! that looking costs nothing.
 
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+mod codex;
+#[cfg(test)]
+mod reader_tests;
+mod readers;
 
-use rusqlite::params;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::agent::{AgentCommand, AgentEvent, Auth, UsageLimit};
+use crate::agent::{AgentEvent, Auth, UsageLimit};
 use crate::agents::CLAUDE;
-use crate::error::{Error, Result};
-use crate::sessions::{Live, event_from_json};
+use crate::error::Result;
+use crate::sessions::event_from_json;
 use crate::store::Store;
-use crate::usage_copy::{UsageAsk, copy_fetched_at};
+use crate::usage_copy::UsageAsk;
 use crate::{Core, lock};
 
 /// How many of the latest reports after a turn are read at start. Each lists the same few
@@ -544,26 +554,31 @@ impl Store {
     }
 }
 
-/// The account's usage as last heard, which every session shares: `None` until it is first
-/// needed, when it is read from what the sessions recorded.
+/// Each reader's latest figures, loaded from the stored events on first access.
 #[derive(Debug, Default)]
-pub(crate) struct UsageHeard(Mutex<Option<AccountUsage>>);
+pub(crate) struct UsageHeard(Mutex<BTreeMap<String, AccountUsage>>);
 
 impl UsageHeard {
     /// The usage as last heard.
     pub(crate) fn now(&self, store: &Mutex<Store>) -> Result<AccountUsage> {
+        self.for_agent(store, CLAUDE)
+    }
+
+    fn for_agent(&self, store: &Mutex<Store>, agent: &str) -> Result<AccountUsage> {
         let mut heard = lock(&self.0);
-        if let Some(usage) = heard.as_ref() {
+        if let Some(usage) = heard.get(agent) {
             return Ok(usage.clone());
         }
-        let usage = AccountUsage::read(&lock(store))?;
-        *heard = Some(usage.clone());
+        let usage = if agent == CLAUDE {
+            AccountUsage::read(&lock(store))?
+        } else {
+            lock(store).agent_usage(agent)?
+        };
+        heard.insert(agent.to_string(), usage.clone());
         Ok(usage)
     }
 
-    /// Takes in an event session `session_id` recorded, and returns the usage now if the
-    /// event changed it. Only Claude Code reports usage: the Agent Client Protocol has no
-    /// message for an account's limits, and another agent's would be another account's.
+    /// Takes in an event session `session_id` recorded and returns its provider's update.
     /// Reports are told apart by agent, not by sign-in: a session the command line runs with
     /// `--auth inherit` on another account's sign-in counts as the same account.
     pub(crate) fn hear(
@@ -571,7 +586,15 @@ impl UsageHeard {
         store: &Mutex<Store>,
         session_id: i64,
         event: &AgentEvent,
-    ) -> Option<AccountUsage> {
+    ) -> Option<AgentEvent> {
+        if let AgentEvent::AgentUsage { agent, usage } = event
+            && agent != CLAUDE
+        {
+            // The reader identifies its account. An unstarted session can change agents
+            // while a standalone reader is answering, or before another window reads it.
+            lock(&self.0).insert(agent.clone(), usage.clone());
+            return Some(event.clone());
+        }
         if !is_report(event) {
             return None;
         }
@@ -580,13 +603,17 @@ impl UsageHeard {
             return None;
         }
         let mut heard = lock(&self.0);
-        if let Some(usage) = heard.as_mut() {
-            return usage.hear(event, seconds_now()).then(|| usage.clone());
+        if let Some(usage) = heard.get_mut(CLAUDE) {
+            return usage
+                .hear(event, seconds_now())
+                .then(|| AgentEvent::AccountUsage {
+                    usage: usage.clone(),
+                });
         }
         // Read for the first time: what was recorded holds this report already.
         let usage = AccountUsage::read(&lock(store)).ok()?;
-        *heard = Some(usage.clone());
-        Some(usage)
+        heard.insert(CLAUDE.to_string(), usage.clone());
+        Some(AgentEvent::AccountUsage { usage })
     }
 }
 
@@ -598,7 +625,31 @@ impl Core {
         self.live.usage.now(&self.store)
     }
 
-    /// Asks the session's Claude Code for the account's usage as it is now, starting it with
+    /// The last usage heard for each supported agent, without asking any agent or service.
+    ///
+    /// Keys also identify which agents have a usage reader. Their figures never mix, even
+    /// when two providers use the same names for their quota windows.
+    pub fn account_usages(&self) -> Result<BTreeMap<String, AccountUsage>> {
+        readers::READERS
+            .iter()
+            .map(|(agent, _)| {
+                self.live
+                    .usage
+                    .for_agent(&self.store, agent)
+                    .map(|usage| ((*agent).to_string(), usage))
+            })
+            .collect()
+    }
+
+    /// The last usage heard for `agent`, without starting a process or fetching new figures.
+    pub fn agent_usage(&self, agent: &str) -> Result<AccountUsage> {
+        readers::reader(agent)?;
+        self.live.usage.for_agent(&self.store, agent)
+    }
+
+    /// Asks the session's usage reader for the account's usage as it is now.
+    ///
+    /// Claude Code is started with
     /// `auth` if it is not running, and says when the question goes. The answer arrives as
     /// the session's events, [`crate::agent::AgentEvent::UsageLimits`] and
     /// [`crate::agent::AgentEvent::ExtraUsage`], and changes [`Core::account_usage`] for every
@@ -609,37 +660,33 @@ impl Core {
     /// the answer is fetched after this call. A question that waits is sent by the session's
     /// agent of that moment, and by none if it no longer runs.
     ///
-    /// Only a Claude Code session can ask: no other agent reports usage. Must be called from
-    /// within a tokio runtime.
+    /// Codex asks its native app server without starting the session's agent. Its answer is
+    /// [`AgentEvent::AgentUsage`], or [`AgentEvent::UsageReadFailed`] while the last figures
+    /// remain available. Must be called from within a tokio runtime.
     pub fn session_usage_refresh(&self, id: i64, auth: Auth) -> Result<UsageAsk> {
         let session = self.session(id)?;
-        if session.agent != CLAUDE {
-            return Err(Error::UsageNotReported(session.agent));
+        if self.store().session_is_closed(id)? {
+            return Err(crate::Error::SessionClosed(id));
         }
-        self.session_start(id, auth)?;
-        let now = millis_now();
-        let ask = UsageAsk::at(copy_fetched_at(&self.paths.claude_config), now);
-        let Some(until) = ask.waits_until else {
-            self.live
-                .sender(id)?
-                .send(AgentCommand::AskUsage)
-                .map_err(|_| Error::SessionNotRunning(id))?;
-            return Ok(ask);
-        };
-        let wait = Duration::from_millis(u64::try_from(until - now).unwrap_or(0));
-        tokio::spawn(ask_after(Arc::clone(&self.live), id, wait));
-        Ok(ask)
+        readers::reader(&session.agent)?.refresh(self, id, auth)
     }
 }
 
-/// Asks session `id`'s agent for the account's usage after `wait`, the agent that runs it
-/// then. Its run is looked up when the question goes, not held meanwhile: a sender held would
-/// keep the agent's input open after it was stopped. An agent that ended meanwhile is asked
-/// nothing.
-async fn ask_after(live: Arc<Live>, id: i64, wait: Duration) {
-    tokio::time::sleep(wait).await;
-    if let Ok(sender) = live.sender(id) {
-        sender.send(AgentCommand::AskUsage).ok();
+impl Store {
+    fn agent_usage(&self, agent: &str) -> Result<AccountUsage> {
+        let text: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT event FROM session_events WHERE event LIKE '{\"type\":\"agent_usage\"%'
+                 AND json_extract(event, '$.agent') = ?1 ORDER BY id DESC LIMIT 1",
+                [agent],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(AgentEvent::AgentUsage { usage, .. }) = text.as_deref().map(event_from_json) {
+            return Ok(usage);
+        }
+        Ok(AccountUsage::default())
     }
 }
 

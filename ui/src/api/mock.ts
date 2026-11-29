@@ -48,7 +48,7 @@ import {
     withTokens,
 } from "./mockTokens";
 import { turnsApi } from "./mockTurns";
-import { heardUsage, sampleAccountUsage } from "./mockUsage";
+import { heardUsage, sampleAccountUsage, sampleCodexUsage } from "./mockUsage";
 import type {
     AccountUsage,
     Action,
@@ -2386,6 +2386,7 @@ class MockAgent {
     private readonly owed = new Set<number>();
     /** The account's usage, as every Claude Code session's reports leave it. */
     usage: AccountUsage = sampleAccountUsage();
+    otherUsage: Record<string, AccountUsage> = { codex: sampleCodexUsage() };
     /** Whether every refused turn goes on by itself when its limit resets, as the setting says. */
     continueAfterLimit = false;
     /** When Claude Code last fetched the usage, which it answers from for a minute after. */
@@ -2501,8 +2502,13 @@ class MockAgent {
         return sessions.find((session) => session.id === sessionId)?.agent;
     }
 
-    /** Takes in a Claude Code session's usage report, and tells everyone, as the core does. */
+    /** Publishes a reader's snapshot or applies a Claude report to its account. */
     private hearUsage(sessionId: number, event: AgentEvent) {
+        if (event.type === "agent_usage" && event.agent !== "claude") {
+            this.otherUsage[event.agent] = event.usage;
+            this.tell(0, event, null);
+            return;
+        }
         const usage = heardUsage(this.usage, event);
         if (usage === null || this.agentOf(sessionId) !== "claude") {
             return;
@@ -3610,8 +3616,17 @@ class MockAgent {
      */
     refreshUsage(id: number): UsageAsk {
         const asked = this.configure(id, {}) as Session;
+        if (asked.agent === "codex") {
+            this.later(
+                id,
+                { type: "agent_usage", agent: asked.agent, usage: sampleCodexUsage() },
+                null,
+                3,
+            );
+            return { waits_until: null, copy_fetched_at: null };
+        }
         if (asked.agent !== "claude") {
-            throw `only Claude Code reports usage, and this session runs \`${asked.agent}\``;
+            throw `no account usage reader is available for \`${asked.agent}\``;
         }
         const now = Date.now();
         const fetched = this.usageFetchedAt;
@@ -4516,6 +4531,7 @@ export function createMockApi(): Api {
         },
         statusLine: async (id) => scriptedStatus(settings.status_command, id),
         accountUsage: async () => agent.usage,
+        accountUsages: async () => ({ claude: agent.usage, ...agent.otherUsage }),
         sessionUsageRefresh: async (id) => agent.refreshUsage(id),
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),
         sessionContinueAtReset: async (id) => agent.continueAtReset(id),

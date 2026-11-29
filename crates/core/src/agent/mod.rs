@@ -572,6 +572,19 @@ pub enum AgentEvent {
         /// The usage now.
         usage: crate::AccountUsage,
     },
+    /// A usage reader's normalized account snapshot, recorded in the requesting session and
+    /// published again with session id 0 for every session on the same agent.
+    AgentUsage {
+        /// The agent whose account these figures belong to.
+        agent: String,
+        /// Only the quota figures, never the reader's raw account response.
+        usage: crate::AccountUsage,
+    },
+    /// A usage reader could not fetch new figures. The session's status stays as it was.
+    UsageReadFailed {
+        /// A message for the user, without raw responses or credentials.
+        error: String,
+    },
     /// HTML the agent showed the user through Swarmed's own tool. Recorded by the core, which
     /// gets it from the tool and not from the shape of the agent's call.
     View {
@@ -1157,6 +1170,12 @@ pub trait Namer: fmt::Debug + Send + Sync {
 pub trait AgentBackend: fmt::Debug + Send + Sync {
     /// Starts a session. Must be called from within a tokio runtime.
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle>;
+
+    /// The configured environment for a separate account reader, such as a custom Codex home.
+    /// Values are passed only to the reader's child process and never shown or logged.
+    fn account_env(&self) -> SecretEnv {
+        SecretEnv::default()
+    }
 
     /// The program that runs the agent with its own screen, in a terminal, for a command that
     /// has a screen only there; `None` for an agent Swarmed opens no screen of.
