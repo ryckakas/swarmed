@@ -15,6 +15,7 @@ import { splitFiles } from "../transcript";
 import { findSession, repositoryOf } from "../tree";
 import { usePastedImages } from "../usePastedImages";
 import { useWords } from "../useWords";
+import { watchedSaid } from "../watches";
 import { FileChips } from "./FileChips";
 import { SaidText } from "./SaidText";
 
@@ -188,6 +189,10 @@ function QueuedRow(props: RowProps) {
                         <p className="queue-from">
                             {scheduledSaid(message.scheduled, new Date(), "From a schedule")}
                         </p>
+                    )}
+                    {/* Its title is anyone's on GitHub: text alone. Edited, it is the user's. */}
+                    {message.watched && (
+                        <p className="queue-from">{watchedSaid(message.watched, "From a watch")}</p>
                     )}
                     <QueuedText
                         text={shown}

@@ -1,5 +1,6 @@
 // The sample repositories' GitHub issues, as the core reads them through `gh` (`issues.rs`):
-// storefront has a handful, one of them its task `shop-142`'s, bonsai-lint two, and fsum is not
+// storefront has a handful, one of them its task `shop-142`'s, bonsai-lint three, one of them
+// what the sample watch started its task `issue-57` for, and fsum is not
 // on GitHub, so its list is empty and says why. One issue's text holds HTML GitHub draws, HTML
 // it does not, an HTML comment and an image, to check what the window draws of issue text, and
 // that it says when it leaves something out.
@@ -234,6 +235,20 @@ const ISSUES: Record<string, SampleIssue[]> = {
                 hours: 70,
             },
             "Tests may nest deeper than the code they test.",
+        ),
+        // What the sample watch saw: it started the task `issue-57` (`mockWatches.ts`).
+        sample(
+            "bonsai-lint",
+            {
+                number: 57,
+                title: "no-unused crashes on an empty file",
+                state: "open",
+                labels: ["bug"],
+                assignees: [],
+                author: "lee",
+                hours: 26,
+            },
+            "Running `bonsai-lint` on an empty `.rs` file panics in `no-unused`.",
         ),
     ],
 };

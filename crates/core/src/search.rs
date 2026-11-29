@@ -193,6 +193,7 @@ mod tests {
             at_reset: false,
             from_session: None,
             scheduled: None,
+            watched: None,
         };
         assert_eq!(said(&typed), Some(("hello", true)));
         let reply = AgentEvent::Text {

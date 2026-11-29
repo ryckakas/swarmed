@@ -150,9 +150,9 @@ into one feature's details has them moved to that module.
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what acts by itself (sending
   messages, stopping agents: `continue_after_limit`, the put-away rules), and what holds secrets.
-  The one exception: a schedule sends by itself, but is only proposed, made on the user's yes
-  (`schedules.rs`). An environment's variable values are never told to an agent, only their names.
-  `ENVIRONMENT_GUIDE` stays true as hooks and their variables change.
+  The one exception: a schedule or a watch sends by itself, but is only proposed, made on the
+  user's yes (`schedules.rs`, `watches.rs`). An environment's variable values are never told to
+  an agent, only their names. `ENVIRONMENT_GUIDE` stays true as hooks and their variables change.
 - **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
   tools, `start_task` and `show_browser` are asked about; a session with a role uses its session
   tools unasked, but for a start in plan mode (`roles::uses_unasked`).
@@ -233,8 +233,9 @@ into one feature's details has them moved to that module.
 - **The user's own `gh`, no token.** Pull requests, checks, merges and issues are asked of the
   user's `gh`; Swarmed holds no GitHub token. No `gh`, not on GitHub or signed out means none,
   said why, never an error (`pulls.rs`, `issues.rs`). Nothing asks `gh` on a timer but the
-  house's follower (`following.rs`); every reading goes through `pull_take_in`, so a change is
-  said once.
+  house's followers (`following.rs`, and `watches.rs` for repositories with a watch). Every
+  reading of a pull request goes through `pull_take_in`, so a change is said once; a watch's
+  readings do not, and move its `seen` on by compare-and-set instead.
 - **Work leaves the worktree only when asked** (`publish.rs`): commit, push and pull request are
   each a step the user takes, by their own git and `gh`, as them. Nothing is added to either.
 - **Follow the branch the worktree is on** (`git::current_branch`): what is shown, pushed and

@@ -145,7 +145,7 @@ impl Core {
         let handed = Handed {
             first,
             parent: Some(from),
-            scheduled: None,
+            origin: crate::sessions::Origin::default(),
         };
         let starting = self.task_start_handed(
             &project.name,

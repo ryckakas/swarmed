@@ -485,10 +485,17 @@ pub enum Error {
     /// to do (`schedules.rs`).
     #[error("{0}")]
     ScheduleInvalid(String),
-    /// What a schedule goes into, a task or a repository, is not there, or was removed
-    /// (`schedules.rs`).
-    #[error("{0} is not there any more: choose where the schedule goes again")]
+    /// What a schedule or a watch sends into, a task or a repository, is not there, or was
+    /// removed (`schedules.rs`, `watches.rs`).
+    #[error("{0} is not there any more: choose where it goes again")]
     ScheduleNowhere(String),
+    /// No watch has this id (`watches.rs`).
+    #[error("watch {0} not found: list the watches to see which there are")]
+    WatchNotFound(i64),
+    /// A watch's repository, what it looks for, its prompt's places, its limit or where it
+    /// sends cannot be used; says why, and what to do (`watches.rs`).
+    #[error("{0}")]
+    WatchInvalid(String),
     /// The session's agent has not been started, or has exited.
     #[error("session {0} is not running")]
     SessionNotRunning(i64),

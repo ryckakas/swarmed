@@ -111,6 +111,8 @@ describe("a folded task", () => {
             // A planner and those working for it, and one more for it in a task of its own.
             { ...some, count: 4, status: "idle", background: nothing },
             { ...some, count: 1, status: "idle", background: nothing },
+            // The one a watch started for an issue.
+            { ...some, count: 1, status: "idle", background: nothing },
         ]);
     });
 
@@ -133,7 +135,7 @@ describe("a folded task", () => {
                 task.id === 2 ? { ...task, archived: true } : task,
             ),
         }));
-        expect(stillListed([...folded, 9], archived)).toEqual([1, 4]);
+        expect(stillListed([...folded, 99], archived)).toEqual([1, 4]);
     });
 
     it("says it has no sessions only with none open or closed, and not while set up", () => {
@@ -405,7 +407,7 @@ describe("lookups", () => {
         const [storefront, bonsai] = sampleProjects();
         const status = (task: Task) => taskStatus(task, NOW);
         expect(storefront?.tasks.map(status)).toEqual(["waiting", "idle", null, "idle"]);
-        expect(bonsai?.tasks.map(status)).toEqual(["errored", "idle", "idle"]);
+        expect(bonsai?.tasks.map(status)).toEqual(["errored", "idle", "idle", "idle"]);
     });
 });
 
@@ -555,10 +557,11 @@ describe("whom a session can work for", () => {
         const projects = sample();
         // The rule engine's architect (9) over the parser (10) and the port (12), the parser
         // over its tests (11), and the architect over the docs, in a task of their own (13).
+        // The session a watch started (15) is in the repository too.
         const parser = sampled(projects, 10);
-        expect(ids(parentChoices(projects, parser))).toEqual([9, 12, 4, 5, 13]);
+        expect(ids(parentChoices(projects, parser))).toEqual([9, 12, 4, 5, 13, 15]);
         const planner = sampled(projects, 9);
-        expect(ids(parentChoices(projects, planner))).toEqual([4, 5]);
+        expect(ids(parentChoices(projects, planner))).toEqual([4, 5, 15]);
     });
 
     it("is offered in a menu with nobody first and the current one kept", () => {

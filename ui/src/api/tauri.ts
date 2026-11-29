@@ -65,6 +65,7 @@ import type {
     UpdateState,
     Usage,
     UsageAsk,
+    Watch,
 } from "./types";
 
 /** The real app: commands and events of the Tauri shell in crates/app. */
@@ -108,6 +109,11 @@ export const tauriApi: Api = {
     schedulePause: (id, paused) => invoke<Schedule[]>("schedule_pause", { id, paused }),
     scheduleRemove: (id) => invoke<Schedule[]>("schedule_remove", { id }),
     scheduleRunNow: (id) => invoke<void>("schedule_run_now", { id }),
+    watches: () => invoke<Watch[]>("watches"),
+    watchAdd: (watch) => invoke<Watch[]>("watch_add", { watch }),
+    watchEdit: (id, watch) => invoke<Watch[]>("watch_edit", { id, watch }),
+    watchPause: (id, paused) => invoke<Watch[]>("watch_pause", { id, paused }),
+    watchRemove: (id) => invoke<Watch[]>("watch_remove", { id }),
     usage: () => invoke<Usage>("usage"),
     cleanup: () => invoke<Cleanup>("cleanup"),
     cleanupClean: (kind, keys, atRisk) => invoke<Cleaned>("cleanup_clean", { kind, keys, atRisk }),

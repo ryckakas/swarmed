@@ -916,3 +916,67 @@ describe("the mock's schedules", () => {
         expect(started[0]).toMatchObject({ type: "user_message", scheduled: { schedule: fresh } });
     });
 });
+
+describe("the mock's watches", () => {
+    const start = { agent: null, model: null, supervision: "auto" as const, effort: null };
+    const issues = (prompt = "Look at {{issue.title}}") => ({
+        project_id: 2,
+        looks_for: { kind: "issues" as const, label: "bug" },
+        prompt,
+        target: { kind: "new_task" as const, project_id: 2, start },
+        per_hour: 3,
+    });
+
+    it("start with one that started a task, its first message marked, and one paused", async () => {
+        const api = createMockApi();
+        const [bugs, failed] = await api.watches();
+        expect(bugs).toMatchObject({ project: "bonsai-lint", where: "A new task in bonsai-lint" });
+        expect(bugs?.started).toHaveLength(1);
+        expect(bugs?.started[0]).toMatchObject({ went: "Started task issue-57", task_id: 9 });
+        const task = (await api.overview())
+            .flatMap((project) => project.tasks)
+            .find((one) => one.id === bugs?.started[0]?.task_id);
+        expect(task).toMatchObject({ name: "issue-57", issue: 57 });
+        const [first] = await api.sessionEvents(bugs?.started[0]?.session_id ?? 0);
+        // Recorded as the prompt was written, places and all, with what started it.
+        expect(first).toMatchObject({
+            type: "user_message",
+            text: expect.stringContaining("{{issue.title}}"),
+            watched: { watch: 1, kind: "issue", number: 57 },
+        });
+        expect(failed?.paused).toBe("Paused by you");
+    });
+
+    it("refuse what the core refuses", async () => {
+        const api = createMockApi();
+        await expect(api.watchAdd(issues("  "))).rejects.toThrow("empty");
+        await expect(api.watchAdd(issues("Fix {{run.url}}"))).rejects.toThrow(
+            "is not a place this watch can fill in",
+        );
+        await expect(api.watchAdd({ ...issues(), per_hour: 21 })).rejects.toThrow("1 to 20");
+        const elsewhere = { kind: "session" as const, session_id: 3 };
+        await expect(api.watchAdd({ ...issues(), target: elsewhere })).rejects.toThrow(
+            "only within the repository",
+        );
+    });
+
+    it("are added, changed, paused, resumed and removed, each told as a change", async () => {
+        const api = createMockApi();
+        const told: SessionEvent[] = [];
+        await api.onSessionEvent((event) => told.push(event));
+        const added = (await api.watchAdd(issues())).at(-1);
+        const id = added?.id ?? 0;
+        expect(added).toMatchObject({ looked_at: null, look: null, started: [] });
+        const labelled = { kind: "issues" as const, label: "crash" };
+        const edited = await api.watchEdit(id, { ...issues(), looks_for: labelled });
+        expect(edited.find((one) => one.id === id)?.looks_for).toEqual(labelled);
+        const paused = await api.watchPause(id, true);
+        expect(paused.find((one) => one.id === id)?.paused).toBe("Paused by you");
+        const resumed = (await api.watchPause(id, false)).find((one) => one.id === id);
+        expect(resumed).toMatchObject({ paused: null, look: expect.stringContaining("stock") });
+        expect((await api.watchRemove(id)).some((one) => one.id === id)).toBe(false);
+        const changed = { session_id: 0, event: { type: "config_changed", kind: "watch" } };
+        expect(told.filter((event) => JSON.stringify(event).includes('"watch"'))).toHaveLength(5);
+        expect(told).toContainEqual(expect.objectContaining(changed));
+    });
+});

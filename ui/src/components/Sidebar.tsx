@@ -120,8 +120,8 @@ export function Sidebar() {
                 <button
                     type="button"
                     className="schedules-button"
-                    aria-label="Schedules"
-                    title="Schedules: prompts sent at a time, or again and again"
+                    aria-label="Schedules and watches"
+                    title="Schedules and watches"
                     onClick={() => showSchedules(true)}
                 >
                     <svg viewBox="0 0 16 16" aria-hidden="true">

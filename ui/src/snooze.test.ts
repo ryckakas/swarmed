@@ -108,6 +108,15 @@ describe("a snoozed session", () => {
         // Nor is one a schedule sent.
         const scheduled = { schedule: 1, due: 1_800_000_000, late: false };
         expect(wakesSnoozed({ ...typed, scheduled }, "working")).toBe(false);
+        // Nor one a watch sent for what it saw on GitHub.
+        const watched = {
+            watch: 3,
+            kind: "issue" as const,
+            number: 12,
+            url: "https://github.com/o/r/issues/12",
+            title: "Login loops",
+        };
+        expect(wakesSnoozed({ ...typed, watched }, "working")).toBe(false);
         const asked = {
             type: "permission_request" as const,
             request_id: "r",

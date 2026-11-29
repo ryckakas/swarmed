@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Schedule } from "../api/types";
+import type { Schedule, Watch } from "../api/types";
 import { inListOrder, lastSaid, missedSaid, nextSaid, pausable, ruleSaid } from "../schedules";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Dialog } from "./Dialog";
+import { WatchRow } from "./WatchRows";
 
 /** What Run now says of when the run goes, as the core runs it. */
 const RUN_NOW_SAID = "Goes within seconds while Swarmed runs.";
@@ -13,63 +14,80 @@ const RUN_NOW_SAID = "Goes within seconds while Swarmed runs.";
 const CLOCK_MS = 60_000;
 
 /**
- * The schedules, opened from the button beside New task: the one place they are listed. Each
- * says its prompt, where it goes, when, when next, how its last run went and what it missed or
- * why it is paused, with Pause or Resume, Run now, Edit and Remove. Add schedule opens the
- * editor (`ScheduleDialog`), over this list.
+ * The schedules and the watches, opened from the button beside New task: the one place they are
+ * listed, in two sections, each with its own Add. A schedule says its prompt, where it goes,
+ * when, when next, how its last run went and what it missed or why it is paused, with Pause or
+ * Resume, Run now, Edit and Remove. A watch says what it looks for and where, its limit, its last
+ * look, what it started and why it is paused, with Pause or Resume, Edit and Remove (`WatchRows`).
+ * Add opens the editor (`ScheduleDialog`, `WatchDialog`), over this list.
  */
 export function SchedulesDialog() {
     const open = useStore((state) => state.schedulesOpen);
-    return open ? <ScheduleList /> : null;
+    return open ? <SchedulesAndWatches /> : null;
 }
 
-function ScheduleList() {
+function SchedulesAndWatches() {
+    const showSchedules = useStore((state) => state.showSchedules);
+    const [problem, setProblem] = useState<string | null>(null);
+    return (
+        <Dialog
+            title="Schedules and watches"
+            size="medium"
+            closeOnBackdrop
+            onClose={() => showSchedules(false)}
+            problem={problem}
+        >
+            <ScheduleList onProblem={setProblem} />
+            <WatchList onProblem={setProblem} />
+        </Dialog>
+    );
+}
+
+/** What a section says went wrong; `null` once something went well. */
+interface SectionProps {
+    onProblem(problem: string | null): void;
+}
+
+function ScheduleList({ onProblem }: SectionProps) {
     const schedules = useStore((state) => state.schedules);
     const readSchedules = useStore((state) => state.readSchedules);
-    const showSchedules = useStore((state) => state.showSchedules);
     const askToSchedule = useStore((state) => state.askToSchedule);
-    const [problem, setProblem] = useState<string | null>(null);
     // The schedule Run now was last pressed for, which says when it goes.
     const [ranNow, setRanNow] = useState<number | null>(null);
     const now = new Date(useNow(true, CLOCK_MS));
 
     // Read as it opens; every change after, here or elsewhere, is heard and read again.
     useEffect(() => {
-        readSchedules(api).catch((error: unknown) => setProblem(String(error)));
-    }, [readSchedules]);
+        readSchedules(api).catch((error: unknown) => onProblem(String(error)));
+    }, [readSchedules, onProblem]);
 
     const took = (answer: Promise<Schedule[]>) =>
         readSchedules(api, answer).then(
-            () => setProblem(null),
-            (error: unknown) => setProblem(String(error)),
+            () => onProblem(null),
+            (error: unknown) => onProblem(String(error)),
         );
     const runNow = (id: number) =>
         api.scheduleRunNow(id).then(
             () => {
-                setProblem(null);
+                onProblem(null);
                 setRanNow(id);
             },
-            (error: unknown) => setProblem(String(error)),
+            (error: unknown) => onProblem(String(error)),
         );
     const listed = inListOrder(schedules ?? []);
     return (
-        <Dialog
-            title="Schedules"
-            size="medium"
-            closeOnBackdrop
-            onClose={() => showSchedules(false)}
-            problem={problem}
-            actions={
+        <section className="schedules-section" aria-label="Schedules">
+            <div className="schedules-head">
+                <h3>Schedules</h3>
                 <button
                     type="button"
-                    className="button button-primary"
-                    data-dialog-start={listed.length === 0 ? "" : undefined}
+                    className="button"
+                    data-dialog-start=""
                     onClick={() => askToSchedule({ editing: null, fromBox: null })}
                 >
                     Add schedule
                 </button>
-            }
-        >
+            </div>
             {schedules !== null && listed.length === 0 && (
                 <p className="schedules-empty">
                     A schedule sends a prompt at a time, or again and again, into a session or a new
@@ -102,7 +120,68 @@ function ScheduleList() {
                     </ul>
                 </>
             )}
-        </Dialog>
+        </section>
+    );
+}
+
+function WatchList({ onProblem }: SectionProps) {
+    const watches = useStore((state) => state.watches);
+    const readWatches = useStore((state) => state.readWatches);
+    const askToWatch = useStore((state) => state.askToWatch);
+    const now = new Date(useNow(true, CLOCK_MS));
+
+    // Read as it opens; every change and look after, here or elsewhere, is heard and read again.
+    useEffect(() => {
+        readWatches(api).catch((error: unknown) => onProblem(String(error)));
+    }, [readWatches, onProblem]);
+
+    const took = (answer: Promise<Watch[]>) =>
+        readWatches(api, answer).then(
+            () => onProblem(null),
+            (error: unknown) => onProblem(String(error)),
+        );
+    const listed = watches ?? [];
+    return (
+        <section className="schedules-section" aria-label="Watches">
+            <div className="schedules-head">
+                <h3>Watches</h3>
+                <button
+                    type="button"
+                    className="button"
+                    onClick={() => askToWatch({ editing: null })}
+                >
+                    Add watch
+                </button>
+            </div>
+            {watches !== null && listed.length === 0 && (
+                <p className="schedules-empty">
+                    A watch starts a prompt when something happens on GitHub: a failed run, a new
+                    issue or a new pull request.
+                </p>
+            )}
+            {listed.length > 0 && (
+                <>
+                    <p className="schedules-hint">
+                        Watches look every few minutes while Swarmed runs, with your own gh, and
+                        start only what appears after they were made.
+                    </p>
+                    <ul className="schedule-list">
+                        {listed.map((watch) => (
+                            <WatchRow
+                                key={watch.id}
+                                watch={watch}
+                                now={now}
+                                onPause={() =>
+                                    void took(api.watchPause(watch.id, watch.paused === null))
+                                }
+                                onEdit={() => askToWatch({ editing: watch })}
+                                onRemove={() => void took(api.watchRemove(watch.id))}
+                            />
+                        ))}
+                    </ul>
+                </>
+            )}
+        </section>
     );
 }
 

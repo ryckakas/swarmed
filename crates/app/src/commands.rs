@@ -25,11 +25,12 @@ use swarmed_core::{
     ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice, FileChange,
     FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail, IssueFilter,
     IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport, MergeRules,
-    MergeWhen, MouseInput, NewSchedule, NewTaskOptions, PickedElement, Project, ProjectOverview,
-    Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions, RewindCheck, RewindDone, Role,
-    Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, Skill,
-    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
-    TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, hooks,
+    MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, PickedElement, Project,
+    ProjectOverview, Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -826,6 +827,37 @@ pub(crate) fn schedule_remove(core: CoreState<'_>, id: i64) -> Command<Vec<Sched
 #[tauri::command]
 pub(crate) fn schedule_run_now(core: CoreState<'_>, id: i64) -> Command<()> {
     Ok(core.schedule_run_now(id)?)
+}
+
+/// Every watch, oldest first, with where each goes in words and what it started.
+#[tauri::command(async)]
+pub(crate) fn watches(core: CoreState<'_>) -> Command<Vec<Watch>> {
+    Ok(core.watches()?)
+}
+
+/// Keeps a new watch, whose first look takes stock; returns every watch.
+#[tauri::command]
+pub(crate) fn watch_add(core: CoreState<'_>, watch: NewWatch) -> Command<Vec<Watch>> {
+    Ok(core.watch_add(&watch)?)
+}
+
+/// Gives a watch a new repository, kind, prompt, place and limit; returns every watch.
+#[tauri::command]
+pub(crate) fn watch_edit(core: CoreState<'_>, id: i64, watch: NewWatch) -> Command<Vec<Watch>> {
+    Ok(core.watch_edit(id, &watch)?)
+}
+
+/// Pauses a watch, or with `paused` false lets it look again, taking stock first; returns
+/// every watch.
+#[tauri::command]
+pub(crate) fn watch_pause(core: CoreState<'_>, id: i64, paused: bool) -> Command<Vec<Watch>> {
+    Ok(core.watch_pause(id, paused)?)
+}
+
+/// Deletes a watch; returns every watch left.
+#[tauri::command]
+pub(crate) fn watch_remove(core: CoreState<'_>, id: i64) -> Command<Vec<Watch>> {
+    Ok(core.watch_remove(id)?)
 }
 
 /// Puts a mark on a session, or takes it off when `colour` is `none`.

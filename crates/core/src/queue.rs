@@ -32,7 +32,7 @@ use crate::paths::Paths;
 use crate::sessions::{Live, Origin, Told, is_busy_status, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
-use crate::{Core, Scheduled, lock};
+use crate::{Core, Scheduled, Watched, lock};
 
 /// A message waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +53,14 @@ pub struct QueuedMessage {
     /// busy. Absent from what the user wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled: Option<Scheduled>,
+    /// What a watch saw on GitHub that put it there (`watches.rs`): `text` is the prompt as
+    /// the user wrote it. Absent from what the user wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watched: Option<Watched>,
+    /// What the agent is told in place of `text`: a watch's prompt filled in. Never sent to a
+    /// front end, and gone once the user edits the message.
+    #[serde(skip)]
+    pub(crate) filled: Option<String>,
 }
 
 impl QueuedMessage {
@@ -62,6 +70,8 @@ impl QueuedMessage {
             at_reset: self.at_reset,
             from_session: self.from_session,
             scheduled: self.scheduled,
+            watched: self.watched.clone(),
+            filled: self.filled.clone(),
         }
     }
 }
@@ -138,13 +148,15 @@ impl Queues {
     }
 
     /// Puts a message last in the queue, from whom `origin` says: behind what waits already,
-    /// what the user queued among it.
-    pub(crate) fn push(&self, session: i64, text: &str, origin: Origin) {
+    /// what the user queued among it. Returns the id it waits by.
+    pub(crate) fn push(&self, session: i64, text: &str, origin: Origin) -> u64 {
         let message = self.message(text, origin);
+        let id = message.id;
         lock(&self.waiting)
             .entry(session)
             .or_default()
             .push(message);
+        id
     }
 
     /// Puts a message first in the queue, ahead of those waiting, from whom `origin` says.
@@ -174,7 +186,14 @@ impl Queues {
             at_reset: origin.at_reset,
             from_session: origin.from_session,
             scheduled: origin.scheduled,
+            watched: origin.watched,
+            filled: origin.filled,
         }
+    }
+
+    /// Whether message `id` still waits in the session's queue.
+    pub(crate) fn holds(&self, session: i64, id: u64) -> bool {
+        self.list(session).iter().any(|message| message.id == id)
     }
 
     /// Whether a message schedule `schedule` put there waits in the session's queue.
@@ -200,6 +219,8 @@ impl Queues {
             message.at_reset = false;
             message.from_session = None;
             message.scheduled = None;
+            message.watched = None;
+            message.filled = None;
         }
     }
 
@@ -338,10 +359,12 @@ impl Queues {
 
     /// Puts `text` last in the session's queue as the message it keeps for its task's setup,
     /// from whom `origin` says, and keeps it in the database until it goes. The database keeps
-    /// the text alone: after a restart it is the user's again (`keep_again`).
+    /// the text, and what a watch saw if one sent it, never what its agent is told in its place:
+    /// after a restart a watch's prompt goes unfilled, with the line that names what it saw
+    /// (`Origin::kept_again`), and any other as the user's own (`keep_again`).
     fn keep(&self, store: &Mutex<Store>, session: i64, text: &str, origin: Origin) -> Result<()> {
         let mut kept = lock(&self.kept);
-        lock(store).session_keep_setup_prompt(session, Some(text))?;
+        lock(store).session_keep_setup_prompt(session, Some(text), origin.watched.as_ref())?;
         let message = self.message(text, origin);
         kept.insert(session, message.id);
         lock(&self.waiting)
@@ -358,10 +381,10 @@ impl Queues {
         if kept.contains_key(&session) {
             return Ok(false);
         }
-        let Some(text) = lock(store).session_setup_prompt(session)? else {
+        let Some((text, watched)) = lock(store).session_setup_kept(session)? else {
             return Ok(false);
         };
-        let message = self.message(&text, Origin::default());
+        let message = self.message(&text, Origin::kept_again(&text, watched));
         kept.insert(session, message.id);
         lock(&self.waiting)
             .entry(session)
@@ -378,7 +401,7 @@ impl Queues {
         if kept.get(&session) != Some(&id) {
             return Ok(false);
         }
-        lock(store).session_keep_setup_prompt(session, None)?;
+        lock(store).session_keep_setup_prompt(session, None, None)?;
         kept.remove(&session);
         Ok(true)
     }
@@ -408,7 +431,8 @@ impl Queues {
         }
         let kept = lock(&self.kept);
         if kept.get(&session) == Some(&id) {
-            lock(store).session_keep_setup_prompt(session, Some(text))?;
+            // Edited, it is the user's own: what a watch saw goes.
+            lock(store).session_keep_setup_prompt(session, Some(text), None)?;
         }
         Ok(())
     }
@@ -442,8 +466,8 @@ pub(crate) fn wait_again(store: &Mutex<Store>, live: &Live, session: i64, told: 
         return;
     }
     for message in told.iter().rev() {
-        let origin = Origin::from_session(message.from_session);
-        live.queues.push_front(session, &message.typed, origin);
+        live.queues
+            .push_front(session, &message.typed, message.origin.clone());
     }
     // An error only means the session is gone, and its queue with it.
     publish(store, live, session).ok();
@@ -734,13 +758,16 @@ impl Core {
         };
         // The pull requests and issues it mentions as they are now, as when it is sent.
         let text = fresh_list(&taken.text, &self.live.github);
+        // A watch's prompt is told filled in; what is recorded is what was written.
+        let origin = taken.origin();
+        let filled = origin.filled.clone().unwrap_or_else(|| text.clone());
         // A skill the agent would not know by name is told as what it says, like any message
         // that calls one; what is recorded is what was typed.
-        let called = skill_called(&self.store, &self.paths, id, &text);
+        let called = skill_called(&self.store, &self.paths, id, &filled);
         let message = Told {
-            sent: called.unwrap_or_else(|| text.clone()),
+            sent: called.unwrap_or(filled),
             typed: text,
-            from_session: taken.from_session,
+            origin,
         };
         let told = self.live.tell(id, message);
         if told.is_err() {
@@ -835,15 +862,43 @@ mod tests {
             scheduled: Some(scheduled),
             ..Origin::default()
         };
-        queues.push(1, "Run the flaky tests", origin);
+        queues.push(1, "Run the flaky tests", origin.clone());
         let waiting = queues.list(1);
         assert_eq!(waiting[1].scheduled, Some(scheduled));
         assert_eq!(waiting[1].origin(), origin);
+        assert!(queues.holds(1, waiting[1].id));
         assert!(queues.holds_scheduled(1, 5));
         assert!(!queues.holds_scheduled(1, 6));
         queues.edit(1, waiting[1].id, "Run the flaky tests twice");
         assert_eq!(queues.list(1)[1].scheduled, None);
         assert!(!queues.holds_scheduled(1, 5));
+    }
+
+    #[test]
+    fn a_watched_message_keeps_what_its_agent_is_told_until_the_user_changes_it() {
+        let queues = Queues::default();
+        let watched = Watched {
+            watch: 3,
+            kind: crate::WatchedKind::Issue,
+            number: 12,
+            url: "https://github.com/o/r/issues/12".to_string(),
+            title: "Login loops".to_string(),
+        };
+        let origin = Origin {
+            watched: Some(watched.clone()),
+            filled: Some("Fix <github_data>Login loops</github_data>".to_string()),
+            ..Origin::default()
+        };
+        let id = queues.push(1, "Fix {{issue.title}}", origin.clone());
+        let waiting = queues.list(1);
+        assert_eq!(waiting[0].origin(), origin);
+        // A front end hears what started it, never what the agent is told.
+        let shown = serde_json::to_value(&waiting[0]).expect("writes");
+        assert_eq!(shown["watched"]["number"], 12);
+        assert!(shown.get("filled").is_none(), "{shown}");
+        queues.edit(1, id, "Fix it my way");
+        let edited = &queues.list(1)[0];
+        assert_eq!((&edited.watched, &edited.filled), (&None, &None));
     }
 
     #[test]

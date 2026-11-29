@@ -26,8 +26,9 @@
 //! - **Never while work goes on:** a session at work or waiting for the user, work an agent
 //!   left running, a session another Swarmed runs, a session that goes on by itself when a
 //!   usage limit resets, a session snoozed until a time to come (the user asked to be reminded
-//!   of it: `snooze.rs`), a setup under way, or a schedule that runs and points at the task or
-//!   one of its sessions (`schedules.rs`). The next look tries again.
+//!   of it: `snooze.rs`), a setup under way, or a schedule that runs or a watch that looks and
+//!   points at the task or one of its sessions (`schedules.rs`, `watches.rs`). The next look
+//!   tries again.
 //! - **One Swarmed looks**, the one that keeps house ([`follow_put_away`]), once a minute.
 //! - **Every front end follows:** a change is published as [`AgentEvent::TreeChanged`], and
 //!   another Swarmed sees the row change (`elsewhere.rs`).
@@ -397,8 +398,8 @@ impl Core {
 
     /// Whether work goes on in `task`: a session at work, waiting for the user, run by another
     /// Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work an agent
-    /// left running, its setup, or a schedule that runs and points at it or one of its sessions
-    /// (`schedules.rs`).
+    /// left running, its setup, or a schedule that runs or a watch that looks and points at it
+    /// or one of its sessions (`schedules.rs`, `watches.rs`).
     fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
@@ -406,7 +407,8 @@ impl Core {
             self.setting_up(task),
             Some(SettingUp::Here { .. } | SettingUp::Elsewhere)
         );
-        let scheduled = self.store().schedule_live_into_task(task.id)?;
+        let scheduled = self.store().schedule_live_into_task(task.id)?
+            || self.store().watch_live_into_task(task.id)?;
         Ok(busy || setting_up || scheduled || self.background_running(task.id)?)
     }
 

@@ -19,6 +19,7 @@ import type {
     Template,
     TerminalConfig,
     UpdateState,
+    Watch,
 } from "./api/types";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
@@ -61,6 +62,7 @@ import {
 import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
+import type { WatchAsk } from "./watches";
 
 /** The parts the settings are divided into, in the order their tabs are listed. */
 export const SETTINGS_TABS = [
@@ -529,6 +531,16 @@ interface State {
     /** What the schedule editor is open on: a schedule to change, or a new one; `null` if shut. */
     scheduling: ScheduleAsk | null;
     askToSchedule(ask: ScheduleAsk | null): void;
+    /** The watches, as the core last said; `null` until they are read. */
+    watches: Watch[] | null;
+    /**
+     * Reads the watches again, or takes `answer`, a change's answer, in their place, the answers
+     * taken in the order they were asked, as the schedules' are.
+     */
+    readWatches(api: Api, answer?: Promise<Watch[]>): Promise<void>;
+    /** What the watch editor is open on: a watch to change, or a new one; `null` if shut. */
+    watching: WatchAsk | null;
+    askToWatch(ask: WatchAsk | null): void;
     /** Whether the search across conversations is open. */
     searchOpen: boolean;
     showSearch(open: boolean): void;
@@ -638,6 +650,7 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "pull_read",
     "task_removed",
     "schedule_paused",
+    "watch_paused",
 ]);
 
 /**
@@ -1513,6 +1526,10 @@ export const useStore = create<State>((set, get) => ({
     showSchedules: (open) => set({ schedulesOpen: open }),
     scheduling: null,
     askToSchedule: (ask) => set({ scheduling: ask }),
+    watches: null,
+    readWatches: (api, answer) => takeWatches(answer ?? api.watches()),
+    watching: null,
+    askToWatch: (ask) => set({ watching: ask }),
     searchOpen: false,
     showSearch: (open) => set({ searchOpen: open }),
     inboxOpen: false,
@@ -1685,6 +1702,18 @@ async function takeSchedules(answer: Promise<Schedule[]>) {
     }
 }
 
+/** Every list of watches, read or answered to a change, taken in the order asked. */
+const watchAnswers = answersInOrder();
+
+/** Keeps the watches `answer` gives, unless an answer asked for later was kept before it. */
+async function takeWatches(answer: Promise<Watch[]>) {
+    const read = watchAnswers.ask();
+    const watches = await answer;
+    if (watchAnswers.takes(read)) {
+        useStore.setState((state) => ({ watches: unlessSame(state.watches, watches) }));
+    }
+}
+
 /**
  * Asks the core about the user's stylesheet, by reading, saving or accepting it, and keeps the
  * answer only if none asked for later was kept before it: a read begun before an acceptance
@@ -1747,9 +1776,10 @@ function heardOfRemoval(removed: Removed) {
  * sessions or cloud tasks put in another order, here or in another window, or changed by
  * another Swarmed process such as the command line, and the tree is read again; the account's
  * usage, which every session shows; a configuration file changed on disk, and the
- * configuration is read again, or the schedules alone when they changed or one ran; a task
- * put away long enough removed by itself, forgotten and said (`heardOfRemoval`); or a schedule
- * that could not send paused, and said. Nothing else is done with it. Whether the event was that.
+ * configuration is read again, or the schedules or the watches alone when they changed, one ran
+ * or one looked; a task put away long enough removed by itself, forgotten and said
+ * (`heardOfRemoval`); or a schedule or a watch that paused by itself, and said. Nothing else is
+ * done with it. Whether the event was that.
  */
 function heardApart(api: Api, event: SessionEvent): boolean {
     if (event.session_id !== 0) {
@@ -1769,19 +1799,25 @@ function heardApart(api: Api, event: SessionEvent): boolean {
         heardOfChange(api, heard.kind);
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
-    } else if (heard.type === "schedule_paused") {
-        useStore.setState((state) => ({ problem: saidToo(state.problem, pausedSaid(heard.why)) }));
+    } else if (heard.type === "schedule_paused" || heard.type === "watch_paused") {
+        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", heard.why);
+        useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
     }
     return true;
 }
 
 /**
  * The configuration changed: the schedules alone, read again, for a change of them or a run,
- * here or in another Swarmed (`schedule`); anything else, the configuration and the actions.
+ * here or in another Swarmed (`schedule`), and the watches alone for theirs or a look (`watch`);
+ * anything else, the configuration and the actions.
  */
 function heardOfChange(api: Api, kind: string) {
     if (kind === "schedule") {
         readSchedulesIfShown(api);
+        return;
+    }
+    if (kind === "watch") {
+        readWatchesIfShown(api);
         return;
     }
     readConfiguration(api);
@@ -1798,9 +1834,19 @@ function readSchedulesIfShown(api: Api) {
     }
 }
 
-/** What the problem line says of a schedule that could not send and was paused. */
-function pausedSaid(why: string): string {
-    return `A schedule was paused: ${why.replace(/\.$/, "")}.`;
+/**
+ * Reads the watches again if they were read before: until the list is first opened, which reads
+ * them, nothing shows them.
+ */
+function readWatchesIfShown(api: Api) {
+    if (useStore.getState().watches !== null) {
+        void reporting(() => useStore.getState().readWatches(api));
+    }
+}
+
+/** What the problem line says of a schedule or a watch, `what`, that paused by itself. */
+function pausedSaid(what: "schedule" | "watch", why: string): string {
+    return `A ${what} was paused: ${why.replace(/\.$/, "")}.`;
 }
 
 /** Reads the end of a task's setup log into the store. Not reading it costs nothing. */
@@ -1913,6 +1959,7 @@ export function connect(api: Api): () => void {
         useStore.setState({ events: {}, planRevisions: {}, accountUsage: null, turnTokens: {} });
         readAccountUsage(api);
         readSchedulesIfShown(api);
+        readWatchesIfShown(api);
         void refresh(api);
         if (selectedSessionId !== null) {
             void open(api, selectedSessionId);
