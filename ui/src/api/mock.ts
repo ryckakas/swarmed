@@ -4553,7 +4553,6 @@ export function createMockApi(): Api {
             return () => terminal.listeners.delete(listener);
         },
         statusLine: async (id) => scriptedStatus(settings.status_command, id),
-        accountUsage: async () => agent.usage,
         accountUsages: async () => ({ [CLAUDE]: agent.usage, ...agent.otherUsage }),
         sessionUsageRefresh: async (id) => agent.refreshUsage(id),
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),

@@ -372,7 +372,6 @@ export const tauriApi: Api = {
     onClaudeTerminalOutput: (listener) =>
         listen<TerminalOutput>("claude-terminal-output", (event) => listener(event.payload)),
     statusLine: (id) => invoke<string | null>("status_line", { id }),
-    accountUsage: () => invoke<AccountUsage>("account_usage"),
     accountUsages: () => invoke<Record<string, AccountUsage>>("account_usages"),
     sessionUsageRefresh: (id) => invoke<UsageAsk>("session_usage_refresh", { id }),
     sessionRemoteControl: (id, on) => invoke("session_remote_control", { id, on }),

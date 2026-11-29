@@ -215,11 +215,9 @@ fn usage_asked(app: &App, id: &Value) {
     assert_eq!(ask, json!({ "waits_until": null, "copy_fetched_at": null }));
     let usage = app.wait_for_event(id, "usage_limits");
     assert_eq!(usage["limits"][0]["kind"], "session");
-    let account = app.ok("account_usage", json!({}));
-    assert_eq!(account["windows"][0]["kind"], "five_hour");
-    assert_eq!(account["windows"][0]["used"], 0.36);
     let accounts = app.ok("account_usages", json!({}));
-    assert_eq!(accounts["claude"], account);
+    assert_eq!(accounts["claude"]["windows"][0]["kind"], "five_hour");
+    assert_eq!(accounts["claude"]["windows"][0]["used"], 0.36);
     assert_eq!(accounts["codex"]["windows"], json!([]));
 }
 
