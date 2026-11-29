@@ -1,9 +1,26 @@
 //! Codex's `ChatGPT` quota windows, fetched only when the user asks.
 //!
-//! `codex app-server` owns authentication. Only normalized quota figures leave this module:
-//! no account details, credentials, raw responses or stderr are stored or logged. The
-//! connection is initialized and asked `account/rateLimits/read`, then reaped. No thread or
-//! model turn is started. Both quota slots are read by duration, never assumed to be weekly.
+//! Codex gives the plan's quota through its native app server, not through ACP, which its
+//! sessions keep for their conversations: whether an ACP adapter passes the account's methods
+//! on is not established. `codex app-server` speaks JSON-RPC, one message a line, over its
+//! standard input and output. The connection is sent `initialize`, then `initialized`, then
+//! asked `account/rateLimits/read`, and reaped. The request names no thread and no turn, so
+//! none is started and no model is asked.
+//!
+//! The answer holds `rateLimitsByLimitId`, each separately metered limit under its id, and
+//! `rateLimits`, the older view of the main one alone. The map wins when it lists anything,
+//! so that separate limits stay separate windows. A limit has two slots, `primary` and
+//! `secondary`, each with `usedPercent`, `windowDurationMins` and `resetsAt` (seconds since
+//! 1970), and either may be absent: an absent window is unknown, never zero. Nothing says
+//! that `secondary` is the weekly one, and weekly limits depend on the plan, so a window is
+//! named by its duration, weekly at 10080 minutes, never by its slot. What remains is 100
+//! less `usedPercent`.
+//!
+//! `codex app-server` owns authentication: the Codex CLI keeps its own sign-in and renews
+//! it, and Swarmed handles no credential of it. The quota is the `ChatGPT` sign-in's; an API
+//! key is billed by use and has none. Only normalized quota figures leave this module: no
+//! account details, credentials, raw responses or stderr are stored or logged, and of an
+//! error only its numeric code is read.
 
 use std::collections::BTreeMap;
 use std::path::Path;
