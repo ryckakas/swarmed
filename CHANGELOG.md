@@ -34,6 +34,9 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- Session tools keep working when another Swarmed instance starts or quits. If a helper
+  cannot reach Swarmed, its error includes the operating system’s reason.
+
 - Permission prompts show the full action details the agent supplied, including commands,
   working directories, file changes, and MCP arguments. When details are unavailable, the
   prompt now says so.

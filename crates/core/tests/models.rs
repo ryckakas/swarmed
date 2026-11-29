@@ -5,7 +5,7 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use common::{core_with_project, fixture, turn};
@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, Effort};
 use swarmed_core::{
     Attached, Core, Error, NewTaskOptions, PeerSpawn, RoleDefault, Session, SessionOptions, hooks,
-    serve_session_tools,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -69,19 +68,6 @@ fn defaults_kept(core: &Core, roles: BTreeMap<String, RoleDefault>) {
     core.set_settings(&settings).expect("saves");
 }
 
-/// Serves the session tools of `core`, and returns where they are reached.
-async fn serving(core: &Arc<Core>) -> PathBuf {
-    drop(tokio::spawn(serve_session_tools(Arc::clone(core))));
-    let socket = core.paths().tools_socket();
-    for _ in 0..1000 {
-        if socket.exists() {
-            return socket;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
-}
-
 /// Session `from`'s call of `tool` with `arguments`: whether it worked, and what it said.
 async fn call(socket: &Path, from: i64, tool: &str, arguments: Value) -> (bool, String) {
     let request = json!({ "session": from, "tool": tool, "arguments": arguments });
@@ -128,7 +114,7 @@ async fn an_agent_starts_a_session_on_a_model_and_effort_its_agent_offers() {
     let fx = fixture();
     let core = core_with_task(&fx).await;
     let parent = starter_on(&core, "opus", Effort::Xhigh);
-    let socket = serving(&core).await;
+    let socket = core.serve_session_tools().expect("serves");
     let mut bus = core.subscribe();
 
     let asked = json!({ "prompt": "Review it.", "model": "fable", "effort": "medium" });
@@ -166,7 +152,7 @@ async fn what_the_agent_does_not_offer_is_refused_with_what_it_does() {
     let fx = fixture();
     let core = core_with_task(&fx).await;
     let parent = starter_on(&core, "opus", Effort::High);
-    let socket = serving(&core).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     let wrong_model = json!({ "prompt": "Review it.", "model": "claude-fable-5-2" });
     let (ok, said) = call(&socket, parent.id, "spawn_session", wrong_model).await;
@@ -286,7 +272,7 @@ async fn a_role_s_model_the_agent_does_not_offer_is_passed_over_and_said() {
     assert_eq!((user.model, user.effort), (None, Some(Effort::Low)));
 
     let parent = starter_on(&core, "opus", Effort::Xhigh);
-    let socket = serving(&core).await;
+    let socket = core.serve_session_tools().expect("serves");
     let asked = json!({ "prompt": "Review it.", "role": "reviewer" });
     let (ok, said) = call(&socket, parent.id, "spawn_session", asked).await;
     assert!(ok, "{said}");
@@ -356,7 +342,7 @@ async fn a_task_an_agent_starts_runs_on_what_it_chose_from_its_first_turn() {
     let parent = starter_on(&core, "opus", Effort::Xhigh);
     core.session_start(parent.id, Auth::Subscription)
         .expect("starts");
-    let socket = serving(&core).await;
+    let socket = core.serve_session_tools().expect("serves");
     let mut bus = core.subscribe();
 
     let asked = json!({

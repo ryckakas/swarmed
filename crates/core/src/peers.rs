@@ -3,13 +3,14 @@
 //! that needs a branch of its own (`peers/tasks.rs`).
 //!
 //! Agents reach this through Swarmed's own tool server. That server is a process the agent
-//! starts, so it asks the core over a socket in the system's temporary folder
-//! (`Paths::tools_socket`): one request on a line, one answer on a line. Everything here is
-//! also plain methods on [`Core`], which is what the tests use.
+//! starts. Each listener owns a private temporary directory and gives its socket address to
+//! the helpers of sessions started here. Older versions sweep only top-level socket files.
+//! Requests and answers are newline-delimited JSON.
 
 use std::ops::RangeInclusive;
-use std::path::Path;
-use std::sync::Arc;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -20,7 +21,6 @@ use crate::agent::{AgentEvent, Auth, Effort, Supervision};
 use crate::chats::CHATS;
 use crate::cloud::{CloudOrigin, CloudProvider};
 use crate::error::{Error, Result};
-use crate::paths::SOCKET_PREFIX;
 use crate::roles::Role;
 use crate::sessions::{Session, SessionOptions, SessionStatus};
 use crate::store::Project;
@@ -972,48 +972,58 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
     writing.write_all(format!("{reply}\n").as_bytes()).await
 }
 
-/// Removes the sockets earlier runs left in `folder`: those of other processes that nobody
-/// answers on any more.
-async fn sweep(folder: &Path) {
-    let Ok(mut entries) = tokio::fs::read_dir(folder).await else {
-        return;
-    };
-    // A socket of this process is a core's that lives here, which may be between binding it
-    // and listening on it, when it refuses a connection: only its owner replaces it. Tests run
-    // many cores in one process at once, and one swept another's socket away.
-    let this_process = format!("{SOCKET_PREFIX}{}-", std::process::id());
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        let path = entry.path();
-        // Only Swarmed's own: the folder is shared with every other program's sockets.
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let ours = name.starts_with(SOCKET_PREFIX) && name.ends_with(".sock");
-        let elsewhere = !name.starts_with(&this_process);
-        if ours && elsewhere && UnixStream::connect(&path).await.is_err() {
-            tokio::fs::remove_file(path).await.ok();
-        }
+#[derive(Debug)]
+pub(crate) struct SessionTools {
+    pub(crate) socket: PathBuf,
+    _directory: tempfile::TempDir,
+    serving: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for SessionTools {
+    fn drop(&mut self) {
+        self.serving.abort();
     }
 }
 
-/// Listens for the tool servers of this core's sessions until the core's front end exits.
-///
-/// A front end runs this next to its sessions. Without it the session tools answer that they
-/// are not available; showing views does not depend on it. From when it runs, each session
-/// that starts is also given an address of the task's browser, which Swarmed listens at
-/// (`browser/address.rs`).
-pub async fn serve_session_tools(core: Arc<Core>) -> Result<()> {
-    core.browsers_listen();
-    let socket = core.paths().tools_socket();
-    if let Some(folder) = socket.parent() {
-        tokio::fs::create_dir_all(folder).await?;
-        sweep(folder).await;
+impl Core {
+    /// Starts serving session tools and returns the bound address.
+    ///
+    /// Called inside the front end's Tokio runtime before any session can start or resume.
+    /// Each core keeps its listener until it leaves or is dropped.
+    pub fn serve_session_tools(self: &Arc<Self>) -> Result<PathBuf> {
+        self.browsers_listen();
+        let mut tools = crate::lock(&self.session_tools);
+        if let Some(existing) = tools.as_ref() {
+            return Ok(existing.socket.clone());
+        }
+        // A fixed short parent keeps the address within sun_path even with a long TMPDIR.
+        let directory = tempfile::Builder::new()
+            .prefix("swarmed-")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")?;
+        let socket = directory.path().join("tools.sock");
+        let listener = UnixListener::bind(&socket)?;
+        let serving = tokio::spawn(accept(Arc::downgrade(self), listener));
+        *tools = Some(SessionTools {
+            socket: socket.clone(),
+            _directory: directory,
+            serving,
+        });
+        Ok(socket)
     }
-    tokio::fs::remove_file(&socket).await.ok();
-    let listener = UnixListener::bind(&socket)?;
+}
+
+async fn accept(home: Weak<Core>, listener: UnixListener) {
     loop {
-        let (stream, _) = listener.accept().await?;
-        // Each request is answered on its own: a slow one must not hold up the others.
-        drop(tokio::spawn(answer(Arc::clone(&core), stream)));
+        let Ok((stream, _)) = listener.accept().await else {
+            // A temporary failure such as hitting the open file limit can clear.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            continue;
+        };
+        let Some(core) = home.upgrade() else {
+            return;
+        };
+        drop(tokio::spawn(answer(core, stream)));
     }
 }
 

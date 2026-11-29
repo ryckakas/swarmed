@@ -544,17 +544,15 @@ async fn main() -> Result<()> {
         aside(&problem);
     }
     // A session run from here gets the same tools for reaching other sessions as in the app.
-    if matches!(cli.command, Command::Session(_)) {
-        drop(tokio::spawn(swarmed_core::serve_session_tools(Arc::clone(
-            &core,
-        ))));
+    if matches!(cli.command, Command::Session(_))
+        && let Err(error) = core.serve_session_tools()
+    {
+        aside(&format!("Could not start session tools: {error}"));
     }
     let done = run(&core, cli.command).await;
     // A stack a command started lives only as long as this process: it is not left behind.
     // Only those: the stacks of a Swarmed running beside this command are its own.
     core.stacks_stop_started().await;
-    // The socket is this process's own; nothing is left to answer on it.
-    std::fs::remove_file(core.paths().tools_socket()).ok();
     done
 }
 

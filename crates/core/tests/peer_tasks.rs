@@ -11,7 +11,7 @@ use common::{core_with_project, fixture, git, turn, write_config};
 use swarmed_core::agent::{AgentEvent, Auth, Supervision};
 use swarmed_core::{
     CHATS, Core, Error, MAX_SPAWNED, NewTaskOptions, PeerTask, Session, SessionOptions,
-    SessionStatus, SetupStatus, hooks, serve_session_tools,
+    SessionStatus, SetupStatus, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -35,17 +35,6 @@ async fn core_that(fx: &common::Fixture, stays: bool) -> Arc<Core> {
 fn new_session(core: &Core) -> Session {
     core.session_new("demo", "one", &SessionOptions::default())
         .expect("creates")
-}
-
-/// Waits until something listens on `socket`, for as long as a busy test runner may take.
-async fn listening(socket: &Path) {
-    for _ in 0..1000 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
 }
 
 /// The commit `name` points at in the repository at `dir`.
@@ -323,9 +312,7 @@ async fn a_task_is_refused_while_as_many_work_for_the_session_as_may() {
 
 /// What the tool server of `core` answers session `from`'s `start_task` call for `name`.
 async fn asked_over_the_socket(core: &Arc<Core>, from: i64, name: &str) -> serde_json::Value {
-    drop(tokio::spawn(serve_session_tools(Arc::clone(core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let request = serde_json::json!({
         "session": from, "tool": "start_task",
         "arguments": { "name": name, "prompt": "Do the work.", "title": "Work" },
