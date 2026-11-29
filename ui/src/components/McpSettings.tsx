@@ -139,6 +139,12 @@ const AGENT_GROUPS = [
         about: "The servers in OpenCode's own configuration. They are managed in OpenCode. Other agents are given the ones switched on that they lack.",
         none: "None found in OpenCode's configuration. It is still given Swarmed's servers and the other agents'.",
     },
+    {
+        origin: "grok",
+        name: "Grok Build",
+        about: "The servers in Grok Build's own configuration, ~/.grok/config.toml. They are managed in Grok Build. Other agents are given the ones switched on that they lack.",
+        none: "None found in Grok Build's configuration.",
+    },
 ] as const;
 
 /** How many of an agent's servers there are, and how many of them are in working order. */

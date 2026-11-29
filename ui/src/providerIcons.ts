@@ -1,7 +1,7 @@
-// The marks of the providers whose agents and keys Swarmed works with, to tell at a glance what
-// a session runs on. The path data is from Simple Icons (simpleicons.org, CC0-1.0), each drawn
-// on a 24 by 24 grid. The marks themselves remain their owners' trademarks; they are used here
-// only to name the product they stand for.
+// The agents Swarmed knows, and the marks of the providers whose agents and keys it works with,
+// to tell at a glance what a session runs on. The path data is from Simple Icons
+// (simpleicons.org, CC0-1.0), each drawn on a 24 by 24 grid. The marks themselves remain their
+// owners' trademarks; they are used here only to name the product they stand for.
 
 /** One provider's mark. */
 export interface ProviderIcon {
@@ -46,13 +46,37 @@ const ICONS = {
     },
 } satisfies Record<string, ProviderIcon>;
 
-/** Which mark stands for which agent, by the agent's id. */
-const AGENT_ICONS: Record<string, keyof typeof ICONS> = {
-    claude: "claude",
-    codex: "openai",
-    opencode: "opencode",
-    antigravity: "gemini",
+/** What the UI knows of an agent Swarmed can install, beyond what the agent says of itself. */
+export interface KnownAgent {
+    /** What it is called. */
+    name: string;
+    /** The mark of the provider behind it. */
+    icon: keyof typeof ICONS;
+    /** Whether its sessions can be given an effort, which the core matches to its own levels. */
+    effort: boolean;
+    /** Whether it has a fast mode to ask for. */
+    fast: boolean;
+}
+
+/**
+ * The agents Swarmed knows, by id: the ones the core can install (`agent_setup.rs`). Adding a
+ * known agent is one row here. An agent the user set up by hand is in none: it is called by its
+ * id, gets the plain ring and is offered neither an effort nor a fast mode.
+ */
+const KNOWN_AGENTS: Record<string, KnownAgent> = {
+    claude: { name: "Claude Code", icon: "claude", effort: true, fast: false },
+    codex: { name: "Codex", icon: "openai", effort: true, fast: true },
+    opencode: { name: "OpenCode", icon: "opencode", effort: false, fast: false },
+    antigravity: { name: "Antigravity", icon: "gemini", effort: true, fast: false },
+    // The plain ring until Simple Icons has an xAI or Grok mark (its requests #14927, #13852 and
+    // #13853); then that mark goes into ICONS and this row names it.
+    grok: { name: "Grok Build", icon: "other", effort: true, fast: false },
 };
+
+/** What is known of the agent `id`; nothing, for one the user set up by hand. */
+export function knownAgent(id: string): KnownAgent | undefined {
+    return Object.hasOwn(KNOWN_AGENTS, id) ? KNOWN_AGENTS[id] : undefined;
+}
 
 /** Which mark stands for which API key, by the environment variable the key is read from. */
 const KEY_ICONS: Record<string, keyof typeof ICONS> = {
@@ -62,22 +86,14 @@ const KEY_ICONS: Record<string, keyof typeof ICONS> = {
     GEMINI_API_KEY: "gemini",
 };
 
-/** What the agents Swarmed knows are called. */
-const AGENT_NAMES: Record<string, string> = {
-    claude: "Claude Code",
-    codex: "Codex",
-    opencode: "OpenCode",
-    antigravity: "Antigravity",
-};
-
 /** What the agent `id` is called; its id, for one the user set up by hand. */
 export function agentName(id: string): string {
-    return AGENT_NAMES[id] ?? id;
+    return knownAgent(id)?.name ?? id;
 }
 
 /** The mark of the provider behind the agent `id`; a plain ring for one Swarmed does not know. */
 export function iconForAgent(id: string): ProviderIcon {
-    return ICONS[AGENT_ICONS[id] ?? "other"];
+    return ICONS[knownAgent(id)?.icon ?? "other"];
 }
 
 /** The mark of the provider the API key `name` is for. */

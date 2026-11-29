@@ -29,10 +29,16 @@ export const SKILL_ORIGINS: { origin: string; name: string; agent: string; about
         about: "From OpenCode's own configuration folder.",
     },
     {
+        origin: "grok",
+        name: "Grok Build",
+        agent: "grok",
+        about: "From ~/.grok/skills. Grok Build has these by itself; other agents are offered the ticked ones.",
+    },
+    {
         origin: "agents",
         name: "Shared folder",
         agent: "other",
-        about: "From ~/.agents/skills, which Codex and OpenCode read by themselves. Claude Code is offered the ticked ones.",
+        about: "From ~/.agents/skills, which Codex, OpenCode and Grok Build read by themselves. Claude Code is offered the ticked ones.",
     },
 ];
 

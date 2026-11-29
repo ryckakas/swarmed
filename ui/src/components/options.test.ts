@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { AgentInfo } from "../api/types";
-import { modelChoices, WORKER_CHOICES } from "./options";
+import { modelChoices, takesEffort, takesFast, WORKER_CHOICES } from "./options";
+
+describe("takesEffort and takesFast", () => {
+    it("follow the table of known agents", () => {
+        expect(["claude", "codex", "antigravity", "grok"].every(takesEffort)).toBe(true);
+        expect(takesEffort("opencode")).toBe(false);
+        expect(takesFast("codex")).toBe(true);
+        expect(["claude", "opencode", "antigravity", "grok"].some(takesFast)).toBe(false);
+    });
+
+    it("offer neither to an agent set up by hand", () => {
+        expect(takesEffort("goose")).toBe(false);
+        expect(takesFast("goose")).toBe(false);
+    });
+});
 
 const opencode: AgentInfo = {
     id: "opencode",
