@@ -538,7 +538,11 @@ Which repositories it indexes, and the rest of its settings, are set on repolore
 - **One repolore at a time.** Two would hold two models, so the built-in goes to sessions only
   while repolore is registered nowhere else and your old shared server is no longer in use. It
   counts as in use while it runs, and also while sessions are still connected to it, since each
-  would start it again. Until then the row waits, and lists what is left. Registrations are
+  would start it again. Until then the row waits, and lists what is left. An old server whose
+  folder has no setup left, with neither a configuration file nor an index, has no model to load
+  and is not waited for: that is what an app that still had repolore registered when it started
+  brings back after your old setup went to the Trash. Claude Desktop is one: it keeps starting
+  the servers it read at its start until you quit it. Registrations are
   found by repolore's own doctor, which knows every client it registers with, and in what
   Swarmed reads itself: Claude Code and its plugins, Codex, OpenCode and `mcp.toml`. A
   repository's `.mcp.json` server named repolore, once you approved it in Claude Code, keeps the
