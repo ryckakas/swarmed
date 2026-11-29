@@ -403,6 +403,272 @@ async fn a_closed_session_is_neither_read_nor_brought_back_by_a_message() {
         .expect("starts again");
 }
 
+/// Waits until the agent of session `id` has gone.
+async fn exited(bus: &mut Receiver<SessionEvent>, id: i64) {
+    loop {
+        let event = next(bus).await;
+        if event.session_id == id && matches!(event.event, AgentEvent::Exited { .. }) {
+            return;
+        }
+    }
+}
+
+/// The line `list_sessions` gives session `from` about session `id`, if it lists it.
+fn listed_to(core: &Core, from: i64, id: i64) -> Option<String> {
+    let listed = core.peer_sessions(from).expect("lists");
+    let start = format!("{id}\t");
+    listed
+        .lines()
+        .find(|line| line.starts_with(&start))
+        .map(String::from)
+}
+
+#[tokio::test]
+async fn a_session_reopens_what_it_started_whoever_closed_it_and_nothing_else() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let (parent, other) = (new_session(&core), new_session(&core));
+    let child = core
+        .peer_spawn(parent.id, "a part", Some("Part"), None)
+        .expect("spawns");
+    turn(&mut bus, child.id).await;
+    let before = core.session(child.id).expect("reads").agent_session_id;
+    let before = before.expect("its agent named its conversation");
+    // The user's own session, set to work for it, and one another session started.
+    let users = new_session(&core);
+    core.session_set_parent(users.id, Some(parent.id))
+        .expect("works for it");
+    let others = core
+        .peer_spawn(other.id, "another part", None, None)
+        .expect("spawns");
+    turn(&mut bus, others.id).await;
+    // The user closes all three.
+    for id in [child.id, users.id, others.id] {
+        core.session_close(id, false).expect("closes");
+    }
+    exited(&mut bus, child.id).await;
+
+    // Listed to the session it works for and that started it, closed, and by whom; the one
+    // the user started and the one another session started are not.
+    let line = listed_to(&core, parent.id, child.id).expect("listed");
+    let expected = format!("{}\tclosed by the user\ttask one\tyou\t-\t", child.id);
+    assert!(line.starts_with(&expected), "{line}");
+    assert!(line.ends_with("\tPart"), "{line}");
+    assert_eq!(listed_to(&core, parent.id, users.id), None);
+    assert_eq!(listed_to(&core, parent.id, others.id), None);
+    assert_eq!(listed_to(&core, other.id, child.id), None);
+    let theirs = listed_to(&core, other.id, others.id).expect("listed to its own");
+    assert!(theirs.contains("\tclosed by the user\t"), "{theirs}");
+
+    // Not the user's, not another's, not one there is not, and never by a plain message: each
+    // refused in the same words, which tell nothing of what is not listed.
+    assert!(out_of_reach(core.peer_reopen(parent.id, users.id, "hi")));
+    assert!(out_of_reach(core.peer_reopen(parent.id, others.id, "hi")));
+    assert!(out_of_reach(core.peer_reopen(other.id, child.id, "hi")));
+    assert!(out_of_reach(core.peer_reopen(parent.id, 4040, "hi")));
+    assert!(out_of_reach(core.peer_message(parent.id, child.id, "hi")));
+    assert!(matches!(
+        core.peer_reopen(parent.id, child.id, "  "),
+        Err(Error::EmptyMessage)
+    ));
+    let closed = core.sessions_closed("demo", "one").expect("lists");
+    assert_eq!(closed.len(), 3);
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+
+    // Its own, the user closed it, and it comes back with the message.
+    let reopened = core.peer_reopen(parent.id, child.id, "the review wants a fix round");
+    assert_eq!(reopened.expect("reopens"), Delivery::Reopened);
+    let events = turn(&mut bus, child.id).await;
+    let Some(AgentEvent::UserMessage {
+        text, from_session, ..
+    }) = events.first()
+    else {
+        panic!("no message: {events:?}");
+    };
+    assert!(text.ends_with("the review wants a fix round"), "{text}");
+    assert_eq!(*from_session, Some(parent.id));
+    // Its agent goes on with its conversation as it was.
+    core.session_send(child.id, "resumed").expect("sends");
+    let said = turn(&mut bus, child.id).await;
+    let resumed = format!("resumed {before} at");
+    assert!(
+        said.iter()
+            .any(|event| matches!(event, AgentEvent::Text { text } if text.starts_with(&resumed))),
+        "{said:?}"
+    );
+    let open = core.sessions("demo", "one").expect("lists");
+    assert!(open.iter().any(|session| session.id == child.id));
+    let back = listed_to(&core, parent.id, child.id).expect("listed");
+    assert!(!back.contains("closed"), "{back}");
+
+    // Open already, it just gets the message.
+    let again = core.peer_reopen(parent.id, child.id, "one more thing");
+    assert_eq!(again.expect("delivers"), Delivery::Sent);
+    turn(&mut bus, child.id).await;
+
+    // Closed by its starter, the list says so.
+    core.peer_close(parent.id, child.id).expect("closes");
+    let line = listed_to(&core, parent.id, child.id).expect("listed");
+    assert!(line.contains("\tclosed by you\t"), "{line}");
+}
+
+#[tokio::test]
+async fn a_session_closed_along_with_the_one_it_works_for_is_listed_as_such() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let parent = new_session(&core);
+    let child = core
+        .peer_spawn(parent.id, "a part", None, None)
+        .expect("spawns");
+    turn(&mut bus, child.id).await;
+    let closed = core.session_close(parent.id, true).expect("closes");
+    assert_eq!(closed, [child.id, parent.id]);
+
+    // The user brings the top one back: the other was closed with it, and is its to reopen.
+    core.session_reopen(parent.id).expect("reopens");
+    let line = listed_to(&core, parent.id, child.id).expect("listed");
+    assert!(line.contains("\tclosed along with you\t"), "{line}");
+}
+
+#[tokio::test]
+async fn a_reopen_counts_toward_the_workers_and_is_checked_as_a_start() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    workers(&core, 1);
+    let parent = new_session(&core);
+    let first = core
+        .peer_spawn(parent.id, "a part", None, None)
+        .expect("spawns");
+    turn(&mut bus, first.id).await;
+    core.peer_close(parent.id, first.id).expect("closes");
+    let second = core
+        .peer_spawn(parent.id, "the next part", None, None)
+        .expect("room again");
+    turn(&mut bus, second.id).await;
+
+    // One open already works for it, as many as the settings let: the closed one stays closed.
+    assert!(refused_for_workers(
+        core.peer_reopen(parent.id, first.id, "back to it"),
+        1
+    ));
+    let line = listed_to(&core, parent.id, first.id).expect("listed");
+    assert!(line.contains("\tclosed by you\t"), "{line}");
+
+    core.peer_close(parent.id, second.id).expect("closes");
+    let reopened = core.peer_reopen(parent.id, first.id, "back to it");
+    assert_eq!(reopened.expect("reopens"), Delivery::Reopened);
+    turn(&mut bus, first.id).await;
+
+    // A session another one started starts nothing, so it reopens nothing either, not even one
+    // the user moved to work for it.
+    core.session_reopen(second.id).expect("the user reopens it");
+    core.session_set_parent(second.id, Some(first.id))
+        .expect("works for it");
+    core.session_close(second.id, false).expect("closes");
+    let refused = core.peer_reopen(first.id, second.id, "go on");
+    assert!(
+        matches!(&refused, Err(Error::Peers(reason)) if reason.contains("cannot start sessions")),
+        "{refused:?}"
+    );
+    // Nor is it listed to it as one it could reopen.
+    assert_eq!(listed_to(&core, first.id, second.id), None);
+}
+
+#[tokio::test]
+async fn a_reopen_whose_agent_does_not_start_leaves_the_session_closed_as_it_was() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let parent = new_session(&core);
+    let child = core
+        .peer_spawn(parent.id, "a part", None, None)
+        .expect("spawns");
+    turn(&mut bus, child.id).await;
+    core.peer_close(parent.id, child.id).expect("closes");
+    exited(&mut bus, child.id).await;
+    let before = core.session_events(child.id).expect("reads").len();
+    // Its agent is no longer set up, as when the user removed it from Settings.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE sessions SET agent = 'gone' WHERE id = ?1",
+        rusqlite::params![child.id],
+    )
+    .expect("writes");
+    core.task_done("demo", "one", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    let done = |core: &Core| core.task("demo", "one").expect("exists").1.done_at;
+
+    let failed = core.peer_reopen(parent.id, child.id, "the review wants a fix round");
+    assert!(matches!(failed, Err(Error::AgentNotFound(_))), "{failed:?}");
+    // Its task stays put away: nothing works on it.
+    assert!(done(&core).is_some());
+    // Closed again, by whom it was before, with nothing said in it and no room taken.
+    let line = listed_to(&core, parent.id, child.id).expect("still listed");
+    assert!(line.contains("\tclosed by you\t"), "{line}");
+    let open = core.sessions("demo", "one").expect("lists");
+    assert!(open.iter().all(|session| session.id != child.id));
+    let said = core.session_events(child.id).expect("reads");
+    assert!(
+        said[before..]
+            .iter()
+            .all(|event| !matches!(event, AgentEvent::UserMessage { .. })),
+        "{said:?}"
+    );
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+
+    // Who closed it, written by a newer Swarmed in a way this one does not know, is nobody.
+    db.execute(
+        "UPDATE sessions SET closed_by = '{\"by\":\"robot\"}' WHERE id = ?1",
+        rusqlite::params![child.id],
+    )
+    .expect("writes");
+    let line = listed_to(&core, parent.id, child.id).expect("still listed");
+    assert!(
+        line.starts_with(&format!("{}\tclosed\t", child.id)),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn only_the_latest_closed_sessions_are_listed_and_the_rest_counted() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let parent = new_session(&core);
+    let mut closed = vec![];
+    for _ in 0..12 {
+        let helper = core
+            .peer_spawn(parent.id, "a part", None, None)
+            .expect("spawns");
+        turn(&mut bus, helper.id).await;
+        core.peer_close(parent.id, helper.id).expect("closes");
+        closed.push(helper.id);
+    }
+    let listed = core.peer_sessions(parent.id).expect("lists");
+    let lines: Vec<&str> = listed.lines().collect();
+    // The heading, itself, the ten closed last, the latest first, and how many more there are.
+    assert_eq!(lines.len(), 13, "{listed}");
+    assert!(
+        lines[2].starts_with(&format!("{}\tclosed", closed[11])),
+        "{listed}"
+    );
+    assert!(
+        lines[11].starts_with(&format!("{}\tclosed", closed[2])),
+        "{listed}"
+    );
+    assert!(
+        lines[12].starts_with("(and 2 more closed sessions"),
+        "{listed}"
+    );
+    // One left out can still be reopened.
+    let reopened = core.peer_reopen(parent.id, closed[0], "back to it");
+    assert_eq!(reopened.expect("reopens"), Delivery::Reopened);
+}
+
 #[tokio::test]
 async fn sessions_of_another_project_are_out_of_reach() {
     let fx = fixture();

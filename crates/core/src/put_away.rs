@@ -57,7 +57,7 @@ use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
 use crate::parents::deepest_first;
 use crate::pulls::PullState;
-use crate::sessions::{Session, is_busy_status};
+use crate::sessions::{ClosedBy, Session, is_busy_status};
 use crate::settings::Settings;
 use crate::setups::SettingUp;
 use crate::snooze::snoozed_now;
@@ -344,14 +344,15 @@ impl Core {
         if matches!(self.setting_up(task), Some(SettingUp::Here { .. })) {
             return Err(Error::SetupRunning(task.name.clone()));
         }
+        let by = ClosedBy::PutAway { task: task.id };
         for worker in &workers {
-            self.close_one(*worker)?;
+            self.close_one(*worker, by)?;
         }
         let close = self.settings()?.put_away_closes_sessions;
         // Read first: the store is let go before the loop, which records in it.
         let open = self.store().sessions(task.id)?;
         for session in open {
-            self.session_put_away(session.id, close)?;
+            self.session_put_away(session.id, close.then_some(by))?;
         }
         let (config, notes) = self.config_for_removal(project, task);
         let mut notes = notes;
@@ -369,11 +370,11 @@ impl Core {
         })
     }
 
-    /// Stops session `id`'s agent for good, as a put away task's: closed with `close`, else
-    /// left open with nothing that would start its agent again by itself.
-    fn session_put_away(&self, id: i64, close: bool) -> Result<()> {
-        if close {
-            return self.close_one(id);
+    /// Stops session `id`'s agent for good, as a put away task's: closed if `close` says by
+    /// whom, else left open with nothing that would start its agent again by itself.
+    fn session_put_away(&self, id: i64, close: Option<ClosedBy>) -> Result<()> {
+        if let Some(by) = close {
+            return self.close_one(id, by);
         }
         self.remote_control_closing(id)?;
         continuation::cancel(&self.store, &self.live, id)?;

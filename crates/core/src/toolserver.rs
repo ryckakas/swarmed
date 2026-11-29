@@ -122,26 +122,14 @@ fn local_tools() -> Value {
             included: each one's id, whether it is idle, working or waiting for the user, the \
             task (worktree) it is in, the session it works for, its role, the model and effort \
             it runs on, and its title. Use it to see who else is at work, and who works for \
-            you, before reading from or writing to another session.",
+            you, before reading from or writing to another session. After them come the \
+            sessions you started that work for you and are closed, marked closed and with who \
+            closed them, which send_message can reopen.",
         "inputSchema": { "type": "object", "properties": {} },
     },
     read_session_tool(),
+    send_message_tool(),
     {
-        "name": "send_message",
-        "title": "Send a message to another session",
-        "description": "Leaves another session a message, which arrives in its conversation \
-            marked as coming from you: at once if that session is idle, else when its current \
-            turn ends. Its agent then acts on it. Say what you need or what you found in full: \
-            the other session does not see your conversation.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "session_id": { "type": "integer", "description": "The session to write to." },
-                "text": { "type": "string", "description": "The message." },
-            },
-            "required": ["session_id", "text"],
-        },
-    }, {
         "name": "spawn_session",
         "title": "Start a new session beside you",
         "description": "Starts a new agent session in your own task and worktree, on your \
@@ -168,10 +156,11 @@ fn local_tools() -> Value {
         "title": "Close a session you started",
         "description": "Closes a session that you started with spawn_session or start_task and \
             that works for you, once it is idle: it leaves the sidebar and its agent is \
-            stopped. Its conversation is kept and the user can reopen it; a task's worktree, \
-            branch and pull request stay. Use it when such a session is done and you have \
-            what you need from it, so finished helpers do not pile up and you have room to \
-            start more. You cannot close a session you did not start, one that is still \
+            stopped. Its conversation is kept, and you can reopen it with send_message and \
+            `reopen` when work for it comes back, as the user can from the sidebar; a task's \
+            worktree, branch and pull request stay. Use it when such a session is done and you \
+            have what you need from it, so finished helpers do not pile up and you have room \
+            to start more. You cannot close a session you did not start, one that is still \
             working, or one whose task is still being set up.",
         "inputSchema": {
             "type": "object",
@@ -181,6 +170,37 @@ fn local_tools() -> Value {
             "required": ["session_id"],
         },
     }])
+}
+
+/// The tool that leaves another session a message, and reopens a closed one when asked
+/// (`peers::reopens`).
+fn send_message_tool() -> Value {
+    json!({
+        "name": "send_message",
+        "title": "Send a message to another session",
+        "description": "Leaves another session a message, which arrives in its conversation \
+            marked as coming from you: at once if that session is idle, else when its current \
+            turn ends. Its agent then acts on it. Say what you need or what you found in full: \
+            the other session does not see your conversation. A closed session gets no \
+            message unless you reopen it with `reopen`: only one you started that works for \
+            you, as list_sessions lists them, whoever closed it, while you have room for \
+            another to work for you. Reopen one when work for it comes back, such as a fix \
+            round on the pull request it opened: its agent goes on with its conversation as it \
+            was, and a task that was put away comes back with it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": { "type": "integer", "description": "The session to write to." },
+                "text": { "type": "string", "description": "The message." },
+                "reopen": {
+                    "type": "boolean",
+                    "description": "Reopen the session first if it is closed. Left out, a \
+                        closed session is refused.",
+                },
+            },
+            "required": ["session_id", "text"],
+        },
+    })
 }
 
 /// The role a session an agent starts is given, as `spawn_session` and `start_task` take it.

@@ -14,7 +14,8 @@
 //! user being asked ([`uses_unasked`]), in plan mode too: Claude Code holds every MCP tool that
 //! is not read-only at a question there, whatever its allow rules say. The two that start a
 //! session are the exception in plan mode, where the user is asked about each start: what it
-//! starts changes files, and nothing of a plan was approved yet.
+//! starts changes files, and nothing of a plan was approved yet. So is a message that reopens a
+//! closed session (`send_message` with `reopen`), whose agent starts again just as well.
 //!
 //! Tried with Claude Code 2.1.332: in plan mode it holds such a tool at a question before it
 //! reads the allow rules (`planModeWriteFloor`), and runs it once the permission prompt allows
@@ -22,11 +23,13 @@
 //! edit there is asked about, not refused.
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::Core;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
+use crate::peers;
 use crate::sessions::Session;
 
 /// What a session made with a role starts on where nothing else was chosen for it: the role's
@@ -266,6 +269,17 @@ const SESSION_TOOLS: [&str; 6] = [
 /// mode, where nothing it proposed was approved yet.
 const STARTING_TOOLS: [&str; 2] = ["mcp__swarmed__spawn_session", "mcp__swarmed__start_task"];
 
+/// The session tool that reopens a closed session when its input asks to
+/// ([`peers::reopens`]), which then starts as one of [`STARTING_TOOLS`] would.
+const REOPENING_TOOL: &str = "mcp__swarmed__send_message";
+
+/// Whether a call of `tool_name` with `input` starts a session: one of [`STARTING_TOOLS`], or a
+/// message that reopens one. A reopen of a session that is open already starts nothing, but
+/// only the core knows whether it is, so in plan mode the user is asked about that one too.
+fn starts_one(tool_name: &str, input: &Value) -> bool {
+    STARTING_TOOLS.contains(&tool_name) || (tool_name == REOPENING_TOOL && peers::reopens(input))
+}
+
 /// The rules of `role`, as its agent keeps to them: what it is, its own rules, how Swarmed keeps
 /// it from changing files if it changes none, and what it may start, then what every role is
 /// for.
@@ -308,19 +322,26 @@ pub(crate) fn approval(role: &Role) -> Option<String> {
 }
 
 /// Whether the agent of a session with `role`, supervised as `supervision`, may call
-/// `tool_name` without the user being asked: one of Swarmed's session tools, for a session
-/// with a role, whose work they are. A session with no role is asked about them as before.
+/// `tool_name` with `input` without the user being asked: one of Swarmed's session tools, for
+/// a session with a role, whose work they are. A session with no role is asked about them as
+/// before.
 ///
-/// In plan mode the two that start a session are still put to the user. An architect or a
+/// In plan mode the two that start a session are still put to the user, and so is a message
+/// that reopens a closed one, which starts its agent again ([`starts_one`]). An architect or a
 /// planner leaves plan mode once its plan is approved and starts unasked from then on; until
 /// then it could start implementers, which change files, with nothing approved. A reviewer
 /// stays in plan mode for good, so each implementer it starts is the user's to allow: of all
 /// roles it reads the most that nobody vouches for.
-pub(crate) fn uses_unasked(role: Option<&Role>, supervision: Supervision, tool_name: &str) -> bool {
+pub(crate) fn uses_unasked(
+    role: Option<&Role>,
+    supervision: Supervision,
+    tool_name: &str,
+    input: &Value,
+) -> bool {
     if role.is_none() || !SESSION_TOOLS.contains(&tool_name) {
         return false;
     }
-    supervision != Supervision::Plan || !STARTING_TOOLS.contains(&tool_name)
+    supervision != Supervision::Plan || !starts_one(tool_name, input)
 }
 
 /// The supervision a session supervised as `now` has once its role is `role`, and what to keep
@@ -704,7 +725,7 @@ mod tests {
     /// The session tools the user is asked about in a session with `role` supervised as
     /// `supervision`.
     fn put_to_user(role: &Role, supervision: Supervision) -> Vec<&'static str> {
-        let asked = |tool: &&str| !uses_unasked(Some(role), supervision, tool);
+        let asked = |tool: &&str| !uses_unasked(Some(role), supervision, tool, &Value::Null);
         SESSION_TOOLS.into_iter().filter(asked).collect()
     }
 
@@ -719,15 +740,37 @@ mod tests {
         ];
         let (ask, auto, plan) = (Supervision::Ask, Supervision::Auto, Supervision::Plan);
         for role in ROLES {
-            let asked = |tool: &&str| !uses_unasked(Some(&role), auto, tool);
+            let asked = |tool: &&str| !uses_unasked(Some(&role), auto, tool, &Value::Null);
             assert!(others.iter().all(asked), "{}", role.name);
             // Out of plan mode, every session tool; in it, all but the two that start.
             assert_eq!(put_to_user(&role, ask), [""; 0], "{}", role.name);
             assert_eq!(put_to_user(&role, auto), [""; 0], "{}", role.name);
             assert_eq!(put_to_user(&role, plan), STARTING_TOOLS, "{}", role.name);
         }
-        assert!(!uses_unasked(None, auto, "mcp__swarmed__spawn_session"));
-        assert!(!uses_unasked(None, plan, "mcp__swarmed__send_message"));
+        let (spawn, send, none) = (STARTING_TOOLS[0], REOPENING_TOOL, &Value::Null);
+        assert!(!uses_unasked(None, auto, spawn, none));
+        assert!(!uses_unasked(None, plan, send, none));
+    }
+
+    /// A message that reopens a closed session starts its agent again, so plan mode puts it to
+    /// the user as it does a start; a plain message, or one out of plan mode, goes unasked.
+    #[test]
+    fn a_reopen_is_asked_about_in_plan_mode_like_a_start() {
+        let reopening = serde_json::json!({ "session_id": 7, "text": "fix it", "reopen": true });
+        let message = serde_json::json!({ "session_id": 7, "text": "fix it" });
+        let not_asked = serde_json::json!({ "session_id": 7, "text": "fix it", "reopen": false });
+        let (send, plan, auto) = (REOPENING_TOOL, Supervision::Plan, Supervision::Auto);
+        for role in ROLES {
+            let role = Some(&role);
+            assert!(!uses_unasked(role, plan, send, &reopening));
+            assert!(!uses_unasked(role, plan, STARTING_TOOLS[0], &message));
+            assert!(uses_unasked(role, plan, send, &message));
+            assert!(uses_unasked(role, plan, send, &not_asked));
+            assert!(uses_unasked(role, auto, send, &reopening));
+        }
+        // Without a role every session tool is asked about anyway.
+        assert!(!uses_unasked(None, auto, send, &message));
+        assert!(SESSION_TOOLS.contains(&REOPENING_TOOL));
     }
 
     /// A start is asked about exactly until an approved plan takes the session out of plan mode.
