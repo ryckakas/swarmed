@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Grok Build, xAI's coding agent, as a known agent.** Install it from Settings → Agents or
+  with `swarmed agent install grok`, and sign in once with `grok login` in a terminal: an xAI
+  API key is not enough. Swarmed starts it in its ask mode and answers its requests by the
+  session's supervision, sets its effort, shows the tokens each turn used once it ends, and
+  carries its own conversation on after a restart. It gets the other agents' MCP servers, the
+  browser ones pointed at the task's Chrome, and its own servers and skills reach the other
+  agents. Not shown yet: its sub-agents apart from the conversation, and its commands left
+  running in the background.
+
 ### Fixed
 
 - Removing a schedule or watch in the desktop app now asks you to confirm its prompt and

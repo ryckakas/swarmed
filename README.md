@@ -6,9 +6,9 @@
 
 Give Swarmed a git repository and say what you want done. It creates a branch and a worktree for
 the task, sets it up with ports of its own, and starts an agent there: Claude Code, Codex,
-OpenCode, Antigravity or any agent that speaks the Agent Client Protocol. Run several tasks at
-once: each has its own worktree and ports, so they don't step on each other. A desktop app and a
-`swarmed` command, over one Rust core.
+OpenCode, Antigravity, Grok Build or any agent that speaks the Agent Client Protocol. Run several
+tasks at once: each has its own worktree and ports, so they don't step on each other. A desktop
+app and a `swarmed` command, over one Rust core.
 
 [![Latest release](https://img.shields.io/github/v/release/ryckakas/swarmed)](https://github.com/ryckakas/swarmed/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/ryckakas/swarmed/ci.yml?branch=main&label=CI)](https://github.com/ryckakas/swarmed/actions/workflows/ci.yml?query=branch%3Amain)
@@ -21,8 +21,8 @@ once: each has its own worktree and ports, so they don't step on each other. A d
 
 ## Why this one
 
-- **Any agent, one pool.** Claude Code, Codex, OpenCode, Antigravity or any ACP agent, each on
-  its own login, sharing one pool of MCP servers and skills.
+- **Any agent, one pool.** Claude Code, Codex, OpenCode, Antigravity, Grok Build or any ACP
+  agent, each on its own login, sharing one pool of MCP servers and skills.
 - **Agents that delegate.** Give a session a role (architect, planner, implementer, reviewer)
   and it splits the work into sessions and tasks of their own, which report back to it.
 - **Sessions survive restarts.** Quit or reboot and every session is still there: write to it
