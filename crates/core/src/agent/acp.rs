@@ -6,6 +6,8 @@
 //!
 //! The agent keeps its own credentials and configuration. Swarmed passes it a working
 //! directory and, optionally, a model and extra environment variables.
+//! Permission requests can refer to details sent in earlier tool messages. Those details are
+//! kept by tool call id within each ACP session, and decisions use the JSON-RPC request id.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -196,11 +198,17 @@ struct Voice {
     said: String,
     /// Tool calls announced without their arguments yet, by id; some agents send those later.
     unannounced: HashMap<String, Value>,
-    /// The arguments of the calls shown and not yet ended, by id.
+    /// The latest details of the calls shown and not yet ended, by id.
     open: HashMap<String, Value>,
 }
 
 impl Voice {
+    fn tool_mut(&mut self, id: &str) -> Option<&mut Value> {
+        self.unannounced
+            .get_mut(id)
+            .or_else(|| self.open.get_mut(id))
+    }
+
     /// The reply so far, which is passed on whole, if there is any.
     fn take_text(&mut self) -> Option<String> {
         if self.text.is_empty() {
@@ -719,29 +727,34 @@ impl Conversation {
         }
         let titled = child.and_then(|child| self.children.title(child));
         let tool = &titled.map_or_else(|| tool.clone(), |title| children::untitled(tool, &title));
-        let tool_id = str_of(tool, "toolCallId").unwrap_or_default().to_string();
-        let voice = self.voice(child);
-        let known = voice.and_then(|voice| voice.unannounced.get_mut(&tool_id));
-        // Named from all that is known of the call: its announcement may say what kind of
-        // call it is where the request does not.
-        let tool_name = known.map_or_else(
-            || tool_name(tool).to_string(),
-            |known| {
-                merge_tool(known, tool);
-                tool_name(known).to_string()
-            },
-        );
-        self.announce_tool(&tool_id, child);
+        let (tool_name, input) = self.permission_details(tool, child);
         self.flush_text(None);
         self.flush_text(child);
         let request_id = id.to_string();
         self.emit(AgentEvent::PermissionRequest {
             request_id: request_id.clone(),
             tool_name,
-            input: tool.get("rawInput").cloned().unwrap_or_else(|| json!({})),
+            input,
             description,
         });
         self.permissions.insert(request_id, pending);
+    }
+
+    /// A permission request is a partial update to the same tool call, including calls
+    /// already shown in the transcript. The JSON-RPC request id still routes the decision.
+    fn permission_details(&mut self, tool: &Value, child: Option<&str>) -> (String, Value) {
+        let mut known = tool;
+        let id = str_of(tool, "toolCallId");
+        if let Some(call) = id.and_then(|id| self.voice(child)?.tool_mut(id)) {
+            merge_permission(call, tool);
+            known = call;
+        }
+        let name = str_of(known, "name").unwrap_or_else(|| tool_name(known));
+        let details = (name.to_string(), permission_input(known, name));
+        if let Some(id) = id {
+            self.announce_tool(id, child);
+        }
+        details
     }
 
     async fn answer(&mut self, pending: &PendingPermission, allow: bool) {
@@ -925,25 +938,29 @@ impl Conversation {
     /// A tool call or a change to one. The call is shown once its arguments are known, or when
     /// it ends or needs permission, whichever comes first.
     fn on_tool(&mut self, update: &Value, child: Option<&str>) {
-        let id = str_of(update, "toolCallId").unwrap_or_default().to_string();
+        let Some(id) = str_of(update, "toolCallId") else {
+            return;
+        };
         let status = str_of(update, "status").unwrap_or_default();
         let ended = status == "completed" || status == "failed";
-        self.printed.heard(&id, update);
+        self.printed.heard(id, update);
         let Some(voice) = self.voice(child) else {
             return;
         };
         if str_of(update, "sessionUpdate") == Some("tool_call") {
-            voice.unannounced.insert(id.clone(), update.clone());
-        }
-        if let Some(known) = voice.unannounced.get_mut(&id) {
+            voice.open.remove(id);
+            voice.unannounced.insert(id.to_string(), update.clone());
+        } else if let Some(known) = voice.tool_mut(id) {
             merge_tool(known, update);
+        } else if !ended {
+            voice.unannounced.insert(id.to_string(), update.clone());
         }
-        let has_input = voice.unannounced.get(&id).is_some_and(has_arguments);
+        let has_input = voice.unannounced.get(id).and_then(raw_input).is_some();
         if ended || has_input {
-            self.announce_tool(&id, child);
+            self.announce_tool(id, child);
         }
         if ended {
-            self.end_tool(&id, update, child);
+            self.end_tool(id, update, child);
         }
     }
 
@@ -951,7 +968,7 @@ impl Conversation {
     /// a shell it put in the background.
     fn end_tool(&mut self, id: &str, update: &Value, child: Option<&str>) {
         let printed = self.printed.take(id);
-        let input = self.voice(child).and_then(|voice| voice.open.remove(id));
+        let tool = self.voice(child).and_then(|voice| voice.open.remove(id));
         let mut taking = Taking::default();
         let content = tool_output(update, printed, &mut taking);
         let result = AgentEvent::ToolResult {
@@ -965,7 +982,10 @@ impl Conversation {
         if child.is_none() {
             self.children.answered(id, update);
         }
-        if let Some(shell) = self.shells.left_running(id, update, input.as_ref()) {
+        if let Some(shell) = self
+            .shells
+            .left_running(id, update, tool.as_ref().and_then(raw_input))
+        {
             self.emit(shell);
         }
     }
@@ -979,10 +999,13 @@ impl Conversation {
         let Some(known) = voice.unannounced.remove(id) else {
             return;
         };
-        let input = known.get("rawInput").cloned().unwrap_or_else(|| json!({}));
-        voice.open.insert(id.to_string(), input.clone());
-        let shown = if child.is_none() && children::starts_one(&known) {
-            let input = children::starting_input(&input);
+        let known = voice
+            .open
+            .entry(id.to_string())
+            .insert_entry(known)
+            .into_mut();
+        let shown = if child.is_none() && children::starts_one(known) {
+            let input = children::starting_input(known.get("rawInput").unwrap_or(&Value::Null));
             self.children.starting(id, &input);
             AgentEvent::ToolUse {
                 id: id.to_string(),
@@ -990,7 +1013,7 @@ impl Conversation {
                 input,
             }
         } else {
-            tool_use(&known)
+            tool_use(known)
         };
         self.flush_text(child);
         self.emit_by(child, shown);
@@ -1212,38 +1235,145 @@ fn pending_permission(id: &Value, params: &Value) -> PendingPermission {
     }
 }
 
-fn has_arguments(tool: &Value) -> bool {
-    tool.get("rawInput")
-        .and_then(Value::as_object)
-        .is_some_and(|input| !input.is_empty())
+fn raw_input(tool: &Value) -> Option<&Value> {
+    tool.get("rawInput").filter(|input| match input {
+        Value::Null => false,
+        Value::Object(values) => !values.is_empty(),
+        Value::Array(values) => !values.is_empty(),
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Bool(_) | Value::Number(_) => true,
+    })
 }
 
 /// Copies what a later message says about a tool call onto what is known of it.
 fn merge_tool(known: &mut Value, later: &Value) {
-    for key in ["title", "kind", "rawInput"] {
-        let value = later.get(key).filter(|value| !value.is_null());
-        if let (Some(value), Some(known)) = (value, known.as_object_mut()) {
+    merge_tool_fields(known, later);
+    // An agent can repeat an empty input as a placeholder after reporting the arguments.
+    if let (Some(known), Some(input)) = (known.as_object_mut(), raw_input(later)) {
+        known.insert("rawInput".to_string(), input.clone());
+    }
+}
+
+/// An approval can add just the execution context to an already supplied argument object.
+fn merge_permission(known: &mut Value, request: &Value) {
+    let previous = known.get_mut("rawInput").and_then(Value::as_object_mut);
+    let additions = raw_input(request).and_then(Value::as_object);
+    if let (Some(previous), Some(additions)) = (previous, additions) {
+        previous.extend(additions.clone());
+        merge_tool_fields(known, request);
+    } else {
+        merge_tool(known, request);
+    }
+}
+
+fn merge_tool_fields(known: &mut Value, later: &Value) {
+    let Some(known) = known.as_object_mut() else {
+        return;
+    };
+    for key in ["name", "title", "kind", "locations", "content"] {
+        if let Some(value) = later.get(key).filter(|value| !value.is_null()) {
             known.insert(key.to_string(), value.clone());
         }
     }
 }
 
-/// What a tool call is named by, wherever it is shown: its title, or failing that its kind.
+/// The arguments and the ACP fields that can describe an operation before it runs.
+fn permission_input(tool: &Value, name: &str) -> Value {
+    let input = raw_input(tool);
+    let title = permission_title(tool, name);
+    let details = |key: &str| {
+        tool.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let locations: Vec<_> = details("locations")
+        .filter_map(permission_location)
+        .collect();
+    let content: Vec<_> = details("content").filter_map(permission_content).collect();
+    if locations.is_empty() && content.is_empty() && (input.is_none() || title.is_none()) {
+        return input
+            .cloned()
+            .or_else(|| title.map(Value::from))
+            .unwrap_or(Value::Null);
+    }
+    let mut shown = serde_json::Map::new();
+    if let Some(title) = title {
+        shown.insert("title".into(), Value::from(title));
+    }
+    if let Some(input) = input {
+        shown.insert("arguments".into(), input.clone());
+    }
+    if !locations.is_empty() {
+        shown.insert("locations".into(), json!(locations));
+    }
+    if !content.is_empty() {
+        shown.insert("content".into(), json!(content));
+    }
+    Value::Object(shown)
+}
+
+/// The title can carry the action when the heading uses a separate tool name.
+fn permission_title<'a>(tool: &'a Value, name: &str) -> Option<&'a str> {
+    str_of(tool, "title").filter(|title| {
+        !title.trim().is_empty()
+            && !title.eq_ignore_ascii_case(name)
+            && !str_of(tool, "kind").is_some_and(|kind| title.eq_ignore_ascii_case(kind))
+            && Some(*title) != tool_command(tool)
+    })
+}
+
+fn permission_location(location: &Value) -> Option<Value> {
+    let path = str_of(location, "path").filter(|path| !path.is_empty())?;
+    Some(match location.get("line").and_then(Value::as_u64) {
+        Some(line) => json!({ "path": path, "line": line }),
+        None => json!({ "path": path }),
+    })
+}
+
+fn permission_content(block: &Value) -> Option<Value> {
+    match str_of(block, "type")? {
+        "diff" => permission_diff(block),
+        "content" => block
+            .pointer("/content/text")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| json!(text)),
+        _ => None,
+    }
+}
+
+fn permission_diff(block: &Value) -> Option<Value> {
+    let mut diff = json!({
+        "path": str_of(block, "path")?,
+        "oldText": str_of(block, "oldText"),
+        "newText": str_of(block, "newText"),
+    });
+    // Codex can send the same newText when it empties or deletes a file.
+    if let Some(kind) = block.pointer("/_meta/kind").and_then(Value::as_str) {
+        diff["kind"] = Value::from(kind);
+    }
+    Some(diff)
+}
+
+fn tool_command(tool: &Value) -> Option<&str> {
+    tool.get("rawInput")
+        .and_then(|input| str_of(input, "command").or_else(|| str_of(input, "CommandLine")))
+}
+
+/// A tool call's display name: its title, or failing that its programmatic name or kind.
 ///
 /// Some agents title a shell call with the command itself. That is an argument, not a name:
 /// the arguments already say it, and a name goes where arguments must not, such as into a
-/// notification. Such a call is named by its kind, and never by the title.
+/// notification. Such a call uses its programmatic name or kind.
 fn tool_name(tool: &Value) -> &str {
     let title = str_of(tool, "title");
-    let command = tool
-        .get("rawInput")
-        .and_then(|input| str_of(input, "command"));
-    let repeats_command = title.is_some() && title == command;
+    let repeats_command = title.is_some() && title == tool_command(tool);
     let kind = str_of(tool, "kind");
     let name = if repeats_command {
-        kind
+        str_of(tool, "name").or(kind)
     } else {
-        title.or(kind)
+        title.or_else(|| str_of(tool, "name")).or(kind)
     };
     name.unwrap_or("tool")
 }
@@ -1452,13 +1582,32 @@ mod tests {
     #[test]
     fn a_later_message_fills_in_a_tool_calls_arguments() {
         let mut known = json!({ "toolCallId": "c", "title": "Terminal", "rawInput": {} });
-        assert!(!has_arguments(&known));
+        assert!(raw_input(&known).is_none());
         merge_tool(
             &mut known,
             &json!({ "status": "in_progress", "rawInput": { "command": "ls" }, "title": null }),
         );
-        assert!(has_arguments(&known));
+        assert!(raw_input(&known).is_some());
         assert_eq!(known["title"], "Terminal");
+    }
+
+    #[test]
+    fn a_permission_shows_a_descriptive_title_alongside_the_arguments() {
+        let mut tool = json!({
+            "name": "Terminal",
+            "title": "cargo test",
+            "kind": "execute",
+            "rawInput": { "cwd": "/work" },
+        });
+        assert_eq!(
+            permission_input(&tool, "Terminal"),
+            json!({ "title": "cargo test", "arguments": { "cwd": "/work" } })
+        );
+        tool["rawInput"]["command"] = json!("cargo test");
+        assert_eq!(
+            permission_input(&tool, "Terminal"),
+            json!({ "command": "cargo test", "cwd": "/work" })
+        );
     }
 
     #[test]

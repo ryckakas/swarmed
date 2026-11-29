@@ -5167,6 +5167,8 @@ code {
 
 .permission-what {
     background: var(--dusk);
+    max-block-size: min(45vh, 30rem);
+    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }

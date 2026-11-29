@@ -5,7 +5,7 @@ import { focusIsFree } from "../focus";
 import { questionsOf } from "../questions";
 import { planKeptSaid } from "../roles";
 import { useStore } from "../store";
-import { PLAN_TOOL, summarize } from "../transcript";
+import { PLAN_TOOL, permissionDetails } from "../transcript";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
@@ -42,6 +42,7 @@ function ToolPrompt(props: Props) {
     // show the click was taken, and cannot be pressed twice.
     const [sent, setSent] = useState<"allow" | "deny" | null>(null);
     const words = usePromptWords(toolName, sessionId);
+    const details = permissionDetails(input);
     const allow = useRef<HTMLButtonElement>(null);
     // Focused as it appears, so Enter allows and Tab then Enter denies: but only while nothing
     // else has the keyboard. Taken from the message box, the next key typed would answer.
@@ -65,10 +66,10 @@ function ToolPrompt(props: Props) {
         <section className="permission" aria-label="Permission request" aria-busy={sent !== null}>
             <p className="permission-ask">{words.ask}</p>
             {/* A plan is shown in full just above, as the agent's own words. */}
-            {words.note ? (
-                <p className="permission-why">{words.note}</p>
+            {words.note || details === null ? (
+                <p className="permission-why">{words.note ?? "Action details are unavailable."}</p>
             ) : (
-                <pre className="permission-what">{summarize(input)}</pre>
+                <pre className="permission-what">{details}</pre>
             )}
             {description && <p className="permission-why">{description}</p>}
             <div className="permission-actions">

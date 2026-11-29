@@ -452,7 +452,7 @@ pub enum AgentEvent {
         request_id: String,
         /// The tool that wants to run.
         tool_name: String,
-        /// The tool's arguments.
+        /// The arguments and any other action details to show before a decision.
         input: Value,
         /// The agent's own summary of the action, if it gave one.
         description: Option<String>,

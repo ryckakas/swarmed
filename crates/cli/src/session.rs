@@ -1154,7 +1154,7 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
                 .map_or_else(String::new, |why| format!(" ({why})"));
             Some(format!(
                 "? allow {tool_name}: {}{why} [y/N]",
-                summary(input)
+                permission_details(input)
             ))
         }
         // Only a turn a limit refused, as in the window: a warning, or a limit extra usage
@@ -1194,6 +1194,21 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
             command, questions, ..
         } => Some(asked(command, questions)),
         _ => described_by_core(event),
+    }
+}
+
+fn permission_details(input: &Value) -> String {
+    let empty = match input {
+        Value::Null => true,
+        Value::Object(fields) => fields.is_empty(),
+        Value::Array(entries) => entries.is_empty(),
+        Value::String(text) => text.trim().is_empty(),
+        Value::Bool(_) | Value::Number(_) => false,
+    };
+    if empty {
+        "Action details are unavailable.".to_string()
+    } else {
+        input.to_string()
     }
 }
 
@@ -1392,7 +1407,19 @@ mod tests {
         };
         assert_eq!(
             describe(&asked).as_deref(),
-            Some("? allow Terminal: cat README.md (Asked by the sub-agent Explorer 1) [y/N]")
+            Some(
+                r#"? allow Terminal: {"command":"cat README.md"} (Asked by the sub-agent Explorer 1) [y/N]"#
+            )
+        );
+    }
+
+    #[test]
+    fn a_permission_request_shows_all_arguments_or_explains_their_absence() {
+        let input = json!({ "command": "x".repeat(150), "cwd": "/work" });
+        assert_eq!(permission_details(&input), input.to_string());
+        assert_eq!(
+            permission_details(&json!({})),
+            "Action details are unavailable."
         );
     }
 

@@ -1541,6 +1541,7 @@ export type AgentEvent =
           type: "permission_request";
           request_id: string;
           tool_name: string;
+          /** The arguments and any other action details to show before a decision. */
           input: unknown;
           description: string | null;
       }
