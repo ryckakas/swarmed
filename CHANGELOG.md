@@ -17,6 +17,8 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- Removing a schedule or watch in the desktop app now asks you to confirm its prompt and
+  destination before stopping future runs.
 - **repolore no longer waits on an empty old server.** After your old setup went to the Trash,
   an app that still had repolore registered when it started, such as Claude Desktop, could
   bring the old shared server back with nothing in it. The built-in kept waiting for that server
