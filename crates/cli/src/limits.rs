@@ -3,11 +3,11 @@
 //! A plain read starts nothing. `--refresh SESSION_ID` asks that session's reader and waits
 //! for its answer, without sending anything to a model. The default remains Claude Code.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use clap::Args;
-use swarmed_core::agent::{AgentEvent, Auth};
+use swarmed_core::agent::Auth;
 use swarmed_core::{Core, ExtraUsageHeard, UsageWindow};
 
 use crate::say;
@@ -57,38 +57,15 @@ pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
     Ok(())
 }
 
+/// Asks session `id`'s reader and waits for its whole answer: the wait is the core's, the
+/// same for every agent.
 async fn refresh_usage(core: &Core, agent: &str, id: i64) -> Result<()> {
     anyhow::ensure!(
         core.session(id)?.agent == agent,
         "session {id} does not run {agent}"
     );
-    let bus = core.subscribe();
-    let ask = core.session_usage_refresh(id, Auth::default())?;
-    let wait = ask
-        .waits_until
-        .map_or(0, |until| until.saturating_sub(seconds_now() * 1000));
-    let timeout =
-        Duration::from_millis(u64::try_from(wait.max(0)).unwrap_or(0)) + Duration::from_secs(30);
-    tokio::time::timeout(timeout, await_usage(bus, id))
-        .await
-        .map_err(|_| anyhow::anyhow!("the usage reader did not answer in time"))?
-}
-
-async fn await_usage(
-    mut bus: tokio::sync::broadcast::Receiver<swarmed_core::SessionEvent>,
-    id: i64,
-) -> Result<()> {
-    loop {
-        let event = bus.recv().await?;
-        if event.session_id != id {
-            continue;
-        }
-        match event.event {
-            AgentEvent::UsageReadFailed { error } => anyhow::bail!("{error}"),
-            AgentEvent::AgentUsage { .. } | AgentEvent::UsageLimits { .. } => return Ok(()),
-            _ => {}
-        }
-    }
+    core.session_usage_fresh(id, Auth::default()).await?;
+    Ok(())
 }
 
 /// A window: how full it is, when it resets and how old the figure is. One past its reset

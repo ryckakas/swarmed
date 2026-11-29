@@ -23,6 +23,21 @@ pub(super) const READERS: &[(&str, &dyn UsageReader)] =
 
 pub(super) trait UsageReader: Debug + Sync {
     fn refresh(&self, core: &Core, id: i64, auth: Auth) -> Result<UsageAsk>;
+
+    /// What an event the asking session recorded holds of the answer to a question that has
+    /// gone (`answer.rs`).
+    fn answer(&self, event: &AgentEvent) -> Answer;
+}
+
+/// What an event holds of a reader's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    /// Nothing: it is no figure of the reader's.
+    Nothing,
+    /// Figures, with more of the same answer to follow at once if the account has it.
+    Part,
+    /// The last figures of the answer.
+    Whole,
 }
 
 pub(super) fn reader(agent: &str) -> Result<&'static dyn UsageReader> {
@@ -52,6 +67,16 @@ impl UsageReader for ClaudeReader {
         tokio::spawn(ask_after(Arc::clone(&core.live), id, wait));
         Ok(ask)
     }
+
+    /// Claude Code's one answer is recorded as two events: the limits, then the extra usage,
+    /// each only if the account has it (`usage_figures` in `agent/claude.rs`).
+    fn answer(&self, event: &AgentEvent) -> Answer {
+        match event {
+            AgentEvent::UsageLimits { .. } => Answer::Part,
+            AgentEvent::ExtraUsage { .. } => Answer::Whole,
+            _ => Answer::Nothing,
+        }
+    }
 }
 
 async fn ask_after(live: Arc<Live>, id: i64, wait: Duration) {
@@ -68,6 +93,13 @@ pub(super) struct CodexReader;
 impl UsageReader for CodexReader {
     fn refresh(&self, core: &Core, id: i64, _auth: Auth) -> Result<UsageAsk> {
         Self::start(core, id, PathBuf::from("codex"))
+    }
+
+    fn answer(&self, event: &AgentEvent) -> Answer {
+        match event {
+            AgentEvent::AgentUsage { .. } => Answer::Whole,
+            _ => Answer::Nothing,
+        }
     }
 }
 

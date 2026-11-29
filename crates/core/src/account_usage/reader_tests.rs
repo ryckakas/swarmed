@@ -230,3 +230,95 @@ async fn an_agent_says_whether_its_usage_can_be_read_before_any_figure_is_heard(
         ]
     );
 }
+
+/// Claude Code's limits when asked, with the 5-hour window at `percent`.
+fn limits(percent: u32) -> AgentEvent {
+    AgentEvent::UsageLimits {
+        limits: vec![UsageLimit {
+            kind: "session".into(),
+            model: None,
+            percent,
+            resets_at: None,
+            severity: "normal".into(),
+        }],
+    }
+}
+
+fn extra(used: u64) -> AgentEvent {
+    AgentEvent::ExtraUsage {
+        enabled: true,
+        used,
+        limit: Some(40_000),
+        currency: "EUR".into(),
+        decimals: 2,
+        limit_reached: false,
+    }
+}
+
+/// Long enough for a waiting task to take in what was just recorded.
+async fn a_moment() {
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+}
+
+#[tokio::test]
+async fn a_held_back_question_is_answered_by_what_comes_after_it_went_extra_usage_and_all() {
+    let (_dir, core, claude, _) = fixture().await;
+    let note = |event| {
+        core.live.note(&core.store, claude, event).expect("records");
+    };
+    let reader = readers::reader("claude").expect("has a reader");
+    let goes_at = millis_now() + 300;
+    let wait = tokio::spawn(answer::answered(
+        reader,
+        core.subscribe(),
+        claude,
+        Some(goes_at),
+    ));
+    // Claude Code is asked at every start, and answers that from its copy of a minute ago.
+    note(limits(10));
+    note(extra(100));
+    a_moment().await;
+    assert!(!wait.is_finished(), "the start's answer ended the wait");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    note(limits(50));
+    a_moment().await;
+    assert!(!wait.is_finished(), "the extra usage was not waited for");
+    note(extra(4126));
+    wait.await.expect("waits").expect("answered");
+    let usage = core.account_usage().expect("reads");
+    assert_eq!(usage.windows[0].used, 0.5);
+    assert_eq!(usage.extra.map(|extra| extra.used), Some(4126));
+}
+
+#[tokio::test]
+async fn asking_and_waiting_returns_the_agents_fresh_figures_or_why_there_are_none() {
+    let (_dir, core, claude, codex) = fixture().await;
+    // The scripted Claude Code gives limits and no extra usage: nothing follows them.
+    let usage = core
+        .session_usage_fresh(claude, Auth::default())
+        .await
+        .expect("answered");
+    assert_eq!(usage.windows[0].used, 0.36);
+    assert_eq!(usage.extra, None);
+
+    let reader = readers::reader("codex").expect("has a reader");
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, None));
+    let failed = AgentEvent::UsageReadFailed {
+        error: "Sign in again".into(),
+    };
+    core.live.note(&core.store, codex, failed).expect("records");
+    let refused = wait.await.expect("waits");
+    assert!(
+        matches!(&refused, Err(crate::Error::UsageRead(why)) if why == "Sign in again"),
+        "{refused:?}"
+    );
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, None));
+    let snapshot = AgentEvent::AgentUsage {
+        agent: "codex".into(),
+        usage: snapshot(),
+    };
+    core.live
+        .note(&core.store, codex, snapshot)
+        .expect("records");
+    wait.await.expect("waits").expect("answered");
+}

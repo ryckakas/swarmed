@@ -19,6 +19,7 @@
 //! Nothing asks on its own, on a timer or when a figure is looked at: the user's choice, so
 //! that looking costs nothing.
 
+mod answer;
 mod codex;
 #[cfg(test)]
 mod reader_tests;

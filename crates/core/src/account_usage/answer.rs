@@ -1,0 +1,101 @@
+//! Waiting for a usage reader's answer, for a front end that asks and then prints, as the
+//! command does: the window draws the figures as they arrive instead.
+//!
+//! The question and its answer are the reader's ([`UsageReader::refresh`],
+//! [`UsageReader::answer`]); what is the same for every reader is here. The session's events
+//! are listened to from before the question is asked. While a question is held back
+//! (`UsageAsk::waits_until`), figures heard answer something else and are passed over:
+//! Claude Code is asked at every start, and answers that from its copy of a minute ago. An
+//! answer in several events is whole once its last one came, or once nothing more of it
+//! followed its first: the events of one answer are recorded one after the other, at once, and
+//! an account without what the last one holds gives none.
+
+use std::time::Duration;
+
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::RecvError;
+
+use super::readers::{self, Answer, UsageReader};
+use super::{AccountUsage, millis_now};
+use crate::Core;
+use crate::agent::{AgentEvent, Auth};
+use crate::error::{Error, Result};
+use crate::sessions::SessionEvent;
+
+/// How long an answer may take once the question goes: the agent may have to start first.
+const ANSWER_WAIT: Duration = Duration::from_secs(30);
+
+/// How long the rest of an answer may take to follow its first part.
+const REST_FOLLOWS: Duration = Duration::from_millis(500);
+
+impl Core {
+    /// Asks the session's usage reader as [`Core::session_usage_refresh`] does, waits for its
+    /// whole answer, and returns the figures of the session's agent as they are then.
+    ///
+    /// A question held back is waited for, and then its answer. Must be called from within a
+    /// tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`Core::session_usage_refresh`] refuses, [`Error::UsageRead`] with the
+    /// reader's reason if it could not fetch the figures, and [`Error::UsageNotAnswered`] if
+    /// no answer came in time.
+    pub async fn session_usage_fresh(&self, id: i64, auth: Auth) -> Result<AccountUsage> {
+        let agent = self.session(id)?.agent;
+        let reader = readers::reader(&agent)?;
+        let bus = self.subscribe();
+        let ask = self.session_usage_refresh(id, auth)?;
+        let held_back = ask.waits_until.map_or(0, |until| until - millis_now());
+        let wait = Duration::from_millis(u64::try_from(held_back).unwrap_or(0)) + ANSWER_WAIT;
+        tokio::time::timeout(wait, answered(reader, bus, id, ask.waits_until))
+            .await
+            .map_err(|_| Error::UsageNotAnswered(agent.clone()))??;
+        self.live.usage.for_agent(&self.store, &agent)
+    }
+}
+
+/// Waits until session `id` has recorded the reader's whole answer to a question that goes
+/// at `goes_at` (milliseconds since 1970; `None` if it went at once), listening on `bus`.
+pub(super) async fn answered(
+    reader: &dyn UsageReader,
+    mut bus: Receiver<SessionEvent>,
+    id: i64,
+    goes_at: Option<i64>,
+) -> Result<()> {
+    loop {
+        let event = next(&mut bus, id).await;
+        if let AgentEvent::UsageReadFailed { error } = event {
+            return Err(Error::UsageRead(error));
+        }
+        // Figures heard before the question went answer something else.
+        if goes_at.is_some_and(|at| millis_now() < at) {
+            continue;
+        }
+        match reader.answer(&event) {
+            Answer::Nothing => {}
+            Answer::Whole => return Ok(()),
+            Answer::Part => {
+                let rest = rest(reader, &mut bus, id);
+                tokio::time::timeout(REST_FOLLOWS, rest).await.ok();
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Waits for the last part of an answer whose first part came.
+async fn rest(reader: &dyn UsageReader, bus: &mut Receiver<SessionEvent>, id: i64) {
+    while reader.answer(&next(bus, id).await) != Answer::Whole {}
+}
+
+/// The next event session `id` recorded. Events missed on a stream that ran full are passed
+/// over; one that closed gives no more, and the wait runs out.
+async fn next(bus: &mut Receiver<SessionEvent>, id: i64) -> AgentEvent {
+    loop {
+        match bus.recv().await {
+            Ok(heard) if heard.session_id == id => return heard.event,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
