@@ -1392,11 +1392,16 @@ impl Core {
     /// told which session it serves, where to leave views, and where the core listens.
     fn own_tools(&self, session: i64, spool: &Path) -> Option<McpServer> {
         let executable = self.tool_server.as_ref()?;
-        let socket = self.paths.tools_socket();
+        // An empty value overrides any socket inherited from an enclosing Swarmed session.
+        let socket = lock(&self.session_tools)
+            .as_ref()
+            .map_or_else(String::new, |tools| {
+                tools.socket.to_string_lossy().into_owned()
+            });
         let env = [
             (VIEW_SPOOL_ENV, spool.to_string_lossy().into_owned()),
             (SESSION_ENV, session.to_string()),
-            (SOCKET_ENV, socket.to_string_lossy().into_owned()),
+            (SOCKET_ENV, socket),
         ];
         Some(McpServer {
             name: SERVER_NAME.to_string(),

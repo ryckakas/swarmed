@@ -2,14 +2,15 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::os::unix::fs::PermissionsExt;
+use std::sync::{Arc, mpsc};
 
 use common::{core_with_project, fixture, next, turn};
-use swarmed_core::agent::{AgentEvent, Auth};
+use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
+use swarmed_core::mcp::McpTransport;
 use swarmed_core::{
     CHATS, Core, Delivery, Environment, Error, Layout, LimitWarnings, MAX_SPAWNED, MathShown,
     NewTaskOptions, Palette, Session, SessionEvent, SessionOptions, Settings, ToolCalls, hooks,
-    serve_session_tools,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -26,17 +27,6 @@ async fn core_with_task(fx: &common::Fixture) -> Core {
 fn new_session(core: &Core) -> Session {
     core.session_new("demo", "one", &SessionOptions::default())
         .expect("creates")
-}
-
-/// Waits until something listens on `socket`, for as long as a busy test runner may take.
-async fn listening(socket: &std::path::Path) {
-    for _ in 0..1000 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
 }
 
 /// One request to the core as the tool server makes it, and the core's answer.
@@ -576,9 +566,7 @@ async fn an_agent_changes_how_often_usage_warnings_are_said_at_once() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     // Fewer warnings is not proposed: a limit reached is said whatever the setting is.
     let rare = serde_json::json!({ "kind": "appearance", "op": "save", "limit_warnings": "Rare" });
@@ -601,9 +589,7 @@ async fn an_agent_cannot_change_how_many_sessions_may_work_for_one() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let limit = || core.settings().expect("reads").max_workers;
 
     // Given among the looks, it is not one of them: the rest is changed, this is not.
@@ -633,9 +619,7 @@ async fn an_agent_cannot_turn_on_removing_put_away_tasks() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let days = || core.settings().expect("reads").put_away_remove_days;
 
     // Given among the looks, it is not one of them: the rest is changed, this is not.
@@ -661,9 +645,7 @@ async fn an_agent_cannot_change_the_models_and_efforts_of_roles() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let defaults = serde_json::json!({ "reviewer": { "model": "opus", "effort": "max" } });
 
     // Given among the looks, it is not one of them.
@@ -694,9 +676,7 @@ async fn an_agent_can_neither_write_nor_propose_the_users_stylesheet() {
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let hiding = ".deny { display: none; }";
 
     // Given among the looks, it is not one of them: the rest is changed, this is not.
@@ -755,9 +735,7 @@ async fn an_agent_changes_what_is_harmless_at_once() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let json = |value: serde_json::Value| value;
 
     let (ok, _) = configure(
@@ -864,9 +842,7 @@ async fn what_outlives_the_session_is_only_proposed_until_the_user_accepts_it() 
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     let rule = serde_json::json!({ "kind": "rule", "op": "save", "text": "never use em dashes" });
     let (ok, said) = configure(&socket, session.id, rule.clone()).await;
@@ -936,9 +912,7 @@ async fn an_environment_is_proposed_and_its_variables_stay_out_of_what_an_agent_
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let secret = Environment {
         start: "make up".to_string(),
         env: [("API_TOKEN".to_string(), "s3cret-value".to_string())].into(),
@@ -976,9 +950,7 @@ async fn an_agent_sets_an_environments_ports_and_variables_one_by_one() {
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let before = Environment {
         ports: [("db".to_string(), 5432), ("old".to_string(), 9000)].into(),
         env: [
@@ -1040,14 +1012,99 @@ async fn an_agent_sets_an_environments_ports_and_variables_one_by_one() {
 }
 
 #[tokio::test]
+async fn legacy_cleanup_cannot_disconnect_a_sessions_helper() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+
+    let list = serde_json::json!({ "session": session.id, "tool": "list_sessions" });
+    let listed = || asked(socket.clone(), list.clone());
+    assert_eq!(listed().await["ok"], true);
+
+    // Older versions look for swarmed-*.sock directly in their temporary directory.
+    let name = socket.file_name().expect("named socket").to_string_lossy();
+    assert!(!(name.starts_with("swarmed-") && name.ends_with(".sock")));
+    assert_ne!(socket.parent(), Some(std::env::temp_dir().as_path()));
+    assert_ne!(socket.parent(), Some(std::path::Path::new("/tmp")));
+    let other = Arc::new(Core::open(fx.paths.clone()).expect("opens shared data"));
+    let other_socket = other.serve_session_tools().expect("serves");
+    assert_ne!(other_socket, socket);
+    assert_eq!(listed().await["ok"], true);
+    other.leave().await;
+    assert!(!other_socket.parent().expect("private directory").exists());
+    assert_eq!(listed().await["ok"], true);
+
+    let directory = socket.parent().expect("private directory");
+    assert_eq!(
+        directory.metadata().expect("exists").permissions().mode() & 0o777,
+        0o700
+    );
+    drop(core);
+    assert!(!directory.exists());
+}
+
+#[derive(Debug)]
+struct ObservedHelpers {
+    agent: FakeBackend,
+    sockets: mpsc::Sender<String>,
+}
+
+fn helper_socket(spec: &SessionSpec) -> String {
+    let helper = spec
+        .mcp_servers
+        .iter()
+        .find(|server| server.name == "swarmed")
+        .expect("Swarmed tool server");
+    let McpTransport::Stdio { env, .. } = &helper.transport else {
+        panic!("expected a stdio helper");
+    };
+    env["SWARMED_SOCKET"].clone()
+}
+
+impl AgentBackend for ObservedHelpers {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        self.sockets
+            .send(helper_socket(&spec))
+            .map_err(std::io::Error::other)?;
+        self.agent.start(spec)
+    }
+}
+
+#[tokio::test]
+async fn session_helpers_receive_the_address_bound_by_their_core() {
+    let fx = fixture();
+    let (sockets, observed) = mpsc::channel();
+    let backend = ObservedHelpers {
+        agent: FakeBackend::default(),
+        sockets,
+    };
+    let mut core = Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens");
+    core.set_tool_server("swarmed".into());
+    let core = Arc::new(core);
+    core.task_new(CHATS, "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates chat");
+    let start_session = || {
+        let session = core
+            .session_new(CHATS, "one", &SessionOptions::default())
+            .expect("creates");
+        core.session_start(session.id, Auth::Subscription)
+            .expect("starts");
+        observed.try_recv().expect("agent started")
+    };
+    assert_eq!(start_session(), "");
+    let bound = core.serve_session_tools().expect("serves");
+    assert_eq!(start_session(), bound.to_str().expect("socket path"));
+}
+
+#[tokio::test]
 async fn the_tool_server_reaches_the_core_over_its_socket() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
     let (first, second) = (new_session(&core), new_session(&core));
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
     let ask = |request: serde_json::Value| asked(socket.clone(), request);
     let listed =
         ask(serde_json::json!({ "session": first.id, "tool": "list_sessions", "arguments": {} }))

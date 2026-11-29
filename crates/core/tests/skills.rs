@@ -7,10 +7,7 @@ use std::sync::Arc;
 
 use common::{AskedNamer, core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
-use swarmed_core::{
-    CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks,
-    serve_session_tools,
-};
+use swarmed_core::{CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
@@ -220,13 +217,7 @@ async fn a_session_is_told_of_its_skills_and_handed_one_when_it_asks() {
     assert!(!said.contains("`review`"), "{said}");
 
     // Asked for over the tool server's socket, as the agent's tool call arrives.
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    let mut waits = 0;
-    while !socket.exists() && waits < 200 {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        waits += 1;
-    }
+    let socket = core.serve_session_tools().expect("serves");
     let ask = |name: &'static str| asked(socket.clone(), session.id, name);
     let handed = ask("deploy").await;
     assert_eq!(handed["ok"], true, "{handed}");

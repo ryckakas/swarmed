@@ -171,10 +171,7 @@ pub use overview::{ProjectOverview, TaskOverview};
 pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;
 pub use paths::Paths;
-pub use peers::{
-    Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS,
-    serve_session_tools,
-};
+pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{PullDraft, Unpublished};
 pub use pulls::{Check, CheckOutcome, Pull, PullState};
@@ -247,6 +244,7 @@ pub struct Core {
     apps: apps::AppStore,
     /// The executable that serves Swarmed's own tools to agents, if a front end named one.
     tool_server: Option<PathBuf>,
+    session_tools: Mutex<Option<peers::SessionTools>>,
     /// Whether this process goes on after a turn it runs has ended, as the window does.
     stays: bool,
     /// The lock that says this was the first Swarmed to arrive on its data, once it has it.
@@ -310,6 +308,7 @@ impl Core {
             views: ViewStore::default(),
             apps: apps::AppStore::default(),
             tool_server: None,
+            session_tools: Mutex::default(),
             stays: false,
             house: Mutex::new(None),
             names_claimed: Mutex::default(),

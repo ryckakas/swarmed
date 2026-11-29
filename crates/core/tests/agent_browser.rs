@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     BrowserEvent, BrowserState, Core, NewTaskOptions, SessionOptions, Settings, Viewport, hooks,
-    serve_session_tools,
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
@@ -73,15 +72,8 @@ async fn serving(fx: &common::Fixture) -> Arc<Core> {
         .await
         .expect("test setup");
     let core = Arc::new(core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    for _ in 0..1000 {
-        if socket.exists() {
-            return core;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
+    core.serve_session_tools().expect("serves");
+    core
 }
 
 fn task_id(core: &Core) -> i64 {
@@ -345,7 +337,7 @@ async fn show_browser_opens_a_tab_of_the_sessions_own_and_says_how_to_act_on_it(
     let core = serving(&fx).await;
     let session = started(&core);
     let address = said(&core, session, "env: SWARMED_BROWSER").await;
-    let socket = core.paths().tools_socket();
+    let socket = core.serve_session_tools().expect("serves");
     let mut bus = core.subscribe_browsers();
 
     let asked = json!({ "url": "localhost:3000/products" });
