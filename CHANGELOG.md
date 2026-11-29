@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-11-29
+
 ### Added
 
 - **Codex subscription usage.** Codex sessions show the plan's usage and remaining weekly
@@ -1287,7 +1289,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.14...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.15...HEAD
+[0.4.15]: https://github.com/ryckakas/swarmed/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/ryckakas/swarmed/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/ryckakas/swarmed/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/ryckakas/swarmed/compare/v0.4.11...v0.4.12
