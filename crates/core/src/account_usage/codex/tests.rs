@@ -141,6 +141,38 @@ async fn protocol_failures_do_not_expose_raw_account_errors() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_codex_without_the_usage_request_is_told_to_update_not_to_sign_in() {
+    // An older Codex initializes and then does not know the method. Only the code is read.
+    let (_dir, program) = script(
+        r#"#!/bin/sh
+IFS= read -r request
+printf '%s\n' '{"id":1,"result":{}}'
+IFS= read -r request
+IFS= read -r request
+printf '%s\n' '{"id":2,"error":{"code":-32601,"message":"Method not found: private account data"}}'
+"#,
+    );
+    let error = read(&program, &SecretEnv::default())
+        .await
+        .expect_err("refused");
+    assert!(error.contains("Update the Codex CLI"), "{error}");
+    assert!(!error.contains("codex login"), "{error}");
+    assert!(!error.contains("private account data"));
+
+    // So is one that does not know `initialize`; any other code is no reason to update.
+    let unknown = json!({"id": 1, "error": {"code": -32601}});
+    assert_eq!(refusal(&unknown), TOO_OLD);
+    for other in [
+        json!({"id": 2, "error": {"code": -32600, "message": "Update the Codex CLI"}}),
+        json!({"id": 2, "error": {"code": "-32601"}}),
+        json!({"id": 2}),
+    ] {
+        assert_eq!(refusal(&other), NO_QUOTA);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_stalled_reader_times_out_without_waiting_for_a_model() {
     let (_dir, program) = script("#!/bin/sh\nexec sleep 30\n");
     let error = read_with_timeout(&program, &SecretEnv::default(), Duration::from_millis(150))

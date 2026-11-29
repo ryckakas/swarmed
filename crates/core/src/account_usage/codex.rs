@@ -46,6 +46,8 @@ const MAIN_LIMIT: &str = "codex";
 const TIMEOUT: Duration = Duration::from_secs(20);
 const NO_QUOTA: &str =
     "Codex gave no subscription usage figures. Sign in to a ChatGPT plan with `codex login`";
+const TOO_OLD: &str =
+    "This Codex CLI is too old to give subscription usage figures. Update the Codex CLI";
 
 pub(super) async fn read(program: &Path, env: &SecretEnv) -> Result<AccountUsage, String> {
     read_with_timeout(program, env, TIMEOUT).await
@@ -118,14 +120,28 @@ async fn response(
         let message: Value = serde_json::from_str(&line)
             .map_err(|_| "Codex returned an unreadable usage response".to_string())?;
         if message.get("id").and_then(Value::as_u64) == Some(id) {
-            // Error bodies and unrelated notifications can hold account data. Never pass them on.
             return message
                 .get("result")
                 .cloned()
-                .ok_or_else(|| NO_QUOTA.to_string());
+                .ok_or_else(|| refusal(&message));
         }
     }
     Err("Codex stopped before answering the usage request".to_string())
+}
+
+/// JSON-RPC's code for a method the server does not have.
+const METHOD_NOT_FOUND: i64 = -32601;
+
+/// Why Codex gave an error and no result, by the error's numeric code alone. Its message and
+/// data can hold account data, as unrelated notifications can: nothing of them is read, kept
+/// or passed on. A Codex from before the usage request does not know the method, and signing
+/// in again would not help; any other refusal is taken for no `ChatGPT` plan signed in.
+fn refusal(message: &Value) -> String {
+    let code = message.pointer("/error/code").and_then(Value::as_i64);
+    if code == Some(METHOD_NOT_FOUND) {
+        return TOO_OLD.to_string();
+    }
+    NO_QUOTA.to_string()
 }
 
 #[derive(Deserialize)]
