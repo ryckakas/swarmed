@@ -98,8 +98,9 @@ time for each window the account returns. The Codex CLI must be installed and si
 short-lived `codex app-server` connection and reads the account's quota, without starting a
 model turn or the session's ACP agent. Credentials stay with Codex. The last figures remain
 visible if a refresh fails. Once a window resets, refresh to see its new allowance.
-The overview explains any failure. No timer fetches new figures, and opening
-a session or its context card fetches none. Codex sessions share their figures, separately
+The overview explains any failure, such as a Codex CLI too old to give the figures, which
+is to be updated. No timer fetches new figures, and opening a session or its context card
+fetches none. Codex sessions share their figures, separately
 from Claude Code's. `swarmed limits --agent codex` reads those last figures; add
 `--refresh SESSION_ID` with a Codex session's id to request fresh ones. Agents with no usage
 reader have no coins and show only their reported spend.

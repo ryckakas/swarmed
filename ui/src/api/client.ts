@@ -784,11 +784,10 @@ export interface Api {
      */
     statusLine(id: number): Promise<string | null>;
     /**
-     * The account's usage as any Claude Code session last heard it. Asks Claude Code nothing;
-     * changes arrive as `account_usage` events.
+     * The last usage figures heard, by the id of each agent with a usage reader. Asks no
+     * reader and fetches nothing; changes arrive as `account_usage` events for Claude Code,
+     * and `agent_usage` events for any other.
      */
-    accountUsage(): Promise<AccountUsage>;
-    /** Last figures by agent. Keys identify available readers; this fetches no new figures. */
     accountUsages(): Promise<Record<string, AccountUsage>>;
     /**
      * Asks the session's reader for account usage now. Claude Code starts if it is not

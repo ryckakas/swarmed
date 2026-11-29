@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { AccountUsage, AgentEvent, Session } from "../api/types";
+import type { AccountUsage, AgentEvent, Session, UsageShown, UsageSide } from "../api/types";
 import { agentName } from "../providerIcons";
 import { accountWindows, limitLevel, limitWarning, warningLine } from "../rateLimit";
 import {
@@ -10,12 +10,12 @@ import {
     askedDetail,
     askedLine,
     figuresKey,
-    noFigures,
     underWay,
     usageFailures,
     usageFigures,
     waitedShare,
 } from "../usageAsk";
+import { coinsAbout } from "../usageShown";
 import { useAccountUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import { CoinsIcon } from "./IconButton";
@@ -24,14 +24,23 @@ import { UsageSections } from "./UsageSections";
 /**
  * The coins in a supported agent's header: they open the plan's usage overview and ask its
  * reader for fresh figures. Between askings, its sessions share the last figures heard.
- * While a question is under way the coins pulse, with the overview closed too.
+ * While a question is under way the coins pulse, with the overview closed too. How the
+ * figures are shown is the reader's to say (`shown`), never decided here by the agent's id.
  */
-export function UsageButton({ session, events }: { session: Session; events: AgentEvent[] }) {
+export function UsageButton({
+    session,
+    events,
+    shown,
+}: {
+    session: Session;
+    events: AgentEvent[];
+    shown: UsageShown;
+}) {
     const words = useWords();
     const [open, setOpen] = useState(false);
     // Past the warning, the coins say so before they are opened, until the window resets.
     const { usage, now } = useAccountUsage(session.agent);
-    const { asked, ask, before } = useAsking(session, events, usage);
+    const { asked, ask, before } = useAsking(session, events, usage, shown.no_answer);
     const wrap = useRef<HTMLDivElement>(null);
     useDismiss(wrap, open, setOpen);
 
@@ -42,8 +51,7 @@ export function UsageButton({ session, events }: { session: Session; events: Age
         setOpen(!open);
     };
     const warning = limitWarning(accountWindows(usage, now));
-    const extra = session.agent === "claude" ? ` and ${words.extraUsage.toLowerCase()}` : "";
-    const about = `${words.usage}: your plan's limits${extra}, asked of ${agentName(session.agent)} as it opens.`;
+    const about = coinsAbout(shown, words, agentName(session.agent));
     const label = warning ? `${about} ${warningLine(warning)}` : about;
     return (
         <div className="usage-wrap" ref={wrap}>
@@ -75,6 +83,7 @@ export function UsageButton({ session, events }: { session: Session; events: Age
                 <UsageOverview
                     session={session}
                     events={events}
+                    shows={shown.shows}
                     asked={asked ?? { state: "asking" }}
                     same={before !== null && figuresKey(usage) === before}
                     onAsk={ask}
@@ -95,12 +104,14 @@ export function UsageButton({ session, events }: { session: Session; events: Age
 function UsageOverview({
     session,
     events,
+    shows,
     asked,
     same,
     onAsk,
 }: {
     session: Session;
     events: AgentEvent[];
+    shows: UsageSide;
     asked: Asked;
     same: boolean;
     onAsk: () => void;
@@ -125,7 +136,12 @@ function UsageOverview({
                 className="usage-overview-figures"
                 data-fresh={answered !== null}
             >
-                <UsageSections agent={session.agent} events={events} look="overview" />
+                <UsageSections
+                    agent={session.agent}
+                    shows={shows}
+                    events={events}
+                    look="overview"
+                />
             </div>
             <div className="usage-overview-foot">
                 <button type="button" className="button" disabled={busy} onClick={onAsk}>
@@ -182,9 +198,14 @@ const ANSWER_WAIT_MS = 30_000;
  * Asking the session's reader for the usage, and where that stands. The call returns once
  * the question is sent, or set to go once Claude Code's own copy of the figures is old enough
  * for it to fetch them again; the answer is the next usage figure among the session's events
- * from then on.
+ * from then on. With none in time, `noAnswer` is said: the reader's own word for why.
  */
-function useAsking(session: Session, events: AgentEvent[], usage: AccountUsage | null) {
+function useAsking(
+    session: Session,
+    events: AgentEvent[],
+    usage: AccountUsage | null,
+    noAnswer: string,
+) {
     const [asked, setAsked] = useState<Asked | null>(null);
     // The figures as they were when the question was asked, to say whether the answer changed them.
     const [before, setBefore] = useState<string | null>(null);
@@ -219,13 +240,12 @@ function useAsking(session: Session, events: AgentEvent[], usage: AccountUsage |
         const timer = setTimeout(
             () => {
                 setWaitingFrom(null);
-                const error = noFigures(agentName(session.agent));
-                setAsked({ state: "failed", error });
+                setAsked({ state: "failed", error: noAnswer });
             },
             answerWait(asked, Date.now(), ANSWER_WAIT_MS),
         );
         return () => clearTimeout(timer);
-    }, [asked, waitingFrom, session.agent]);
+    }, [asked, waitingFrom, noAnswer]);
     const ask = () => {
         setAsked({ state: "asking" });
         setBefore(figuresKey(usage));

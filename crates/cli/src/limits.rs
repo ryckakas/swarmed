@@ -2,13 +2,15 @@
 //!
 //! A plain read starts nothing. `--refresh SESSION_ID` asks that session's reader and waits
 //! for its answer, without sending anything to a model. The default remains Claude Code.
+//! Which side of a window is stated, and what is said while nothing is heard, is the reader's
+//! to say (`UsageShown`): nothing here tells agents apart.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use clap::Args;
-use swarmed_core::agent::{AgentEvent, Auth};
-use swarmed_core::{Core, ExtraUsageHeard, UsageWindow};
+use swarmed_core::agent::Auth;
+use swarmed_core::{Core, ExtraUsageHeard, UsageSide, UsageWindow};
 
 use crate::say;
 
@@ -16,7 +18,7 @@ use crate::say;
 #[derive(Debug, Args)]
 pub(crate) struct LimitsArgs {
     /// The agent whose account to show. Figures are kept apart by agent.
-    #[arg(long, default_value = "claude")]
+    #[arg(long, default_value = swarmed_core::CLAUDE)]
     agent: String,
     /// Ask this session's reader for fresh figures before printing them. No model turn.
     #[arg(long, value_name = "SESSION_ID")]
@@ -29,21 +31,14 @@ pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
         refresh_usage(core, agent, id).await?;
     }
     let usage = core.agent_usage(agent)?;
+    let shown = core.usage_shown(agent)?;
     let now = seconds_now();
     if usage.windows.is_empty() && usage.extra.is_none() {
-        if agent == "claude" {
-            say(
-                "no usage heard yet: Claude Code reports it after a turn, and `/usage` asks for it",
-            );
-        } else {
-            say(&format!(
-                "no usage heard yet for {agent}: use --refresh SESSION_ID to ask for it"
-            ));
-        }
+        say(&shown.unheard);
         return Ok(());
     }
     for window in &usage.windows {
-        say(&window_line(window, now, agent != "claude"));
+        say(&window_line(window, now, shown.shows));
     }
     if let Some(extra) = &usage.extra {
         say(&extra_line(extra, now));
@@ -57,51 +52,28 @@ pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
     Ok(())
 }
 
+/// Asks session `id`'s reader and waits for its whole answer: the wait is the core's, the
+/// same for every agent.
 async fn refresh_usage(core: &Core, agent: &str, id: i64) -> Result<()> {
     anyhow::ensure!(
         core.session(id)?.agent == agent,
         "session {id} does not run {agent}"
     );
-    let bus = core.subscribe();
-    let ask = core.session_usage_refresh(id, Auth::default())?;
-    let wait = ask
-        .waits_until
-        .map_or(0, |until| until.saturating_sub(seconds_now() * 1000));
-    let timeout =
-        Duration::from_millis(u64::try_from(wait.max(0)).unwrap_or(0)) + Duration::from_secs(30);
-    tokio::time::timeout(timeout, await_usage(bus, id))
-        .await
-        .map_err(|_| anyhow::anyhow!("the usage reader did not answer in time"))?
-}
-
-async fn await_usage(
-    mut bus: tokio::sync::broadcast::Receiver<swarmed_core::SessionEvent>,
-    id: i64,
-) -> Result<()> {
-    loop {
-        let event = bus.recv().await?;
-        if event.session_id != id {
-            continue;
-        }
-        match event.event {
-            AgentEvent::UsageReadFailed { error } => anyhow::bail!("{error}"),
-            AgentEvent::AgentUsage { .. } | AgentEvent::UsageLimits { .. } => return Ok(()),
-            _ => {}
-        }
-    }
+    core.session_usage_fresh(id, Auth::default()).await?;
+    Ok(())
 }
 
 /// A window: how full it is, when it resets and how old the figure is. One past its reset
 /// counts as reset until a report says otherwise, as in the window.
-fn window_line(window: &UsageWindow, now: i64, show_remaining: bool) -> String {
+fn window_line(window: &UsageWindow, now: i64, shows: UsageSide) -> String {
     let reset = window.resets_at.is_some_and(|at| at <= now);
     let used = if reset { 0.0 } else { window.used };
     let full = !reset && (window.used >= 1.0 || window.status == "rejected");
     let percent = used * 100.0;
-    let figure = match (show_remaining, reset) {
-        (true, true) => "refresh for current allowance".to_string(),
-        (true, false) => format!("{:.0}% remaining", (100.0 - percent).max(0.0)),
-        (false, _) => format!("{percent:.0}%"),
+    let figure = match (shows, reset) {
+        (UsageSide::Remaining, true) => "refresh for current allowance".to_string(),
+        (UsageSide::Remaining, false) => format!("{:.0}% remaining", (100.0 - percent).max(0.0)),
+        (UsageSide::Used, _) => format!("{percent:.0}%"),
     };
     let mut parts = vec![window.name.clone(), figure];
     if full {
@@ -196,24 +168,24 @@ mod tests {
         let now = 1000 + 9 * 60;
         let full = window(1.0, Some(now + 5 * 86_400 + 3 * 3600));
         assert_eq!(
-            window_line(&full, now, false),
+            window_line(&full, now, UsageSide::Used),
             "weekly Fable\t100%\tused up\tresets in 5d 3h\theard 9m ago"
         );
         let past = window(1.0, Some(now - 2 * 3600));
         assert_eq!(
-            window_line(&past, now, false),
+            window_line(&past, now, UsageSide::Used),
             "weekly Fable\t0%\treset 2h 0m ago\theard 9m ago"
         );
         assert_eq!(
-            window_line(&window(0.36, None), 1010, false),
+            window_line(&window(0.36, None), 1010, UsageSide::Used),
             "weekly Fable\t36%\theard just now"
         );
         assert_eq!(
-            window_line(&window(0.63, None), 1010, true),
+            window_line(&window(0.63, None), 1010, UsageSide::Remaining),
             "weekly Fable\t37% remaining\theard just now"
         );
         assert_eq!(
-            window_line(&past, now, true),
+            window_line(&past, now, UsageSide::Remaining),
             "weekly Fable\trefresh for current allowance\treset 2h 0m ago\theard 9m ago"
         );
     }

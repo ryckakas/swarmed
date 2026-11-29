@@ -1,9 +1,26 @@
 //! Codex's `ChatGPT` quota windows, fetched only when the user asks.
 //!
-//! `codex app-server` owns authentication. Only normalized quota figures leave this module:
-//! no account details, credentials, raw responses or stderr are stored or logged. The
-//! connection is initialized and asked `account/rateLimits/read`, then reaped. No thread or
-//! model turn is started. Both quota slots are read by duration, never assumed to be weekly.
+//! Codex gives the plan's quota through its native app server, not through ACP, which its
+//! sessions keep for their conversations: whether an ACP adapter passes the account's methods
+//! on is not established. `codex app-server` speaks JSON-RPC, one message a line, over its
+//! standard input and output. The connection is sent `initialize`, then `initialized`, then
+//! asked `account/rateLimits/read`, and reaped. The request names no thread and no turn, so
+//! none is started and no model is asked.
+//!
+//! The answer holds `rateLimitsByLimitId`, each separately metered limit under its id, and
+//! `rateLimits`, the older view of the main one alone. The map wins when it lists anything,
+//! so that separate limits stay separate windows. A limit has two slots, `primary` and
+//! `secondary`, each with `usedPercent`, `windowDurationMins` and `resetsAt` (seconds since
+//! 1970), and either may be absent: an absent window is unknown, never zero. Nothing says
+//! that `secondary` is the weekly one, and weekly limits depend on the plan, so a window is
+//! named by its duration, weekly at 10080 minutes, never by its slot. What remains is 100
+//! less `usedPercent`.
+//!
+//! `codex app-server` owns authentication: the Codex CLI keeps its own sign-in and renews
+//! it, and Swarmed handles no credential of it. The quota is the `ChatGPT` sign-in's; an API
+//! key is billed by use and has none. Only normalized quota figures leave this module: no
+//! account details, credentials, raw responses or stderr are stored or logged, and of an
+//! error only its numeric code is read.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -17,11 +34,37 @@ use tokio::process::Command;
 
 use crate::secrets::SecretEnv;
 
+use super::readers::{Fetch, Standalone};
 use super::{AccountUsage, UsageWindow, seconds_now};
+
+/// Codex's reader: all of it but what every standalone reader shares (`readers.rs`).
+#[derive(Debug)]
+pub(super) struct Codex;
+
+impl Standalone for Codex {
+    fn id(&self) -> &'static str {
+        AGENT
+    }
+
+    fn fetch(&self, env: SecretEnv) -> Fetch {
+        Box::pin(async move { read(Path::new(PROGRAM), &env).await })
+    }
+}
+
+/// The id Codex is set up under (`agent_setup.rs`).
+const AGENT: &str = "codex";
+
+/// The Codex CLI, found on the `PATH` of the user's shell.
+const PROGRAM: &str = "codex";
+
+/// Codex's own id for the plan's main limit, whose windows go by their duration alone.
+const MAIN_LIMIT: &str = "codex";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const NO_QUOTA: &str =
     "Codex gave no subscription usage figures. Sign in to a ChatGPT plan with `codex login`";
+const TOO_OLD: &str =
+    "This Codex CLI is too old to give subscription usage figures. Update the Codex CLI";
 
 pub(super) async fn read(program: &Path, env: &SecretEnv) -> Result<AccountUsage, String> {
     read_with_timeout(program, env, TIMEOUT).await
@@ -94,14 +137,28 @@ async fn response(
         let message: Value = serde_json::from_str(&line)
             .map_err(|_| "Codex returned an unreadable usage response".to_string())?;
         if message.get("id").and_then(Value::as_u64) == Some(id) {
-            // Error bodies and unrelated notifications can hold account data. Never pass them on.
             return message
                 .get("result")
                 .cloned()
-                .ok_or_else(|| NO_QUOTA.to_string());
+                .ok_or_else(|| refusal(&message));
         }
     }
     Err("Codex stopped before answering the usage request".to_string())
+}
+
+/// JSON-RPC's code for a method the server does not have.
+const METHOD_NOT_FOUND: i64 = -32601;
+
+/// Why Codex gave an error and no result, by the error's numeric code alone. Its message and
+/// data can hold account data, as unrelated notifications can: nothing of them is read, kept
+/// or passed on. A Codex from before the usage request does not know the method, and signing
+/// in again would not help; any other refusal is taken for no `ChatGPT` plan signed in.
+fn refusal(message: &Value) -> String {
+    let code = message.pointer("/error/code").and_then(Value::as_i64);
+    if code == Some(METHOD_NOT_FOUND) {
+        return TOO_OLD.to_string();
+    }
+    NO_QUOTA.to_string()
 }
 
 #[derive(Deserialize)]
@@ -145,7 +202,7 @@ fn parse(result: Value, at: i64) -> Result<AccountUsage, String> {
                     bucket
                         .limit_id
                         .clone()
-                        .unwrap_or_else(|| "codex".to_string()),
+                        .unwrap_or_else(|| MAIN_LIMIT.to_string()),
                     bucket,
                 )
             })
@@ -178,7 +235,7 @@ fn windows(id: &str, bucket: Bucket, at: i64) -> Vec<UsageWindow> {
             let window = window
                 .filter(|window| window.used_percent.is_finite() && window.used_percent >= 0.0)?;
             let duration = duration_name(window.duration_mins, slot);
-            let name = if id == "codex" {
+            let name = if id == MAIN_LIMIT {
                 duration
             } else {
                 format!("{duration} {label}")

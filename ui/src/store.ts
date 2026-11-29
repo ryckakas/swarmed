@@ -22,6 +22,7 @@ import type {
 } from "./api/types";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
+import { CLAUDE } from "./claude";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
 import { withElementToken } from "./elements";
@@ -1760,7 +1761,8 @@ function heardApart(api: Api, event: SessionEvent): boolean {
         void useStore.getState().refresh(api);
     } else if (heard.type === "account_usage") {
         useStore.setState((state) => ({
-            accountUsages: { ...state.accountUsages, claude: heard.usage },
+            // Claude Code's own event, from before there were other readers: it names no agent.
+            accountUsages: { ...state.accountUsages, [CLAUDE]: heard.usage },
         }));
     } else if (heard.type === "agent_usage") {
         useStore.setState((state) => ({

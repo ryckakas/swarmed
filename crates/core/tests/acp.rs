@@ -40,6 +40,7 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> Core {
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,
+        usage: None,
     };
     core.add_agent(info, Arc::new(backend));
     core.project_add(&fx.repo, None).await.expect("test setup");
@@ -1018,6 +1019,7 @@ async fn a_running_session_goes_back_to_the_default_as_it_stands_now() {
         default_model: Some(NOW.into()),
         hears_mid_turn: false,
         sends_to_background: false,
+        usage: None,
     };
     let agent = AcpBackend {
         default_model: Some(NOW.into()),
@@ -1225,6 +1227,7 @@ async fn an_agent_with_servers_of_its_own_is_given_only_the_ones_it_lacks() {
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,
+        usage: None,
     };
     core.add_agent(codex, Arc::new(scripted_agent(&[])));
     let mut bus = core.subscribe();

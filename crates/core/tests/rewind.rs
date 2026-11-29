@@ -532,6 +532,7 @@ async fn core_with_acp(fx: &common::Fixture) -> Core {
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,
+        usage: None,
     };
     core.add_agent(info, Arc::new(backend));
     core.project_add(&fx.repo, None).await.expect("test setup");

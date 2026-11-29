@@ -1850,14 +1850,8 @@ pub(crate) async fn status_line(core: CoreState<'_>, id: i64) -> Command<Option<
     Ok(core.status_line(id).await?)
 }
 
-/// The account's usage as any Claude Code session last heard it. The sessions' records are
-/// read for it the first time.
-#[tauri::command(async)]
-pub(crate) fn account_usage(core: CoreState<'_>) -> Command<AccountUsage> {
-    Ok(core.account_usage()?)
-}
-
-/// The last usage heard, kept apart by agent. No reader fetches new figures for this call.
+/// The last usage heard, kept apart by agent. No reader fetches new figures for this call:
+/// the sessions' records are read for it the first time.
 #[tauri::command(async)]
 pub(crate) fn account_usages(core: CoreState<'_>) -> Command<BTreeMap<String, AccountUsage>> {
     Ok(core.account_usages()?)

@@ -1815,6 +1815,33 @@ export interface AgentInfo {
      * so that the call returns and the turn goes on: Claude Code's Ctrl+B.
      */
     sends_to_background: boolean;
+    /**
+     * How its account's usage is shown, if it can be read: the core has a usage reader for it;
+     * `null` for an agent without one. Known before any figure is heard, and whether or not
+     * the figures could be read.
+     */
+    usage: UsageShown | null;
+}
+
+/** Which side of a usage window is stated: how much is used, or how much remains. */
+export type UsageSide = "used" | "remaining";
+
+/**
+ * How a usage reader's figures are shown: what differs from one agent's account to another's
+ * beyond the figures, said once by the core so that nothing here tells agents apart for it.
+ */
+export interface UsageShown {
+    /**
+     * Which side of a window is stated. With `remaining`, a window past its reset has a new
+     * allowance that is unknown until the reader is asked again.
+     */
+    shows: UsageSide;
+    /** Whether it reports extra usage, money spent past the plan's limits, beside the windows. */
+    extra: boolean;
+    /** What the command says while no figure has been heard. */
+    unheard: string;
+    /** What is said when it was asked and gave no figures in time: the likely reason. */
+    no_answer: string;
 }
 
 /** How a new session should run. */

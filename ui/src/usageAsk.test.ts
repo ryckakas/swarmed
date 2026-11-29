@@ -5,7 +5,6 @@ import {
     askedDetail,
     askedLine,
     figuresKey,
-    noFigures,
     underWay,
     usageFailures,
     usageFigures,
@@ -22,8 +21,6 @@ describe("askedLine", () => {
             `Codex gave the same figures at ${second(now)}.`,
         );
         expect(askedDetail({ state: "asking" }, now, "Codex")).toContain("Asking Codex");
-        expect(noFigures("Codex")).toContain("Codex gave no usage figures");
-        expect(noFigures("Claude Code")).toContain("signed in to a Claude plan");
     });
 
     it("says the figures are being refreshed, when they came, or why they did not", () => {
