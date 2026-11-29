@@ -33,7 +33,8 @@
 //! Grok says so, as for its background commands (`on_notice`).
 //!
 //! Seen with Grok Build 1.0.92: one in the background, whose call ended `completed` a
-//! millisecond or two before `subagent_spawned`, with nothing of the sub-agent's before that;
+//! millisecond or two before `subagent_spawned`, and whose first update came 70 to 150 ms after
+//! it, never before (one before it would be dropped, as from a session nobody announced);
 //! one that finished before the turn that started it was over, taken up by Grok as soon as it
 //! was; one in the foreground, with `subagent_spawned`, then `subagent_finished` with
 //! `will_wake: false`, before its call ended with what it handed back, and no turn of Grok's
@@ -41,9 +42,10 @@
 //! an `error` and no `output`. Not tried, as Grok decided every request itself: a spawn that is
 //! refused, and a request of a sub-agent's own, which is taken to come from the session it
 //! names, or, on the agent's own session, from the one `x.ai/requestingSessionId` in its
-//! `_meta` names. Not tried either: `cancelled`, and whether `_x.ai/subagent/cancel`
-//! (`{subagentId}`) stops a running one; Grok answers it for an unknown id, and Swarmed sends
-//! it nothing.
+//! `_meta` names. Not tried either: one set to work again, whose call is taken to name it by
+//! `task_id` or `resume_from` (what one in the foreground hands back says to continue it with
+//! `resume_from`); `cancelled`; and whether `_x.ai/subagent/cancel` (`{subagentId}`) stops a
+//! running one: Grok answers it for an unknown id, and Swarmed sends it nothing.
 
 use std::collections::HashMap;
 
@@ -170,7 +172,8 @@ struct Starter {
     /// What the sub-agent is to do, which OpenCode also titles the sub-agent with, and Grok
     /// Build describes it by.
     description: String,
-    /// The sub-agent it sets to work again, if it names one.
+    /// The sub-agent it sets to work again, if it names one: OpenCode by `sessionID`, Grok Build
+    /// by `task_id`, or by `resume_from`, as what a sub-agent of its hands back says.
     continues: Option<String>,
     starts: Starts,
 }
@@ -356,6 +359,7 @@ impl Children {
             description: str_of(input, "description").unwrap_or_default().to_string(),
             continues: str_of(input, "sessionID")
                 .or_else(|| str_of(input, "task_id"))
+                .or_else(|| str_of(input, "resume_from"))
                 .map(String::from),
             starts,
         });
@@ -1055,6 +1059,13 @@ mod tests {
             "{running:?}"
         );
         assert_eq!(children.call_of(GROK_CHILD), Some("call-2"));
+        // Or by `resume_from`, as what one hands back tells Grok to continue it.
+        children.finished(&done);
+        let resumed = json!({ "description": "Count once more", "prompt": "More.",
+            "resume_from": GROK_CHILD });
+        grok_started_by(&mut children, "call-3", &resumed);
+        children.spawned(&grok_spawned(GROK_CHILD, "Count once more"));
+        assert_eq!(children.call_of(GROK_CHILD), Some("call-3"));
     }
 
     #[test]
