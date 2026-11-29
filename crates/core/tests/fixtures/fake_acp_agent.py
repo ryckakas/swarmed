@@ -252,7 +252,8 @@ def notice(session, body):
     send({"method": "_x.ai/session_notification", "params": {"sessionId": session, "update": body}})
 
 
-# As Grok Build 1.0.92 says how its task stands.
+# As Grok Build 1.0.92 says how its task stands. Seen: `running`, then `completed` with exit code
+# 0, or `failed` with exit code 1 for `false`, the signal null; every list names every task.
 GROK_TASK = {"task_id": "task_1", "command": "pnpm build", "description": "Build the app",
              "cwd": "/w", "kind": "bash", "output_file": "/w/.grok/terminal/call_bg.log"}
 # As Grok Build 1.0.92 sums up a turn it took up by itself on a warm cache.
@@ -282,8 +283,12 @@ def background(session):
     notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
                      "usage": GROK_USAGE})
     finish()
+    # A word of a turn over while nothing the agent took up by itself is under way: it ends none.
+    notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
+                     "usage": GROK_USAGE})
     time.sleep(0.2)
-    # The command's output, on its call that ended long ago, then how it ended.
+    # The command's output, on its call that ended long ago, then how it ended. Grok 1.0.92 sent
+    # that output for a command that ended after the turn, and none for ones that ended within it.
     update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call_bg",
                      "content": [{"type": "content", "content": {"type": "text", "text": "built\n"}}],
                      "rawOutput": {"type": "Bash", "exit_code": 0, "command": "pnpm build"}})

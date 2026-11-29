@@ -11,11 +11,23 @@
 //! Grok Build ends the call of a command it runs in the background (`block_until_ms: 0`) at
 //! once too, titled `[bg] <command> (<id>)`, with `rawOutput` of type `BackgroundTaskStarted`
 //! and the task's id. It says how each of its tasks stands in `_x.ai/session_notification`s
-//! of `background_tasks` (read in [`Shells::heard`]): `running`, then `completed` or `failed`,
-//! with the exit code, or the signal that ended it. So its commands are reported ended when it
-//! says so, and how, and are not taken to have ended when it wakes. Its own `kill_task` tool
-//! stops one; Swarmed sends it nothing that does, so they cannot be stopped from Swarmed
-//! either. Tried with Grok Build 1.0.92.
+//! of `background_tasks` (read in [`Shells::heard`]), each of which lists every task it knows:
+//! `running`, then `completed` or `failed`, with the exit code, or the signal that ended it. So
+//! its commands are reported ended when it says so, and how, and are not taken to have ended
+//! when it wakes. Its own `kill_task` tool stops one; Swarmed sends it nothing that does, so
+//! they cannot be stopped from Swarmed either.
+//!
+//! Grok says a task runs before it ends the call that started it, so a command that ends at
+//! once can be said to have ended before any call reported it started. What the latest list
+//! says of the tasks that ended and that no call has reported is kept until the next list
+//! replaces it, and such a task is reported ended as soon as its call reports it started.
+//!
+//! Seen with Grok Build 1.0.92: `running`; `completed` with exit code 0 (`true`, and a `sleep`
+//! that ended); `failed` with exit code 1 (`false`); every list naming every task, the ended
+//! ones too; and the call ending just after the list that says its task runs, with the end of
+//! `true` heard 0.2 s after its call's. An end heard before its call's was not seen, only
+//! taken to be possible. Not tried, and read as Grok names them: a task a signal ended
+//! (`signal`), and what its `kill_task` tool leaves.
 
 use serde_json::Value;
 
@@ -30,6 +42,17 @@ ended when the agent next took something up by itself.";
 #[derive(Debug, Default)]
 pub(super) struct Shells {
     running: Vec<Running>,
+    /// How the tasks Grok Build's latest list says ended stand, of those no call has reported
+    /// started: no more than that list names, and replaced by the next.
+    unstarted: Vec<Ended>,
+}
+
+/// How a task Grok Build tells of ended.
+#[derive(Debug)]
+struct Ended {
+    id: String,
+    state: BackgroundState,
+    summary: Option<String>,
 }
 
 #[derive(Debug)]
@@ -42,19 +65,22 @@ struct Running {
 }
 
 impl Shells {
-    /// A report of a command left running by call `call`, which ended as `update` says with
-    /// the arguments `input`, if it left one running; it is followed from then on.
+    /// The reports of a command left running by call `call`, which ended as `update` says
+    /// with the arguments `input`, if it left one running; it is followed from then on. One
+    /// Grok Build said had ended already is reported started and ended at once.
     pub(super) fn left_running(
         &mut self,
         call: &str,
         update: &Value,
         input: Option<&Value>,
-    ) -> Option<AgentEvent> {
-        let output = update.get("rawOutput")?;
+    ) -> Vec<AgentEvent> {
+        let Some(output) = update.get("rawOutput") else {
+            return vec![];
+        };
         let (id, told) = match (shell_id(output), task_id(output)) {
             (Some(id), _) => (id, false),
             (None, Some(id)) => (id, true),
-            (None, None) => return None,
+            (None, None) => return vec![],
         };
         let said = |key: &str| input.and_then(|input| str_of(input, key));
         let description = said("description")
@@ -66,10 +92,15 @@ impl Shells {
             description: description.unwrap_or(id).to_string(),
             told,
         };
-        let report = shell.report(BackgroundState::Running, None);
+        let started = shell.report(BackgroundState::Running, None);
         self.running.retain(|one| one.id != id);
+        let early = self.unstarted.iter().position(|one| told && one.id == id);
+        if let Some(at) = early {
+            let ended = self.unstarted.remove(at);
+            return vec![started, shell.report(ended.state, ended.summary)];
+        }
         self.running.push(shell);
-        Some(report)
+        vec![started]
     }
 
     /// Reports every shell that was running as ended: the agent took something up by itself,
@@ -86,23 +117,29 @@ impl Shells {
     }
 
     /// Reports the end of every command reported running that `update` says has ended: a
-    /// `background_tasks` update of Grok Build's, which says how each of its tasks stands.
+    /// `background_tasks` update of Grok Build's, which says how each of its tasks stands. The
+    /// ends of tasks no call has reported yet are kept for when one does.
     pub(super) fn heard(&mut self, update: &Value) -> Vec<AgentEvent> {
         let tasks = update.get("tasks").and_then(Value::as_array);
-        let tasks = tasks.map_or(&[][..], Vec::as_slice);
-        tasks.iter().filter_map(|task| self.end_of(task)).collect()
+        let ended = tasks.into_iter().flatten().filter_map(how_it_ended);
+        let (known, unstarted): (Vec<Ended>, Vec<Ended>) =
+            ended.partition(|one| self.follows(&one.id));
+        self.unstarted = unstarted;
+        known.into_iter().filter_map(|one| self.end(one)).collect()
     }
 
-    /// The report of the end of `task`, as Grok Build tells of one, if it ended and was
-    /// reported running; it is no longer followed then.
-    fn end_of(&mut self, task: &Value) -> Option<AgentEvent> {
-        let (state, summary) = how_it_ended(task)?;
-        let id = str_of(task, "task_id")?;
+    /// Whether `id` is a task of Grok Build's reported running.
+    fn follows(&self, id: &str) -> bool {
+        self.running.iter().any(|one| one.told && one.id == id)
+    }
+
+    /// The report of the end of a task reported running, which is no longer followed then.
+    fn end(&mut self, ended: Ended) -> Option<AgentEvent> {
         let at = self
             .running
             .iter()
-            .position(|one| one.told && one.id == id)?;
-        Some(self.running.remove(at).report(state, summary))
+            .position(|one| one.told && one.id == ended.id)?;
+        Some(self.running.remove(at).report(ended.state, ended.summary))
     }
 }
 
@@ -114,16 +151,19 @@ fn shell_id(output: &Value) -> Option<&str> {
 }
 
 /// The id of the task Grok Build says a call started in the background, from its `rawOutput`.
+/// Its `task_type` is not looked at, on purpose: a task of another type than `bash` is still
+/// listed, as running work is never hidden.
 fn task_id(output: &Value) -> Option<&str> {
     let started = str_of(output, "type") == Some("BackgroundTaskStarted");
     started.then(|| str_of(output, "task_id")).flatten()
 }
 
-/// How a task Grok Build tells of ended, and the line that says so: nothing while it runs.
-/// One a signal ended was stopped, by the agent or as it went; one that exited other than
-/// well failed.
-fn how_it_ended(task: &Value) -> Option<(BackgroundState, Option<String>)> {
+/// How a task Grok Build tells of ended, with the line that says so: nothing while it runs.
+/// One a signal ended was stopped, by the agent or as it went (not tried); one that exited
+/// other than well failed.
+fn how_it_ended(task: &Value) -> Option<Ended> {
     let status = str_of(task, "status")?;
+    let id = str_of(task, "task_id")?;
     if status == "running" {
         return None;
     }
@@ -143,7 +183,11 @@ fn how_it_ended(task: &Value) -> Option<(BackgroundState, Option<String>)> {
         (Some(code), None) => Some(format!("Exited with code {code}.")),
         (None, None) => None,
     };
-    Some((state, summary))
+    Some(Ended {
+        id: id.to_string(),
+        state,
+        summary,
+    })
 }
 
 impl Running {
@@ -177,7 +221,7 @@ mod tests {
         let report = shells.left_running("call_2", &ended, Some(&input));
         assert_eq!(
             report,
-            Some(AgentEvent::Background {
+            vec![AgentEvent::Background {
                 task_id: "sh_X".into(),
                 description: "pnpm dev".into(),
                 kind: "local_bash".into(),
@@ -187,7 +231,7 @@ mod tests {
                 output_file: None,
                 moved: false,
                 unstoppable: true,
-            })
+            }]
         );
         let over = shells.ended();
         assert!(
@@ -200,15 +244,15 @@ mod tests {
     fn a_command_that_ended_leaves_no_shell() {
         let mut shells = Shells::default();
         let done = json!({ "rawOutput": { "metadata": { "status": "completed", "exit": 0 } } });
-        assert_eq!(shells.left_running("c", &done, None), None);
+        assert_eq!(shells.left_running("c", &done, None), vec![]);
         assert_eq!(
             shells.left_running("c", &json!({ "rawOutput": "x" }), None),
-            None
+            vec![]
         );
         // Grok Build's sub-agent started in the background is no command.
         let spawned = json!({ "status": "completed",
             "rawOutput": { "type": "Text", "text": "Subagent started in background." } });
-        assert_eq!(shells.left_running("c", &spawned, None), None);
+        assert_eq!(shells.left_running("c", &spawned, None), vec![]);
     }
 
     /// How Grok Build 1.0.92 ends the call of a command it runs in the background.
@@ -222,7 +266,9 @@ mod tests {
                 "command": "sleep 4; echo probe-done" } })
     }
 
-    /// How Grok Build 1.0.92 says one of its tasks stands, in `background_tasks`.
+    /// How Grok Build says one of its tasks stands, in `background_tasks`. Seen with 1.0.92:
+    /// `running`, `completed` with exit code 0 and `failed` with exit code 1, the signal null.
+    /// A signal is only taken to be possible.
     fn grok_stands(task: &str, status: &str, exit_code: &Value, signal: &Value) -> Value {
         json!({ "sessionUpdate": "background_tasks", "tasks": [{ "task_id": task,
             "command": "sleep 4; echo probe-done", "description": "Run sleep then echo probe-done",
@@ -237,7 +283,7 @@ mod tests {
         let report = shells.left_running("call-0", &grok_started("dd3c"), Some(&input));
         assert_eq!(
             report,
-            Some(AgentEvent::Background {
+            vec![AgentEvent::Background {
                 task_id: "dd3c".into(),
                 description: "Run sleep then echo probe-done".into(),
                 kind: "local_bash".into(),
@@ -247,7 +293,7 @@ mod tests {
                 output_file: None,
                 moved: false,
                 unstoppable: true,
-            })
+            }]
         );
         // Grok says when it ends: waking is no sign of that, nor is a word of it running.
         assert_eq!(shells.ended(), vec![]);
@@ -324,6 +370,42 @@ mod tests {
                 said("Ended by signal SIGTERM."),
                 command
             )
+        );
+    }
+
+    #[test]
+    fn a_grok_command_heard_ended_before_its_call_reported_it_is_reported_ended_with_its_start() {
+        let mut shells = Shells::default();
+        // Grok's list comes before the call's end, and an instant command may be over by then.
+        let completed = grok_stands("t", "completed", &json!(0), &Value::Null);
+        assert_eq!(shells.heard(&completed), vec![]);
+        let reports = shells.left_running("call-0", &grok_started("t"), None);
+        let said = Some("Exited with code 0.".to_string());
+        assert!(
+            matches!(&reports[..], [
+                AgentEvent::Background { task_id: started, state: BackgroundState::Running, .. },
+                AgentEvent::Background { task_id: ended, state: BackgroundState::Completed, summary, .. },
+            ] if started == "t" && ended == "t" && *summary == said),
+            "{reports:?}"
+        );
+        // It is not followed then, and its end is not told twice.
+        assert_eq!(shells.heard(&completed), vec![]);
+        assert_eq!(shells.ended(), vec![]);
+
+        // What is kept is what the latest list says, and no more.
+        assert_eq!(shells.heard(&completed), vec![]);
+        let other = grok_stands("u", "running", &Value::Null, &Value::Null);
+        assert_eq!(shells.heard(&other), vec![]);
+        let started = shells.left_running("call-1", &grok_started("t"), None);
+        assert!(
+            matches!(
+                &started[..],
+                [AgentEvent::Background {
+                    state: BackgroundState::Running,
+                    ..
+                }]
+            ),
+            "{started:?}"
         );
     }
 

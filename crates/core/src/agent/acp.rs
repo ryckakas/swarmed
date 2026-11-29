@@ -696,7 +696,9 @@ impl Conversation {
             result: error,
             cost_usd: self.cost,
             duration_ms: None,
-            // Only the `session/prompt` response says them, read in `usage.rs`.
+            // The `session/prompt` response says them, or for a turn the agent took up by
+            // itself, what it says as it ends one (Grok Build's `turn_completed`); read in
+            // `usage.rs`.
             tokens,
         });
     }
@@ -1011,12 +1013,10 @@ impl Conversation {
         if child.is_none() {
             self.children.answered(id, update);
         }
-        if let Some(shell) = self
+        let left = self
             .shells
-            .left_running(id, update, tool.as_ref().and_then(raw_input))
-        {
-            self.emit(shell);
-        }
+            .left_running(id, update, tool.as_ref().and_then(raw_input));
+        self.emit_all(left);
     }
 
     /// Shows a tool call that has not been shown yet. One of the agent's own that starts a

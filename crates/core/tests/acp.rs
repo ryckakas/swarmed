@@ -1681,6 +1681,11 @@ async fn a_grok_command_runs_until_grok_says_it_ended_and_the_turn_it_wakes_for_
     // It ends as Grok says, then the turn Grok takes up by itself ends when it says so: well
     // within the time it would otherwise have to be quiet, and with what it used.
     let own = turn(&mut bus, id).await;
+    // Grok's word of a turn over, heard while it did nothing by itself, ended no turn of its own.
+    assert!(
+        !matches!(own.first(), Some(AgentEvent::TurnDone { .. })),
+        "{own:?}"
+    );
     assert_eq!(reports(&own), [(Completed, "task_1")]);
     assert_eq!(own_words(&own), ["finished"]);
     let done = own.last().expect("ends");
