@@ -1021,16 +1021,11 @@ async fn legacy_cleanup_cannot_disconnect_a_sessions_helper() {
     let listed = || asked(socket.clone(), list.clone());
     assert_eq!(listed().await["ok"], true);
 
-    // An older process scans only the top level. Model a failed probe of our test
-    // listener without touching any other process's files.
+    // Older versions look for swarmed-*.sock directly in their temporary directory.
     let name = socket.file_name().expect("named socket").to_string_lossy();
-    let top_level = [std::env::temp_dir(), "/tmp".into()];
-    if top_level.iter().any(|root| socket.parent() == Some(root))
-        && name.starts_with("swarmed-")
-        && name.ends_with(".sock")
-    {
-        std::fs::remove_file(&socket).expect("legacy cleanup");
-    }
+    assert!(!(name.starts_with("swarmed-") && name.ends_with(".sock")));
+    assert_ne!(socket.parent(), Some(std::env::temp_dir().as_path()));
+    assert_ne!(socket.parent(), Some(std::path::Path::new("/tmp")));
     let other = Arc::new(Core::open(fx.paths.clone()).expect("opens shared data"));
     let other_socket = other.serve_session_tools().expect("serves");
     assert_ne!(other_socket, socket);
