@@ -123,7 +123,8 @@ async fn grok_build_is_started_in_ask_mode() {
     assert!(grok.sign_in.contains("grok login"), "{}", grok.sign_in);
     assert_eq!(grok.model_source, "agent");
 
-    // A variable the user gave it by hand stays, beside the ones Swarmed starts it with.
+    // A variable the user gave it by hand stays, and an entry without the one Swarmed starts
+    // it with gets it.
     let config = fx.paths.agents_config();
     std::fs::write(
         &config,
@@ -166,6 +167,20 @@ sleep 5"#;
         ]
     );
     assert!(core.agents().iter().any(|agent| agent.id == "grok"));
+
+    // A value the user set for it is theirs: configuring again keeps it.
+    let changed = written.replace(
+        "GROK_AUTO_PERMISSION_MODE = \"false\"",
+        "GROK_AUTO_PERMISSION_MODE = \"true\"",
+    );
+    assert_ne!(changed, written, "{written}");
+    std::fs::write(&config, changed).expect("writes");
+    core.agent_configure("grok", None).expect("configures");
+    let written = std::fs::read_to_string(&config).expect("written");
+    let table: toml::Table = toml::from_str(&written).expect("toml");
+    let env = table["grok"]["env"].as_table().expect("env");
+    assert_eq!(env["GROK_AUTO_PERMISSION_MODE"].as_str(), Some("true"));
+    assert_eq!(env["GROK_LOG"].as_str(), Some("debug"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Skill } from "./api/types";
-import { skillCount, skillsOf } from "./skills";
+import { SKILL_ORIGINS, skillCount, skillsOf } from "./skills";
 
 const skill = (origin: string, name: string, shared = true): Skill => ({
     origin,
@@ -20,6 +20,17 @@ describe("skills in the settings", () => {
     it("are grouped by whose they are", () => {
         expect(skillsOf(all, "claude").map((one) => one.name)).toEqual(["review"]);
         expect(skillsOf(all, "opencode")).toEqual([]);
+    });
+
+    it("are headed by the agents' names", () => {
+        expect(SKILL_ORIGINS.map((origin) => origin.name)).toEqual([
+            "Claude Code",
+            "Claude Code plugins",
+            "Codex",
+            "OpenCode",
+            "Grok Build",
+            "Shared folder",
+        ]);
     });
 
     it("are counted, with those kept back from other agents", () => {

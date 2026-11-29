@@ -31,11 +31,17 @@ whenever the agents in Settings change.
 Grok Build's installer puts `grok` in `~/.grok/bin` and links it into `~/.local/bin`. Its
 `agents.toml` entry gets the arguments above, so that it does not update itself when Swarmed
 starts it and keeps one process per session even with its leader mode on, and
-`GROK_AUTO_PERMISSION_MODE = "false"` in its `env` (see [Supervision](#supervision)). It runs
-only on the sign-in `grok login` makes: its ACP runs on that sign-in alone, and Swarmed holds no
-credential to give it, so an xAI API key is not enough. A session started before you signed in
-says so. Grok also runs Claude Code's hooks and reads `CLAUDE.md` and its rules by itself, as
-part of its Claude Code compatibility; Swarmed leaves that as it is.
+`GROK_AUTO_PERMISSION_MODE = "false"` in its `env` (see [Supervision](#supervision)). An entry
+you wrote by hand gets that variable once Grok is installed or refreshed from Settings → Agents
+or `swarmed agent`, and a value you set there yourself is kept: set to `true`, Grok's own
+reviewer decides, and Swarmed's Ask no longer holds it back. It runs only on the sign-in
+`grok login` makes: its ACP runs on that sign-in alone, and Swarmed holds no credential to give
+it, so an xAI API key is not enough. A session started before you signed in says so. Grok also
+runs Claude Code's hooks and reads `CLAUDE.md` and its rules by itself, as part of its Claude
+Code compatibility; Swarmed leaves that as it is. In a folder Grok trusts (a task's worktree is
+one once its repository is), 1.0.92 runs the repository's hooks and starts the servers in its
+`.mcp.json` and `.grok/config.toml` as a session opens, without asking, and in a folder it does
+not trust it does neither: mind that before you run it on a branch someone else wrote.
 
 An agent other than Claude Code is offered for a session only while its program can be found: on
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
@@ -516,9 +522,10 @@ they are configured, secrets included. Nothing is copied into an agent's own fil
   pool.
 - Grok Build loads Claude Code's servers from `~/.claude.json` itself. A server Swarmed hands it
   under the same name takes the place of its own, so the browser servers it uses are the pool's,
-  pointed at the task's Chrome. It also loads, by itself and whatever Swarmed does, a
-  repository's `.mcp.json` and `.grok/config.toml`, and Cursor's `mcp.json`: that is Grok's own
-  doing, as its own settings are.
+  pointed at the task's Chrome. It also loads, by itself and whatever Swarmed does, Cursor's
+  `mcp.json` and, in a folder it trusts, a repository's `.mcp.json` and `.grok/config.toml` (see
+  [The agents Swarmed knows](#the-agents-swarmed-knows)): that is Grok's own doing, as its own
+  settings are.
 - Servers set up in Swarmed go to every agent, Claude Code included, in place of any of the same
   name. Their secrets are kept in the Keychain, and `mcp.toml` holds only their names.
 - A server from the repository's `.mcp.json` goes to other agents only after you approved it in

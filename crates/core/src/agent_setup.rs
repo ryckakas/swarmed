@@ -248,8 +248,8 @@ fn strings(values: &[String]) -> Value {
     Value::Array(values.iter().cloned().map(Value::String).collect())
 }
 
-/// Puts `env` into the `env` table of an agent's `entry`, keeping every other variable the
-/// user gave it there.
+/// Puts `env` into the `env` table of an agent's `entry`, each variable only where the entry
+/// has none of that name: a value the user set there, and every other variable, is kept.
 fn write_env(entry: &mut Table, env: &[(&str, &str)]) {
     if env.is_empty() {
         return;
@@ -264,7 +264,9 @@ fn write_env(entry: &mut Table, env: &[(&str, &str)]) {
         return;
     };
     for (name, value) in env {
-        table.insert((*name).to_string(), Value::String((*value).to_string()));
+        table
+            .entry((*name).to_string())
+            .or_insert_with(|| Value::String((*value).to_string()));
     }
 }
 

@@ -131,11 +131,10 @@ enum Call {
 /// `toolPermission` at `always-proceed` there, it never asks, whatever its mode.
 ///
 /// Grok Build has no modes. Swarmed starts it in ask mode, by `GROK_AUTO_PERMISSION_MODE=false`
-/// in its environment (`agent_setup.rs`) and by not saying who it is (`initialize`), so that it
-/// asks rather than leave it to its own reviewer, and decides each request by the session's
-/// supervision. Its own allow rules, and
-/// Claude Code's in `settings.local.json`, which it reads too, still let some calls through
-/// unasked.
+/// in its environment (`agent_setup.rs`) and by not saying who it is (`initialize_params`), so
+/// that it asks rather than leave it to its own reviewer, and decides each request by the
+/// session's supervision. Its own allow rules, and Claude Code's in `settings.json` and
+/// `settings.local.json`, which it reads too, still let some calls through unasked.
 fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
     let names: &[&str] = match supervision {
         Supervision::Ask => &["read-only", "ask", "default"],
@@ -341,25 +340,8 @@ impl Conversation {
     }
 
     async fn initialize(&mut self) {
-        let params = json!({
-            "protocolVersion": 1,
-            // Swarmed offers no file or terminal services; the agent uses its own tools. It
-            // follows sub-agents, as the protocol has them and as OpenCode tells of them. Codex
-            // reports work left running only to a client that declares JetBrains' AIR, which
-            // changes the shape of all it sends besides, so that is not declared. ACP v2's
-            // `state_update.background` and `terminal/cancel` are the way, once codex-acp
-            // sends them to a client like this one.
-            "clientCapabilities": {
-                "fs": { "readTextFile": false, "writeTextFile": false },
-                "terminal": false,
-                "subagents": {},
-                "_meta": { "opencode/child-session-updates": true },
-            },
-            // No `clientInfo`, on purpose: Grok Build hands every call of a client that says
-            // who it is to its own auto-review, which decides commands without asking, and asks
-            // in its ask mode only a client that does not (tried with Grok Build 1.0.92).
-        });
-        self.call(Call::Initialize, "initialize", params).await;
+        self.call(Call::Initialize, "initialize", initialize_params())
+            .await;
     }
 
     /// Opens the conversation: a new one, or the earlier one by whichever way the agent offers.
@@ -1198,6 +1180,29 @@ fn guidance_block(guidance: &str) -> String {
     )
 }
 
+/// What Swarmed tells an agent of itself as it starts it: the protocol it speaks and what it
+/// offers as a client.
+fn initialize_params() -> Value {
+    json!({
+        "protocolVersion": 1,
+        // Swarmed offers no file or terminal services; the agent uses its own tools. It follows
+        // sub-agents, as the protocol has them and as OpenCode tells of them. Codex reports work
+        // left running only to a client that declares JetBrains' AIR, which changes the shape
+        // of all it sends besides, so that is not declared. ACP v2's `state_update.background`
+        // and `terminal/cancel` are the way, once codex-acp sends them to a client like this
+        // one.
+        "clientCapabilities": {
+            "fs": { "readTextFile": false, "writeTextFile": false },
+            "terminal": false,
+            "subagents": {},
+            "_meta": { "opencode/child-session-updates": true },
+        },
+        // No `clientInfo`, on purpose: Grok Build hands every call of a client that says who
+        // it is to its own auto-review, which decides commands without asking, and asks in its
+        // ask mode only a client that does not (tried with Grok Build 1.0.92).
+    })
+}
+
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
@@ -1213,7 +1218,10 @@ fn not_opened(error: &Value) -> String {
     if error.get("code").and_then(Value::as_i64) != Some(AUTH_REQUIRED) {
         return said;
     }
-    format!("The agent needs signing in first: Settings → Agents says how. It said: {said}")
+    format!(
+        "The agent says it is not signed in: sign in to it first (Settings → Agents says how \
+         for the agents Swarmed knows). It said: {said}"
+    )
 }
 
 /// The options agents name their effort by: Codex's and Grok Build's, and Antigravity's.
@@ -1598,6 +1606,15 @@ mod tests {
     }
 
     #[test]
+    fn no_client_info_is_sent_as_grok_answers_an_identified_client_with_its_own_reviewer() {
+        let params = initialize_params();
+        assert_eq!(params["protocolVersion"], json!(1));
+        assert!(params.get("clientCapabilities").is_some(), "{params}");
+        // Grok Build asks a client that says who it is nothing: its own reviewer decides.
+        assert!(params.get("clientInfo").is_none(), "{params}");
+    }
+
+    #[test]
     fn an_agent_not_signed_in_is_said_to_need_signing_in() {
         let refused = json!({
             "code": -32000, "message": "Authentication required",
@@ -1605,8 +1622,8 @@ mod tests {
         });
         assert_eq!(
             not_opened(&refused),
-            "The agent needs signing in first: Settings → Agents says how. It said: \
-             Authentication required"
+            "The agent says it is not signed in: sign in to it first (Settings → Agents says \
+             how for the agents Swarmed knows). It said: Authentication required"
         );
         // Anything else is in the agent's own words.
         let other = json!({ "code": -32603, "message": "no such session" });
