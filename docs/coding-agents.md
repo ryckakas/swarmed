@@ -264,7 +264,8 @@ what a turn used once it ends, and its line, `swarmed session send` and the **To
 that, counted the same way: what the model read anew, and what it wrote, its reasoning with it.
 Their sub-agents show no count of their own: what one used is left out, or is in its session's
 figure where the agent counts it there. A turn the agent takes up by itself, after the one you
-started has ended, has no figures. Grok Build says nothing of how full its context window is.
+started has ended, has no figures, but for Grok Build's, which it sums up as it ends them. Grok
+Build says nothing of how full its context window is.
 
 ## Any other agent
 
@@ -383,7 +384,7 @@ commands left running, with a Stop button where the agent has a way to stop them
 | Codex | listed, opened, stopped | not shown |
 | OpenCode | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 | Antigravity | not shown apart | not shown |
-| Grok Build | not shown apart | not shown |
+| Grok Build | not shown apart | listed; cannot be stopped from Swarmed |
 
 - **Codex** does not show the call that starts a sub-agent, so Swarmed shows one for it,
   named after the sub-agent, with what it was asked. A sub-agent that Codex sets to work
@@ -395,10 +396,10 @@ commands left running, with a Stop button where the agent has a way to stop them
   all of them are then shown as ended.
 - **Antigravity** reports neither in a form Swarmed can read: its sub-agents and long commands
   are tool calls in the conversation like any other.
-- **Grok Build** tells of both in notifications of its own, which Swarmed does not read yet:
-  its sub-agents are tool calls in the conversation like any other, and its background commands
-  are not shown as running in the background. After one ends, Grok starts a turn by itself, and
-  the session shows as working until it has been quiet for 20 seconds.
+- **Grok Build** says when a command it left running ends, and how: it is listed until then,
+  with its exit code once it ends. Grok stops one with its own `kill_task` tool; Swarmed has no
+  way to. After one ends, Grok starts a turn by itself, which ends as soon as Grok says it is
+  done. Its sub-agents are not read yet: they are tool calls in the conversation like any other.
 
 A sub-agent's permission requests are answered in its session's conversation, which names the
 sub-agent asking. While a sub-agent works on after its session's turn, the session waits to

@@ -23,8 +23,10 @@ notice adds its line under Unreleased.
   session's supervision, sets its effort, shows the tokens each turn used once it ends, and
   carries its own conversation on after a restart. It gets the other agents' MCP servers, the
   browser ones pointed at the task's Chrome, and its own servers and skills reach the other
-  agents. Not shown yet: its sub-agents apart from the conversation, and its commands left
-  running in the background.
+  agents. A command it leaves running in the background is listed in the Background list and
+  marks the session until Grok says it ended, with its exit code, and the turn Grok then takes
+  up by itself ends as soon as Grok says it is done. Not shown yet: its sub-agents apart from
+  the conversation.
 
 ### Fixed
 

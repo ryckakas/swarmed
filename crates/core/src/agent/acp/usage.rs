@@ -25,7 +25,8 @@
 //!
 //! - **Only the turn's end says them:** no agent sends counts while it works, so nothing is
 //!   published while an ACP turn runs. A turn the agent took up by itself has no response, and
-//!   so no totals (`end_own_turn`).
+//!   so no totals (`end_own_turn`), but where the agent sums it up as it ends it: Grok Build's
+//!   `turn_completed` notification carries the same `usage` (`on_notice`).
 //! - **A sub-agent's are its own** where the agent says them on the child's session (codex-acp;
 //!   `on_child_update` reads no usage) or leaves them out (OpenCode). An agent that folds them
 //!   into its own session's usage (agy from 1.5.15, by its changelog) has them counted there.

@@ -20,6 +20,8 @@
 - "inline": the same, to a client that did not ask: the sub-agent's updates come on the
   agent's own stream, marked as the sub-agent's;
 - "shell": leaves a shell running, as OpenCode does, and wakes when it ends;
+- "background": runs a command in the background as Grok Build does, which says when it ends,
+  then takes that up by itself and says when it is done, with no usage update;
 - "printed": runs a command and sends what it printed only in `_meta`, as Codex does;
 - "screenshot": calls a browser's screenshot tool, which returns a line of text and a PNG;
 - "usage": says "hi" and ends with the usage codex-acp reports of a turn on a warm cache;
@@ -245,6 +247,58 @@ def shell(session):
         update(session, {"sessionUpdate": "usage_update", "used": 3, "size": 4})
 
 
+def notice(session, body):
+    """What Grok Build tells of its session beside the protocol's updates."""
+    send({"method": "_x.ai/session_notification", "params": {"sessionId": session, "update": body}})
+
+
+# As Grok Build 1.0.92 says how its task stands.
+GROK_TASK = {"task_id": "task_1", "command": "pnpm build", "description": "Build the app",
+             "cwd": "/w", "kind": "bash", "output_file": "/w/.grok/terminal/call_bg.log"}
+# As Grok Build 1.0.92 sums up a turn it took up by itself on a warm cache.
+GROK_USAGE = {"inputTokens": 22324, "outputTokens": 133, "totalTokens": 22457,
+              "cachedReadTokens": 22144, "cacheCreationTokens": 0, "reasoningTokens": 132}
+
+
+def background(session):
+    """A command run in the background, as Grok Build 1.0.92 tells of one, start to end."""
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "call_bg", "title": "run_terminal_command",
+                     "rawInput": {"command": "pnpm build", "description": "Build the app", "block_until_ms": 0}})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call_bg", "kind": "execute",
+                     "title": "Execute `pnpm build`",
+                     "rawInput": {"variant": "Bash", "command": "pnpm build", "description": "Build the app",
+                                  "is_background": False, "block_until_ms": 0}})
+    send({"method": "_x.ai/task_backgrounded", "params": {"sessionId": session, "update": {
+        "sessionUpdate": "task_backgrounded", "tool_call_id": "call_bg", "task_id": "task_1",
+        "command": "pnpm build", "background_reason": "requested"}}})
+    notice(session, {"sessionUpdate": "background_tasks", "tasks": [{**GROK_TASK, "status": "running"}]})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call_bg", "status": "completed",
+                     "title": "[bg] pnpm build (task_1)",
+                     "content": [{"type": "content", "content": {"type": "text",
+                                  "text": "Background task task_1 started"}}],
+                     "rawOutput": {"type": "BackgroundTaskStarted", "task_id": "task_1", "task_type": "bash",
+                                   "status": "running", "command": "pnpm build"}})
+    chunk(session, "ok")
+    notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
+                     "usage": GROK_USAGE})
+    finish()
+    time.sleep(0.2)
+    # The command's output, on its call that ended long ago, then how it ended.
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call_bg",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "built\n"}}],
+                     "rawOutput": {"type": "Bash", "exit_code": 0, "command": "pnpm build"}})
+    send({"method": "_x.ai/task_completed", "params": {"sessionId": session, "update": {
+        "sessionUpdate": "task_completed", "task_snapshot": {"task_id": "task_1", "exit_code": 0}}}})
+    notice(session, {"sessionUpdate": "background_tasks",
+                     "tasks": [{**GROK_TASK, "status": "completed", "exit_code": 0}]})
+    # A sub-agent's turn ends under its own session: that is not the agent's.
+    notice("child-1", {"sessionUpdate": "turn_completed", "prompt_id": "c1", "stop_reason": "end_turn",
+                       "usage": GROK_USAGE})
+    chunk(session, "finished")
+    notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "task-completed-task_1",
+                     "stop_reason": "end_turn", "usage": GROK_USAGE})
+
+
 def printed(session):
     """A command whose output comes only in `_meta`, as Codex sends it to most clients."""
     update(session, {"sessionUpdate": "tool_call", "toolCallId": "call_ls", "title": "ls", "kind": "execute",
@@ -338,6 +392,8 @@ def on_prompt(request_id, params):
         inline(session)
     elif text == "shell":
         shell(session)
+    elif text == "background":
+        background(session)
     elif text == "printed":
         printed(session)
     elif text == "screenshot":
