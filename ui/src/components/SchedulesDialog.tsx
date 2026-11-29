@@ -5,6 +5,7 @@ import { inListOrder, lastSaid, missedSaid, nextSaid, pausable, ruleSaid } from 
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Dialog } from "./Dialog";
+import { type Removal, RemoveAutomationDialog } from "./RemoveAutomationDialog";
 import { WatchRow } from "./WatchRows";
 
 /** What Run now says of when the run goes, as the core runs it. */
@@ -19,7 +20,8 @@ const CLOCK_MS = 60_000;
  * when, when next, how its last run went and what it missed or why it is paused, with Pause or
  * Resume, Run now, Edit and Remove. A watch says what it looks for and where, its limit, its last
  * look, what it started and why it is paused, with Pause or Resume, Edit and Remove (`WatchRows`).
- * Add opens the editor (`ScheduleDialog`, `WatchDialog`), over this list.
+ * Add opens the editor (`ScheduleDialog`, `WatchDialog`) and Remove asks for confirmation over
+ * this list.
  */
 export function SchedulesDialog() {
     const open = useStore((state) => state.schedulesOpen);
@@ -29,26 +31,36 @@ export function SchedulesDialog() {
 function SchedulesAndWatches() {
     const showSchedules = useStore((state) => state.showSchedules);
     const [problem, setProblem] = useState<string | null>(null);
+    const [removing, setRemoving] = useState<Removal | null>(null);
+    const askToRemove = (kind: Removal["kind"], { id, prompt, where }: Schedule | Watch) => {
+        setProblem(null);
+        setRemoving({ kind, id, prompt, where });
+    };
     return (
-        <Dialog
-            title="Schedules and watches"
-            size="medium"
-            closeOnBackdrop
-            onClose={() => showSchedules(false)}
-            problem={problem}
-        >
-            <ScheduleList onProblem={setProblem} />
-            <WatchList onProblem={setProblem} />
-        </Dialog>
+        <>
+            <Dialog
+                title="Schedules and watches"
+                size="medium"
+                closeOnBackdrop
+                onClose={() => showSchedules(false)}
+                problem={problem}
+            >
+                <ScheduleList onProblem={setProblem} onRemove={askToRemove} />
+                <WatchList onProblem={setProblem} onRemove={askToRemove} />
+            </Dialog>
+            {removing && (
+                <RemoveAutomationDialog target={removing} onClose={() => setRemoving(null)} />
+            )}
+        </>
     );
 }
 
-/** What a section says went wrong; `null` once something went well. */
 interface SectionProps {
     onProblem(problem: string | null): void;
+    onRemove(kind: Removal["kind"], item: Schedule | Watch): void;
 }
 
-function ScheduleList({ onProblem }: SectionProps) {
+function ScheduleList({ onProblem, onRemove }: SectionProps) {
     const schedules = useStore((state) => state.schedules);
     const readSchedules = useStore((state) => state.readSchedules);
     const askToSchedule = useStore((state) => state.askToSchedule);
@@ -114,7 +126,7 @@ function ScheduleList({ onProblem }: SectionProps) {
                                 }
                                 onRunNow={() => void runNow(schedule.id)}
                                 onEdit={() => askToSchedule({ editing: schedule, fromBox: null })}
-                                onRemove={() => void took(api.scheduleRemove(schedule.id))}
+                                onRemove={() => onRemove("schedule", schedule)}
                             />
                         ))}
                     </ul>
@@ -124,7 +136,7 @@ function ScheduleList({ onProblem }: SectionProps) {
     );
 }
 
-function WatchList({ onProblem }: SectionProps) {
+function WatchList({ onProblem, onRemove }: SectionProps) {
     const watches = useStore((state) => state.watches);
     const readWatches = useStore((state) => state.readWatches);
     const askToWatch = useStore((state) => state.askToWatch);
@@ -175,7 +187,7 @@ function WatchList({ onProblem }: SectionProps) {
                                     void took(api.watchPause(watch.id, watch.paused === null))
                                 }
                                 onEdit={() => askToWatch({ editing: watch })}
-                                onRemove={() => void took(api.watchRemove(watch.id))}
+                                onRemove={() => onRemove("watch", watch)}
                             />
                         ))}
                     </ul>

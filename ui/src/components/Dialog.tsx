@@ -40,6 +40,8 @@ interface Props {
      * click beside the dialog does not close it. Closing it stops nothing that runs.
      */
     busy?: boolean;
+    /** Keep the question on screen while busy when its result must be shown here. */
+    keepOpenWhileBusy?: boolean;
     /**
      * Whether a click beside the dialog closes it. Only where nothing would be lost: never
      * with typed or chosen input, and never while an action runs.
@@ -58,19 +60,9 @@ interface Props {
     children: ReactNode;
 }
 
-/**
- * Every dialog in the app is this one: a head with its title and a ×, a body that alone
- * scrolls, and a footer with its buttons that stays put. It is modal, so the keyboard stays
- * inside, and Esc, the × and the footer's way out all close it. A dialog opened from another
- * is closed by Esc on its own, and the one under it stays.
- */
-export function Dialog(props: Props) {
-    const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
+/** Opens the dialog once and puts the keyboard on its starting control. */
+function useModalDialog() {
     const dialog = useRef<HTMLDialogElement>(null);
-    const titleId = useId();
-    // A click that began inside, such as text selected past the edge, is no click beside it.
-    const pressedBeside = useRef(false);
-
     useEffect(() => {
         const element = dialog.current;
         if (element && !element.open) {
@@ -78,6 +70,23 @@ export function Dialog(props: Props) {
             dialogStart((selector) => element.querySelector<HTMLElement>(selector))?.focus();
         }
     }, []);
+    return dialog;
+}
+
+/**
+ * Every dialog in the app is this one: a head with its title and a ×, a body that alone
+ * scrolls, and a footer with its buttons that stays put. It is modal, so the keyboard stays
+ * inside, and Esc, the × and the footer's way out all close it unless it must stay open for an
+ * action's result. A dialog opened from another is closed by Esc on its own, and the one under
+ * it stays.
+ */
+export function Dialog(props: Props) {
+    const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
+    const dismissDisabled = busy && props.keepOpenWhileBusy === true;
+    const dialog = useModalDialog();
+    const titleId = useId();
+    // A click that began inside, such as text selected past the edge, is no click beside it.
+    const pressedBeside = useRef(false);
 
     const onDialogClose = (event: SyntheticEvent<HTMLDialogElement>) => {
         // A dialog opened from this one says it closed through this one too.
@@ -108,6 +117,12 @@ export function Dialog(props: Props) {
             data-fixed={props.fixedHeight || undefined}
             aria-labelledby={titleId}
             aria-busy={busy}
+            closedby={dismissDisabled ? "none" : undefined}
+            onCancel={(event) => {
+                if (event.target === event.currentTarget && dismissDisabled) {
+                    event.preventDefault();
+                }
+            }}
             onClose={onDialogClose}
             onKeyDown={props.onKeyDown}
             onPointerDown={onPointerDown}
@@ -117,7 +132,7 @@ export function Dialog(props: Props) {
                 <h2 id={titleId} className="dialog-title">
                     {title}
                 </h2>
-                <IconButton label="Close" onClick={onClose}>
+                <IconButton label="Close" onClick={onClose} disabled={dismissDisabled}>
                     <CloseIcon />
                 </IconButton>
             </header>
@@ -134,6 +149,7 @@ export function Dialog(props: Props) {
                 actions={props.actions}
                 aside={props.aside}
                 busy={busy}
+                dismissDisabled={dismissDisabled}
                 onClose={onClose}
             />
         </dialog>
@@ -145,11 +161,12 @@ interface FootProps {
     actions: ReactNode;
     aside: ReactNode;
     busy: boolean;
+    dismissDisabled: boolean;
     onClose(): void;
 }
 
 /** The footer: what stands apart at its start, then the way out, then the actions. */
-function Foot({ dismiss, actions, aside, busy, onClose }: FootProps) {
+function Foot({ dismiss, actions, aside, busy, dismissDisabled, onClose }: FootProps) {
     return (
         <footer className="dialog-foot">
             {/* A disabled fieldset disables every control inside it, whoever wrote them. */}
@@ -162,6 +179,7 @@ function Foot({ dismiss, actions, aside, busy, onClose }: FootProps) {
                 <button
                     type="button"
                     className={actions ? "button" : "button button-primary"}
+                    disabled={dismissDisabled}
                     onClick={onClose}
                 >
                     {dismiss}
