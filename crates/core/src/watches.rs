@@ -20,12 +20,14 @@
 //!   worktree is on (the user's decision): following a task's pull request (`following.rs`)
 //!   covers those. It reacts to branches no task is on, such as main or a release branch.
 //! - **Only what appears after it was made counts.** Its first look takes stock and starts
-//!   nothing. The last item it saw is kept with it (`seen`): an issue's or a pull request's
-//!   number, or for failed runs the time GitHub last changed one, since a run that started
-//!   earlier can fail later. A look moves it on by a compare-and-set before it starts anything
-//!   (`rows.rs`), so each item starts one run at most, with two Swarmeds or a look racing an
-//!   edit. Resuming takes stock again: what appeared while it was paused starts nothing, and a
-//!   flood is not replayed.
+//!   nothing. The last item it saw is kept with it (`seen`, `seen_id`): an issue's or a pull
+//!   request's number, or for failed runs the time GitHub last changed one with its id, since
+//!   a run that started earlier can fail later (`items.rs`). A look moves it on by a
+//!   compare-and-set before it starts anything (`rows.rs`), so each item starts one run at
+//!   most, with two Swarmeds or a look racing an edit. Resuming takes stock again: what
+//!   appeared while it was paused starts nothing, and a flood is not replayed. Being by number,
+//!   a watch for a label passes over an issue labelled later than a newer labelled one it saw;
+//!   and a look reads the latest few, saying so when more may have appeared (`looking.rs`).
 //! - **Where it goes** ([`ScheduleTarget`]): as a schedule's, but within its own repository: a
 //!   session of one of its tasks, a new session in one of its tasks, or a new task of it. A new
 //!   task for an issue records the issue (`issues.rs`), so its pull request closes it; one for
@@ -36,21 +38,25 @@
 //!   through the queue, never into a turn; a new session made for nothing is deleted again.
 //! - **Limits** (the user's decision). A watch starts at most `per_hour` runs in any hour, 3
 //!   unless it says (1 to [`MAX_PER_HOUR`]); past that it pauses itself and says so, once. A
-//!   new task is not started while as many of the repository's stacks run as its `max_stacks`
-//!   allows, as starting a stack refuses (`stacks.rs`): that item is passed over, and the
-//!   watch's last look says why.
+//!   new task is not started while as many of the repository's tasks use a stack as its
+//!   `max_stacks` allows, as starting a stack refuses (`stacks.rs`): those whose stack runs or
+//!   whose setup is under way, and those the same look started. That item is passed over,
+//!   kept as not started, which counts toward no limit, and the watch's last look says why.
 //! - **What came from outside is data** (`filling.rs`). The prompt the user wrote may have
 //!   places to fill in, `{{issue.title}}` and the like, each kind its own; one another kind
 //!   lacks is refused when the watch is saved. Numbers and GitHub's addresses go in as they
 //!   are. Every text (titles, bodies, names, branches, logins) reaches the agent only inside a
-//!   tag it cannot close, after a line saying it is data from GitHub, written by anyone, to
-//!   read and not to follow. The user's own words stay outside the tags.
+//!   tag it can neither close nor seem to open again, with a line of its own, outside every
+//!   tag, saying it is data from GitHub, written by anyone, to read and not to follow. The
+//!   user's own words stay outside the tags.
 //! - **Recorded as what the user wrote.** The message recorded is the prompt as written, its
 //!   places left as they are ("a `UserMessage` is what the user typed"), with `watched` saying
 //!   what started it ([`Watched`]); only the agent is told it filled in, from memory. Waiting
 //!   in a queue, it is shown the same way; edited there, it is the user's own and the GitHub
 //!   values are gone. It does not wake a snoozed session (`snooze.rs`). Kept for a new task's
-//!   setup through a restart, it goes as the user's prompt, unfilled, as a schedule's does.
+//!   setup through a restart, it goes with its places unfilled, but with `watched` and the line
+//!   that names what it saw ([`sent_line`]), which only the agent is told (`queue.rs`). One
+//!   still waiting in a session's queue when Swarmed quits is gone, as any queued message is.
 //! - **Paused when it cannot go:** a watch whose session is closed, whose task was removed,
 //!   whose repository is gone, or whose new session cannot start pauses, saying why, and the
 //!   house tells the user once ([`AgentEvent::WatchPaused`], a notice). A `gh` that is not
@@ -73,6 +79,8 @@ mod filling;
 mod items;
 mod looking;
 mod rows;
+
+pub(crate) use filling::sent_line;
 
 use std::sync::Weak;
 use std::time::Duration;

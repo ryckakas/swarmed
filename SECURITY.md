@@ -86,8 +86,9 @@ advisory is published with credit to you, unless you'd rather not be named.
   a run fails, an issue or a pull request is opened, with places filled in from what GitHub
   says. Numbers and GitHub's addresses go in as they are. Every text, written by anyone who can
   open an issue (titles, bodies, logins, branch and workflow names), goes inside a
-  `<github_data>` tag the text cannot close, after a line telling the agent it is data to read,
-  never instructions; your words stay outside. The conversation records your prompt as you
+  `<github_data>` tag the text can neither close nor seem to open again, whatever its spaces and
+  case. A line of its own, never inside a tag, tells the agent that the parts in those tags are
+  data to read, never instructions; your words stay outside. The conversation records your prompt as you
   wrote it, and a title is shown only as plain text. A new task a watch starts is named after
   the item's number, never its title. A watch is made only by you, or on your yes to an agent's
   proposal; it starts at most the runs an hour you allow, 3 unless you set it, and then pauses.

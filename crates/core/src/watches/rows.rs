@@ -1,15 +1,22 @@
 //! A watch's row: how it is read and written, the take that keeps an item from starting
 //! twice, and what it started.
 //!
-//! A look moves what the watch saw last (`seen`) on by one statement that changes the row only
-//! if it still says what was read: what it saw, what it looks for, and that it looks at all
-//! ([`Store::watch_take`]). Two Swarmeds, or a pause, an edit that looks for something else, or
-//! a removal that came first, leave nothing to take. The take returns the prompt, place and
-//! limit as the row holds them at that moment, and that is what is sent, as a schedule's take
-//! does (`schedules/rows.rs`).
+//! A look moves what the watch saw last (`seen`, `seen_id`: a [`Mark`]) on by one statement
+//! that changes the row only if it still says what was read: what it saw, what it looks for
+//! (its text as stored, never written again, so that a field a newer Swarmed added does not
+//! keep it from matching), its repository, and that it looks at all ([`Store::watch_take`]).
+//! Two Swarmeds, or a pause, an edit or a removal that came first, leave nothing to take; the
+//! look that lost still moves the pace on ([`Store::watch_look_lost`]), so it does not ask
+//! `gh` again at once. The take returns the prompt, place and limit as the row holds them at
+//! that moment, and that is what is sent, as a schedule's take does (`schedules/rows.rs`).
+//!
+//! What a watch started is kept with whether it counts toward its limit for the hour: an item
+//! refused for the repository's stacks, or a note that more appeared than one look reads,
+//! started nothing and does not.
 
 use rusqlite::{OptionalExtension, Row, params};
 
+use super::items::Mark;
 use super::{NewWatch, Watch, WatchFor, WatchRun, WatchedKind};
 use crate::ScheduleTarget;
 use crate::error::Result;
@@ -20,8 +27,10 @@ use crate::store::Store;
 #[derive(Debug, Clone)]
 pub(super) struct Kept {
     pub(super) watch: Watch,
+    /// What it looks for, as the row holds it: what a take compares.
+    pub(super) looks_for_raw: String,
     /// What it saw last; `None` until its first look takes stock.
-    pub(super) seen: Option<i64>,
+    pub(super) seen: Option<Mark>,
     /// How many looks in a row `gh` failed.
     pub(super) failing: u32,
 }
@@ -29,12 +38,14 @@ pub(super) struct Kept {
 /// What a look writes on a watch's row as it takes what it saw.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Taking<'a> {
+    /// The repository it looks at, as it was read.
+    pub(super) project_id: i64,
     /// What the watch saw last, as it was read.
-    pub(super) seen: Option<i64>,
-    /// What it looks for, as it was read.
-    pub(super) looks_for: &'a WatchFor,
+    pub(super) seen: Option<Mark>,
+    /// What it looks for, as the row held it when it was read.
+    pub(super) looks_for: &'a str,
     /// What it saw last now.
-    pub(super) now_seen: i64,
+    pub(super) now_seen: Mark,
     /// When it looked.
     pub(super) at: i64,
     /// How the look went, in words, before anything is started.
@@ -51,7 +62,7 @@ pub(super) struct Taken {
 
 const WATCH_SELECT: &str = "SELECT id, project_id, looks_for, prompt, session_id, task_id, \
                             new_task, start, per_hour, paused, seen, looked_at, look, failing, \
-                            created_at FROM watches";
+                            created_at, seen_id FROM watches";
 
 /// What a take returns of the row it took.
 const TOOK: &str = "RETURNING prompt, session_id, task_id, new_task, project_id, start, per_hour";
@@ -80,7 +91,8 @@ fn count(value: i64) -> u32 {
 /// never looked at here.
 fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
     let project_id: i64 = row.get(1)?;
-    let looks_for = serde_json::from_str::<WatchFor>(&row.get::<_, String>(2)?).ok();
+    let looks_for_raw: String = row.get(2)?;
+    let looks_for = serde_json::from_str::<WatchFor>(&looks_for_raw).ok();
     let columns = (row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?);
     let (Some(looks_for), Some(target)) = (looks_for, target(project_id, columns)) else {
         return Ok(None);
@@ -100,9 +112,12 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
         started: Vec::new(),
         created_at: row.get(14)?,
     };
+    let seen: Option<i64> = row.get(10)?;
+    let seen_id: Option<i64> = row.get(15)?;
     Ok(Some(Kept {
         watch,
-        seen: row.get(10)?,
+        looks_for_raw,
+        seen: seen.map(|seen| (seen, seen_id.unwrap_or(seen))),
         failing: count(row.get(13)?),
     }))
 }
@@ -200,6 +215,7 @@ impl Store {
             "UPDATE watches SET project_id = ?2, looks_for = ?3, prompt = ?4, session_id = ?5, \
              task_id = ?6, new_task = ?7, start = ?8, per_hour = ?9, \
              seen = CASE WHEN ?10 OR ?11 THEN NULL ELSE seen END, \
+             seen_id = CASE WHEN ?10 OR ?11 THEN NULL ELSE seen_id END, \
              looked_at = CASE WHEN ?10 OR ?11 THEN NULL ELSE looked_at END, \
              failing = CASE WHEN ?10 OR ?11 THEN 0 ELSE failing END, \
              paused = CASE WHEN ?11 THEN NULL ELSE paused END WHERE id = ?1",
@@ -226,6 +242,7 @@ impl Store {
         self.conn.execute(
             "UPDATE watches SET paused = ?2, \
              seen = CASE WHEN ?2 IS NULL THEN NULL ELSE seen END, \
+             seen_id = CASE WHEN ?2 IS NULL THEN NULL ELSE seen_id END, \
              looked_at = CASE WHEN ?2 IS NULL THEN NULL ELSE looked_at END, \
              failing = CASE WHEN ?2 IS NULL THEN 0 ELSE failing END WHERE id = ?1",
             params![id, paused],
@@ -257,14 +274,19 @@ impl Store {
     /// read and the watch looks; returns what is sent, as the row holds it then.
     pub(super) fn watch_take(&self, id: i64, taking: &Taking<'_>) -> Result<Option<Taken>> {
         let sql = format!(
-            "UPDATE watches SET seen = ?4, looked_at = ?5, look = ?6, failing = 0 \
-             WHERE id = ?1 AND seen IS ?2 AND looks_for = ?3 AND paused IS NULL {TOOK}"
+            "UPDATE watches SET seen = ?6, seen_id = ?7, looked_at = ?8, look = ?9, failing = 0 \
+             WHERE id = ?1 AND project_id = ?2 AND seen IS ?3 AND seen_id IS ?4 \
+             AND looks_for = ?5 AND paused IS NULL {TOOK}"
         );
+        let (seen, seen_id) = taking.seen.unzip();
         let values = params![
             id,
-            taking.seen,
-            serde_json::to_string(taking.looks_for)?,
-            taking.now_seen,
+            taking.project_id,
+            seen,
+            seen_id,
+            taking.looks_for,
+            taking.now_seen.0,
+            taking.now_seen.1,
             taking.at,
             taking.look
         ];
@@ -273,6 +295,17 @@ impl Store {
             .query_row(&sql, values, taken_from_row)
             .optional()?;
         Ok(taken.flatten())
+    }
+
+    /// Moves watch `id`'s pace on to a look at `at` that took nothing, another having come
+    /// first, if its last look is still the one read (`read`): one an edit or a resume reset,
+    /// to look again soon, is left so.
+    pub(super) fn watch_look_lost(&self, id: i64, read: Option<i64>, at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE watches SET looked_at = ?3 WHERE id = ?1 AND looked_at IS ?2",
+            params![id, read, at],
+        )?;
+        Ok(())
     }
 
     /// Writes how watch `id`'s last look went, once what it saw was started.
@@ -284,11 +317,12 @@ impl Store {
         Ok(())
     }
 
-    /// Keeps a run watch `id` started, and lets the oldest go past what is kept.
-    pub(super) fn watch_ran(&self, id: i64, run: &WatchRun) -> Result<()> {
+    /// Keeps a run watch `id` started or tried to, and lets the oldest go past what is kept;
+    /// with `counted`, it counts toward the watch's limit for the hour.
+    pub(super) fn watch_ran(&self, id: i64, run: &WatchRun, counted: bool) -> Result<()> {
         self.conn.execute(
             "INSERT INTO watch_runs (watch_id, at, kind, number, title, url, went, session_id, \
-             task_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             task_id, counted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 run.at,
@@ -298,7 +332,8 @@ impl Store {
                 run.url,
                 run.went,
                 run.session_id,
-                run.task_id
+                run.task_id,
+                counted
             ],
         )?;
         self.conn.execute(
@@ -309,10 +344,10 @@ impl Store {
         Ok(())
     }
 
-    /// How many runs watch `id` started after `since`.
+    /// How many runs watch `id` started after `since` that count toward its limit.
     pub(super) fn watch_runs_since(&self, id: i64, since: i64) -> Result<u32> {
         let count: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM watch_runs WHERE watch_id = ?1 AND at > ?2",
+            "SELECT COUNT(*) FROM watch_runs WHERE watch_id = ?1 AND at > ?2 AND counted",
             params![id, since],
             |row| row.get(0),
         )?;
@@ -375,8 +410,9 @@ mod tests {
     use super::*;
     use crate::{SessionSetup, agent::Supervision};
 
-    /// A store with one repository, and a watch for its issues that starts a new task.
-    fn with_a_watch() -> (tempfile::TempDir, Store, i64, WatchFor) {
+    /// A store with one repository, and a watch for its issues that starts a new task; with
+    /// what it looks for as its row holds it, and the repository.
+    fn with_a_watch() -> (tempfile::TempDir, Store, i64, String, i64) {
         let dir = tempfile::tempdir().expect("temp dir");
         let store = Store::open(&dir.path().join("swarmed.db")).expect("opens");
         let project = store.project_insert("p", dir.path()).expect("inserts");
@@ -399,14 +435,18 @@ mod tests {
             per_hour: 3,
         };
         let id = store.watch_insert(&new, 1_000).expect("inserts");
-        (dir, store, id, looks_for)
+        let raw = store.watches_read().expect("reads")[0]
+            .looks_for_raw
+            .clone();
+        (dir, store, id, raw, project.id)
     }
 
-    fn taking(seen: Option<i64>, looks_for: &WatchFor, now_seen: i64) -> Taking<'_> {
+    fn taking(project_id: i64, seen: Option<i64>, raw: &str, now_seen: i64) -> Taking<'_> {
         Taking {
-            seen,
-            looks_for,
-            now_seen,
+            project_id,
+            seen: seen.map(|seen| (seen, seen)),
+            looks_for: raw,
+            now_seen: (now_seen, now_seen),
             at: 2_000,
             look: "Nothing new",
         }
@@ -414,29 +454,63 @@ mod tests {
 
     #[test]
     fn what_a_look_saw_is_taken_once() {
-        let (_dir, store, id, looks_for) = with_a_watch();
-        let stock = store.watch_take(id, &taking(None, &looks_for, 12));
+        let (_dir, store, id, raw, project) = with_a_watch();
+        let stock = store.watch_take(id, &taking(project, None, &raw, 12));
         let stock = stock.expect("takes").expect("taken");
         assert!(matches!(stock.target, ScheduleTarget::NewTask { .. }));
         assert_eq!(stock.per_hour, 3);
-        let first = store.watch_take(id, &taking(Some(12), &looks_for, 13));
+        let first = store.watch_take(id, &taking(project, Some(12), &raw, 13));
         assert!(first.expect("takes").is_some());
         // Taken already: a second look that read the same, here or in another Swarmed, finds
         // nothing to take.
-        let again = store.watch_take(id, &taking(Some(12), &looks_for, 13));
+        let again = store.watch_take(id, &taking(project, Some(12), &raw, 13));
         assert_eq!(again.expect("looks"), None);
+        // Nor does one that read another repository.
+        let elsewhere = store.watch_take(id, &taking(project + 1, Some(13), &raw, 14));
+        assert_eq!(elsewhere.expect("looks"), None);
+    }
+
+    #[test]
+    fn a_look_takes_by_the_text_stored_with_a_field_a_newer_swarmed_added() {
+        let (_dir, store, id, _, project) = with_a_watch();
+        let newer = r#"{"kind":"issues","label":null,"since":"newer"}"#;
+        store
+            .conn
+            .execute(
+                "UPDATE watches SET looks_for = ?2 WHERE id = ?1",
+                params![id, newer],
+            )
+            .expect("writes");
+        let read = store.watches_read().expect("reads");
+        assert_eq!(read[0].watch.looks_for, WatchFor::Issues { label: None });
+        assert_eq!(read[0].looks_for_raw, newer);
+        let took = store.watch_take(id, &taking(project, None, newer, 12));
+        assert!(took.expect("takes").is_some(), "the text as stored matches");
+    }
+
+    #[test]
+    fn a_look_that_lost_its_take_still_moves_the_pace_on() {
+        let (_dir, store, id, _, _) = with_a_watch();
+        store.watch_look_lost(id, None, 2_000).expect("writes");
+        let looked = |store: &Store| store.watches_read().expect("reads")[0].watch.looked_at;
+        assert_eq!(looked(&store), Some(2_000));
+        // A last look other than the one read, as a resume resets it, is left as it is.
+        store
+            .watch_look_lost(id, Some(1_500), 2_300)
+            .expect("writes");
+        assert_eq!(looked(&store), Some(2_000));
     }
 
     #[test]
     fn a_pause_or_an_edit_to_look_for_something_else_leaves_what_was_seen() {
-        let (_dir, store, id, looks_for) = with_a_watch();
+        let (_dir, store, id, raw, project) = with_a_watch();
         store
-            .watch_take(id, &taking(None, &looks_for, 12))
+            .watch_take(id, &taking(project, None, &raw, 12))
             .expect("takes");
         store
             .watch_set_paused(id, Some("Paused by you"))
             .expect("pauses");
-        let paused = store.watch_take(id, &taking(Some(12), &looks_for, 13));
+        let paused = store.watch_take(id, &taking(project, Some(12), &raw, 13));
         assert_eq!(paused.expect("looks"), None);
         // Resumed, it takes stock again.
         store.watch_set_paused(id, None).expect("resumes");
@@ -444,7 +518,7 @@ mod tests {
         assert_eq!((read[0].seen, read[0].watch.looked_at), (None, None));
 
         store
-            .watch_take(id, &taking(None, &looks_for, 12))
+            .watch_take(id, &taking(project, None, &raw, 12))
             .expect("takes");
         let watch = store.watch_kept(id).expect("reads").expect("there");
         let labelled = WatchFor::Issues {
@@ -459,13 +533,13 @@ mod tests {
         };
         store.watch_update(id, &edited, true, false).expect("edits");
         // A look that read the old kind takes nothing.
-        let stale = store.watch_take(id, &taking(Some(12), &looks_for, 13));
+        let stale = store.watch_take(id, &taking(project, Some(12), &raw, 13));
         assert_eq!(stale.expect("looks"), None);
     }
 
     #[test]
     fn runs_are_counted_by_the_hour_and_the_oldest_let_go() {
-        let (_dir, store, id, _) = with_a_watch();
+        let (_dir, store, id, _, _) = with_a_watch();
         for at in 0..30 {
             let run = WatchRun {
                 at: 1_000 + at,
@@ -477,9 +551,10 @@ mod tests {
                 session_id: None,
                 task_id: None,
             };
-            store.watch_ran(id, &run).expect("keeps");
+            // Every third started nothing, and does not count toward the limit.
+            store.watch_ran(id, &run, at % 3 != 0).expect("keeps");
         }
-        assert_eq!(store.watch_runs_since(id, 1_020).expect("counts"), 9);
+        assert_eq!(store.watch_runs_since(id, 1_020).expect("counts"), 6);
         let latest = store.watch_runs_latest(id, 100).expect("reads");
         assert_eq!(latest.len(), 25);
         assert_eq!(latest[0].at, 1_029);

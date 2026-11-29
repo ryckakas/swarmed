@@ -9,14 +9,23 @@
 //!
 //! What marks an item as new ([`Item::mark`]) is its number for an issue or a pull request,
 //! which GitHub gives in the order they are opened, and for a failed run the time GitHub last
-//! changed it: a run gets its id when it starts, and one that started earlier can fail later.
+//! changed it, with its id to tell apart two that changed in the same second: a run gets its
+//! id when it starts, and one that started earlier can fail later. A run that fails again
+//! after a re-run changed again, and is new again. Marks are compared as pairs ([`Mark`]).
+//!
+//! A look reads the latest [`LISTED`] items. When every one of them is new, more may have
+//! appeared than one look reads: the look says so (`looking.rs`).
 
 use serde::Deserialize;
 
 use super::{WatchFor, WatchedKind};
 
 /// How many items one look reads, the latest first: more than appear between two looks.
-const LISTED: &str = "20";
+pub(crate) const LISTED: usize = 20;
+
+/// What says whether an item is newer than another: a run's time GitHub last changed it and
+/// its id, or an issue's or a pull request's number twice. Compared as a pair.
+pub(crate) type Mark = (i64, i64);
 
 /// What `gh run list` is asked for.
 const RUN_FIELDS: &str = "databaseId,displayTitle,name,workflowName,headBranch,url,updatedAt";
@@ -46,7 +55,7 @@ pub(crate) struct Item {
     /// The issue's or pull request's number, or the run's id.
     pub(crate) number: u64,
     /// What says whether it is newer than what the watch saw last.
-    pub(crate) mark: i64,
+    pub(crate) mark: Mark,
     /// Where it is on GitHub; empty if GitHub gave no plain web address.
     pub(crate) url: String,
     /// Its title, as GitHub says it.
@@ -170,7 +179,7 @@ fn run(raw: RawRun) -> Item {
     Item {
         kind: WatchedKind::Run,
         number: raw.database_id,
-        mark: seconds(&raw.updated_at),
+        mark: (seconds(&raw.updated_at), mark_of(raw.database_id)),
         url,
         title: name,
         open: true,
@@ -199,7 +208,7 @@ fn issue(raw: RawIssue) -> Item {
     Item {
         kind: WatchedKind::Issue,
         number: raw.number,
-        mark: mark_of(raw.number),
+        mark: (mark_of(raw.number), mark_of(raw.number)),
         url,
         title: raw.title,
         open: raw.state == "OPEN",
@@ -229,7 +238,7 @@ fn pull(raw: RawPull) -> Item {
     Item {
         kind: WatchedKind::Pull,
         number: raw.number,
-        mark: mark_of(raw.number),
+        mark: (mark_of(raw.number), mark_of(raw.number)),
         url,
         title: raw.title,
         open: raw.state == "OPEN",
@@ -285,7 +294,7 @@ pub(crate) fn parsed(looks_for: &WatchFor, printed: &str) -> serde_json::Result<
             raw.into_iter().map(pull).collect()
         }
     };
-    items.sort_by_key(|item| (item.mark, item.number));
+    items.sort_by_key(|item| item.mark);
     Ok(items)
 }
 

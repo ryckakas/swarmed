@@ -525,7 +525,16 @@ async fn a_new_task_records_its_issue_and_one_is_refused_past_max_stacks() {
     due(&fx);
     core.watches_due().await.expect("looks");
     let after = core.watch(watch.id).expect("kept");
-    assert_eq!(after.started.len(), 1, "nothing more started");
+    // Kept, so that the list says so, but nothing started.
+    assert_eq!(after.started.len(), 2);
+    assert_eq!(
+        (after.started[0].number, after.started[0].went.as_str()),
+        (
+            13,
+            "Not started: the repository runs as many stacks as it may"
+        )
+    );
+    assert_eq!(after.started[0].task_id, None);
     let look = after.look.expect("said");
     assert!(
         look.starts_with("Issue #13: not started: `demo` already has 1 stack(s) running"),
@@ -535,6 +544,190 @@ async fn a_new_task_records_its_issue_and_one_is_refused_past_max_stacks() {
     core.stack_stop("demo", "one", &hooks::discard)
         .await
         .expect("stops");
+}
+
+#[tokio::test]
+async fn tasks_one_look_starts_count_toward_max_stacks_and_refused_ones_toward_no_limit() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = house(&fx, &gh).await;
+    // No stack runs: task `one` was set up before its repository had one to start.
+    write_config(&fx, "max_stacks = 1\n[hooks]\nstart = \"sleep 30\"\n");
+    let target = ScheduleTarget::NewTask {
+        project_id: project_id(&core),
+        start: plain_setup(),
+    };
+    let watch = added(
+        &core,
+        &watch_for(&core, issues(), "Fix {{issue.title}}", target),
+    );
+    core.watches_due().await.expect("looks");
+    gh.issues(&[
+        (23, "c", "", "OPEN"),
+        (22, "b", "", "OPEN"),
+        (21, "a", "", "OPEN"),
+    ]);
+    due(&fx);
+    core.watches_due().await.expect("looks");
+    let after = core.watch(watch.id).expect("kept");
+    let went: Vec<(u64, &str)> = after
+        .started
+        .iter()
+        .map(|run| (run.number, run.went.as_str()))
+        .collect();
+    let refused = "Not started: the repository runs as many stacks as it may";
+    assert_eq!(
+        went,
+        [(23, refused), (22, refused), (21, "Started task issue-21")],
+        "one starts, and its setup under way takes the one stack there is"
+    );
+    // Refused ones start nothing, and do not count toward the hour's three.
+    assert_eq!(after.paused, None);
+    assert!(core.task("demo", "issue-22").is_err());
+    core.leave().await;
+}
+
+#[tokio::test]
+async fn failed_runs_in_the_same_second_both_start_and_one_that_fails_again_starts_again() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = house(&fx, &gh).await;
+    let id = new_session(&core);
+    let runs = WatchFor::FailedRuns {
+        branch: Some("main".to_string()),
+        workflow: None,
+    };
+    let target = ScheduleTarget::Session { session_id: id };
+    let watch = added(&core, &watch_for(&core, runs, "Fix {{run.url}}", target));
+    core.watches_due().await.expect("looks");
+    let run = |id: u64, at: &str| {
+        format!(
+            r#"{{"databaseId": {id}, "displayTitle": "Run {id}", "workflowName": "CI",
+                "headBranch": "main", "url": "https://github.com/o/r/actions/runs/{id}",
+                "updatedAt": "{at}"}}"#
+        )
+    };
+    let looks = [
+        // The one listed first, then another that failed in the same second.
+        vec![run(100, "2099-01-01T10:00:00Z")],
+        vec![
+            run(101, "2099-01-01T10:00:00Z"),
+            run(100, "2099-01-01T10:00:00Z"),
+        ],
+        // The first again, re-run, failing later.
+        vec![
+            run(100, "2099-01-01T11:00:00Z"),
+            run(101, "2099-01-01T10:00:00Z"),
+        ],
+    ];
+    let mut bus = core.subscribe();
+    for listed in looks {
+        gh.says("runs.json", &format!("[{}]", listed.join(",")));
+        due(&fx);
+        core.watches_due().await.expect("looks");
+        turn(&mut bus, id).await;
+    }
+    let after = core.watch(watch.id).expect("kept");
+    let started: Vec<u64> = after.started.iter().map(|run| run.number).collect();
+    assert_eq!(started, [100, 101, 100], "the latest first");
+    due(&fx);
+    core.watches_due().await.expect("looks");
+    let after = core.watch(watch.id).expect("kept");
+    assert_eq!(after.started.len(), 3, "nothing starts twice");
+}
+
+#[tokio::test]
+async fn a_full_page_of_new_items_says_more_may_have_been_passed_over() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = house(&fx, &gh).await;
+    let id = new_session(&core);
+    let target = ScheduleTarget::Session { session_id: id };
+    let new = NewWatch {
+        per_hour: 1,
+        ..watch_for(&core, issues(), "Look at {{issue.number}}", target)
+    };
+    let watch = added(&core, &new);
+    gh.issues(&[(1, "old", "", "OPEN")]);
+    core.watches_due().await.expect("looks");
+    let page: Vec<(u64, String)> = (10..30).rev().map(|n| (n, format!("Issue {n}"))).collect();
+    let listed: Vec<(u64, &str, &str, &str)> = page
+        .iter()
+        .map(|(n, title)| (*n, title.as_str(), "", "OPEN"))
+        .collect();
+    gh.issues(&listed);
+    due(&fx);
+    core.watches_due().await.expect("looks");
+    let after = core.watch(watch.id).expect("kept");
+    let more = "Passed over: more appeared since the last look than one look lists (20)";
+    assert!(
+        after.started.iter().any(|run| run.went == more),
+        "{after:?}"
+    );
+    let look = after.look.expect("said");
+    assert!(
+        look.contains("more appeared since the last look than one look lists (20)"),
+        "{look}"
+    );
+    // That note counts toward no limit: the one run an hour went to issue #10.
+    let counted: Vec<u64> = after
+        .started
+        .iter()
+        .filter(|run| run.went != more && !run.went.starts_with("Not started"))
+        .map(|run| run.number)
+        .collect();
+    assert_eq!(counted, [10]);
+}
+
+#[tokio::test]
+async fn a_prompt_kept_for_a_setup_through_a_restart_still_names_what_the_watch_saw() {
+    let fx = fixture();
+    let gh = Gh::new(&fx.paths.data_dir);
+    let core = house(&fx, &gh).await;
+    write_config(&fx, "[hooks]\nsetup = \"exit 3\"\n");
+    let target = ScheduleTarget::NewTask {
+        project_id: project_id(&core),
+        start: plain_setup(),
+    };
+    let prompt = "Fix {{issue.title}}";
+    let watch = added(&core, &watch_for(&core, issues(), prompt, target));
+    core.watches_due().await.expect("looks");
+    gh.issues(&[(12, "Login loops", "", "OPEN")]);
+    due(&fx);
+    core.watches_due().await.expect("looks");
+    let session = core.watch(watch.id).expect("kept").started[0]
+        .session_id
+        .expect("its session");
+    // Its setup fails, and the prompt waits for it; then Swarmed quits.
+    let failed = |core: &Core| {
+        let (_, task) = core.task("demo", "issue-12").expect("there");
+        task.setup == swarmed_core::SetupStatus::Failed
+    };
+    let mut waits = 0;
+    while !failed(&core) && waits < 500 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        waits += 1;
+    }
+    drop(core);
+    let core =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("reopens");
+    let queue = core.session_queue(session).expect("reads");
+    assert_eq!(queue[0].text, prompt);
+    assert_eq!(queue[0].watched.as_ref().map(|seen| seen.number), Some(12));
+    let mut bus = core.subscribe();
+    core.task_start_anyway("demo", "issue-12", &swarmed_core::agent::Auth::default())
+        .expect("sends anyway");
+    let (text, watched, told) = watched_message(&turn(&mut bus, session).await).expect("sent");
+    // Recorded as written; the agent is told which item, its places left unfilled.
+    assert_eq!((text.as_str(), watched.number), (prompt, 12));
+    assert_eq!(
+        told,
+        format!(
+            "{prompt}\n\n(Sent by Swarmed's watch {} for issue #12: \
+             https://github.com/o/r/issues/12.)",
+            watch.id
+        )
+    );
 }
 
 #[tokio::test]

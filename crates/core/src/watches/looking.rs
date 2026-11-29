@@ -9,18 +9,22 @@
 //!   round.
 //! - **Passed over:** an issue or a pull request closed already, a pull request of the user's
 //!   when it leaves those out, and a failed run on a branch some task's worktree is on. What
-//!   it saw last moves past them all the same.
+//!   it saw last moves past them all the same. So does what a full page of new items leaves
+//!   out: more may have appeared than one look reads, which its line says, and which is kept
+//!   once among what it started, counting toward no limit.
+//! - **A take that lost** to another Swarmed, a pause or an edit still moves the pace on, so
+//!   that the watch is not asked about again at the next round.
 //! - **Started one by one**, the oldest first, each counted against its limit for the last
 //!   hour as it starts: past the limit the watch pauses, once, and what is left is not
-//!   started. A new task while the repository has no room for one more stack is passed over,
-//!   said in the look's line.
+//!   started. A new task while the repository has no room for one more stack, counting the
+//!   tasks this look started, is passed over, kept as not started and said in the look's line.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::filling::filled;
-use super::items::{self, Item};
+use super::items::{self, Item, LISTED, Mark};
 use super::rows::{Kept, Taken, Taking};
 use super::{AT_LIMIT, LOOK_EVERY, Watch, WatchFor, WatchRun, Watched, WatchedKind};
 use crate::account_usage::seconds_now;
@@ -96,6 +100,15 @@ fn capitalised(text: &str) -> String {
     })
 }
 
+/// What a look read: its items, as a watch takes them, and of the page `gh` gave, before
+/// any was left out, how many items it held and the oldest one's mark.
+#[derive(Debug, Default)]
+struct Listing {
+    items: Vec<Item>,
+    listed: usize,
+    oldest: Option<Mark>,
+}
+
 /// What a look saw, sorted.
 #[derive(Debug, Default)]
 struct Sorted {
@@ -104,10 +117,21 @@ struct Sorted {
     /// How many failed runs on tasks' branches were passed over.
     passed: usize,
     /// What the watch saw last, once this look is taken.
-    now_seen: i64,
+    now_seen: Mark,
     /// Whether this look only takes stock.
     stock: bool,
+    /// Whether every item of a full page was new: more may have appeared than one look reads,
+    /// and those were passed over.
+    full: bool,
 }
+
+/// What is said, and kept, when more appeared since the last look than one look reads.
+fn more_than_listed() -> String {
+    format!("Passed over: more appeared since the last look than one look lists ({LISTED})")
+}
+
+/// What is kept of an item refused for the repository's stacks.
+const NO_ROOM: &str = "Not started: the repository runs as many stacks as it may";
 
 impl Sorted {
     /// How the look went, before anything is started.
@@ -115,14 +139,29 @@ impl Sorted {
         if self.stock {
             return TOOK_STOCK.to_string();
         }
-        if self.passed == 0 {
-            return NOTHING_NEW.to_string();
+        let mut said = NOTHING_NEW.to_string();
+        if self.passed > 0 {
+            // Writing to a `String` cannot fail.
+            write!(
+                said,
+                "; {} failed run(s) on tasks' branches passed over",
+                self.passed
+            )
+            .ok();
         }
-        format!(
-            "{NOTHING_NEW}; {} failed run(s) on tasks' branches passed over",
-            self.passed
-        )
+        if self.full {
+            write!(said, "; {}", lowered(&more_than_listed())).ok();
+        }
+        said
     }
+}
+
+/// One look's starting: the watch, what its take holds, and the tasks it started so far,
+/// which count toward the repository's stacks before their setups are under way.
+struct Starting<'a> {
+    id: i64,
+    taken: &'a Taken,
+    tasks: Vec<i64>,
 }
 
 /// How starting one item went.
@@ -178,6 +217,20 @@ fn watched_of(watch: i64, item: &Item) -> Watched {
         number: item.number,
         url: item.url.clone(),
         title: item.title.chars().take(TITLE_CHARS).collect(),
+    }
+}
+
+/// What is kept of what starting `item` came to: `went`, now, with no session or task.
+fn run_of(item: &Item, went: &str) -> WatchRun {
+    WatchRun {
+        at: seconds_now(),
+        kind: item.kind,
+        number: item.number,
+        title: item.title.chars().take(TITLE_CHARS).collect(),
+        url: item.url.clone(),
+        went: went.to_string(),
+        session_id: None,
+        task_id: None,
     }
 }
 
@@ -238,8 +291,8 @@ impl Core {
             }
             Blocked::No => {}
         }
-        let items = match self.watch_read(watch).await {
-            Ok(items) => items,
+        let listing = match self.watch_read(watch).await {
+            Ok(listing) => listing,
             Err(why) => {
                 let look = format!("Could not look: {why}");
                 self.store().watch_look_failed(watch.id, now, &look)?;
@@ -247,43 +300,62 @@ impl Core {
                 return Ok(true);
             }
         };
-        let sorted = self.sorted(watch, kept.seen, items).await;
+        let sorted = self.sorted(watch, kept.seen, listing).await;
         let before = sorted.said();
         let taking = Taking {
+            project_id: watch.project_id,
             seen: kept.seen,
-            looks_for: &watch.looks_for,
+            looks_for: &kept.looks_for_raw,
             now_seen: sorted.now_seen,
             at: now,
             look: &before,
         };
         let taken = self.store().watch_take(watch.id, &taking)?;
-        // Nothing taken: another Swarmed, a pause or an edit came first.
-        if let Some(taken) = taken {
-            self.watch_took(watch.id, &taken, &sorted.new, &before)
-                .await?;
+        match taken {
+            Some(taken) => self.watch_took(watch, &taken, &sorted, &before).await?,
+            // Another Swarmed, a pause or an edit came first: the pace moves on all the same.
+            None => self
+                .store()
+                .watch_look_lost(watch.id, watch.looked_at, now)?,
         }
         self.watches_changed();
         Ok(true)
     }
 
-    /// Starts `new` as watch `id`'s look took it, and writes how the look went, `before`
-    /// saying how it went before anything started.
+    /// Starts what `sorted` holds as new as `watch`'s look took it, keeps that more appeared
+    /// than one look reads if it did, and writes how the look went, `before` saying how it
+    /// went before anything started.
     async fn watch_took(
         self: &Arc<Self>,
-        id: i64,
+        watch: &Watch,
         taken: &Taken,
-        new: &[Item],
+        sorted: &Sorted,
         before: &str,
     ) -> Result<()> {
-        let outcomes = self.watch_start_all(id, taken, new).await?;
+        if sorted.full {
+            let run = WatchRun {
+                at: seconds_now(),
+                kind: watch.looks_for.kind(),
+                number: 0,
+                title: String::new(),
+                url: String::new(),
+                went: more_than_listed(),
+                session_id: None,
+                task_id: None,
+            };
+            self.store().watch_ran(watch.id, &run, false)?;
+        }
+        let outcomes = self.watch_start_all(watch.id, taken, &sorted.new).await?;
         if outcomes.is_empty() {
             return Ok(());
         }
-        self.store().watch_looked(id, &look_said(before, &outcomes))
+        self.store()
+            .watch_looked(watch.id, &look_said(before, &outcomes))
     }
 
-    /// What `watch` finds on GitHub now, the oldest first, or why `gh` could not say.
-    async fn watch_read(&self, watch: &Watch) -> std::result::Result<Vec<Item>, String> {
+    /// What `watch` finds on GitHub now, the oldest first, with how full the page was, or why
+    /// `gh` could not say.
+    async fn watch_read(&self, watch: &Watch) -> std::result::Result<Listing, String> {
         let gh = find_program("gh", &self.tool_dirs).ok_or_else(|| NO_GH.to_string())?;
         let project = self.store().project_by_id(watch.project_id);
         let project = project.ok().flatten().ok_or("its repository is gone")?;
@@ -294,19 +366,30 @@ impl Core {
         let printed = printed.map_err(|GhFailed(said)| gh_said(&said))?;
         let mut found = items::parsed(&watch.looks_for, &printed)
             .map_err(|error| format!("`gh` answered what Swarmed cannot read: {error}"))?;
+        let listed = found.len();
+        let oldest = found.first().map(|item| item.mark);
         if matches!(watch.looks_for, WatchFor::Pulls { not_mine: true }) {
             let me = self.github_login(&gh, repo).await;
             let me = me.ok_or_else(|| NO_LOGIN.to_string())?;
             found.retain(|item| !item.author.eq_ignore_ascii_case(&me));
         }
-        Ok(found)
+        Ok(Listing {
+            items: found,
+            listed,
+            oldest,
+        })
     }
 
-    /// What of `items` is new for `watch`, which saw `seen` last, and what it saw last once
+    /// What of `listing` is new for `watch`, which saw `seen` last, and what it saw last once
     /// they are taken. With nothing seen yet, the look takes stock and nothing is new.
-    async fn sorted(&self, watch: &Watch, seen: Option<i64>, items: Vec<Item>) -> Sorted {
+    async fn sorted(&self, watch: &Watch, seen: Option<Mark>, listing: Listing) -> Sorted {
+        let Listing {
+            items,
+            listed,
+            oldest,
+        } = listing;
         let latest = items.iter().map(|item| item.mark).max();
-        let now_seen = latest.into_iter().chain(seen).max().unwrap_or(0);
+        let now_seen = latest.into_iter().chain(seen).max().unwrap_or_default();
         let Some(seen) = seen else {
             return Sorted {
                 now_seen,
@@ -332,6 +415,7 @@ impl Core {
             passed: passed.len(),
             now_seen,
             stock: false,
+            full: listed >= LISTED && oldest.is_some_and(|oldest| oldest > seen),
         }
     }
 
@@ -354,41 +438,53 @@ impl Core {
         taken: &Taken,
         new: &[Item],
     ) -> Result<Vec<String>> {
+        let mut starting = Starting {
+            id,
+            taken,
+            tasks: Vec::new(),
+        };
         let mut outcomes = Vec::new();
         let mut going = new.iter().enumerate();
         let mut stopped = false;
         while let (false, Some((at, item))) = (stopped, going.next()) {
             let more = new.len() - at - 1;
-            let (said, stop) = self.watch_start_counted(id, taken, item, more).await?;
+            let (said, stop) = self.watch_start_counted(&mut starting, item, more).await?;
             outcomes.push(said);
             stopped = stop;
         }
         Ok(outcomes)
     }
 
-    /// Starts `item` for watch `id`, unless it started as many runs in the last hour as it
-    /// may, which pauses it instead, leaving `item` and the `more` after it; says what came of
-    /// it, and whether what is after it is left.
+    /// Starts `item`, unless the watch started as many runs in the last hour as it may, which
+    /// pauses it instead, leaving `item` and the `more` after it; says what came of it, and
+    /// whether what is after it is left.
     async fn watch_start_counted(
         self: &Arc<Self>,
-        id: i64,
-        taken: &Taken,
+        starting: &mut Starting<'_>,
         item: &Item,
         more: usize,
     ) -> Result<(String, bool)> {
+        let (id, per_hour) = (starting.id, starting.taken.per_hour);
         let said = capitalised(&item.kind.said(item.number));
         let since = seconds_now() - HOUR;
-        if self.store().watch_runs_since(id, since)? >= taken.per_hour {
-            let why = format!("{AT_LIMIT} {} runs an hour", taken.per_hour);
+        if self.store().watch_runs_since(id, since)? >= per_hour {
+            let why = format!("{AT_LIMIT} {per_hour} runs an hour");
             self.watch_paused_for(id, &why)?;
             return Ok((left_at_limit(&said, more, &why), true));
         }
-        let outcome = self.watch_start(id, taken, item).await?;
+        let outcome = self.watch_start(starting, item).await?;
         Ok(outcome.said(&said))
     }
 
-    /// Starts watch `id`'s prompt for `item` where `taken` sends it, and keeps the run.
-    async fn watch_start(self: &Arc<Self>, id: i64, taken: &Taken, item: &Item) -> Result<Outcome> {
+    /// Starts the watch's prompt for `item` where its take sends it, and keeps the run. A new
+    /// task while the repository has no room for one more stack is not started, and kept as
+    /// such, not counted toward the limit.
+    async fn watch_start(
+        self: &Arc<Self>,
+        starting: &mut Starting<'_>,
+        item: &Item,
+    ) -> Result<Outcome> {
+        let (id, taken) = (starting.id, starting.taken);
         let (name, title) = named(item);
         let (branch, more) = self.pull_branch(taken, item).await;
         let origin = Origin {
@@ -398,8 +494,9 @@ impl Core {
         };
         let prompt = taken.prompt.as_str();
         if let ScheduleTarget::NewTask { project_id, .. } = &taken.target
-            && let Err(error) = self.room_for_a_task(*project_id)
+            && let Err(error) = self.room_for_a_task(*project_id, &starting.tasks)
         {
+            self.store().watch_ran(id, &run_of(item, NO_ROOM), false)?;
             return Ok(Outcome::Refused(error.to_string()));
         }
         let went = match &taken.target {
@@ -423,6 +520,9 @@ impl Core {
                 delivered.await
             }
         };
+        starting
+            .tasks
+            .extend(went.as_ref().ok().and_then(Went::task));
         self.watch_ran(id, item, &went)
     }
 
@@ -434,16 +534,11 @@ impl Core {
             Err(error) => (format!("Failed: {error}"), None, None),
         };
         let run = WatchRun {
-            at: seconds_now(),
-            kind: item.kind,
-            number: item.number,
-            title: item.title.chars().take(TITLE_CHARS).collect(),
-            url: item.url.clone(),
-            went: said.clone(),
             session_id: session,
             task_id: task,
+            ..run_of(item, &said)
         };
-        self.store().watch_ran(id, &run)?;
+        self.store().watch_ran(id, &run, true)?;
         if let Ok(Went::Paused(why)) = went {
             self.watch_paused_for(id, why)?;
             return Ok(Outcome::Paused(lowered(why)));

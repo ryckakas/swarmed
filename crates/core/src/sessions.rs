@@ -423,27 +423,45 @@ impl Store {
         })
     }
 
-    /// Keeps `prompt` as the message session `id` waits to send until its task is set up, or
-    /// with `None` forgets it: it went, or the user took it out.
-    pub(crate) fn session_keep_setup_prompt(&self, id: i64, prompt: Option<&str>) -> Result<()> {
+    /// Keeps `prompt` as the message session `id` waits to send until its task is set up, with
+    /// what a watch saw if one sent it (`watches.rs`), or with `None` forgets both: it went, or
+    /// the user took it out.
+    pub(crate) fn session_keep_setup_prompt(
+        &self,
+        id: i64,
+        prompt: Option<&str>,
+        watched: Option<&Watched>,
+    ) -> Result<()> {
+        let watched = watched.map(serde_json::to_string).transpose()?;
         self.conn.execute(
-            "UPDATE sessions SET setup_prompt = ?2 WHERE id = ?1",
-            params![id, prompt],
+            "UPDATE sessions SET setup_prompt = ?2, setup_watched = ?3 WHERE id = ?1",
+            params![id, prompt, watched],
         )?;
         Ok(())
     }
 
     /// The message session `id` keeps waiting for its task's setup, if any.
     pub(crate) fn session_setup_prompt(&self, id: i64) -> Result<Option<String>> {
-        let prompt = self
+        Ok(self.session_setup_kept(id)?.map(|(prompt, _)| prompt))
+    }
+
+    /// The message session `id` keeps waiting for its task's setup, if any, with what a watch
+    /// saw if one sent it. What a newer Swarmed wrote of that, which this one cannot read,
+    /// costs only itself: the message is kept without it.
+    pub(crate) fn session_setup_kept(&self, id: i64) -> Result<Option<(String, Option<Watched>)>> {
+        let kept: Option<(Option<String>, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT setup_prompt FROM sessions WHERE id = ?1",
+                "SELECT setup_prompt, setup_watched FROM sessions WHERE id = ?1",
                 params![id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        Ok(prompt.flatten())
+        let Some((Some(prompt), watched)) = kept else {
+            return Ok(None);
+        };
+        let watched = watched.and_then(|json| serde_json::from_str(&json).ok());
+        Ok(Some((prompt, watched)))
     }
 
     pub(crate) fn session_by_id(&self, id: i64) -> Result<Session> {
@@ -1921,6 +1939,21 @@ pub(crate) struct Origin {
 }
 
 impl Origin {
+    /// Who a message kept for its task's setup through a restart is from, `text` being what
+    /// was kept: a watch's prompt goes as written, its places unfilled, but its agent is still
+    /// told which item it was for (`watches.rs`); any other is the user's own.
+    pub(crate) fn kept_again(text: &str, watched: Option<Watched>) -> Self {
+        let Some(watched) = watched else {
+            return Self::default();
+        };
+        let filled = format!("{text}\n\n{}", crate::watches::sent_line(&watched));
+        Self {
+            watched: Some(watched),
+            filled: Some(filled),
+            ..Self::default()
+        }
+    }
+
     /// What another session's agent left, or the user's own for `None`.
     pub(crate) fn from_session(from_session: Option<i64>) -> Self {
         Self {

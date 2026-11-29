@@ -27,6 +27,7 @@ use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
 use crate::reach::{self, Local};
+use crate::setups::SettingUp;
 use crate::store::{Project, Task};
 use crate::{Core, lock};
 
@@ -100,7 +101,7 @@ impl Core {
         if self.stack_running(task.id) {
             return Ok(true);
         }
-        self.room_for_a_stack(project, config, Some(task.id))?;
+        self.room_for_a_stack(project, config, task)?;
         let (command, env) = self.hook_command(&config.hooks.start, project, config, task)?;
         let log = self.stack_log_file(task.id);
         if let Some(dir) = log.parent() {
@@ -128,18 +129,17 @@ impl Core {
     }
 
     /// Refuses when as many of the project's stacks run as `max_stacks` allows (the task's
-    /// environment's, or else the project's), counting the ones an earlier Swarmed left behind:
-    /// those of every task but `task`, the one about to start its own.
+    /// environment's, or else the project's), counting the ones an earlier Swarmed left behind.
     fn room_for_a_stack(
         &self,
         project: &Project,
         config: &ProjectConfig,
-        task: Option<i64>,
+        task: &Task,
     ) -> Result<()> {
         let others = self.store().tasks(project.id, false)?;
         let running = others
             .iter()
-            .filter(|other| Some(other.id) != task && self.stack_running(other.id))
+            .filter(|other| other.id != task.id && self.stack_running(other.id))
             .count();
         if u32::try_from(running).unwrap_or(u32::MAX) < config.max_stacks {
             return Ok(());
@@ -151,10 +151,12 @@ impl Core {
     }
 
     /// Refuses a new task in repository `id`, in its default environment, while as many of
-    /// its stacks run as `max_stacks` allows: its setup would start one more, as
-    /// [`Core::stack_start`] refuses to. A watch starts no task then (`watches.rs`). One whose
-    /// tasks start no stack always has room.
-    pub(crate) fn room_for_a_task(&self, id: i64) -> Result<()> {
+    /// its tasks use a stack as `max_stacks` allows: its setup would start one more, as
+    /// [`Core::stack_start`] refuses to. A watch starts no task then (`watches.rs`). A task
+    /// uses one whose stack runs, whose setup is under way (it starts its stack once done), or
+    /// that is among `started`, the tasks a watch's look started already. One whose tasks
+    /// start no stack always has room.
+    pub(crate) fn room_for_a_task(&self, id: i64, started: &[i64]) -> Result<()> {
         let project = self.store().project_by_id(id)?;
         let project = project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {id}")))?;
         let environment = self.environment_chosen(&project.name, &EnvironmentChoice::Default)?;
@@ -162,7 +164,28 @@ impl Core {
         if config.hooks.start.trim().is_empty() {
             return Ok(());
         }
-        self.room_for_a_stack(&project, &config, None)
+        let tasks = self.store().tasks(project.id, false)?;
+        let using = tasks
+            .iter()
+            .filter(|task| started.contains(&task.id) || self.uses_a_stack(task))
+            .count();
+        if u32::try_from(using).unwrap_or(u32::MAX) < config.max_stacks {
+            return Ok(());
+        }
+        Err(Error::TooManyStacks {
+            project: project.name,
+            limit: config.max_stacks,
+        })
+    }
+
+    /// Whether `task`'s stack runs, or will once the setup under way, here or elsewhere, is
+    /// over.
+    fn uses_a_stack(&self, task: &Task) -> bool {
+        let setting_up = matches!(
+            self.setting_up(task),
+            Some(SettingUp::Here { .. } | SettingUp::Elsewhere)
+        );
+        setting_up || self.stack_running(task.id)
     }
 
     /// Writes down which process the task's stack is, and when it started: a process id is

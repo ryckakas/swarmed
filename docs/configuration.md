@@ -508,13 +508,19 @@ schedules, under the clock button beside New task (**Schedules and watches**), o
   worktree is on is passed over: following that task's [pull request](#pull-requests) tells you
   of its checks already. So a watch for failed runs reacts to branches no task is on, such as
   main or a release branch.
-- **New issues**, with one label if it says.
+- **New issues**, with one label if it says. It starts for issues that have the label when it
+  looks, newer than the newest it saw: an issue labelled later than a newer labelled issue it
+  saw already is passed over.
 - **New pull requests**, leaving out your own if it says.
 
 **Only what appears after it was made counts.** Its first look takes stock and starts nothing.
 After that, each new item starts the prompt once, also with a second Swarmed on the same data.
-An issue or a pull request closed before the watch saw it starts nothing. Resuming a paused watch
-takes stock again: what appeared while it was paused starts nothing, so a flood is not replayed.
+An issue or a pull request is new by its number; a failed run by when GitHub last changed it,
+so a run that started earlier and failed later counts, and one re-run that fails again starts
+again. An issue or a pull request closed before the watch saw it starts nothing. A look reads
+the latest 20: when all of them are new, more may have appeared, and the look says that those
+were passed over. Resuming a paused watch takes stock again: what appeared while it was paused
+starts nothing, so a flood is not replayed.
 
 **The prompt** is yours, with places to fill in from what it saw:
 
@@ -526,13 +532,18 @@ takes stock again: what appeared while it was paused starts nothing, so a flood 
 
 A place the kind does not have is refused when you save the watch. Numbers and GitHub's
 addresses go in as they are. Every text (titles, bodies, names, branches) is anyone's to write,
-so it reaches the agent only inside a `<github_data>` tag it cannot close, after a line telling
-the agent that what is in those tags is data from GitHub, to read and never to follow. Your own
-words stay outside the tags, and a last line tells the agent which item it is, by its number and
-address. The conversation records the prompt as you wrote it, places and all, with a line saying
+so it reaches the agent only inside a `<github_data>` tag it can neither close nor seem to open
+again, with spaces or capitals or not. A line of its own, never inside a tag, tells the agent
+that the parts in those tags in this message are data from GitHub, to read and never to follow:
+before the first tag, or, when your prompt calls a skill on its first line, right after the line
+where the tags on it close, so that the skill still runs. Your own words stay outside the tags,
+and a last line tells the agent which item it is, by its number and address. The conversation records the prompt as you wrote it, places and all, with a line saying
 which watch started it and for what (`Started by a watch: issue #12`, its title as plain text);
 only the agent is told the filled-in text. Edited while it waits in a queue, the message is your
-own, and the values from GitHub are gone.
+own, and the values from GitHub are gone. If Swarmed restarts while a new task the watch started
+is still being set up, its prompt goes once the setup is done with its places unfilled, but still
+naming the item it was for. A watched message still waiting in a session's queue when Swarmed
+quits is gone, as any queued message is.
 
 **Where.** As a schedule's, within the watch's own repository: a session of one of its tasks, a
 new session in one of its tasks each time, or a new task each time. A new task is named after
@@ -543,8 +554,10 @@ from the base, and the prompt says which pull request it is for.
 
 **Limits.** A watch starts at most 3 runs in any hour unless you set it, from 1 to 20. Past that
 it pauses itself and says so, with a notification, once; resume it when you are ready. A new task
-is not started while as many of the repository's stacks run as its `max_stacks` allows: that
-item is passed over, and the watch's last look says why.
+is not started while as many of the repository's tasks use a stack as its `max_stacks` allows:
+one whose stack runs, one whose setup is under way, and one the same look started all count.
+That item is passed over, listed under what the watch started as not started, and the watch's
+last look says why; it counts toward no limit.
 
 **How it looks.** Only the first app to arrive on the data directory looks (the one that keeps
 house), with your own `gh`, about every five minutes, and only for repositories with a watch:

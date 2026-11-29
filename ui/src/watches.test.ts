@@ -7,6 +7,7 @@ import {
     lookSaid,
     newWatchForm,
     PER_HOUR,
+    placesIn,
     repositorySessionChoices,
     repositoryTaskChoices,
     runSaid,
@@ -99,10 +100,20 @@ describe("what a watch looks for and did, in words", () => {
             task_id: 9,
         };
         expect(runSaid(run, NOW)).toBe("pull request #7, today 09:30: Started task pull-7");
+        const passed = { ...run, number: 0, went: "Passed over: more appeared" };
+        expect(runSaid(passed, NOW)).toBe("today 09:30: Passed over: more appeared");
     });
 });
 
 describe("a watch's places", () => {
+    it("reads places as the core does, from each {{ to the first }} after it", () => {
+        expect(placesIn("Fix {{ {{issue.title}} now")).toEqual(["{{issue.title"]);
+        expect(unknownPlaces("Fix {{ {{issue.title}} now", "issues")).toEqual([
+            "{{{{issue.title}}",
+        ]);
+        expect(placesIn("{{ a }}{{b}} {{ c")).toEqual(["a", "b"]);
+    });
+
     it("finds a place its kind lacks, each once", () => {
         const prompt = "Fix {{ run.url }} and {{issue.title}}, {{run.url}}";
         expect(unknownPlaces(prompt, "issues")).toEqual(["{{run.url}}"]);

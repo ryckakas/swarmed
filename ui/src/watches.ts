@@ -120,13 +120,34 @@ export function lookSaid(watch: Watch, now: Date): string {
 
 /** One run a watch started, in words: "issue #12, today 10:05: Started task issue-12". */
 export function runSaid(run: WatchRun, now: Date): string {
-    return `${itemSaid(run.kind, run.number)}, ${whenSaid(run.at, now)}: ${run.went}`;
+    const when = whenSaid(run.at, now);
+    // A note of what a look passed over names no item: number 0.
+    const said = run.number === 0 ? when : `${itemSaid(run.kind, run.number)}, ${when}`;
+    return `${said}: ${run.went}`;
+}
+
+/**
+ * The places written in `prompt`, each trimmed, read exactly as the core reads them
+ * (`places_in` in `filling.rs`): from each `{{` to the first `}}` after it, whatever is between.
+ */
+export function placesIn(prompt: string): string[] {
+    const found: string[] = [];
+    let from = 0;
+    for (;;) {
+        const open = prompt.indexOf("{{", from);
+        const close = open === -1 ? -1 : prompt.indexOf("}}", open + 2);
+        if (close === -1) {
+            return found;
+        }
+        found.push(prompt.slice(open + 2, close).trim());
+        from = close + 2;
+    }
 }
 
 /** The places in `prompt` a watch for `kind` cannot fill in, each once, as written. */
 export function unknownPlaces(prompt: string, kind: WatchKind): string[] {
     const known = PLACES[kind];
-    const found = [...prompt.matchAll(/\{\{([^{}]*)\}\}/g)].map((match) => (match[1] ?? "").trim());
+    const found = placesIn(prompt);
     return [...new Set(found.filter((place) => !known.includes(place)))].map(placeWritten);
 }
 

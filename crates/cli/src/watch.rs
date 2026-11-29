@@ -195,9 +195,13 @@ fn line(watch: &Watch) -> String {
         (Some(look), None) => look.clone(),
         (None, _) => "not yet".to_string(),
     };
+    // A note of what a look passed over names no item: number 0.
     let started = watch.started.first().map_or_else(
         || "-".to_string(),
-        |run| format!("{}: {}", run.kind.said(run.number), run.went),
+        |run| match run.number {
+            0 => run.went.clone(),
+            number => format!("{}: {}", run.kind.said(number), run.went),
+        },
     );
     format!(
         "{}\t{}\t{}\t{}\t{}/h\t{look}\t{started}\t{}",

@@ -359,10 +359,12 @@ impl Queues {
 
     /// Puts `text` last in the session's queue as the message it keeps for its task's setup,
     /// from whom `origin` says, and keeps it in the database until it goes. The database keeps
-    /// the text alone: after a restart it is the user's again (`keep_again`).
+    /// the text, and what a watch saw if one sent it, never what its agent is told in its place:
+    /// after a restart a watch's prompt goes unfilled, with the line that names what it saw
+    /// (`Origin::kept_again`), and any other as the user's own (`keep_again`).
     fn keep(&self, store: &Mutex<Store>, session: i64, text: &str, origin: Origin) -> Result<()> {
         let mut kept = lock(&self.kept);
-        lock(store).session_keep_setup_prompt(session, Some(text))?;
+        lock(store).session_keep_setup_prompt(session, Some(text), origin.watched.as_ref())?;
         let message = self.message(text, origin);
         kept.insert(session, message.id);
         lock(&self.waiting)
@@ -379,10 +381,10 @@ impl Queues {
         if kept.contains_key(&session) {
             return Ok(false);
         }
-        let Some(text) = lock(store).session_setup_prompt(session)? else {
+        let Some((text, watched)) = lock(store).session_setup_kept(session)? else {
             return Ok(false);
         };
-        let message = self.message(&text, Origin::default());
+        let message = self.message(&text, Origin::kept_again(&text, watched));
         kept.insert(session, message.id);
         lock(&self.waiting)
             .entry(session)
@@ -399,7 +401,7 @@ impl Queues {
         if kept.get(&session) != Some(&id) {
             return Ok(false);
         }
-        lock(store).session_keep_setup_prompt(session, None)?;
+        lock(store).session_keep_setup_prompt(session, None, None)?;
         kept.remove(&session);
         Ok(true)
     }
@@ -429,7 +431,8 @@ impl Queues {
         }
         let kept = lock(&self.kept);
         if kept.get(&session) == Some(&id) {
-            lock(store).session_keep_setup_prompt(session, Some(text))?;
+            // Edited, it is the user's own: what a watch saw goes.
+            lock(store).session_keep_setup_prompt(session, Some(text), None)?;
         }
         Ok(())
     }

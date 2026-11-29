@@ -196,11 +196,19 @@ function KindOptions({ form, onChange }: FieldProps) {
             );
         case "issues":
             return (
-                <div className="schedule-line">
-                    {text("Only with this label", form.label, "Any label", (label) =>
-                        set({ label }),
+                <>
+                    <div className="schedule-line">
+                        {text("Only with this label", form.label, "Any label", (label) =>
+                            set({ label }),
+                        )}
+                    </div>
+                    {form.label.trim() !== "" && (
+                        <span className="settings-hint">
+                            It starts for issues that have the label when it looks: one labelled
+                            later than a newer labelled issue it saw already is passed over.
+                        </span>
                     )}
-                </div>
+                </>
             );
         case "pulls":
             return (
