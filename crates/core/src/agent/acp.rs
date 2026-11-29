@@ -43,6 +43,9 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const AUTH_REQUIRED: i64 = -32000;
 /// The notification OpenCode tells a client that asked for it about a sub-agent with.
 const CHILD_UPDATE: &str = "opencode/session/child_update";
+/// The notification Grok Build tells of its session with beside the protocol's own updates:
+/// how the commands it left running stand, and that a turn is over (`on_notice`).
+const SESSION_NOTICE: &str = "_x.ai/session_notification";
 
 /// Runs sessions with an ACP agent, such as `opencode acp` or `goose acp`.
 #[derive(Debug, Clone)]
@@ -266,7 +269,8 @@ struct Conversation {
     restoring: bool,
     /// The agent is at work without having been asked just now: something it left running
     /// ended, or a timer of its own went off, and it carries on after its turn was over.
-    /// Nothing in the protocol says when it is done with that; see `end_own_turn`.
+    /// Nothing in the protocol says when it is done with that; see `end_own_turn`. Grok Build
+    /// says so in a notification of its own (`on_notice`).
     woken: bool,
     /// Set when the agent could not be set up; the reason is what the user is shown.
     failure: Option<String>,
@@ -692,7 +696,9 @@ impl Conversation {
             result: error,
             cost_usd: self.cost,
             duration_ms: None,
-            // Only the `session/prompt` response says them, read in `usage.rs`.
+            // The `session/prompt` response says them, or for a turn the agent took up by
+            // itself, what it says as it ends one (Grok Build's `turn_completed`); read in
+            // `usage.rs`.
             tokens,
         });
     }
@@ -794,7 +800,7 @@ impl Conversation {
         // With no turn of the user's running, the agent has nothing to answer the
         // cancellation with: the stop is reported here, or the session would work forever.
         if !self.in_turn() {
-            self.end_own_turn(true);
+            self.end_own_turn(true, None);
         }
     }
 
@@ -804,17 +810,18 @@ impl Conversation {
     }
 
     /// Ends what the agent did by itself, the way a turn ends: its words whole, then that it
-    /// is done, so that the session stops counting as working.
-    fn end_own_turn(&mut self, stopped: bool) {
+    /// is done, so that the session stops counting as working. No response ends a turn of the
+    /// agent's own, and so only an agent that says so as it ends one says its `tokens`.
+    fn end_own_turn(&mut self, stopped: bool, tokens: Option<Tokens>) {
         self.woken = false;
-        // No response ends a turn of the agent's own, and so nothing says its tokens.
-        self.finish_turn(stopped, None, None);
+        self.finish_turn(stopped, None, tokens);
     }
 
     /// Takes note of something the agent did after its turn was over. It is at work again
     /// from its first word or tool, and done once it has said something and reports its
-    /// usage, which is what agents send last. One that says nothing is done when it has been
-    /// quiet for a while; see `QUIET`.
+    /// usage, which is what agents send last, or once it says so, as Grok Build does
+    /// (`on_notice`). One that says neither is done when it has been quiet for a while; see
+    /// `QUIET`.
     fn on_own_activity(&mut self, kind: &str) {
         let open = self.session_id.is_some() && !self.restoring;
         if !open || self.in_turn() {
@@ -824,11 +831,13 @@ impl Conversation {
             "agent_message_chunk" | "tool_call" | "tool_call_update" if !self.woken => {
                 self.woken = true;
                 // What wakes it is something it left running that ended, and a shell does
-                // not say which it was: every one is taken to have ended.
+                // not say which it was: every one whose end is not told is taken to have ended.
                 let ended = self.shells.ended();
                 self.emit_all(ended);
             }
-            "usage_update" if self.woken && !self.own.text.is_empty() => self.end_own_turn(false),
+            "usage_update" if self.woken && !self.own.text.is_empty() => {
+                self.end_own_turn(false, None);
+            }
             _ => {}
         }
     }
@@ -879,6 +888,29 @@ impl Conversation {
             _ => {}
         }
         self.on_own_activity(kind);
+    }
+
+    /// What Grok Build tells of its session beside the protocol's updates. How the commands it
+    /// left running stand, whichever session started them: a task's id is its own. And that a
+    /// turn is over, which ends one it took up by itself at once rather than once it has been
+    /// quiet for a while; one of the user's ends with its response, and a sub-agent's under
+    /// its own session id is not the agent's.
+    fn on_notice(&mut self, params: &Value) {
+        let update = params.get("update").unwrap_or(&Value::Null);
+        let own =
+            self.session_id.is_some() && str_of(params, "sessionId") == self.session_id.as_deref();
+        match str_of(update, "sessionUpdate").unwrap_or_default() {
+            "background_tasks" => {
+                let ended = self.shells.heard(update);
+                self.emit_all(ended);
+            }
+            "turn_completed" if own && self.woken && !self.in_turn() => {
+                let stopped = str_of(update, "stop_reason") != Some("end_turn");
+                let tokens = update.get("usage").and_then(usage::turn_tokens);
+                self.end_own_turn(stopped, tokens);
+            }
+            _ => {}
+        }
     }
 
     /// What the agent, or one of its sub-agents, says of a sub-agent: that it is there and
@@ -981,12 +1013,10 @@ impl Conversation {
         if child.is_none() {
             self.children.answered(id, update);
         }
-        if let Some(shell) = self
+        let left = self
             .shells
-            .left_running(id, update, tool.as_ref().and_then(raw_input))
-        {
-            self.emit(shell);
-        }
+            .left_running(id, update, tool.as_ref().and_then(raw_input));
+        self.emit_all(left);
     }
 
     /// Shows a tool call that has not been shown yet. One of the agent's own that starts a
@@ -1083,6 +1113,7 @@ impl Conversation {
             }
             (None, Some("session/update")) if !self.replaying => self.on_update(params),
             (None, Some(CHILD_UPDATE)) if !self.replaying => self.on_child_notice(params),
+            (None, Some(SESSION_NOTICE)) if !self.replaying => self.on_notice(params),
             _ => {}
         }
     }
@@ -1141,7 +1172,7 @@ async fn step(
         // Nothing has come from it for a while, and it is not waiting on the user: whatever
         // it took up by itself, it is done with.
         () = tokio::time::sleep(QUIET), if session.woken && session.permissions.is_empty() => {
-            session.end_own_turn(false);
+            session.end_own_turn(false, None);
         }
     }
     true

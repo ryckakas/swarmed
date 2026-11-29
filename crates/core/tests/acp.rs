@@ -1650,6 +1650,61 @@ async fn an_opencode_shell_left_running_is_listed_until_the_agent_wakes_and_cann
 }
 
 #[tokio::test]
+async fn a_grok_command_runs_until_grok_says_it_ended_and_the_turn_it_wakes_for_ends_when_grok_says()
+ {
+    use swarmed_core::agent::BackgroundState::{Completed, Running};
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    core.session_send(id, "background").expect("sends");
+    let asked = turn(&mut bus, id).await;
+    assert_eq!(reports(&asked), [(Running, "task_1")]);
+    // Grok's word that the user's turn is over ends nothing more: the response ends it.
+    assert_eq!(own_words(&asked), ["ok"]);
+    let listed = core.task_background("demo", "one").expect("lists");
+    assert_eq!(
+        (
+            listed[0].description.as_str(),
+            listed[0].kind.as_str(),
+            listed[0].tool_use_id.as_deref(),
+            listed[0].state,
+        ),
+        ("Build the app", "local_bash", Some("call_bg"), Running)
+    );
+    assert!(
+        !listed[0].stoppable,
+        "Swarmed sends Grok nothing that stops one"
+    );
+
+    // It ends as Grok says, then the turn Grok takes up by itself ends when it says so: well
+    // within the time it would otherwise have to be quiet, and with what it used.
+    let own = turn(&mut bus, id).await;
+    // Grok's word of a turn over, heard while it did nothing by itself, ended no turn of its own.
+    assert!(
+        !matches!(own.first(), Some(AgentEvent::TurnDone { .. })),
+        "{own:?}"
+    );
+    assert_eq!(reports(&own), [(Completed, "task_1")]);
+    assert_eq!(own_words(&own), ["finished"]);
+    let done = own.last().expect("ends");
+    let used = Some(Tokens {
+        input: 180,
+        output: 133,
+    });
+    assert!(
+        matches!(done, AgentEvent::TurnDone { is_error: false, tokens, .. } if *tokens == used),
+        "{own:?}"
+    );
+    let listed = core.task_background("demo", "one").expect("lists");
+    assert_eq!(
+        (listed[0].state, listed[0].summary.as_deref()),
+        (Completed, Some("Exited with code 0."))
+    );
+}
+
+#[tokio::test]
 async fn what_a_command_printed_beside_its_call_is_its_result() {
     let fx = fixture();
     let core = core_with(&fx, scripted_agent(&[])).await;
