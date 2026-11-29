@@ -3,10 +3,11 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 
 use common::{core_with_project, fixture, next, turn};
-use swarmed_core::agent::{AgentEvent, Auth};
+use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
+use swarmed_core::mcp::McpTransport;
 use swarmed_core::{
     CHATS, Core, Delivery, Environment, Error, Layout, LimitWarnings, MAX_SPAWNED, MathShown,
     NewTaskOptions, Palette, Session, SessionEvent, SessionOptions, Settings, ToolCalls, hooks,
@@ -1041,6 +1042,60 @@ async fn legacy_cleanup_cannot_disconnect_a_sessions_helper() {
     );
     drop(core);
     assert!(!directory.exists());
+}
+
+#[derive(Debug)]
+struct ObservedHelpers {
+    agent: FakeBackend,
+    sockets: mpsc::Sender<String>,
+}
+
+fn helper_socket(spec: &SessionSpec) -> String {
+    let helper = spec
+        .mcp_servers
+        .iter()
+        .find(|server| server.name == "swarmed")
+        .expect("Swarmed tool server");
+    let McpTransport::Stdio { env, .. } = &helper.transport else {
+        panic!("expected a stdio helper");
+    };
+    env["SWARMED_SOCKET"].clone()
+}
+
+impl AgentBackend for ObservedHelpers {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        self.sockets
+            .send(helper_socket(&spec))
+            .map_err(std::io::Error::other)?;
+        self.agent.start(spec)
+    }
+}
+
+#[tokio::test]
+async fn session_helpers_receive_the_address_bound_by_their_core() {
+    let fx = fixture();
+    let (sockets, observed) = mpsc::channel();
+    let backend = ObservedHelpers {
+        agent: FakeBackend::default(),
+        sockets,
+    };
+    let mut core = Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens");
+    core.set_tool_server("swarmed".into());
+    let core = Arc::new(core);
+    core.task_new(CHATS, "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates chat");
+    let start_session = || {
+        let session = core
+            .session_new(CHATS, "one", &SessionOptions::default())
+            .expect("creates");
+        core.session_start(session.id, Auth::Subscription)
+            .expect("starts");
+        observed.try_recv().expect("agent started")
+    };
+    assert_eq!(start_session(), "");
+    let bound = core.serve_session_tools().expect("serves");
+    assert_eq!(start_session(), bound.to_str().expect("socket path"));
 }
 
 #[tokio::test]
