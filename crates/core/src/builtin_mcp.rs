@@ -13,16 +13,14 @@
 //! it: when uv says it hid the version Swarmed needs, the error says so, with what the user can
 //! do ([`install_failure`]).
 //!
-//! **One repolore at a time.** Two would hold two models, so the built-in is given to sessions
-//! only while repolore is registered nowhere else and the old home's shared server is not in
-//! use: stopped, and no session connected to it, since each would start it again. An old home
-//! its doctor says holds neither a configuration file nor an index (not merely one it could
-//! not read: `Doctor::empty`) has no model for its server to load, so that server stands in
-//! no way: an agent that still holds the old
-//! registration in memory (Claude Desktop starts again what it read as it started, until it
-//! quits)
-//! brings it back, empty, after the old setup went to the Trash. A row is in one of five
-//! states, worked out by [`state_of`]:
+//! **One repolore at a time.** Two would hold two models, so the built-in is given to sessions only
+//! while repolore is registered nowhere else and the old home's shared server is not in use:
+//! stopped, and no session connected to it, since each would start it again. An old home its doctor
+//! says holds neither a configuration file nor an index (not merely one it could not read:
+//! `Doctor::empty`) has no model for its server to load, so that server stands in no way: an agent
+//! that still holds the old registration in memory (Claude Desktop starts again what it read as it
+//! started, until it quits) brings it back, empty, after the old setup went to the Trash. A row is
+//! in one of five states, worked out by [`state_of`]:
 //!
 //! - `missing`: `repolore` or `repolore-mcp` is not installed;
 //! - `outdated`: its version is older than `repolore::MINIMUM`, or it does not say;
