@@ -22,6 +22,11 @@
 - "shell": leaves a shell running, as OpenCode does, and wakes when it ends;
 - "background": runs a command in the background as Grok Build does, which says when it ends,
   then takes that up by itself and says when it is done, with no usage update;
+- "grok subagent": starts a sub-agent in the background as Grok Build 1.0.92 does, after asking
+  permission: its call ends at once, then `subagent_spawned` comes, and the sub-agent asks
+  permission for a command it then runs in the background. The turn ends; 0.2 s later the
+  command ends, the sub-agent says its last words, `subagent_finished` hands back its `output`,
+  and Grok takes that up in a turn of its own, which it says is over;
 - "printed": runs a command and sends what it printed only in `_meta`, as Codex does;
 - "screenshot": calls a browser's screenshot tool, which returns a line of text and a PNG;
 - "usage": says "hi" and ends with the usage codex-acp reports of a turn on a warm cache;
@@ -38,6 +43,13 @@ Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reporte
 from the permission request, or context to update only the working directory.
 Set FAKE_ACP_STAY=<file> to carry on after its input has closed, adding to that file as long
 as it lives.
+Set FAKE_ACP_GROK_FOREGROUND=1 to have "grok subagent" run its sub-agent in the foreground, as
+Grok Build 1.0.92 does: `subagent_spawned` comes while the call is open, then the sub-agent's
+words and `subagent_finished` with `will_wake: false`, then the call ends with what it handed
+back, and the turn goes on. No turn of Grok's own follows.
+Set FAKE_ACP_GROK_FINISH_IN_TURN=1 to have the sub-agent of "grok subagent" finish within the
+turn that started it, as a quick one did with Grok Build 1.0.92: `subagent_finished` comes
+before the turn ends, and Grok's own turn begins at once after it.
 """
 import json
 import os
@@ -55,7 +67,7 @@ EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
            "options": [{"value": "low"}, {"value": "medium"}, {"value": "high"}]}
           ] if os.environ.get("FAKE_ACP_EFFORT") == "1" else []
 state = {"pending_prompt": None, "tool": None, "permission_id": None, "requests": 100,
-         "subagents": False, "child_updates": False, "child": None}
+         "subagents": False, "child_updates": False, "child": None, "grok": None}
 CHILD = "acp-1:subagent:T1"
 # As codex-acp says it of a turn on a warm cache: the input leaves out what was read from the
 # cache, the output holds the reasoning, and the total adds up all but the thoughts.
@@ -304,6 +316,152 @@ def background(session):
                      "stop_reason": "end_turn", "usage": GROK_USAGE})
 
 
+# A sub-agent of Grok Build's, as 1.0.92 tells of one: its session is its id too.
+GROK_CHILD = "019a-grok-child"
+GROK_SPAWN = "call-spawn"
+GROK_HELPER = "Run the tests"
+GROK_ASKED = "Run `pnpm test` in the background, then reply exactly SUBAGENT_DONE."
+GROK_TOOL = {"x.ai/tool": {"version": 1, "name": "spawn_subagent", "kind": "task", "namespace": "grok_build",
+                           "label": "Subagent", "read_only": False}}
+GROK_CHILD_TASK = {"task_id": "task_c", "command": "pnpm test", "description": "Run the tests",
+                   "cwd": "/w", "kind": "bash", "output_file": "/w/.grok/terminal/call_child.log"}
+GROK_FOREGROUND = os.environ.get("FAKE_ACP_GROK_FOREGROUND") == "1"
+GROK_FINISH_IN_TURN = os.environ.get("FAKE_ACP_GROK_FINISH_IN_TURN") == "1"
+
+
+def grok_ask(session, tool_call, meta=None):
+    """A permission request of Grok Build's, with the options it offers."""
+    state["requests"] += 1
+    state["permission_id"] = state["requests"]
+    params = {"sessionId": session, "toolCall": tool_call,
+              "options": [{"optionId": "allow-once", "name": "Yes, run this subagent", "kind": "allow_once"},
+                          {"optionId": "reject-once", "name": "No", "kind": "reject_once"}]}
+    if meta is not None:
+        params["_meta"] = meta
+    send({"id": state["requests"], "method": "session/request_permission", "params": params})
+
+
+def grok_subagent(session):
+    """A sub-agent as Grok Build 1.0.92 starts one: its call, retitled, which asks permission."""
+    background = not GROK_FOREGROUND
+    state["session"] = session
+    chunk(session, "I'll launch a helper.")
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": GROK_SPAWN, "title": "spawn_subagent",
+                     "rawInput": {"description": GROK_HELPER, "prompt": GROK_ASKED, "background": background},
+                     "_meta": {**GROK_TOOL, "subagentBackground": background}})
+    retitled = {"toolCallId": GROK_SPAWN, "kind": "other", "title": GROK_HELPER, "locations": [],
+                "rawInput": {"variant": "Task", "prompt": GROK_ASKED, "description": GROK_HELPER,
+                             "run_in_background": background, "task_id": None},
+                "_meta": GROK_TOOL}
+    update(session, {"sessionUpdate": "tool_call_update", **retitled})
+    state["grok"] = "spawn"
+    grok_ask(session, retitled)
+
+
+def grok_spawned(session):
+    notice(session, {"sessionUpdate": "subagent_spawned", "subagent_id": GROK_CHILD,
+                     "attempt_id": "at1.0001", "parent_session_id": session, "parent_prompt_id": "p1",
+                     "child_session_id": GROK_CHILD, "subagent_type": "general-purpose",
+                     "description": GROK_HELPER, "effective_context_source": "new", "model": "grok-4.7",
+                     "agentAddress": "aa1.0001"})
+    # What it was asked, which Grok sends it as the user's words: not shown.
+    update(GROK_CHILD, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": GROK_ASKED},
+                        "_meta": {"modelId": "grok-4.7", "promptIndex": 0}})
+
+
+def grok_child_done(session, will_wake):
+    """The sub-agent's last words and the end of its turn, then Grok's word that it finished."""
+    chunk(GROK_CHILD, "SUBAGENT_DONE")
+    notice(GROK_CHILD, {"sessionUpdate": "turn_completed", "prompt_id": "c1", "stop_reason": "end_turn",
+                        "usage": GROK_USAGE})
+    notice(session, {"sessionUpdate": "subagent_finished", "subagent_id": GROK_CHILD, "attempt_id": "at1.0001",
+                     "child_session_id": GROK_CHILD, "status": "completed", "tool_calls": 1, "turns": 1,
+                     "duration_ms": 6027, "tokens_used": 10987, "output": "SUBAGENT_DONE",
+                     "will_wake": will_wake})
+
+
+def grok_wakes(session):
+    """The turn Grok takes up by itself for a sub-agent that finished, and its word that it is over."""
+    chunk(session, "The helper is done.")
+    notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "subagent-completed-" + GROK_CHILD,
+                     "stop_reason": "end_turn", "usage": GROK_USAGE})
+
+
+def grok_root_done(session):
+    chunk(session, "ROOT_DONE")
+    notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
+                     "usage": GROK_USAGE})
+    finish()
+
+
+def grok_spawn_answered(result):
+    session = state["session"]
+    if result["outcome"].get("optionId") != "allow-once":
+        state["grok"] = None
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": GROK_SPAWN, "status": "failed"})
+        chunk(session, "ROOT_REFUSED")
+        return finish()
+    if GROK_FOREGROUND:
+        state["grok"] = None
+        # The call stays open while the sub-agent works, and ends with what it handed back.
+        grok_spawned(session)
+        grok_child_done(session, will_wake=False)
+        output = {"type": "SubagentCompleted", "output": "SUBAGENT_DONE", "subagent_id": GROK_CHILD,
+                  "subagent_type": "general-purpose", "tool_calls": 1, "turns": 1, "duration_ms": 6027,
+                  "worktree_path": None, "resume_from_hint": GROK_CHILD}
+        text = "SUBAGENT_DONE\n\n<subagent_meta>id=%s, tool_calls=1, turns=1</subagent_meta>" % GROK_CHILD
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": GROK_SPAWN, "status": "completed",
+                         "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+                         "rawOutput": output})
+        return grok_root_done(session)
+    text = ("Subagent started in background.\nsubagent_id: %s\ndescription: %s\n\nWhen you need its result, "
+            "use get_command_or_subagent_output with task_ids=[\"%s\"] and a positive timeout_ms."
+            % (GROK_CHILD, GROK_HELPER, GROK_CHILD))
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": GROK_SPAWN, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+                     "rawOutput": {"type": "Text", "text": text}})
+    grok_spawned(session)
+    if GROK_FINISH_IN_TURN:
+        state["grok"] = None
+        grok_child_done(session, will_wake=True)
+        grok_root_done(session)
+        return grok_wakes(session)
+    chunk(GROK_CHILD, "I'll run the tests in the background.")
+    command = {"command": "pnpm test", "description": "Run the tests", "block_until_ms": 0}
+    update(GROK_CHILD, {"sessionUpdate": "tool_call", "toolCallId": "call_child", "title": "run_terminal_command",
+                        "rawInput": command,
+                        "_meta": {"x.ai/tool": {"version": 1, "name": "run_terminal_command", "kind": "execute"}}})
+    state["grok"] = "child"
+    # ASSUMED, not seen: Grok 1.0.92 answered every request itself in the probe, so how it asks
+    # for a sub-agent's is a guess, the one the parent's request suggests: on the agent's own
+    # session, naming the sub-agent's in its `_meta`. One under the sub-agent's own session is
+    # what the protocol's shape sends ("spawn").
+    grok_ask(session, {"toolCallId": "call_child", "kind": "execute", "title": "Execute `pnpm test`",
+                       "rawInput": {"variant": "Bash", **command, "is_background": False}},
+             meta={"x.ai/requestingSessionId": GROK_CHILD})
+
+
+def grok_child_answered(result):
+    session = state["session"]
+    state["grok"] = None
+    if result["outcome"].get("optionId") != "allow-once":
+        update(GROK_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "call_child", "status": "failed"})
+        return grok_root_done(session)
+    notice(GROK_CHILD, {"sessionUpdate": "background_tasks", "tasks": [{**GROK_CHILD_TASK, "status": "running"}]})
+    update(GROK_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "call_child", "status": "completed",
+                        "title": "[bg] pnpm test (task_c)",
+                        "content": [{"type": "content", "content": {"type": "text",
+                                     "text": "Background task task_c started"}}],
+                        "rawOutput": {"type": "BackgroundTaskStarted", "task_id": "task_c", "task_type": "bash",
+                                      "status": "running", "command": "pnpm test"}})
+    grok_root_done(session)
+    time.sleep(0.2)
+    notice(GROK_CHILD, {"sessionUpdate": "background_tasks",
+                        "tasks": [{**GROK_CHILD_TASK, "status": "completed", "exit_code": 0}]})
+    grok_child_done(session, will_wake=True)
+    grok_wakes(session)
+
+
 def printed(session):
     """A command whose output comes only in `_meta`, as Codex sends it to most clients."""
     update(session, {"sessionUpdate": "tool_call", "toolCallId": "call_ls", "title": "ls", "kind": "execute",
@@ -399,6 +557,8 @@ def on_prompt(request_id, params):
         shell(session)
     elif text == "background":
         background(session)
+    elif text == "grok subagent":
+        grok_subagent(session)
     elif text == "printed":
         printed(session)
     elif text == "screenshot":
@@ -520,6 +680,10 @@ for line in sys.stdin:
     elif method == "session/cancel":
         usage = WARM_USAGE if state.pop("usage_on_cancel", False) else None
         finish("cancelled", usage=usage)
+    elif method is None and request_id == state["permission_id"] and state["grok"] == "spawn":
+        grok_spawn_answered(message["result"])
+    elif method is None and request_id == state["permission_id"] and state["grok"] == "child":
+        grok_child_answered(message["result"])
     elif method is None and request_id == state["permission_id"] and state["child"] == "asking":
         child_answered(message["result"])
     elif method is None and request_id == state["permission_id"]:
