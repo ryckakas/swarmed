@@ -1,5 +1,6 @@
 import { lastDays } from "../analytics";
 import { CHATS } from "../chats";
+import { CLAUDE } from "../claude";
 import { deepestFirst, descendantsOf, type KeptSession } from "../closing";
 import { movedAmong, pinnedAmong } from "../ordering";
 import { calledCommand } from "../slash";
@@ -48,7 +49,13 @@ import {
     withTokens,
 } from "./mockTokens";
 import { turnsApi } from "./mockTurns";
-import { heardUsage, sampleAccountUsage } from "./mockUsage";
+import {
+    CLAUDE_SHOWN,
+    heardUsage,
+    SAMPLE_STANDALONE,
+    sampleAccountUsage,
+    standaloneShown,
+} from "./mockUsage";
 import {
     MockWatches,
     SAMPLE_WATCH_PROMPT,
@@ -2422,6 +2429,10 @@ class MockAgent {
     private readonly owed = new Set<number>();
     /** The account's usage, as every Claude Code session's reports leave it. */
     usage: AccountUsage = sampleAccountUsage();
+    /** The latest snapshot of each reader that asks by itself, by its agent's id. */
+    otherUsage: Record<string, AccountUsage> = Object.fromEntries(
+        Object.entries(SAMPLE_STANDALONE).map(([agent, sample]) => [agent, sample()]),
+    );
     /** Whether every refused turn goes on by itself when its limit resets, as the setting says. */
     continueAfterLimit = false;
     /** When Claude Code last fetched the usage, which it answers from for a minute after. */
@@ -2537,10 +2548,20 @@ class MockAgent {
         return sessions.find((session) => session.id === sessionId)?.agent;
     }
 
-    /** Takes in a Claude Code session's usage report, and tells everyone, as the core does. */
+    /**
+     * Publishes a standalone reader's snapshot, which names its agent itself, or takes a
+     * report of Claude Code's into its account, as the core's readers do.
+     */
     private hearUsage(sessionId: number, event: AgentEvent) {
+        if (event.type === "agent_usage") {
+            if (Object.hasOwn(SAMPLE_STANDALONE, event.agent)) {
+                this.otherUsage[event.agent] = event.usage;
+                this.tell(0, event, null);
+            }
+            return;
+        }
         const usage = heardUsage(this.usage, event);
-        if (usage === null || this.agentOf(sessionId) !== "claude") {
+        if (usage === null || this.agentOf(sessionId) !== CLAUDE) {
             return;
         }
         this.usage = usage;
@@ -3646,8 +3667,14 @@ class MockAgent {
      */
     refreshUsage(id: number): UsageAsk {
         const asked = this.configure(id, {}) as Session;
-        if (asked.agent !== "claude") {
-            throw `only Claude Code reports usage, and this session runs \`${asked.agent}\``;
+        const sample = SAMPLE_STANDALONE[asked.agent];
+        if (sample !== undefined) {
+            const answer: AgentEvent = { type: "agent_usage", agent: asked.agent, usage: sample() };
+            this.later(id, answer, null, 3);
+            return { waits_until: null, copy_fetched_at: null };
+        }
+        if (asked.agent !== CLAUDE) {
+            throw `no account usage reader is available for \`${asked.agent}\``;
         }
         const now = Date.now();
         const fetched = this.usageFetchedAt;
@@ -4342,6 +4369,16 @@ export function createMockApi(): Api {
                 default_model: null,
                 hears_mid_turn: true,
                 sends_to_background: true,
+                usage: CLAUDE_SHOWN,
+            },
+            {
+                id: "codex",
+                name: "Codex",
+                models: [],
+                default_model: null,
+                hears_mid_turn: false,
+                sends_to_background: false,
+                usage: standaloneShown("codex", "Codex"),
             },
             {
                 id: "opencode",
@@ -4350,6 +4387,7 @@ export function createMockApi(): Api {
                 default_model: "openrouter/openai/gpt-5.6",
                 hears_mid_turn: false,
                 sends_to_background: false,
+                usage: null,
             },
         ],
         // A browser gives no paths, so the sample hands out two that look real.
@@ -4557,7 +4595,7 @@ export function createMockApi(): Api {
             return () => terminal.listeners.delete(listener);
         },
         statusLine: async (id) => scriptedStatus(settings.status_command, id),
-        accountUsage: async () => agent.usage,
+        accountUsages: async () => ({ [CLAUDE]: agent.usage, ...agent.otherUsage }),
         sessionUsageRefresh: async (id) => agent.refreshUsage(id),
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),
         sessionContinueAtReset: async (id) => agent.continueAtReset(id),

@@ -13,7 +13,7 @@ use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 
-use crate::account_usage::{AccountUsage, UsageHeard};
+use crate::account_usage::UsageHeard;
 use crate::agent::{
     AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Namer, PLAN_TOOL,
     SessionSpec, Supervision,
@@ -143,6 +143,8 @@ impl SessionStatus {
             | AgentEvent::SchedulePaused { .. }
             | AgentEvent::WatchPaused { .. }
             | AgentEvent::AccountUsage { .. }
+            | AgentEvent::AgentUsage { .. }
+            | AgentEvent::UsageReadFailed { .. }
             | AgentEvent::Setup { .. }
             | AgentEvent::Background { .. }
             | AgentEvent::View { .. }
@@ -2650,9 +2652,9 @@ impl Live {
     }
 
     /// Tells every front end the account's usage, if it changed.
-    fn publish_usage(&self, usage: Option<AccountUsage>) {
+    fn publish_usage(&self, usage: Option<AgentEvent>) {
         if let Some(usage) = usage {
-            self.publish_apart(AgentEvent::AccountUsage { usage });
+            self.publish_apart(usage);
         }
     }
 

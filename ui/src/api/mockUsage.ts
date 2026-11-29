@@ -1,4 +1,4 @@
-import type { AccountUsage, AgentEvent, UsageLimit, UsageWindow } from "./types";
+import type { AccountUsage, AgentEvent, UsageLimit, UsageShown, UsageWindow } from "./types";
 
 // The account's usage for the sample agent, taken in from its reports as the core takes in
 // Claude Code's (`account_usage.rs`): each window keeps the newest figure any report gave it,
@@ -45,6 +45,52 @@ export function sampleAccountUsage(): AccountUsage {
         extra: null,
         billed: { on: false, resets_at: now + 2 * 3600, heard_at: heard },
         pays: null,
+    };
+}
+
+/** Codex has its own quota figures and no Claude extra-usage balance. */
+export function sampleCodexUsage(): AccountUsage {
+    const now = seconds();
+    const windows = [
+        { kind: "codex/primary", name: "5-hour", used: 0.19, resets_at: now + 7200 },
+        { kind: "codex/secondary", name: "weekly", used: 0.63, resets_at: now + 4 * 86_400 },
+    ];
+    return {
+        windows: windows.map((window) => ({
+            ...window,
+            status: "allowed",
+            heard_at: now,
+            asked: true,
+        })),
+        extra: null,
+        billed: null,
+        pays: null,
+    };
+}
+
+/**
+ * The sample's readers that ask by themselves, by their agent's id: what each answers when
+ * asked. A reader for a further agent is its sample here, and `usage` on its agent.
+ */
+export const SAMPLE_STANDALONE: Record<string, () => AccountUsage> = {
+    codex: sampleCodexUsage,
+};
+
+/** How Claude Code's figures are shown, as the core says it. */
+export const CLAUDE_SHOWN: UsageShown = {
+    shows: "used",
+    extra: true,
+    unheard: "no usage heard yet: Claude Code reports it after a turn, and `/usage` asks for it",
+    no_answer: "Claude Code gave no usage figures: it gives them when signed in to a Claude plan",
+};
+
+/** How the figures of a reader that asks by itself are shown, as the core says it of each. */
+export function standaloneShown(id: string, name: string): UsageShown {
+    return {
+        shows: "remaining",
+        extra: false,
+        unheard: `no usage heard yet for ${id}: use --refresh SESSION_ID to ask for it`,
+        no_answer: `${name} gave no usage figures. Check its sign-in and try again`,
     };
 }
 

@@ -23,6 +23,7 @@ import type {
 } from "./api/types";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
+import { CLAUDE } from "./claude";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
 import { withElementToken } from "./elements";
@@ -221,10 +222,10 @@ interface State {
     /** Goes up each time an agent reports something it left running starting or ending. */
     backgroundHeard: number;
     /**
-     * The account's usage as any Claude Code session last heard it, which every Claude Code
-     * session shows; `null` until it is read.
+     * The last account figures by agent. Keys name supported readers; figures never cross
+     * providers. `null` until the initial read, which asks no reader for new figures.
      */
-    accountUsage: AccountUsage | null;
+    accountUsages: Record<string, AccountUsage> | null;
     /**
      * The latest line a hook or an installer printed, by what it was printed for
      * (`hookKey`): a task being made or removed, or an agent being installed. Kept apart, so
@@ -1285,7 +1286,7 @@ export const useStore = create<State>((set, get) => ({
     turnBegan: {},
     turnTokens: {},
     backgroundHeard: 0,
-    accountUsage: null,
+    accountUsages: null,
     hookLines: {},
     forgetHookLine: (key) => set((state) => ({ hookLines: without(state.hookLines, [key]) })),
     setups: {},
@@ -1789,7 +1790,14 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     if (heard.type === "reordered" || heard.type === "tree_changed") {
         void useStore.getState().refresh(api);
     } else if (heard.type === "account_usage") {
-        useStore.setState({ accountUsage: heard.usage });
+        useStore.setState((state) => ({
+            // Claude Code's own event, from before there were other readers: it names no agent.
+            accountUsages: { ...state.accountUsages, [CLAUDE]: heard.usage },
+        }));
+    } else if (heard.type === "agent_usage") {
+        useStore.setState((state) => ({
+            accountUsages: { ...state.accountUsages, [heard.agent]: heard.usage },
+        }));
     } else if (heard.type === "pull_read") {
         const { task_id, pull } = heard;
         useStore.setState((state) => ({ pulls: { ...state.pulls, [task_id]: pull } }));
@@ -1888,10 +1896,9 @@ function heardOfSetup(api: Api, progress: SetupProgress) {
  */
 function readAccountUsage(api: Api) {
     void reporting(async () => {
-        const usage = await api.accountUsage();
-        if (useStore.getState().accountUsage === null) {
-            useStore.setState({ accountUsage: usage });
-        }
+        const usages = await api.accountUsages();
+        // Each provider can be overtaken independently while this read is under way.
+        useStore.setState((state) => ({ accountUsages: { ...usages, ...state.accountUsages } }));
     });
 }
 
@@ -1956,7 +1963,7 @@ export function connect(api: Api): () => void {
     const reload = () => {
         const { selectedSessionId, open } = useStore.getState();
         // A turn's end may be among what was missed, and with it the end of its running count.
-        useStore.setState({ events: {}, planRevisions: {}, accountUsage: null, turnTokens: {} });
+        useStore.setState({ events: {}, planRevisions: {}, accountUsages: null, turnTokens: {} });
         readAccountUsage(api);
         readSchedulesIfShown(api);
         readWatchesIfShown(api);

@@ -1,22 +1,44 @@
-//! The `limits` command: the plan's usage limits and the extra usage, as any Claude Code
-//! session last heard them. Nothing is asked of Claude Code: `/usage` in a session asks.
+//! The `limits` command: account figures kept apart by agent, with an explicit refresh option.
+//!
+//! A plain read starts nothing. `--refresh SESSION_ID` asks that session's reader and waits
+//! for its answer, without sending anything to a model. The default remains Claude Code.
+//! Which side of a window is stated, and what is said while nothing is heard, is the reader's
+//! to say (`UsageShown`): nothing here tells agents apart.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use swarmed_core::{Core, ExtraUsageHeard, UsageWindow};
+use clap::Args;
+use swarmed_core::agent::Auth;
+use swarmed_core::{Core, ExtraUsageHeard, UsageSide, UsageWindow};
 
 use crate::say;
 
-pub(crate) fn run(core: &Core) -> Result<()> {
-    let usage = core.account_usage()?;
+/// Which account to show, and whether the user asked for fresh figures.
+#[derive(Debug, Args)]
+pub(crate) struct LimitsArgs {
+    /// The agent whose account to show. Figures are kept apart by agent.
+    #[arg(long, default_value = swarmed_core::CLAUDE)]
+    agent: String,
+    /// Ask this session's reader for fresh figures before printing them. No model turn.
+    #[arg(long, value_name = "SESSION_ID")]
+    refresh: Option<i64>,
+}
+
+pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
+    let agent = args.agent.as_str();
+    if let Some(id) = args.refresh {
+        refresh_usage(core, agent, id).await?;
+    }
+    let usage = core.agent_usage(agent)?;
+    let shown = core.usage_shown(agent)?;
     let now = seconds_now();
     if usage.windows.is_empty() && usage.extra.is_none() {
-        say("no usage heard yet: Claude Code reports it after a turn, and `/usage` asks for it");
+        say(&shown.unheard);
         return Ok(());
     }
     for window in &usage.windows {
-        say(&window_line(window, now));
+        say(&window_line(window, now, shown.shows));
     }
     if let Some(extra) = &usage.extra {
         say(&extra_line(extra, now));
@@ -30,13 +52,30 @@ pub(crate) fn run(core: &Core) -> Result<()> {
     Ok(())
 }
 
+/// Asks session `id`'s reader and waits for its whole answer: the wait is the core's, the
+/// same for every agent.
+async fn refresh_usage(core: &Core, agent: &str, id: i64) -> Result<()> {
+    anyhow::ensure!(
+        core.session(id)?.agent == agent,
+        "session {id} does not run {agent}"
+    );
+    core.session_usage_fresh(id, Auth::default()).await?;
+    Ok(())
+}
+
 /// A window: how full it is, when it resets and how old the figure is. One past its reset
 /// counts as reset until a report says otherwise, as in the window.
-fn window_line(window: &UsageWindow, now: i64) -> String {
+fn window_line(window: &UsageWindow, now: i64, shows: UsageSide) -> String {
     let reset = window.resets_at.is_some_and(|at| at <= now);
     let used = if reset { 0.0 } else { window.used };
     let full = !reset && (window.used >= 1.0 || window.status == "rejected");
-    let mut parts = vec![window.name.clone(), format!("{:.0}%", used * 100.0)];
+    let percent = used * 100.0;
+    let figure = match (shows, reset) {
+        (UsageSide::Remaining, true) => "refresh for current allowance".to_string(),
+        (UsageSide::Remaining, false) => format!("{:.0}% remaining", (100.0 - percent).max(0.0)),
+        (UsageSide::Used, _) => format!("{percent:.0}%"),
+    };
+    let mut parts = vec![window.name.clone(), figure];
     if full {
         parts.push("used up".to_string());
     }
@@ -129,17 +168,25 @@ mod tests {
         let now = 1000 + 9 * 60;
         let full = window(1.0, Some(now + 5 * 86_400 + 3 * 3600));
         assert_eq!(
-            window_line(&full, now),
+            window_line(&full, now, UsageSide::Used),
             "weekly Fable\t100%\tused up\tresets in 5d 3h\theard 9m ago"
         );
         let past = window(1.0, Some(now - 2 * 3600));
         assert_eq!(
-            window_line(&past, now),
+            window_line(&past, now, UsageSide::Used),
             "weekly Fable\t0%\treset 2h 0m ago\theard 9m ago"
         );
         assert_eq!(
-            window_line(&window(0.36, None), 1010),
+            window_line(&window(0.36, None), 1010, UsageSide::Used),
             "weekly Fable\t36%\theard just now"
+        );
+        assert_eq!(
+            window_line(&window(0.63, None), 1010, UsageSide::Remaining),
+            "weekly Fable\t37% remaining\theard just now"
+        );
+        assert_eq!(
+            window_line(&past, now, UsageSide::Remaining),
+            "weekly Fable\trefresh for current allowance\treset 2h 0m ago\theard 9m ago"
         );
     }
 

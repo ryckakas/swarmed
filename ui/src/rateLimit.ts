@@ -308,10 +308,8 @@ export function readDismissed(stored: unknown): Dismissed | null {
 }
 
 /**
- * The account's usage windows as they stand at `now`, in seconds since 1970: each as the newest
- * report any Claude Code session heard gave it, except that one past its reset counts as reset,
- * at 0%, until a report says otherwise. In the core's order, the 5-hour window first. Only
- * Claude Code reports them: the Agent Client Protocol has no message for an account's limits.
+ * The reader's latest usage windows in the core's order. After its reset time, a window
+ * counts as reset until another report arrives. `now` is in seconds since 1970.
  */
 export function accountWindows(usage: AccountUsage | null, now: number): LimitWindow[] {
     return (usage?.windows ?? []).map((window) => {

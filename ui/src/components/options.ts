@@ -10,8 +10,11 @@ import type {
     Supervision,
     Theme,
     ToolCalls,
+    UsageShown,
 } from "../api/types";
+import { CLAUDE } from "../claude";
 import { useStore } from "../store";
+import { usageShownOf } from "../usageShown";
 import { type Words, wordsFor } from "../wording";
 
 // The choices a session is started with, and how they are named in the UI.
@@ -40,8 +43,8 @@ export const MODEL_LABELS: Record<string, string> = {
     fable: "Fable",
 };
 
-/** The id of the agent every installation has. */
-export const CLAUDE = "claude";
+/** The id of the agent every installation has, for the components that import it here. */
+export { CLAUDE };
 
 /**
  * Whether sessions on an agent can be given an effort. Claude Code takes one, and so do
@@ -164,6 +167,16 @@ export function useHearsMidTurn(id: string): boolean {
  */
 export function useSendsToBackground(id: string): boolean {
     return useAgents().some((agent) => agent.id === id && agent.sends_to_background);
+}
+
+/**
+ * How the account's usage of agent `id` is shown, for one whose usage can be read, so that
+ * its sessions have the coins; `null` with no agent, and until the agents are read. Never
+ * taken from the figures: those are unread for a moment at every reload, and a read that
+ * failed would leave none.
+ */
+export function useUsageShown(id: string | undefined): UsageShown | null {
+    return usageShownOf(useAgents(), id);
 }
 
 /**

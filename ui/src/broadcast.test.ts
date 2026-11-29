@@ -18,6 +18,7 @@ const agents: AgentInfo[] = [
         default_model: null,
         hears_mid_turn: true,
         sends_to_background: true,
+        usage: null,
     },
     {
         id: "codex",
@@ -26,6 +27,7 @@ const agents: AgentInfo[] = [
         default_model: null,
         hears_mid_turn: false,
         sends_to_background: false,
+        usage: null,
     },
 ];
 const change = (

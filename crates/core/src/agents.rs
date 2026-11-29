@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::account_usage::{self, UsageShown};
 use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend};
 use crate::agent_setup::defaults_to_first_listed;
 use crate::error::{Error, Result};
@@ -38,6 +39,10 @@ pub struct AgentInfo {
     /// Whether a command or sub-agent that a tool call waits on can be sent to the background,
     /// so that the call returns and the turn goes on: Claude Code's Ctrl+B.
     pub sends_to_background: bool,
+    /// How its account's usage is shown, if it can be read: it has a usage reader
+    /// (`account_usage/readers.rs`). The core decides it from its readers by the agent's id,
+    /// whatever is given here.
+    pub usage: Option<UsageShown>,
 }
 
 /// One entry of `agents.toml`: an ACP agent and how to start it. A key it does not know is
@@ -134,6 +139,7 @@ fn claude_info() -> AgentInfo {
         default_model: None,
         hears_mid_turn: true,
         sends_to_background: true,
+        usage: account_usage::shown(CLAUDE, "Claude Code"),
     }
 }
 
@@ -183,6 +189,7 @@ impl Agents {
     fn add(&mut self, id: String, entry: AgentConfig, first_listed: bool) {
         let name = entry.name.unwrap_or_else(|| id.clone());
         let default_model = entry.models.first().filter(|_| first_listed).cloned();
+        let usage = account_usage::shown(&id, &name);
         let info = AgentInfo {
             id: id.clone(),
             name,
@@ -192,6 +199,7 @@ impl Agents {
             // while its work goes on.
             hears_mid_turn: false,
             sends_to_background: false,
+            usage,
         };
         let program = PathBuf::from(&entry.command);
         let backend = AcpBackend {
@@ -213,13 +221,21 @@ impl Agents {
     /// Registers an agent directly; how the tests add ones that are not in a file.
     pub(crate) fn insert(&mut self, info: AgentInfo, backend: Arc<dyn AgentBackend>) {
         let agent = Agent {
-            info,
+            info: AgentInfo {
+                usage: account_usage::shown(&info.id, &info.name),
+                ..info
+            },
             backend,
             gets_shared_mcp_servers: true,
             from_file: false,
             program: None,
         };
         self.0.insert(agent.info.id.clone(), agent);
+    }
+
+    /// What agent `id` is called, if it is set up here.
+    pub(crate) fn name(&self, id: &str) -> Option<String> {
+        self.0.get(id).map(|agent| agent.info.name.clone())
     }
 
     /// Whether agent `id` takes a message into the turn under way: see [`AgentInfo`].

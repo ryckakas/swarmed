@@ -6,6 +6,7 @@ import {
     askedLine,
     figuresKey,
     underWay,
+    usageFailures,
     usageFigures,
     waitedShare,
 } from "./usageAsk";
@@ -14,6 +15,13 @@ describe("askedLine", () => {
     const second = (d: Date) =>
         d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     const now = new Date(2026, 10, 25, 16, 33, 23);
+
+    it("names the reader whose figures were requested", () => {
+        expect(askedLine({ state: "asked", at: now }, now, true, "Codex")).toBe(
+            `Codex gave the same figures at ${second(now)}.`,
+        );
+        expect(askedDetail({ state: "asking" }, now, "Codex")).toContain("Asking Codex");
+    });
 
     it("says the figures are being refreshed, when they came, or why they did not", () => {
         expect(askedLine({ state: "asking" }, now, false)).toBe("Refreshing now…");
@@ -167,6 +175,18 @@ describe("figuresKey", () => {
 });
 
 describe("usageFigures", () => {
+    it("counts normalized snapshots as answers and keeps failures separate", () => {
+        const events = [
+            {
+                type: "agent_usage" as const,
+                agent: "codex",
+                usage: { windows: [], extra: null, billed: null, pays: null },
+            },
+            { type: "usage_read_failed" as const, error: "Sign in again" },
+        ];
+        expect(usageFigures(events)).toBe(1);
+        expect(usageFailures(events)).toEqual(["Sign in again"]);
+    });
     it("counts what answers asking, and nothing else", () => {
         expect(
             usageFigures([

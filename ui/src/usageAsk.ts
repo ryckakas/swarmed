@@ -1,25 +1,31 @@
-// Asking Claude Code for the account's usage, from the overview a session's coins button
-// opens. Nothing asks on its own: opening the overview asks, and so does its button. Between
-// those, the figures are the account's as any Claude Code session last heard them. Claude Code
+// Asking the session's usage reader from the overview its coins button opens. Opening the
+// overview or pressing its refresh button asks. Between requests the overview shows the
+// latest figures any session using that reader has heard. Claude Code
 // answers from its own copy of the figures for a minute after it fetched them, so while that
 // copy is younger the core holds the question back until it is not (`waiting`), and the answer
 // is fetched after the user asked. Each step shows: the question going, the time it goes when
 // held back, counting down, and the answer to the second, new or the same as before: an
 // answer that changed nothing would otherwise look like no answer. The figures last heard
 // stay drawn as they are meanwhile, never dimmed (the user's choice): what is refreshing is
-// said beside them.
+// said beside them. What is said when a reader gave no figures in time is the reader's own
+// word, from the core (`UsageShown.no_answer`).
 
 import type { AccountUsage, AgentEvent } from "./api/types";
 
 /** How many usage figures a session has heard: a new one is the answer to asking. */
 export function usageFigures(events: AgentEvent[]): number {
-    return events.filter((event) => event.type === "usage_limits" || event.type === "extra_usage")
-        .length;
+    return events.filter(
+        (event) =>
+            event.type === "usage_limits" ||
+            event.type === "extra_usage" ||
+            event.type === "agent_usage",
+    ).length;
 }
 
-/** What is said when Claude Code gave no figures in time: it gives none to an API key. */
-export const NO_FIGURES =
-    "Claude Code gave no usage figures: it gives them when signed in to a Claude plan";
+/** Failures are separate from figures, so a failed refresh cannot look like an answer. */
+export function usageFailures(events: AgentEvent[]): string[] {
+    return events.flatMap((event) => (event.type === "usage_read_failed" ? [event.error] : []));
+}
 
 /**
  * Where asking stands: asked, held back until Claude Code's copy of the figures (fetched at
@@ -48,7 +54,7 @@ function standing(asked: Asked, now: Date): Asked {
  * with the seconds left, when they were given and whether they are `same` as before asking,
  * or why not.
  */
-export function askedLine(asked: Asked, now: Date, same: boolean): string {
+export function askedLine(asked: Asked, now: Date, same: boolean, reader = "Claude Code"): string {
     const stands = standing(asked, now);
     switch (stands.state) {
         case "asking":
@@ -58,7 +64,7 @@ export function askedLine(asked: Asked, now: Date, same: boolean): string {
             return `Refreshing in ${left} s`;
         }
         case "asked":
-            return `Claude Code gave ${same ? "the same" : "new"} figures at ${toTheSecond(stands.at)}.`;
+            return `${reader} gave ${same ? "the same" : "new"} figures at ${toTheSecond(stands.at)}.`;
         case "failed":
             return `${stands.error.replace(/\.$/, "")}. These are the latest any session heard.`;
     }
@@ -68,13 +74,13 @@ export function askedLine(asked: Asked, now: Date, same: boolean): string {
  * Why the overview is refreshing at `now`, and what the figures it shows meanwhile are: the
  * latest heard, drawn as they are. `null` once it is not refreshing.
  */
-export function askedDetail(asked: Asked, now: Date): string | null {
+export function askedDetail(asked: Asked, now: Date, reader = "Claude Code"): string | null {
     const stands = standing(asked, now);
     switch (stands.state) {
         case "asking":
-            return "Asking Claude Code for the figures as they are now. Until it answers, these are the latest heard.";
+            return `Asking ${reader} for the figures as they are now. Until it answers, these are the latest heard.`;
         case "waiting":
-            return `Claude Code reuses the figures it fetched at ${toTheSecond(stands.copyFrom)} for a minute. Until it fetches them again, these are the latest heard.`;
+            return `${reader} reuses the figures it fetched at ${toTheSecond(stands.copyFrom)} for a minute. Until it fetches them again, these are the latest heard.`;
         case "asked":
         case "failed":
             return null;

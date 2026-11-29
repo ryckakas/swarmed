@@ -71,9 +71,8 @@ enum Command {
     Mcp(McpArgs),
     /// Show what Swarmed takes up on disk, and in memory and processor time right now.
     Usage,
-    /// Show the plan's usage limits and the extra usage as Claude Code last reported them in
-    /// any session, with how old each figure is. Nothing is asked: `/usage` in a session asks.
-    Limits,
+    /// Show the last account usage figures, or explicitly refresh them through a session.
+    Limits(limits::LimitsArgs),
     /// List what removed tasks left behind, and the snapshots, or delete them: removed
     /// worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, and
     /// the checkpoints of tasks that are gone. Nothing of a current task, no remote branch and
@@ -577,7 +576,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
             command: Some(McpCommand::Builtin { command }),
         }) => builtin::run(core, command).await,
         Command::Usage => usage(core).await,
-        Command::Limits => limits::run(core),
+        Command::Limits(args) => limits::run(core, args).await,
         Command::Cleanup(args) => cleanup::run(core, args).await,
         Command::Snapshot { command } => snapshot(core, command).await,
         Command::Costs => costs(core),
@@ -595,12 +594,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
             project,
             default,
             no_default,
-        } => {
-            if default.is_some() || no_default {
-                core.environment_set_default(&project, default.as_deref())?;
-            }
-            environments(core, &project)
-        }
+        } => environments(core, &project, default.as_deref(), no_default),
         Command::Cloud(command) => cloud(core, command).await,
         Command::Skills { agent } => {
             skills(core, agent.as_deref());
@@ -962,7 +956,10 @@ fn environment_choice(named: Option<String>, own: bool) -> EnvironmentChoice {
 
 /// One line per environment: its name, what it sets up with, and the names of its variables,
 /// then `default` on the one new tasks that name none are set up in.
-fn environments(core: &Core, project: &str) -> Result<()> {
+fn environments(core: &Core, project: &str, selected: Option<&str>, clear: bool) -> Result<()> {
+    if selected.is_some() || clear {
+        core.environment_set_default(project, selected)?;
+    }
     let default = core.environment_default(project)?;
     for (name, environment) in core.environments(project)? {
         let variables: Vec<&str> = environment.env.keys().map(String::as_str).collect();

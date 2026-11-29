@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { AccountUsage, AgentEvent, Session } from "../api/types";
+import type { AccountUsage, AgentEvent, Session, UsageShown, UsageSide } from "../api/types";
+import { agentName } from "../providerIcons";
 import { accountWindows, limitLevel, limitWarning, warningLine } from "../rateLimit";
 import {
     type Asked,
@@ -9,29 +10,37 @@ import {
     askedDetail,
     askedLine,
     figuresKey,
-    NO_FIGURES,
     underWay,
+    usageFailures,
     usageFigures,
     waitedShare,
 } from "../usageAsk";
+import { coinsAbout } from "../usageShown";
 import { useAccountUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import { CoinsIcon } from "./IconButton";
 import { UsageSections } from "./UsageSections";
 
 /**
- * The coins in a Claude Code session's header: they open an overview of the plan's usage and
- * ask the session's Claude Code for it as they do. Until then, and between askings, the
- * figures are the account's as any Claude Code session last heard them, the same in every
- * session. While a question is under way the coins pulse, so that it shows with the overview
- * closed too.
+ * The coins in a supported agent's header: they open the plan's usage overview and ask its
+ * reader for fresh figures. Between askings, its sessions share the last figures heard.
+ * While a question is under way the coins pulse, with the overview closed too. How the
+ * figures are shown is the reader's to say (`shown`), never decided here by the agent's id.
  */
-export function UsageButton({ session, events }: { session: Session; events: AgentEvent[] }) {
+export function UsageButton({
+    session,
+    events,
+    shown,
+}: {
+    session: Session;
+    events: AgentEvent[];
+    shown: UsageShown;
+}) {
     const words = useWords();
     const [open, setOpen] = useState(false);
     // Past the warning, the coins say so before they are opened, until the window resets.
-    const { usage, now } = useAccountUsage();
-    const { asked, ask, before } = useAsking(session.id, events, usage);
+    const { usage, now } = useAccountUsage(session.agent);
+    const { asked, ask, before } = useAsking(session, events, usage, shown.no_answer);
     const wrap = useRef<HTMLDivElement>(null);
     useDismiss(wrap, open, setOpen);
 
@@ -42,7 +51,7 @@ export function UsageButton({ session, events }: { session: Session; events: Age
         setOpen(!open);
     };
     const warning = limitWarning(accountWindows(usage, now));
-    const about = `${words.usage}: your plan's limits and ${words.extraUsage.toLowerCase()}, asked of Claude Code as it opens.`;
+    const about = coinsAbout(shown, words, agentName(session.agent));
     const label = warning ? `${about} ${warningLine(warning)}` : about;
     return (
         <div className="usage-wrap" ref={wrap}>
@@ -74,6 +83,7 @@ export function UsageButton({ session, events }: { session: Session; events: Age
                 <UsageOverview
                     session={session}
                     events={events}
+                    shows={shown.shows}
                     asked={asked ?? { state: "asking" }}
                     same={before !== null && figuresKey(usage) === before}
                     onAsk={ask}
@@ -94,12 +104,14 @@ export function UsageButton({ session, events }: { session: Session; events: Age
 function UsageOverview({
     session,
     events,
+    shows,
     asked,
     same,
     onAsk,
 }: {
     session: Session;
     events: AgentEvent[];
+    shows: UsageSide;
     asked: Asked;
     same: boolean;
     onAsk: () => void;
@@ -108,12 +120,13 @@ function UsageOverview({
     const now = useClock(asked.state === "waiting");
     const busy = underWay(asked);
     const answered = asked.state === "asked" ? asked.at.getTime() : null;
-    const detail = askedDetail(asked, now);
+    const reader = agentName(session.agent);
+    const detail = askedDetail(asked, now, reader);
     return (
         <div className="usage-overview" role="dialog" aria-label={words.usage}>
             <p className="usage-overview-title">{words.usage}</p>
             <div className="usage-asked" data-busy={busy}>
-                <p className="usage-asked-line">{askedLine(asked, now, same)}</p>
+                <p className="usage-asked-line">{askedLine(asked, now, same, reader)}</p>
                 {busy && <RefreshBar share={waitedShare(asked, now)} />}
                 {detail && <p className="usage-asked-detail">{detail}</p>}
             </div>
@@ -123,7 +136,12 @@ function UsageOverview({
                 className="usage-overview-figures"
                 data-fresh={answered !== null}
             >
-                <UsageSections agent={session.agent} events={events} look="overview" />
+                <UsageSections
+                    agent={session.agent}
+                    shows={shows}
+                    events={events}
+                    look="overview"
+                />
             </div>
             <div className="usage-overview-foot">
                 <button type="button" className="button" disabled={busy} onClick={onAsk}>
@@ -177,20 +195,33 @@ function useClock(ticking: boolean): Date {
 const ANSWER_WAIT_MS = 30_000;
 
 /**
- * Asking the session's Claude Code for the usage, and where that stands. The call returns once
+ * Asking the session's reader for the usage, and where that stands. The call returns once
  * the question is sent, or set to go once Claude Code's own copy of the figures is old enough
  * for it to fetch them again; the answer is the next usage figure among the session's events
- * from then on.
+ * from then on. With none in time, `noAnswer` is said: the reader's own word for why.
  */
-function useAsking(sessionId: number, events: AgentEvent[], usage: AccountUsage | null) {
+function useAsking(
+    session: Session,
+    events: AgentEvent[],
+    usage: AccountUsage | null,
+    noAnswer: string,
+) {
     const [asked, setAsked] = useState<Asked | null>(null);
     // The figures as they were when the question was asked, to say whether the answer changed them.
     const [before, setBefore] = useState<string | null>(null);
     // How many figures there were when the question went out, while it waits for an answer.
     const [waitingFrom, setWaitingFrom] = useState<number | null>(null);
+    const [failuresFrom, setFailuresFrom] = useState(0);
     const figures = usageFigures(events);
+    const failures = usageFailures(events);
+    const failure = failures[failuresFrom];
     useEffect(() => {
         if (waitingFrom === null) {
+            return;
+        }
+        if (failure !== undefined) {
+            setWaitingFrom(null);
+            setAsked({ state: "failed", error: failure });
             return;
         }
         const heard = answerHeard(asked, waitingFrom, figures, Date.now());
@@ -201,7 +232,7 @@ function useAsking(sessionId: number, events: AgentEvent[], usage: AccountUsage 
             setWaitingFrom(null);
             setAsked({ state: "asked", at: new Date() });
         }
-    }, [asked, figures, waitingFrom]);
+    }, [asked, figures, waitingFrom, failure]);
     useEffect(() => {
         if (waitingFrom === null) {
             return;
@@ -209,17 +240,18 @@ function useAsking(sessionId: number, events: AgentEvent[], usage: AccountUsage 
         const timer = setTimeout(
             () => {
                 setWaitingFrom(null);
-                setAsked({ state: "failed", error: NO_FIGURES });
+                setAsked({ state: "failed", error: noAnswer });
             },
             answerWait(asked, Date.now(), ANSWER_WAIT_MS),
         );
         return () => clearTimeout(timer);
-    }, [asked, waitingFrom]);
+    }, [asked, waitingFrom, noAnswer]);
     const ask = () => {
         setAsked({ state: "asking" });
         setBefore(figuresKey(usage));
         setWaitingFrom(figures);
-        api.sessionUsageRefresh(sessionId).then(
+        setFailuresFrom(failures.length);
+        api.sessionUsageRefresh(session.id).then(
             ({ waits_until, copy_fetched_at }) => {
                 if (waits_until !== null && copy_fetched_at !== null) {
                     const goesAt = new Date(waits_until);

@@ -169,8 +169,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 ## Usage and cost
 
-- **Your Claude Code usage.** The coins show your usage limits and extra usage as they are when
-  you ask, and warn before a limit is reached. See
+- **Your subscription usage.** Open the coins to see how much of your Codex allowance remains
+  and when it resets, or to check Claude Code's usage limits and extra usage. See
   [Usage limits and extra usage](coding-agents.md#usage-limits-and-extra-usage).
 - **Go on when a limit resets.** A session a usage limit stopped can carry on by itself once it
   resets. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session).

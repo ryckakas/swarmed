@@ -433,9 +433,16 @@ pub enum Error {
     /// The session has talked to its agent, which holds the conversation from then on.
     #[error("session {0} has begun: another agent would not know what was said")]
     SessionBegun(i64),
-    /// Only Claude Code reports the account's usage.
-    #[error("only Claude Code reports usage, and this session runs `{0}`")]
+    /// This agent has no account usage reader.
+    #[error("no account usage reader is available for `{0}`")]
     UsageNotReported(String),
+    /// A usage reader could not fetch the account's figures. The reason is the reader's own,
+    /// said for the user, with nothing of what the agent or its service answered.
+    #[error("{0}")]
+    UsageRead(String),
+    /// The usage reader of this agent gave no answer in time.
+    #[error("the usage reader of `{0}` did not answer in time")]
+    UsageNotAnswered(String),
     /// Only a Claude Code session can be reached from claude.ai.
     #[error("only a Claude Code session has Remote Control, and this session runs `{0}`")]
     NoRemoteControl(String),
