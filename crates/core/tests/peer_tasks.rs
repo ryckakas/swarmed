@@ -11,7 +11,7 @@ use common::{core_with_project, fixture, git, turn, write_config};
 use swarmed_core::agent::{AgentEvent, Auth, Supervision};
 use swarmed_core::{
     CHATS, Core, Error, MAX_SPAWNED, NewTaskOptions, PeerTask, Session, SessionOptions,
-    SessionStatus, SetupStatus, hooks,
+    SessionStatus, Settings, SetupStatus, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -491,6 +491,95 @@ async fn a_session_closes_one_it_started_with_start_task_and_its_task_stays() {
         commit_of(&task.worktree_path, "HEAD")
     );
     assert_eq!(core.tasks("demo", false).expect("lists").len(), 2);
+}
+
+/// One call of a session tool by session `from`, as the tool server makes it, and what the
+/// agent is told: whether it worked, and the text.
+async fn tool(
+    socket: &Path,
+    from: i64,
+    name: &str,
+    arguments: serde_json::Value,
+) -> (bool, String) {
+    let request = serde_json::json!({ "session": from, "tool": name, "arguments": arguments });
+    let mut stream = UnixStream::connect(socket).await.expect("connects");
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .expect("writes");
+    let mut line = String::new();
+    BufReader::new(stream)
+        .read_line(&mut line)
+        .await
+        .expect("reads");
+    let answer: serde_json::Value = serde_json::from_str(&line).expect("json");
+    let text = answer["text"].as_str().unwrap_or_default().to_string();
+    (answer["ok"] == true, text)
+}
+
+#[tokio::test]
+async fn a_session_reopens_one_it_started_whose_task_was_put_away_and_the_task_comes_back() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let socket = core.serve_session_tools().expect("serves");
+    let mut bus = core.subscribe();
+    let asking = new_session(&core);
+    let asked = PeerTask {
+        name: "fix-review",
+        prompt: "Fix the review findings.",
+        title: Some("Review fixes"),
+        ..PeerTask::default()
+    };
+    let started = core
+        .peer_start_task(asking.id, asked)
+        .await
+        .expect("starts");
+    let id = started.session.id;
+    turn(&mut bus, id).await;
+    // Its pull request merged, say, and the user puts the task away, its sessions with it.
+    let closing = Settings {
+        put_away_closes_sessions: true,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&closing).expect("saves");
+    core.task_done("demo", "fix-review", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    assert_eq!(closed_in(&core, "fix-review"), [id]);
+    let done = |core: &Core| core.task("demo", "fix-review").expect("exists").1.done_at;
+    assert!(done(&core).is_some());
+
+    // The session that started it sees it closed, and why.
+    let (ok, listed) = tool(&socket, asking.id, "list_sessions", serde_json::json!({})).await;
+    assert!(ok, "{listed}");
+    let line = listed
+        .lines()
+        .find(|line| line.starts_with(&format!("{id}\t")))
+        .expect("listed");
+    assert!(
+        line.starts_with(&format!(
+            "{id}\tclosed when its task was put away\ttask fix-review\tyou\t"
+        )),
+        "{line}"
+    );
+
+    // A plain message does not bring it back; a reopen does, and its task with it.
+    let message = serde_json::json!({ "session_id": id, "text": "A review asks for a fix." });
+    let (ok, said) = tool(&socket, asking.id, "send_message", message).await;
+    assert!(!ok && said.contains("written to with `reopen`"), "{said}");
+    let reopening = serde_json::json!({
+        "session_id": id, "text": "A review asks for a fix.", "reopen": true,
+    });
+    let (ok, said) = tool(&socket, asking.id, "send_message", reopening).await;
+    assert!(ok && said.starts_with("Reopened"), "{said}");
+    let events = turn(&mut bus, id).await;
+    let told = |event: &AgentEvent| {
+        matches!(event, AgentEvent::UserMessage { text, .. }
+            if text.ends_with("A review asks for a fix."))
+    };
+    assert!(events.iter().any(told), "{events:?}");
+    assert_eq!(done(&core), None);
+    assert_eq!(closed_in(&core, "fix-review"), Vec::<i64>::new());
 }
 
 #[tokio::test]

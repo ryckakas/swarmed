@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rusqlite::{OptionalExtension, Row, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
@@ -630,15 +630,41 @@ impl Store {
         Ok(counted.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Closes session `id`. A snooze goes with it: a closed session is out of sight anyway,
-    /// and one reopened is reopened to be seen.
-    fn session_close(&self, id: i64) -> Result<()> {
+    /// Closes session `id`, and keeps who did. A snooze goes with it: a closed session is out
+    /// of sight anyway, and one reopened is reopened to be seen.
+    fn session_close(&self, id: i64, by: ClosedBy) -> Result<()> {
         self.conn.execute(
             "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP, status = 'idle', \
-             snoozed_until = NULL WHERE id = ?1",
-            params![id],
+             snoozed_until = NULL, closed_by = ?2 WHERE id = ?1",
+            params![id, serde_json::to_string(&by)?],
         )?;
         Ok(())
+    }
+
+    /// The closed sessions that work for session `parent`, the one closed last first.
+    pub(crate) fn sessions_closed_for(&self, parent: i64) -> Result<Vec<Session>> {
+        let sql = format!(
+            "{SESSION_SELECT} WHERE spawned_by = ?1 AND id <> ?1 AND closed_at IS NOT NULL \
+             ORDER BY closed_at DESC, id DESC"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(params![parent], session_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Who closed session `id`, while it is closed, if that is known: not for one closed
+    /// before it was kept, nor by a newer Swarmed in a way this one does not know.
+    pub(crate) fn session_closed_by(&self, id: i64) -> Result<Option<ClosedBy>> {
+        let kept: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT closed_by FROM sessions WHERE id = ?1 AND closed_at IS NOT NULL",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(kept.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     /// Takes a session and everything said in it out of the database. A session that worked
@@ -665,7 +691,7 @@ impl Store {
 
     fn session_reopen(&self, id: i64) -> Result<()> {
         self.conn.execute(
-            "UPDATE sessions SET closed_at = NULL WHERE id = ?1",
+            "UPDATE sessions SET closed_at = NULL, closed_by = NULL WHERE id = ?1",
             params![id],
         )?;
         Ok(())
@@ -1856,30 +1882,40 @@ impl Core {
     /// Refused, with nothing closed, while another Swarmed runs the agent of any of them
     /// ([`Error::RunsElsewhere`], which names it): that agent would work on where no list shows
     /// it, and a branch of the tree is never left half closed.
+    ///
+    /// The user's doing: kept as who closed each (`ClosedBy`).
     pub fn session_close(&self, id: i64, with_workers: bool) -> Result<Vec<i64>> {
+        self.close_by(id, with_workers, ClosedBy::User)
+    }
+
+    /// Closes session `id` as [`Core::session_close`] does, kept as closed by `by`, and the
+    /// sessions closed with it as closed along with it.
+    pub(crate) fn close_by(&self, id: i64, with_workers: bool, by: ClosedBy) -> Result<Vec<i64>> {
         self.session(id)?;
-        let mut closing = if with_workers {
+        let workers = if with_workers {
             parents::deepest_first(&self.store().session_descendants(id)?)
         } else {
             Vec::new()
         };
-        closing.push(id);
+        let closing: Vec<i64> = workers.iter().copied().chain([id]).collect();
         self.none_run_elsewhere(&closing)?;
-        for one in &closing {
-            self.close_one(*one)?;
+        let with = ClosedBy::With { session: id };
+        for worker in workers {
+            self.close_one(worker, with)?;
         }
+        self.close_one(id, by)?;
         Ok(closing)
     }
 
-    /// Closes session `id`, whose agent no other Swarmed runs: as [`Core::session_close`] does,
-    /// alone.
-    pub(crate) fn close_one(&self, id: i64) -> Result<()> {
+    /// Closes session `id`, whose agent no other Swarmed runs, kept as closed by `by`: as
+    /// [`Core::session_close`] does, alone.
+    pub(crate) fn close_one(&self, id: i64, by: ClosedBy) -> Result<()> {
         self.remote_control_closing(id)?;
         continuation::cancel(&self.store, &self.live, id)?;
         self.session_stop(id);
         self.terminal_close(id);
         self.live.queues.clear(id);
-        self.store().session_close(id)?;
+        self.store().session_close(id, by)?;
         self.live.note(&self.store, id, AgentEvent::Closed)
     }
 
@@ -1924,6 +1960,24 @@ impl Core {
         // Only told, not recorded: there is no session left to record it in.
         self.live.note(&self.store, id, AgentEvent::Deleted)
     }
+}
+
+/// Who closed a session, for the agent that may reopen it to read (`list_sessions`): nothing is
+/// refused because of it. Kept with the session as JSON while it is closed, so its kinds are
+/// only added, never renamed; one this version does not know is read as nobody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub(crate) enum ClosedBy {
+    /// The user, in a window or from the command line.
+    User,
+    /// The agent of session `session`, with `close_session` (`peer_close`).
+    Session { session: i64 },
+    /// Closed along with session `session`, which it works for however far down, by whoever
+    /// closed that one (`with_workers`).
+    With { session: i64 },
+    /// Task `task` was put away (`put_away.rs`): its own, or the task of a session it works
+    /// for, when the user asked to close those too.
+    PutAway { task: i64 },
 }
 
 /// Who a message is from when the user did not type it now, as it is recorded
@@ -3152,12 +3206,13 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
 /// Allows what `event` asks at once, instead of putting it to the user, if it asks to use one
 /// of Swarmed's session tools in a session whose role makes them its work
 /// ([`roles::uses_unasked`]): all of them out of plan mode, and in it all but the two that
-/// start a session. Says whether it did: the agent was then sent its answer, and nothing of
+/// start a session and a message that reopens one. Says whether it did: the agent was then sent its answer, and nothing of
 /// the request is stored; the call and its result are.
 fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
     let AgentEvent::PermissionRequest {
         request_id,
         tool_name,
+        input,
         ..
     } = event
     else {
@@ -3167,7 +3222,7 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
         return false;
     };
     let role = session.role.as_deref().and_then(roles::find);
-    if !roles::uses_unasked(role, session.supervision, tool_name) {
+    if !roles::uses_unasked(role, session.supervision, tool_name, input) {
         return false;
     }
     let request_id = request_id.clone();

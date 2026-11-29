@@ -27,6 +27,14 @@ notice adds its line under Unreleased.
   marks the session until Grok says it ended, with its exit code, and the turn Grok then takes
   up by itself ends as soon as Grok says it is done. Not shown yet: its sub-agents apart from
   the conversation.
+- **An agent can reopen a session it started and closed** when work for it comes back, such as
+  a fix round on the pull request it opened, instead of you finding the session and reopening
+  it by hand. `list_sessions` now also lists the closed sessions it started that still work for
+  it, with who closed each, and `send_message` with `reopen` brings one back: its agent goes on
+  with its conversation as it was and the message in it, and a task that was put away comes back
+  with it. It works whoever closed the session, you too, never for one that works for another
+  or that it did not start, and only while Workers per session leaves room. In plan mode you are
+  asked first, as for starting a session. A plain message still never reaches a closed session.
 
 ### Fixed
 

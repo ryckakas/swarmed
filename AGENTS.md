@@ -158,12 +158,14 @@ into one feature's details has them moved to that module.
   an agent, only their names. `ENVIRONMENT_GUIDE` stays true as hooks and their variables change.
 - **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
   tools, `start_task` and `show_browser` are asked about; a session with a role uses its session
-  tools unasked, but for a start in plan mode (`roles::uses_unasked`).
-- **Who may reach, start and close whom is checked in one place:** `Reach` and `in_reach` in
-  `peers.rs` (what `@` lists is what `read_session` can read; from a chat every open session, and
-  a repository's sessions may write to a chat but never list or read one), `may_start` and
-  `room_for_another` (`Settings::max_workers`), `peer_close`, and `parents.rs`. A new way to start
-  or reach a session goes through them. A message never starts a closed one.
+  tools unasked, but for a start in plan mode, a reopen too (`roles::uses_unasked`).
+- **Who may reach, start, close and reopen whom is checked in one place:** `Reach` and
+  `in_reach` in `peers.rs` (what `@` lists is what `read_session` can read; from a chat every
+  open session, and a repository's sessions may write to a chat but never list or read one),
+  `may_start` and `room_for_another` (`Settings::max_workers`), `peer_close`, `peer_reopen`, and
+  `parents.rs`. A new way to start or reach a session goes through them. A plain message never
+  starts a closed one: only an explicit reopen (`send_message` with `reopen`), by the session it
+  works for and whose agent started it, does.
 - **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` holds the same
   roles and table, and a test keeps them together: change both. Only the user sets a role.
 - **Agents keep to the task's branch.** Every agent is told it already works in an isolated

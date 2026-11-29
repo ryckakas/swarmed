@@ -733,10 +733,10 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | --- | --- |
 | `show_html` | shows HTML in the conversation, in a sandboxed frame |
 | `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools) |
-| `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start |
-| `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy |
+| `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
+| `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions |
-| `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay. Refused for a session you started, even one you set to work for it, and while that session's task is being set up or its first prompt still waits for the setup |
+| `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, and while that session's task is being set up or its first prompt still waits for the setup |
 | `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
 | `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session |
 | `use_skill` | read a skill Swarmed offers |
@@ -746,7 +746,8 @@ Every session gets an MCP server named `swarmed`, with these tools:
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,
 `spawn_session`, `start_task` and `close_session` without asking: they are its role's work. In
-plan mode too, but for `spawn_session` and `start_task`, which ask you there. An agent that names
+plan mode too, but for `spawn_session`, `start_task` and a `send_message` that reopens a closed
+session, which ask you there. An agent that names
 these tools otherwise than Claude Code does may still ask. Other agents decide for themselves
 which calls they ask about.
 
@@ -769,11 +770,11 @@ you, and the window shows you the change and applies it once you press Apply.
 
 ### How many may work for one
 
-An agent starts sessions and tasks only while fewer open sessions work for its session than
-**Workers per session** allows (Settings, Sessions; `max_workers` in `settings.toml`): six
-unless you change it, from 1 to 20. It counts every open session that works for it however it
-came to, by `spawn_session`, `start_task`, `swarmed session run` from its shell, or because you
-set it to work for that one. Once there are as many, the agent is refused one more, with the
+An agent starts sessions and tasks, or reopens one it closed, only while fewer open sessions
+work for its session than **Workers per session** allows (Settings, Sessions; `max_workers` in
+`settings.toml`): six unless you change it, from 1 to 20. It counts every open session that works
+for it however it came to, by `spawn_session`, `start_task`, `swarmed session run` from its
+shell, a reopen, or because you set it to work for that one. Once there are as many, the agent is refused one more, with the
 setting's name, until one is closed: it can close those it started that are done
 (`close_session`), or ask you to close some or to allow more. Lowering it closes nothing; it
 only stops new ones until fewer are open. A runaway agent stops there instead of filling your
@@ -863,7 +864,9 @@ put away, only those sessions closed; the task's own sessions follow the setting
 or not. From the command line, `swarmed task done shop fix-login --close-workers`. The rules that
 put tasks away by themselves never close anything outside the task.
 
-Agents cannot do either: `close_session` closes only an idle session the agent started.
+Agents cannot do either: `close_session` closes only an idle session the agent started. An agent
+can reopen such a session itself, whoever closed it (`send_message` with `reopen`), but never one
+that works for another, nor one it did not start.
 
 ### Roles
 

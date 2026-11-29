@@ -495,6 +495,12 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX watch_runs_by_watch ON watch_runs(watch_id, at);
     ALTER TABLE sessions ADD COLUMN setup_watched TEXT;
 ",
+    // Who closed a session (`ClosedBy` in `sessions.rs`, JSON), cleared when it is reopened:
+    // only told to the agent that may reopen it (`list_sessions`), and nothing is refused
+    // because of it. None for one closed before this, which says nobody.
+    "
+    ALTER TABLE sessions ADD COLUMN closed_by TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
