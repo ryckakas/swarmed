@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **repolore no longer waits on an empty old server.** After your old setup went to the Trash,
+  an app that still had repolore registered when it started, such as Claude Desktop, could
+  bring the old shared server back with nothing in it. The built-in kept waiting for that server
+  as long as the app ran. A server with no setup and no index has no model to load, so the
+  built-in now goes on without waiting for it.
+
 ## [0.4.15] - 2026-11-29
 
 ### Added

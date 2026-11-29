@@ -13,15 +13,19 @@
 //! it: when uv says it hid the version Swarmed needs, the error says so, with what the user can
 //! do ([`install_failure`]).
 //!
-//! **One repolore at a time.** Two would hold two models, so the built-in is given to sessions
-//! only while repolore is registered nowhere else and the old home's shared server is not in
-//! use: stopped, and no session connected to it, since each would start it again. A row is in
-//! one of five states, worked out by [`state_of`]:
+//! **One repolore at a time.** Two would hold two models, so the built-in is given to sessions only
+//! while repolore is registered nowhere else and the old home's shared server is not in use:
+//! stopped, and no session connected to it, since each would start it again. An old home its doctor
+//! says holds neither a configuration file nor an index (not merely one it could not read:
+//! `Doctor::empty`) has no model for its server to load, so that server stands in no way: an agent
+//! that still holds the old registration in memory (Claude Desktop starts again what it read as it
+//! started, until it quits) brings it back, empty, after the old setup went to the Trash. A row is
+//! in one of five states, worked out by [`state_of`]:
 //!
 //! - `missing`: `repolore` or `repolore-mcp` is not installed;
 //! - `outdated`: its version is older than `repolore::MINIMUM`, or it does not say;
 //! - `off`: not turned on;
-//! - `waiting`: turned on, but a registration is left or the old server is still in use;
+//! - `waiting`: turned on, but a registration is left or the old server is in its way;
 //! - `on`: turned on, and nothing stands in its way.
 //!
 //! Registrations come from repolore's doctor, which knows every client repolore registers
@@ -168,7 +172,8 @@ pub struct BuiltinMcpView {
     pub existing: Option<ExistingSetup>,
     /// Where else repolore is registered: what keeps the built-in waiting.
     pub registrations: Vec<BuiltinRegistration>,
-    /// The old setup's shared server, while it is in use: see [`OldServer`].
+    /// The old setup's shared server, while it is in use and its home is set up, which keeps
+    /// the built-in waiting: see [`OldServer`].
     pub old_server: Option<OldServer>,
     /// The sessions running here on a repolore other than the built-in.
     pub sessions: Vec<HeldSession>,
@@ -214,8 +219,9 @@ pub struct BuiltinRegistration {
     pub step: Option<String>,
 }
 
-/// The old setup's shared server, while it is in use: running, starting, or with a session
-/// connected, which would start it again. The field names are kept for the front ends.
+/// The old setup's shared server, while it is in use (running, starting, or with a session
+/// connected, which would start it again) and its home is set up. The field names are kept
+/// for the front ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct OldServer {
     /// Whether it runs, or is starting: repolore says it runs before it says where.
@@ -397,11 +403,25 @@ impl Reading {
             .map_or(&[], |doctor| doctor.registrations.as_slice())
     }
 
+    /// The old home's shared server, while it stands in the built-in's way: in use, unless the
+    /// old home's doctor said that home holds nothing ([`Doctor::empty`]). With neither a
+    /// configuration file nor an index there, it has no model to load, as when an agent that
+    /// still has the old registration in memory brings the server back after the old setup
+    /// went to the Trash. Unasked, not answering, or saying less than that, the old home counts
+    /// as set up.
+    fn old_server(&self) -> Option<OldServer> {
+        let empty = self.old.as_ref().is_some_and(Doctor::empty);
+        if empty {
+            return None;
+        }
+        self.server.as_ref().and_then(old_server_of)
+    }
+
     /// Puts what was found into `view`.
     fn fill(self, view: &mut BuiltinMcpView, full: bool) {
+        view.old_server = self.old_server();
         view.version = self.version;
         view.problem = (!self.problems.is_empty()).then(|| self.problems.join(" "));
-        view.old_server = self.server.as_ref().and_then(old_server_of);
         view.existing = self.old.as_ref().and_then(existing_of);
         let Some(doctor) = self.builtin else {
             return;
@@ -427,9 +447,9 @@ fn old_server_of(server: &ServerStatus) -> Option<OldServer> {
 }
 
 /// Whether nothing stands in the built-in's way, if this reading can tell: an older
-/// repolore, a registration or the old server in use says no; none, and the old server not
-/// in use, says yes. `None` when it got too few answers to tell, which leaves the last word
-/// as it was.
+/// repolore, a registration or the old server in its way ([`Reading::old_server`]) says no;
+/// none of them says yes. `None` when it got too few answers to tell, which leaves the last
+/// word as it was.
 fn clear_from(reading: &Reading, registrations: usize) -> Option<bool> {
     if reading.version.is_some() && !reading.current {
         return Some(false);
@@ -438,8 +458,8 @@ fn clear_from(reading: &Reading, registrations: usize) -> Option<bool> {
         return Some(false);
     }
     reading.builtin.as_ref()?;
-    let server = reading.server.as_ref()?;
-    Some(!server.in_use())
+    reading.server.as_ref()?;
+    Some(reading.old_server().is_none())
 }
 
 /// The user's setup from before, from what the old home's doctor says and its files: none if
@@ -1707,6 +1727,66 @@ mod tests {
         };
         assert_eq!(clear_from(&old, 0), Some(false));
         assert_eq!(clear_from(&Reading::default(), 0), None);
+    }
+
+    #[test]
+    fn an_old_server_on_a_home_not_set_up_stands_in_no_way() {
+        let connected = |old| Reading {
+            version: Some("0.5.1".into()),
+            current: true,
+            builtin: Some(Doctor::default()),
+            server: Some(ServerStatus {
+                running: true,
+                pid: Some(14824),
+                sessions: 1,
+                ..ServerStatus::default()
+            }),
+            old,
+            ..Reading::default()
+        };
+        let folder = PathBuf::from("/nonexistent-swarmed-test/repolore");
+        let home = |ok, detail: &str| Doctor {
+            db: "default".into(),
+            paths: repolore::DoctorPaths {
+                config_file: Some(folder.join("repolore.toml")),
+                data_dir: Some(folder.clone()),
+            },
+            checks: vec![DoctorCheck {
+                name: "index default".into(),
+                ok,
+                detail: detail.into(),
+                ..DoctorCheck::default()
+            }],
+            ..Doctor::default()
+        };
+        // Neither a configuration file nor an index: no model to load, so clear, and not shown.
+        let empty = connected(Some(home(false, "none at /x/db/default.db")));
+        assert_eq!(clear_from(&empty, 0), Some(true));
+        assert_eq!(empty.old_server(), None);
+        // An answer without its paths says nothing of the configuration file: it waits.
+        let pathless = Doctor {
+            paths: repolore::DoctorPaths::default(),
+            ..home(false, "none at /x/db/default.db")
+        };
+        assert_eq!(clear_from(&connected(Some(pathless)), 0), Some(false));
+        // An index there that could not be read may load a model once it can: it waits.
+        let locked = home(false, "/x/db/default.db: database is locked");
+        assert_eq!(clear_from(&connected(Some(locked)), 0), Some(false));
+        // Without the index check, or with an index, it holds the built-in back as before.
+        let unchecked = Doctor {
+            checks: Vec::new(),
+            ..home(false, "")
+        };
+        assert_eq!(clear_from(&connected(Some(unchecked)), 0), Some(false));
+        let set_up = connected(Some(home(true, "1,234 chunks from 3 repos")));
+        assert_eq!(clear_from(&set_up, 0), Some(false));
+        assert!(set_up.old_server().is_some());
+        // The old home not asked, or not answering, counts as set up.
+        let unasked = connected(None);
+        assert_eq!(clear_from(&unasked, 0), Some(false));
+        assert!(unasked.old_server().is_some());
+        // A registration still holds it back, whatever the old home.
+        assert_eq!(clear_from(&empty, 1), Some(false));
     }
 
     #[test]

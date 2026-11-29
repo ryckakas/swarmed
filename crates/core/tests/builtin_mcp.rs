@@ -455,6 +455,37 @@ async fn registrations_taken_out(stand: &Stand, core: &Core, opencode: &Value) {
     assert_eq!(gone.state, BuiltinState::Waiting);
 }
 
+/// The old setup gone to the Trash, and its server brought back by an agent that still held
+/// the old registration: a home with neither a configuration file nor an index, and a session
+/// connected. It has no model to load, so the row stays on and does not list it; an index
+/// there puts it back in the way.
+async fn an_empty_old_home_stands_in_no_way(stand: &Stand, core: &Core) {
+    let (old, before) = (stand.old_folder(), stand.read("doctor-old.json"));
+    stand.write("doctor-old.json", &doctor(&[], &old, false));
+    stand.write("server-old.json", &server(true, Some(4242), 1));
+    let on = core
+        .builtin_mcp_check(REPOLORE, false)
+        .await
+        .expect("checks");
+    assert_eq!(on.state, BuiltinState::On, "{on:?}");
+    assert!(on.old_server.is_none());
+    assert_eq!(on.existing, None);
+    stand.write("doctor-old.json", &doctor(&[], &old, true));
+    let waiting = core
+        .builtin_mcp_check(REPOLORE, false)
+        .await
+        .expect("checks");
+    assert_eq!(waiting.state, BuiltinState::Waiting, "{waiting:?}");
+    assert!(waiting.old_server.is_some());
+    stand.write("doctor-old.json", &before);
+    stand.write("server-old.json", &server(false, None, 0));
+    let again = core
+        .builtin_mcp_check(REPOLORE, false)
+        .await
+        .expect("checks");
+    assert_eq!(again.state, BuiltinState::On, "{again:?}");
+}
+
 /// A server answer without whether it runs is no answer: it is said, and the row stays on.
 async fn an_answer_without_what_was_asked_changes_nothing(stand: &Stand, core: &Core) {
     stand.write("server-old.json", r#"{"pid": 4242, "sessions": 1}"#);
@@ -526,6 +557,7 @@ async fn on_then_off(stand: &Stand, core: &Core) {
     assert!(on.home_ready);
     assert!(on.old_server.is_none());
 
+    an_empty_old_home_stands_in_no_way(stand, core).await;
     an_answer_without_what_was_asked_changes_nothing(stand, core).await;
     off_again(stand, core).await;
 }
