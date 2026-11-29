@@ -990,6 +990,7 @@ impl Core {
     ///
     /// Called inside the front end's Tokio runtime before any session can start or resume.
     /// Each core keeps its listener until it leaves or is dropped.
+    /// Sessions started after this call also receive an address for their task's browser.
     pub fn serve_session_tools(self: &Arc<Self>) -> Result<PathBuf> {
         self.browsers_listen();
         let mut tools = crate::lock(&self.session_tools);
