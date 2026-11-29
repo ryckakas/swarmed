@@ -50,7 +50,7 @@ impl Core {
         tokio::time::timeout(wait, answered(reader, bus, id, ask.waits_until))
             .await
             .map_err(|_| Error::UsageNotAnswered(agent.clone()))??;
-        self.live.usage.for_agent(&self.store, &agent)
+        self.live.usage.of(&self.store, reader)
     }
 }
 

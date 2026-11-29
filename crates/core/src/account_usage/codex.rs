@@ -17,7 +17,31 @@ use tokio::process::Command;
 
 use crate::secrets::SecretEnv;
 
+use super::readers::{Fetch, Standalone};
 use super::{AccountUsage, UsageWindow, seconds_now};
+
+/// Codex's reader: all of it but what every standalone reader shares (`readers.rs`).
+#[derive(Debug)]
+pub(super) struct Codex;
+
+impl Standalone for Codex {
+    fn id(&self) -> &'static str {
+        AGENT
+    }
+
+    fn fetch(&self, env: SecretEnv) -> Fetch {
+        Box::pin(async move { read(Path::new(PROGRAM), &env).await })
+    }
+}
+
+/// The id Codex is set up under (`agent_setup.rs`).
+const AGENT: &str = "codex";
+
+/// The Codex CLI, found on the `PATH` of the user's shell.
+const PROGRAM: &str = "codex";
+
+/// Codex's own id for the plan's main limit, whose windows go by their duration alone.
+const MAIN_LIMIT: &str = "codex";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const NO_QUOTA: &str =
@@ -145,7 +169,7 @@ fn parse(result: Value, at: i64) -> Result<AccountUsage, String> {
                     bucket
                         .limit_id
                         .clone()
-                        .unwrap_or_else(|| "codex".to_string()),
+                        .unwrap_or_else(|| MAIN_LIMIT.to_string()),
                     bucket,
                 )
             })
@@ -178,7 +202,7 @@ fn windows(id: &str, bucket: Bucket, at: i64) -> Vec<UsageWindow> {
             let window = window
                 .filter(|window| window.used_percent.is_finite() && window.used_percent >= 0.0)?;
             let duration = duration_name(window.duration_mins, slot);
-            let name = if id == "codex" {
+            let name = if id == MAIN_LIMIT {
                 duration
             } else {
                 format!("{duration} {label}")

@@ -159,9 +159,26 @@ async fn reader_failures_and_mismatched_snapshots_never_replace_other_accounts()
     assert!(core.agent_usage("other").is_err());
 }
 
+/// Codex's reader, on a program of the test's own.
+#[cfg(unix)]
+#[derive(Debug)]
+struct Scripted(std::path::PathBuf);
+
+#[cfg(unix)]
+impl readers::Standalone for Scripted {
+    fn id(&self) -> &'static str {
+        "codex"
+    }
+
+    fn fetch(&self, env: crate::secrets::SecretEnv) -> readers::Fetch {
+        let program = self.0.clone();
+        Box::pin(async move { codex::read(&program, &env).await })
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
-async fn codex_reader_does_not_start_or_change_the_sessions_agent() {
+async fn a_standalone_reader_does_not_start_or_change_the_sessions_agent() {
     let (_dir, core, claude, codex) = fixture().await;
     let source = core.paths.data_dir.join("fixture");
     let program = core.paths.data_dir.join("codex");
@@ -182,7 +199,9 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"secondary":{"usedPercent":63,"wi
             .success()
     );
     let mut bus = core.subscribe();
-    readers::CodexReader::start(&core, codex, program).expect("starts reader");
+    readers::Alone(Scripted(program))
+        .refresh(&core, codex, Auth::default())
+        .expect("starts reader");
     let answer = tokio::time::timeout(std::time::Duration::from_secs(5), bus.recv())
         .await
         .expect("reader answers")
