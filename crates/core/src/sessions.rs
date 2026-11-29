@@ -630,13 +630,14 @@ impl Store {
         Ok(counted.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Closes session `id`, and keeps who did. A snooze goes with it: a closed session is out
-    /// of sight anyway, and one reopened is reopened to be seen.
-    fn session_close(&self, id: i64, by: ClosedBy) -> Result<()> {
+    /// Closes session `id`, and keeps who did, if that is known. A snooze goes with it: a
+    /// closed session is out of sight anyway, and one reopened is reopened to be seen.
+    fn session_close(&self, id: i64, by: Option<ClosedBy>) -> Result<()> {
+        let by = by.map(|by| serde_json::to_string(&by)).transpose()?;
         self.conn.execute(
             "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP, status = 'idle', \
              snoozed_until = NULL, closed_by = ?2 WHERE id = ?1",
-            params![id, serde_json::to_string(&by)?],
+            params![id, by],
         )?;
         Ok(())
     }
@@ -689,7 +690,8 @@ impl Store {
         Ok(())
     }
 
-    fn session_reopen(&self, id: i64) -> Result<()> {
+    /// Puts closed session `id` back in the lists, and forgets who closed it.
+    pub(crate) fn session_reopen(&self, id: i64) -> Result<()> {
         self.conn.execute(
             "UPDATE sessions SET closed_at = NULL, closed_by = NULL WHERE id = ?1",
             params![id],
@@ -1910,6 +1912,12 @@ impl Core {
     /// Closes session `id`, whose agent no other Swarmed runs, kept as closed by `by`: as
     /// [`Core::session_close`] does, alone.
     pub(crate) fn close_one(&self, id: i64, by: ClosedBy) -> Result<()> {
+        self.close_kept(id, Some(by))
+    }
+
+    /// Closes session `id` as [`Core::close_one`] does, kept as closed by `by`, or by nobody
+    /// known: for one closed again as it was before (`peer_reopen`).
+    pub(crate) fn close_kept(&self, id: i64, by: Option<ClosedBy>) -> Result<()> {
         self.remote_control_closing(id)?;
         continuation::cancel(&self.store, &self.live, id)?;
         self.session_stop(id);
@@ -1964,7 +1972,10 @@ impl Core {
 
 /// Who closed a session, for the agent that may reopen it to read (`list_sessions`): nothing is
 /// refused because of it. Kept with the session as JSON while it is closed, so its kinds are
-/// only added, never renamed; one this version does not know is read as nobody.
+/// only added, never renamed; one this version does not know is read as nobody. A Swarmed from
+/// before it neither keeps it when it closes a session nor forgets it when it reopens one, so
+/// with several versions on one data directory it can name who closed a session last time: it
+/// is only ever said, which is why that is borne.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "by", rename_all = "snake_case")]
 pub(crate) enum ClosedBy {
@@ -3206,8 +3217,8 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
 /// Allows what `event` asks at once, instead of putting it to the user, if it asks to use one
 /// of Swarmed's session tools in a session whose role makes them its work
 /// ([`roles::uses_unasked`]): all of them out of plan mode, and in it all but the two that
-/// start a session and a message that reopens one. Says whether it did: the agent was then sent its answer, and nothing of
-/// the request is stored; the call and its result are.
+/// start a session and a message that reopens one. Says whether it did: the agent was then
+/// sent its answer, and nothing of the request is stored; the call and its result are.
 fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
     let AgentEvent::PermissionRequest {
         request_id,

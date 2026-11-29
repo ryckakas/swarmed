@@ -583,6 +583,42 @@ async fn a_session_reopens_one_it_started_whose_task_was_put_away_and_the_task_c
 }
 
 #[tokio::test]
+async fn one_closed_when_the_task_it_works_for_was_put_away_names_that_task() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let asking = new_session(&core);
+    let asked = PeerTask {
+        name: "fix-review",
+        prompt: "Fix the review findings.",
+        ..PeerTask::default()
+    };
+    let started = core
+        .peer_start_task(asking.id, asked)
+        .await
+        .expect("starts");
+    let id = started.session.id;
+    turn(&mut bus, id).await;
+    // The asking session's task is put away with the sessions of others that work for it.
+    let put_away = core
+        .task_done("demo", "one", true, &hooks::discard)
+        .await
+        .expect("puts away");
+    assert_eq!(put_away.workers_closed, [id]);
+    assert_eq!(closed_in(&core, "fix-review"), [id]);
+
+    let listed = core.peer_sessions(asking.id).expect("lists");
+    let line = listed
+        .lines()
+        .find(|line| line.starts_with(&format!("{id}\t")))
+        .expect("listed");
+    assert!(
+        line.contains("\tclosed when task one was put away\ttask fix-review\t"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
 async fn an_architect_and_its_planner_close_only_the_sessions_each_started() {
     let fx = fixture();
     let core = core_with_task(&fx).await;

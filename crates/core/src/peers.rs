@@ -4,8 +4,9 @@
 //!
 //! A closed session is reached only by the session it works for and whose agent started it,
 //! the one that could close it (`peer_close`): `list_sessions` lists it to that one alone, with
-//! who closed it, and only an explicit reopen (`send_message` with `reopen`) brings it back,
-//! checked as a start is. A plain message never does: it must not start an agent where no
+//! who closed it, if that one may start a session with its role, and only an explicit reopen
+//! (`send_message` with `reopen`) brings it back, checked as a start is. One whose agent then
+//! does not start is closed again as it was. A plain message never does: it must not start an agent where no
 //! list shows it, nor bring back sessions closed to make room under `Settings::max_workers`.
 //! Who closed it does not matter: one the user closed is the agent's to reopen too, when work
 //! for it comes back, such as a review's fix round on the pull request it opened.
@@ -54,6 +55,10 @@ pub const MAX_DEPTH: usize = 3;
 const DIGEST_CHARS: usize = 8000;
 /// How many of a session's messages are read when no number is asked for.
 const DIGEST_MESSAGES: usize = 12;
+/// How many of the closed sessions a session may reopen `list_sessions` lists, the latest
+/// closed: one that closed many helpers over a long task is not told of all of them each time.
+/// Those left out are counted, and can still be reopened.
+const CLOSED_LISTED: usize = 10;
 
 /// What agents are told about these tools, as part of Swarmed's guidance.
 pub(crate) const INSTRUCTIONS: &str = "\
@@ -63,12 +68,12 @@ You are one of possibly several agent sessions the user runs side by side in Swa
 a task with its own git worktree. The `swarmed` tool server (in Claude Code: `mcp__swarmed__…`) \
 lets you work with the others:
 - `list_sessions`: who else is there, in which task, whether they are busy, and which session \
-each works for; also the sessions you started and closed, which you can reopen.
+each works for; also the sessions you started that are closed, which you can reopen.
 - `read_session`: the latest messages of another session.
 - `send_message`: leave another session a message. It arrives as a message in its \
 conversation, at once if it is idle, else when its turn ends. With `reopen`, it reopens a \
-session you started and closed, when work for it comes back, and its agent goes on with its \
-conversation as it was.
+session you started that is closed, when work for it comes back, and its agent goes on with \
+its conversation as it was.
 - `spawn_session`: start a new session in your own worktree with a prompt of yours, for a part \
 of the work that can go on beside you. It shares your files, so give it a part that does not \
 collide with what you are editing. It works for you, and is told to report back to you with \
@@ -513,7 +518,8 @@ impl Core {
     /// The open sessions `from` can read, one line each, for an agent to read: those of the
     /// project it works in, or from a chat, every one, each with the session it works for.
     /// Then the closed ones it may reopen ([`Core::peer_reopen`]), the one closed last first,
-    /// each marked closed and with who closed it.
+    /// each marked closed and with who closed it: at most `CLOSED_LISTED` of them, with how
+    /// many more there are.
     pub fn peer_sessions(&self, from: i64) -> Result<String> {
         let own = self.session(from)?;
         let reach = self.reach_of(&own)?;
@@ -521,7 +527,7 @@ impl Core {
             let store = self.store();
             (store.projects()?, store.tasks_all()?, store.sessions_all()?)
         };
-        let closed = self.closed_started_by(from)?;
+        let closed = self.closed_started_by(&own)?;
         let in_reach = |task: &&Task| reach.reads(task) && !task.archived;
         let line = |session: &Session, state: &str| {
             let task = tasks.iter().find(|task| task.id == session.task_id);
@@ -530,9 +536,18 @@ impl Core {
         };
         let mut lines = vec!["id\tstate\ttask\tworks for\trole\tmodel\teffort\ttitle".to_string()];
         lines.extend(sessions.iter().filter_map(|open| line(open, doing(open))));
+        let mut closed_lines = Vec::new();
         for session in closed {
             let by = self.store().session_closed_by(session.id)?;
-            lines.extend(line(&session, &closed_state(by, &session, from, &tasks)));
+            closed_lines.extend(line(&session, &closed_state(by, &session, from, &tasks)));
+        }
+        let more = closed_lines.len().saturating_sub(CLOSED_LISTED);
+        closed_lines.truncate(CLOSED_LISTED);
+        lines.extend(closed_lines);
+        if more > 0 {
+            lines.push(format!(
+                "(and {more} more closed sessions you could reopen, closed earlier, not listed)"
+            ));
         }
         Ok(lines.join("\n"))
     }
@@ -549,13 +564,16 @@ impl Core {
         Ok(session.spawned || self.store().session_started_by(session.id)? == Some(from))
     }
 
-    /// The closed sessions that work for session `from` and that its agent started
-    /// ([`Core::started_for`]), the one closed last first.
-    fn closed_started_by(&self, from: i64) -> Result<Vec<Session>> {
-        let closed = self.store().sessions_closed_for(from)?;
+    /// The closed sessions that work for session `from`, that its agent started
+    /// ([`Core::started_for`]) and that it may start with their role (`may_start`): those it
+    /// may reopen, room permitting. The one closed last first.
+    fn closed_started_by(&self, from: &Session) -> Result<Vec<Session>> {
+        let closed = self.store().sessions_closed_for(from.id)?;
         let mut started = Vec::new();
         for session in closed {
-            let ours = self.started_for(&session, from)?;
+            let role = session.role.as_deref();
+            let ours = self.started_for(&session, from.id)?
+                && self.may_start(from, role, Starting::Session).is_ok();
             started.extend(ours.then_some(session));
         }
         Ok(started)
@@ -741,13 +759,17 @@ impl Core {
     /// One that is open already just gets the message.
     ///
     /// Only a closed session that works for `from` and that `from`'s agent started
-    /// (`started_for`, what [`Core::peer_close`] would close), in a task `from`
-    /// reaches that was not removed: what [`Core::peer_sessions`] lists as closed. Who closed
-    /// it does not matter, the user too. It is checked as a start is, since its agent works
-    /// again: refused unless `from` may start a session with its role (`may_start`), and while
-    /// as many open sessions work for `from` as the settings allow (`room_for_another`), which
-    /// it counts toward again. Its task comes back with it if it was put away
-    /// ([`Core::session_reopen`]); nothing else of the task starts.
+    /// (`started_for`, what [`Core::peer_close`] would close), in a task `from` reaches that
+    /// was not removed. Who closed it does not matter, the user too. It is checked as a start
+    /// is, since its agent works again: refused unless `from` may start a session with its role
+    /// (`may_start`), and while as many open sessions work for `from` as the settings allow
+    /// (`room_for_another`), which it counts toward again. What [`Core::peer_sessions`] lists
+    /// as closed passes all but the last.
+    ///
+    /// Its task comes back with it if it was put away, once its agent has started
+    /// ([`Core::session_start`]); nothing else of the task starts. If the message does not go,
+    /// its agent not starting for one, the session is closed again as it was, kept as closed by
+    /// whoever closed it before, so that a failed reopen leaves nothing changed.
     pub fn peer_reopen(&self, from: i64, id: i64, text: &str) -> Result<Delivery> {
         let starter = self.session(from)?;
         if text.trim().is_empty() {
@@ -759,8 +781,12 @@ impl Core {
         let closed = self.reopenable(&starter, id)?;
         self.may_start(&starter, closed.role.as_deref(), Starting::Session)?;
         self.room_for_another(from)?;
-        self.session_reopen(id)?;
-        self.peer_message(from, id, text)?;
+        let by = self.store().session_closed_by(id)?;
+        self.store().session_reopen(id)?;
+        if let Err(error) = self.peer_message(from, id, text) {
+            self.close_kept(id, by)?;
+            return Err(error);
+        }
         Ok(Delivery::Reopened)
     }
 

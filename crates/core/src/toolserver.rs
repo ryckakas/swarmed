@@ -158,9 +158,9 @@ fn local_tools() -> Value {
             that works for you, once it is idle: it leaves the sidebar and its agent is \
             stopped. Its conversation is kept, and you can reopen it with send_message and \
             `reopen` when work for it comes back, as the user can from the sidebar; a task's \
-            worktree, branch and pull request stay. Use it when such a session is done and you have \
-            what you need from it, so finished helpers do not pile up and you have room to \
-            start more. You cannot close a session you did not start, one that is still \
+            worktree, branch and pull request stay. Use it when such a session is done and you \
+            have what you need from it, so finished helpers do not pile up and you have room \
+            to start more. You cannot close a session you did not start, one that is still \
             working, or one whose task is still being set up.",
         "inputSchema": {
             "type": "object",

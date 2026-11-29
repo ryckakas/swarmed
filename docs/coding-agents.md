@@ -747,9 +747,8 @@ Claude Code may call `show_html` without asking; in Ask mode you are asked about
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,
 `spawn_session`, `start_task` and `close_session` without asking: they are its role's work. In
 plan mode too, but for `spawn_session`, `start_task` and a `send_message` that reopens a closed
-session, which ask you there. An agent that names
-these tools otherwise than Claude Code does may still ask. Other agents decide for themselves
-which calls they ask about.
+session, which ask you there. An agent that names these tools otherwise than Claude Code does may
+still ask. Other agents decide for themselves which calls they ask about.
 
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
 line's pieces, the looks, which levels the usage notice says, whether turns end with a line, the terminal's
@@ -770,18 +769,18 @@ you, and the window shows you the change and applies it once you press Apply.
 
 ### How many may work for one
 
-An agent starts sessions and tasks, or reopens one it closed, only while fewer open sessions
-work for its session than **Workers per session** allows (Settings, Sessions; `max_workers` in
-`settings.toml`): six unless you change it, from 1 to 20. It counts every open session that works
-for it however it came to, by `spawn_session`, `start_task`, `swarmed session run` from its
-shell, a reopen, or because you set it to work for that one. Once there are as many, the agent is refused one more, with the
-setting's name, until one is closed: it can close those it started that are done
-(`close_session`), or ask you to close some or to allow more. Lowering it closes nothing; it
-only stops new ones until fewer are open. A runaway agent stops there instead of filling your
-machine, so `configure` cannot change it: an agent must not raise its own ceiling. How many
-sessions with a role may work one for another in a row (three, see [Roles](#roles)) is fixed:
-it stops a chain of roles starting one another, which has nothing to do with how much the
-machine holds.
+An agent starts sessions and tasks, or reopens a closed one it started, only while fewer open
+sessions work for its session than **Workers per session** allows (Settings, Sessions;
+`max_workers` in `settings.toml`): six unless you change it, from 1 to 20. It counts every open
+session that works for it however it came to, by `spawn_session`, `start_task`, `swarmed session
+run` from its shell, a reopen, or because you set it to work for that one. Once there are as
+many, the agent is refused one more, with the setting's name, until one is closed: it can close
+those it started that are done (`close_session`), or ask you to close some or to allow more.
+Lowering it closes nothing; it only stops new ones until fewer are open. A runaway agent stops
+there instead of filling your machine, so `configure` cannot change it: an agent must not raise
+its own ceiling. How many sessions with a role may work one for another in a row (three, see
+[Roles](#roles)) is fixed: it stops a chain of roles starting one another, which has nothing to
+do with how much the machine holds.
 
 ### What a session an agent starts runs on
 

@@ -573,6 +573,100 @@ async fn a_reopen_counts_toward_the_workers_and_is_checked_as_a_start() {
         matches!(&refused, Err(Error::Peers(reason)) if reason.contains("cannot start sessions")),
         "{refused:?}"
     );
+    // Nor is it listed to it as one it could reopen.
+    assert_eq!(listed_to(&core, first.id, second.id), None);
+}
+
+#[tokio::test]
+async fn a_reopen_whose_agent_does_not_start_leaves_the_session_closed_as_it_was() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let parent = new_session(&core);
+    let child = core
+        .peer_spawn(parent.id, "a part", None, None)
+        .expect("spawns");
+    turn(&mut bus, child.id).await;
+    core.peer_close(parent.id, child.id).expect("closes");
+    exited(&mut bus, child.id).await;
+    let before = core.session_events(child.id).expect("reads").len();
+    // Its agent is no longer set up, as when the user removed it from Settings.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE sessions SET agent = 'gone' WHERE id = ?1",
+        rusqlite::params![child.id],
+    )
+    .expect("writes");
+    core.task_done("demo", "one", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    let done = |core: &Core| core.task("demo", "one").expect("exists").1.done_at;
+
+    let failed = core.peer_reopen(parent.id, child.id, "the review wants a fix round");
+    assert!(matches!(failed, Err(Error::AgentNotFound(_))), "{failed:?}");
+    // Its task stays put away: nothing works on it.
+    assert!(done(&core).is_some());
+    // Closed again, by whom it was before, with nothing said in it and no room taken.
+    let line = listed_to(&core, parent.id, child.id).expect("still listed");
+    assert!(line.contains("\tclosed by you\t"), "{line}");
+    let open = core.sessions("demo", "one").expect("lists");
+    assert!(open.iter().all(|session| session.id != child.id));
+    let said = core.session_events(child.id).expect("reads");
+    assert!(
+        said[before..]
+            .iter()
+            .all(|event| !matches!(event, AgentEvent::UserMessage { .. })),
+        "{said:?}"
+    );
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+
+    // Who closed it, written by a newer Swarmed in a way this one does not know, is nobody.
+    db.execute(
+        "UPDATE sessions SET closed_by = '{\"by\":\"robot\"}' WHERE id = ?1",
+        rusqlite::params![child.id],
+    )
+    .expect("writes");
+    let line = listed_to(&core, parent.id, child.id).expect("still listed");
+    assert!(
+        line.starts_with(&format!("{}\tclosed\t", child.id)),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn only_the_latest_closed_sessions_are_listed_and_the_rest_counted() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let parent = new_session(&core);
+    let mut closed = vec![];
+    for _ in 0..12 {
+        let helper = core
+            .peer_spawn(parent.id, "a part", None, None)
+            .expect("spawns");
+        turn(&mut bus, helper.id).await;
+        core.peer_close(parent.id, helper.id).expect("closes");
+        closed.push(helper.id);
+    }
+    let listed = core.peer_sessions(parent.id).expect("lists");
+    let lines: Vec<&str> = listed.lines().collect();
+    // The heading, itself, the ten closed last, the latest first, and how many more there are.
+    assert_eq!(lines.len(), 13, "{listed}");
+    assert!(
+        lines[2].starts_with(&format!("{}\tclosed", closed[11])),
+        "{listed}"
+    );
+    assert!(
+        lines[11].starts_with(&format!("{}\tclosed", closed[2])),
+        "{listed}"
+    );
+    assert!(
+        lines[12].starts_with("(and 2 more closed sessions"),
+        "{listed}"
+    );
+    // One left out can still be reopened.
+    let reopened = core.peer_reopen(parent.id, closed[0], "back to it");
+    assert_eq!(reopened.expect("reopens"), Delivery::Reopened);
 }
 
 #[tokio::test]

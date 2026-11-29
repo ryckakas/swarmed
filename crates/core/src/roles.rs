@@ -274,7 +274,8 @@ const STARTING_TOOLS: [&str; 2] = ["mcp__swarmed__spawn_session", "mcp__swarmed_
 const REOPENING_TOOL: &str = "mcp__swarmed__send_message";
 
 /// Whether a call of `tool_name` with `input` starts a session: one of [`STARTING_TOOLS`], or a
-/// message that reopens one.
+/// message that reopens one. A reopen of a session that is open already starts nothing, but
+/// only the core knows whether it is, so in plan mode the user is asked about that one too.
 fn starts_one(tool_name: &str, input: &Value) -> bool {
     STARTING_TOOLS.contains(&tool_name) || (tool_name == REOPENING_TOOL && peers::reopens(input))
 }
