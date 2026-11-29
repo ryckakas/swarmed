@@ -450,6 +450,51 @@ const MIGRATIONS: &[&str] = &[
         created_at   INTEGER NOT NULL
     );
 ",
+    // Prompts started by what appears on GitHub (`watches.rs`): the repository a watch looks
+    // at, what for (JSON), and where its prompt goes, as a schedule's does: a session, a new
+    // session in a task, or a new task of the repository (`new_task`), a new session's setup
+    // JSON. `seen` and `seen_id` are the last item it saw, which a look moves on before it
+    // starts anything: none until its first look takes stock. Deleting the repository or the
+    // session deletes the watch; removing a task only archives it, so its removal deletes them
+    // itself. What each watch started is kept apart (`watch_runs`), for its limit per hour,
+    // which only those `counted` count toward, and its list. A prompt a watch left waiting for
+    // a new task's setup keeps what the watch saw (`sessions.setup_watched`, JSON), so that it
+    // still names it after a restart. Times in seconds since 1970.
+    "
+    CREATE TABLE watches (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        looks_for   TEXT NOT NULL,
+        prompt      TEXT NOT NULL,
+        session_id  INTEGER REFERENCES sessions(id) ON DELETE CASCADE,
+        task_id     INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+        new_task    INTEGER NOT NULL DEFAULT 0,
+        start       TEXT,
+        per_hour    INTEGER NOT NULL,
+        paused      TEXT,
+        seen        INTEGER,
+        seen_id     INTEGER,
+        looked_at   INTEGER,
+        look        TEXT,
+        failing     INTEGER NOT NULL DEFAULT 0,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE TABLE watch_runs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        watch_id    INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+        at          INTEGER NOT NULL,
+        kind        TEXT NOT NULL,
+        number      INTEGER NOT NULL,
+        title       TEXT NOT NULL,
+        url         TEXT NOT NULL,
+        went        TEXT NOT NULL,
+        session_id  INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+        task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+        counted     INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX watch_runs_by_watch ON watch_runs(watch_id, at);
+    ALTER TABLE sessions ADD COLUMN setup_watched TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

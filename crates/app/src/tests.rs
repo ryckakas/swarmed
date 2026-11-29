@@ -2857,6 +2857,65 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
 }
 
 #[test]
+fn the_ui_can_keep_edit_pause_and_remove_a_watch() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    let task_id = app.ok("task_new", task)["id"].clone();
+    let how = json!({ "model": null, "supervision": "auto", "effort": null });
+    let options = json!({ "project": "demo", "task": "one", "agent": null, "how": how });
+    let session = app.ok("session_new", options)["id"].clone();
+    let project_id = app.ok("overview", json!({}))[0]["id"].clone();
+    assert_eq!(app.ok("watches", json!({})), json!([]));
+    // As the window sends it: what it looks for and the place tagged by `kind`.
+    let watch = json!({
+        "project_id": project_id,
+        "looks_for": { "kind": "issues", "label": "bug" },
+        "prompt": "Look into {{issue.title}}",
+        "target": { "kind": "session", "session_id": session },
+        "per_hour": 3,
+    });
+    let kept = app.ok("watch_add", json!({ "watch": watch }));
+    let id = kept[0]["id"].clone();
+    assert_eq!(kept[0]["project"], "demo");
+    assert_eq!(
+        kept[0]["where"],
+        json!(format!("Session {session} (demo / one)"))
+    );
+    assert_eq!(kept[0]["looked_at"], json!(null));
+    assert_eq!(kept[0]["started"], json!([]));
+    let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
+    let edited = json!({
+        "project_id": project_id,
+        "looks_for": { "kind": "failed_runs", "branch": "main", "workflow": null },
+        "prompt": "Fix {{run.name}}: {{run.url}}",
+        "target": { "kind": "new_session", "task_id": task_id, "start": start },
+        "per_hour": 5,
+    });
+    let kept = app.ok("watch_edit", json!({ "id": id, "watch": edited }));
+    assert_eq!(kept[0]["where"], "A new session in demo / one");
+    assert_eq!(kept[0]["looks_for"]["kind"], "failed_runs");
+    assert_eq!(kept[0]["per_hour"], 5);
+    let paused = app.ok("watch_pause", json!({ "id": id, "paused": true }));
+    assert_eq!(paused[0]["paused"], "Paused by you");
+    let resumed = app.ok("watch_pause", json!({ "id": id, "paused": false }));
+    assert_eq!(resumed[0]["paused"], json!(null));
+    assert_eq!(app.ok("watches", json!({})), resumed);
+    // A place the kind lacks is refused.
+    let wrong = json!({
+        "project_id": project_id,
+        "looks_for": { "kind": "pulls", "not_mine": true },
+        "prompt": "Fix {{issue.title}}",
+        "target": { "kind": "new_task", "project_id": project_id, "start": start },
+    });
+    app.invoke("watch_add", json!({ "watch": wrong }))
+        .expect_err("refused");
+    assert_eq!(app.ok("watch_remove", json!({ "id": id })), json!([]));
+    app.invoke("watch_remove", json!({ "id": id }))
+        .expect_err("gone");
+}
+
+#[test]
 fn the_ui_can_keep_a_skill_change_it_hold_it_back_and_remove_it() {
     let app = app();
     assert_eq!(app.ok("skills", json!({})), json!([]));

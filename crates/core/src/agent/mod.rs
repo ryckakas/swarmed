@@ -367,6 +367,12 @@ pub enum AgentEvent {
         /// from every message typed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scheduled: Option<crate::Scheduled>,
+        /// What a watch saw on GitHub that sent it by itself (`watches.rs`): a failed run, an
+        /// issue or a pull request. The text is the prompt as the user wrote it, its places to
+        /// fill in left as they are; only the agent was told what filled them. Absent from what
+        /// was recorded before this, and from every message typed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        watched: Option<crate::Watched>,
     },
     /// The agent process is up.
     Init {
@@ -498,10 +504,10 @@ pub enum AgentEvent {
     /// stored.
     ConfigChanged {
         /// Which part: `prompt`, `action`, `rule`, `status_line`, `appearance`, `environment`,
-        /// `schedule`; or `file` when one of its files changed on disk, by another Swarmed
-        /// process or by hand, which is published with session id 0. A change of the
-        /// schedules (`schedules.rs`), here, by a run or in another Swarmed, is published with
-        /// session id 0 too.
+        /// `schedule`, `watch`; or `file` when one of its files changed on disk, by another
+        /// Swarmed process or by hand, which is published with session id 0. A change of the
+        /// schedules (`schedules.rs`) or the watches (`watches.rs`), here, by a run or a look
+        /// or in another Swarmed, is published with session id 0 too.
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was
@@ -511,6 +517,16 @@ pub enum AgentEvent {
     SchedulePaused {
         /// The schedule, by its id.
         schedule: i64,
+        /// Why it was paused, in words.
+        why: String,
+    },
+    /// A watch paused by itself (`watches.rs`): it started as many runs within an hour as it
+    /// may, or what it sends into is closed or gone, or its session could not start.
+    /// Published once, by the Swarmed that keeps house, as the watch is paused. It belongs to
+    /// no session: published with session id 0, and never recorded.
+    WatchPaused {
+        /// The watch, by its id.
+        watch: i64,
         /// Why it was paused, in words.
         why: String,
     },

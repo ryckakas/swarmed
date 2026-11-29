@@ -12,7 +12,7 @@ use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
     Core, DoneWhy, Error, NewSchedule, NewTaskOptions, RemoveOptions, Schedule, ScheduleRule,
     ScheduleTarget, Scheduled, Session, SessionEvent, SessionOptions, SessionSetup, Settings,
-    hooks, serve_session_tools,
+    hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -612,17 +612,6 @@ async fn a_schedule_that_cannot_run_is_refused() {
     ));
 }
 
-/// Waits until something listens on `socket`, for as long as a busy test runner may take.
-async fn listening(socket: &std::path::Path) {
-    for _ in 0..1000 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!("nothing listens on {}", socket.display());
-}
-
 /// Calls the `configure` tool for `session` and returns whether it worked and what it said.
 async fn configure(
     socket: &std::path::Path,
@@ -666,9 +655,7 @@ async fn an_agent_can_only_propose_a_schedule_until_the_user_accepts_it() {
     let core = house(&fx).await;
     let mut bus = core.subscribe();
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     let asked = serde_json::json!({
         "kind": "schedule", "op": "save", "text": "Run the flaky tests",
@@ -1112,9 +1099,7 @@ async fn an_agent_neither_sees_nor_reaches_the_schedules_of_another_repository()
         .id;
     let theirs = added(&core, &into_session(stranger, "their own prompt", hourly()));
     let session = new_session(&core);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    listening(&socket).await;
+    let socket = core.serve_session_tools().expect("serves");
 
     let list = serde_json::json!({ "kind": "schedule", "op": "list" });
     let (ok, listed) = configure(&socket, session.id, list).await;

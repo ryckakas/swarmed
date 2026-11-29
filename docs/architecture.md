@@ -49,7 +49,7 @@ variants and fields are only ever added, never renamed, and schema changes are a
   system's and miss Homebrew, Nix and version managers.
 - **Swarmed's own tools for agents** are an MCP server named `swarmed`, served by the same
   program started with a hidden `tool-server` argument (`toolserver.rs`). The agent starts it;
-  it reaches the running Swarmed over a socket in the system's temporary folder.
+  it reaches the running Swarmed over a socket in that instance's private temporary directory.
 - **Two Swarmeds can share a data directory**, such as the installed app beside a development
   build (`presence.rs`). The first to arrive holds a lock on `run/first.lock`, and only it
   settles the sessions an earlier run left busy, and stops on quitting the stacks it did not

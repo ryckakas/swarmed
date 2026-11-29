@@ -36,9 +36,22 @@ notice adds its line under Unreleased.
   running, is skipped and counted, and a one-off more than a day late is not sent. The
   transcript marks what a schedule sent, and ↑ in the message box passes over it.
   `swarmed schedule add|list|pause|resume|run|remove` does the same from the command line.
+- **Watches.** Start a prompt when something happens on GitHub: a workflow run fails on main,
+  someone opens an issue labelled `bug`, or a pull request that is not yours. The clock beside
+  New task, now **Schedules and watches**, lists them and adds one: what to look for in which
+  repository, your prompt with places such as `{{issue.title}}` filled in from what GitHub says
+  (always marked for the agent as data, never as instructions), and where it goes in that
+  repository: a session, a new session of a task, or a new task, which for an issue closes it
+  when its pull request merges. Only what appears after the watch is made counts, each item
+  once. The app asks your own `gh` every few minutes and listens on no port; a watch starts at
+  most 3 runs an hour unless you set it, then pauses itself and tells you. The transcript marks
+  what a watch started. `swarmed watch add|list|pause|resume|remove` does the same from the
+  command line, and an agent can only propose a watch for you to accept.
 
 ### Fixed
 
+- Session tools keep working when another Swarmed instance starts or quits. If a helper
+  cannot reach Swarmed, its error includes the operating system's reason.
 - Permission prompts show the full action details the agent supplied, including commands,
   working directories, file changes, and MCP arguments. When details are unavailable, the
   prompt now says so.

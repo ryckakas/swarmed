@@ -39,6 +39,7 @@ impl Core {
     /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
     /// repolore's page goes too, which only that first one starts.
     pub async fn leave(&self) {
+        lock(&self.session_tools).take();
         self.repolore_page_leave();
         // A setup under way goes first: it would start its stack once done.
         self.setups_stop_all().await;

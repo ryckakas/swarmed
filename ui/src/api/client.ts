@@ -46,6 +46,7 @@ import type {
     MergeWhen,
     MouseInput,
     NewSchedule,
+    NewWatch,
     PickedElement,
     Project,
     Pull,
@@ -83,6 +84,7 @@ import type {
     Usage,
     UsageAsk,
     Viewport,
+    Watch,
 } from "./types";
 
 /** Stops a subscription. */
@@ -171,6 +173,27 @@ export interface Api {
      * instead. Refused for one that is gone.
      */
     scheduleRunNow(id: number): Promise<void>;
+    /** The watches, each with its last look and what it started, the latest first. */
+    watches(): Promise<Watch[]>;
+    /**
+     * Keeps a new watch, whose first look takes stock; returns them all. Refused for an empty
+     * prompt, a place to fill in its kind lacks, a limit outside 1 to 20 runs an hour, a
+     * repository that is not there or the chats, and a place outside its repository or closed.
+     */
+    watchAdd(watch: NewWatch): Promise<Watch[]>;
+    /**
+     * Changes a watch, refused as `watchAdd` is and for one that is gone; returns them all. One
+     * that looks for something else now takes stock again.
+     */
+    watchEdit(id: number, watch: NewWatch): Promise<Watch[]>;
+    /**
+     * Pauses a watch, or with `false` lets a paused one look again; returns them all. Resuming
+     * takes stock first: what appeared while it was paused starts nothing. Refused while what
+     * it points at is gone or closed.
+     */
+    watchPause(id: number, paused: boolean): Promise<Watch[]>;
+    /** Removes a watch for good; returns the rest. */
+    watchRemove(id: number): Promise<Watch[]>;
     usage(): Promise<Usage>;
     /** What removed tasks left behind, and the snapshots, as can be cleaned up. */
     cleanup(): Promise<Cleanup>;

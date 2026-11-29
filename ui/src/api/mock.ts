@@ -56,6 +56,13 @@ import {
     sampleAccountUsage,
     standaloneShown,
 } from "./mockUsage";
+import {
+    MockWatches,
+    SAMPLE_WATCH_PROMPT,
+    SAMPLE_WATCHED,
+    SAMPLE_WATCHED_TASK,
+    watchesApi,
+} from "./mockWatches";
 import type {
     AccountUsage,
     Action,
@@ -182,6 +189,12 @@ import type {
 //   `rule-engine`, which missed two runs; and one paused, its session closed. Run now goes after
 //   a second or two. A one-off at a time already past, a new task each run for one that repeats,
 //   an empty prompt and a closed session are refused, as the core refuses them.
+// - Watches (`mockWatches.ts`), listed with the schedules: one on bonsai-lint's issues labelled
+//   `bug`, which started the task `issue-57` from issue #57 (its first message is marked
+//   "Started by a watch", the prompt as written with its places), and one on storefront's
+//   failed runs on main, paused by you. There is no GitHub here: they never look. A place the
+//   kind lacks, a limit outside 1 to 20, a place outside the repository and an empty prompt are
+//   refused, as the core refuses them.
 
 // `show` answers with this view: a chart in the app's colours, with buttons that redraw it.
 const SAMPLE_VIEW = `<style>
@@ -393,7 +406,7 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
 }
 
 /** The issue each sample task was started for, by the task's name (`mockIssues.ts`). */
-const SAMPLE_ISSUES: Record<string, number> = { "shop-142": 142 };
+const SAMPLE_ISSUES: Record<string, number> = { "shop-142": 142, "issue-57": 57 };
 
 /** How long ago the sample task that is put away was, in seconds. */
 const PUT_AWAY_AGO = 2 * 86_400;
@@ -1682,6 +1695,15 @@ export function sampleProjects(): Project[] {
                     session(12, 7, "Port the built-in rules", "idle"),
                 ]),
                 task(8, 2, "rule-docs", [session(13, 8, "Document the rule format", "idle")]),
+                // Started by a watch on the repository's issues labelled `bug` (`mockWatches.ts`).
+                task(SAMPLE_WATCHED_TASK.id, 2, SAMPLE_WATCHED_TASK.name, [
+                    session(
+                        SAMPLE_WATCHED_TASK.session,
+                        SAMPLE_WATCHED_TASK.id,
+                        "Issue #57",
+                        "idle",
+                    ),
+                ]),
             ],
         },
         {
@@ -1750,6 +1772,12 @@ The existing tests pass. I'd like to push the branch so CI runs the browser test
  * `\[…\]` and a fenced block, one KaTeX cannot read, and dollars that stay text: prices, shell
  * variables, code, and a single `$r$`, drawn only with single dollars on.
  */
+/** What the agent of the task a watch started answered, the sample's `issue-57`. */
+const WATCHED_ANSWER =
+    "An empty file has no first token, and `no-unused` read one anyway. It now returns before " +
+    "it reads, and `tests/rules/no_unused.rs` has a test for an empty file, which failed before " +
+    "the fix and passes now.";
+
 const VAT_ANSWER = `The VAT column goes missing because \`columnsFor(invoice)\` builds the header from the first row of a batch, and a batch that starts with a credit note has no VAT there. The header is fixed now, and VAT is worked out for each row.
 
 Each row's VAT is \\(v = \\lfloor 100\\,n r + \\tfrac{1}{2} \\rfloor / 100\\): the net amount \\(n\\) times the rate $r$, rounded half up to the cent. The spec wants the total to agree with the rows, so it is summed from the rounded rows rather than taken from the summed net:
@@ -1789,6 +1817,14 @@ The format as it stands is described in https://github.com/you/bonsai-lint/blob/
 
 /** What the sample sessions have said so far. */
 export function sampleEvents(sessionId: number): AgentEvent[] {
+    if (sessionId === SAMPLE_WATCHED_TASK.session) {
+        return [
+            { type: "user_message", text: SAMPLE_WATCH_PROMPT, watched: SAMPLE_WATCHED },
+            INIT,
+            { type: "text", text: WATCHED_ANSWER },
+            { type: "turn_done", is_error: false, result: null, cost_usd: 0.02, duration_ms: 6100 },
+        ];
+    }
     if (sessionId === 9) {
         return [
             { type: "user_message", text: "How does the rule engine split into tasks?" },
@@ -4301,6 +4337,11 @@ export function createMockApi(): Api {
         send: (id, text) => agent.send(id, text),
     });
     const schedules = new MockSchedules(scheduleHost(agent, taskSetup.taskStart));
+    const watches = new MockWatches({
+        projects: () => agent.projects,
+        sessionState: (id) => agent.sessionState(id),
+        announce: (event) => agent.announce(event),
+    });
     return {
         overview: async () => structuredClone(agent.projects),
         ...images,
@@ -4316,6 +4357,7 @@ export function createMockApi(): Api {
         ...highlightApi(() => agent.projects),
         ...snoozeApi(agent),
         ...schedulesApi(schedules),
+        ...watchesApi(watches),
         analytics: async () => sampleAnalytics(new Date()),
         effortDefault: sampleEffortDefault,
         ...setupApi(hookListeners),

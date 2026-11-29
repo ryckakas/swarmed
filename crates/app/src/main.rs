@@ -21,7 +21,7 @@ use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
     BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
     follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
-    serve_session_tools, serve_tools,
+    follow_watches, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
@@ -254,6 +254,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::action_remove, commands::action_move, commands::session_mark, commands::config_answer,
         commands::schedules, commands::schedule_add, commands::schedule_edit,
         commands::schedule_pause, commands::schedule_remove, commands::schedule_run_now,
+        commands::watches, commands::watch_add, commands::watch_edit, commands::watch_pause,
+        commands::watch_remove,
         commands::skills, commands::skill_body, commands::skill_save, commands::skill_remove,
         commands::skill_share, commands::stack_start, commands::stack_stop, commands::stack_log,
         commands::cloud_delegate,
@@ -336,7 +338,14 @@ fn main() {
         core.set_stylesheet_left_out(true).ok();
     }
     let core = Arc::new(core);
-    let listening = Arc::clone(&core);
+    // Bind before any restored session starts and is given its helper environment.
+    if let Err(error) = tauri::async_runtime::block_on(async { core.serve_session_tools() }) {
+        writeln!(
+            std::io::stderr().lock(),
+            "Could not start session tools: {error}"
+        )
+        .ok();
+    }
     let leaving = Arc::clone(&core);
     let noticing = Arc::clone(&core);
     let resuming = Arc::clone(&core);
@@ -345,6 +354,7 @@ fn main() {
     let following = follow_others(Arc::clone(&core));
     let resetting = Arc::downgrade(&core);
     let scheduling = Arc::downgrade(&core);
+    let watching = Arc::downgrade(&core);
     let pulling = Arc::downgrade(&core);
     let tidying = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
@@ -364,9 +374,6 @@ fn main() {
                 app.handle().clone(),
                 noticing,
             )));
-            // Where the sessions' own tool servers reach the core: to see, message and start
-            // other sessions. If it cannot listen, those tools say so; nothing else depends on it.
-            drop(tauri::async_runtime::spawn(serve_session_tools(listening)));
             // What the command line or another Swarmed on the same data writes reaches the
             // window as if this core had written it, and is noticed within a second.
             drop(tauri::async_runtime::spawn(following));
@@ -376,6 +383,9 @@ fn main() {
             // Schedules send their prompts at their times. Only the first Swarmed on the data
             // sends them.
             drop(tauri::async_runtime::spawn(follow_schedules(scheduling)));
+            // Watches start their prompts for what appears on GitHub. Only the first Swarmed on
+            // the data asks the user's `gh`, every few minutes.
+            drop(tauri::async_runtime::spawn(follow_watches(watching)));
             // The pull requests of tasks are followed, and what changed on them is said once.
             // Only the first Swarmed on the data asks GitHub.
             drop(tauri::async_runtime::spawn(follow_pulls(pulling)));

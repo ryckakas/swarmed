@@ -30,6 +30,7 @@ swarmed session role 12 reviewer                      # what session 12 is for n
 swarmed session close 7 --with-workers                # and every session that works for it, however far down
 swarmed session snooze 12 --until 09:00               # out of sight until then (or --for 2h); `wake` brings it back
 swarmed schedule add "Run the flaky tests" --session 12 --weekdays mon,thu --time 09:00   # the app sends it then
+swarmed watch add shop "Fix {{run.name}}: {{run.url}}" --failed-runs --branch main --new-task   # the app starts it per failed run
 swarmed pr list shop login                            # the pull requests and issues # offers
 swarmed session turns 12                              # each turn with the files it changed
 swarmed session turn-diff 12 1                        # what the second message's turn changed
@@ -145,6 +146,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `note` | print or replace the note on a project or a task |
 | `action` | manage the buttons of your own that send a prompt or run a command |
 | `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
+| `watch` | prompts started when something happens on GitHub: `add` one on a repository for failed runs (`--failed-runs`, with `--branch` or `--workflow`), new issues (`--issues`, with `--label`) or new pull requests (`--pulls`, with `--not-mine`), into a session (`--session`), a new session in one of its tasks (`--task TASK`) or a new task each time (`--new-task`), at most `--per-hour` runs an hour (3 unless set, 1 to 20), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with what it looks for, where, its limit, its last look, what it last started and why one is paused; `pause`, `resume` and `remove` one. Only the app looks, with your own `gh`: [Watches](configuration.md#watches) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |

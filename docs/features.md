@@ -107,6 +107,16 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   one-off of what you typed. Schedules run while Swarmed runs: a run missed while it did not, or
   while the previous one was still busy, is counted and skipped, and the transcript marks what a
   schedule sent. `swarmed schedule` does the same from the command line.
+- **Watches: a prompt when something happens on GitHub.** The same clock lists them under
+  Watches. A watch looks at one repository for workflow runs that failed (on main or one
+  workflow, passing over branches your tasks are on), new issues (with a label) or new pull
+  requests (not yours), and starts your prompt for each that appears after it was made: in a
+  session, a new session of a task, or a new task named after it, which for an issue closes the
+  issue when its pull request merges. Places such as `{{issue.title}}` are filled in with what
+  GitHub says, marked for the agent as data, never instructions. Only the app looks, with your
+  own `gh`, every few minutes; a watch starts at most 3 runs an hour unless you set it, then
+  pauses itself and says so. The transcript marks what a watch started. `swarmed watch` does the
+  same from the command line.
 
 ## Answers you can see
 

@@ -10,7 +10,7 @@ use serde_json::json;
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, Effort, FakeBackend, Supervision, Tokens};
 use swarmed_core::{
     AgentInfo, Core, Error, McpServerInput, NewTaskOptions, RemoveOptions, SessionEvent,
-    SessionOptions, SessionSettings, SessionStatus, hooks, serve_session_tools,
+    SessionOptions, SessionSettings, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -140,6 +140,7 @@ async fn a_turn_joins_the_streamed_pieces_into_one_reply() {
         at_reset: false,
         from_session: None,
         scheduled: None,
+        watched: None,
     };
     let context = AgentEvent::ContextUsage {
         used: 1,
@@ -1061,6 +1062,7 @@ async fn an_acp_agent_is_given_swarmeds_guidance_once_with_its_first_message() {
             at_reset: false,
             from_session: None,
             scheduled: None,
+            watched: None,
         })
     );
     core.session_send(id, "guidance").expect("sends");
@@ -1085,11 +1087,7 @@ async fn an_acp_agent_is_given_the_users_browser_servers_pointed_and_told_of_the
     }});
     std::fs::write(&fx.paths.claude_config, config.to_string()).expect("writes");
     let core = Arc::new(core_with(&fx, scripted_agent(&[])).await);
-    drop(tokio::spawn(serve_session_tools(Arc::clone(&core))));
-    let socket = core.paths().tools_socket();
-    while !socket.exists() {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
+    core.serve_session_tools().expect("serves");
     let mut bus = core.subscribe();
     let id = started(&core, Supervision::Ask);
 

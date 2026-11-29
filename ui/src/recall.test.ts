@@ -96,6 +96,18 @@ describe("sentMessages", () => {
         expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
     });
 
+    it("leaves out what a watch sent, which the user did not type", () => {
+        const watched = {
+            watch: 3,
+            kind: "issue" as const,
+            number: 12,
+            url: "https://github.com/o/r/issues/12",
+            title: "Login loops",
+        };
+        const sent: AgentEvent = { type: "user_message", text: "Fix {{issue.title}}", watched };
+        expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
+    });
+
     it("leaves out the first message of a session another one started", () => {
         const events: AgentEvent[] = [
             { type: "text", text: "Starting." },

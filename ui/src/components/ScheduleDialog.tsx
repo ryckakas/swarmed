@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { api } from "../api";
-import type { Project, Supervision, Weekday } from "../api/types";
+import type { Project, SessionSetup, Supervision, Weekday } from "../api/types";
 import { expandTokens, forgetTokens } from "../pastes";
 import {
     type Choice,
@@ -372,7 +372,9 @@ function WhereField({
                     />
                 )}
             </div>
-            {form.where !== "session" && <StartPickers form={form} onChange={onChange} />}
+            {form.where !== "session" && (
+                <StartPickers start={form.start} onStart={(start) => set({ start })} />
+            )}
             {form.where === "new_task" && (
                 <span className="settings-hint">
                     Named as a new {words.terms.task} is, and set up in the {words.terms.repository}
@@ -383,10 +385,18 @@ function WhereField({
     );
 }
 
-/** How a new session starts: its supervision, agent, model, effort and fast mode. */
-function StartPickers({ form, onChange }: Omit<FieldProps, "startsHere">) {
+/**
+ * How a new session a schedule or a watch starts runs: its supervision, agent, model, effort and
+ * fast mode.
+ */
+export function StartPickers({
+    start,
+    onStart,
+}: {
+    start: SessionSetup;
+    onStart(start: SessionSetup): void;
+}) {
     const agents = useAgents();
-    const { start } = form;
     const agentId = start.agent ?? CLAUDE;
     const model = start.model ?? "";
     const fast = start.fast ?? false;
@@ -404,7 +414,7 @@ function StartPickers({ form, onChange }: Omit<FieldProps, "startsHere">) {
             change.effort === undefined ? start.effort : change.effort,
             change.fast ?? fast,
         );
-        onChange({ ...form, start: { ...setup, role: start.role ?? null } });
+        onStart({ ...setup, role: start.role ?? null });
     };
     return (
         <div className="schedule-line schedule-start">

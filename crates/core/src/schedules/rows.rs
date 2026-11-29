@@ -73,9 +73,10 @@ const TOOK: &str = "RETURNING prompt, rule, session_id, task_id, project_id, sta
 
 /// Where `target` goes as the columns hold it: the session, the task, the repository, and a
 /// new session's setup as JSON.
-type Columns = (Option<i64>, Option<i64>, Option<i64>, Option<String>);
+pub(crate) type Columns = (Option<i64>, Option<i64>, Option<i64>, Option<String>);
 
-fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
+/// The columns that hold where `target` goes, as [`Columns`] says.
+pub(crate) fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
     Ok(match target {
         ScheduleTarget::Session { session_id } => (Some(*session_id), None, None, None),
         ScheduleTarget::NewSession { task_id, start } => (
@@ -94,7 +95,7 @@ fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
 }
 
 /// The target the columns hold, or `None` for what this Swarmed cannot read: a newer one's.
-fn target_of(columns: Columns) -> Option<ScheduleTarget> {
+pub(crate) fn target_of(columns: Columns) -> Option<ScheduleTarget> {
     let start = |json: Option<String>| serde_json::from_str::<SessionSetup>(&json?).ok();
     match columns {
         (Some(session_id), ..) => Some(ScheduleTarget::Session { session_id }),

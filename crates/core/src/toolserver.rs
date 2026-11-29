@@ -308,7 +308,6 @@ fn read_session_tool() -> Value {
 
 /// The tool an agent changes Swarmed's own configuration with.
 fn configure_tool() -> Value {
-    let text = |description: &str| json!({ "type": "string", "description": description });
     json!({
         "name": "configure",
         "title": "Change Swarmed's own settings",
@@ -346,67 +345,80 @@ fn configure_tool() -> Value {
             time}; local times as YYYY-MM-DD HH:MM and HH:MM). It goes into this session, or \
             `session`, or a new session in this repository's `task` each time, or, once only, \
             a new task (`new_task`). Remove one by `id`. \
-            Rules, environments, schedules, a command for an action and a script for the \
-            status line are not made at once: they are proposed to the user, who accepts or \
+            watch: a prompt started when something new shows on GitHub for this repository; \
+            give `text`, `watch` ({kind: failed_runs, branch?, workflow?}, {kind: issues, \
+            label?} or {kind: pulls, not_mine?}) and where, as for a schedule; `per_hour` 1 to \
+            20, default 3. `text` may hold places such as {{issue.title}}, filled in as marked \
+            data. \
+            Rules, environments, schedules, watches, a command for an action and a script for \
+            the status line are not made at once: they are proposed to the user, who accepts or \
             declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
             changed this way. List before you change something you have not seen.",
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "kind": {
-                    "type": "string",
-                    "enum": [
-                        "prompt", "action", "rule", "status_line", "appearance", "layout",
-                        "terminal", "environment", "schedule",
-                    ],
-                },
-                "op": { "type": "string", "enum": ["list", "save", "remove"] },
-                "name": text("The name of the prompt, action or environment."),
-                "text": text("A prompt's text, an action's prompt, a rule, or what a schedule sends."),
-                "command": text("An action's shell command, or the status line's script."),
-                "icon": text("One emoji shown before an action's name."),
-                "everywhere": {
-                    "type": "boolean",
-                    "description": "An action for every repository instead of this one.",
-                },
-                "items": {
-                    "type": "array",
-                    "items": { "type": "string" },
-                    "description": "The status line's pieces, in order.",
-                },
-                "theme": text("system, dark or light."),
-                "palette": text("dusk, graphite, forest, plum, ember or swarm."),
-                "style": text("plain, swarm or colony."),
-                "layout": text("classic, senior for larger text and rows, or custom."),
-                "json": {
-                    "type": "object",
-                    "description": "The whole custom layout, for kind layout, or the whole terminal configuration, for kind terminal.",
-                },
-                "text_size": { "type": "integer", "description": "In percent, 80 to 150." },
-                "setup": text("An environment's command run once after a worktree is created."),
-                "start": text("An environment's command that starts what keeps running."),
-                "stop": text("An environment's command run when its stack is stopped."),
-                "teardown": text("An environment's command run before a worktree is removed."),
-                "open_url": text("Where an environment's running stack is reached."),
-                "ports": {
-                    "type": "object",
-                    "additionalProperties": { "type": "integer" },
-                    "description": "An environment's base ports by name, used as {{port.<name>}}; 0 removes one.",
-                },
-                "variables": {
-                    "type": "object",
-                    "additionalProperties": { "type": "string" },
-                    "description": "An environment's variables by name; an empty text removes one. \
-                        Their values are shown to the user and never read back to you.",
-                },
-                "rule": { "type": "object", "description": "When a schedule runs." },
-                "session": { "type": "integer", "description": "The session a schedule sends into." },
-                "task": text("A task of this repository a schedule starts a new session in each time."),
-                "new_task": { "type": "boolean", "description": "A schedule that starts a new task, once." },
-                "id": { "type": "integer", "description": "The schedule to remove." },
-            },
+            "properties": configure_properties(),
             "required": ["kind", "op"],
         },
+    })
+}
+
+/// What the `configure` tool takes, each argument with what it is for.
+fn configure_properties() -> Value {
+    let text = |description: &str| json!({ "type": "string", "description": description });
+    json!({
+        "kind": {
+            "type": "string",
+            "enum": [
+                "prompt", "action", "rule", "status_line", "appearance", "layout",
+                "terminal", "environment", "schedule", "watch",
+            ],
+        },
+        "op": { "type": "string", "enum": ["list", "save", "remove"] },
+        "name": text("The name of the prompt, action or environment."),
+        "text": text("A prompt's text, an action's prompt, a rule, or what a schedule or watch sends."),
+        "command": text("An action's shell command, or the status line's script."),
+        "icon": text("One emoji shown before an action's name."),
+        "everywhere": {
+            "type": "boolean",
+            "description": "An action for every repository instead of this one.",
+        },
+        "items": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The status line's pieces, in order.",
+        },
+        "theme": text("system, dark or light."),
+        "palette": text("dusk, graphite, forest, plum, ember or swarm."),
+        "style": text("plain, swarm or colony."),
+        "layout": text("classic, senior for larger text and rows, or custom."),
+        "json": {
+            "type": "object",
+            "description": "The whole custom layout, for kind layout, or the whole terminal configuration, for kind terminal.",
+        },
+        "text_size": { "type": "integer", "description": "In percent, 80 to 150." },
+        "setup": text("An environment's command run once after a worktree is created."),
+        "start": text("An environment's command that starts what keeps running."),
+        "stop": text("An environment's command run when its stack is stopped."),
+        "teardown": text("An environment's command run before a worktree is removed."),
+        "open_url": text("Where an environment's running stack is reached."),
+        "ports": {
+            "type": "object",
+            "additionalProperties": { "type": "integer" },
+            "description": "An environment's base ports by name, used as {{port.<name>}}; 0 removes one.",
+        },
+        "variables": {
+            "type": "object",
+            "additionalProperties": { "type": "string" },
+            "description": "An environment's variables by name; an empty text removes one. \
+                Their values are shown to the user and never read back to you.",
+        },
+        "rule": { "type": "object", "description": "When a schedule runs." },
+        "session": { "type": "integer", "description": "The session a schedule or watch sends into." },
+        "task": text("A task of this repository a schedule or watch starts a new session in each time."),
+        "new_task": { "type": "boolean", "description": "A schedule (once) or watch that starts a new task." },
+        "watch": { "type": "object", "description": "What a watch looks for." },
+        "per_hour": { "type": "integer", "description": "How many runs an hour a watch may start." },
+        "id": { "type": "integer", "description": "The schedule or watch to remove." },
     })
 }
 
@@ -555,11 +567,14 @@ fn call(params: &Value, link: &Link) -> Value {
     let arguments = params.get("arguments").unwrap_or(&Value::Null);
     let (text, is_error) = if name == SHOW_HTML {
         show_html(params, link)
+    } else if link.socket.as_os_str().is_empty() {
+        (
+            "This Swarmed instance is not serving session tools.".to_string(),
+            true,
+        )
     } else {
-        ask_core(link, name, arguments).unwrap_or_else(|_| {
-            let down = "Swarmed is not answering, so this tool is not available right now.";
-            (down.to_string(), true)
-        })
+        ask_core(link, name, arguments)
+            .unwrap_or_else(|error| (format!("Swarmed is not answering: {error}"), true))
     };
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
@@ -678,7 +693,31 @@ mod tests {
         );
         assert_eq!(said[2]["result"]["isError"], false);
         assert_eq!(said[3]["result"]["isError"], true);
+        assert_eq!(
+            said[3]["result"]["content"][0]["text"],
+            "This Swarmed instance is not serving session tools."
+        );
         assert_eq!(said[4]["error"]["code"], METHOD_NOT_FOUND);
+    }
+
+    #[test]
+    fn a_missing_socket_reports_the_connect_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let link = Link {
+            socket: dir.path().join("missing"),
+            ..Link::default()
+        };
+        let reason = UnixStream::connect(&link.socket)
+            .expect_err("missing")
+            .to_string();
+        let reply = call(&json!({ "name": "list_sessions" }), &link);
+        assert_eq!(reply["isError"], true);
+        assert!(
+            reply["content"][0]["text"]
+                .as_str()
+                .expect("text")
+                .contains(&reason)
+        );
     }
 
     #[test]
