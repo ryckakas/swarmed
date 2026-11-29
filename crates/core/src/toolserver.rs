@@ -555,6 +555,11 @@ fn call(params: &Value, link: &Link) -> Value {
     let arguments = params.get("arguments").unwrap_or(&Value::Null);
     let (text, is_error) = if name == SHOW_HTML {
         show_html(params, link)
+    } else if link.socket.as_os_str().is_empty() {
+        (
+            "This Swarmed instance is not serving session tools.".to_string(),
+            true,
+        )
     } else {
         ask_core(link, name, arguments)
             .unwrap_or_else(|error| (format!("Swarmed is not answering: {error}"), true))
@@ -676,6 +681,10 @@ mod tests {
         );
         assert_eq!(said[2]["result"]["isError"], false);
         assert_eq!(said[3]["result"]["isError"], true);
+        assert_eq!(
+            said[3]["result"]["content"][0]["text"],
+            "This Swarmed instance is not serving session tools."
+        );
         assert_eq!(said[4]["error"]["code"], METHOD_NOT_FOUND);
     }
 

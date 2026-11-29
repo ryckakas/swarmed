@@ -337,7 +337,13 @@ fn main() {
     }
     let core = Arc::new(core);
     // Bind before any restored session starts and is given its helper environment.
-    tauri::async_runtime::block_on(async { core.serve_session_tools() }).ok();
+    if let Err(error) = tauri::async_runtime::block_on(async { core.serve_session_tools() }) {
+        writeln!(
+            std::io::stderr().lock(),
+            "Could not start session tools: {error}"
+        )
+        .ok();
+    }
     let leaving = Arc::clone(&core);
     let noticing = Arc::clone(&core);
     let resuming = Arc::clone(&core);
