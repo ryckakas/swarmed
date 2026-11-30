@@ -788,6 +788,6 @@ off or to use it again. From the command line, `swarmed layout stylesheet off` t
 | --- | --- |
 | `SWARMED_DATA_DIR`, `SWARMED_WORKTREES_DIR` | move the data directory and the worktrees |
 | `SWARMED_CLAUDE_BIN` | the `claude` program sessions run, instead of the one on the `PATH` |
-| `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG`, `SWARMED_OPENCODE_CONFIG_DIR`, `SWARMED_GROK_CONFIG` | where Claude Code's, Codex's, OpenCode's and Grok Build's configuration is read from |
+| `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG`, `SWARMED_OPENCODE_CONFIG_DIR`, `SWARMED_GROK_CONFIG`, `SWARMED_CURSOR_MCP` | where Claude Code's, Codex's, OpenCode's and Grok Build's configuration, and Cursor's `mcp.json`, are read from |
 | `SWARMED_FAKE_AGENT` | any value: a scripted agent instead of real ones, which spends no tokens |
 | `SWARMED_NOTIFY_TRACE` | a file the app notes what became of each notification in |

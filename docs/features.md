@@ -30,20 +30,20 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 ## Agents
 
 - **Any agent, on its own login.** Claude Code runs as you set it up, with your login, settings
-  and plugins. Codex, OpenCode, Antigravity, Grok Build and any agent that speaks the Agent
-  Client Protocol are installed and set up from Settings → Agents. Swarmed never signs you in
-  to anything and keeps no GitHub token: it uses each agent's own login and your `gh`. See
+  and plugins. Codex, OpenCode, Antigravity, Grok Build, Cursor and any agent that speaks the
+  Agent Client Protocol are installed and set up from Settings → Agents. Swarmed never signs you
+  in to anything and keeps no GitHub token: it uses each agent's own login and your `gh`. See
   [The agents Swarmed knows](coding-agents.md#the-agents-swarmed-knows).
-- **One pool of MCP servers and skills.** A server set up for Claude Code, Codex, OpenCode or
-  Grok Build reaches the other agents too, and so does a skill, without copying anything into
-  their configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool) and
-  [Skills](coding-agents.md#skills).
+- **One pool of MCP servers and skills.** A server set up for Claude Code, Codex, OpenCode, Grok
+  Build or Cursor reaches the other agents too, and so does a skill, without copying anything
+  into their configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool)
+  and [Skills](coding-agents.md#skills).
 - **repolore, built in.** [repolore](coding-agents.md#repolore-built-in), which searches your
   own GitHub history, can be built in: Swarmed installs it and gives every session one copy of
   it.
-- **Supervision per session.** Ask, Auto or Plan, the model and its effort are set per session
-  and can change mid-session. Permission requests, questions and plans are answered in the
-  conversation. See [Supervision](coding-agents.md#supervision).
+- **Supervision per session.** Ask, Auto or Plan (on Claude Code and Cursor), the model and its
+  effort are set per session and can change mid-session. Permission requests, questions and
+  plans are answered in the conversation. See [Supervision](coding-agents.md#supervision).
 
 ## Agents working together
 
@@ -69,7 +69,7 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 - **Sessions outlive a restart.** Every session is kept on disk with its whole conversation, and
   its task's worktree stays where it was. Write to a session afterwards and its agent carries
-  on where it left off: Claude Code, Codex, OpenCode and Grok Build pick up their own
+  on where it left off: Claude Code, Codex, OpenCode, Grok Build and Cursor pick up their own
   conversation.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.

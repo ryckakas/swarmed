@@ -10,7 +10,7 @@ import {
 import { api } from "./api";
 import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
-import { afterPlan, CLAUDE } from "./components/options";
+import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { type HotkeyId, matchHotkey, stepThrough } from "./hotkeys";
 import { issuesRepository } from "./issues";
@@ -82,10 +82,13 @@ function answer(allow: boolean) {
     sent.catch(report);
 }
 
-/** Puts the open session into plan mode, or back to how new sessions start. */
+/**
+ * Puts the open session into plan mode, or back to how new sessions start; nothing on an agent
+ * without plan mode (`takesPlan`).
+ */
 function togglePlan() {
     const open = current();
-    if (!open || open.session.agent !== CLAUDE) {
+    if (!(open && takesPlan(open.session.agent))) {
         return;
     }
     const { settings, configure } = useStore.getState();

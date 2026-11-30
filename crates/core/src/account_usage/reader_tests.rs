@@ -16,6 +16,7 @@ async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
         codex_config: root.join("codex.toml"),
         opencode_config_dir: root.join("opencode"),
         grok_config: root.join("grok/config.toml"),
+        cursor_mcp: root.join("cursor/mcp.json"),
     };
     let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
     core.add_agent(

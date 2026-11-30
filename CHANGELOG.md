@@ -32,6 +32,33 @@ notice adds its line under Unreleased.
   it to read what it says and does. It is listed in the Background list and marks the session
   while it works, and shows what it handed back once Grok says it finished. Swarmed cannot stop
   one.
+- **Cursor's CLI as a known agent.** Install it from Settings → Agents or with
+  `swarmed agent install cursor`, and sign in once with `cursor-agent login` in a terminal, or
+  store a Cursor API key in Settings → API keys, which reaches it as `CURSOR_API_KEY`. Swarmed
+  runs `cursor-agent`, never `agent`, a name Grok Build's installer takes too. Ask and Auto run
+  Cursor in its agent mode, where edits go through and it asks before shell commands and MCP
+  tool calls; Plan runs it in its plan mode, and you approve its plan in the conversation as you
+  do Claude Code's, after which Cursor carries it out in the same turn. Its models are asked of
+  Cursor, Auto first, and each session sets its model as it starts, then the nearest effort and
+  the fast option the model offers. Cursor keeps one model choice for all its sessions, and the
+  effort and fast mode last set for each model, so choosing them in Swarmed also changes what
+  `cursor-agent` starts on in your terminal; a session that does not ask for fast mode has it
+  turned off, so it never carries over at its higher price. Its sub-agents show under the call
+  that started them, it carries its own conversation on after a restart, it gets the other
+  agents' MCP servers and skills, and the servers in its `~/.cursor/mcp.json` and the skills in
+  `~/.cursor/skills` reach them. Not available: Cursor's own auto-review, which it ignores over
+  ACP, and token and usage figures and the text an MCP tool returned, which Cursor does not
+  send.
+
+### Changed
+
+- **Ask before commands no longer runs an ACP agent in a mode named `ask`.** It takes the
+  agent's read-only mode, else its default, else its agent mode: an `ask` mode, such as
+  Cursor's, may only answer questions and refuse to change anything. An agent that has none of
+  these stays in the mode it starts in.
+- **Never ask (`bypass`) now runs an ACP agent in its agent mode** when it has no full-access
+  mode, where before it was left in the mode it was in, so that leaving plan mode never leaves it
+  planning. Swarmed allows every request it sends, as before.
 
 ## [0.4.16] - 2026-11-29
 

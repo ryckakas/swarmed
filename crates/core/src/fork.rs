@@ -5,7 +5,7 @@
 //! the first message, whatever agent that is.
 
 use crate::agent::{AgentEvent, Supervision};
-use crate::agents::CLAUDE;
+use crate::agent_setup::plans_first;
 use crate::rewind;
 use crate::sessions::{Session, SessionOptions};
 use crate::{Core, Result};
@@ -111,10 +111,11 @@ pub(crate) fn with_carried(text: &str, earlier: &str) -> String {
     )
 }
 
-/// The supervision a clone on `agent` starts with: the source's, except that only Claude Code
-/// plans before it acts, so a planning session asks instead on any other agent.
+/// The supervision a clone on `agent` starts with: the source's, except that only some agents
+/// plan before they act (`agent_setup::plans_first`: Claude Code and Cursor), so a planning
+/// session asks instead on any other agent.
 fn supervision_on(agent: &str, supervision: Supervision) -> Supervision {
-    if supervision == Supervision::Plan && agent != CLAUDE {
+    if supervision == Supervision::Plan && !plans_first(agent) {
         Supervision::Ask
     } else {
         supervision
@@ -233,6 +234,7 @@ struct Fork<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::CLAUDE;
 
     fn user(text: &str) -> AgentEvent {
         AgentEvent::UserMessage {
@@ -262,9 +264,13 @@ mod tests {
     }
 
     #[test]
-    fn a_clone_on_another_agent_asks_where_the_first_one_planned() {
+    fn a_clone_asks_where_the_first_one_planned_unless_its_agent_plans_too() {
         assert_eq!(supervision_on("codex", Supervision::Plan), Supervision::Ask);
         assert_eq!(supervision_on(CLAUDE, Supervision::Plan), Supervision::Plan);
+        assert_eq!(
+            supervision_on("cursor", Supervision::Plan),
+            Supervision::Plan
+        );
         assert_eq!(
             supervision_on("codex", Supervision::Auto),
             Supervision::Auto

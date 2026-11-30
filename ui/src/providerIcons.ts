@@ -56,21 +56,29 @@ export interface KnownAgent {
     effort: boolean;
     /** Whether it has a fast mode to ask for. */
     fast: boolean;
+    /**
+     * Whether its sessions can be put in plan mode: the agent plans without changing anything,
+     * then asks for its plan to be approved (`ExitPlanMode`) before it builds.
+     */
+    plan: boolean;
 }
 
 /**
  * The agents Swarmed knows, by id: the ones the core can install (`agent_setup.rs`). Adding a
  * known agent is one row here. An agent the user set up by hand is in none: it is called by its
- * id, gets the plain ring and is offered neither an effort nor a fast mode.
+ * id, gets the plain ring and is offered no effort, fast mode or plan mode.
  */
 const KNOWN_AGENTS: Record<string, KnownAgent> = {
-    claude: { name: "Claude Code", icon: "claude", effort: true, fast: false },
-    codex: { name: "Codex", icon: "openai", effort: true, fast: true },
-    opencode: { name: "OpenCode", icon: "opencode", effort: false, fast: false },
-    antigravity: { name: "Antigravity", icon: "gemini", effort: true, fast: false },
+    claude: { name: "Claude Code", icon: "claude", effort: true, fast: false, plan: true },
+    codex: { name: "Codex", icon: "openai", effort: true, fast: true, plan: false },
+    opencode: { name: "OpenCode", icon: "opencode", effort: false, fast: false, plan: false },
+    antigravity: { name: "Antigravity", icon: "gemini", effort: true, fast: false, plan: false },
     // The plain ring until Simple Icons has an xAI or Grok mark (its requests #14927, #13852 and
     // #13853); then that mark goes into ICONS and this row names it.
-    grok: { name: "Grok Build", icon: "other", effort: true, fast: false },
+    grok: { name: "Grok Build", icon: "other", effort: true, fast: false, plan: false },
+    // The plain ring, as for Grok Build. Its plan comes to the core as `cursor/create_plan`,
+    // which the core asks to have approved as Claude Code's `ExitPlanMode` is.
+    cursor: { name: "Cursor", icon: "other", effort: true, fast: true, plan: true },
 };
 
 /** What is known of the agent `id`; nothing, for one the user set up by hand. */
@@ -84,6 +92,7 @@ const KEY_ICONS: Record<string, keyof typeof ICONS> = {
     OPENAI_API_KEY: "openai",
     ANTHROPIC_API_KEY: "anthropic",
     GEMINI_API_KEY: "gemini",
+    CURSOR_API_KEY: "other",
 };
 
 /** What the agent `id` is called; its id, for one the user set up by hand. */

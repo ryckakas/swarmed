@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentName, iconForAgent, iconForKey } from "./providerIcons";
+import { agentName, iconForAgent, iconForKey, knownAgent } from "./providerIcons";
 
 describe("provider marks", () => {
     it("stand for the provider behind each agent", () => {
@@ -16,10 +16,15 @@ describe("provider marks", () => {
         expect(iconForAgent("grok")).toEqual(iconForAgent("goose"));
     });
 
+    it("give Cursor the plain ring", () => {
+        expect(iconForAgent("cursor")).toEqual(iconForAgent("goose"));
+    });
+
     it("stand for the provider each API key is for", () => {
         expect(iconForKey("OPENROUTER_API_KEY").name).toBe("OpenRouter");
         expect(iconForKey("ANTHROPIC_API_KEY").name).toBe("Anthropic");
         expect(iconForKey("GEMINI_API_KEY").name).toBe("Google Gemini");
+        expect(iconForKey("CURSOR_API_KEY")).toEqual(iconForAgent("cursor"));
         expect(iconForKey("SOMETHING_ELSE").name).toBe("Agent");
     });
 });
@@ -29,11 +34,31 @@ describe("agentName", () => {
         expect(agentName("claude")).toBe("Claude Code");
         expect(agentName("antigravity")).toBe("Antigravity");
         expect(agentName("grok")).toBe("Grok Build");
+        expect(agentName("cursor")).toBe("Cursor");
     });
 
     it("calls an agent set up by hand by its id, whatever the id", () => {
         expect(agentName("goose")).toBe("goose");
         // An id that is also a name every object has is still only an id.
         expect(agentName("constructor")).toBe("constructor");
+    });
+});
+
+describe("knownAgent", () => {
+    it("knows Cursor takes an effort, a fast mode and plan mode", () => {
+        expect(knownAgent("cursor")).toEqual({
+            name: "Cursor",
+            icon: "other",
+            effort: true,
+            fast: true,
+            plan: true,
+        });
+    });
+
+    it("gives plan mode only to the agents that ask for their plan to be approved", () => {
+        const planning = ["claude", "codex", "opencode", "antigravity", "grok", "cursor"].filter(
+            (id) => knownAgent(id)?.plan,
+        );
+        expect(planning).toEqual(["claude", "cursor"]);
     });
 });

@@ -78,6 +78,7 @@ fn app_built(endpoint: &str, change: impl FnOnce(&mut Core)) -> App {
         codex_config: root.join("codex.toml"),
         opencode_config_dir: root.join("opencode"),
         grok_config: root.join("grok/config.toml"),
+        cursor_mcp: root.join("cursor/mcp.json"),
     };
     let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
     change(&mut core);
@@ -2533,6 +2534,13 @@ fn the_ui_can_store_and_remove_a_key_without_ever_reading_it() {
         stored(&app),
         json!({ "name": "OPENROUTER_API_KEY", "provider": "OpenRouter", "stored": false })
     );
+    // Cursor's key is one of them, so it need not be written into agents.toml.
+    let keys = app.ok("api_keys", json!({}));
+    let cursor = keys.as_array().and_then(|keys| {
+        let cursor = |key: &&Value| key["name"] == "CURSOR_API_KEY";
+        keys.iter().find(cursor)
+    });
+    assert_eq!(cursor.map(|key| &key["provider"]), Some(&json!("Cursor")));
     let key = json!({ "name": "OPENROUTER_API_KEY", "key": " sk-or-test " });
     app.ok("set_api_key", key);
     assert_eq!(stored(&app)["stored"], true);
@@ -2567,6 +2575,7 @@ fn an_agents_html_is_served_from_its_own_origin_under_its_own_policy() {
         codex_config: dir.path().join("codex.toml"),
         opencode_config_dir: dir.path().join("opencode"),
         grok_config: dir.path().join("grok/config.toml"),
+        cursor_mcp: dir.path().join("cursor/mcp.json"),
     };
     let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
     let id = core.view_put("<p>sorted</p>".to_string());

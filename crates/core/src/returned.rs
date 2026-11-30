@@ -266,6 +266,7 @@ mod tests {
             codex_config: dir.path().join("codex.toml"),
             opencode_config_dir: dir.path().join("opencode"),
             grok_config: dir.path().join("grok/config.toml"),
+            cursor_mcp: dir.path().join("cursor/mcp.json"),
         };
         let mut taking = Taking::default();
         let content = taking.image("image/png", &base64(PNG));

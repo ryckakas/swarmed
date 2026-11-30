@@ -6,6 +6,25 @@
 //!
 //! The agent keeps its own credentials and configuration. Swarmed passes it a working
 //! directory and, optionally, a model and extra environment variables.
+//!
+//! Once a conversation is open its mode is matched to the session's supervision, then its
+//! model is set, and only then its effort and fast mode, from the options the agent lists in
+//! its answer for that model: Cursor's differ from model to model. Messages wait until that
+//! is done, and the same follows every later change of model, but never longer than
+//! [`HOLD_LIMIT`].
+//!
+//! Cursor keeps the model last set, and for each model the effort and fast mode last set, in
+//! its own configuration, for all its sessions and for the user's own runs of it (tried with
+//! Cursor 2026.11.22). So Swarmed sets the model at every start, and turns fast off for a
+//! session that does not ask for it, where it stands on. The effort a session leaves to the
+//! agent is left as Cursor last had it for that model, and `Applied` says which that is.
+//!
+//! Cursor presents the plan it makes in its plan mode by a request of its own,
+//! `cursor/create_plan`, which is shown and asked about as Claude Code's plan is, so that the
+//! core and front ends treat it alike (`on_plan`). Once approved, Cursor ends its turn without
+//! carrying the plan out, which its own app starts a turn for: here it is told to, in the same
+//! turn (`carry_out_plan`).
+//!
 //! Permission requests can refer to details sent in earlier tool messages. Those details are
 //! kept by tool call id within each ACP session, and decisions use the JSON-RPC request id.
 
@@ -23,8 +42,8 @@ use self::children::Children;
 use self::printed::Printed;
 use self::shells::Shells;
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, McpServerInfo, SessionSpec,
-    Supervision, Tokens,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, McpServerInfo, PLAN_TOOL,
+    SessionSpec, Supervision, Tokens,
 };
 use crate::error::{Error, Result};
 use crate::mcp::{McpServer, McpTransport};
@@ -47,6 +66,14 @@ const CHILD_UPDATE: &str = "opencode/session/child_update";
 /// how the commands it left running stand, that a sub-agent was spawned or finished, and that
 /// a turn is over (`on_notice`).
 const SESSION_NOTICE: &str = "_x.ai/session_notification";
+/// The request Cursor presents the plan it made with, and waits on until it is approved or
+/// turned down (`on_plan`).
+const CREATE_PLAN: &str = "cursor/create_plan";
+/// What Cursor names its call that makes a plan, among that call's arguments.
+const PLAN_CALL: &str = "createPlan";
+/// What an agent is told when its plan was approved and it ended its turn without carrying
+/// it out (`carry_out_plan`).
+const CARRY_OUT: &str = "The plan is approved. Carry it out now.";
 
 /// Runs sessions with an ACP agent, such as `opencode acp` or `goose acp`.
 #[derive(Debug, Clone)]
@@ -83,6 +110,14 @@ impl AgentBackend for AcpBackend {
     }
 
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
+        self.launch(spec, HOLD_LIMIT)
+    }
+}
+
+impl AcpBackend {
+    /// Starts the agent as [`AgentBackend::start`] does, with messages waiting at most
+    /// `hold_limit` for the agent to answer setting its model, effort and fast mode.
+    fn launch(&self, spec: SessionSpec, hold_limit: Duration) -> Result<AgentHandle> {
         let mut child = Command::new(&self.program)
             .args(&self.args)
             .env("PATH", crate::shellenv::path())
@@ -103,7 +138,8 @@ impl AgentBackend for AcpBackend {
 
         let (event_tx, events) = mpsc::unbounded_channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
-        let session = Conversation::new(spec, self.default_model.clone(), stdin, event_tx);
+        let mut session = Conversation::new(spec, self.default_model.clone(), stdin, event_tx);
+        session.hold_limit = hold_limit;
         // The task holds the process, which is killed when the task goes.
         let driving = tokio::spawn(drive(session, child, stdout, stderr, command_rx));
         Ok(AgentHandle {
@@ -120,16 +156,59 @@ impl AgentBackend for AcpBackend {
 enum Call {
     Initialize,
     OpenSession,
-    /// Its answer is not needed: an agent without that model or mode keeps its own.
+    /// Its answer is not needed: an agent without that mode keeps its own.
     SetOption,
-    /// Putting an earlier conversation back on its own model; see `restoring`.
+    /// Switching the conversation to a model. The answer lists the options the agent has on
+    /// that model, which can differ from model to model (Cursor's effort and fast): effort and
+    /// fast are set from them (`on_model_set`).
+    SetModel,
+    /// Putting an earlier conversation back on its own model; see `restoring`. Its answer is
+    /// read as `SetModel`'s is.
     RestoreModel,
+    /// Effort or fast, set from what the model offers. Messages wait for its answer, so that
+    /// none runs before the model is as the session has it.
+    Settle,
     Prompt,
 }
 
+impl Call {
+    /// Whether a message waits until the agent has answered this: the conversation is not
+    /// open yet, or not yet on the model, effort and fast the session runs with.
+    fn holds_messages(self) -> bool {
+        self == Self::OpenSession || self.settles()
+    }
+
+    /// Whether this sets the model, effort or fast mode the conversation runs with, which a
+    /// message waits for no longer than [`HOLD_LIMIT`].
+    fn settles(self) -> bool {
+        matches!(self, Self::SetModel | Self::RestoreModel | Self::Settle)
+    }
+}
+
+/// Where a plan the agent presented and the user approved stands, until the agent sets to
+/// work on it (`carry_out_plan`).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+enum Approval {
+    /// None was approved, or the agent is at work on it.
+    #[default]
+    None,
+    /// Approved in the turn under way: the call that presented it.
+    InTurn(String),
+    /// Approved, and the turn ended while the session still planned: carried out once it no
+    /// longer does (`plan_after_turn`).
+    AfterTurn,
+    /// The agent is to be told to carry it out, as soon as messages no longer wait.
+    Due,
+}
+
 /// The agent's own mode that comes closest to `supervision`, among the ones it `offered`.
-/// The names are the ones agents use for these three: asking before anything is changed,
-/// deciding for itself what needs a person, and never asking.
+/// The names are the ones agents use for these four: asking before anything is changed,
+/// planning, deciding for itself what needs a person, and never asking.
+///
+/// Asking takes a mode that only reads, else the agent's default, else `agent`: Cursor's
+/// `agent` lets edits through and asks before it runs a command, the nearest it has. Not a
+/// mode named `ask`: Cursor's only answers questions, and refuses to change anything. Never
+/// asking falls back to `agent` too, so that leaving planning does not leave Cursor in `plan`.
 ///
 /// The mode is not all an agent goes by. Antigravity's own settings decide too: with
 /// `toolPermission` at `always-proceed` there, it never asks, whatever its mode.
@@ -141,11 +220,11 @@ enum Call {
 /// `settings.local.json`, which it reads too, still let some calls through unasked.
 fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
     let names: &[&str] = match supervision {
-        Supervision::Ask => &["read-only", "ask", "default"],
+        Supervision::Ask => &["read-only", "default", "agent"],
         // A planning mode of its own if it has one; else it asks, which keeps it from acting.
-        Supervision::Plan => &["plan", "read-only", "ask", "default"],
+        Supervision::Plan => PLANNING_MODES,
         Supervision::Auto => &["agent", "auto"],
-        Supervision::Bypass => &["agent-full-access", "full-access"],
+        Supervision::Bypass => &["agent-full-access", "full-access", "agent"],
     };
     // The first of the names it has, in the order above: the closest match first.
     let has = |name: &&&str| offered.iter().any(|mode| mode == **name);
@@ -156,16 +235,40 @@ fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
         .map(String::as_str)
 }
 
+/// The modes that keep an agent from acting: one that plans, one that only reads, or one that
+/// asks first. Supervision [`Supervision::Plan`] takes the first of them the agent has, and an
+/// agent asked for words alone is held to them (`Conversation::cannot_be_held_back`).
+const PLANNING_MODES: &[&str] = &["plan", "read-only", "ask", "default"];
+
 /// The efforts from least to most, as agents name them. Some offer less than these, and
-/// some a step below the lowest Swarmed has.
-const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+/// some a step or two below the lowest Swarmed has: `none` thinks not at all.
+const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/// Where `none` stands among [`EFFORTS`]: below every effort a session can ask for.
+const NO_THINKING: usize = 0;
+
+/// Other names agents give a step of [`EFFORTS`]: Cursor's `extra-high` is `xhigh`.
+const EFFORT_ALIASES: [(&str, &str); 1] = [("extra-high", "xhigh")];
+
+/// Where an effort by the agent's `name` for it stands among [`EFFORTS`], if it is one.
+fn effort_rank(name: &str) -> Option<usize> {
+    let alias = EFFORT_ALIASES.iter().find(|(alias, _)| *alias == name);
+    let name = alias.map_or(name, |(_, known)| known);
+    EFFORTS.iter().position(|known| *known == name)
+}
 
 /// The agent's own effort that comes closest to `effort`, among the ones it `offered`: the
 /// same one if it has it, else the nearest below, else the nearest above.
 fn agent_effort(effort: Effort, offered: &[String]) -> Option<&str> {
-    let rank = |name: &str| EFFORTS.iter().position(|known| *known == name);
-    let wanted = rank(effort.as_str())?;
-    let known = || offered.iter().filter_map(|name| Some((rank(name)?, name)));
+    let wanted = effort_rank(effort.as_str())?;
+    // Not thinking at all is no effort of Swarmed's, so it is never the nearest.
+    let thinks = |(at, _): &(usize, &String)| *at > NO_THINKING;
+    let known = || {
+        offered
+            .iter()
+            .filter_map(|name| Some((effort_rank(name)?, name)))
+            .filter(thinks)
+    };
     let below = known()
         .filter(|(at, _)| *at <= wanted)
         .max_by_key(|(at, _)| *at);
@@ -175,17 +278,31 @@ fn agent_effort(effort: Effort, offered: &[String]) -> Option<&str> {
     below.or(above).map(|(_, name)| name.as_str())
 }
 
-/// The option Codex offers for quicker answers at a higher price, and the value that turns it on.
-const FAST_MODE: &str = "fast-mode";
-const FAST_ON: &str = "on";
+/// The options agents offer for quicker answers at a higher price: each with the value that
+/// turns it on, and the one that turns it off for a session that does not ask for it, where
+/// the agent keeps what another session set. Codex's, which stays as its own configuration has
+/// it, and Cursor's, which it has only for some models and keeps across sessions.
+const FAST_OPTIONS: [(&str, &str, Option<&str>); 2] =
+    [("fast-mode", "on", None), ("fast", "true", Some("false"))];
 
-/// What the agent's fast mode is set to: on, if the session asks for it and the agent has
-/// such a mode; otherwise nothing is set and the agent stays as it is.
-fn fast_value(wanted: bool, offered: &[String]) -> Option<&'static str> {
-    (wanted && offered.iter().any(|value| value == FAST_ON)).then_some(FAST_ON)
+/// The option and the value that put the agent's fast mode as the session asks, as the agent
+/// offers it in `options`: on if the session asks for it, off if it does not and the agent's
+/// stands on and is one to turn off. Otherwise nothing is set.
+fn fast_value(wanted: bool, options: &Value) -> Option<(&'static str, &'static str)> {
+    let value = |(id, on, off): (&'static str, &'static str, Option<&'static str>)| {
+        let offered = option_values(options, id);
+        let has = |value: &str| offered.iter().any(|offered| offered == value);
+        if wanted {
+            return has(on).then_some((id, on));
+        }
+        let standing = current_value(options, id) == Some(on);
+        off.filter(|off| standing && has(off)).map(|off| (id, off))
+    };
+    FAST_OPTIONS.into_iter().find_map(value)
 }
 
-/// The values the agent offers for its option `id`, from what it answers to opening a session.
+/// The values the agent offers for its option `id`, in what it says of its options: its answer
+/// to opening a session, or to setting one of them.
 fn option_values(opened: &Value, id: &str) -> Vec<String> {
     let options = opened.get("configOptions").and_then(Value::as_array);
     let named = |option: &&Value| str_of(option, "id") == Some(id);
@@ -202,6 +319,9 @@ struct PendingPermission {
     id: Value,
     allow: Option<String>,
     reject: Option<String>,
+    /// For Cursor presenting a plan (`on_plan`), the call that made it. Such a request is
+    /// answered with a word on the plan rather than one of the options a permission offers.
+    plan: Option<String>,
 }
 
 /// What one speaker in a conversation has said and done and not yet passed on: the agent
@@ -277,6 +397,20 @@ struct Conversation {
     failure: Option<String>,
     /// The modes of its own the agent offers, by id. Empty if it has none.
     modes: Vec<String>,
+    /// Where a plan the user approved stands, until the agent sets to work on it.
+    plan: Approval,
+    /// Since when messages have waited for the agent to answer setting its model, effort or
+    /// fast mode, if they do.
+    held_since: Option<tokio::time::Instant>,
+    /// How long messages wait for that at most: [`HOLD_LIMIT`], but for tests.
+    hold_limit: Duration,
+    /// The tokens a turn used in what the agent was asked before the prompt that carries it
+    /// on (`carry_out_plan`), added to the turn's when it ends.
+    carried: Option<Tokens>,
+    /// What the agent last said of its options and where they stand: its answer to opening
+    /// the conversation, or to the latest change of model that listed them. Effort and fast
+    /// are set from it.
+    options: Value,
     /// See [`AcpBackend::default_model`].
     default_model: Option<String>,
 }
@@ -310,6 +444,11 @@ impl Conversation {
             woken: false,
             failure: None,
             modes: vec![],
+            plan: Approval::None,
+            held_since: None,
+            hold_limit: HOLD_LIMIT,
+            carried: None,
+            options: Value::Null,
             default_model,
         }
     }
@@ -339,6 +478,9 @@ impl Conversation {
     async fn call(&mut self, call: Call, method: &str, params: Value) {
         self.next_id += 1;
         self.calls.insert(self.next_id, call);
+        if call.settles() && self.held_since.is_none() {
+            self.held_since = Some(tokio::time::Instant::now());
+        }
         let request =
             json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params });
         self.write(&request).await;
@@ -397,14 +539,26 @@ impl Conversation {
         if let Some(id) = str_of(result, "sessionId") {
             self.session_id = Some(id.to_string());
         }
-        let session_id = self.session_id.clone().unwrap_or_default();
+        self.options = result.clone();
+        self.emit_init();
+        self.set_mode().await;
+        // The model first: the effort and fast an agent offers can differ from model to model.
+        let model_set = if self.opened_on_another_model() {
+            self.restore_model().await
+        } else {
+            self.set_model(self.spec.model.clone()).await
+        };
+        if !model_set {
+            self.settle(false).await;
+        }
+    }
+
+    /// Says that the conversation is open, and what it runs on as far as is known yet.
+    fn emit_init(&self) {
+        let model = self.spec.model.clone();
         self.emit(AgentEvent::Init {
-            agent_session_id: session_id.clone(),
-            model: self
-                .spec
-                .model
-                .clone()
-                .unwrap_or_else(|| current_model(result)),
+            agent_session_id: self.session_id.clone().unwrap_or_default(),
+            model: model.unwrap_or_else(|| current_model(&self.options)),
             permission_mode: self.spec.supervision.as_str().to_string(),
             api_key_source: "agent".to_string(),
             mcp_servers: self.passed_servers(),
@@ -412,132 +566,194 @@ impl Conversation {
             slash_commands: vec![],
             capabilities: vec![],
         });
-        if let Some(applied) = self.applied(result) {
-            self.emit(applied);
-        }
-        self.set_mode().await;
-        self.set_effort(result).await;
-        self.set_fast(&option_values(result, FAST_MODE)).await;
-        if self.opened_on_another_model(result) {
-            self.restore_model().await;
-        } else {
-            self.set_model(self.spec.model.clone()).await;
-        }
-        self.send_queued().await;
     }
 
     /// Whether an earlier conversation was opened on a model other than the session's own.
-    fn opened_on_another_model(&self, result: &Value) -> bool {
+    fn opened_on_another_model(&self) -> bool {
         let wanted = self.spec.model.as_deref();
-        self.spec.resume.is_some() && wanted.is_some_and(|model| model != current_model(result))
+        let other = |model: &str| model != current_model(&self.options);
+        self.spec.resume.is_some() && wanted.is_some_and(other)
+    }
+
+    /// Asks the agent to set its option `id` to `value`, as `call`, and says whether it was
+    /// asked: it is not before the conversation is open.
+    async fn set_config(&mut self, call: Call, id: &str, value: &str) -> bool {
+        let Some(session_id) = self.session_id.clone() else {
+            return false;
+        };
+        let params = json!({ "sessionId": session_id, "configId": id, "value": value });
+        self.call(call, "session/set_config_option", params).await;
+        true
     }
 
     /// Puts an earlier conversation back on the session's model, holding everything else
-    /// until the agent has answered.
-    async fn restore_model(&mut self) {
-        let (Some(model), Some(session_id)) = (self.spec.model.clone(), self.session_id.clone())
-        else {
-            return;
+    /// until the agent has answered, and says whether it asked.
+    async fn restore_model(&mut self) -> bool {
+        let Some(model) = self.spec.model.clone() else {
+            return false;
         };
-        self.restoring = true;
-        let params = json!({ "sessionId": session_id, "configId": "model", "value": model });
-        self.call(Call::RestoreModel, "session/set_config_option", params)
-            .await;
+        self.restoring = self.set_config(Call::RestoreModel, "model", &model).await;
+        self.restoring
     }
 
-    async fn on_model_restored(&mut self) {
-        self.restoring = false;
-        self.own.text.clear();
+    /// Switches the open session to `model`, and says whether the agent was asked to. The
+    /// protocol has no way back to the agent's own default, so `None` only applies when the
+    /// session is next started, unless Swarmed has a default of its own for the agent, which
+    /// it switches to. Effort and fast follow once the agent has answered (`on_model_set`).
+    async fn set_model(&mut self, model: Option<String>) -> bool {
+        let model = model.or_else(|| self.default_model.clone());
+        self.spec.model.clone_from(&model);
+        let Some(model) = model else {
+            return false;
+        };
+        self.set_config(Call::SetModel, "model", &model).await
+    }
+
+    /// The agent's answer to a change of model, or to putting an earlier conversation back on
+    /// its own (`restored`). The options it lists are the ones it has on that model, which
+    /// effort and fast are set from. A model it refused leaves it on the one it was on, which
+    /// the session then runs on, and the messages that waited go all the same.
+    async fn on_model_set(&mut self, restored: bool, result: &Value, error: Option<&Value>) {
+        if restored {
+            // What it said on the model it reopened with is no longer so.
+            self.restoring = false;
+            self.own.text.clear();
+        }
+        if error.is_some() {
+            let current = current_model(&self.options);
+            self.spec.model = Some(current).filter(|model| !model.is_empty());
+        } else if result.get("configOptions").is_some() {
+            self.options = result.clone();
+        }
+        self.settle(true).await;
+    }
+
+    /// Sets effort and fast as the session asks, among what the agent last said it offers,
+    /// says what the conversation runs with, and lets go the messages that waited for that.
+    /// `model_set` is whether this follows a change of model: that is said even of a model
+    /// without effort, so that the effort of the one before is no longer taken for its own.
+    async fn settle(&mut self, model_set: bool) {
+        self.set_effort().await;
+        self.set_fast().await;
+        if let Some(applied) = self.applied(model_set) {
+            self.emit(applied);
+        }
         self.send_queued().await;
     }
 
+    /// Whether messages wait: the conversation is not open yet, or not yet on the model,
+    /// effort and fast the session runs with.
+    fn holding(&self) -> bool {
+        self.calls.values().any(|call| call.holds_messages())
+    }
+
+    /// Sends what waited, once nothing holds it: the prompt that carries out an approved plan
+    /// first, then the messages in the order they came.
     async fn send_queued(&mut self) {
-        if self.restoring {
+        if self.holding() {
             return;
+        }
+        self.held_since = None;
+        if self.plan == Approval::Due {
+            self.plan = Approval::None;
+            self.prompt(CARRY_OUT.to_string()).await;
         }
         while let Some(text) = self.queued.pop_front() {
             self.prompt(text).await;
         }
     }
 
-    /// What the conversation runs with once it is set up: the session's model and effort where
-    /// it chose them, else what the agent opened with. Nothing for an agent that has no effort.
-    fn applied(&self, opened: &Value) -> Option<AgentEvent> {
-        let option = effort_option(opened)?;
-        let offered = option_values(opened, option);
-        let chosen = self
-            .spec
-            .effort
-            .and_then(|effort| agent_effort(effort, &offered));
-        let effort = chosen.or_else(|| current_value(opened, option))?;
-        let model = self.spec.model.clone();
-        Some(AgentEvent::Applied {
-            model: model.unwrap_or_else(|| current_model(opened)),
-            effort: Some(effort.to_string()),
-        })
+    /// Whether something waits for the agent to answer setting its model, effort or fast mode.
+    fn waits(&self) -> bool {
+        let waiting = !self.queued.is_empty() || self.plan == Approval::Due;
+        self.held_since.is_some() && waiting
     }
 
-    /// Switches the open session to `model`. The protocol has no way back to the agent's own
-    /// default, so `None` only applies when the session is next started, unless Swarmed has a
-    /// default of its own for the agent, which it switches to.
-    async fn set_model(&mut self, model: Option<String>) {
-        let model = model.or_else(|| self.default_model.clone());
-        self.spec.model.clone_from(&model);
-        let (Some(model), Some(session_id)) = (model, self.session_id.clone()) else {
-            return;
-        };
-        let params = json!({ "sessionId": session_id, "configId": "model", "value": model });
-        self.call(Call::SetOption, "session/set_config_option", params)
-            .await;
+    /// When what waits stops waiting: [`HOLD_LIMIT`] after it began.
+    fn hold_ends(&self) -> tokio::time::Instant {
+        let since = self.held_since.unwrap_or_else(tokio::time::Instant::now);
+        since + self.hold_limit
+    }
+
+    /// Stops waiting for the agent to answer setting its model, effort or fast mode: what
+    /// waited goes, on whatever the agent runs with. An answer that comes later is not read.
+    async fn stop_holding(&mut self) {
+        self.calls.retain(|_, call| !call.settles());
+        self.restoring = false;
+        self.send_queued().await;
+    }
+
+    /// What the conversation runs with once it is set up: the session's model and effort where
+    /// it chose them, else what the agent says it has. Nothing for an agent that says nothing
+    /// of effort, unless its model was just set (see `settle`).
+    fn applied(&self, model_set: bool) -> Option<AgentEvent> {
+        let effort = self.effort_in_use();
+        let model = self.spec.model.clone();
+        let model = model.unwrap_or_else(|| current_model(&self.options));
+        let says = effort.is_some() || (model_set && !model.is_empty());
+        says.then_some(AgentEvent::Applied { model, effort })
+    }
+
+    /// The agent's option for effort, and its level nearest the one the session chose, if the
+    /// session chose one and the agent has a level Swarmed knows.
+    fn chosen_effort(&self) -> Option<(String, Option<String>)> {
+        let option = effort_option(&self.options)?;
+        let offered = option_values(&self.options, &option);
+        let effort = self.spec.effort;
+        let chosen = effort.and_then(|effort| agent_effort(effort, &offered).map(String::from));
+        Some((option, chosen))
+    }
+
+    /// The effort the conversation runs with: the agent's nearest to the session's, else the
+    /// agent's own.
+    fn effort_in_use(&self) -> Option<String> {
+        let (option, chosen) = self.chosen_effort()?;
+        chosen.or_else(|| current_value(&self.options, &option).map(String::from))
     }
 
     /// Sets how hard the agent's model thinks, to the level of its own nearest the one chosen
     /// for the session. An agent that offers no such choice, or a session without one, is left
     /// at the agent's default.
-    async fn set_effort(&mut self, opened: &Value) {
-        let Some(option) = effort_option(opened) else {
-            return;
-        };
-        let offered = option_values(opened, option);
-        let effort = self.spec.effort;
-        let effort = effort.and_then(|effort| agent_effort(effort, &offered));
-        let (Some(effort), Some(session_id)) = (effort, self.session_id.clone()) else {
-            return;
-        };
-        let params = json!({ "sessionId": session_id, "configId": option, "value": effort });
-        self.call(Call::SetOption, "session/set_config_option", params)
-            .await;
+    async fn set_effort(&mut self) {
+        if let Some((option, Some(effort))) = self.chosen_effort() {
+            self.set_config(Call::Settle, &option, &effort).await;
+        }
     }
 
     /// Turns the agent's fast mode on, if the session asks for it and the agent offers one.
     /// A session that does not ask leaves the agent as its own configuration has it.
-    async fn set_fast(&mut self, offered: &[String]) {
-        let value = fast_value(self.spec.fast, offered);
-        let (Some(value), Some(session_id)) = (value, self.session_id.clone()) else {
-            return;
-        };
-        let params = json!({ "sessionId": session_id, "configId": FAST_MODE, "value": value });
-        self.call(Call::SetOption, "session/set_config_option", params)
-            .await;
+    async fn set_fast(&mut self) {
+        if let Some((option, on)) = fast_value(self.spec.fast, &self.options) {
+            self.set_config(Call::Settle, option, on).await;
+        }
     }
 
     /// Puts the agent into the mode of its own that matches the session's supervision, if it
     /// has modes and one of them matches. An agent without modes is supervised from here alone.
     async fn set_mode(&mut self) {
-        let mode = agent_mode(self.spec.supervision, &self.modes).map(String::from);
-        let (Some(mode), Some(session_id)) = (mode, self.session_id.clone()) else {
-            return;
-        };
-        let params = json!({ "sessionId": session_id, "configId": "mode", "value": mode });
-        self.call(Call::SetOption, "session/set_config_option", params)
-            .await;
+        let mode = agent_mode(self.supervision(), &self.modes).map(String::from);
+        if let Some(mode) = mode {
+            self.set_config(Call::SetOption, "mode", &mode).await;
+        }
+    }
+
+    /// The supervision the agent is held to: the session's, but planning for one that is
+    /// wanted for words only, whatever it was started with.
+    fn supervision(&self) -> Supervision {
+        if self.spec.words_only {
+            Supervision::Plan
+        } else {
+            self.spec.supervision
+        }
     }
 
     /// Whether the agent is wanted for words only and would act without asking all the same:
     /// it has modes of its own and none of them is one that plans, reads or asks. Swarmed
-    /// refuses what such an agent asks for, but in the mode it is in it may never ask.
+    /// refuses what such an agent asks for, but in the mode it is in it may never ask. Only
+    /// [`PLANNING_MODES`] hold it back: Cursor's `agent` asks before a command, but edits
+    /// unasked.
     fn cannot_be_held_back(&self) -> bool {
-        let held = agent_mode(self.spec.supervision, &self.modes).is_some();
+        let held = agent_mode(Supervision::Plan, &self.modes).is_some();
         self.spec.words_only && !self.modes.is_empty() && !held
     }
 
@@ -545,7 +761,7 @@ impl Conversation {
     /// An agent with modes of its own has already let through what it finds safe, so in auto
     /// mode what still reaches Swarmed is what it wants a person to see.
     fn allows_unasked(&self) -> bool {
-        match self.spec.supervision {
+        match self.supervision() {
             Supervision::Bypass => true,
             Supervision::Auto => agent_mode(Supervision::Auto, &self.modes).is_none(),
             Supervision::Ask | Supervision::Plan => false,
@@ -556,8 +772,7 @@ impl Conversation {
         let Some(session_id) = self.session_id.clone().filter(|_| !self.replaying) else {
             return self.queued.push_back(text);
         };
-        let opening = |call: &Call| matches!(call, Call::OpenSession | Call::RestoreModel);
-        if self.restoring || self.calls.values().any(opening) {
+        if self.holding() {
             return self.queued.push_back(text);
         }
         // Whatever it was doing by itself is part of the turn that starts now.
@@ -656,8 +871,12 @@ impl Conversation {
         let result = message.get("result").unwrap_or(&Value::Null);
         match (call, error) {
             (Call::SetOption, _) => {}
-            (Call::RestoreModel, _) => self.on_model_restored().await,
-            (Call::Prompt, error) => self.on_turn_end(result, error.map(error_text)),
+            (Call::Settle, _) => self.send_queued().await,
+            (Call::SetModel | Call::RestoreModel, error) => {
+                self.on_model_set(call == Call::RestoreModel, result, error)
+                    .await;
+            }
+            (Call::Prompt, error) => self.on_turn_end(result, error.map(error_text)).await,
             (Call::Initialize, Some(error)) => self.failure = Some(error_text(error)),
             (Call::OpenSession, Some(error)) => self.failure = Some(not_opened(error)),
             (Call::Initialize, None) => {
@@ -671,15 +890,48 @@ impl Conversation {
         }
     }
 
-    fn on_turn_end(&mut self, result: &Value, error: Option<String>) {
+    async fn on_turn_end(&mut self, result: &Value, error: Option<String>) {
         let finished = error.is_none() && str_of(result, "stopReason") == Some("end_turn");
         let tokens = usage::result_tokens(result);
+        let approved = matches!(std::mem::take(&mut self.plan), Approval::InTurn(_));
+        if finished && approved && self.supervision() != Supervision::Plan {
+            self.carried = added(self.carried.take(), tokens);
+            return self.carry_out_plan().await;
+        }
+        if finished && approved {
+            // The session leaves planning only after this: the plan is carried out then.
+            self.plan = Approval::AfterTurn;
+        }
         self.finish_turn(!finished, error, tokens);
+    }
+
+    /// Has the agent carry out the plan approved in the turn it just ended without setting to
+    /// work on it, as Cursor does: its own app starts a turn of its own for that, by a request
+    /// the protocol does not have. Here it goes on in the same turn, as Claude Code goes on
+    /// once its plan is approved, told so by Swarmed: the user said nothing. What it said up
+    /// to now is passed on whole first.
+    async fn carry_out_plan(&mut self) {
+        self.flush_text(None);
+        self.plan = Approval::Due;
+        self.send_queued().await;
+    }
+
+    /// Carries out a plan approved in a turn that ended while the session still planned, now
+    /// that it no longer does, unless the agent has been asked something since.
+    async fn plan_after_turn(&mut self) {
+        if self.plan != Approval::AfterTurn || self.supervision() == Supervision::Plan {
+            return;
+        }
+        self.plan = Approval::None;
+        if !self.in_turn() {
+            self.carry_out_plan().await;
+        }
     }
 
     /// Reports a turn as over: what was said in it whole, how full the window is, how it
     /// ended, and the tokens it used, where the agent said.
     fn finish_turn(&mut self, is_error: bool, error: Option<String>, tokens: Option<Tokens>) {
+        let tokens = added(self.carried.take(), tokens);
         self.flush_text(None);
         let said = self.children.flush_all();
         self.emit_all(said);
@@ -707,18 +959,26 @@ impl Conversation {
         });
     }
 
-    /// The agent asks for something. Only permission requests are answered with a decision.
+    /// The agent asks for something. Only permission requests and Cursor's plans are answered
+    /// with a decision.
     async fn on_request(&mut self, id: &Value, method: &str, params: &Value) {
-        if method != "session/request_permission" {
-            let error = json!({ "code": METHOD_NOT_FOUND, "message": "not supported by Swarmed" });
-            return self
-                .write(&json!({ "jsonrpc": "2.0", "id": id, "error": error }))
-                .await;
+        match method {
+            "session/request_permission" => self.on_permission(id, params).await,
+            CREATE_PLAN => self.on_plan(id, params).await,
+            _ => {
+                let error =
+                    json!({ "code": METHOD_NOT_FOUND, "message": "not supported by Swarmed" });
+                self.write(&json!({ "jsonrpc": "2.0", "id": id, "error": error }))
+                    .await;
+            }
         }
+    }
+
+    /// The agent asks permission to use a tool.
+    async fn on_permission(&mut self, id: &Value, params: &Value) {
         let pending = pending_permission(id, params);
-        // Plan mode is Claude Code's own; here it asks, which is the closest there is.
         if self.allows_unasked() {
-            return self.answer(&pending, true).await;
+            return self.answer(&pending, true, None).await;
         }
         // A sub-agent's request is answered where its starter's are, naming the sub-agent.
         let tool = params.get("toolCall").unwrap_or(&Value::Null);
@@ -766,29 +1026,87 @@ impl Conversation {
         details
     }
 
-    async fn answer(&mut self, pending: &PendingPermission, allow: bool) {
-        let option = if allow {
-            &pending.allow
-        } else {
-            &pending.reject
+    /// Cursor presents the plan it made in its plan mode, and waits until it is approved or
+    /// turned down. It is shown as Claude Code's is: by the call front ends know a plan by
+    /// ([`PLAN_TOOL`]), in place of Cursor's own "Create Plan" call, and asked about under
+    /// that name, which the core and front ends act on: approving it ends plan mode.
+    async fn on_plan(&mut self, id: &Value, params: &Value) {
+        let call = str_of(params, "toolCallId").unwrap_or_default();
+        let pending = PendingPermission {
+            id: id.clone(),
+            allow: None,
+            reject: None,
+            plan: Some(call.to_string()),
         };
-        let outcome = option.as_ref().map_or_else(
-            || json!({ "outcome": "cancelled" }),
-            |option| json!({ "outcome": "selected", "optionId": option }),
-        );
+        let input = json!({ "plan": str_of(params, "plan").unwrap_or_default() });
+        if !call.is_empty() {
+            self.present_plan(call, &input);
+        }
+        if self.allows_unasked() {
+            return self.answer(&pending, true, None).await;
+        }
+        let said = |key: &str| str_of(params, key).filter(|said| !said.trim().is_empty());
+        let description = said("overview").or_else(|| said("name")).map(String::from);
+        self.flush_text(None);
+        let request_id = id.to_string();
+        self.emit(AgentEvent::PermissionRequest {
+            request_id: request_id.clone(),
+            tool_name: PLAN_TOOL.to_string(),
+            input,
+            description,
+        });
+        self.permissions.insert(request_id, pending);
+    }
+
+    /// Shows Cursor's call `call` that made the plan `input` holds as the call front ends know
+    /// a plan by. It was held back until now (`on_tool`), so that the plan is shown once.
+    fn present_plan(&mut self, call: &str, input: &Value) {
+        if self.own.open.contains_key(call) {
+            return;
+        }
+        let held = self.own.unannounced.remove(call);
+        let known = held.unwrap_or_else(|| json!({ "toolCallId": call }));
+        self.own.open.insert(call.to_string(), known);
+        self.flush_text(None);
+        self.emit(AgentEvent::ToolUse {
+            id: call.to_string(),
+            name: PLAN_TOOL.to_string(),
+            input: input.clone(),
+        });
+    }
+
+    /// Answers a request the agent waits on: allowed or not, and for a plan, why not, which
+    /// the agent is shown.
+    async fn answer(&mut self, pending: &PendingPermission, allow: bool, reason: Option<&str>) {
+        let outcome = match &pending.plan {
+            Some(call) => self.plan_answered(call, allow, reason),
+            None => option_outcome(pending, allow),
+        };
         let response =
             json!({ "jsonrpc": "2.0", "id": pending.id, "result": { "outcome": outcome } });
         self.write(&response).await;
     }
 
-    async fn decide(&mut self, request_id: &str, allow: bool) {
+    /// The answer to the plan the agent presented by `call`. One approved in a turn is carried
+    /// out by the end of that turn, if the agent has not set to work on it by then.
+    fn plan_answered(&mut self, call: &str, allow: bool, reason: Option<&str>) -> Value {
+        self.plan = Approval::None;
+        if allow && self.in_turn() {
+            self.plan = Approval::InTurn(call.to_string());
+        }
+        plan_outcome(allow, reason)
+    }
+
+    async fn decide(&mut self, request_id: &str, allow: bool, reason: Option<&str>) {
         if let Some(pending) = self.permissions.remove(request_id) {
-            self.answer(&pending, allow).await;
+            self.answer(&pending, allow, reason).await;
         }
     }
 
     /// Stops the turn. The protocol wants every waiting permission request answered as cancelled.
+    /// A plan approved in it is no longer carried out.
     async fn cancel(&mut self) {
+        self.plan = Approval::None;
         let waiting: Vec<PendingPermission> = self.permissions.drain().map(|(_, p)| p).collect();
         for pending in waiting {
             let cancelled = json!({ "outcome": { "outcome": "cancelled" } });
@@ -808,9 +1126,10 @@ impl Conversation {
         }
     }
 
-    /// Whether a message of the user's is being answered.
+    /// Whether a message of the user's is being answered, which goes on until the agent is
+    /// told to carry out a plan approved in it.
     fn in_turn(&self) -> bool {
-        self.calls.values().any(|call| *call == Call::Prompt)
+        self.plan == Approval::Due || self.calls.values().any(|call| *call == Call::Prompt)
     }
 
     /// Ends what the agent did by itself, the way a turn ends: its words whole, then that it
@@ -888,6 +1207,10 @@ impl Conversation {
             "tool_call" | "tool_call_update" => self.on_tool(update, None),
             "usage_update" => self.on_usage(update),
             "subagent_update" | "session_message" => self.on_children(update),
+            "subagent_spawned" | "subagent_state_update" => {
+                let events = self.children.cursor(update);
+                self.emit_for_children(events);
+            }
             // Thoughts, plans, mode and command lists are not shown yet.
             _ => {}
         }
@@ -999,10 +1322,16 @@ impl Conversation {
         let status = str_of(update, "status").unwrap_or_default();
         let ended = status == "completed" || status == "failed";
         self.printed.heard(id, update);
+        let new = str_of(update, "sessionUpdate") == Some("tool_call");
+        let other = matches!(&self.plan, Approval::InTurn(plan) if plan != id);
+        if new && child.is_none() && other && !makes_plan(update) {
+            // It sets to work on its own: the plan approved is under way.
+            self.plan = Approval::None;
+        }
         let Some(voice) = self.voice(child) else {
             return;
         };
-        if str_of(update, "sessionUpdate") == Some("tool_call") {
+        if new {
             voice.open.remove(id);
             voice.unannounced.insert(id.to_string(), update.clone());
         } else if let Some(known) = voice.tool_mut(id) {
@@ -1010,7 +1339,10 @@ impl Conversation {
         } else if !ended {
             voice.unannounced.insert(id.to_string(), update.clone());
         }
-        let has_input = voice.unannounced.get(id).and_then(raw_input).is_some();
+        // Cursor's call that makes a plan is shown once the plan is presented (`on_plan`).
+        let shown_later = |tool: &&Value| makes_plan(tool);
+        let held = voice.unannounced.get(id).filter(|tool| !shown_later(tool));
+        let has_input = held.and_then(raw_input).is_some();
         if ended || has_input {
             self.announce_tool(id, child);
         }
@@ -1025,7 +1357,11 @@ impl Conversation {
         let printed = self.printed.take(id);
         let tool = self.voice(child).and_then(|voice| voice.open.remove(id));
         let mut taking = Taking::default();
-        let content = tool_output(update, printed, &mut taking);
+        let handed_back = child
+            .is_none()
+            .then(|| self.children.handed_back(id, update))
+            .flatten();
+        let content = handed_back.unwrap_or_else(|| tool_output(update, printed, &mut taking));
         let result = AgentEvent::ToolResult {
             tool_use_id: id.to_string(),
             content,
@@ -1075,20 +1411,34 @@ impl Conversation {
         self.emit_by(child, shown);
     }
 
+    /// A message of the user's. A plan approved before is carried out by what they say now,
+    /// not by Swarmed.
+    async fn on_user_message(&mut self, text: String) {
+        if self.plan == Approval::AfterTurn {
+            self.plan = Approval::None;
+        }
+        self.prompt(text).await;
+    }
+
     async fn on_command(&mut self, command: AgentCommand) {
         match command {
-            AgentCommand::UserMessage(text) => self.prompt(text).await,
+            AgentCommand::UserMessage(text) => self.on_user_message(text).await,
             // No agent that speaks ACP puts questions this way; one that did is let go ahead.
             AgentCommand::Allow { request_id } | AgentCommand::Answer { request_id, .. } => {
-                self.decide(&request_id, true).await;
+                self.decide(&request_id, true, None).await;
             }
-            AgentCommand::Deny { request_id, .. } => self.decide(&request_id, false).await,
+            AgentCommand::Deny { request_id, reason } => {
+                self.decide(&request_id, false, Some(&reason)).await;
+            }
             AgentCommand::Interrupt => self.cancel().await,
-            AgentCommand::SetModel(model) => self.set_model(model).await,
+            AgentCommand::SetModel(model) => {
+                self.set_model(model).await;
+            }
             // Applied here, when the agent asks, and by the agent itself if it has modes.
             AgentCommand::SetSupervision(supervision) => {
                 self.spec.supervision = supervision;
                 self.set_mode().await;
+                self.plan_after_turn().await;
             }
             // The protocol has no way to let a call return while its work goes on.
             AgentCommand::SendToBackground { tool_use_id } => {
@@ -1150,6 +1500,11 @@ impl Conversation {
 /// it is thinking, before it counts as done with it.
 const QUIET: Duration = Duration::from_secs(20);
 
+/// How long messages wait at most for the agent to answer setting its model, effort or fast
+/// mode. One that never answers would otherwise hold them for ever: after this they go, on
+/// whatever it runs with.
+const HOLD_LIMIT: Duration = Duration::from_secs(30);
+
 /// Runs a session until the agent exits or cannot be set up, then reports how it ended.
 async fn drive(
     mut session: Conversation,
@@ -1201,6 +1556,10 @@ async fn step(
         () = tokio::time::sleep(QUIET), if session.woken && session.permissions.is_empty() => {
             session.end_own_turn(false, None);
         }
+        // It has not answered setting its model, effort or fast mode in all that time.
+        () = tokio::time::sleep_until(session.hold_ends()), if session.waits() => {
+            session.stop_holding().await;
+        }
     }
     true
 }
@@ -1249,16 +1608,69 @@ fn initialize_params() -> Value {
         // of all it sends besides, so that is not declared. ACP v2's `state_update.background`
         // and `terminal/cancel` are the way, once codex-acp sends them to a client like this
         // one.
+        //
+        // Cursor reads only `_meta` here: its SDK drops the protocol's `subagents`, so it tells
+        // of sub-agents only a client that says `_meta.subagents`. With
+        // `parameterizedModelPicker` it lists its models by their plain names and offers effort
+        // and fast as options of their own, which change with the model (`on_model_set`);
+        // without it every pairing of a model with an effort is a model of its own, and it
+        // refuses one it did not list.
         "clientCapabilities": {
             "fs": { "readTextFile": false, "writeTextFile": false },
             "terminal": false,
             "subagents": {},
-            "_meta": { "opencode/child-session-updates": true },
+            "_meta": {
+                "opencode/child-session-updates": true,
+                "subagents": true,
+                "parameterizedModelPicker": true,
+            },
         },
         // No `clientInfo`, on purpose: Grok Build hands every call of a client that says who
         // it is to its own auto-review, which decides commands without asking, and asks in its
         // ask mode only a client that does not (tried with Grok Build 1.0.92).
     })
+}
+
+/// Two counts of tokens added up, where either is known.
+fn added(one: Option<Tokens>, other: Option<Tokens>) -> Option<Tokens> {
+    let (Some(one), Some(other)) = (one, other) else {
+        return one.or(other);
+    };
+    Some(Tokens {
+        input: one.input + other.input,
+        output: one.output + other.output,
+    })
+}
+
+/// The answer to a permission request: the option it offered for going ahead once, or for
+/// not this time, else cancelled.
+fn option_outcome(pending: &PendingPermission, allow: bool) -> Value {
+    let option = if allow {
+        &pending.allow
+    } else {
+        &pending.reject
+    };
+    option.as_ref().map_or_else(
+        || json!({ "outcome": "cancelled" }),
+        |option| json!({ "outcome": "selected", "optionId": option }),
+    )
+}
+
+/// The answer to a plan Cursor presented: accepted, or rejected with why, which it is shown.
+/// Without a reason it says the user rejected it.
+fn plan_outcome(allow: bool, reason: Option<&str>) -> Value {
+    if allow {
+        return json!({ "outcome": "accepted" });
+    }
+    match reason.filter(|reason| !reason.trim().is_empty()) {
+        Some(reason) => json!({ "outcome": "rejected", "reason": reason }),
+        None => json!({ "outcome": "rejected" }),
+    }
+}
+
+/// Whether `tool` is Cursor's call that makes a plan.
+fn makes_plan(tool: &Value) -> bool {
+    tool.pointer("/rawInput/_toolName").and_then(Value::as_str) == Some(PLAN_CALL)
 }
 
 fn str_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -1282,13 +1694,21 @@ fn not_opened(error: &Value) -> String {
     )
 }
 
-/// The options agents name their effort by: Codex's and Grok Build's, and Antigravity's.
+/// What agents name their option for effort, for one that does not file it under ACP's
+/// `thought_level` category: Codex's and Grok Build's, and Antigravity's.
 const EFFORT_OPTIONS: [&str; 2] = ["reasoning_effort", "thought_level"];
 
-/// The one of those a conversation has, if any.
-fn effort_option(opened: &Value) -> Option<&'static str> {
+/// The option a conversation sets its effort with, if it has one: the one the agent files
+/// under ACP's `thought_level` category, whatever its id (Cursor's differs from model to
+/// model: `reasoning_effort`, `reasoning`, `effort`), else one of [`EFFORT_OPTIONS`] it has.
+fn effort_option(opened: &Value) -> Option<String> {
+    let options = opened.get("configOptions").and_then(Value::as_array);
+    let thought = |option: &&Value| str_of(option, "category") == Some("thought_level");
+    let filed = options.and_then(|options| options.iter().find(thought));
     let has = |id: &&str| current_value(opened, id).is_some();
-    EFFORT_OPTIONS.into_iter().find(has)
+    let id = filed.and_then(|option| str_of(option, "id"));
+    id.or_else(|| EFFORT_OPTIONS.into_iter().find(has))
+        .map(String::from)
 }
 
 /// What one of a conversation's options stands at when it opens, if the agent says.
@@ -1325,6 +1745,7 @@ fn pending_permission(id: &Value, params: &Value) -> PendingPermission {
         id: id.clone(),
         allow: option_of(["allow_once", "allow_always"]),
         reject: option_of(["reject_once", "reject_always"]),
+        plan: None,
     }
 }
 
@@ -1524,14 +1945,24 @@ mod tests {
 
     #[test]
     fn fast_mode_is_turned_on_only_when_asked_for_and_offered() {
-        let opened = json!({ "configOptions": [
+        let codex = json!({ "configOptions": [
             { "id": "fast-mode", "options": [{ "value": "off" }, { "value": "on" }] },
         ]});
-        let offered = option_values(&opened, FAST_MODE);
-        assert_eq!(fast_value(true, &offered), Some("on"));
-        assert_eq!(fast_value(false, &offered), None);
-        // An agent without the mode is not asked for it.
-        assert_eq!(fast_value(true, &option_values(&opened, "mode")), None);
+        assert_eq!(fast_value(true, &codex), Some(("fast-mode", "on")));
+        assert_eq!(fast_value(false, &codex), None);
+        // Cursor's, on a model that has it: its values are words for true and false.
+        let cursor = json!({ "configOptions": [
+            { "id": "fast", "currentValue": "false",
+              "options": [{ "value": "false" }, { "value": "true" }] },
+        ]});
+        assert_eq!(fast_value(true, &cursor), Some(("fast", "true")));
+        assert_eq!(fast_value(false, &cursor), None);
+        // An agent without the mode, or one that cannot be turned on, is not asked for it.
+        assert_eq!(fast_value(true, &json!({ "configOptions": [] })), None);
+        let off_only = json!({ "configOptions": [
+            { "id": "fast", "options": [{ "value": "false" }] },
+        ]});
+        assert_eq!(fast_value(true, &off_only), None);
     }
 
     #[test]
@@ -1565,6 +1996,34 @@ mod tests {
     }
 
     #[test]
+    fn cursor_runs_as_agent_unless_it_plans() {
+        // Its `ask` only answers questions and refuses to edit, and its `agent` asks before a
+        // command, so asking, auto and never asking all run it as `agent`.
+        let modes = ["agent", "plan", "ask"].map(String::from);
+        assert_eq!(agent_mode(Supervision::Ask, &modes), Some("agent"));
+        assert_eq!(agent_mode(Supervision::Plan, &modes), Some("plan"));
+        assert_eq!(agent_mode(Supervision::Auto, &modes), Some("agent"));
+        assert_eq!(agent_mode(Supervision::Bypass, &modes), Some("agent"));
+    }
+
+    #[test]
+    fn only_a_mode_that_plans_reads_or_asks_holds_an_agent_to_words() {
+        let held = |modes: &[&str]| {
+            let modes: Vec<String> = modes.iter().map(ToString::to_string).collect();
+            agent_mode(Supervision::Plan, &modes).map(String::from)
+        };
+        // Cursor is held in `plan`, never in `agent`, which asks only before commands.
+        assert_eq!(held(&["agent", "plan", "ask"]).as_deref(), Some("plan"));
+        assert_eq!(held(&["agent", "ask"]).as_deref(), Some("ask"));
+        assert_eq!(held(&["agent"]), None);
+        assert_eq!(held(&["agent", "auto", "agent-full-access"]), None);
+        // Every mode that holds one is one planning takes.
+        for mode in PLANNING_MODES {
+            assert_eq!(held(&["agent", mode]).as_deref(), Some(*mode));
+        }
+    }
+
+    #[test]
     fn effort_is_matched_to_the_nearest_level_the_agent_offers() {
         let levels = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
         let codex = levels(&["minimal", "low", "medium", "high"]);
@@ -1580,6 +2039,64 @@ mod tests {
         // An agent with no such choice, or with names nobody knows, is left alone.
         assert_eq!(agent_effort(Effort::High, &[]), None);
         assert_eq!(agent_effort(Effort::High, &levels(&["turbo"])), None);
+    }
+
+    #[test]
+    fn cursors_names_for_efforts_are_placed_among_the_others() {
+        let levels = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        // `extra-high` is `xhigh` by another name.
+        let cursor = levels(&["none", "low", "medium", "high", "extra-high"]);
+        assert_eq!(agent_effort(Effort::Xhigh, &cursor), Some("extra-high"));
+        assert_eq!(agent_effort(Effort::Max, &cursor), Some("extra-high"));
+        assert_eq!(agent_effort(Effort::High, &cursor), Some("high"));
+        assert_eq!(agent_effort(Effort::Low, &cursor), Some("low"));
+        // `none` thinks less than `minimal`.
+        assert_eq!(
+            agent_effort(Effort::Low, &levels(&["none", "minimal"])),
+            Some("minimal")
+        );
+        assert_eq!(effort_rank("none"), Some(0));
+        assert!(effort_rank("none") < effort_rank("minimal"));
+        assert_eq!(effort_rank("extra-high"), effort_rank("xhigh"));
+        // Another of Cursor's ladders.
+        let other = levels(&["low", "medium", "high", "max"]);
+        assert_eq!(agent_effort(Effort::Xhigh, &other), Some("high"));
+        assert_eq!(agent_effort(Effort::Max, &other), Some("max"));
+    }
+
+    #[test]
+    fn the_effort_option_is_the_one_filed_as_thought_level_whatever_its_id() {
+        for id in ["reasoning_effort", "reasoning", "effort"] {
+            let cursor = json!({ "configOptions": [
+                { "id": "model", "category": "model", "currentValue": "gpt-5.5" },
+                { "id": id, "category": "thought_level", "currentValue": "medium",
+                  "options": [{ "value": "low" }, { "value": "medium" }] },
+                { "id": "fast", "currentValue": "false" },
+            ]});
+            assert_eq!(effort_option(&cursor).as_deref(), Some(id), "{id}");
+        }
+        // One by its category comes before one only named like it.
+        let both = json!({ "configOptions": [
+            { "id": "reasoning_effort", "currentValue": "high" },
+            { "id": "effort", "category": "thought_level", "currentValue": "low" },
+        ]});
+        assert_eq!(effort_option(&both).as_deref(), Some("effort"));
+        // Without the category, a name agents use: Codex's, and Antigravity's.
+        let codex = json!({ "configOptions": [
+            { "id": "reasoning_effort", "currentValue": "medium" },
+        ]});
+        assert_eq!(effort_option(&codex).as_deref(), Some("reasoning_effort"));
+        let antigravity = json!({ "configOptions": [
+            { "id": "thought_level", "currentValue": "high" },
+        ]});
+        assert_eq!(
+            effort_option(&antigravity).as_deref(),
+            Some("thought_level")
+        );
+        // A model without effort has none.
+        let auto = json!({ "configOptions": [{ "id": "model", "currentValue": "auto" }] });
+        assert_eq!(effort_option(&auto), None);
+        assert_eq!(effort_option(&json!({})), None);
     }
 
     /// What Grok Build 1.0.92 answers to `session/new`, trimmed.
@@ -1620,7 +2137,7 @@ mod tests {
         ] {
             assert_eq!(agent_mode(supervision, &modes), None, "{supervision:?}");
         }
-        assert_eq!(effort_option(&opened), Some("reasoning_effort"));
+        assert_eq!(effort_option(&opened).as_deref(), Some("reasoning_effort"));
         assert_eq!(current_value(&opened, "reasoning_effort"), Some("high"));
         let offered = option_values(&opened, "reasoning_effort");
         let grok = |effort| agent_effort(effort, &offered);
@@ -1670,6 +2187,36 @@ mod tests {
         assert!(params.get("clientCapabilities").is_some(), "{params}");
         // Grok Build asks a client that says who it is nothing: its own reviewer decides.
         assert!(params.get("clientInfo").is_none(), "{params}");
+        // Sub-agents as the protocol has them, as OpenCode tells of them, and as Cursor does,
+        // which reads only `_meta`.
+        let capabilities = &params["clientCapabilities"];
+        assert_eq!(capabilities["subagents"], json!({}));
+        let meta = &capabilities["_meta"];
+        assert_eq!(meta["opencode/child-session-updates"], json!(true));
+        assert_eq!(meta["subagents"], json!(true));
+        // Cursor's models by their plain names, with effort and fast as options of their own.
+        assert_eq!(meta["parameterizedModelPicker"], json!(true));
+    }
+
+    #[test]
+    fn a_plan_is_accepted_or_rejected_with_why() {
+        assert_eq!(plan_outcome(true, None), json!({ "outcome": "accepted" }));
+        assert_eq!(
+            plan_outcome(false, Some("Write it in Rust.")),
+            json!({ "outcome": "rejected", "reason": "Write it in Rust." })
+        );
+        // Without a reason Cursor says the user rejected it.
+        assert_eq!(
+            plan_outcome(false, Some("  ")),
+            json!({ "outcome": "rejected" })
+        );
+        assert_eq!(plan_outcome(false, None), json!({ "outcome": "rejected" }));
+        // Cursor's call that makes the plan is told by the name in its arguments.
+        let call = json!({ "title": "Create Plan", "rawInput": { "_toolName": "createPlan" } });
+        assert!(makes_plan(&call));
+        assert!(!makes_plan(
+            &json!({ "title": "Create Plan", "rawInput": {} })
+        ));
     }
 
     #[test]
@@ -1853,5 +2400,228 @@ mod tests {
         ]});
         assert_eq!(current_model(&result), "openrouter/some/model");
         assert_eq!(current_model(&json!({})), "");
+    }
+
+    #[test]
+    fn fast_mode_is_turned_off_only_where_the_agent_keeps_it_from_another_session() {
+        let cursor = |standing: &str| {
+            json!({ "configOptions": [
+                { "id": "fast", "currentValue": standing,
+                  "options": [{ "value": "false" }, { "value": "true" }] },
+            ]})
+        };
+        // Cursor keeps the last value set for each model: a session that does not ask turns it
+        // off where it stands on, and leaves it where it stands off.
+        assert_eq!(fast_value(false, &cursor("true")), Some(("fast", "false")));
+        assert_eq!(fast_value(false, &cursor("false")), None);
+        assert_eq!(fast_value(true, &cursor("true")), Some(("fast", "true")));
+        // Codex's stays as its own configuration has it.
+        let codex = json!({ "configOptions": [
+            { "id": "fast-mode", "currentValue": "on",
+              "options": [{ "value": "off" }, { "value": "on" }] },
+        ]});
+        assert_eq!(fast_value(false, &codex), None);
+    }
+
+    #[test]
+    fn not_thinking_at_all_is_never_the_nearest_effort() {
+        let levels = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(
+            agent_effort(Effort::Low, &levels(&["none", "medium"])),
+            Some("medium")
+        );
+        assert_eq!(agent_effort(Effort::Low, &levels(&["none"])), None);
+        // It stays on the ladder, below the rest.
+        assert_eq!(effort_rank("none"), Some(NO_THINKING));
+    }
+
+    #[test]
+    fn tokens_are_added_up_where_either_count_is_known() {
+        let tokens = |input, output| Some(Tokens { input, output });
+        assert_eq!(added(tokens(1, 2), tokens(10, 20)), tokens(11, 22));
+        assert_eq!(added(None, tokens(10, 20)), tokens(10, 20));
+        assert_eq!(added(tokens(1, 2), None), tokens(1, 2));
+        assert_eq!(added(None, None), None);
+    }
+
+    /// The scripted agent of the integration tests (`tests/fixtures/fake_acp_agent.py`), with
+    /// these settings.
+    fn scripted(env: &[(&str, &str)]) -> AcpBackend {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let script = manifest.join("tests/fixtures/fake_acp_agent.py");
+        let env = env
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()));
+        AcpBackend {
+            program: "python3".into(),
+            args: vec![script.to_string_lossy().into_owned()],
+            env: env.collect(),
+            default_model: None,
+        }
+    }
+
+    /// A conversation with the scripted agent under `supervision`, on `model` if any, whose
+    /// messages wait no longer than `hold_limit` for its options to be set.
+    fn talking(
+        env: &[(&str, &str)],
+        supervision: Supervision,
+        model: Option<&str>,
+        hold_limit: Duration,
+    ) -> AgentHandle {
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            supervision,
+            model: model.map(String::from),
+            ..SessionSpec::default()
+        };
+        scripted(env).launch(spec, hold_limit).expect("starts")
+    }
+
+    /// What the agent says up to and with the first event `last` picks.
+    async fn heard_until(
+        handle: &mut AgentHandle,
+        last: impl Fn(&AgentEvent) -> bool,
+    ) -> Vec<AgentEvent> {
+        let mut events: Vec<AgentEvent> = vec![];
+        while !events.last().is_some_and(&last) {
+            let next = tokio::time::timeout(Duration::from_secs(5), handle.events.recv());
+            events.push(
+                next.await
+                    .expect("the agent went quiet")
+                    .expect("it is there"),
+            );
+        }
+        events
+    }
+
+    /// What the agent says within `wait`.
+    async fn heard_within(handle: &mut AgentHandle, wait: Duration) -> Vec<AgentEvent> {
+        let mut events = vec![];
+        let until = tokio::time::Instant::now() + wait;
+        while let Ok(Some(event)) = tokio::time::timeout_at(until, handle.events.recv()).await {
+            events.push(event);
+        }
+        events
+    }
+
+    fn turn_done(event: &AgentEvent) -> bool {
+        matches!(event, AgentEvent::TurnDone { .. })
+    }
+
+    /// The pieces of the agent's own reply among `events`, joined.
+    fn streamed(events: &[AgentEvent]) -> String {
+        let piece = |event: &AgentEvent| match event {
+            AgentEvent::TextDelta { text } => Some(text.clone()),
+            _ => None,
+        };
+        events.iter().filter_map(piece).collect()
+    }
+
+    fn tell(handle: &AgentHandle, command: AgentCommand) {
+        handle.commands.send(command).expect("the agent listens");
+    }
+
+    /// Presents the scripted agent's plan in plan mode, and the id of the request it waits on.
+    async fn plan_asked(handle: &mut AgentHandle, prompt: &str) -> String {
+        tell(handle, AgentCommand::UserMessage(prompt.to_string()));
+        let asked = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+        let events = heard_until(handle, asked).await;
+        match events.last() {
+            Some(AgentEvent::PermissionRequest { request_id, .. }) => request_id.clone(),
+            other => panic!("not asked: {other:?}"),
+        }
+    }
+
+    const CURSOR: (&str, &str) = ("FAKE_ACP_CURSOR", "1");
+    const SHORT: Duration = Duration::from_millis(300);
+
+    #[tokio::test]
+    async fn messages_go_once_an_agent_has_not_answered_setting_its_model_for_long() {
+        let mute = ("FAKE_ACP_MUTE_OPTIONS", "model");
+        let mut handle = talking(&[mute], Supervision::Ask, Some("some/model"), SHORT);
+        tell(&handle, AgentCommand::UserMessage("hi".into()));
+        let events = heard_until(&mut handle, turn_done).await;
+        assert_eq!(streamed(&events), "echo: hi", "{events:?}");
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    #[tokio::test]
+    async fn a_plan_whose_carrying_out_waits_is_never_carried_out_once_stopped() {
+        let mute = ("FAKE_ACP_MUTE_OPTIONS", "model");
+        let mut handle = talking(&[CURSOR, mute], Supervision::Plan, None, SHORT);
+        let request = plan_asked(&mut handle, "make a plan").await;
+        // A model it never answers holds what follows the plan's approval.
+        tell(&handle, AgentCommand::SetModel(Some("gpt-5.5".into())));
+        tell(
+            &handle,
+            AgentCommand::Allow {
+                request_id: request,
+            },
+        );
+        tell(&handle, AgentCommand::SetSupervision(Supervision::Auto));
+        let saved = |event: &AgentEvent| matches!(event, AgentEvent::Text { text } if text == "The plan is saved.");
+        let before = heard_until(&mut handle, saved).await;
+        assert!(!before.iter().any(turn_done), "{before:?}");
+        tell(&handle, AgentCommand::Interrupt);
+        let stopped = heard_until(&mut handle, turn_done).await;
+        assert!(
+            matches!(
+                stopped.last(),
+                Some(AgentEvent::TurnDone { is_error: true, .. })
+            ),
+            "{stopped:?}"
+        );
+        // Past the time it waited at most, it is still never told to carry the plan out.
+        let after = heard_within(&mut handle, SHORT * 3).await;
+        assert!(!streamed(&after).contains("Carry it out"), "{after:?}");
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    #[tokio::test]
+    async fn a_plan_approved_in_a_turn_that_ended_planning_is_carried_out_once_it_no_longer_does() {
+        let mut handle = talking(&[CURSOR], Supervision::Plan, None, HOLD_LIMIT);
+        let request = plan_asked(&mut handle, "make a plan").await;
+        tell(
+            &handle,
+            AgentCommand::Allow {
+                request_id: request,
+            },
+        );
+        let planned = heard_until(&mut handle, turn_done).await;
+        assert!(!streamed(&planned).contains("Carry it out"), "{planned:?}");
+        // Planning ends only after its turn did: the plan is carried out then.
+        tell(&handle, AgentCommand::SetSupervision(Supervision::Auto));
+        let built = heard_until(&mut handle, turn_done).await;
+        let carried = "echo: The plan is approved. Carry it out now. (mode: agent)";
+        assert_eq!(streamed(&built), carried, "{built:?}");
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    #[tokio::test]
+    async fn a_plan_approved_outside_a_turn_is_not_carried_out_by_swarmed() {
+        let mut handle = talking(&[CURSOR], Supervision::Plan, None, HOLD_LIMIT);
+        let request = plan_asked(&mut handle, "plan after").await;
+        tell(
+            &handle,
+            AgentCommand::Allow {
+                request_id: request,
+            },
+        );
+        tell(&handle, AgentCommand::SetSupervision(Supervision::Auto));
+        let after = heard_within(&mut handle, Duration::from_secs(1)).await;
+        assert!(!streamed(&after).contains("Carry it out"), "{after:?}");
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
     }
 }

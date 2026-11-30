@@ -162,17 +162,22 @@ mod tests {
         );
     }
 
+    fn paths_in(dir: &Path) -> Paths {
+        Paths {
+            data_dir: dir.join("data"),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok/config.toml"),
+            cursor_mcp: dir.join("cursor/mcp.json"),
+        }
+    }
+
     #[test]
     fn grok_is_given_claude_codes_servers_and_none_it_has_itself() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let paths = Paths {
-            data_dir: dir.path().join("data"),
-            worktrees_root: dir.path().join("worktrees"),
-            claude_config: dir.path().join("claude.json"),
-            codex_config: dir.path().join("codex.toml"),
-            opencode_config_dir: dir.path().join("opencode"),
-            grok_config: dir.path().join("grok/config.toml"),
-        };
+        let paths = paths_in(dir.path());
         let claude = serde_json::json!({ "mcpServers": {
             "playwright": { "command": "npx", "args": ["@playwright/mcp"] },
             "docs": { "command": "claude-docs" },
@@ -193,5 +198,49 @@ mod tests {
         // What Grok has switched on goes to the others.
         assert_eq!(names("claude"), ["search"]);
         assert_eq!(names("codex"), ["docs", "playwright", "search"]);
+    }
+
+    #[test]
+    fn cursor_is_given_none_it_has_itself_and_the_others_get_cursors() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = paths_in(dir.path());
+        let claude = serde_json::json!({ "mcpServers": {
+            "playwright": { "command": "npx", "args": ["@playwright/mcp"] },
+            "docs": { "command": "claude-docs" },
+        }});
+        std::fs::write(&paths.claude_config, claude.to_string()).expect("writes");
+        // Cursor has `docs` too, an address without a type, and one over server-sent events.
+        let cursor = serde_json::json!({ "mcpServers": {
+            "docs": { "command": "cursor-docs" },
+            "tracker": { "url": "https://example.com/mcp" },
+            "events": { "type": "sse", "url": "https://example.com/sse" },
+        }});
+        std::fs::create_dir_all(dir.path().join("cursor")).expect("dir");
+        std::fs::write(&paths.cursor_mcp, cursor.to_string()).expect("writes");
+        let (repo, worktree) = (dir.path().join("repo"), dir.path().join("worktree"));
+        let given = |agent: &str| -> Vec<(String, String)> {
+            let servers = paths.shared_mcp_servers(agent, &repo, &worktree);
+            let target = |server: McpServer| match server.transport {
+                McpTransport::Stdio { command, .. } => (server.name, command),
+                McpTransport::Http { url, .. } => (server.name, url),
+            };
+            servers.into_iter().map(target).collect()
+        };
+        // Claude Code's reach it, but for the name it has.
+        assert_eq!(given("cursor"), pairs(&[("playwright", "npx")]));
+        // What Cursor has goes to the others, but for the one they could not be given.
+        assert_eq!(
+            given("claude"),
+            pairs(&[("tracker", "https://example.com/mcp")])
+        );
+        // Where both name a server alike, Claude Code's is the one handed on.
+        assert_eq!(
+            given("grok"),
+            pairs(&[
+                ("docs", "claude-docs"),
+                ("playwright", "npx"),
+                ("tracker", "https://example.com/mcp"),
+            ])
+        );
     }
 }

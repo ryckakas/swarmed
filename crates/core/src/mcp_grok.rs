@@ -8,9 +8,10 @@
 //! It also loads, by itself, the servers in Claude Code's `~/.claude.json`, Cursor's
 //! `mcp.json`, a repository's `.mcp.json` and its own project `.grok/config.toml`. A server
 //! Swarmed hands it under the name of one of those takes that one's place, so the pool's
-//! Claude Code servers win over its own copies: the browser servers among them pointed at the
-//! task's Chrome. What it loads by itself and is not handed again (Cursor's, a repository's
-//! `.mcp.json` and `.grok/config.toml`) is its own doing, as its other settings are. Its
+//! Claude Code and Cursor servers win over its own copies: the browser servers among them
+//! pointed at the task's Chrome. What it loads by itself and is not handed again (a
+//! repository's `.mcp.json`, `.grok/config.toml`, and those of Cursor's that `mcp_cursor.rs`
+//! hands no agent) is its own doing, as its other settings are. Its
 //! `GROK_CLAUDE_MCPS_ENABLED=false` would not do instead: it drops the `~/.claude.json` names
 //! from what Swarmed hands it as well (tried with Grok Build 1.0.92).
 
@@ -92,6 +93,7 @@ mod tests {
             codex_config: dir.path().join("codex.toml"),
             opencode_config_dir: dir.path().join("opencode"),
             grok_config: dir.path().join("grok/config.toml"),
+            cursor_mcp: dir.path().join("cursor/mcp.json"),
         };
         let config = r#"
 model = "grok-4.7"

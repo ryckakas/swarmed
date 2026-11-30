@@ -1,18 +1,51 @@
 import { describe, expect, it } from "vitest";
-import type { AgentInfo } from "../api/types";
-import { modelChoices, takesEffort, takesFast, WORKER_CHOICES } from "./options";
+import type { AgentInfo, Supervision } from "../api/types";
+import {
+    modelChoices,
+    supervisionChoices,
+    takesEffort,
+    takesFast,
+    takesPlan,
+    WORKER_CHOICES,
+} from "./options";
 
-describe("takesEffort and takesFast", () => {
+describe("takesEffort, takesFast and takesPlan", () => {
     it("follow the table of known agents", () => {
-        expect(["claude", "codex", "antigravity", "grok"].every(takesEffort)).toBe(true);
+        expect(["claude", "codex", "antigravity", "grok", "cursor"].every(takesEffort)).toBe(true);
         expect(takesEffort("opencode")).toBe(false);
-        expect(takesFast("codex")).toBe(true);
+        expect(["codex", "cursor"].every(takesFast)).toBe(true);
         expect(["claude", "opencode", "antigravity", "grok"].some(takesFast)).toBe(false);
+        expect(["claude", "cursor"].every(takesPlan)).toBe(true);
+        expect(["codex", "opencode", "antigravity", "grok"].some(takesPlan)).toBe(false);
     });
 
-    it("offer neither to an agent set up by hand", () => {
+    it("offer none to an agent set up by hand", () => {
         expect(takesEffort("goose")).toBe(false);
         expect(takesFast("goose")).toBe(false);
+        expect(takesPlan("goose")).toBe(false);
+    });
+});
+
+describe("supervisionChoices", () => {
+    const offered = (agentId: string, current?: Supervision) =>
+        supervisionChoices(current, agentId).map(([choice]) => choice);
+
+    it("offers plan mode to Claude Code and Cursor", () => {
+        expect(offered("claude")).toEqual(["ask", "auto", "plan"]);
+        expect(offered("cursor")).toEqual(["ask", "auto", "plan"]);
+        // Without an agent, as for the supervision new sessions start with: Claude Code's.
+        expect(supervisionChoices().map(([choice]) => choice)).toEqual(["ask", "auto", "plan"]);
+    });
+
+    it("leaves plan mode out for an agent without it", () => {
+        for (const agentId of ["codex", "grok", "antigravity", "opencode", "goose"]) {
+            expect(offered(agentId)).toEqual(["ask", "auto"]);
+        }
+    });
+
+    it("keeps the session's own choice, even one not offered", () => {
+        expect(offered("codex", "plan")).toEqual(["ask", "auto", "plan"]);
+        expect(offered("cursor", "bypass")).toEqual(["ask", "auto", "plan", "bypass"]);
     });
 });
 

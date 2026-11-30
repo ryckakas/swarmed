@@ -29,6 +29,7 @@ describe("skills in the settings", () => {
             "Codex",
             "OpenCode",
             "Grok Build",
+            "Cursor",
             "Shared folder",
         ]);
     });

@@ -36,10 +36,16 @@ export const SKILL_ORIGINS: { origin: string; name: string; agent: string; about
         about: "From ~/.grok/skills. Grok Build has these by itself; other agents are offered the ticked ones.",
     },
     {
+        origin: "cursor",
+        name: agentName("cursor"),
+        agent: "cursor",
+        about: "From ~/.cursor/skills. Cursor has these by itself, and Claude Code's, Codex's, Grok Build's and the shared folder's too; other agents are offered the ticked ones.",
+    },
+    {
         origin: "agents",
         name: "Shared folder",
         agent: "other",
-        about: "From ~/.agents/skills, which Codex, OpenCode and Grok Build read by themselves. Claude Code is offered the ticked ones.",
+        about: "From ~/.agents/skills, which Codex, OpenCode, Grok Build and Cursor read by themselves. Claude Code is offered the ticked ones.",
     },
 ];
 

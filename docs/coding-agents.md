@@ -15,12 +15,13 @@ on that login.
 | OpenCode | `opencode acp` | `brew install anomalyco/tap/opencode-v2` | none: it uses the API keys stored in Settings |
 | Antigravity | `agy acp` | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | run `agy` once and sign in with Google |
 | Grok Build | `grok --no-auto-update agent --no-leader stdio` | `curl -fsSL https://x.ai/cli/install.sh \| bash` | run `grok login` once; an xAI API key is not enough |
+| Cursor | `cursor-agent acp` | `curl https://cursor.com/install -fsS \| bash` | run `cursor-agent login` once, or store a Cursor API key in Settings → API keys |
 
-Settings shows the command before running it. Installing Codex, OpenCode, Antigravity or Grok
-Build also writes it into `agents.toml` with its full path and the models to offer: Codex's,
-Antigravity's and Grok Build's are asked of the agent, and OpenCode starts with a few, with
-OpenRouter's public list to pick more from in Settings. `swarmed agent` does the same from a
-terminal (`swarmed agent install grok`, say).
+Settings shows the command before running it. Installing Codex, OpenCode, Antigravity, Grok
+Build or Cursor also writes it into `agents.toml` with its full path and the models to offer:
+Codex's, Antigravity's, Grok Build's and Cursor's are asked of the agent, and OpenCode starts
+with a few, with OpenRouter's public list to pick more from in Settings. `swarmed agent` does
+the same from a terminal (`swarmed agent install grok`, say).
 
 An OpenCode session left on "Default model" runs on the first model listed for it, which the
 model menu names. Left to itself OpenCode would run on the newest model it knows of, which
@@ -42,6 +43,34 @@ Code compatibility; Swarmed leaves that as it is. In a folder Grok trusts (a tas
 one once its repository is), 1.0.92 runs the repository's hooks and starts the servers in its
 `.mcp.json` and `.grok/config.toml` as a session opens, without asking, and in a folder it does
 not trust it does neither: mind that before you run it on a branch someone else wrote.
+
+Cursor's installer puts `cursor-agent` in `~/.local/bin`, with an `agent` beside it that is the
+same program. Swarmed always runs `cursor-agent`, never `agent`: Grok Build installs an `agent`
+of its own, in `~/.grok/bin`, and whichever comes first on your `PATH` answers to that name. Sign
+in the same way, with `cursor-agent login` in a terminal, or store a Cursor API key in Settings →
+API keys, which reaches Cursor as `CURSOR_API_KEY`; Swarmed never signs in for it. Cursor reads
+`AGENTS.md`, `CLAUDE.md` and its `.cursor/rules` by itself; what Swarmed tells every agent goes
+with the first message after each start, as for every ACP agent. What your Cursor plan or
+account refuses ("Upgrade your plan to continue", say), and a model's provider refusing a
+request, comes as an ordinary reply in the conversation, not as an error.
+
+Cursor's models are asked of it, and listed by their plain names: the first is Auto, whose name
+depends on your account (`auto-smart` on a team account, say). Cursor keeps one model choice
+for all its windows and sessions: every choice, in Swarmed or in a terminal, is saved in Cursor's
+own configuration, and a Cursor started afterwards runs on the last one. So a Cursor session in
+Swarmed always sets its model when it starts (the first listed, Auto, when you chose none), and
+choosing a model for a Cursor session also changes the one `cursor-agent` starts on in your
+terminal. Sessions already running keep their own. Cursor offers effort for each model under
+names of its own (none, low, medium, high, xhigh or extra-high, max, not all of them for every
+model), and a fast option on some models; Swarmed sets the nearest effort the model offers, and
+fast where it has it, once the model is set. Cursor keeps the effort and fast mode last set for
+each model the same way, for all its sessions, so choosing either for a Cursor session also
+changes Cursor's own default for that model in your terminal. A session that leaves effort to
+the agent runs on the one Cursor last had for the model, which the status line names, and
+Swarmed turns fast mode off in a session that does not ask for it, so that a fast choice made
+elsewhere never carries over at its higher price. Its `context` option, the size of the context
+window, is left as the model has it. Each time a Cursor session starts again, Cursor reloads its
+conversation and goes on with it.
 
 An agent other than Claude Code is offered for a session only while its program can be found: on
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
@@ -316,6 +345,10 @@ figure where the agent counts it there. A turn the agent takes up by itself, aft
 started has ended, has no figures, but for Grok Build's, which it sums up as it ends them. Grok
 Build says nothing of how full its context window is.
 
+Cursor tells Swarmed nothing of what a turn used, nor of your account's usage, so a Cursor
+session shows no tokens and has no coins. Its `/usage` is in Cursor's own terminal app alone,
+which reads your Cursor account with Cursor's own sign-in, and Swarmed never handles that.
+
 ## Any other agent
 
 Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can be added
@@ -337,18 +370,22 @@ opening, so check the file after editing it. Swarmed reads it when it starts and
 Settings changes an agent, so restart it after editing by hand.
 
 Agents other than Claude Code get the API keys stored in Settings → API keys (OpenRouter, OpenAI,
-Anthropic, Google Gemini) as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and
-`GEMINI_API_KEY`. The keys live in the macOS Keychain, and Swarmed never shows them again.
+Anthropic, Google Gemini, Cursor) as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`GEMINI_API_KEY` and `CURSOR_API_KEY`. The keys live in the macOS Keychain, and Swarmed never
+shows them again.
 
 ## Supervision
 
 | Setting | Claude Code runs in | Another agent |
 | --- | --- | --- |
-| Ask | `acceptEdits`: edits go through, everything else asks | its read-only, ask or default mode |
+| Ask | `acceptEdits`: edits go through, everything else asks | its read-only, default or agent mode |
 | Auto | `auto`: Claude Code decides what is safe | its agent or auto mode |
 | Plan | `plan`: it reads, then presents a plan to approve | its plan, read-only, ask or default mode |
+| Bypass, set as `bypass` and not offered in the app | `bypassPermissions`: nothing asks | its agent-full-access, full-access or agent mode, and Swarmed allows every request |
 
-Swarmed picks the first of those modes the agent has; the app offers Plan for Claude Code alone.
+Swarmed picks the first of those modes the agent has. A mode named `ask` is not taken for Ask:
+Cursor's only answers questions, and refuses to change anything. The app offers Plan for Claude
+Code and Cursor alone, the agents whose plans Swarmed asks you to approve.
 An agent with neither an agent nor an auto mode has its permission requests allowed by Swarmed
 in Auto, so it runs unsupervised there: use Ask for it. Permission requests and questions are
 answered in the conversation. A plan offers **Approve plan**, **Keep planning** and
@@ -368,6 +405,31 @@ the session's supervision: Ask and Plan show you every request, Auto and Bypass 
 Grok's own auto-review is not used. What its own allow rules allow, and Claude Code's in
 `.claude/settings.json` and `settings.local.json`, which it reads itself, it still does without
 asking. Its effort levels are low, medium, high and xhigh; Swarmed's go to the nearest of them.
+
+Cursor has three modes: `agent`, `plan` and `ask`.
+
+- **Ask** runs it in `agent`, where Cursor lets file edits through and asks before shell commands
+  and MCP tool calls, Swarmed's own tools included. What its own allowlist allows, such as
+  read-only commands like `ls`, it runs unasked.
+- **Auto** is the same as Ask for Cursor: it has no mode that decides for itself what is safe,
+  so every request it sends is shown to you.
+- **Bypass** runs it in `agent` too, and Swarmed allows every request unasked.
+- **Plan** runs it in `plan`: Cursor reads, then presents its plan, which you answer as Claude
+  Code's, with **Approve plan**, **Keep planning** or **Propose changes**. Keep planning sends
+  your reason back to Cursor. Cursor ends its turn once its plan is accepted, without building,
+  so on your approval Swarmed moves the session on as above, which puts Cursor in `agent`, and
+  tells Cursor to carry the plan out: a word to the agent alone, not shown as your message. It
+  all stays one turn, as with Claude Code. Cursor also keeps a copy of every plan accepted in
+  `~/.cursor/plans`.
+
+Swarmed answers a request with Cursor's "allow once", never "allow always", which would add to
+Cursor's own allowlist. Cursor's own auto-review is not offered: over ACP, Cursor 2026.11.22
+ignores `--auto-review`, which works only in its own terminal and print modes.
+
+Cursor shows an MCP tool call by its own title, `server: tool`, and asks permission for it under
+another (`probe-probe_echo: probe_echo`, say). It sends no tool's result text over ACP, only that
+the call succeeded, so the call shows as done without what it returned; the model still reads
+it.
 
 ## Taking a session back to before a message
 
@@ -434,6 +496,7 @@ commands left running, with a Stop button where the agent has a way to stop them
 | OpenCode | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 | Antigravity | not shown apart | not shown |
 | Grok Build | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
+| Cursor | listed, opened; cannot be stopped from Swarmed | not shown |
 
 - **Codex** does not show the call that starts a sub-agent, so Swarmed shows one for it,
   named after the sub-agent, with what it was asked. A sub-agent that Codex sets to work
@@ -454,6 +517,10 @@ commands left running, with a Stop button where the agent has a way to stop them
   by Grok in a turn of its own, as a command's end is. How a sub-agent of Grok's asks
   permission has not been seen yet. A sub-agent's own sub-agents are not followed: they are tool
   calls in its conversation.
+- **Cursor** tells of its sub-agents only to a client that asks, as Swarmed does: each is shown
+  under the "Task" call that started it, at work in the background until Cursor says it
+  completed, failed or was stopped, and the call's result is what the sub-agent reported.
+  Swarmed cannot stop one on its own: Cursor ignores a stop for a sub-agent's session.
 
 A sub-agent's permission requests are answered in its session's conversation, which names the
 sub-agent asking. While a sub-agent works on after its session's turn, the session waits to
@@ -525,10 +592,10 @@ in. Swarmed adds no browser server you did not set up, and no browser tool of it
 
 Which servers are pointed:
 
-| Where the server is set up | Claude Code | Codex, OpenCode, Antigravity, Grok Build and other ACP agents |
+| Where the server is set up | Claude Code | Codex, OpenCode, Antigravity, Grok Build, Cursor and other ACP agents |
 | --- | --- | --- |
 | Claude Code: your servers, yours for the repository, the repository's `.mcp.json` ones you approved, your plugins' | pointed: Swarmed hands Claude Code a pointed copy under the same name, which takes the place of its own | pointed, as Swarmed hands them over; for Grok Build, which loads your servers itself, a pointed copy under the same name takes the place of its own |
-| Codex's, OpenCode's or Grok Build's own configuration | pointed, as Swarmed hands them over | for that agent itself: not pointed |
+| Codex's, OpenCode's, Grok Build's or Cursor's own configuration | pointed, as Swarmed hands them over | pointed, as Swarmed hands them to the others: Grok Build, which loads Cursor's itself, gets a pointed copy of each under the same name in its place; for that agent itself: not pointed |
 | Swarmed's own, in Settings → MCP servers | pointed | pointed |
 
 - **Not pointed, left as they are:** a server that already says where its browser is
@@ -545,10 +612,10 @@ Which servers are pointed:
   when Swarmed hands it one of the same name, so its own Playwright MCP opens its own browser.
   To have Codex act in the task's browser, take the server out of `~/.codex/config.toml` and
   keep it in Claude Code's configuration or in Swarmed's: Swarmed then hands Codex a pointed
-  copy. The same holds for OpenCode, and for Grok Build's `~/.grok/config.toml`. A browser
-  server that Grok Build loads by itself from elsewhere, and that Swarmed does not hand it under
-  the same name, is not pointed either: one in a repository's `.mcp.json` you have not approved
-  or in its `.grok/config.toml`, or one in Cursor's `mcp.json`.
+  copy. The same holds for OpenCode, for Grok Build's `~/.grok/config.toml` and for Cursor's
+  `~/.cursor/mcp.json`. A browser server that Grok Build loads by itself from elsewhere, and
+  that Swarmed does not hand it under the same name, is not pointed either: one in a
+  repository's `.mcp.json` you have not approved or in its `.grok/config.toml`.
 - **Tried with** Claude Code 2.1.332, Playwright MCP 0.0.85 and Chrome DevTools MCP 1.12.0,
   Antigravity with the Playwright MCP Swarmed handed it, codex-acp 2.7.0, and Grok Build 1.0.92
   with the Playwright MCP Swarmed handed it.
@@ -559,9 +626,9 @@ used by the task's agents; that is what lets them check pages behind it.
 
 ## MCP servers: one pool
 
-When a session starts, Swarmed reads the MCP servers set up for Claude Code, Codex, OpenCode and
-Grok Build, and in Swarmed itself, and gives the session's agent the ones it lacks by name, as
-they are configured, secrets included. Nothing is copied into an agent's own files.
+When a session starts, Swarmed reads the MCP servers set up for Claude Code, Codex, OpenCode,
+Grok Build and Cursor, and in Swarmed itself, and gives the session's agent the ones it lacks by
+name, as they are configured, secrets included. Nothing is copied into an agent's own files.
 
 | From | Read from |
 | --- | --- |
@@ -569,18 +636,30 @@ they are configured, secrets included. Nothing is copied into an agent's own fil
 | Codex | `~/.codex/config.toml` |
 | OpenCode | `~/.config/opencode/opencode.json` or `opencode.jsonc` |
 | Grok Build | `~/.grok/config.toml` (`[mcp_servers]`) |
+| Cursor | `~/.cursor/mcp.json` |
 | Swarmed | `mcp.toml` in the data directory, set up in Settings → MCP servers |
 | Swarmed's built-in | repolore, once you turn it on: [repolore, built in](#repolore-built-in) |
 
-- Claude Code, Codex, OpenCode and Grok Build are not given a server by a name they already
-  have, switched on or off. The configuration of other agents is not read, so they get the whole
-  pool.
-- Grok Build loads Claude Code's servers from `~/.claude.json` itself. A server Swarmed hands it
-  under the same name takes the place of its own, so the browser servers it uses are the pool's,
-  pointed at the task's Chrome. It also loads, by itself and whatever Swarmed does, Cursor's
-  `mcp.json` and, in a folder it trusts, a repository's `.mcp.json` and `.grok/config.toml` (see
-  [The agents Swarmed knows](#the-agents-swarmed-knows)): that is Grok's own doing, as its own
-  settings are.
+- Claude Code, Codex, OpenCode, Grok Build and Cursor are not given a server by a name they
+  already have, switched on or off. The configuration of other agents is not read, so they get
+  the whole pool.
+- Grok Build loads Claude Code's servers from `~/.claude.json` itself, and Cursor's from
+  `~/.cursor/mcp.json`. A server Swarmed hands it under the same name takes the place of its own,
+  so the browser servers it uses are the pool's, pointed at the task's Chrome. It also loads, by
+  itself and whatever Swarmed does, Cursor's servers reached over server-sent events, which
+  Swarmed does not hand on, and, in a folder it trusts, a repository's `.mcp.json` and
+  `.grok/config.toml` (see [The agents Swarmed knows](#the-agents-swarmed-knows)): that is
+  Grok's own doing, as its own settings are.
+- Cursor's `mcp.json` may hold comments, and `${env:NAME}`, `${NAME}`, `${NAME:-default}` and
+  `${userHome}` in it are filled in as Cursor fills them, from Swarmed's own environment: opened
+  from the Dock, Swarmed has the app's, without what your shell profile exports. Its servers run
+  as programs and those reached over HTTP go to the other agents. Only shown in Settings are
+  those over server-sent events, one with a `${...}` Swarmed cannot fill (a `${env:NAME}` that is
+  not set, `${workspaceFolder}` and the like), and one with an `envFile`, which Swarmed does not
+  read. Every one counts as switched on: Cursor keeps which are off for each project, which
+  Swarmed does not read. A repository's own `.cursor/mcp.json` is not read. Should one entry in
+  the file be one that Cursor's own checks reject, Cursor loads none of the file, while Swarmed
+  still reads the entries it can.
 - Servers set up in Swarmed go to every agent, Claude Code included, in place of any of the same
   name. Their secrets are kept in the Keychain, and `mcp.toml` holds only their names.
 - A server from the repository's `.mcp.json` goes to other agents only after you approved it in
@@ -590,8 +669,8 @@ they are configured, secrets included. Nothing is copied into an agent's own fil
 - `shared_mcp_servers = false` on an entry in `agents.toml` gives that agent only Swarmed's own
   servers.
 
-`swarmed mcp` lists the pool: the servers set up in Swarmed, Claude Code, Codex, OpenCode and
-Grok Build. Settings → MCP servers shows each agent's under its name.
+`swarmed mcp` lists the pool: the servers set up in Swarmed, Claude Code, Codex, OpenCode, Grok
+Build and Cursor. Settings → MCP servers shows each agent's under its name.
 The built-in repolore is shown by `swarmed mcp builtin` instead.
 
 ### repolore, built in
@@ -641,9 +720,9 @@ Which repositories it indexes, and the rest of its settings, are set on repolore
   that still had repolore registered when it started brings back after your old setup went to the
   Trash. Claude Desktop is one: it keeps starting the servers it read at its start until you quit
   it. Registrations are found by repolore's own doctor, which knows every client it registers with,
-  and in what Swarmed reads itself: Claude Code and its plugins, Codex, OpenCode, Grok Build and
-  `mcp.toml`. A repository's `.mcp.json` server named repolore, once you approved it in Claude
-  Code, keeps the built-in from that repository's sessions.
+  and in what Swarmed reads itself: Claude Code and its plugins, Codex, OpenCode, Grok Build,
+  Cursor and `mcp.toml`. A repository's `.mcp.json` server named repolore, once you approved it
+  in Claude Code, keeps the built-in from that repository's sessions.
 - **Taking registrations out.** Swarmed runs a remove command, shown before it runs, only for a
   registration for your whole user: Claude Code's user scope (`claude mcp remove <name> --scope
   user`), its plugin when it is installed for your user (`claude plugin uninstall <id> --scope
@@ -651,7 +730,7 @@ Which repositories it indexes, and the rest of its settings, are set on repolore
   to delete it from `~/.codex/config.toml`). Swarmed never writes into an agent's files, so any
   other is a step for you, shown in the row: a plugin installed for one project, Codex's for one
   project, Claude Code's for one repository (local or project scope), OpenCode's, Grok Build's,
-  Claude Desktop's and those of clients without a remove command. Where repolore names a
+  Cursor's, Claude Desktop's and those of clients without a remove command. Where repolore names a
   command, the row shows it for you to run, in that project's folder when it belongs to one.
   Swarmed runs repolore in its own data folder, so what is found never depends on the folder
   `swarmed` was typed in; Claude Code's servers for one repository are found by Swarmed's own
@@ -693,9 +772,9 @@ Worth knowing before you switch:
 - **Codex may time out on a first search.** Codex wants longer timeouts for repolore than its
   own defaults: 60 s to start and 300 s per call. A server handed over ACP has no field for a
   timeout, so Codex's first search, while repolore still loads its model, may time out.
-- **Clients outside Swarmed lose repolore** once their registrations are taken out: Cursor,
-  Claude Desktop and the like. `repolore` in a terminal still finds your old index, which is no
-  longer refreshed.
+- **Clients outside Swarmed lose repolore** once their registrations are taken out: Cursor's
+  editor and `cursor-agent` in a terminal, Claude Desktop and the like. `repolore` in a
+  terminal still finds your old index, which is no longer refreshed.
 - **The switch-over takes a while.** Until the sessions on the old server end, new sessions have
   no repolore at all, which is better than two of them.
 
@@ -739,16 +818,21 @@ can read them when the app shows nothing.
 ## Skills
 
 A skill is a folder holding a `SKILL.md`. Swarmed reads them from `~/.claude/skills`,
-`~/.codex/skills`, `~/.config/opencode/skills`, `~/.grok/skills`, `~/.agents/skills`, Claude
-Code's user-scope plugins, `skills/` in the data directory, and the task's own `.claude/skills`
-and `.agents/skills`. Each agent is offered the skills it does not read by itself, and `/name`
-calls one on any agent. Settings → Skills can keep a skill from agents that don't read it
-themselves.
+`~/.codex/skills`, `~/.config/opencode/skills`, `~/.grok/skills`, `~/.cursor/skills`,
+`~/.agents/skills`, Claude Code's user-scope plugins, `skills/` in the data directory, and the
+task's own `.claude/skills` and `.agents/skills`. Each agent is offered the skills it does not
+read by itself, and `/name` calls one on any agent. Settings → Skills can keep a skill from
+agents that don't read it themselves.
 `swarmed skills --agent <id>` lists what an agent would be offered.
 
 Grok Build reads Claude Code's skills (`~/.claude/skills`, the task's `.claude/skills` and the
 plugins') and the `.agents/skills` folders, yours and the task's, by itself, so it is offered
 none of those again. Its own, in `~/.grok/skills`, are offered to the other agents.
+
+Cursor reads Claude Code's skills (`~/.claude/skills` and the task's `.claude/skills`), Codex's
+(`~/.codex/skills`), Grok Build's (`~/.grok/skills`) and the `.agents/skills` folders, yours and
+the task's, by itself, so it is offered none of those again; it is offered those of Claude Code's
+plugins. Its own, in `~/.cursor/skills`, are offered to the other agents.
 
 ### Skills that make their own worktree or branch
 
@@ -984,13 +1068,13 @@ what agents cost.
 An architect, a planner and a reviewer change no files themselves, and Swarmed keeps them from it
 while they plan, not only tells them:
 
-- **They start in plan mode.** Claude Code is put in its plan mode; an agent without one in its
-  read-only mode where it has one (Codex's `read-only`), else in Ask before commands, with the
-  role's rules alone. Choosing such a role for a session that runs puts it in plan mode, and
-  taking the role off, or choosing an implementer, puts back the supervision it had before. While
-  such a role is chosen in the new-task view, its supervision menu shows plan mode and cannot be
-  changed; change it once the session runs. A supervision you choose yourself wins: taking the
-  role off later leaves it as you chose.
+- **They start in plan mode.** Claude Code and Cursor are put in their plan mode; an agent
+  without one in its read-only mode where it has one (Codex's `read-only`), else in Ask before
+  commands, with the role's rules alone. Choosing such a role for a session that runs puts it in
+  plan mode, and taking the role off, or choosing an implementer, puts back the supervision it
+  had before. While such a role is chosen in the new-task view, its supervision menu shows plan
+  mode and cannot be changed; change it once the session runs. A supervision you choose yourself
+  wins: taking the role off later leaves it as you chose.
 - **Their session tools do not ask, but for a start in plan mode.** Reading, telling and
   closing the sessions they work with is what these roles are for, so a session with a role
   uses Swarmed's session tools without asking you, in plan mode too. Allow rules of your own
