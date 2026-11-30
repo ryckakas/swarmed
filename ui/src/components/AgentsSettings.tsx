@@ -1,27 +1,40 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
-import type { AgentSetup } from "../api/types";
+import type { AgentInfo, AgentSetup, Settings } from "../api/types";
+import { namingModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
+import { useAgents } from "./options";
+import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
+import { Row } from "./SettingsRow";
 
 /**
  * The agents sessions can run on: whether each is installed, a button that installs it, how to
- * sign in to it, and the models it offers. What used to be commands in a terminal and a file
- * edited by hand.
+ * sign in to it, the models it offers, and the model it names tasks and sessions on. What used
+ * to be commands in a terminal and a file edited by hand.
  */
-export function AgentsSettings() {
+export function AgentsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
     const report = useStore((state) => state.report);
-    const [setups, setSetups] = useState<AgentSetup[]>([]);
+    // Not read yet is told apart from none: until then no agent is known to lack a setup.
+    const [setups, setSetups] = useState<AgentSetup[] | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: read once, when the settings open
     useEffect(() => {
         api.agentSetups().then(setSetups).catch(report);
     }, []);
+    const agents = useAgents();
+    // One set up by hand, in `agents.toml`: it has no setup to show, and names all the same.
+    const byHand =
+        setups === null
+            ? []
+            : agents.filter((agent) => setups.every((setup) => setup.id !== agent.id));
     const replace = (changed: AgentSetup) => {
-        setSetups((all) => all.map((setup) => (setup.id === changed.id ? changed : setup)));
+        setSetups(
+            (all) => all?.map((setup) => (setup.id === changed.id ? changed : setup)) ?? null,
+        );
         // The agent and model menus elsewhere read the agents again.
         useStore.getState().agentsChanged();
     };
@@ -33,10 +46,54 @@ export function AgentsSettings() {
                 Sessions run on Claude Code unless you choose another agent. Swarmed installs an
                 agent when you ask it to; signing in stays between you and the agent.
             </p>
-            {setups.map((setup) => (
-                <AgentRow key={setup.id} setup={setup} onChange={replace} />
+            {(setups ?? []).map((setup) => {
+                // Among the agents once sessions can run on it: installed and set up.
+                const agent = agents.find((agent) => agent.id === setup.id);
+                return (
+                    <AgentRow
+                        key={setup.id}
+                        setup={setup}
+                        naming={agent && <NamingModel agent={agent} settings={settings} />}
+                        onChange={replace}
+                    />
+                );
+            })}
+            {byHand.map((agent) => (
+                <div key={agent.id} className="agent-row">
+                    <p className="settings-label agent-name">
+                        <ProviderMark icon={iconForAgent(agent.id)} />
+                        {agent.name}
+                    </p>
+                    <NamingModel agent={agent} settings={settings} />
+                </div>
             ))}
         </section>
+    );
+}
+
+/**
+ * The model `agent` names on, among its own settings: a task or session is named by the agent
+ * it runs on, with that agent's own login, so naming never needs another agent's account.
+ * Agents cannot change it.
+ */
+function NamingModel({ agent, settings }: { agent: AgentInfo; settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const chosen = settings.naming_models;
+    return (
+        <Row
+            label={`Naming ${words.terms.model}`}
+            hint={`What it names a new ${words.terms.task} or session on. A smaller one is quicker and costs less.`}
+        >
+            <Picker
+                label={`${agent.name}: naming model`}
+                value={chosen?.[agent.id] ?? ""}
+                onChange={(model) =>
+                    void change(api, { naming_models: withNamingModel(chosen, agent.id, model) })
+                }
+                options={namingModelChoices(agent, chosen?.[agent.id])}
+            />
+        </Row>
     );
 }
 
@@ -63,7 +120,16 @@ function stateOf(setup: AgentSetup): string {
     return setup.configured ? `Ready, at ${setup.installed}` : `Installed at ${setup.installed}`;
 }
 
-function AgentRow({ setup, onChange }: { setup: AgentSetup; onChange(setup: AgentSetup): void }) {
+function AgentRow({
+    setup,
+    naming,
+    onChange,
+}: {
+    setup: AgentSetup;
+    /** The agent's naming model, once sessions can run on it. */
+    naming: ReactNode;
+    onChange(setup: AgentSetup): void;
+}) {
     const report = useStore((state) => state.report);
     // Asked before anything is installed: the command is shown and has to be agreed to.
     const [asking, setAsking] = useState(false);
@@ -134,6 +200,7 @@ function AgentRow({ setup, onChange }: { setup: AgentSetup; onChange(setup: Agen
             {setup.configured && setup.model_source === "openrouter" && (
                 <Models models={setup.models} onChange={(models) => void configure(models)} />
             )}
+            {naming}
         </div>
     );
 }

@@ -171,7 +171,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
         case "status":
             return <StatusLineSettings settings={settings} />;
         case "agents":
-            return <AgentsSettings />;
+            return <AgentsSettings settings={settings} />;
         case "skills":
             return <SkillsSettings />;
         case "prompts":
@@ -488,7 +488,7 @@ function Sessions({ settings }: { settings: Settings }) {
             </Row>
             <Row
                 label="Name new sessions"
-                hint="A small model reads the first message and gives the session a short title."
+                hint="The session's agent reads the first message and gives the session a short title, on the model chosen for it under Agents."
             >
                 <input
                     type="checkbox"

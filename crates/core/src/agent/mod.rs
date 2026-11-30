@@ -1146,6 +1146,12 @@ pub struct AgentHandle {
     pub tasks: Vec<AbortHandle>,
 }
 
+/// What whoever names a conversation is told to do with the request it is shown.
+pub(crate) const NAMING_INSTRUCTIONS: &str = "You name conversations. Reply with a title of three \
+    to six words for the request you are given: plain text, no quotes, no full stop, in the \
+    language of the request. Never answer the request itself. A request may be a call of a \
+    skill or command, given with what it is for: name what the user asks of it.";
+
 /// What whoever writes a commit message is told to do with the changes it is shown.
 pub(crate) const COMMIT_INSTRUCTIONS: &str = "You write git commit messages. You are given what `git \
     status` and `git diff` say about a working tree. Reply with the commit message for it and \
@@ -1174,10 +1180,12 @@ pub(crate) const PULL_INSTRUCTIONS: &str = "You write pull requests. You are giv
 /// What a [`Namer`] returns: a title, or `None` if it could not think of one in time.
 pub type Naming = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
-/// Something that can give a conversation a short title from its first message.
+/// Something that can give a conversation on Claude Code a short title from its first message.
+/// A conversation on another agent is named by that agent (`naming.rs`).
 pub trait Namer: fmt::Debug + Send + Sync {
-    /// A title of a few words for a conversation that starts with `prompt`.
-    fn name(&self, prompt: String) -> Naming;
+    /// A title of a few words for a conversation that starts with `prompt`, thought of on
+    /// `model`; `None` leaves the model to whoever names.
+    fn name(&self, prompt: String, model: Option<String>) -> Naming;
 
     /// A commit message for `changes`, which is what git says was changed. `None` from a
     /// namer that only names.

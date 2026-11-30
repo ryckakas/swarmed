@@ -2,7 +2,16 @@
 //!
 //! A task's name becomes its worktree's folder and its branch, and neither can sensibly be
 //! renamed once an agent works in them. So the name is asked for before the task exists, from
-//! the same small model that titles sessions, and one answer serves as both.
+//! whoever titles sessions, and one answer serves as both.
+//!
+//! Whoever names is the agent the task or session runs on, with its own login: Claude Code in
+//! one short call with nothing of the user's setup (`ClaudeNamer`), any other agent in a
+//! conversation of its own that is held to words (`asking.rs`), which that agent may keep in
+//! its own history. The model is the one the user chose for that agent's naming
+//! (`Settings::naming_models`), or else the agent's default, as a session that leaves the
+//! model open gets it: no model is assumed to be there. Claude Code's is the one it comes
+//! with, not a `model` from its own settings, which the call leaves out with the rest of the
+//! user's setup. No answer, for whatever reason, leaves the name to the prompt.
 
 use std::path::Path;
 use std::time::Duration;
@@ -10,11 +19,18 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::Core;
+use crate::agent::{Effort, NAMING_INSTRUCTIONS, Naming, SessionSpec};
+use crate::agents::CLAUDE;
+use crate::asking;
 use crate::error::Result;
 use crate::sessions::title_of;
 
-/// How long a task waits to be named. Past that, whoever asked falls back on the prompt.
-const NAMING_TIMEOUT: Duration = Duration::from_secs(8);
+/// How long a task waits to be named. Past that, whoever asked falls back on the prompt. An
+/// agent other than Claude Code has to start and open a conversation first, which alone takes
+/// most of what Claude Code needs for the whole.
+const TASK_TIMEOUT: Duration = Duration::from_secs(12);
+/// How long a session's title may take, which nobody waits for.
+pub(crate) const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a task name made from a title may be, and of how many words.
 const NAME_CHARS: usize = 40;
 const NAME_WORDS: usize = 5;
@@ -98,6 +114,11 @@ fn unique(name: &str, taken: &[String]) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
+/// What `naming` answers, if it does within `limit`.
+async fn within(limit: Duration, naming: Naming) -> Option<String> {
+    tokio::time::timeout(limit, naming).await.ok().flatten()
+}
+
 impl Core {
     /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
     /// where those are known: the message itself, or for a message that calls a skill or
@@ -115,27 +136,59 @@ impl Core {
         naming_request(name, rest, description.as_deref())
     }
 
-    /// A name for a task in `project` that starts with `prompt`, and the title its first
-    /// session gets. `None` if the user has naming switched off, nothing here can name, or no
-    /// usable answer came in time: the caller then names the task itself.
-    pub async fn task_name_for(&self, project: &str, prompt: &str) -> Result<Option<TaskNaming>> {
+    /// `agent`'s answer to naming `asked` within `limit`, on the model chosen for its naming
+    /// or else its default. `None` if the user has naming switched off or nothing here names.
+    /// It borrows nothing, so that it can be awaited after the caller has gone on.
+    ///
+    /// The limit is kept here and not by the caller: an agent asked through `asking::ask` is
+    /// ended for certain only by that, and one whose answer is merely no longer waited for
+    /// would stay.
+    pub(crate) fn naming(&self, agent: &str, asked: String, limit: Duration) -> Option<Naming> {
+        let settings = self.settings().ok()?;
+        let namer = self.namer.clone().filter(|_| settings.auto_title)?;
+        let model = settings.naming_models.get(agent).cloned();
+        if agent == CLAUDE {
+            let naming = namer.name(asked, model);
+            return Some(Box::pin(within(limit, naming)));
+        }
+        let backend = self.agents_now().backend(agent).ok()?;
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            model,
+            effort: Some(Effort::Low),
+            env: self.key_env().ok()?,
+            ..SessionSpec::default()
+        };
+        let question = format!("{NAMING_INSTRUCTIONS}\n\n<request>\n{asked}\n</request>");
+        Some(Box::pin(asking::ask(backend, spec, question, limit)))
+    }
+
+    /// A name for a task in `project` that starts with `prompt` on `agent` (`None` is Claude
+    /// Code), and the title its first session gets. `None` if the user has naming switched
+    /// off, nothing here can name, or no usable answer came in time: the caller then names the
+    /// task itself.
+    pub async fn task_name_for(
+        &self,
+        project: &str,
+        prompt: &str,
+        agent: Option<&str>,
+    ) -> Result<Option<TaskNaming>> {
         // A removed task's name too: its branch may still be there.
         let taken: Vec<String> = self
             .tasks(project, true)?
             .into_iter()
             .map(|task| task.name)
             .collect();
-        let wanted = self.settings()?.auto_title;
-        let Some(namer) = self.namer.clone().filter(|_| wanted) else {
-            return Ok(None);
-        };
+        let agent = agent.unwrap_or(CLAUDE);
         // No task yet, so no worktree: the repository's own skills are the same. A chat has
         // neither.
         let repo = self.project(project).ok();
         let repo = repo.as_ref().and_then(|project| project.repo().ok());
-        let asked = self.naming_prompt(prompt, None, repo);
-        let answer = tokio::time::timeout(NAMING_TIMEOUT, namer.name(asked)).await;
-        let title = answer.ok().flatten();
+        let asked = self.naming_prompt(prompt, Some(agent), repo);
+        let Some(naming) = self.naming(agent, asked, TASK_TIMEOUT) else {
+            return Ok(None);
+        };
+        let title = naming.await;
         let title = title.and_then(|answer| title_of(&answer, prompt));
         let naming = title.and_then(|title| {
             let name = name_from(&title);

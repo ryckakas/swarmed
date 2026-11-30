@@ -161,8 +161,8 @@ export const tauriApi: Api = {
         invoke<Descendant[]>("task_descendants_elsewhere", { project, name }),
     taskUndone: (project, name) => invoke<void>("task_undone", { project, name }),
     branchChoices: (project) => invoke<BranchChoices>("branch_choices", { project }),
-    taskNameFor: (project, prompt) =>
-        invoke<TaskNaming | null>("task_name_for", { project, prompt }),
+    taskNameFor: (project, prompt, agent) =>
+        invoke<TaskNaming | null>("task_name_for", { project, prompt, agent }),
     taskNew: (project, name, branch, environment) =>
         invoke<Task>("task_new", { project, name, branch, environment }),
     taskStart: (project, name, { setup: { agent, role, ...how }, ...start }) =>

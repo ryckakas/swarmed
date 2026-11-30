@@ -880,6 +880,11 @@ export interface Settings {
     terminal_app: string;
     /** Whether a model names a new session once its first message is sent. */
     auto_title: boolean;
+    /**
+     * The model each agent names tasks and sessions on, by the agent's id; an agent without an
+     * entry names on its default. Left out while there are none. Agents cannot change it.
+     */
+    naming_models?: Record<string, string>;
     theme: Theme;
     /** Which set of colours the app is drawn in, in dark and in light alike. */
     palette: Palette;

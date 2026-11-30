@@ -52,6 +52,13 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **A task or session is named by the agent it runs on.** Names used to come from Claude Code's
+  Haiku whatever the agent, so a task on Codex was left with the start of its prompt once Claude
+  Code's limits were reached. Now each agent names its own, with its own login, on its default
+  model or on the one you choose for it in Settings, in its own section under Agents
+  (`naming_models`). Claude Code names on its default model too, no longer on Haiku: choose
+  Haiku there to keep naming quick and cheap. `swarmed task name` takes `--agent`.
+
 - **Ask before commands no longer runs an ACP agent in a mode named `ask`.** It takes the
   agent's read-only mode, else its default, else its agent mode: an `ask` mode, such as
   Cursor's, may only answer questions and refuse to change anything. An agent that has none of

@@ -30,6 +30,13 @@ pub struct Settings {
     /// Whether a new session is given a short title by a model once its first message is sent.
     /// Without it, the title stays the start of that message.
     pub auto_title: bool,
+    /// The model each agent thinks of names on, for tasks and sessions that run on it, by the
+    /// agent's id (`naming.rs`). An agent without an entry names on its default model.
+    ///
+    /// Not reachable through `configure`, nor the command line: it decides what naming costs.
+    /// Left out of what is written while there are none.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub naming_models: BTreeMap<String, String>,
     /// Whether the app is dark, light, or whatever the system is.
     pub theme: Theme,
     /// Which set of colours the app is drawn in, in dark and in light alike.
@@ -289,6 +296,9 @@ pub struct RoleDefault {
 /// The key the role defaults are kept under, a table of their own.
 const ROLE_DEFAULTS: &str = "role_defaults";
 
+/// The key the naming models are kept under, a table of their own.
+const NAMING_MODELS: &str = "naming_models";
+
 /// The smallest and largest text the app can be set to, in percent.
 const TEXT_SCALE_RANGE: (u16, u16) = (80, 150);
 
@@ -299,6 +309,7 @@ impl Default for Settings {
             editor: "code".to_string(),
             terminal_app: "Terminal".to_string(),
             auto_title: true,
+            naming_models: BTreeMap::new(),
             theme: Theme::System,
             palette: Palette::Swarm,
             style: Style::Colony,
@@ -370,13 +381,20 @@ impl Settings {
     /// The settings a table read from the file holds, key by key, with what could not be
     /// understood ([`Settings::read`]).
     fn from_table(mut table: toml::Table) -> (Self, Problems) {
-        // Entry by entry: one role's that cannot be read must not cost the others.
+        // Entry by entry: one role's, or one agent's, that cannot be read must not cost the
+        // others.
         let roles = table.remove(ROLE_DEFAULTS);
+        let naming = table.remove(NAMING_MODELS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
+            problems.extend(said);
+        }
+        if let Some(naming) = naming {
+            let (read, said) = naming_models_read(naming);
+            settings.naming_models = read;
             problems.extend(said);
         }
         (settings.within_limits(), problems)
@@ -411,6 +429,11 @@ impl Settings {
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
         chosen_only(&mut self.role_defaults);
+        // A blank model is none chosen.
+        self.naming_models.retain(|_, model| {
+            *model = model.trim().to_string();
+            !model.is_empty()
+        });
         self
     }
 
@@ -443,16 +466,24 @@ impl Settings {
         }
         let mut settings = self.clone().within_limits();
         let roles = std::mem::take(&mut settings.role_defaults);
+        let naming = std::mem::take(&mut settings.naming_models);
         let mut text = toml::to_string(&settings).map_err(|e| invalid(path, &e))?;
         // Every plain value before the first table, which would take in whatever follows it:
-        // the settings' own, then the unknown ones, then the role defaults' table, then the
-        // unknown tables.
+        // the settings' own, then the unknown ones, then the naming models' and the role
+        // defaults' tables, then the unknown tables.
         let kept = kept(path)?;
         let (tables, values): (toml::Table, toml::Table) = kept
             .unknown
             .into_iter()
             .partition(|(_, value)| tabular(value));
         let mut parts = vec![values];
+        if !naming.is_empty() {
+            let naming = toml::Value::try_from(naming).map_err(|e| invalid(path, &e))?;
+            parts.push(toml::Table::from_iter([(
+                NAMING_MODELS.to_string(),
+                naming,
+            )]));
+        }
         let roles = roles_written(&roles, kept.roles).map_err(|e| invalid(path, &e))?;
         if !roles.is_empty() {
             let roles = toml::Value::Table(roles);
@@ -498,6 +529,16 @@ fn role_defaults_read(value: toml::Value) -> (BTreeMap<String, RoleDefault>, Pro
         )
     }));
     (read, problems)
+}
+
+/// The naming models in `value`, entry by entry, with what could not be understood, said for
+/// the user: an agent's that cannot be read is left out, and that agent names on its default.
+fn naming_models_read(value: toml::Value) -> (BTreeMap<String, String>, Problems) {
+    let toml::Value::Table(table) = value else {
+        let said = format!("`{NAMING_MODELS}` is not a table of agents, so it is at its default.");
+        return (BTreeMap::new(), vec![said]);
+    };
+    lenient::entries_at::<String>(table, NAMING_MODELS)
 }
 
 /// Trims each role's model, takes a blank one for none, and leaves out a role left with
@@ -568,12 +609,13 @@ fn overlaid(
 }
 
 /// The keys this version of the settings file has: every field, as it is written, and the role
-/// defaults, which are not written while there are none.
+/// defaults and naming models, which are not written while there are none.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
     let mut keys = table.map_or_else(Vec::new, |table| table.keys().cloned().collect());
     keys.push(ROLE_DEFAULTS.to_string());
+    keys.push(NAMING_MODELS.to_string());
     keys
 }
 
@@ -621,6 +663,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn naming_models_are_kept_by_agent_beside_keys_this_version_does_not_know() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        // A file from before the setting names on every agent's default.
+        std::fs::write(&path, "later = 7\n").expect("writes");
+        let mut settings = Settings::load(&path).expect("loads");
+        assert!(settings.naming_models.is_empty());
+
+        let chosen = [
+            ("claude", " haiku "),
+            ("codex", "gpt-mini"),
+            ("gemini", " "),
+        ];
+        settings.naming_models = chosen
+            .into_iter()
+            .map(|(agent, model)| (agent.to_string(), model.to_string()))
+            .collect();
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads").naming_models;
+        // Trimmed, and a blank one is none chosen.
+        let read: Vec<_> = read.iter().map(|(a, m)| (a.as_str(), m.as_str())).collect();
+        assert_eq!(read, [("claude", "haiku"), ("codex", "gpt-mini")]);
+        let written = std::fs::read_to_string(&path).expect("reads");
+        let table: toml::Table = written.parse().expect("TOML");
+        assert_eq!(table["later"].as_integer(), Some(7), "{written}");
+
+        // One agent's that cannot be read costs only itself, and a save keeps the others.
+        std::fs::write(&path, "[naming_models]\ncodex = 5\nclaude = \"haiku\"\n").expect("writes");
+        let (mut settings, said) = Settings::read(&path).expect("reads");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("`naming_models.codex`"), "{said:?}");
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads").naming_models;
+        assert_eq!(read.get("claude").map(String::as_str), Some("haiku"));
+
+        settings.naming_models.clear();
+        settings.save(&path).expect("saves");
+        let written = std::fs::read_to_string(&path).expect("reads");
+        assert!(!written.contains("naming_models"), "{written}");
+    }
+
+    #[test]
     fn settings_survive_a_save_and_default_to_vs_code() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("nested").join("settings.toml");
@@ -630,6 +714,7 @@ mod tests {
             editor: "zed --new".to_string(),
             terminal_app: "Ghostty".to_string(),
             auto_title: false,
+            naming_models: BTreeMap::from([("codex".to_string(), "gpt-mini".to_string())]),
             theme: Theme::Light,
             palette: Palette::Forest,
             style: Style::Plain,
