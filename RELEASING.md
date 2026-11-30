@@ -19,21 +19,28 @@ A release ships Swarmed.app, with the `swarmed` command inside it, from one tag:
 2. Actions → **Release prep** → Run workflow, with the version (`0.2.0`, no `v`). It runs
    `scripts/release-prep.sh`, which turns the Unreleased entries into the `## [0.2.0]` section and
    sets the version in `Cargo.toml` (the workspace's, and the exact `=0.2.0` that `swarmed`
-   requires of `swarmed-core`), `Cargo.lock` and `package.json`, then opens the PR
-   "chore: release v0.2.0". The version follows the rule at the top of `CHANGELOG.md`: what a
-   release does to the `swarmed` command and the data directory, never `swarmed-core`'s API.
+   requires of `swarmed-core`) and `Cargo.lock`, then opens the PR "chore: release v0.2.0". The
+   version follows the rule at the top of `CHANGELOG.md`: what a release does to the `swarmed`
+   command and the data directory, never `swarmed-core`'s API.
 3. Read the notes in that PR and merge it once CI passes. CI then runs again on `main`, on the
-   merge commit: once it has passed, `release-tag.yml` tags that commit `v0.2.0`, and
-   `release.yml` does the rest. Nothing is released from a commit whose CI failed; rerun the
-   failed run from its page, and the tag follows once it passes. A failure that is real needs a
-   fix and a new release PR.
+   merge commit: once it has passed, `release-tag.yml` sees that the merge moved the version in
+   `Cargo.toml` up and tags that commit `v0.2.0`, and `release.yml` does the rest. Nothing is
+   released from a commit whose CI failed; rerun the failed run from its page, and the tag
+   follows once it passes. A failure that is real needs a fix and a new release PR.
+
+The version is kept in one place, `[workspace.package]` in `Cargo.toml`, and what is tagged is a
+merge that moves it up from its first parent's, whatever the branch it came from: a release PR
+opened from a branch of your own, after running `scripts/release-prep.sh 0.2.0` there, is tagged
+the same way. A merge that leaves the version alone or moves it down, as reverting a release
+does, tags nothing. Tagged by hand instead: a release PR from a fork, and one merged by rebasing
+several commits with the version moved before the last.
 
 If a job of `release.yml` fails, rerun it from the run's page: what is published already is
 skipped. A rerun uses the workflow as it stands at the tag, so a failure in the workflow itself
 needs a fix on `main` first. Then, if nothing was published yet, move the tag to the fix's merge
 commit once CI has passed on it:
-`git push --delete origin vX.Y.Z && git tag vX.Y.Z <commit> && git push origin vX.Y.Z`. Without the release workflows, `scripts/release-prep.sh 0.2.0` runs the same locally, and
-pushing the tag by hand starts `release.yml`.
+`git push --delete origin vX.Y.Z && git tag vX.Y.Z <commit> && git push origin vX.Y.Z`. A tag
+pushed by hand starts `release.yml` the same way.
 
 To try a build before releasing it: `scripts/build-release.sh` writes `target/release-assets`,
 and `SWARMED_DOWNLOAD_URL=file://$PWD/target/release-assets SWARMED_VERSION=<version> sh

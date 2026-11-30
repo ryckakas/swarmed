@@ -1,19 +1,26 @@
-# Releasing, step 2 of 3: tag the merged release PR, once main's CI has passed on it.
+# Releasing, step 2 of 3: tag a merge that moves the version up, once main's CI has passed on it.
 #
-# When CI finishes on main for the merge commit of a release-prep/v* PR opened by
-# release-prep.yml, and has passed, this pushes the annotated tag vX.Y.Z at that commit, which
-# starts release.yml. The checks main's ruleset requires are all jobs of CI, so its passing is
-# theirs: a release is built from a commit seen to be green, not from a PR that was green before
-# it was merged, against a main that may have moved since. A CI run that fails tags nothing;
-# rerunning it from its page, once it passes, tags then.
+# When CI finishes on main for the merge commit of a pull request from this repository, and has
+# passed, this reads the version under [workspace.package] in Cargo.toml, where it is kept, at that
+# commit and at its first parent. If the merge moved it up, to an X.Y.Z, this pushes the annotated
+# tag vX.Y.Z at that commit, which starts release.yml. So a release PR is tagged whichever branch
+# it came from, release-prep.yml's or one of your own; a merge that leaves the version alone, or
+# moves it down as reverting a release does, tags nothing. Tagged by hand instead: a release PR
+# from a fork, and one merged by rebasing several commits with the version moved before the last.
 #
-# The tag is made through the API, with no code checked out, and with RELEASE_PAT: GitHub
-# starts no workflow for a tag made with the default GITHUB_TOKEN, so release.yml would never run.
+# The checks main's ruleset requires are all jobs of CI, so its passing is theirs: a release is
+# built from a commit seen to be green, not from a PR that was green before it was merged, against
+# a main that may have moved since. A CI run that fails tags nothing; rerunning it from its page,
+# once it passes, tags then.
+#
+# Everything goes through the API, with no code checked out: both versions are read as text, and
+# the tag is made with RELEASE_PAT, as GitHub starts no workflow for a tag made with the default
+# GITHUB_TOKEN, so release.yml would never run.
 name: Release tag
 
 on:
-  # Only CI's runs for pushes to main in this repository are acted on (the job's `if`), and the
-  # only code checked out is the commit such a run tested.
+  # Only CI's runs for pushes to main in this repository are acted on (the job's `if`), and no
+  # code is checked out: of any commit, only Cargo.toml is read, as text.
   workflow_run: # zizmor: ignore[dangerous-triggers] see the comment above
     workflows: [CI]
     types: [completed]
@@ -39,27 +46,53 @@ jobs:
       pull-requests: read
     steps:
       # Most of main's commits are no release's: then there is nothing to do.
-      - name: Find the release PR this commit merged
+      - name: Find the version this commit's merge moved up to
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          head="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[]
+          pr="$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[]
             | select(.merged_at != null and .merge_commit_sha == env.SHA
-              and .base.ref == "main" and .head.repo.full_name == env.REPO
-              and (.head.ref | startswith("release-prep/v")))
-            | .head.ref][0] // ""')"
-          if [ -z "$head" ]; then
-            echo "$SHA merged no release PR: nothing to tag"
+              and .base.ref == "main" and .head.repo.full_name == env.REPO)
+            | .number][0] // ""')"
+          if [ -z "$pr" ]; then
+            echo "$SHA merged no pull request from this repository: nothing to tag"
             exit 0
           fi
-          version="${head#release-prep/v}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::$head does not name an X.Y.Z version; no tag pushed"
-            exit 1
+
+          # Read as release.yml and scripts/build-release.sh read it.
+          version_at() {
+            gh api -H 'Accept: application/vnd.github.raw' \
+              "repos/$REPO/contents/Cargo.toml?ref=$1" |
+              sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p'
+          }
+          # As scripts/release-prep.sh compares them: whether version $1 is above version $2.
+          is_above() {
+            local a b c x y z
+            IFS=. read -r a b c <<<"$1"
+            IFS=. read -r x y z <<<"$2"
+            ((a > x || (a == x && (b > y || (b == y && c > z)))))
+          }
+          parent="$(gh api "repos/$REPO/git/commits/$SHA" --jq '.parents[0].sha')"
+          before="$(version_at "$parent")"
+          version="$(version_at "$SHA")"
+
+          if [ "$version" = "$before" ]; then
+            echo "#$pr left the version at $version: nothing to tag"
+            exit 0
           fi
+          xyz='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if ! [[ "$version" =~ $xyz && "$before" =~ $xyz ]]; then
+            echo "#$pr moved the version from '$before' to '$version', not X.Y.Z: nothing to tag"
+            exit 0
+          fi
+          if ! is_above "$version" "$before"; then
+            echo "#$pr moved the version down, from $before to $version: nothing to tag"
+            exit 0
+          fi
+          echo "#$pr moved the version up, from $before to $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Require the RELEASE_PAT secret
