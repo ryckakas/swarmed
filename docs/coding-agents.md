@@ -267,7 +267,8 @@ message. Only a Claude Code session can start one, only in the window, and it ha
   Claude Code ends, or you close it before it has reported, Swarmed tells that session so, so
   that it does not wait for good.
 - **It takes no messages.** What is typed into its terminal is yours: a message from an agent
-  could answer a prompt meant for you. Close it when it is done; it is not reopened.
+  could answer a prompt meant for you. Close it when it is done; it is not reopened. Putting
+  its task away closes it, whatever Settings say about the task's other sessions.
 - **How Swarmed follows it.** Claude Code's own hooks, given to the helper alone and added to
   yours, tell Swarmed whether it works, waits for you or has finished, and nothing else of what
   it does. With hooks turned off in your Claude Code settings (`disableAllHooks`), its row does

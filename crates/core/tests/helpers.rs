@@ -421,6 +421,36 @@ async fn a_parent_told_of_one_turn_without_a_report_is_told_of_the_next_too() {
 }
 
 #[tokio::test]
+async fn putting_its_task_away_closes_a_helper_without_a_word() {
+    let fx = fixture();
+    let (core, backend) = helping(&fx, "sleep 30").await;
+    let mut bus = core.subscribe();
+    let parent = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    let helper = spawn_helper(&core, &parent).await;
+    core.task_done("demo", "one", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    heard_of(&mut bus, helper.id, |event| {
+        matches!(event, AgentEvent::Exited { .. })
+    })
+    .await;
+    let closed = core.sessions_closed("demo", "one").expect("lists");
+    assert!(closed.iter().any(|session| session.id == helper.id));
+    // Its parent stays open, and is neither told nor started.
+    assert!(
+        core.sessions("demo", "one")
+            .expect("lists")
+            .iter()
+            .any(|s| s.id == parent.id)
+    );
+    let guided = backend.guided.lock().expect("not poisoned").clone();
+    assert_eq!(guided, Vec::<String>::new(), "the parent's agent started");
+    assert_eq!(left_by(&core, parent.id, helper.id), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn removing_its_task_ends_a_helper_without_a_word_or_starting_its_parent() {
     let fx = fixture();
     let (core, backend) = helping(&fx, "sleep 30").await;
