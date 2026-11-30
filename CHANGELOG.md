@@ -70,11 +70,14 @@ notice adds its line under Unreleased.
 ### Fixed
 
 - **Worker replies left waiting by a long orchestrator turn.** An agent that kept one turn
-  open while it polled its workers never got their replies, which wait in its queue until
-  the turn ends. `list_sessions` and `read_session` now end by telling the agent how many
-  messages wait in its own queue and from whom, never their text, and agents are told to end
-  their turn when only workers' work remains. Messages still arrive only when a turn ends,
-  one at a time.
+  open while it polled its workers never got their replies, which waited in its queue until
+  the turn ended. Agents are now told plainly to end their turn when only other sessions' work
+  remains: messages still arrive when a turn ends, one at a time. An agent that polls a worker
+  with `read_session` anyway now also gets what that worker sent it and still waits, up to
+  five messages at a time, which then count as received and do not arrive again; they are not
+  added to the conversation beyond the tool's answer. Only the agent's own call hands them
+  over: one its sub-agent or a script makes gets the conversation alone. `list_sessions` and `read_session` also
+  say how many messages wait and from whom.
 
 ## [0.4.16] - 2026-11-29
 

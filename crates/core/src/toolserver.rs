@@ -336,7 +336,9 @@ fn read_session_tool() -> Value {
         "title": "Read another session's latest messages",
         "description": "Returns what was last said in another session, by the user and by \
             its agent, oldest first, after who works with it. Tool calls and their output are \
-            left out. Ends by naming who has messages waiting for you, if any.",
+            left out. Also returns what that session wrote to you that still waits in your \
+            queue, which then counts as received. Ends by naming who has messages waiting for \
+            you, if any.",
         "inputSchema": {
             "type": "object",
             "properties": {

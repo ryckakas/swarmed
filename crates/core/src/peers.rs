@@ -16,12 +16,24 @@
 //! the helpers of sessions started here. Older versions sweep only top-level socket files.
 //! Requests and answers are newline-delimited JSON.
 //!
-//! A message to a busy session waits in its queue until its turn ends (`queue.rs`): no tool
-//! takes it out, and no turn is interrupted for it. So that an agent that looks at its workers
-//! during a long turn learns that their replies wait for it, what `list_sessions` and
-//! `read_session` answer ends with how many messages wait in the caller's own queue and from
-//! whom (`Core::queue_notice`), never with their text. The notice is added where the tools are
-//! called (`with_waiting`), so `peer_sessions` and `peer_digest` stay what other readers get.
+//! A message to a busy session waits in its queue until its turn ends (`queue.rs`), and no
+//! turn is interrupted for it: that is how agents are told messages arrive, and they are told
+//! to end their turn rather than wait in it. Some agents poll their workers with
+//! `read_session` all the same, holding one turn open, and would never see what the workers
+//! wrote to them. So that such an agent gets what it expects, what `read_session` answers
+//! session `from` about session X goes on, after X's conversation and set apart from it, with
+//! what X left in `from`'s queue, oldest first and at most [`HANDED_AT_ONCE`] of them, which are
+//! taken out of the queue (`Core::queue_hand_over`). Only where the call is seen to be `from`'s
+//! own agent's (`peers/reading.rs`): one a sub-agent or a script makes in its name gets the
+//! conversation alone, and the messages wait, since one of those would take them unseen. The agent got them, so they count as
+//! received: nothing else is recorded, no turn starts for them, and they do not arrive again.
+//! Agents are told this as a fact about the answer, never as a way to receive messages, and
+//! never to poll. The digest is read first, so that a session `from` may not read gets nothing
+//! and takes nothing; an answer that cannot be given puts back what was taken. Then come how
+//! many messages still wait in `from`'s queue and from whom (`Core::queue_notice`), never their
+//! text; `list_sessions` ends with that alone, and takes nothing. All of it is added where the
+//! tools are called (`read_said`, `with_waiting`), so `peer_sessions` and `peer_digest` stay
+//! pure readers, what other readers get.
 
 use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
@@ -37,14 +49,17 @@ use crate::agent::{AgentEvent, Auth, Effort, Supervision};
 use crate::chats::CHATS;
 use crate::cloud::{CloudOrigin, CloudProvider};
 use crate::error::{Error, Result};
+use crate::queue::Handed;
 use crate::roles::Role;
 use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus};
 use crate::store::Project;
 use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
 use crate::{Core, Task, parents, rewind, roles};
 
+mod reading;
 mod tasks;
 
+pub(crate) use reading::Readings;
 pub use tasks::PeerTask;
 
 /// How many open sessions may work for one session unless the user chose otherwise.
@@ -62,6 +77,12 @@ pub const MAX_DEPTH: usize = 3;
 const DIGEST_CHARS: usize = 8000;
 /// How many of a session's messages are read when no number is asked for.
 const DIGEST_MESSAGES: usize = 12;
+/// The tool an agent reads another session with, which may hand over what that one sent it.
+const READ_SESSION: &str = "read_session";
+/// How many of the messages a session left in its reader's queue `read_session` hands over at
+/// once, so that an agent is not handed very much in one answer: the rest arrive when its turn
+/// ends, unless a later read hands them over first.
+const HANDED_AT_ONCE: usize = 5;
 /// How many of the closed sessions a session may reopen `list_sessions` lists, the latest
 /// closed: one that closed many helpers over a long task is not told of all of them each time.
 /// Those left out are counted, and can still be reopened.
@@ -76,7 +97,8 @@ a task with its own git worktree. The `swarmed` tool server (in Claude Code: `mc
 lets you work with the others:
 - `list_sessions`: who else is there, in which task, whether they are busy, and which session \
 each works for; also the sessions you started that are closed, which you can reopen.
-- `read_session`: the latest messages of another session.
+- `read_session`: the latest messages of another session; it also returns what that session \
+wrote to you that still waits in your queue, which then counts as received.
 - `send_message`: leave another session a message. It arrives as a message in its \
 conversation, at once if it is idle, else when its turn ends. With `reopen`, it reopens a \
 session you started that is closed, when work for it comes back, and its agent goes on with \
@@ -105,11 +127,10 @@ and made when the user accepts them.
 a skill or a prompt asks for one, such as green once a check has passed. It stays until the \
 user writes to you again.
 
-When only other sessions' work remains, end your turn with a brief status. Their messages \
-start your next turn automatically. Do not sleep, poll or keep a tool running to wait for \
-them: staying in a turn holds up queued messages. Ending that turn is how you keep following \
-the work, even though the overall task is not finished. `list_sessions` and `read_session` \
-tell you when messages wait for you: they arrive only once your turn ends.
+Do not keep a turn open without end. When only other sessions' work remains, end your turn \
+with a brief status, even though the overall task is not finished: their messages start your \
+next turn. Do not sleep, poll or keep a tool running to wait for them; messages to you arrive \
+once your turn ends.
 
 Use these when they help the user's task, not as a matter of course. A session or task you \
 start costs the user money like any other.";
@@ -119,7 +140,9 @@ start costs the user money like any other.";
 pub enum Delivery {
     /// The session was idle and has started on it.
     Sent,
-    /// The session is busy; the message waits in its queue until its turn ends.
+    /// The session is busy; the message waits in its queue until its turn ends. The sender is
+    /// told only that, even though the message is handed over sooner if that session reads the
+    /// sender's (`read_session`): agents are not to count on reading for their messages.
     Queued,
     /// The session was closed, and is open again and has started on it (`peer_reopen`).
     Reopened,
@@ -261,18 +284,81 @@ pub(crate) fn started_by(prompt: &str, from: i64) -> String {
 
 /// `text` as session `sender` leaves it in another conversation, marked with who wrote it.
 /// The UI reads the mark back (`isFromSession` in `transcript.ts`): it shows the sender, and
-/// ↑ does not bring the message back as the user's.
+/// ↑ does not bring the message back as the user's. [`written_in`] reads it back too.
 fn left_by(sender: &Session, text: &str) -> String {
     let title = if sender.title.is_empty() {
         "untitled"
     } else {
         &sender.title
     };
-    let from = sender.id;
-    format!(
-        "Message from session {from} (\"{title}\"), another agent session of the same \
-         user:\n\n{text}"
-    )
+    format!("{}{title}{LEFT_BY_END}{text}", left_by_start(sender.id))
+}
+
+/// How [`left_by`] starts the line that says who wrote a message, before the sender's title.
+fn left_by_start(from: i64) -> String {
+    format!("Message from session {from} (\"")
+}
+
+/// What [`left_by`] ends that line with, after the sender's title.
+const LEFT_BY_END: &str = "\"), another agent session of the same user:\n\n";
+
+/// What session `sender` wrote in `message`, which it left with [`left_by`]: without the line
+/// that says who wrote it, or all of `message` where that line is not there.
+fn written_in(message: &str, sender: i64) -> &str {
+    message
+        .strip_prefix(&left_by_start(sender))
+        .and_then(|rest| rest.split_once(LEFT_BY_END))
+        .map_or(message, |(_, text)| text)
+}
+
+/// What `read_session` hands its caller's agent of the messages `sender` left in its queue,
+/// each as `sender` wrote it, set apart from what was read of `sender`'s conversation. `None`
+/// if nothing was handed over.
+fn handed_over(sender: &Session, handed: &Handed) -> Option<String> {
+    let texts: Vec<&str> = handed
+        .texts()
+        .map(|text| written_in(text, sender.id))
+        .collect();
+    let id = sender.id;
+    let named = if sender.title.is_empty() {
+        format!("Session {id}")
+    } else {
+        format!("Session {id} (\"{}\")", sender.title)
+    };
+    let (said, messages) = match texts.as_slice() {
+        [] => return None,
+        [text] => (
+            format!(
+                "{named} also sent you a message, which waited in your queue. It is not part of \
+                 the conversation above, and counts as received: it is out of your queue and \
+                 will not arrive again when your turn ends."
+            ),
+            format!("Message from session {id}:\n\n{text}"),
+        ),
+        texts => {
+            let count = texts.len();
+            let each = texts.iter().enumerate().map(|(at, text)| {
+                format!("Message {} of {count} from session {id}:\n\n{text}", at + 1)
+            });
+            (
+                format!(
+                    "{named} also sent you {count} messages, which waited in your queue, here \
+                     oldest first. They are not part of the conversation above, and count as \
+                     received: they are out of your queue and will not arrive again when your \
+                     turn ends."
+                ),
+                each.collect::<Vec<_>>().join("\n\n"),
+            )
+        }
+    };
+    let more = match handed.more {
+        0 => String::new(),
+        more => format!(
+            "\n\n{more} more from session {id} still wait in your queue: they arrive when your \
+             turn ends, unless a later read_session on it returns them first."
+        ),
+    };
+    Some(format!("---\n\n{said}\n\n{messages}{more}"))
 }
 
 fn is_busy(session: &Session) -> bool {
@@ -776,7 +862,8 @@ impl Core {
 
     /// Leaves session `to` a message from session `from`. It arrives as a message in the
     /// conversation, marked with who sent it: now if `to` is idle, starting its agent if need
-    /// be, else when its turn ends.
+    /// be, else when its turn ends. Unless `to`'s agent reads `from` before then: what
+    /// `read_session` answers hands it over, and it arrives no more (`read_said`).
     ///
     /// Only an open session `from` can reach can be written to: one it can read, or a chat, so
     /// that a session a chat wrote to can answer it. A closed one stays closed: only an
@@ -1137,12 +1224,42 @@ impl Core {
     }
 
     /// What a tool answered session `from`, and after it what waits in `from`'s own queue,
-    /// if anything does ([`Core::queue_notice`]): `read` is the session it just read.
+    /// if anything does ([`Core::queue_notice`]): `read` is the session it just read, unless
+    /// the answer says already that more of what that one sent waits.
     fn with_waiting(&self, from: i64, read: Option<i64>, answer: String) -> Result<String> {
         Ok(match self.queue_notice(from, read)? {
             Some(notice) => format!("{answer}\n\n({notice})"),
             None => answer,
         })
+    }
+
+    /// What `read_session` answers session `from`, called with `arguments`: what was said in
+    /// the session it reads ([`Core::peer_digest`]), then what that session left in `from`'s
+    /// queue, handed over and taken out of it ([`Core::queue_hand_over`]) if the call is
+    /// `from`'s own agent's ([`Core::read_by_own_agent`]), then what still waits for `from`
+    /// ([`Core::with_waiting`]). The digest comes first, which refuses a session `from` may not
+    /// read before anything is taken; an answer that cannot be given puts back what was taken.
+    async fn read_said(&self, from: i64, arguments: &Value) -> Result<String> {
+        let number = |key: &str| arguments.get(key).and_then(Value::as_i64);
+        let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
+        let read = number("session_id").ok_or_else(|| refused("`session_id` is missing"))?;
+        let said = self.peer_digest(from, read, count("messages"), count("from"))?;
+        let sender = self.session(read)?;
+        // Asked only where there is something to hand over, since it may wait a little.
+        let own = self.queue_waits_from(from, read) && self.read_by_own_agent(from, read).await;
+        let handed = if own {
+            self.queue_hand_over(from, read, HANDED_AT_ONCE)?
+        } else {
+            Handed::default()
+        };
+        let answer = match handed_over(&sender, &handed) {
+            Some(handed) => format!("{said}\n\n{handed}"),
+            None => said,
+        };
+        // Where more of `read`'s wait, the answer has said so already.
+        let reading = (handed.more == 0).then_some(read);
+        self.with_waiting(from, reading, answer)
+            .inspect_err(|_| self.queue_hand_back(from, handed))
     }
 
     fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
@@ -1151,12 +1268,6 @@ impl Core {
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
         match tool {
             "list_sessions" => self.with_waiting(from, None, self.peer_sessions(from)?),
-            "read_session" => {
-                let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
-                let read = other()?;
-                let said = self.peer_digest(from, read, count("messages"), count("from"))?;
-                self.with_waiting(from, Some(read), said)
-            }
             "send_message" => {
                 let text = word("text").unwrap_or_default();
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
@@ -1216,6 +1327,8 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
             core.helper_spawn_said(from, PeerSpawn::asked(arguments))
         }
         HELPER_HOOK => core.helper_heard(from, arguments),
+        // It may wait a little for the event of the agent's call (`peers/reading.rs`).
+        READ_SESSION => core.read_said(from, arguments).await,
         _ => core.peer_call(from, tool, arguments),
     };
     let reply = match called {
@@ -1304,6 +1417,32 @@ mod tests {
         assert!(none.contains("offers no models"), "{none}");
         let effort = said(asked_for(&models, None, Some("Medium")));
         assert!(effort.contains("low, medium, high, xhigh, max"), "{effort}");
+    }
+
+    #[test]
+    fn agents_are_told_to_end_their_turn_and_never_to_poll_for_their_messages() {
+        assert!(INSTRUCTIONS.contains("end your turn"), "{INSTRUCTIONS}");
+        assert!(
+            INSTRUCTIONS.contains("Do not sleep, poll"),
+            "{INSTRUCTIONS}"
+        );
+        // What reading a session returns is said as a fact, never as how to get messages.
+        let flat = INSTRUCTIONS.replace('\n', " ");
+        let reading = flat
+            .split(['.', '-'])
+            .filter(|said| said.contains("read_session"));
+        for said in reading {
+            let advised = [
+                "poll",
+                "hear",
+                "to receive",
+                "to get",
+                "check",
+                "instead of",
+            ];
+            let told = advised.iter().find(|word| said.contains(*word));
+            assert_eq!(told, None, "{said}");
+        }
     }
 
     #[test]
