@@ -8337,7 +8337,8 @@ kbd {
 }
 
 .mcp-group[open] .mcp-group-fold,
-.builtin-mcp[open] .mcp-group-fold {
+.builtin-mcp[open] .mcp-group-fold,
+.model-fold[open] .mcp-group-fold {
     transform: rotate(90deg);
 }
 
@@ -8945,6 +8946,21 @@ kbd {
     padding-bottom: var(--space-2);
 }
 
+/* An agent's models, folded under how many there are and which is the default. */
+.model-fold summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    cursor: default;
+    list-style: none;
+}
+
+.model-fold summary::-webkit-details-marker {
+    display: none;
+}
+
 .model-chips {
     display: flex;
     flex-wrap: wrap;
@@ -8952,6 +8968,11 @@ kbd {
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+/* Spaced by a margin, not a grid, which not every engine lays a `<details>` out as. */
+.model-fold .model-chips {
+    margin-top: var(--space-1);
 }
 
 .model-chip {

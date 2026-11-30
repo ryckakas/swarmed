@@ -5,7 +5,7 @@ import { namingModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
-import { capitalized, withArticle } from "../wording";
+import { capitalized, type Words, withArticle } from "../wording";
 import { useAgents } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
@@ -211,6 +211,62 @@ function AgentRow({
     );
 }
 
+/** How many models a list may hold and still be shown open at first. */
+const OPEN_UP_TO = 8;
+
+/** What a folded list of models says: how many there are, and which is the default. */
+export function modelsSummary(
+    models: string[],
+    defaultModel: string | null,
+    terms: Pick<Words["terms"], "model" | "models">,
+): string {
+    const count = `${models.length} ${models.length === 1 ? terms.model : terms.models}`;
+    return defaultModel === null ? count : `${count} · default ${defaultModel}`;
+}
+
+/** Whether a list of `count` models is folded until the user opens it. */
+export function foldedAtFirst(count: number): boolean {
+    return count > OPEN_UP_TO;
+}
+
+/**
+ * An agent's model chips, folded under a line that says how many there are and which is the
+ * default, so that a long list (Cursor offers some fifty) takes one line until it is opened.
+ * A short one is open at first. Opened or closed by the user, it stays so while the settings
+ * are open; what reads or adds models stays outside it, usable either way.
+ */
+function ModelFold({
+    models,
+    defaultModel,
+    children,
+}: {
+    models: string[];
+    defaultModel: string | null;
+    children: ReactNode;
+}) {
+    const words = useWords();
+    // `null` until the user opens or closes it: until then its length decides.
+    const [chosen, setChosen] = useState<boolean | null>(null);
+    if (models.length === 0) {
+        return null;
+    }
+    return (
+        <details
+            className="model-fold"
+            open={chosen ?? !foldedAtFirst(models.length)}
+            onToggle={(event) => setChosen(event.currentTarget.open)}
+        >
+            <summary>
+                <span className="mcp-group-fold" aria-hidden="true">
+                    ›
+                </span>
+                {modelsSummary(models, defaultModel, words.terms)}
+            </summary>
+            <ul className="model-chips">{children}</ul>
+        </details>
+    );
+}
+
 /**
  * One of an agent's models. Where Swarmed decides the agent's default, `defaultModel` names it:
  * its chip says so, and any other is a button that makes its model the default, moving it to
@@ -286,7 +342,7 @@ function OwnModels({
     return (
         <div className="agent-models">
             <p className="settings-hint">{ownModelsLine(setup, asking)}</p>
-            <ul className="model-chips">
+            <ModelFold models={setup.models} defaultModel={setup.default_model}>
                 {setup.models.map((model) => (
                     <ModelChip
                         key={model}
@@ -295,7 +351,7 @@ function OwnModels({
                         onDefault={onDefault}
                     />
                 ))}
-            </ul>
+            </ModelFold>
             <button type="button" className="button" disabled={asking} onClick={ask}>
                 {asking ? "Asking…" : `Read the ${words.terms.models} again`}
             </button>
@@ -369,7 +425,7 @@ function Models({
     return (
         <div className="agent-models">
             <p className="settings-hint">{pickedModelsLine(setup)}</p>
-            <ul className="model-chips">
+            <ModelFold models={models} defaultModel={setup.default_model}>
                 {models.map((model) => (
                     <ModelChip
                         key={model}
@@ -388,7 +444,7 @@ function Models({
                         </button>
                     </ModelChip>
                 ))}
-            </ul>
+            </ModelFold>
             <form className="key-row" onSubmit={add}>
                 <input
                     className="key-input"

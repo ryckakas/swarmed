@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSetup } from "../api/types";
-import { ownModelsLine, pickedModelsLine } from "./AgentsSettings";
+import { wordsFor } from "../wording";
+import { foldedAtFirst, modelsSummary, ownModelsLine, pickedModelsLine } from "./AgentsSettings";
 
 const cursor: AgentSetup = {
     id: "cursor",
@@ -42,5 +43,28 @@ describe("pickedModelsLine", () => {
         expect(pickedModelsLine(opencode)).toContain("marked default");
         const own = { ...opencode, default_model: null };
         expect(pickedModelsLine(own)).toContain("Its own default is used");
+    });
+});
+
+describe("modelsSummary", () => {
+    const { terms } = wordsFor("plain");
+
+    it("says how many models there are and which is the default", () => {
+        const fifty = Array.from({ length: 50 }, (_, at) => `model-${at}`);
+        expect(modelsSummary(fifty, "grok-4.7", terms)).toBe("50 models · default grok-4.7");
+        expect(modelsSummary(["auto"], "auto", terms)).toBe("1 model · default auto");
+    });
+
+    it("names no default where the agent's own is used", () => {
+        expect(modelsSummary(["a", "b"], null, terms)).toBe("2 models");
+    });
+});
+
+describe("foldedAtFirst", () => {
+    it("folds a long list and leaves a short one open", () => {
+        expect(foldedAtFirst(50)).toBe(true);
+        expect(foldedAtFirst(9)).toBe(true);
+        expect(foldedAtFirst(8)).toBe(false);
+        expect(foldedAtFirst(3)).toBe(false);
     });
 });

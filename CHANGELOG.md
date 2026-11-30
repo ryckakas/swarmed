@@ -24,6 +24,11 @@ notice adds its line under Unreleased.
   choice for as long as Cursor still offers it. `swarmed agent default ID MODEL` does the same
   from a terminal.
 
+### Changed
+
+- **A long list of an agent's models is folded in Settings → Agents,** under one line that says
+  how many there are and which is the default. Cursor lists some fifty; a short list stays open.
+
 ## [0.4.17] - 2026-11-30
 
 ### Added

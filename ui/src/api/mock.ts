@@ -741,8 +741,22 @@ function setupApi(
     | "openrouterModels"
 > {
     const hint = "To sign in, run its program in a terminal once.";
+    // Cursor offers dozens: enough here for its list to start folded.
     const offered: Record<string, string[]> = {
-        cursor: ["auto", "grok-4.7", "gpt-6.2-sol", "gemini-3.8-pro"],
+        cursor: [
+            "auto",
+            "grok-4.7",
+            "grok-4.7-fast",
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-sol",
+            "gemini-3.8-pro",
+            "gemini-3.8-flash",
+            "composer-2",
+            "deepseek-v4.1",
+            "kimi-k3",
+            "qwen-4-coder",
+        ],
     };
     const setups: AgentSetup[] = [
         {

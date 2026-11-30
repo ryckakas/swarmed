@@ -275,7 +275,8 @@ describe("the mock's agent setup", () => {
         const cursor = (await api.agentSetups()).find((setup) => setup.id === "cursor");
         expect(cursor?.default_model).toBe("auto");
         const chosen = await api.agentDefaultModel("cursor", "gpt-6.2-sol");
-        expect(chosen.models).toEqual(["gpt-6.2-sol", "auto", "grok-4.7", "gemini-3.8-pro"]);
+        const others = (cursor?.models ?? []).filter((model) => model !== "gpt-6.2-sol");
+        expect(chosen.models).toEqual(["gpt-6.2-sol", ...others]);
         expect(chosen.default_model).toBe("gpt-6.2-sol");
         expect((await api.agentModelsRefresh("cursor")).models).toEqual(chosen.models);
         await expect(api.agentDefaultModel("cursor", "nope")).rejects.toThrow();
