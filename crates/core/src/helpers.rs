@@ -494,15 +494,20 @@ impl Core {
 
     /// What a session on `agent` is told of interactive helpers and the tools they stand in
     /// for: being one, when it works for `helper_of`; else, where its agent's tools for claude.ai
-    /// artifacts are on, what its backend says of them (`AgentBackend::artifact_guidance`), and
-    /// a helper for where it has none after all, if its agent offers helpers and one can be
-    /// started here. Nothing where those tools are off.
-    pub(crate) fn helpers_guidance(&self, agent: &str, helper_of: Option<i64>) -> Option<String> {
+    /// artifacts are on (`wanted` is `Settings::claude_artifacts`), what its backend says of them
+    /// (`AgentBackend::artifact_guidance`), and a helper for where it has none after all, if its
+    /// agent offers helpers and one can be started here. Nothing where those tools are off.
+    pub(crate) fn helpers_guidance(
+        &self,
+        agent: &str,
+        helper_of: Option<i64>,
+        wanted: bool,
+    ) -> Option<String> {
         if let Some(parent) = helper_of {
             return Some(helper_section(parent));
         }
         let backend = self.agents_now().backend(agent).ok()?;
-        let artifacts = backend.artifact_guidance()?;
+        let artifacts = backend.artifact_guidance(wanted)?;
         // A command that ends with its turn starts no helper (`helper_spawn_said`).
         let fallback = backend.offers_helpers() && self.stays && self.tool_server.is_some();
         let fallback = if fallback {

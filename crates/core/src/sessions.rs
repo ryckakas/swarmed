@@ -1412,6 +1412,7 @@ impl Core {
             // (`roles::uses_unasked`).
             allowed_tools: vec![SHOW_HTML_FOR_CLAUDE.to_string()],
             private_dir: Some(self.private_dir(session.id)),
+            artifacts: settings.claude_artifacts,
             ..SessionSpec::default()
         };
         Ok((spec, repolore))
@@ -1447,7 +1448,7 @@ impl Core {
         // Handed over through the tool server, so only worth naming when there is one.
         let skills = sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path));
         // Not only with session tools: it tells Claude Code to use its `Artifact` tools.
-        let helpers = self.helpers_guidance(agent, helper_of);
+        let helpers = self.helpers_guidance(agent, helper_of, settings.claude_artifacts);
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
         let browser = browser.map(browser::instructions);
         let parts = [

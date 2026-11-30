@@ -424,10 +424,11 @@ fn mcp_config(servers: &[McpServer]) -> Option<String> {
 const ARTIFACT_ENV: &str = "CLAUDE_CODE_ARTIFACT";
 
 /// The value of [`ARTIFACT_ENV`] a headless Claude Code is given: `own`, the one Swarmed itself
-/// was started with, if any, so that `0` there turns the tools off; else `1`. The child gets it
-/// set explicitly, since `apply_auth` takes every inherited `CLAUDE` variable away.
-fn artifact_flag(own: Option<OsString>) -> OsString {
-    own.unwrap_or_else(|| OsString::from("1"))
+/// was started with, if any, which wins over the setting; else `1` where the user `wanted` the
+/// tools (`Settings::claude_artifacts`); else none, which leaves them off. The child gets it set
+/// explicitly, since `apply_auth` takes every inherited `CLAUDE` variable away.
+fn artifact_flag(own: Option<OsString>, wanted: bool) -> Option<OsString> {
+    own.or_else(|| wanted.then(|| OsString::from("1")))
 }
 
 /// Whether `value` of [`ARTIFACT_ENV`] turns the tools on, as Claude Code reads a variable that
@@ -506,8 +507,9 @@ impl AgentBackend for ClaudeBackend {
         true
     }
 
-    fn artifact_guidance(&self) -> Option<&'static str> {
-        artifact_guidance_at(&artifact_flag(std::env::var_os(ARTIFACT_ENV)))
+    fn artifact_guidance(&self, wanted: bool) -> Option<&'static str> {
+        let flag = artifact_flag(std::env::var_os(ARTIFACT_ENV), wanted)?;
+        artifact_guidance_at(&flag)
     }
 
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
@@ -560,7 +562,9 @@ impl AgentBackend for ClaudeBackend {
         let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
         command.envs(given.map(|(name, value)| (name, value)));
         apply_auth(&mut command, &spec.auth);
-        command.env(ARTIFACT_ENV, artifact_flag(std::env::var_os(ARTIFACT_ENV)));
+        if let Some(flag) = artifact_flag(std::env::var_os(ARTIFACT_ENV), spec.artifacts) {
+            command.env(ARTIFACT_ENV, flag);
+        }
 
         let mut child = command.spawn().map_err(|error| self.not_started(error))?;
         let pid = child.id();
@@ -2297,9 +2301,14 @@ mod tests {
     }
 
     #[test]
-    fn artifacts_are_turned_on_unless_swarmed_itself_was_started_saying_otherwise() {
-        assert_eq!(artifact_flag(None), "1");
-        assert_eq!(artifact_flag(Some(OsString::from("0"))), "0");
+    fn artifacts_are_on_where_wanted_and_swarmed_itself_was_started_saying_nothing_else() {
+        let zero = || Some(OsString::from("0"));
+        assert_eq!(artifact_flag(None, true), Some(OsString::from("1")));
+        assert_eq!(artifact_flag(None, false), None);
+        // What Swarmed itself was started with wins over the setting, either way.
+        assert_eq!(artifact_flag(zero(), true), zero());
+        let one = Some(OsString::from("1"));
+        assert_eq!(artifact_flag(one.clone(), false), one);
         // The session is told of the tools only where they are on.
         for on in ["1", "true", "YES", " on "] {
             assert_eq!(
@@ -2326,16 +2335,26 @@ mod tests {
         let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         std::fs::set_permissions(&script, mode).expect("made runnable");
         let backend = ClaudeBackend { program: script };
+        let given = || OsString::from(std::fs::read_to_string(&said).expect("the child wrote"));
+        let flag = flag_given(&backend, dir.path(), true).await;
+        assert_eq!(given(), flag, "wanted");
+        let flag = flag_given(&backend, dir.path(), false).await;
+        assert_eq!(given(), flag, "not wanted");
+    }
+
+    /// Starts `backend` in `cwd` with the artifact tools `wanted` or not, waits for its end, and
+    /// says what its child should have been given, `unset` for nothing.
+    async fn flag_given(backend: &ClaudeBackend, cwd: &Path, wanted: bool) -> OsString {
         let spec = SessionSpec {
-            cwd: dir.path().to_path_buf(),
+            cwd: cwd.to_path_buf(),
+            artifacts: wanted,
             ..SessionSpec::default()
         };
-        let mut handle = start_noting(&backend, &spec).await;
+        let mut handle = start_noting(backend, &spec).await;
         let exited = tokio::time::timeout(Duration::from_secs(10), until_exited(&mut handle));
         exited.await.expect("the child exits");
-        let flag = std::fs::read_to_string(&said).expect("the child wrote it");
-        let expected = artifact_flag(std::env::var_os(ARTIFACT_ENV));
-        assert_eq!(OsString::from(flag), expected);
+        let expected = artifact_flag(std::env::var_os(ARTIFACT_ENV), wanted);
+        expected.unwrap_or_else(|| OsString::from("unset"))
     }
 
     #[test]

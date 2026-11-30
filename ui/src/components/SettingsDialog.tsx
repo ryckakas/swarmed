@@ -520,6 +520,19 @@ function Sessions({ settings }: { settings: Settings }) {
                     onChange={(event) => void change(api, { html_views: event.target.checked })}
                 />
             </Row>
+            <Row
+                label="claude.ai artifacts"
+                hint="Claude Code sessions start with Claude Code's Artifact tools, which read, comment on and publish claude.ai artifacts by their link, where your account offers them. Applies to sessions started from now on. CLAUDE_CODE_ARTIFACT in the environment Swarmed was started from wins over this."
+            >
+                <input
+                    type="checkbox"
+                    aria-label="Let Claude Code sessions read and publish claude.ai artifacts"
+                    checked={settings.claude_artifacts}
+                    onChange={(event) =>
+                        void change(api, { claude_artifacts: event.target.checked })
+                    }
+                />
+            </Row>
         </section>
     );
 }

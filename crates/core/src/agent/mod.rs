@@ -177,6 +177,9 @@ pub struct SessionSpec {
     /// The agent is asked for words about something nobody vouches for, and must not act on
     /// it. An agent with modes of its own, none of which holds it back, is not started.
     pub words_only: bool,
+    /// Whether the agent is started with its tools for claude.ai artifacts on, where it has
+    /// such tools (Claude Code's `Artifact`): `Settings::claude_artifacts`.
+    pub artifacts: bool,
 }
 
 /// One of the plan's usage limits, as Claude Code reports it.
@@ -1215,8 +1218,10 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
     }
 
     /// What a session on this agent is told of the tools for claude.ai artifacts it is started
-    /// with, when they are on; `None` for an agent started with none.
-    fn artifact_guidance(&self) -> Option<&'static str> {
+    /// with, when they are on, `wanted` being whether the user wants them
+    /// ([`SessionSpec::artifacts`]); `None` for an agent started with none.
+    fn artifact_guidance(&self, wanted: bool) -> Option<&'static str> {
+        let _: bool = wanted;
         None
     }
 

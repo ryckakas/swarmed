@@ -19,8 +19,8 @@ notice adds its line under Unreleased.
 
 - **Claude Code sessions read and publish claude.ai artifacts.** Swarmed now starts Claude Code
   with its `Artifact` tools turned on (`CLAUDE_CODE_ARTIFACT=1`), which it otherwise offers only
-  with its own screen, where your account offers them. Start Swarmed with
-  `CLAUDE_CODE_ARTIFACT=0` to turn them off.
+  with its own screen, where your account offers them. Untick claude.ai artifacts in Settings
+  to turn them off.
 - **Interactive helpers, for tools Claude Code has only on its own screen.** A Claude Code
   session can start a helper that runs Claude Code in a terminal you watch and answer in its
   session's place, for such a tool: `Artifact` where it is not offered headless. The sidebar

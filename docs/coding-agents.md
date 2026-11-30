@@ -248,8 +248,10 @@ read, comment on and publish claude.ai artifacts by their link, only with its ow
 it is started with `CLAUDE_CODE_ARTIFACT=1`. Swarmed starts every Claude Code session with it, so
 a session reads and publishes an artifact itself, where your account and Claude Code's version
 offer the tools. Its agent is told to use them, not the task's browser, which claude.ai turns
-away, nor a connector. To turn them off, start Swarmed with `CLAUDE_CODE_ARTIFACT=0` in its
-environment: the value it was started with is passed on.
+away, nor a connector. To turn them off, untick **claude.ai artifacts** in Settings
+(`claude_artifacts`); sessions started from then on are started without them and told nothing
+of them. A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed itself was started from, such as
+`0` for a command run from a shell, wins over the setting. Agents cannot change it.
 
 ### Interactive helpers: tools Claude Code has only on its own screen
 
