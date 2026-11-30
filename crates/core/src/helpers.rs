@@ -1,0 +1,677 @@
+//! Interactive helpers: a session another session's agent starts (`spawn_session` with
+//! `interactive`) that runs Claude Code with its own screen rather than headless, for one job
+//! that needs a tool Claude Code offers only there. Today that is `Artifact`, which reads and
+//! publishes claude.ai artifacts by their link, and which no `claude -p` run is offered.
+//!
+//! Headless stays the way every other session runs: the transcript, messages in the middle of a
+//! turn and the supervision of permission requests rest on flags that work only with `-p`. A
+//! helper gives Swarmed a screen instead of events, so it is kept to what needs it.
+//!
+//! - **How it runs.** Claude Code starts in its session's terminal for Claude Code
+//!   (`terminal.rs`, where `/vim` and the like open), in the task's worktree, on the user's own
+//!   sign-in, with what a headless start of the session would get (`Core::spec_for`): its MCP
+//!   servers in a file only the user can read, Swarmed's guidance with a paragraph of its own,
+//!   the supervision as its permission mode, the model and effort. Its prompt is its first
+//!   message. Only a process that stays starts one ([`Core::set_stays`]), since the helper ends
+//!   with it, and the run is claimed as an agent's is (`elsewhere.rs`), so no other Swarmed
+//!   closes it from under this one.
+//! - **What the user sees.** Its view is its live terminal, where the user watches it and
+//!   answers its permission prompts and questions. Once it has ended, the terminal stays with
+//!   its last screen until the session is closed.
+//! - **How its work stands.** Claude Code's own hooks, given to it with `--settings`, run
+//!   Swarmed's tool server ([`HOOK_ENV`]), which tells the core which hook ran and nothing else
+//!   of what the hook was handed. From them the session is working, waiting for the user (a
+//!   permission prompt, a question, a plan to approve) or idle once its turn ended, as any
+//!   session is, and the sidebar and notices follow ([`AgentEvent::HelperState`]). A helper
+//!   that says nothing at all for a while after it started is taken to wait too: hooks run only
+//!   once the user has said whether to trust the folder. Its transcript file is never read: it
+//!   is Claude Code's own, and the hooks say what is needed through a documented interface.
+//! - **What its parent gets.** Only what the helper sends with `send_message`. Nothing of its
+//!   screen reaches an agent, as with Claude Code's screens: a screen can show a balance or
+//!   card digits. A helper that has never reported to its parent and whose turn ends, whose
+//!   Claude Code ends, or that the user closes, is reported to its parent by Swarmed, so that it
+//!   does not wait for good. Messages to a helper are refused: what is typed into its terminal
+//!   is the user's, and a message typed there could answer a prompt the user was asked.
+//! - **Removable.** Should Claude Code offer `Artifact` headless one day, the option stays only
+//!   for whatever else is interactive-only.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::oneshot;
+
+use crate::agent::{AgentEvent, Auth};
+use crate::error::{Error, Result};
+use crate::peers::{PeerSpawn, Starting};
+use crate::sessions::{ClosedBy, SessionOptions};
+use crate::terminal::{Held, TerminalOpened, as_the_users, size};
+use crate::toolserver::{HOOK_ENV, SESSION_ENV, SOCKET_ENV, TOOL_SERVER_ARG};
+use crate::{Core, elsewhere, lock};
+
+/// How long a helper may say nothing after it started before it counts as waiting for the
+/// user: Claude Code runs its first hook within a second, unless it asks whether to trust the
+/// folder, or to sign in, first.
+const QUIET_START: Duration = Duration::from_secs(5);
+
+/// The size a helper's terminal starts at, until a front end shows it and says its own.
+const FIRST_SIZE: (u16, u16) = (120, 40);
+
+/// The interactive helpers this process runs, by session.
+#[derive(Debug, Default)]
+pub(crate) struct Helpers {
+    runs: Mutex<HashMap<i64, HelperRun>>,
+}
+
+/// How a helper's work stands, as its hooks have said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Working,
+    Waiting,
+    Idle,
+}
+
+/// One run of a helper: its terminal's run, whom it works for, and what has been heard.
+#[derive(Debug)]
+struct HelperRun {
+    /// The run of its terminal (`Terminals::start`).
+    run: u64,
+    /// The session it works for, which it reports to.
+    parent: i64,
+    state: State,
+    /// Whether any hook has run yet.
+    heard: bool,
+    /// Whether it has sent its parent a message: once it has, its parent has what it needs.
+    reported: bool,
+    /// Who is closing its session, once it is being closed.
+    closing: Option<ClosedBy>,
+}
+
+/// What a hook says about a helper's work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Heard {
+    /// Claude Code started: anything asked before it, such as trusting the folder, is answered.
+    Started,
+    /// A turn began, with a message the user typed or the first prompt.
+    TurnBegan,
+    /// It works on, a tool having run.
+    Works,
+    /// It waits for the user.
+    Waits,
+    /// Its turn ended, or it has been waiting at its prompt long enough to say so.
+    TurnEnded,
+}
+
+/// What hook `event` says, with its notification's kind or its tool's name where it has one.
+/// Hooks Swarmed did not ask for, and kinds it does not know, say nothing.
+fn heard(event: &str, notification: Option<&str>, tool: Option<&str>) -> Option<Heard> {
+    match event {
+        "SessionStart" => Some(Heard::Started),
+        "UserPromptSubmit" => Some(Heard::TurnBegan),
+        "PermissionRequest" => Some(Heard::Waits),
+        // Its question and its plan are put to the user on its screen.
+        "PreToolUse" => {
+            matches!(tool, Some("AskUserQuestion" | "ExitPlanMode")).then_some(Heard::Waits)
+        }
+        "PostToolUse" | "PostToolUseFailure" => Some(Heard::Works),
+        "Notification" => match notification? {
+            "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" => {
+                Some(Heard::Waits)
+            }
+            // A turn the user stopped runs no `Stop` hook: this says it is over.
+            "idle_prompt" => Some(Heard::TurnEnded),
+            _ => None,
+        },
+        "Stop" | "StopFailure" => Some(Heard::TurnEnded),
+        _ => None,
+    }
+}
+
+/// What follows from a hook: what to record, and whether to tell the parent that a turn ended
+/// without a report.
+#[derive(Debug, PartialEq)]
+struct Step {
+    event: Option<AgentEvent>,
+    tell: bool,
+}
+
+impl HelperRun {
+    /// Takes in what a hook said, and says what follows.
+    fn hear(&mut self, heard: Heard) -> Step {
+        self.heard = true;
+        let before = self.state;
+        self.state = match (heard, before) {
+            (Heard::Waits, _) => State::Waiting,
+            (Heard::TurnEnded, _) => State::Idle,
+            (Heard::TurnBegan, _) | (Heard::Works | Heard::Started, State::Waiting) => {
+                State::Working
+            }
+            (Heard::Works | Heard::Started, state) => state,
+        };
+        let event = match self.state {
+            _ if self.state == before => None,
+            State::Working => Some(AgentEvent::HelperState { waiting: false }),
+            State::Waiting => Some(AgentEvent::HelperState { waiting: true }),
+            State::Idle => Some(AgentEvent::TurnDone {
+                is_error: false,
+                result: None,
+                cost_usd: None,
+                duration_ms: None,
+                tokens: None,
+            }),
+        };
+        let tell = self.state == State::Idle && before != State::Idle && !self.reported;
+        Step { event, tell }
+    }
+
+    /// What its parent is told once it has ended without having reported, if anything:
+    /// `code` is its exit code, if it ended by itself. Nothing for one whose parent closed it,
+    /// or that was told already when its turn ended and has said nothing since.
+    fn last_word(&self, code: Option<i32>) -> Option<String> {
+        let by_parent = self.closing
+            == Some(ClosedBy::Session {
+                session: self.parent,
+            });
+        if self.reported || by_parent || self.state == State::Idle {
+            return None;
+        }
+        if self.closing.is_some() {
+            return Some(format!(
+                "{SWARMED_SAYS} The user closed it before it reported to you. {NOTHING_SEEN}"
+            ));
+        }
+        let how = code.map_or_else(String::new, |code| format!(" with exit code {code}"));
+        Some(format!(
+            "{SWARMED_SAYS} Its Claude Code ended{how} before it reported to you. \
+             {NOTHING_SEEN} Close it with close_session once you have what you need."
+        ))
+    }
+}
+
+/// How what Swarmed tells a parent about its helper begins, so that it is not taken for the
+/// helper's own report.
+const SWARMED_SAYS: &str =
+    "(Said by Swarmed, not by this interactive helper, which has not reported to you.)";
+
+/// What a parent is reminded of when its helper stops without a report.
+const NOTHING_SEEN: &str = "What it did shows only in its terminal, which no agent is shown: \
+     ask the user how it went.";
+
+/// What a parent is told when its helper's turn ends without a report.
+fn turn_ended() -> String {
+    format!(
+        "{SWARMED_SAYS} Its turn ended without a message to you, and it waits in its terminal \
+         for the user. {NOTHING_SEEN} Close it with close_session once you have what you need."
+    )
+}
+
+/// What an interactive helper is told of itself, on top of Swarmed's guidance: `parent` is the
+/// session it works for.
+fn helper_section(parent: i64) -> String {
+    format!(
+        "# You are an interactive helper
+
+Session {parent} started you for a job that needs a tool only interactive Claude Code has, \
+such as `Artifact`. You run with your own screen, in a terminal of yours that the user \
+watches: they answer your permission prompts and questions there. Session {parent} sees \
+nothing of your screen. When the job is done, or if you cannot do it, send your result to \
+session {parent} with the `send_message` tool: what you found or did, and the paths of any \
+files you saved. That message is all it gets of your work. Then stop: the user may ask you for \
+more in your terminal, or close you."
+    )
+}
+
+/// What a session that can start interactive helpers is told of claude.ai artifacts, which it
+/// cannot open itself.
+const ARTIFACTS: &str = "# claude.ai artifacts
+
+You have no `Artifact` tool: Claude Code offers it only interactively, and this session runs \
+headless. A `claude.ai/artifact/…` link that is not a Claude Doc cannot be read or published \
+from here: not with the browser, which claude.ai turns away, nor with a connector. Say so in \
+your first reply, and offer an interactive helper: `spawn_session` with `interactive`, whose \
+prompt says what to read or publish, and where in the worktree to save a copy. It runs Claude \
+Code in a terminal the user watches and answers, and reports back to you with what it did. To \
+publish a change, edit the saved copy, then start a helper to publish it to the same link.";
+
+/// A word for a POSIX shell that reads back as `word` and nothing else.
+fn shell_word(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// The command each of a helper's hooks runs: Swarmed's tool server, told it is a hook and
+/// which session's, and where the core listens. Each value is one quoted word, never read as
+/// anything else; none goes into the helper's environment, where its commands would find the
+/// core's address.
+fn hook_command(executable: &str, session: i64, socket: &str) -> String {
+    format!(
+        "{HOOK_ENV}=1 {SESSION_ENV}={session} {SOCKET_ENV}={} {} {TOOL_SERVER_ARG}",
+        shell_word(socket),
+        shell_word(executable),
+    )
+}
+
+/// A refusal of a helper, said so the agent that asked can tell the user why.
+fn refused(reason: &str) -> Error {
+    Error::Peers(reason.to_string())
+}
+
+impl Core {
+    /// Starts an interactive helper beside session `from`, in the same task and worktree, on
+    /// the same agent, given the prompt `asked` holds, and says so in words for the agent that
+    /// asked. As [`Core::peer_spawn_asked`] starts a session, but with no role, and with Claude
+    /// Code's own screen in the session's terminal instead of a headless agent (see the module).
+    ///
+    /// Refused for an agent with no such mode, in a process that does not stay, and as a
+    /// spawn is refused: for a session another session's agent started, and while as many
+    /// sessions work for `from` as the settings allow. If the helper cannot be started, the
+    /// session made for it is deleted again.
+    pub(crate) fn helper_spawn_said(
+        self: &Arc<Self>,
+        from: i64,
+        asked: PeerSpawn<'_>,
+    ) -> Result<String> {
+        let parent = self.session(from)?;
+        if asked.prompt.trim().is_empty() {
+            return Err(Error::EmptyMessage);
+        }
+        if asked.role.is_some() {
+            return Err(refused(
+                "an interactive helper has no role; leave `role` out",
+            ));
+        }
+        let backend = self.agents_now().backend(&parent.agent)?;
+        if !backend.offers_helpers() {
+            return Err(refused(
+                "your agent has no interactive mode Swarmed can run a helper in; only Claude \
+                 Code sessions can start interactive helpers",
+            ));
+        }
+        if !self.stays || self.tool_server.is_none() {
+            return Err(refused(
+                "interactive helpers are started only by Swarmed's window, which shows their \
+                 terminal; this Swarmed is a command that ends",
+            ));
+        }
+        self.may_start(&parent, None, Starting::Session)?;
+        let (model, effort) = self.started_on(&parent, None, asked.model, asked.effort)?;
+        self.room_for_another(from)?;
+        let title = asked.title.map(str::trim).filter(|title| !title.is_empty());
+        let options = SessionOptions {
+            agent: Some(parent.agent.clone()),
+            title: title.map(String::from),
+            model,
+            supervision: self.supervision_without_role(&parent)?,
+            effort,
+            fast: parent.fast,
+            role: None,
+            interactive: true,
+        };
+        let child = self.session_insert(parent.task_id, &options)?;
+        self.store().session_set_spawned_by(child.id, from)?;
+        let started = self.helper_start(child.id, from, asked.prompt);
+        if let Err(error) = started {
+            self.session_delete(child.id).ok();
+            return Err(error);
+        }
+        if title.is_none() {
+            self.name_later(child.id, asked.prompt);
+        }
+        let child = self.session(child.id)?;
+        let runs_on = self.started_said(&child, asked.model)?;
+        Ok(format!(
+            "Started interactive helper {}, {runs_on}: Claude Code in a terminal of its own, which \
+             the user sees and answers in Swarmed's window. It may first ask them whether to \
+             trust the folder. It takes no messages, and reports back to you with a message \
+             when it is done; if it stops without one, Swarmed tells you. Nothing of its screen \
+             is shown to you.",
+            child.id
+        ))
+    }
+
+    /// Starts the Claude Code of helper `id`, which works for `parent`, on `prompt`, and
+    /// follows it until it ends.
+    fn helper_start(self: &Arc<Self>, id: i64, parent: i64, prompt: &str) -> Result<()> {
+        let session = self.session(id)?;
+        let task = self.task_of(&session)?;
+        let worktree = task.worktree_path.clone();
+        let backend = self.agents_now().backend(&session.agent)?;
+        let spool = self.paths.view_spool(id);
+        let (spec, _) = self.spec_for(session, task, &spool, Auth::Subscription)?;
+        let executable = self
+            .tool_server
+            .as_ref()
+            .ok_or_else(|| refused("no tool server"))?;
+        let socket = lock(&self.session_tools)
+            .as_ref()
+            .map(|tools| tools.socket.to_string_lossy().into_owned())
+            .ok_or_else(|| refused("Swarmed does not answer session tools here"))?;
+        let hook = hook_command(&executable.to_string_lossy(), id, &socket);
+        let message = format!(
+            "{prompt}\n\n(You were started by session {parent}, another agent session of the same \
+             user, working in this same worktree. When you are done, report what you did and \
+             found to it with the `send_message` tool, to session {parent}.)"
+        );
+        let launch = backend
+            .helper(&spec, &message, &hook)
+            .ok_or_else(|| refused("your agent has no interactive mode Swarmed can run"))??;
+        elsewhere::claim_run(&self.live, &self.paths, id)?;
+        // As the starting agent's words, never a command of the user's.
+        let said = AgentEvent::UserMessage {
+            text: message,
+            remote: false,
+            at_reset: false,
+            from_session: Some(parent),
+            scheduled: None,
+            watched: None,
+        };
+        let command = pty_process::Command::new(&launch.program)
+            .args(&launch.args)
+            .envs(launch.env);
+        let at = (worktree.as_path(), size(FIRST_SIZE.0, FIRST_SIZE.1));
+        let held: Held = launch.held;
+        let started = self
+            .claude_terminals
+            .start(id, at, (as_the_users(command), held));
+        let (run, ended) = match started {
+            Ok(started) => started,
+            Err(error) => {
+                self.helper_let_go(id);
+                return Err(error);
+            }
+        };
+        lock(&self.helpers.runs).insert(
+            id,
+            HelperRun {
+                run,
+                parent,
+                state: State::Working,
+                heard: false,
+                reported: false,
+                closing: None,
+            },
+        );
+        self.live.note(&self.store, id, said)?;
+        let home = Arc::downgrade(self);
+        drop(tokio::spawn(follow(Weak::clone(&home), (id, run), ended)));
+        drop(tokio::spawn(quiet_start(home, (id, run))));
+        Ok(())
+    }
+
+    /// Takes in one of helper `from`'s hooks, as its tool server reports it (`arguments`: the
+    /// hook's `event`, its `notification` kind and its `tool`'s name). Refused for a session
+    /// that is no helper this process runs.
+    pub(crate) fn helper_heard(&self, from: i64, arguments: &Value) -> Result<String> {
+        let word = |key: &str| arguments.get(key).and_then(Value::as_str);
+        let said = heard(
+            word("event").unwrap_or_default(),
+            word("notification"),
+            word("tool"),
+        );
+        let mut runs = lock(&self.helpers.runs);
+        let run = runs
+            .get_mut(&from)
+            .ok_or_else(|| refused("only an interactive helper's hooks are heard"))?;
+        let Some(said) = said else {
+            return Ok(String::new());
+        };
+        let step = run.hear(said);
+        let parent = run.parent;
+        drop(runs);
+        if let Some(event) = step.event {
+            self.live.note(&self.store, from, event)?;
+        }
+        if step.tell {
+            // A parent that is closed, or gone, hears nothing; the helper waits for the user.
+            self.peer_message(from, parent, &turn_ended()).ok();
+        }
+        Ok(String::new())
+    }
+
+    /// Notes that session `from` left session `to` a message, which for a helper writing to the
+    /// session it works for is its report.
+    pub(crate) fn helper_reported(&self, from: i64, to: i64) {
+        let mut runs = lock(&self.helpers.runs);
+        if let Some(run) = runs.get_mut(&from).filter(|run| run.parent == to) {
+            run.reported = true;
+        }
+    }
+
+    /// Notes that helper `id`'s session is being closed, by `by`, before its terminal is: its
+    /// parent hears of it only if it waits for a report and is not the one closing it.
+    pub(crate) fn helper_closing(&self, id: i64, by: Option<ClosedBy>) {
+        if let Some(run) = lock(&self.helpers.runs).get_mut(&id) {
+            // Closed by nobody known is only ever a session closed again as it was.
+            run.closing = Some(by.unwrap_or(ClosedBy::User));
+        }
+    }
+
+    /// Records that run `run` of helper `id` has ended, with `code` if it ended by itself,
+    /// lets go of the claim on it, and tells its parent if it is still owed a report.
+    fn helper_ended(&self, (id, run): (i64, u64), code: Option<i32>) {
+        let mut runs = lock(&self.helpers.runs);
+        let Some(ended) = runs.remove(&id).filter(|ended| ended.run == run) else {
+            return;
+        };
+        drop(runs);
+        self.helper_let_go(id);
+        // Gone with its session, there is nothing to record it in.
+        if self.session(id).is_err() {
+            return;
+        }
+        let exited = AgentEvent::Exited {
+            code,
+            stderr: String::new(),
+        };
+        self.live.note(&self.store, id, exited).ok();
+        if let Some(word) = ended.last_word(code) {
+            self.peer_message(id, ended.parent, &word).ok();
+        }
+    }
+
+    /// Takes helper `id` to wait for the user if run `run` of it has said nothing since it
+    /// started: it asks whether to trust the folder, or to sign in, before any hook runs.
+    fn helper_quiet(&self, (id, run): (i64, u64)) {
+        let mut runs = lock(&self.helpers.runs);
+        let Some(helper) = runs.get_mut(&id).filter(|helper| helper.run == run) else {
+            return;
+        };
+        if helper.heard || helper.state != State::Working {
+            return;
+        }
+        helper.state = State::Waiting;
+        drop(runs);
+        let waits = AgentEvent::HelperState { waiting: true };
+        self.live.note(&self.store, id, waits).ok();
+    }
+
+    /// Lets go of the claim on helper `id`'s run, which said this process runs it.
+    fn helper_let_go(&self, id: i64) {
+        elsewhere::let_go_run(&mut lock(&self.live.runs_held), id);
+    }
+
+    /// The terminal of interactive helper `session_id`, for a front end to show and type into
+    /// with [`Core::claude_terminal_write`] and [`Core::claude_terminal_resize`]: what it printed
+    /// so far, told its size, or as it was when it ended. One that no longer runs here, since
+    /// Swarmed started again, is ended with nothing to show. Refused for a session that is no
+    /// helper, and for one another Swarmed runs, whose window shows it.
+    pub fn helper_terminal_open(
+        &self,
+        session_id: i64,
+        cols: u16,
+        rows: u16,
+    ) -> Result<TerminalOpened> {
+        let session = self.session(session_id)?;
+        if !session.interactive {
+            return Err(refused("that session is no interactive helper"));
+        }
+        match self.claude_terminals.attach(session_id, size(cols, rows)) {
+            Err(Error::TerminalNotOpen(_)) if self.runs_elsewhere(session_id) => {
+                Err(Error::RunsElsewhere(session_id))
+            }
+            Err(Error::TerminalNotOpen(_)) => Ok(TerminalOpened {
+                ended: true,
+                ..TerminalOpened::default()
+            }),
+            opened => opened,
+        }
+    }
+
+    /// What a session on `agent` is told of interactive helpers: being one, when it works for
+    /// `helper_of`; else, when its agent can run them and this Swarmed stays to show them, what
+    /// one is for.
+    pub(crate) fn helpers_guidance(&self, agent: &str, helper_of: Option<i64>) -> Option<String> {
+        if let Some(parent) = helper_of {
+            return Some(helper_section(parent));
+        }
+        // A command that ends with its turn starts no helper (`helper_spawn_said`).
+        if !self.stays {
+            return None;
+        }
+        let backend = self.agents_now().backend(agent).ok()?;
+        backend.offers_helpers().then(|| ARTIFACTS.to_string())
+    }
+}
+
+/// Waits for run `run` of helper `id` to end, and has the core take that in, if it is still
+/// there.
+async fn follow(home: Weak<Core>, (id, run): (i64, u64), ended: oneshot::Receiver<Option<i32>>) {
+    let code = ended.await.ok().flatten();
+    if let Some(core) = home.upgrade() {
+        core.helper_ended((id, run), code);
+    }
+}
+
+/// Takes run `run` of helper `id` to wait for the user if it is quiet a while after it started.
+async fn quiet_start(home: Weak<Core>, (id, run): (i64, u64)) {
+    tokio::time::sleep(QUIET_START).await;
+    if let Some(core) = home.upgrade() {
+        core.helper_quiet((id, run));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn running(parent: i64) -> HelperRun {
+        HelperRun {
+            run: 1,
+            parent,
+            state: State::Working,
+            heard: false,
+            reported: false,
+            closing: None,
+        }
+    }
+
+    fn waits(waiting: bool) -> AgentEvent {
+        AgentEvent::HelperState { waiting }
+    }
+
+    #[test]
+    fn each_hook_swarmed_asks_for_says_how_the_work_stands() {
+        assert_eq!(heard("SessionStart", None, None), Some(Heard::Started));
+        assert_eq!(
+            heard("UserPromptSubmit", None, None),
+            Some(Heard::TurnBegan)
+        );
+        assert_eq!(
+            heard("PermissionRequest", None, Some("Bash")),
+            Some(Heard::Waits)
+        );
+        let asks = heard("PreToolUse", None, Some("AskUserQuestion"));
+        assert_eq!(asks, Some(Heard::Waits));
+        assert_eq!(heard("PreToolUse", None, Some("Bash")), None);
+        assert_eq!(heard("PostToolUse", None, Some("Bash")), Some(Heard::Works));
+        let prompt = heard("Notification", Some("permission_prompt"), None);
+        assert_eq!(prompt, Some(Heard::Waits));
+        let idle = heard("Notification", Some("idle_prompt"), None);
+        assert_eq!(idle, Some(Heard::TurnEnded));
+        assert_eq!(heard("Notification", Some("auth_success"), None), None);
+        assert_eq!(heard("Notification", None, None), None);
+        assert_eq!(heard("Stop", None, None), Some(Heard::TurnEnded));
+        assert_eq!(heard("SessionEnd", None, None), None);
+    }
+
+    #[test]
+    fn a_turn_that_ends_without_a_report_is_told_once_and_one_after_a_report_never() {
+        let mut helper = running(5);
+        let started = helper.hear(Heard::Started);
+        assert_eq!(
+            started,
+            Step {
+                event: None,
+                tell: false
+            }
+        );
+        assert_eq!(helper.hear(Heard::Waits).event, Some(waits(true)));
+        // Said twice, as a prompt runs both `PermissionRequest` and a notification.
+        assert_eq!(helper.hear(Heard::Waits).event, None);
+        assert_eq!(helper.hear(Heard::Works).event, Some(waits(false)));
+        let ended = helper.hear(Heard::TurnEnded);
+        assert!(matches!(
+            ended.event,
+            Some(AgentEvent::TurnDone {
+                is_error: false,
+                ..
+            })
+        ));
+        assert!(ended.tell);
+        // A minute at the prompt says it again, and nothing follows.
+        assert_eq!(
+            helper.hear(Heard::TurnEnded),
+            Step {
+                event: None,
+                tell: false
+            }
+        );
+        // The user asks for more, and it reports this time.
+        assert_eq!(helper.hear(Heard::TurnBegan).event, Some(waits(false)));
+        helper.reported = true;
+        assert!(!helper.hear(Heard::TurnEnded).tell);
+        helper.hear(Heard::TurnBegan);
+        assert!(
+            !helper.hear(Heard::TurnEnded).tell,
+            "its parent has its report"
+        );
+    }
+
+    #[test]
+    fn a_helper_that_waited_through_a_quiet_start_works_once_claude_code_has_started() {
+        let mut helper = running(5);
+        helper.state = State::Waiting;
+        assert_eq!(helper.hear(Heard::Started).event, Some(waits(false)));
+        assert_eq!(helper.state, State::Working);
+    }
+
+    #[test]
+    fn an_end_is_told_to_a_parent_still_owed_a_report_and_only_then() {
+        let mut helper = running(5);
+        let word = helper.last_word(Some(1)).expect("told");
+        assert!(word.contains("ended with exit code 1"), "{word}");
+        assert!(word.starts_with(SWARMED_SAYS));
+        // Told when its turn ended, an end after says nothing new.
+        helper.state = State::Idle;
+        assert_eq!(helper.last_word(Some(0)), None);
+        helper.state = State::Waiting;
+        helper.closing = Some(ClosedBy::User);
+        let closed = helper.last_word(None).expect("told");
+        assert!(closed.contains("The user closed it"), "{closed}");
+        helper.closing = Some(ClosedBy::Session { session: 5 });
+        assert_eq!(helper.last_word(None), None, "its parent closed it");
+        helper.closing = None;
+        helper.reported = true;
+        assert_eq!(helper.last_word(Some(1)), None);
+    }
+
+    #[test]
+    fn a_hook_command_takes_each_value_as_one_word() {
+        let command = hook_command("/Apps/Swarmed it's.app/swarmed", 12, "/tmp/s x/tools.sock");
+        assert_eq!(
+            command,
+            "SWARMED_HOOK=1 SWARMED_SESSION=12 SWARMED_SOCKET='/tmp/s x/tools.sock' \
+             '/Apps/Swarmed it'\\''s.app/swarmed' tool-server"
+        );
+    }
+}

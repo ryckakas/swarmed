@@ -467,6 +467,14 @@ pub enum Error {
     /// The session was closed. Its agent is not started until it is reopened.
     #[error("session {0} is closed: reopen it first")]
     SessionClosed(i64),
+    /// The session is an interactive helper (`helpers.rs`): Claude Code with its own screen,
+    /// which takes no messages and is never started headless.
+    #[error(
+        "session {0} is an interactive helper: it runs in a terminal of its own, which only the \
+         user types into, and takes no messages; it reports to the session it works for when it \
+         is done"
+    )]
+    InteractiveHelper(i64),
     /// A session was to be snoozed until a time that is not in the future (`snooze.rs`).
     #[error("session {id} cannot be snoozed until a time that has come already: pick a later one")]
     SnoozePast {

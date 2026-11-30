@@ -111,6 +111,7 @@ impl SessionStatus {
     pub(crate) fn after(event: &AgentEvent, waiting: bool) -> Option<Self> {
         match event {
             AgentEvent::UserMessage { .. } => Some(Self::Working),
+            AgentEvent::HelperState { waiting } => Some(Self::busy(*waiting)),
             AgentEvent::Text { .. }
             | AgentEvent::ToolUse { .. }
             | AgentEvent::ToolResult { .. }
@@ -273,6 +274,10 @@ pub struct Session {
     /// closing it clear it; another session's message, the one sent at a usage limit's reset,
     /// one a schedule sent and a turn that ends well do not. A fork starts without one.
     pub snoozed_until: Option<i64>,
+    /// Whether it is an interactive helper (`helpers.rs`): Claude Code with its own screen, in
+    /// a terminal of the session's own that the user watches and answers, for a tool Claude
+    /// Code offers only there. It has no conversation Swarmed can show or send to.
+    pub interactive: bool,
 }
 
 /// What can be changed about a session after it was created.
@@ -318,11 +323,14 @@ pub struct SessionOptions {
     /// The name of its role (`roles.rs`); `None` for no role. One there is no such role of is
     /// refused.
     pub role: Option<String>,
+    /// Whether it is an interactive helper (`helpers.rs`), which only another session's agent
+    /// starts.
+    pub interactive: bool,
 }
 
 const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model, supervision, status, agent, effort, unread, spawned_by, fast, mark_colour, mark_label, \
      setup_prompt IS NOT NULL, pinned, continue_at, background_agents, background_commands, \
-     highlight, spawned, role, snoozed_until FROM sessions";
+     highlight, spawned, role, snoozed_until, interactive FROM sessions";
 
 /// What an agent's guidance tells of besides its task and the user's settings.
 #[derive(Debug, Clone, Copy)]
@@ -331,6 +339,8 @@ struct Guided<'a> {
     browser: Option<&'a AgentBrowser>,
     /// What the session is for and who works with it, when either is anything (`roles.rs`).
     team: Option<&'a str>,
+    /// The session an interactive helper works for (`helpers.rs`); `None` for any other.
+    helper_of: Option<i64>,
 }
 
 /// The order the sidebar lists a task's sessions in: the pinned ones first, then as the user
@@ -377,6 +387,7 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         spawned: row.get(20)?,
         role: row.get(21)?,
         snoozed_until: row.get(22)?,
+        interactive: row.get(23)?,
     })
 }
 
@@ -387,7 +398,7 @@ impl Store {
         self.conn.execute(
             // At the end of its task's sessions.
             "INSERT INTO sessions (task_id, title, model, supervision, agent, effort, fast, \
-             role, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, \
+             role, interactive, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
              (SELECT COALESCE(MAX(position), 0) + 1 FROM sessions WHERE task_id = ?1))",
             params![
                 task_id,
@@ -397,7 +408,8 @@ impl Store {
                 agent,
                 options.effort.map(Effort::as_str),
                 options.fast,
-                options.role
+                options.role,
+                options.interactive
             ],
         )?;
         Ok(Session {
@@ -422,6 +434,7 @@ impl Store {
             background: BackgroundCount::default(),
             highlight: None,
             snoozed_until: None,
+            interactive: options.interactive,
         })
     }
 
@@ -1279,7 +1292,8 @@ impl Core {
     /// nothing if it is already running. A closed session is refused: it has to be reopened
     /// first, so that no agent is at work where no list shows it. So is one whose agent another
     /// Swarmed on the same data runs ([`Error::RunsElsewhere`]): a second agent would take the
-    /// conversation over from it.
+    /// conversation over from it. So is an interactive helper ([`Error::InteractiveHelper`]),
+    /// whose Claude Code runs in its terminal (`helpers.rs`).
     ///
     /// Every event is stored before it is published, so history survives a front end that
     /// stops listening. Must be called from within a tokio runtime.
@@ -1287,6 +1301,10 @@ impl Core {
         let session = self.session(id)?;
         if self.store().session_is_closed(id)? {
             return Err(Error::SessionClosed(id));
+        }
+        // Its Claude Code runs in its terminal, or no longer runs at all (`helpers.rs`).
+        if session.interactive {
+            return Err(Error::InteractiveHelper(id));
         }
         // Most calls find the agent running, and then nothing needs working out.
         if self.live.is_running(id) {
@@ -1328,7 +1346,7 @@ impl Core {
 
     /// Everything the agent of `session`, which works in `task`, is started with, and which
     /// repolore that gives it (`builtin_mcp.rs`).
-    fn spec_for(
+    pub(crate) fn spec_for(
         &self,
         session: Session,
         task: Task,
@@ -1372,6 +1390,7 @@ impl Core {
         let told = Guided {
             browser: browser.as_ref(),
             team: team.as_deref(),
+            helper_of: session.parent.filter(|_| session.interactive),
         };
         let guidance = self.guidance(&settings, &session.agent, &task, told);
         let spec = SessionSpec {
@@ -1408,10 +1427,15 @@ impl Core {
     /// rules, if they wrote any; to keep to its task's branch and worktree, or in a chat that
     /// it has neither; about the other sessions, when there is a tool server to reach them
     /// through; its role, and who of the others works with it; about the task's browser, when
-    /// the session has an address of it; and about showing views, when the user has those
-    /// switched on.
+    /// the session has an address of it; about showing views, when the user has those
+    /// switched on; and about interactive helpers, being one or able to start one
+    /// (`helpers.rs`).
     fn guidance(&self, settings: &Settings, agent: &str, task: &Task, told: Guided<'_>) -> String {
-        let Guided { browser, team } = told;
+        let Guided {
+            browser,
+            team,
+            helper_of,
+        } = told;
         let rules = settings.rules.trim();
         let rules = (!rules.is_empty()).then(|| format!("{RULES_HEADING}\n{rules}"));
         let branch = if self.is_chat(task) {
@@ -1422,6 +1446,7 @@ impl Core {
         let sessions = self.tool_server.as_ref().map(|_| peers::INSTRUCTIONS);
         // Handed over through the tool server, so only worth naming when there is one.
         let skills = sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path));
+        let helpers = sessions.and_then(|_| self.helpers_guidance(agent, helper_of));
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
         let browser = browser.map(browser::instructions);
         let parts = [
@@ -1429,6 +1454,7 @@ impl Core {
             Some(branch.as_str()),
             sessions,
             team,
+            helpers.as_deref(),
             skills.as_deref(),
             browser.as_deref(),
             views,
@@ -1921,6 +1947,9 @@ impl Core {
         self.remote_control_closing(id)?;
         continuation::cancel(&self.store, &self.live, id)?;
         self.session_stop(id);
+        // Before its terminal goes, which ends an interactive helper: who closed it decides
+        // whether the session it works for is told.
+        self.helper_closing(id, by);
         self.terminal_close(id);
         self.live.queues.clear(id);
         self.store().session_close(id, by)?;

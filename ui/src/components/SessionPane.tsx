@@ -12,6 +12,7 @@ import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
+import { HelperView } from "./HelperView";
 import {
     CloudIcon,
     EndIcon,
@@ -83,29 +84,15 @@ export function SessionPane() {
         <article className="session">
             <header className="session-head">
                 <div className="session-actions">
-                    {/* Only Claude Code can be reached from claude.ai. */}
-                    {session.agent === CLAUDE && (
-                        <RemoteButton
-                            key={`remote-${session.id}`}
+                    {/* An interactive helper has no conversation to carry on or hand on. */}
+                    {!session.interactive && (
+                        <ConversationActions
                             session={session}
+                            home={home}
                             events={events ?? NO_EVENTS}
+                            usageShown={usageShown}
                         />
                     )}
-                    {usageShown && (
-                        <UsageButton
-                            key={`usage-${session.id}-${session.agent}`}
-                            session={session}
-                            shown={usageShown}
-                            events={events ?? NO_EVENTS}
-                        />
-                    )}
-                    <IconButton
-                        label={`${words.forkAll}: a new ${words.session} that starts from all of it, on the same ${words.terms.agent}`}
-                        onClick={() => void forkSession(session.id, null)}
-                    >
-                        <ForkIcon />
-                    </IconButton>
-                    <HandOn session={session} project={home.project} task={home.task} />
                     <BrowserButton task={home.task.id} running={home.task.browser} />
                     {!panelOpen && (
                         <IconButton
@@ -143,13 +130,52 @@ export function SessionPane() {
                     </p>
                     <SessionRole session={session} />
                     <WorksForPicker session={session} />
-                    <CloneTo session={session} />
+                    {!session.interactive && <CloneTo session={session} />}
                 </div>
                 <WorkingWith session={session} />
             </header>
             <SetupPanel project={home.project.name} task={home.task} />
+            {session.interactive ? (
+                <HelperView
+                    key={`helper-${session.id}`}
+                    session={session}
+                    events={events ?? NO_EVENTS}
+                />
+            ) : (
+                <Conversation
+                    session={session}
+                    task={home.task}
+                    events={events}
+                    sendsToBackground={sendsToBackground}
+                />
+            )}
+            <StatusLine
+                project={home.project.name}
+                task={home.task}
+                session={session}
+                events={events ?? NO_EVENTS}
+            />
+        </article>
+    );
+}
+
+/** What a session has said, and the box to write the next message in. */
+function Conversation({
+    session,
+    task,
+    events,
+    sendsToBackground,
+}: {
+    session: Session;
+    task: Task;
+    events: AgentEvent[] | undefined;
+    sendsToBackground: boolean;
+}) {
+    const words = useWords();
+    return (
+        <>
             {events === undefined && <p className="aside loading">{words.loadingConversation}</p>}
-            {events?.length === 0 && <Facts session={session} task={home.task} />}
+            {events?.length === 0 && <Facts session={session} task={task} />}
             {events !== undefined && events.length > 0 && (
                 <Transcript
                     key={`transcript-${session.id}`}
@@ -162,13 +188,48 @@ export function SessionPane() {
                 />
             )}
             <Composer key={`composer-${session.id}`} session={session} />
-            <StatusLine
-                project={home.project.name}
-                task={home.task}
-                session={session}
-                events={events ?? NO_EVENTS}
-            />
-        </article>
+        </>
+    );
+}
+
+/**
+ * The buttons that carry a conversation on or hand it on: Remote Control, the usage it spent,
+ * a fork, and the cloud or a task.
+ */
+function ConversationActions({
+    session,
+    home,
+    events,
+    usageShown,
+}: {
+    session: Session;
+    home: { project: Project; task: Task };
+    events: AgentEvent[];
+    usageShown: ReturnType<typeof useUsageShown>;
+}) {
+    const words = useWords();
+    return (
+        <>
+            {/* Only Claude Code can be reached from claude.ai. */}
+            {session.agent === CLAUDE && (
+                <RemoteButton key={`remote-${session.id}`} session={session} events={events} />
+            )}
+            {usageShown && (
+                <UsageButton
+                    key={`usage-${session.id}-${session.agent}`}
+                    session={session}
+                    shown={usageShown}
+                    events={events}
+                />
+            )}
+            <IconButton
+                label={`${words.forkAll}: a new ${words.session} that starts from all of it, on the same ${words.terms.agent}`}
+                onClick={() => void forkSession(session.id, null)}
+            >
+                <ForkIcon />
+            </IconButton>
+            <HandOn session={session} project={home.project} task={home.task} />
+        </>
     );
 }
 

@@ -264,6 +264,7 @@ impl SessionSetup {
             effort: self.effort,
             fast: self.fast,
             role: self.role.clone(),
+            interactive: false,
         }
     }
 }

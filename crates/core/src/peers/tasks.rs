@@ -133,6 +133,7 @@ impl Core {
                 effort,
                 fast: asking.fast,
                 role: role.map(|role| role.name.to_string()),
+                interactive: false,
             },
             prompt: left_by(&asking, &format!("{}\n\n{note}", asked.prompt)),
             files: Vec::new(),

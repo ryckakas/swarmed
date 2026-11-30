@@ -20,8 +20,8 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, McpServerInfo, Namer, Naming, PULL_INSTRUCTIONS,
-    RemoteState, SessionSpec, Supervision, UsageLimit,
+    COMMIT_INSTRUCTIONS, ContextCategory, HelperLaunch, McpServerInfo, Namer, Naming,
+    PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision, UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -242,6 +242,77 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
     args
 }
 
+/// The arguments Claude Code is started with as an interactive helper (`helpers.rs`): with its
+/// own screen, not `-p`, which every flag of the headless protocol needs. What `spec` holds
+/// goes in as for a headless start, `mcp_config` being the file its MCP servers are written
+/// in; `hooks` is the settings that hold the hooks that say how its work stands, and `prompt`
+/// its first message, after `--` so that one starting with `-` is no option.
+fn helper_args(
+    spec: &SessionSpec,
+    mcp_config: Option<&Path>,
+    hooks: &str,
+    prompt: &str,
+) -> Vec<String> {
+    let mut args: Vec<String> = [
+        // Always explicit: the user's own default mode must not override the task's setting.
+        "--permission-mode",
+        permission_mode(spec.supervision),
+        "--settings",
+        hooks,
+    ]
+    .map(String::from)
+    .to_vec();
+    let mut flag = |name: &str, value: Option<String>| {
+        if let Some(value) = value {
+            args.extend([name.to_string(), value]);
+        }
+    };
+    let joined = |rules: &[String]| (!rules.is_empty()).then(|| rules.join(","));
+    flag("--model", spec.model.clone());
+    flag(
+        "--effort",
+        spec.effort.map(|effort| effort.as_str().to_string()),
+    );
+    flag("--allowedTools", joined(&spec.allowed_tools));
+    flag("--disallowedTools", joined(&spec.disallowed_tools));
+    flag("--append-system-prompt", spec.append_system_prompt.clone());
+    flag(
+        "--mcp-config",
+        mcp_config.map(|file| file.to_string_lossy().into_owned()),
+    );
+    args.extend(["--".to_string(), prompt.to_string()]);
+    args
+}
+
+/// The hooks that say how an interactive helper's work stands, each running `command`, as
+/// the `--settings` JSON Claude Code takes. Claude Code adds them to the user's own. Each tells
+/// the command which it is on its input (`hook_event_name`): it started, a turn began, it
+/// waits for the user (a permission prompt, a question or a plan to approve), it works on, or
+/// its turn ended.
+fn helper_hooks(command: &str) -> String {
+    let run = json!([{ "type": "command", "command": command, "timeout": 10 }]);
+    let on = |matcher: Option<&str>| match matcher {
+        Some(matcher) => json!([{ "matcher": matcher, "hooks": run }]),
+        None => json!([{ "hooks": run }]),
+    };
+    json!({
+        "hooks": {
+            "SessionStart": on(None),
+            "UserPromptSubmit": on(None),
+            "PermissionRequest": on(None),
+            "PreToolUse": on(Some("AskUserQuestion|ExitPlanMode")),
+            "PostToolUse": on(None),
+            "PostToolUseFailure": on(None),
+            "Notification": on(Some(
+                "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog",
+            )),
+            "Stop": on(None),
+            "StopFailure": on(None),
+        }
+    })
+    .to_string()
+}
+
 /// What the files written for an agent are called, before a number that tells them apart.
 const PRIVATE_FILE_PREFIX: &str = "swarmed-mcp-";
 
@@ -359,6 +430,37 @@ impl ClaudeBackend {
 impl AgentBackend for ClaudeBackend {
     fn interactive(&self) -> Option<PathBuf> {
         Some(self.resolved())
+    }
+
+    fn offers_helpers(&self) -> bool {
+        true
+    }
+
+    fn helper(&self, spec: &SessionSpec, prompt: &str, hook: &str) -> Option<Result<HelperLaunch>> {
+        let written = mcp_config(&spec.mcp_servers)
+            .map(|servers| PrivateFile::write(spec.private_dir.as_deref(), &servers))
+            .transpose();
+        let servers = match written {
+            Ok(servers) => servers,
+            Err(error) => return Some(Err(error.into())),
+        };
+        let hooks = helper_hooks(hook);
+        let args = helper_args(
+            spec,
+            servers.as_ref().map(|file| file.0.as_path()),
+            &hooks,
+            prompt,
+        );
+        // The task's own variables, except any that would decide what Claude Code signs in
+        // with or how it behaves: it signs in as the user's own does in a terminal.
+        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
+        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        Some(Ok(HelperLaunch {
+            program: self.resolved(),
+            args,
+            env: given.cloned().collect(),
+            held: Box::new(servers),
+        }))
     }
 
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
@@ -2105,6 +2207,97 @@ mod tests {
         );
         assert!(!args.contains("mcpServers"), "{args}");
         assert!(!args.contains("--append-system-prompt"), "{args}");
+    }
+
+    #[test]
+    fn a_helper_runs_with_its_screen_its_hooks_and_its_prompt_last() {
+        let private = tempfile::tempdir().expect("temp dir");
+        let spec = SessionSpec {
+            model: Some("opus".into()),
+            effort: Some(crate::agent::Effort::Low),
+            supervision: Supervision::Auto,
+            allowed_tools: vec!["mcp__swarmed__show_html".into()],
+            append_system_prompt: Some("Swarmed's guidance".into()),
+            mcp_servers: vec![McpServer {
+                name: "swarmed".into(),
+                transport: McpTransport::Http {
+                    url: "http://127.0.0.1:1".into(),
+                    headers: BTreeMap::new(),
+                },
+            }],
+            env: crate::secrets::SecretEnv(vec![
+                ("SWARMED_SESSION".into(), "7".into()),
+                ("ANTHROPIC_API_KEY".into(), "not passed on".into()), // gitleaks:allow
+            ]),
+            private_dir: Some(private.path().to_path_buf()),
+            ..SessionSpec::default()
+        };
+        let backend = ClaudeBackend {
+            program: PathBuf::from("/opt/claude"),
+        };
+        let launch = backend
+            .helper(&spec, "-read the artifact", "the hook")
+            .expect("offered")
+            .expect("written");
+        let args = &launch.args;
+        // With its own screen: none of the headless protocol's flags.
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg == "-p" || arg == "--input-format")
+        );
+        let joined = args.join(" ");
+        assert!(
+            joined.starts_with("--permission-mode auto --settings "),
+            "{joined}"
+        );
+        assert!(joined.contains("--model opus --effort low"), "{joined}");
+        assert!(
+            joined.contains("--allowedTools mcp__swarmed__show_html"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("--append-system-prompt Swarmed's guidance"),
+            "{joined}"
+        );
+        // The prompt comes last, after `--`, so that one starting with `-` is no option.
+        assert_eq!(args[args.len() - 2..], ["--", "-read the artifact"]);
+        // The servers are in a file only the user can read, held while the helper runs.
+        let at = args
+            .iter()
+            .position(|arg| arg == "--mcp-config")
+            .expect("given");
+        let file = PathBuf::from(&args[at + 1]);
+        assert!(file.starts_with(private.path()));
+        assert!(
+            std::fs::read_to_string(&file)
+                .expect("written")
+                .contains("mcpServers")
+        );
+        assert_eq!(
+            launch.env,
+            [("SWARMED_SESSION".to_string(), "7".to_string())]
+        );
+        // Every hook runs the command, and says which it is on its input.
+        let settings: Value = serde_json::from_str(&args[3]).expect("json");
+        let hooks = settings["hooks"].as_object().expect("hooks");
+        for event in [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "Stop",
+        ] {
+            assert_eq!(
+                hooks[event][0]["hooks"][0]["command"], "the hook",
+                "{event}"
+            );
+        }
+        assert_eq!(
+            hooks["PreToolUse"][0]["matcher"],
+            "AskUserQuestion|ExitPlanMode"
+        );
+        drop(launch);
+        assert!(!file.exists(), "removed with the helper");
     }
 
     #[test]

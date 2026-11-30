@@ -9,6 +9,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Unsubscribe } from "../api/client";
 import type { TerminalConfig, TerminalOpened, TerminalOutput } from "../api/types";
+import { helperOpened } from "../interactive";
 import { useStore } from "../store";
 import { schemeOf, terminalExtras, terminalOptions, terminalTheme } from "../terminalLook";
 import { endedEarly, heard, redrawn } from "../terminalOutput";
@@ -156,8 +157,32 @@ interface Line {
     gone(): void;
 }
 
-/** The session's shell, or with `claude`, Claude Code opened on that command's screen. */
-function lineOf(sessionId: number, claude: string | undefined): Line {
+/**
+ * An interactive helper's Claude Code, which the core started. Once it has ended its last screen
+ * stays, and nothing more is typed into it.
+ */
+function helperLine(sessionId: number): Line {
+    let ended = false;
+    return {
+        sessionId,
+        listen: (listener) => api.onClaudeTerminalOutput(listener),
+        open: (cols, rows) => api.helperTerminalOpen(sessionId, cols, rows).then(helperOpened),
+        write: (data) => (ended ? Promise.resolve() : api.claudeTerminalWrite(sessionId, data)),
+        resize: (cols, rows) => api.claudeTerminalResize(sessionId, cols, rows),
+        gone: () => {
+            ended = true;
+        },
+    };
+}
+
+/**
+ * The session's shell; with `claude`, Claude Code opened on that command's screen; or with
+ * `helper`, an interactive helper's Claude Code.
+ */
+function lineOf(sessionId: number, claude: string | undefined, helper: boolean): Line {
+    if (helper) {
+        return helperLine(sessionId);
+    }
     if (claude === undefined) {
         return {
             sessionId,
@@ -300,14 +325,17 @@ function FindBar({ search, onClose }: { search: SearchAddon; onClose(): void }) 
 /**
  * A terminal in the task's worktree, in the place of the message box. The shell belongs to the
  * session and keeps running while this is off screen; coming back redraws what it printed. With
- * `claude`, it shows Claude Code opened on that command's screen instead, apart from the shell.
+ * `claude`, it shows Claude Code opened on that command's screen instead, apart from the shell;
+ * with `helper`, an interactive helper's Claude Code, in the place of its transcript.
  */
 export function TerminalBox({
     sessionId,
     claude,
+    helper = false,
 }: {
     sessionId: number;
     claude: string | undefined;
+    helper?: boolean;
 }) {
     const holder = useRef<HTMLDivElement>(null);
     const settings = useStore((state) => state.settings);
@@ -338,10 +366,11 @@ export function TerminalBox({
             }
             return !finds;
         });
-        return tied(terminal, fit, element, lineOf(sessionId, claude), opened);
+        return tied(terminal, fit, element, lineOf(sessionId, claude, helper), opened);
     }, [
         sessionId,
         claude,
+        helper,
         scheme,
         settings?.palette,
         settings?.layout,
@@ -350,7 +379,7 @@ export function TerminalBox({
         config,
     ]);
     // After the effect above, so that on first showing there is a shell being opened to wait for.
-    useTypedCommand(sessionId, opened, claude === undefined);
+    useTypedCommand(sessionId, opened, claude === undefined && !helper);
 
     const closeFind = () => {
         found?.search.clearDecorations();

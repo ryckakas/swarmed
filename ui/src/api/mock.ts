@@ -19,6 +19,7 @@ import {
     resetToWaitFor,
 } from "./mockContinuation";
 import { githubApi } from "./mockGithub";
+import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
 import { issuesApi } from "./mockIssues";
 import { mentionsApi, messageFor } from "./mockMentions";
@@ -127,7 +128,8 @@ import type {
 // (`warn <percent> <seconds>`: one that resets that soon), `limit <seconds>` ends its turn
 // refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
 // `long: <command>` runs a command the turn waits on until it is sent to the background or
-// stopped, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
+// stopped, `helper` starts an interactive helper waiting on a permission prompt in its
+// terminal (`mockHelpers.ts`), `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
@@ -295,6 +297,7 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         highlight: SAMPLE_HIGHLIGHTS[id] ?? null,
         // Snoozed by `MockAgent` as the window opens, so that the sample data stays timeless.
         snoozed_until: null,
+        interactive: false,
     };
 }
 
@@ -2242,7 +2245,7 @@ class MockTerminal {
             this.printed.set(id, "");
             setTimeout(() => this.print(id, GREETING + PROMPT), 0);
         }
-        return { replay: replay ?? "", end: replay?.length ?? 0, run: 0 };
+        return { replay: replay ?? "", end: replay?.length ?? 0, run: 0, ended: false };
     }
 
     type(id: number, data: string) {
@@ -2271,13 +2274,18 @@ class MockClaudeTerminal {
     open(id: number, command: string): TerminalOpened {
         const running = this.running.get(id);
         if (running?.command === command) {
-            return { replay: running.printed, end: running.printed.length, run: running.run };
+            return {
+                replay: running.printed,
+                end: running.printed.length,
+                run: running.run,
+                ended: false,
+            };
         }
         const run = this.runs++;
         this.running.set(id, { command, printed: "", run });
         const screen = `\u001b[1mClaude Code\u001b[0m (sample)\r\n\r\n> /${command}\r\n\r\nThe sample has no screen for /${command}. Press q to quit.\r\n`;
         setTimeout(() => this.print(id, run, screen), 0);
-        return { replay: "", end: 0, run };
+        return { replay: "", end: 0, run, ended: false };
     }
 
     type(id: number, data: string) {
@@ -2441,6 +2449,10 @@ class MockAgent {
     private nextId = 100;
     /** The images the agent's tools returned, by path, as the core keeps them. */
     readonly returned = new Map<string, string>();
+    /** The interactive helpers' terminals (`mockHelpers.ts`). */
+    readonly helpers = new MockHelperTerminals({
+        publish: (id, event, status) => this.publish(id, event, status),
+    });
     /** The tasks' browsers, which `browse` acts in as an agent's browser tools would. */
     browsers: MockBrowsers | null = null;
 
@@ -3017,7 +3029,52 @@ class MockAgent {
             browse: () => this.browse(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
+            helper: () => this.startHelper(id, done),
         };
+    }
+
+    /**
+     * Starts an interactive helper beside session `id`, as `spawn_session` with `interactive`
+     * does: a new session of its task that works for it, its view a pretend Claude Code waiting
+     * on a permission prompt (`mockHelpers.ts`).
+     */
+    private startHelper(id: number, done: AgentEvent) {
+        const home = this.tasks().find((task) => task.sessions.some((one) => one.id === id));
+        if (!home) {
+            throw new Error(`session ${id} not found`);
+        }
+        const call = `spawn-${this.nextId}`;
+        const input = { prompt: HELPER_ASKED, title: HELPER_TITLE, interactive: true };
+        const asked: AgentEvent = {
+            type: "tool_use",
+            id: call,
+            name: "mcp__swarmed__spawn_session",
+            input,
+        };
+        this.publish(id, asked, "working");
+        const helper: Session = {
+            ...this.newSession(home.id),
+            title: HELPER_TITLE,
+            status: "waiting",
+            parent: id,
+            spawned: true,
+            interactive: true,
+        };
+        this.events.set(helper.id, sampleHelperEvents(id));
+        this.helpers.start(helper.id, id);
+        home.sessions.push(helper);
+        this.tell(0, { type: "tree_changed" }, null);
+        const content = `Started interactive helper ${helper.id}, on the agent's default model at its default effort: Claude Code in a terminal of its own, which the user sees and answers in Swarmed's window.`;
+        const result: AgentEvent = {
+            type: "tool_result",
+            tool_use_id: call,
+            content,
+            is_error: false,
+        };
+        this.later(id, result, "working");
+        const said = `I started an interactive helper (session ${helper.id}) to read the artifact: it asks you in its terminal before it reads it.`;
+        this.later(id, { type: "text", text: said }, "working", 2);
+        this.later(id, done, "idle", 3);
     }
 
     /**
@@ -4235,6 +4292,40 @@ function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHo
     };
 }
 
+/**
+ * The Claude Code opened on a command's screen and the interactive helpers' Claude Code, which
+ * are typed into, resized and heard alike, as in the core.
+ */
+function claudeTerminalsApi(
+    claudeTerminal: MockClaudeTerminal,
+    helpers: MockHelperTerminals,
+): Pick<
+    Api,
+    | "claudeTerminalOpen"
+    | "claudeTerminalWrite"
+    | "claudeTerminalResize"
+    | "claudeTerminalClose"
+    | "helperTerminalOpen"
+    | "onClaudeTerminalOutput"
+> {
+    return {
+        claudeTerminalOpen: async (id, command) => claudeTerminal.open(id, command),
+        claudeTerminalWrite: async (id, data) =>
+            helpers.has(id) ? helpers.type(id, data) : claudeTerminal.type(id, data),
+        claudeTerminalResize: async () => undefined,
+        claudeTerminalClose: async (id) => claudeTerminal.close(id),
+        helperTerminalOpen: async (id) => helpers.open(id),
+        onClaudeTerminalOutput: async (listener) => {
+            claudeTerminal.listeners.add(listener);
+            helpers.listeners.add(listener);
+            return () => {
+                claudeTerminal.listeners.delete(listener);
+                helpers.listeners.delete(listener);
+            };
+        },
+    };
+}
+
 export function createMockApi(): Api {
     const agent = new MockAgent();
     const tasks = () => agent.projects.flatMap((project) => project.tasks);
@@ -4582,14 +4673,7 @@ export function createMockApi(): Api {
         terminalOpen: async (id) => terminal.open(id),
         terminalWrite: async (id, data) => terminal.type(id, data),
         terminalResize: async () => undefined,
-        claudeTerminalOpen: async (id, command) => claudeTerminal.open(id, command),
-        claudeTerminalWrite: async (id, data) => claudeTerminal.type(id, data),
-        claudeTerminalResize: async () => undefined,
-        claudeTerminalClose: async (id) => claudeTerminal.close(id),
-        onClaudeTerminalOutput: async (listener) => {
-            claudeTerminal.listeners.add(listener);
-            return () => claudeTerminal.listeners.delete(listener);
-        },
+        ...claudeTerminalsApi(claudeTerminal, agent.helpers),
         onTerminalOutput: async (listener) => {
             terminal.listeners.add(listener);
             return () => terminal.listeners.delete(listener);

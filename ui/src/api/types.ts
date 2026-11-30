@@ -63,6 +63,12 @@ export interface Session {
      * well does not, and a fork starts without one.
      */
     snoozed_until: number | null;
+    /**
+     * Whether it is an interactive helper: Claude Code with its own screen, in a terminal of
+     * its own that the user watches and answers, started by another session's agent for a
+     * tool Claude Code offers only there. It has no transcript to show and takes no messages.
+     */
+    interactive: boolean;
 }
 
 /**
@@ -1711,6 +1717,11 @@ export type AgentEvent =
           tokens?: Tokens;
       }
     | { type: "exited"; code: number | null; stderr: string }
+    /**
+     * An interactive helper is at work in its terminal, or waits there for the user. Nothing of
+     * its screen is in it; the end of its turn is a `turn_done`, its end an `exited`.
+     */
+    | { type: "helper_state"; waiting: boolean }
     | {
           type: "background";
           task_id: string;
@@ -1855,6 +1866,11 @@ export interface TerminalOpened {
     end: number;
     /** Which run of the terminal this is: only output of the same run belongs to it. */
     run: number;
+    /**
+     * What ran there has ended: `replay` is all it printed, and nothing follows. Only an
+     * interactive helper's terminal is kept once it ended; any other is gone by then.
+     */
+    ended: boolean;
 }
 
 /** One line a hook printed, with the task it belongs to. */

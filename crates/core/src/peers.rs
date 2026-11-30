@@ -33,7 +33,7 @@ use crate::error::{Error, Result};
 use crate::roles::Role;
 use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus};
 use crate::store::Project;
-use crate::toolserver::{DELEGATE_TO_CLOUD, SHOW_BROWSER, START_TASK};
+use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
 use crate::{Core, Task, parents, rewind, roles};
 
 mod tasks;
@@ -77,7 +77,9 @@ its conversation as it was.
 - `spawn_session`: start a new session in your own worktree with a prompt of yours, for a part \
 of the work that can go on beside you. It shares your files, so give it a part that does not \
 collide with what you are editing. It works for you, and is told to report back to you with \
-`send_message` when it is done; you do not have to wait for it.
+`send_message` when it is done; you do not have to wait for it. With `interactive`, it is a \
+helper that runs Claude Code in a terminal the user watches, only for a tool your session \
+lacks that Claude Code offers only interactively, such as `Artifact`.
 - `start_task`: start a new task, with a branch, worktree and session of its own, for work that \
 needs a branch of its own: a separate change, a fix to another pull request, the next pull \
 request of a stack. Its session gets your prompt once the task is set up, works for you, and \
@@ -162,6 +164,23 @@ pub struct PeerSpawn<'a> {
     /// How hard it thinks, by name (`medium`); without one, its role's default, else the
     /// asking session's.
     pub effort: Option<&'a str>,
+    /// Whether it is an interactive helper (`helpers.rs`): Claude Code with its own screen.
+    pub interactive: bool,
+}
+
+impl<'a> PeerSpawn<'a> {
+    /// What a call of `spawn_session` with `arguments` asks for.
+    pub(crate) fn asked(arguments: &'a Value) -> Self {
+        let word = |key: &str| arguments.get(key).and_then(Value::as_str);
+        Self {
+            prompt: word("prompt").unwrap_or_default(),
+            title: word("title"),
+            role: word("role").filter(|role| !role.trim().is_empty()),
+            model: word("model"),
+            effort: word("effort"),
+            interactive: arguments.get("interactive").and_then(Value::as_bool) == Some(true),
+        }
+    }
 }
 
 /// The model and effort an agent asked for a session it starts, checked: a model among
@@ -362,8 +381,9 @@ fn closed_state(by: Option<ClosedBy>, session: &Session, own: i64, tasks: &[Task
 }
 
 /// One line about a session, as another session is told of it: its number, its state, where
-/// it works, the session it works for, its role, the model and effort it runs on (`default`
-/// for the agent's own), and its title.
+/// it works, the session it works for, its role (`interactive` for an interactive helper,
+/// which has none: `helpers.rs`), the model and effort it runs on (`default` for the agent's
+/// own), and its title.
 fn brief(session: &Session, state: &str, place: &str, own: i64) -> String {
     let you = if session.id == own { " (you)" } else { "" };
     let title = if session.title.is_empty() {
@@ -376,7 +396,12 @@ fn brief(session: &Session, state: &str, place: &str, own: i64) -> String {
         Some(parent) => parent.to_string(),
         None => "-".to_string(),
     };
-    let role = session.role.as_deref().unwrap_or("-");
+    let none = if session.interactive {
+        "interactive"
+    } else {
+        "-"
+    };
+    let role = session.role.as_deref().unwrap_or(none);
     let model = session.model.as_deref().unwrap_or("default");
     let effort = session.effort.map_or("default", Effort::as_str);
     format!(
@@ -742,15 +767,20 @@ impl Core {
         if text.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
+        if receiver.interactive {
+            return Err(Error::InteractiveHelper(to));
+        }
         let message = left_by(&sender, text);
         // Recorded as from `from`, never as the user's: it does not wake a snoozed session
         // (`snooze.rs`). It is never one of the agent's commands, starting as it does.
         if is_busy(&receiver) {
             self.enqueue_from(to, &message, Some(from))?;
+            self.helper_reported(from, to);
             return Ok(Delivery::Queued);
         }
         self.session_start(to, Auth::Subscription)?;
         self.send_from(to, &message, Some(from))?;
+        self.helper_reported(from, to);
         Ok(Delivery::Sent)
     }
 
@@ -779,6 +809,9 @@ impl Core {
             return self.peer_message(from, id, text);
         }
         let closed = self.reopenable(&starter, id)?;
+        if closed.interactive {
+            return Err(Error::InteractiveHelper(id));
+        }
         self.may_start(&starter, closed.role.as_deref(), Starting::Session)?;
         self.room_for_another(from)?;
         let by = self.store().session_closed_by(id)?;
@@ -847,10 +880,17 @@ impl Core {
     /// supervision its own role holds if it holds one: an implementer a planner starts is not
     /// held in the planner's plan mode. Refused while as many open sessions work for `from` as
     /// the settings allow (`room_for_another`).
+    ///
+    /// An interactive helper is started apart (`helpers.rs`), and refused here.
     pub fn peer_spawn_asked(&self, from: i64, asked: PeerSpawn<'_>) -> Result<Session> {
         let parent = self.session(from)?;
         if asked.prompt.trim().is_empty() {
             return Err(Error::EmptyMessage);
+        }
+        if asked.interactive {
+            return Err(refused(
+                "an interactive helper is started only through Swarmed's tool server",
+            ));
         }
         let role = self.may_start(&parent, asked.role, Starting::Session)?;
         let (model, effort) = self.started_on(&parent, role, asked.model, asked.effort)?;
@@ -866,6 +906,7 @@ impl Core {
             effort,
             fast: parent.fast,
             role: role.map(|role| role.name.to_string()),
+            interactive: false,
         };
         let child = self.session_insert(parent.task_id, &options)?;
         self.store().session_set_spawned_by(child.id, from)?;
@@ -1081,14 +1122,8 @@ impl Core {
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
                 Ok(delivery.said().to_string())
             }
-            "spawn_session" => {
-                let asked = PeerSpawn {
-                    prompt: word("prompt").unwrap_or_default(),
-                    title: word("title"),
-                    role: word("role").filter(|role| !role.trim().is_empty()),
-                    model: word("model"),
-                    effort: word("effort"),
-                };
+            SPAWN_SESSION => {
+                let asked = PeerSpawn::asked(arguments);
                 let session = self.peer_spawn_asked(from, asked)?;
                 let runs_on = self.started_said(&session, asked.model)?;
                 let what = session
@@ -1136,6 +1171,11 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
         DELEGATE_TO_CLOUD => core.peer_delegate(from, arguments).await,
         SHOW_BROWSER => core.browser_show_for(from, arguments).await,
         START_TASK => core.peer_start_task_said(from, arguments).await,
+        // Its terminal and the tasks that follow it run in this process, and need the core.
+        SPAWN_SESSION if PeerSpawn::asked(arguments).interactive => {
+            core.helper_spawn_said(from, PeerSpawn::asked(arguments))
+        }
+        HELPER_HOOK => core.helper_heard(from, arguments),
         _ => core.peer_call(from, tool, arguments),
     };
     let reply = match called {

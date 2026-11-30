@@ -9,8 +9,12 @@
 //! browser for the user, for the same reason: an agent asked to look at a page should find the
 //! browser the user sees, not launch one. The rest are answered by the core, `start_task`
 //! among them: work that needs a branch of its own goes into a task of its own.
+//!
+//! Started with [`HOOK_ENV`] set, the same executable is instead one of an interactive helper's
+//! hooks (`helpers.rs`): it tells the core which hook ran, and nothing else of what the hook
+//! was given.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -38,6 +42,15 @@ pub(crate) const DELEGATE_TO_CLOUD: &str = "delegate_to_cloud";
 pub(crate) const START_TASK: &str = "start_task";
 /// That tool as Claude Code names it: by server, then by tool.
 pub(crate) const SHOW_HTML_FOR_CLAUDE: &str = "mcp__swarmed__show_html";
+/// The tool that starts a new session beside the one that calls it, an interactive helper too.
+pub(crate) const SPAWN_SESSION: &str = "spawn_session";
+/// What one of an interactive helper's hooks is reported to the core as, over the same socket
+/// as the session tools, though no agent is offered it as a tool (`helpers.rs`).
+pub(crate) const HELPER_HOOK: &str = "helper_hook";
+/// The variable that makes the server one of an interactive helper's hooks rather than serve
+/// tools. Set on the hook's own command line, never in the helper's environment, which the
+/// helper's tool server inherits.
+pub(crate) const HOOK_ENV: &str = "SWARMED_HOOK";
 
 /// The environment variable that tells the server where to leave the views it is given. The
 /// core sets it to a folder of the session's own, so a view reaches the right conversation
@@ -130,7 +143,7 @@ fn local_tools() -> Value {
     read_session_tool(),
     send_message_tool(),
     {
-        "name": "spawn_session",
+        "name": SPAWN_SESSION,
         "title": "Start a new session beside you",
         "description": "Starts a new agent session in your own task and worktree, on your \
             agent and settings unless you choose its model and effort, and gives it your \
@@ -148,6 +161,7 @@ fn local_tools() -> Value {
                 "role": role_argument(),
                 "model": model_argument(),
                 "effort": effort_argument(),
+                "interactive": interactive_argument(),
             },
             "required": ["prompt"],
         },
@@ -200,6 +214,20 @@ fn send_message_tool() -> Value {
             },
             "required": ["session_id", "text"],
         },
+    })
+}
+
+/// Whether a session an agent starts beside itself is an interactive helper (`helpers.rs`).
+fn interactive_argument() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "Only for a tool your own session lacks that Claude Code offers only \
+            interactively: today Artifact, which reads and publishes claude.ai artifacts by \
+            their link. The new session then runs Claude Code with its own screen, in a \
+            terminal the user watches and answers its prompts in, and has no transcript \
+            Swarmed can show. It takes no messages, has no role, and only Claude Code sessions \
+            can start one. What it does reaches you only through the report it sends you; if it \
+            stops without one, you are told.",
     })
 }
 
@@ -636,7 +664,36 @@ pub fn serve_tools(input: impl BufRead, output: impl Write) -> std::io::Result<(
             .and_then(|id| id.parse().ok())
             .unwrap_or(0),
     };
+    if std::env::var_os(HOOK_ENV).is_some() {
+        report_hook(input, &link);
+        return Ok(());
+    }
     serve(input, output, &link)
+}
+
+/// Tells the core which of an interactive helper's hooks ran: the hook's name, and for a
+/// notification its kind and for a tool its name, out of what Claude Code hands the hook on
+/// `input`. Nothing else of that is passed on: not the prompt, a tool's input, or where the
+/// transcript is. Prints nothing, since what some hooks print is added to the conversation, and
+/// fails quietly: a hook that fails is shown to the user in the helper's terminal.
+fn report_hook(mut input: impl Read, link: &Link) {
+    let mut given = String::new();
+    input.read_to_string(&mut given).ok();
+    let given: Value = serde_json::from_str(&given).unwrap_or_default();
+    let arguments = hook_heard(&given);
+    if !link.socket.as_os_str().is_empty() {
+        ask_core(link, HELPER_HOOK, &arguments).ok();
+    }
+}
+
+/// What of a hook's input is told to the core.
+fn hook_heard(given: &Value) -> Value {
+    let field = |key: &str| given.get(key).and_then(Value::as_str);
+    json!({
+        "event": field("hook_event_name"),
+        "notification": field("notification_type"),
+        "tool": field("tool_name"),
+    })
 }
 
 fn serve(input: impl BufRead, mut output: impl Write, link: &Link) -> std::io::Result<()> {
@@ -738,6 +795,26 @@ mod tests {
                 .expect("text")
                 .contains(&reason)
         );
+    }
+
+    #[test]
+    fn a_hook_passes_on_which_it_is_and_nothing_of_what_it_was_given() {
+        let given = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": ["the card number?"] },
+            "prompt": "what the user typed",
+            "transcript_path": "/Users/someone/.claude/projects/x.jsonl",
+            "session_id": "abc",
+        });
+        let heard = hook_heard(&given);
+        assert_eq!(
+            heard,
+            json!({ "event": "PreToolUse", "notification": null, "tool": "AskUserQuestion" })
+        );
+        // Without a core to tell, a hook says nothing and does not fail.
+        report_hook(given.to_string().as_bytes(), &Link::default());
+        assert!(!serves(HELPER_HOOK), "no agent is offered it");
     }
 
     #[test]
