@@ -459,6 +459,33 @@ async fn putting_its_task_away_closes_a_helper_without_a_word() {
 }
 
 #[tokio::test]
+async fn a_helper_gone_with_its_swarmed_is_recorded_as_ended_when_the_next_one_arrives() {
+    let fx = fixture();
+    let (core, _) = helping(&fx, "sleep 30").await;
+    let parent = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    let helper = spawn_helper(&core, &parent).await;
+    // Swarmed quits: nothing of it hears the helper end.
+    drop(core);
+    let agent: Arc<dyn AgentBackend> = Arc::new(WithScreen::running("sleep 30"));
+    let next = Core::with_backend(fx.paths.clone(), agent).expect("opens");
+    next.sessions_settle().expect("settles");
+    let events = next.session_events(helper.id).expect("reads");
+    let ended = |event: &AgentEvent| matches!(event, AgentEvent::Exited { code: None, .. });
+    assert_eq!(events.iter().filter(|event| ended(event)).count(), 1);
+    assert_eq!(
+        next.session(helper.id).expect("there").status,
+        SessionStatus::Idle
+    );
+    // Once only, and its parent is not told.
+    next.sessions_settle().expect("settles");
+    let events = next.session_events(helper.id).expect("reads");
+    assert_eq!(events.iter().filter(|event| ended(event)).count(), 1);
+    assert_eq!(left_by(&next, parent.id, helper.id), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn removing_its_task_ends_a_helper_without_a_word_or_starting_its_parent() {
     let fx = fixture();
     let (core, backend) = helping(&fx, "sleep 30").await;

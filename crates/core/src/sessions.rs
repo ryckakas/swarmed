@@ -1758,10 +1758,13 @@ impl Core {
     /// background went with them, which is recorded as the end those agents never reported.
     ///
     /// A session whose agent runs, in another Swarmed or in this one, is as busy as it says
-    /// and is passed over.
+    /// and is passed over. An interactive helper whose Claude Code went with its Swarmed is
+    /// recorded as ended (`helpers.rs`).
     pub fn sessions_settle(&self) -> Result<usize> {
         let mut running = self.sessions_run_elsewhere();
         running.extend(lock(&self.live.runs_held).keys());
+        // Before the store is held: each end is recorded through it.
+        self.helpers_settle(&running)?;
         let store = self.store();
         store.background_settle(&running)?;
         store.sessions_settle(&running)

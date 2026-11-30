@@ -273,7 +273,9 @@ message. Only a Claude Code session can start one, only in the window, and it ha
   yours, tell Swarmed whether it works, waits for you or has finished, and nothing else of what
   it does. With hooks turned off in your Claude Code settings (`disableAllHooks`), its row does
   not follow it, but its end is still told.
-- Quitting Swarmed ends a helper's Claude Code with it.
+- Quitting Swarmed ends a helper's Claude Code with it. When Swarmed starts again, the helper's
+  view says it ended; the session it works for is not told, since its own agent ended with
+  Swarmed too.
 
 ### The tokens a turn uses
 

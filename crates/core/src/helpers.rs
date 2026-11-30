@@ -46,6 +46,7 @@ use crate::agent::{AgentEvent, Auth};
 use crate::error::{Error, Result};
 use crate::peers::{PeerSpawn, started_by};
 use crate::sessions::ClosedBy;
+use crate::store::Store;
 use crate::terminal::{Held, TerminalOpened, as_the_users, size};
 use crate::toolserver::{HOOK_ENV, SESSION_ENV, SOCKET_ENV, TOOL_SERVER_ARG};
 use crate::{Core, elsewhere, lock};
@@ -473,6 +474,23 @@ impl Core {
         }
     }
 
+    /// Records the end of every open interactive helper whose Claude Code went with the
+    /// Swarmed that ran it, which never heard it end: one no Swarmed runs, of `running` and
+    /// this one, with no end recorded. Its view then says it ended. The session it works for is
+    /// not told: its own agent went with that Swarmed too, and telling it would start it by
+    /// itself.
+    pub(crate) fn helpers_settle(&self, running: &[i64]) -> Result<()> {
+        let gone = self.store().helpers_gone_unrecorded()?;
+        for id in gone.into_iter().filter(|id| !running.contains(id)) {
+            let exited = AgentEvent::Exited {
+                code: None,
+                stderr: String::new(),
+            };
+            self.live.note(&self.store, id, exited)?;
+        }
+        Ok(())
+    }
+
     /// Lets go of the claim on helper `id`'s run, which said this process runs it.
     fn helper_let_go(&self, id: i64) {
         elsewhere::let_go_run(&mut lock(&self.live.runs_held), id);
@@ -518,6 +536,23 @@ impl Core {
         }
         let backend = self.agents_now().backend(agent).ok()?;
         backend.offers_helpers().then(|| ARTIFACTS.to_string())
+    }
+}
+
+impl Store {
+    /// The open interactive helpers with no end recorded.
+    fn helpers_gone_unrecorded(&self) -> Result<Vec<i64>> {
+        // The event's type is the first thing in its JSON, which keeps the prefix match.
+        let mut statement = self.conn.prepare(
+            "SELECT s.id FROM sessions s
+             WHERE s.interactive = 1 AND s.closed_at IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM session_events e
+                   WHERE e.session_id = s.id AND e.event LIKE '{\"type\":\"exited\"%'
+               )",
+        )?;
+        let ids = statement.query_map([], |row| row.get::<_, i64>(0))?;
+        Ok(ids.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 }
 
