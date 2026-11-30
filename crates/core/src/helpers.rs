@@ -398,7 +398,11 @@ impl Core {
     /// lets go of the claim on it, and tells its parent if it is still owed a report.
     fn helper_ended(&self, (id, run): (i64, u64), code: Option<i32>) {
         let mut runs = lock(&self.helpers.runs);
-        let Some(ended) = runs.remove(&id).filter(|ended| ended.run == run) else {
+        // Another run's entry is left alone, not taken out and dropped.
+        if runs.get(&id).is_none_or(|held| held.run != run) {
+            return;
+        }
+        let Some(ended) = runs.remove(&id) else {
             return;
         };
         drop(runs);
