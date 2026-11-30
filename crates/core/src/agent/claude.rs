@@ -2,8 +2,9 @@
 //!
 //! The protocol has no published specification, so this is the only module that knows its
 //! shapes. A headless run is started with Claude Code's `Artifact` tools turned on
-//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen. Parsing is deliberately loose: unknown message types become [`AgentEvent::Other`]
-//! and missing fields fall back to defaults, because the CLI changes often.
+//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen. Parsing is
+//! deliberately loose: unknown message types become [`AgentEvent::Other`] and missing fields
+//! fall back to defaults, because the CLI changes often.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
