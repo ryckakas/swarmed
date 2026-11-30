@@ -23,7 +23,9 @@
 //! wrote to them. So that such an agent gets what it expects, what `read_session` answers
 //! session `from` about session X goes on, after X's conversation and set apart from it, with
 //! what X left in `from`'s queue, oldest first and at most [`HANDED_AT_ONCE`] of them, which are
-//! taken out of the queue (`Core::queue_hand_over`). The agent got them, so they count as
+//! taken out of the queue (`Core::queue_hand_over`). Only where the call is seen to be `from`'s
+//! own agent's (`peers/reading.rs`): one a sub-agent or a script makes in its name gets the
+//! conversation alone, and the messages wait, since one of those would take them unseen. The agent got them, so they count as
 //! received: nothing else is recorded, no turn starts for them, and they do not arrive again.
 //! Agents are told this as a fact about the answer, never as a way to receive messages, and
 //! never to poll. The digest is read first, so that a session `from` may not read gets nothing
@@ -32,9 +34,6 @@
 //! text; `list_sessions` ends with that alone, and takes nothing. All of it is added where the
 //! tools are called (`read_said`, `with_waiting`), so `peer_sessions` and `peer_digest` stay
 //! pure readers, what other readers get.
-//!
-//! The core knows only the calling session's id: a sub-agent or a script that calls
-//! `read_session` for it takes the messages too, and is told to pass them on.
 
 use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
@@ -57,8 +56,10 @@ use crate::store::Project;
 use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
 use crate::{Core, Task, parents, rewind, roles};
 
+mod reading;
 mod tasks;
 
+pub(crate) use reading::Readings;
 pub use tasks::PeerTask;
 
 /// How many open sessions may work for one session unless the user chose otherwise.
@@ -76,6 +77,8 @@ pub const MAX_DEPTH: usize = 3;
 const DIGEST_CHARS: usize = 8000;
 /// How many of a session's messages are read when no number is asked for.
 const DIGEST_MESSAGES: usize = 12;
+/// The tool an agent reads another session with, which may hand over what that one sent it.
+const READ_SESSION: &str = "read_session";
 /// How many of the messages a session left in its reader's queue `read_session` hands over at
 /// once, so that an agent is not handed very much in one answer: the rest arrive when its turn
 /// ends, unless a later read hands them over first.
@@ -308,12 +311,10 @@ fn written_in(message: &str, sender: i64) -> &str {
         .map_or(message, |(_, text)| text)
 }
 
-/// What `read_session` hands session `from`'s agent of the messages `sender` left in its
-/// queue, each as `sender` wrote it, set apart from what was read of `sender`'s conversation.
-/// Since they are out of the queue now, whoever reads it is told to pass them on if it is not
-/// that agent: a sub-agent or a script calls the tool in its session's name. `None` if nothing
-/// was handed over.
-fn handed_over(sender: &Session, from: i64, handed: &Handed) -> Option<String> {
+/// What `read_session` hands its caller's agent of the messages `sender` left in its queue,
+/// each as `sender` wrote it, set apart from what was read of `sender`'s conversation. `None`
+/// if nothing was handed over.
+fn handed_over(sender: &Session, handed: &Handed) -> Option<String> {
     let texts: Vec<&str> = handed
         .texts()
         .map(|text| written_in(text, sender.id))
@@ -324,14 +325,13 @@ fn handed_over(sender: &Session, from: i64, handed: &Handed) -> Option<String> {
     } else {
         format!("Session {id} (\"{}\")", sender.title)
     };
-    let pass_on = format!("if you are not session {from}'s main agent, pass");
     let (said, messages) = match texts.as_slice() {
         [] => return None,
         [text] => (
             format!(
                 "{named} also sent you a message, which waited in your queue. It is not part of \
                  the conversation above, and counts as received: it is out of your queue and \
-                 will not arrive again when your turn ends, so {pass_on} it on to it."
+                 will not arrive again when your turn ends."
             ),
             format!("Message from session {id}:\n\n{text}"),
         ),
@@ -345,7 +345,7 @@ fn handed_over(sender: &Session, from: i64, handed: &Handed) -> Option<String> {
                     "{named} also sent you {count} messages, which waited in your queue, here \
                      oldest first. They are not part of the conversation above, and count as \
                      received: they are out of your queue and will not arrive again when your \
-                     turn ends, so {pass_on} them on to it."
+                     turn ends."
                 ),
                 each.collect::<Vec<_>>().join("\n\n"),
             )
@@ -1233,22 +1233,26 @@ impl Core {
         })
     }
 
-    /// What `read_session` answers session `from` about session `read`: what was said there
-    /// ([`Core::peer_digest`]), then what `read` left in `from`'s queue, which is handed over
-    /// and taken out of it ([`Core::queue_hand_over`]), then what still waits for `from`
+    /// What `read_session` answers session `from`, called with `arguments`: what was said in
+    /// the session it reads ([`Core::peer_digest`]), then what that session left in `from`'s
+    /// queue, handed over and taken out of it ([`Core::queue_hand_over`]) if the call is
+    /// `from`'s own agent's ([`Core::read_by_own_agent`]), then what still waits for `from`
     /// ([`Core::with_waiting`]). The digest comes first, which refuses a session `from` may not
     /// read before anything is taken; an answer that cannot be given puts back what was taken.
-    fn read_said(
-        &self,
-        from: i64,
-        read: i64,
-        messages: Option<usize>,
-        first: Option<usize>,
-    ) -> Result<String> {
-        let said = self.peer_digest(from, read, messages, first)?;
+    async fn read_said(&self, from: i64, arguments: &Value) -> Result<String> {
+        let number = |key: &str| arguments.get(key).and_then(Value::as_i64);
+        let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
+        let read = number("session_id").ok_or_else(|| refused("`session_id` is missing"))?;
+        let said = self.peer_digest(from, read, count("messages"), count("from"))?;
         let sender = self.session(read)?;
-        let handed = self.queue_hand_over(from, read, HANDED_AT_ONCE)?;
-        let answer = match handed_over(&sender, from, &handed) {
+        // Asked only where there is something to hand over, since it may wait a little.
+        let own = self.queue_waits_from(from, read) && self.read_by_own_agent(from, read).await;
+        let handed = if own {
+            self.queue_hand_over(from, read, HANDED_AT_ONCE)?
+        } else {
+            Handed::default()
+        };
+        let answer = match handed_over(&sender, &handed) {
             Some(handed) => format!("{said}\n\n{handed}"),
             None => said,
         };
@@ -1264,10 +1268,6 @@ impl Core {
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
         match tool {
             "list_sessions" => self.with_waiting(from, None, self.peer_sessions(from)?),
-            "read_session" => {
-                let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
-                self.read_said(from, other()?, count("messages"), count("from"))
-            }
             "send_message" => {
                 let text = word("text").unwrap_or_default();
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
@@ -1327,6 +1327,8 @@ async fn answer(core: Arc<Core>, stream: UnixStream) -> std::io::Result<()> {
             core.helper_spawn_said(from, PeerSpawn::asked(arguments))
         }
         HELPER_HOOK => core.helper_heard(from, arguments),
+        // It may wait a little for the event of the agent's call (`peers/reading.rs`).
+        READ_SESSION => core.read_said(from, arguments).await,
         _ => core.peer_call(from, tool, arguments),
     };
     let reply = match called {

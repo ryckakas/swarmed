@@ -899,8 +899,17 @@ there is of them. A message you have open for editing stays, and nothing is take
 session's task is being set up or a turn you stopped is ending. Your own messages, a
 schedule's, a watch's and other sessions' keep their places and arrive as before, and
 `list_sessions` takes nothing. Agents are told only that `read_session` returns these, never to
-poll for them. Swarmed knows only which session called, so a sub-agent or a script that calls
-`read_session` for the agent takes the messages too, and is told to pass them on.
+poll for them.
+
+Only a call Swarmed sees the agent itself making hands messages over: the tool server says only
+which session called, so Swarmed goes by the tool calls the agent reports. A call made by one
+of its sub-agents, by a script or a command in its shell, or while a sub-agent reads the same
+session gets the conversation alone, and the messages wait for the turn's end. One call of the
+agent's hands over once. Where messages wait, a call Swarmed has not yet seen the agent report
+waits up to half a second for it, since the two arrive by different ways. An agent whose
+sub-agents' calls look like its own (Antigravity tells of no sub-agents) can be handed them by
+a sub-agent's call, and one that names the call otherwise than after the `swarmed` server and
+`read_session` is never handed any.
 
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,

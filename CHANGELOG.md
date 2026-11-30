@@ -68,7 +68,8 @@ notice adds its line under Unreleased.
   remains: messages still arrive when a turn ends, one at a time. An agent that polls a worker
   with `read_session` anyway now also gets what that worker sent it and still waits, up to
   five messages at a time, which then count as received and do not arrive again; they are not
-  added to the conversation beyond the tool's answer. `list_sessions` and `read_session` also
+  added to the conversation beyond the tool's answer. Only the agent's own call hands them
+  over: one its sub-agent or a script makes gets the conversation alone. `list_sessions` and `read_session` also
   say how many messages wait and from whom.
 
 ## [0.4.16] - 2026-11-29

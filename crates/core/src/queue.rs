@@ -20,8 +20,9 @@
 //!
 //! One tool call takes messages out besides: `read_session` (`peers.rs`), for an agent that
 //! polls the sessions working for it inside one turn although it is told not to. One that
-//! reads session X is handed, in what the tool answers, the messages X left in its queue,
-//! oldest first and a few at a time (`Core::queue_hand_over`). The agent has them then,
+//! reads session X by a call of its own, as its events show (`peers/reading.rs`), is handed,
+//! in what the tool answers, the messages X left in its queue, oldest first and a few at a
+//! time (`Core::queue_hand_over`). The agent has them then,
 //! so they are out of the queue as if sent, and the change is published; but nothing is
 //! recorded in the conversation, and no turn starts or ends for them. What waits among them
 //! keeps its place. A message the user has open for editing stays, and so does the one kept
@@ -795,6 +796,15 @@ impl Core {
         };
         let read = reading.and_then(|read| read_among(&senders, read, many));
         Ok(Some(notice + &read.unwrap_or_default()))
+    }
+
+    /// Whether a message session `sender`'s agent left waits in session `id`'s queue: what
+    /// [`Core::queue_hand_over`] would look at, before anything more is asked.
+    pub(crate) fn queue_waits_from(&self, id: i64, sender: i64) -> bool {
+        let waiting = self.live.queues.list(id);
+        waiting
+            .iter()
+            .any(|message| message.from_session == Some(sender))
     }
 
     /// Whether session `id`'s queue waits for its task's setup: one set up here now, or the

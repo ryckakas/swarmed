@@ -1413,10 +1413,13 @@ fn queue_published(bus: &mut Receiver<SessionEvent>, session: i64) -> Option<Vec
 }
 
 /// A session at work in a turn that ends only when it is stopped, and two others to write to
-/// it, the first titled "worker one".
+/// it, the first titled "worker one". The busy one is sent what `turn_of` makes of the two
+/// others: `slow`, or the calls of `read_session` its agent is to make (`reads:`), which have
+/// all been heard when this returns.
 async fn busy_with_workers(
     core: &Core,
     bus: &mut Receiver<SessionEvent>,
+    turn_of: impl FnOnce(&Session, &Session) -> String,
 ) -> (Session, Session, Session) {
     let (parent, one, two) = (new_session(core), new_session(core), new_session(core));
     core.session_start(one.id, Auth::Subscription)
@@ -1425,9 +1428,34 @@ async fn busy_with_workers(
     turn(bus, one.id).await;
     core.session_start(parent.id, Auth::Subscription)
         .expect("starts");
-    core.session_send(parent.id, "slow").expect("sends");
-    next(bus).await;
+    let text = turn_of(&one, &two);
+    core.session_send(parent.id, &text).expect("sends");
+    let calls = text
+        .strip_prefix("reads:")
+        .map_or(0, |listed| listed.split_whitespace().count());
+    if calls == 0 {
+        next(bus).await;
+    }
+    let mut heard = 0;
+    while heard < calls {
+        let published = next(bus).await;
+        let call = matches!(
+            published.event,
+            AgentEvent::ToolUse { .. } | AgentEvent::Sub { .. }
+        );
+        heard += usize::from(published.session_id == parent.id && call);
+    }
     (parent, one, two)
+}
+
+/// A turn that calls nothing, as a script's or a command's call of `read_session` comes.
+fn slow(_: &Session, _: &Session) -> String {
+    "slow".to_string()
+}
+
+/// A turn in which the agent itself reads session "worker one".
+fn reads_one(one: &Session, _: &Session) -> String {
+    format!("reads: {}", one.id)
 }
 
 const ARRIVE_ONE_AT_A_TIME: &str = "They arrive one at a time, the first when your turn ends: \
@@ -1438,7 +1466,7 @@ async fn a_busy_session_is_told_who_has_messages_waiting_and_gets_them_when_its_
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
-    let (parent, one, two) = busy_with_workers(&core, &mut bus).await;
+    let (parent, one, two) = busy_with_workers(&core, &mut bus, slow).await;
 
     // Nothing waits: both answers are as short as ever.
     let listed = answered(&core, parent.id, "list_sessions", None).await;
@@ -1519,7 +1547,7 @@ async fn reading_a_session_hands_over_what_it_sent_and_leaves_the_rest_waiting()
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
-    let (parent, one, two) = busy_with_workers(&core, &mut bus).await;
+    let (parent, one, two) = busy_with_workers(&core, &mut bus, reads_one).await;
     let socket = core.serve_session_tools().expect("serves");
     let marked = asked(
         socket,
@@ -1548,15 +1576,13 @@ async fn reading_a_session_hands_over_what_it_sent_and_leaves_the_rest_waiting()
     // What it sent comes after what was read, set apart, oldest first and whole, without the
     // line that names the sender in each.
     let read = answered(&core, parent.id, "read_session", Some(one.id)).await;
-    let (p, o, t) = (parent.id, one.id, two.id);
+    let (o, t) = (one.id, two.id);
     let handed = format!(
         "---\n\nSession {o} (\"worker one\") also sent you 2 messages, which waited in your \
          queue, here oldest first. They are not part of the conversation above, and count as \
-         received: they are out of your queue and will not arrive again when your turn ends, \
-         so if you are not session {p}'s main agent, pass them on to it.\n\nMessage 1 of 2 \
-         from session \
-         {o}:\n\nfirst report\n\nMessage 2 of 2 from session {o}:\n\nsecond report\n\nwith \
-         more lines"
+         received: they are out of your queue and will not arrive again when your turn \
+         ends.\n\nMessage 1 of 2 from session {o}:\n\nfirst report\n\nMessage 2 of 2 from \
+         session {o}:\n\nsecond report\n\nwith more lines"
     );
     let notice = format!(
         "(2 messages wait in your queue: 1 from the user, 1 from session {t}. \
@@ -1604,7 +1630,8 @@ async fn at_most_five_are_handed_over_at_once_and_the_next_read_takes_the_rest()
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
-    let (parent, one, _) = busy_with_workers(&core, &mut bus).await;
+    let reads_twice = |one: &Session, _: &Session| format!("reads: {0} {0}", one.id);
+    let (parent, one, _) = busy_with_workers(&core, &mut bus, reads_twice).await;
     for report in 1..=7 {
         core.peer_message(one.id, parent.id, &format!("report {report}"))
             .expect("queues");
@@ -1640,12 +1667,83 @@ async fn at_most_five_are_handed_over_at_once_and_the_next_read_takes_the_rest()
     assert_eq!(third, digest);
 }
 
+/// Reads session "worker one" in the name of its busy parent, whose agent was sent what
+/// `turn_of` makes, while that worker has a message waiting for it, and checks that nothing is
+/// taken: the answer is the conversation and the notice alone, and the message arrives when
+/// the turn ends.
+async fn takes_nothing(turn_of: impl FnOnce(&Session, &Session) -> String) {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let (parent, one, _) = busy_with_workers(&core, &mut bus, turn_of).await;
+    core.peer_message(one.id, parent.id, "the report")
+        .expect("queues");
+    let waiting = core.session_queue(parent.id).expect("reads");
+    let digest = core
+        .peer_digest(parent.id, one.id, None, None)
+        .expect("reads");
+
+    let read = answered(&core, parent.id, "read_session", Some(one.id)).await;
+    let notice = format!(
+        "(1 message waits in your queue, from session {o} (\"worker one\"). It arrives when \
+         your turn ends: end your turn to receive it. Session {o}, which you just read, sent \
+         it, and it is not above.)",
+        o = one.id
+    );
+    assert_eq!(read, format!("{digest}\n\n{notice}"));
+    assert_eq!(core.session_queue(parent.id).expect("reads"), waiting);
+
+    core.session_interrupt(parent.id).expect("interrupts");
+    turn(&mut bus, parent.id).await;
+    let events = turn(&mut bus, parent.id).await;
+    let told = told_in(&events);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].ends_with("the report"), "{told:?}");
+}
+
+#[tokio::test]
+async fn a_call_its_agent_is_not_seen_making_takes_nothing() {
+    // As a script's or a shell command's comes: the agent calls no `read_session` itself.
+    takes_nothing(slow).await;
+}
+
+#[tokio::test]
+async fn a_sub_agents_call_takes_nothing() {
+    takes_nothing(|one, _| format!("reads: sub:{}", one.id)).await;
+}
+
+#[tokio::test]
+async fn the_agent_and_a_sub_agent_reading_the_same_session_at_once_take_nothing() {
+    takes_nothing(|one, _| format!("reads: {0} sub:{0}", one.id)).await;
+}
+
+#[tokio::test]
+async fn one_call_of_the_agents_hands_over_once() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let (parent, one, _) = busy_with_workers(&core, &mut bus, reads_one).await;
+    core.peer_message(one.id, parent.id, "the first report")
+        .expect("queues");
+    let first = answered(&core, parent.id, "read_session", Some(one.id)).await;
+    let handed = format!("Message from session {}:\n\nthe first report", one.id);
+    assert!(first.ends_with(&handed), "{first}");
+
+    // Its call is used up: what comes next waits, though the call is still under way.
+    core.peer_message(one.id, parent.id, "the second report")
+        .expect("queues");
+    let waiting = core.session_queue(parent.id).expect("reads");
+    let second = answered(&core, parent.id, "read_session", Some(one.id)).await;
+    assert!(!second.contains("the second report"), "{second}");
+    assert_eq!(core.session_queue(parent.id).expect("reads"), waiting);
+}
+
 #[tokio::test]
 async fn a_message_the_user_is_editing_stays_held_while_the_rest_is_handed_over() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
-    let (parent, worker, _) = busy_with_workers(&core, &mut bus).await;
+    let (parent, worker, _) = busy_with_workers(&core, &mut bus, reads_one).await;
     for report in ["the report", "the second report"] {
         core.peer_message(worker.id, parent.id, report)
             .expect("queues");
@@ -1660,9 +1758,8 @@ async fn a_message_the_user_is_editing_stays_held_while_the_rest_is_handed_over(
     let handed = format!(
         "also sent you a message, which waited in your queue. It is not part of the \
          conversation above, and counts as received: it is out of your queue and will not \
-         arrive again when your turn ends, so if you are not session {}'s main agent, pass it \
-         on to it.\n\nMessage from session {}:\n\nthe second report",
-        parent.id, worker.id
+         arrive again when your turn ends.\n\nMessage from session {}:\n\nthe second report",
+        worker.id
     );
     assert!(read.contains(&handed), "{read}");
     assert!(!read.contains("the report"), "{read}");
@@ -1741,7 +1838,7 @@ async fn nothing_is_handed_over_while_a_stopped_turn_is_to_send_the_first_messag
         .expect("test setup");
     let core = Arc::new(core);
     let mut bus = core.subscribe();
-    let (parent, worker, _) = busy_with_workers(&core, &mut bus).await;
+    let (parent, worker, _) = busy_with_workers(&core, &mut bus, reads_one).await;
     core.peer_message(worker.id, parent.id, "the report")
         .expect("queues");
     let waiting = core.session_queue(parent.id).expect("reads");
@@ -1773,7 +1870,7 @@ async fn nothing_is_handed_over_while_the_task_is_set_up() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let mut bus = core.subscribe();
-    let (parent, worker, _) = busy_with_workers(&core, &mut bus).await;
+    let (parent, worker, _) = busy_with_workers(&core, &mut bus, reads_one).await;
     core.peer_message(worker.id, parent.id, "the report")
         .expect("queues");
     let waiting = core.session_queue(parent.id).expect("reads");
@@ -1818,7 +1915,8 @@ async fn a_session_that_may_not_read_the_sender_is_handed_nothing() {
     let chat = core
         .session_new(CHATS, "question", &SessionOptions::default())
         .expect("creates");
-    let (in_repository, _, _) = busy_with_workers(&core, &mut bus).await;
+    let reads_chat = |_: &Session, _: &Session| format!("reads: {}", chat.id);
+    let (in_repository, _, _) = busy_with_workers(&core, &mut bus, reads_chat).await;
     // A chat may write to a repository's session, which may not read it.
     let queued = core.peer_message(chat.id, in_repository.id, "from the chat");
     assert_eq!(queued.expect("queues"), Delivery::Queued);

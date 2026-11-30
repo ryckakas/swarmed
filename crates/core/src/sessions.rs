@@ -2429,6 +2429,9 @@ pub(crate) struct Live {
     sending: Mutex<HashMap<i64, Vec<Sending>>>,
     /// Who waits for each session's agent to answer a tool call an app asked for.
     pub(crate) apps: apps::AppCalls,
+    /// The calls of Swarmed's `read_session` each session's agent and its sub-agents have
+    /// under way (`peers/reading.rs`).
+    pub(crate) readings: peers::Readings,
     /// The account's usage as any Claude Code session last heard it.
     pub(crate) usage: UsageHeard,
     /// The turns whose worktree was checkpointed before they began (`checkpoints.rs`).
@@ -2473,6 +2476,7 @@ impl Default for Live {
             remote: Mutex::default(),
             sending: Mutex::default(),
             apps: apps::AppCalls::default(),
+            readings: peers::Readings::default(),
             usage: UsageHeard::default(),
             checkpoints: checkpoints::Checkpoints::default(),
             taking_back: Mutex::default(),
@@ -2775,6 +2779,7 @@ impl Live {
         let event = self.timed(session_id, event);
         let status = self.status_after(session_id, &event);
         self.follow_background(session_id, &event);
+        self.readings.follow(session_id, &event);
         let unread = self.unread_after(session_id, &event);
         let stored = if shown_only(&event) {
             Ok(None)
