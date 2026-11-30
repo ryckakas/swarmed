@@ -775,12 +775,10 @@ impl Core {
         // (`snooze.rs`). It is never one of the agent's commands, starting as it does.
         if is_busy(&receiver) {
             self.enqueue_from(to, &message, Some(from))?;
-            self.helper_reported(from, to);
             return Ok(Delivery::Queued);
         }
         self.session_start(to, Auth::Subscription)?;
         self.send_from(to, &message, Some(from))?;
-        self.helper_reported(from, to);
         Ok(Delivery::Sent)
     }
 
@@ -825,13 +823,16 @@ impl Core {
 
     /// Leaves session `to` a message from session `from`, as `send_message` asks: reopening
     /// it first if `reopen` says to ([`Core::peer_reopen`]), else only if it is open
-    /// ([`Core::peer_message`]).
+    /// ([`Core::peer_message`]). From an interactive helper to the session it works for, that
+    /// is its report; what Swarmed tells that session in a helper's name is not.
     fn peer_send(&self, from: i64, to: i64, text: &str, reopen: bool) -> Result<Delivery> {
-        if reopen {
+        let delivery = if reopen {
             self.peer_reopen(from, to, text)
         } else {
             self.peer_message(from, to, text)
-        }
+        }?;
+        self.helper_reported(from, to);
+        Ok(delivery)
     }
 
     /// Closed session `id` if session `from` may reopen it: one that works for `from` and that

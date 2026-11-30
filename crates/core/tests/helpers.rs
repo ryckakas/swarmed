@@ -390,6 +390,37 @@ async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
 }
 
 #[tokio::test]
+async fn a_parent_told_of_one_turn_without_a_report_is_told_of_the_next_too() {
+    let fx = fixture();
+    let (core, _) = helping(&fx, "sleep 30").await;
+    let mut bus = core.subscribe();
+    let parent = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    let helper = spawn_helper(&core, &parent).await;
+    let hook = |event: &str| json!({ "event": event });
+    ask(&core, helper.id, "helper_hook", hook("Stop")).await;
+    heard_of(&mut bus, parent.id, |event| {
+        matches!(event, AgentEvent::TurnDone { .. })
+    })
+    .await;
+    // The user asks it for more in its terminal, then closes it before it reports.
+    ask(&core, helper.id, "helper_hook", hook("UserPromptSubmit")).await;
+    core.session_close(helper.id, false).expect("closes");
+    heard_of(&mut bus, helper.id, |event| {
+        matches!(event, AgentEvent::Exited { .. })
+    })
+    .await;
+    heard_of(&mut bus, parent.id, |event| {
+        matches!(event, AgentEvent::TurnDone { .. })
+    })
+    .await;
+    let told = left_by(&core, parent.id, helper.id);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].contains("The user closed it"), "{told:?}");
+}
+
+#[tokio::test]
 async fn removing_its_task_ends_a_helper_without_a_word_or_starting_its_parent() {
     let fx = fixture();
     let (core, backend) = helping(&fx, "sleep 30").await;
