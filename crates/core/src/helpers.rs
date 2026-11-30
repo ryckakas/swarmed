@@ -44,8 +44,8 @@ use tokio::sync::oneshot;
 
 use crate::agent::{AgentEvent, Auth};
 use crate::error::{Error, Result};
-use crate::peers::{PeerSpawn, Starting};
-use crate::sessions::{ClosedBy, SessionOptions};
+use crate::peers::{PeerSpawn, started_by};
+use crate::sessions::ClosedBy;
 use crate::terminal::{Held, TerminalOpened, as_the_users, size};
 use crate::toolserver::{HOOK_ENV, SESSION_ENV, SOCKET_ENV, TOOL_SERVER_ARG};
 use crate::{Core, elsewhere, lock};
@@ -273,9 +273,6 @@ impl Core {
         asked: PeerSpawn<'_>,
     ) -> Result<String> {
         let parent = self.session(from)?;
-        if asked.prompt.trim().is_empty() {
-            return Err(Error::EmptyMessage);
-        }
         if asked.role.is_some() {
             return Err(refused(
                 "an interactive helper has no role; leave `role` out",
@@ -294,28 +291,13 @@ impl Core {
                  terminal; this Swarmed is a command that ends",
             ));
         }
-        self.may_start(&parent, None, Starting::Session)?;
-        let (model, effort) = self.started_on(&parent, None, asked.model, asked.effort)?;
-        self.room_for_another(from)?;
-        let title = asked.title.map(str::trim).filter(|title| !title.is_empty());
-        let options = SessionOptions {
-            agent: Some(parent.agent.clone()),
-            title: title.map(String::from),
-            model,
-            supervision: self.supervision_without_role(&parent)?,
-            effort,
-            fast: parent.fast,
-            role: None,
-            interactive: true,
-        };
-        let child = self.session_insert(parent.task_id, &options)?;
-        self.store().session_set_spawned_by(child.id, from)?;
+        let child = self.spawn_beside(&parent, asked)?;
         let started = self.helper_start(child.id, from, asked.prompt);
         if let Err(error) = started {
             self.session_delete(child.id).ok();
             return Err(error);
         }
-        if title.is_none() {
+        if child.title.is_empty() {
             self.name_later(child.id, asked.prompt);
         }
         let child = self.session(child.id)?;
@@ -348,11 +330,7 @@ impl Core {
             .map(|tools| tools.socket.to_string_lossy().into_owned())
             .ok_or_else(|| refused("Swarmed does not answer session tools here"))?;
         let hook = hook_command(&executable.to_string_lossy(), id, &socket);
-        let message = format!(
-            "{prompt}\n\n(You were started by session {parent}, another agent session of the same \
-             user, working in this same worktree. When you are done, report what you did and \
-             found to it with the `send_message` tool, to session {parent}.)"
-        );
+        let message = started_by(prompt, parent);
         let launch = backend
             .helper(&spec, &message, &hook)
             .ok_or_else(|| refused("your agent has no interactive mode Swarmed can run"))??;

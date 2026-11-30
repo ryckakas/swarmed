@@ -215,9 +215,28 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
     ]
     .map(String::from)
     .to_vec();
+    let resumed = [
+        spec.resume.clone().map(|id| ["--resume".to_string(), id]),
+        // Claude Code takes it only with the conversation it is in.
+        spec.resume
+            .as_ref()
+            .and_then(|_| spec.resume_at.clone())
+            .map(|at| ["--resume-session-at".to_string(), at]),
+    ];
+    args.extend(resumed.into_iter().flatten().flatten());
+    args.extend(session_flags(spec, mcp_config));
+    args
+}
+
+/// The flags of what `spec` holds that every start of Claude Code takes, headless or with its
+/// own screen: the model and effort, the tool rules, Swarmed's guidance and the file the MCP
+/// servers are written in, `mcp_config`, last, since that flag takes every word after it
+/// that is no flag.
+fn session_flags(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
+    let mut flags = vec![];
     let mut flag = |name: &str, value: Option<String>| {
         if let Some(value) = value {
-            args.extend([name.to_string(), value]);
+            flags.extend([name.to_string(), value]);
         }
     };
     let joined = |rules: &[String]| (!rules.is_empty()).then(|| rules.join(","));
@@ -226,12 +245,6 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
         "--effort",
         spec.effort.map(|effort| effort.as_str().to_string()),
     );
-    flag("--resume", spec.resume.clone());
-    // Claude Code takes it only with the conversation it is in.
-    flag(
-        "--resume-session-at",
-        spec.resume.as_ref().and_then(|_| spec.resume_at.clone()),
-    );
     flag("--allowedTools", joined(&spec.allowed_tools));
     flag("--disallowedTools", joined(&spec.disallowed_tools));
     flag("--append-system-prompt", spec.append_system_prompt.clone());
@@ -239,7 +252,7 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
         "--mcp-config",
         mcp_config.map(|file| file.to_string_lossy().into_owned()),
     );
-    args
+    flags
 }
 
 /// The arguments Claude Code is started with as an interactive helper (`helpers.rs`): with its
@@ -262,24 +275,7 @@ fn helper_args(
     ]
     .map(String::from)
     .to_vec();
-    let mut flag = |name: &str, value: Option<String>| {
-        if let Some(value) = value {
-            args.extend([name.to_string(), value]);
-        }
-    };
-    let joined = |rules: &[String]| (!rules.is_empty()).then(|| rules.join(","));
-    flag("--model", spec.model.clone());
-    flag(
-        "--effort",
-        spec.effort.map(|effort| effort.as_str().to_string()),
-    );
-    flag("--allowedTools", joined(&spec.allowed_tools));
-    flag("--disallowedTools", joined(&spec.disallowed_tools));
-    flag("--append-system-prompt", spec.append_system_prompt.clone());
-    flag(
-        "--mcp-config",
-        mcp_config.map(|file| file.to_string_lossy().into_owned()),
-    );
+    args.extend(session_flags(spec, mcp_config));
     args.extend(["--".to_string(), prompt.to_string()]);
     args
 }
@@ -2188,10 +2184,8 @@ mod tests {
         assert!(args.contains("--permission-mode acceptEdits"), "{args}");
         assert!(args.contains("--prompt-suggestions"), "{args}");
         assert!(args.contains("--replay-user-messages"), "{args}");
-        assert!(
-            args.contains("--model haiku --effort high --resume abc"),
-            "{args}"
-        );
+        assert!(args.contains("--resume abc"), "{args}");
+        assert!(args.contains("--model haiku --effort high"), "{args}");
         assert!(
             args.contains("--allowedTools Bash(git add:*),Bash(git commit:*)"),
             "{args}"

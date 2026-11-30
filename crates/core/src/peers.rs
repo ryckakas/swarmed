@@ -235,6 +235,16 @@ pub(crate) fn runs_on(session: &Session) -> String {
     format!("on {model} at {effort}")
 }
 
+/// `prompt` as a session that session `from`'s agent started beside itself is given it: with who
+/// started it, and to report back to that one with `send_message`.
+pub(crate) fn started_by(prompt: &str, from: i64) -> String {
+    format!(
+        "{prompt}\n\n(You were started by session {from}, another agent session of the same \
+         user, working in this same worktree. When you are done, report what you did and found \
+         to it with the `send_message` tool, to session {from}.)"
+    )
+}
+
 /// `text` as session `sender` leaves it in another conversation, marked with who wrote it.
 /// The UI reads the mark back (`isFromSession` in `transcript.ts`): it shows the sender, and
 /// ↑ does not bring the message back as the user's.
@@ -885,43 +895,47 @@ impl Core {
     /// An interactive helper is started apart (`helpers.rs`), and refused here.
     pub fn peer_spawn_asked(&self, from: i64, asked: PeerSpawn<'_>) -> Result<Session> {
         let parent = self.session(from)?;
-        if asked.prompt.trim().is_empty() {
-            return Err(Error::EmptyMessage);
-        }
         if asked.interactive {
             return Err(refused(
                 "an interactive helper is started only through Swarmed's tool server",
             ));
         }
-        let role = self.may_start(&parent, asked.role, Starting::Session)?;
-        let (model, effort) = self.started_on(&parent, role, asked.model, asked.effort)?;
-        self.room_for_another(from)?;
-        let options = SessionOptions {
-            agent: Some(parent.agent.clone()),
-            title: asked
-                .title
-                .map(String::from)
-                .filter(|title| !title.trim().is_empty()),
-            model,
-            supervision: self.supervision_without_role(&parent)?,
-            effort,
-            fast: parent.fast,
-            role: role.map(|role| role.name.to_string()),
-            interactive: false,
-        };
-        let child = self.session_insert(parent.task_id, &options)?;
-        self.store().session_set_spawned_by(child.id, from)?;
-        let message = format!(
-            "{}\n\n(You were started by session {from}, another agent session of the same \
-             user, working in this same worktree. When you are done, report what you did and \
-             found to it with the `send_message` tool, to session {from}.)",
-            asked.prompt
-        );
+        let child = self.spawn_beside(&parent, asked)?;
+        let message = started_by(asked.prompt, from);
         self.session_start(child.id, Auth::Subscription)?;
         // As typed: a prompt that begins like a command is the starting agent's words, never
         // a command of the user's, which could turn Remote Control on with nobody asked.
         self.session_send_as_typed(child.id, &message)?;
         self.session(child.id)
+    }
+
+    /// Makes the session `parent` starts beside itself as `asked` says, in its task and on its
+    /// agent, working for it, once it may: as a spawn may (`may_start`, `room_for_another`),
+    /// with a prompt. It has the role asked for or the one `parent`'s starts by default, the
+    /// model and effort asked for or their defaults (`started_on`), and the supervision
+    /// `parent` has without its role. An interactive helper (`helpers.rs`) has no role.
+    pub(crate) fn spawn_beside(&self, parent: &Session, asked: PeerSpawn<'_>) -> Result<Session> {
+        if asked.prompt.trim().is_empty() {
+            return Err(Error::EmptyMessage);
+        }
+        let role = self.may_start(parent, asked.role, Starting::Session)?;
+        let role = role.filter(|_| !asked.interactive);
+        let (model, effort) = self.started_on(parent, role, asked.model, asked.effort)?;
+        self.room_for_another(parent.id)?;
+        let title = asked.title.map(str::trim).filter(|title| !title.is_empty());
+        let options = SessionOptions {
+            agent: Some(parent.agent.clone()),
+            title: title.map(String::from),
+            model,
+            supervision: self.supervision_without_role(parent)?,
+            effort,
+            fast: parent.fast,
+            role: role.map(|role| role.name.to_string()),
+            interactive: asked.interactive,
+        };
+        let child = self.session_insert(parent.task_id, &options)?;
+        self.store().session_set_spawned_by(child.id, parent.id)?;
+        Ok(child)
     }
 
     /// The model and effort of a session `starter` starts on its own agent with `role`: those
