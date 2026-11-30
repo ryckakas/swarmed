@@ -27,9 +27,9 @@ use crate::sessions::title_of;
 /// How long a task waits to be named. Past that, whoever asked falls back on the prompt. An
 /// agent other than Claude Code has to start and open a conversation first, which alone takes
 /// most of what Claude Code needs for the whole.
-const NAMING_TIMEOUT: Duration = Duration::from_secs(12);
-/// How long an agent other than Claude Code may take over a title nobody waits for.
-const ASKING_TIMEOUT: Duration = Duration::from_secs(30);
+const TASK_TIMEOUT: Duration = Duration::from_secs(12);
+/// How long a session's title may take, which nobody waits for.
+pub(crate) const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a task name made from a title may be, and of how many words.
 const NAME_CHARS: usize = 40;
 const NAME_WORDS: usize = 5;
@@ -113,6 +113,11 @@ fn unique(name: &str, taken: &[String]) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
+/// What `naming` answers, if it does within `limit`.
+async fn within(limit: Duration, naming: Naming) -> Option<String> {
+    tokio::time::timeout(limit, naming).await.ok().flatten()
+}
+
 impl Core {
     /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
     /// where those are known: the message itself, or for a message that calls a skill or
@@ -130,15 +135,20 @@ impl Core {
         naming_request(name, rest, description.as_deref())
     }
 
-    /// `agent`'s answer to naming `asked`, on the model chosen for its naming or else its
-    /// default. `None` if the user has naming switched off or nothing here names. It borrows
-    /// nothing, so that it can be awaited after the caller has gone on.
-    pub(crate) fn naming(&self, agent: &str, asked: String) -> Option<Naming> {
+    /// `agent`'s answer to naming `asked` within `limit`, on the model chosen for its naming
+    /// or else its default. `None` if the user has naming switched off or nothing here names.
+    /// It borrows nothing, so that it can be awaited after the caller has gone on.
+    ///
+    /// The limit is kept here and not by the caller: an agent asked through `asking::ask` is
+    /// ended for certain only by that, and one whose answer is merely no longer waited for
+    /// would stay.
+    pub(crate) fn naming(&self, agent: &str, asked: String, limit: Duration) -> Option<Naming> {
         let settings = self.settings().ok()?;
         let namer = self.namer.clone().filter(|_| settings.auto_title)?;
         let model = settings.naming_models.get(agent).cloned();
         if agent == CLAUDE {
-            return Some(namer.name(asked, model));
+            let naming = namer.name(asked, model);
+            return Some(Box::pin(within(limit, naming)));
         }
         let backend = self.agents_now().backend(agent).ok()?;
         let spec = SessionSpec {
@@ -149,12 +159,7 @@ impl Core {
             ..SessionSpec::default()
         };
         let question = format!("{NAMING_INSTRUCTIONS}\n\n<request>\n{asked}\n</request>");
-        Some(Box::pin(asking::ask(
-            backend,
-            spec,
-            question,
-            ASKING_TIMEOUT,
-        )))
+        Some(Box::pin(asking::ask(backend, spec, question, limit)))
     }
 
     /// A name for a task in `project` that starts with `prompt` on `agent` (`None` is Claude
@@ -179,11 +184,10 @@ impl Core {
         let repo = self.project(project).ok();
         let repo = repo.as_ref().and_then(|project| project.repo().ok());
         let asked = self.naming_prompt(prompt, Some(agent), repo);
-        let Some(naming) = self.naming(agent, asked) else {
+        let Some(naming) = self.naming(agent, asked, TASK_TIMEOUT) else {
             return Ok(None);
         };
-        let answer = tokio::time::timeout(NAMING_TIMEOUT, naming).await;
-        let title = answer.ok().flatten();
+        let title = naming.await;
         let title = title.and_then(|answer| title_of(&answer, prompt));
         let naming = title.and_then(|title| {
             let name = name_from(&title);

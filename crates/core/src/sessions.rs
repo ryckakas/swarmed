@@ -1531,7 +1531,8 @@ impl Core {
         let task = self.store().task_by_id(session.task_id).ok().flatten();
         let worktree = task.as_ref().map(|task| task.worktree_path.as_path());
         let asked = self.naming_prompt(prompt, Some(&session.agent), worktree);
-        let Some(naming) = self.naming(&session.agent, asked) else {
+        let limit = crate::naming::SESSION_TIMEOUT;
+        let Some(naming) = self.naming(&session.agent, asked, limit) else {
             return;
         };
         let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
