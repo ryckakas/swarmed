@@ -17,6 +17,18 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Interactive helpers, for tools Claude Code has only on its own screen.** A Claude Code
+  session cannot read or publish a claude.ai artifact by its link: the `Artifact` tool comes only
+  with Claude Code's own screen. It can now start a helper for that step, which runs Claude Code
+  in a terminal you watch and answer in its session's place. The sidebar shows when it waits for
+  you, the session that started it gets only the report it sends, and is told if it stops
+  without one. Nothing of its screen is given to an agent.
+
+- **Grok Build's sub-agents, shown apart from the conversation.** A sub-agent Grok starts shows
+  under the call that started it, whether it runs in the background or Grok waits for it: open
+  it to read what it says and does. It is listed in the Background list and marks the session
+  while it works, and shows what it handed back once Grok says it finished. Swarmed cannot stop
+  one.
 - **Cursor's CLI as a known agent.** Install it from Settings → Agents or with
   `swarmed agent install cursor`, and sign in once with `cursor-agent login` in a terminal, or
   store a Cursor API key in Settings → API keys, which reaches it as `CURSOR_API_KEY`. Swarmed

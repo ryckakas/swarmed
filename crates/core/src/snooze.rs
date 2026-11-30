@@ -50,7 +50,8 @@ use crate::sessions::{Session, SessionStatus};
 use crate::store::Store;
 
 /// Whether recording `event`, which leads to `status`, wakes its session: the user wrote to
-/// it, here or on claude.ai, its agent asks for a decision, or its agent stopped with an error.
+/// it, here or on claude.ai, its agent asks for a decision (or, an interactive helper, waits for
+/// the user in its terminal), or its agent stopped with an error.
 /// Each needs the user now, whatever time the snooze was for. A message another session left
 /// does not, nor the one Swarmed sends by itself when a usage limit resets, nor one a schedule
 /// sent at its time or a watch for what it saw: the user did not write any of them now.
@@ -63,7 +64,7 @@ pub(crate) fn wakes(event: &AgentEvent, status: Option<SessionStatus>) -> bool {
             watched,
             ..
         } => !at_reset && from_session.is_none() && scheduled.is_none() && watched.is_none(),
-        AgentEvent::PermissionRequest { .. } => true,
+        AgentEvent::PermissionRequest { .. } | AgentEvent::HelperState { waiting: true } => true,
         _ => status == Some(SessionStatus::Errored),
     }
 }

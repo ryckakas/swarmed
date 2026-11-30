@@ -270,6 +270,44 @@ Other agents have no Remote Control. `swarmed session remote-control <id>` does 
 command line for as long as it runs. With `--off` it keeps later runs of the agent from turning
 it on; a session the app has running stays reachable until it is turned off there.
 
+### Interactive helpers: tools Claude Code has only on its own screen
+
+Swarmed runs Claude Code headless (`claude -p`), which is what gives it a conversation to show,
+messages in the middle of a turn and permission requests to answer here. Some built-in tools
+come only with Claude Code's own screen. The one that matters today is `Artifact`, which reads
+and publishes claude.ai artifacts by their link: a session here does not have it, and claude.ai
+turns the task's browser away. A Claude Code session is told so, and that when it meets a
+`claude.ai/artifact/…` link that is not a Claude Doc it can start an **interactive helper** for
+that step instead of trying the browser or a connector.
+
+An agent starts one with `spawn_session` and `interactive`. The helper is a session of the same
+task, working for that one, that runs `claude` with its own screen in a terminal of its own, on
+your sign-in, with the session's MCP servers (Swarmed's tools among them), its supervision as
+the permission mode, the model and effort asked for, and the agent's prompt as its first
+message. Only a Claude Code session can start one, only in the window, and it has no role.
+
+- **Its view is its terminal.** Open it from the sidebar to watch it and to answer its
+  permission prompts and questions there; in a new worktree it first asks whether to trust the
+  folder. Its row shows it working, waiting for you, or done, as any session's does, and a
+  helper that waits for you is in the inbox and its notice. Once its Claude Code has ended, its
+  last screen stays until you close the session.
+- **The agent gets only its report.** The helper sends its result to the session that started
+  it with `send_message`. Nothing of its screen is given to any agent. If its turn ends, its
+  Claude Code ends, or you close it before it has reported, Swarmed tells that session so, so
+  that it does not wait for good.
+- **It takes no messages.** What is typed into its terminal is yours: a message from an agent
+  could answer a prompt meant for you. Close it when it is done; it is not reopened. Putting
+  its task away closes it, whatever Settings say about the task's other sessions.
+- **How Swarmed follows it.** Claude Code's own hooks, given to the helper alone and added to
+  yours, tell Swarmed whether it works, waits for you or has finished, and nothing else of what
+  it does. With hooks turned off in your Claude Code settings (`disableAllHooks`), no hook
+  arrives: a few seconds after it starts, its row shows it waiting for you, and it stays so
+  until its Claude Code ends, which is still told. The agent that started it cannot close it
+  meanwhile; you can.
+- Quitting Swarmed ends a helper's Claude Code with it. When Swarmed starts again, the helper's
+  view says it ended; the session it works for is not told, since its own agent ended with
+  Swarmed too.
+
 ### The tokens a turn uses
 
 While a Claude Code turn runs, the line under it that says what the agent is doing also counts
@@ -446,7 +484,7 @@ commands left running, with a Stop button where the agent has a way to stop them
 | Codex | listed, opened, stopped | not shown |
 | OpenCode | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 | Antigravity | not shown apart | not shown |
-| Grok Build | not shown apart | listed; cannot be stopped from Swarmed |
+| Grok Build | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 | Cursor | listed, opened; cannot be stopped from Swarmed | not shown |
 
 - **Codex** does not show the call that starts a sub-agent, so Swarmed shows one for it,
@@ -462,7 +500,12 @@ commands left running, with a Stop button where the agent has a way to stop them
 - **Grok Build** says when a command it left running ends, and how: it is listed until then,
   with its exit code once it ends. Grok stops one with its own `kill_task` tool; Swarmed has no
   way to. After one ends, Grok starts a turn by itself, which ends as soon as Grok says it is
-  done. Its sub-agents are not read yet: they are tool calls in the conversation like any other.
+  done. A sub-agent of Grok's shows under the call that started it, whether it runs in the
+  background or Grok waits for it, and is listed while it works. It hands back what Grok says
+  it ended with, and Swarmed has no way to stop it. One that ran in the background is taken up
+  by Grok in a turn of its own, as a command's end is. How a sub-agent of Grok's asks
+  permission has not been seen yet. A sub-agent's own sub-agents are not followed: they are tool
+  calls in its conversation.
 - **Cursor** tells of its sub-agents only to a client that asks, as Swarmed does: each is shown
   under the "Task" call that started it, at work in the background until Cursor says it
   completed, failed or was stopped, and the call's result is what the sub-agent reported.
@@ -819,7 +862,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools) |
 | `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
-| `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions |
+| `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen |
 | `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, and while that session's task is being set up or its first prompt still waits for the setup |
 | `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
 | `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session |

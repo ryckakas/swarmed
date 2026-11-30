@@ -448,12 +448,12 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             let chosen = (auto || ask || plan).then(|| supervision(auto, plan));
             let options = SessionOptions {
                 agent,
-                title: None,
                 model,
                 supervision: chosen.unwrap_or(core.settings()?.default_supervision),
                 effort,
                 fast,
                 role: role.as_deref().and_then(role_asked).map(String::from),
+                ..SessionOptions::default()
             };
             let session = core.session_new(&project, &task, &options)?;
             say(&format!("session {}", session.id));

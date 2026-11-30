@@ -5677,6 +5677,46 @@ code {
     position: relative;
 }
 
+/*
+ * An interactive helper: its terminal in the place of a transcript and a message box, filling
+ * the centre under a line that says what it is.
+ */
+.helper-view {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+    padding: var(--space-3) var(--space-8) var(--space-4);
+}
+
+.helper-note {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.helper-view .terminal-holder {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    overflow: hidden;
+}
+
+.helper-view .terminal-holder:focus-within {
+    border-color: var(--faint);
+}
+
+.helper-view .terminal-box {
+    flex: 1;
+    height: auto;
+    min-height: 12rem;
+}
+
 /* Finding in the terminal's output: a line over its top right corner. */
 .terminal-find {
     position: absolute;

@@ -40,7 +40,10 @@ export function heard(
     return comesAfter(output, opened.end) ? "printed" : "nothing";
 }
 
-/** Whether the run opened as `opened` was heard to end among `early`, before it was drawn. */
+/**
+ * Whether the run opened as `opened` had ended by then, as a terminal kept with its last
+ * screen says, or was heard to end among `early`, before it was drawn.
+ */
 export function endedEarly(opened: TerminalOpened, early: TerminalOutput[]): boolean {
-    return early.some((output) => heard(output, opened) === "ended");
+    return opened.ended || early.some((output) => heard(output, opened) === "ended");
 }

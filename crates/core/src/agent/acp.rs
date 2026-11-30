@@ -63,7 +63,8 @@ const AUTH_REQUIRED: i64 = -32000;
 /// The notification OpenCode tells a client that asked for it about a sub-agent with.
 const CHILD_UPDATE: &str = "opencode/session/child_update";
 /// The notification Grok Build tells of its session with beside the protocol's own updates:
-/// how the commands it left running stand, and that a turn is over (`on_notice`).
+/// how the commands it left running stand, that a sub-agent was spawned or finished, and that
+/// a turn is over (`on_notice`).
 const SESSION_NOTICE: &str = "_x.ai/session_notification";
 /// The request Cursor presents the plan it made with, and waits on until it is approved or
 /// turned down (`on_plan`).
@@ -776,6 +777,7 @@ impl Conversation {
         }
         // Whatever it was doing by itself is part of the turn that starts now.
         self.woken = false;
+        self.children.prompted();
         let mut prompt = vec![json!({ "type": "text", "text": text })];
         // The protocol has nowhere to put instructions of the client's own, so what Claude Code
         // is given as part of its system prompt goes along with the first message instead:
@@ -845,12 +847,14 @@ impl Conversation {
     }
 
     /// The sub-agent a request or update on the agent's stream is from, by its session id:
-    /// the session it names, if that is not the agent's own, else the one OpenCode marks it as
-    /// coming from. OpenCode's is followed from then on.
+    /// the session it names, if that is not the agent's own, or the one Grok Build says a
+    /// request on the agent's own comes from, else the one OpenCode marks it as coming from.
+    /// OpenCode's is followed from then on.
     fn child_of(&mut self, params: &Value, marked_in: &Value) -> Option<String> {
-        let session = str_of(params, "sessionId");
         let own = self.session_id.as_deref();
-        if let Some(session) = session.filter(|session| own.is_some_and(|own| own != *session)) {
+        let another = |session: &&str| own.is_some_and(|own| own != *session);
+        let named = str_of(params, "sessionId").filter(another);
+        if let Some(session) = named.or_else(|| children::requesting(params).filter(another)) {
             return Some(session.to_string());
         }
         let (child, title) = children::marked(marked_in)?;
@@ -1214,10 +1218,11 @@ impl Conversation {
     }
 
     /// What Grok Build tells of its session beside the protocol's updates. How the commands it
-    /// left running stand, whichever session started them: a task's id is its own. And that a
-    /// turn is over, which ends one it took up by itself at once rather than once it has been
-    /// quiet for a while; one of the user's ends with its response, and a sub-agent's under
-    /// its own session id is not the agent's.
+    /// left running stand, whichever session started them: a task's id is its own. That a
+    /// sub-agent of the agent's own session was spawned or finished (`children.rs`): one a
+    /// sub-agent starts is not followed. And that a turn is over, which ends one it took up by
+    /// itself at once rather than once it has been quiet for a while; one of the user's ends
+    /// with its response, and a sub-agent's under its own session id is not the agent's.
     fn on_notice(&mut self, params: &Value) {
         let update = params.get("update").unwrap_or(&Value::Null);
         let own =
@@ -1227,12 +1232,31 @@ impl Conversation {
                 let ended = self.shells.heard(update);
                 self.emit_all(ended);
             }
+            "subagent_spawned" if own => {
+                let started = self.children.spawned(update);
+                self.emit_for_children(started);
+            }
+            "subagent_finished" if own => self.on_sub_agent_finished(update),
             "turn_completed" if own && self.woken && !self.in_turn() => {
                 let stopped = str_of(update, "stop_reason") != Some("end_turn");
                 let tokens = update.get("usage").and_then(usage::turn_tokens);
                 self.end_own_turn(stopped, tokens);
             }
+            // How far a sub-agent is (`subagent_progress`) and the like are not shown.
             _ => {}
+        }
+    }
+
+    /// Passes on the end of a sub-agent of Grok Build's. Outside a turn, one Grok takes up
+    /// wakes it, and the turn it takes it up in ends when it says so. One it will not take up
+    /// (`will_wake: false`) wakes nothing: no turn would follow, and the session would stay
+    /// busy until `QUIET` for nothing.
+    fn on_sub_agent_finished(&mut self, update: &Value) {
+        let ended = self.children.finished(update);
+        if update.get("will_wake").and_then(Value::as_bool) == Some(false) {
+            self.emit_all(ended);
+        } else {
+            self.emit_for_children(ended);
         }
     }
 
@@ -1347,7 +1371,9 @@ impl Conversation {
         };
         self.emit_by(child, result);
         if child.is_none() {
-            self.children.answered(id, update);
+            // The end of a sub-agent's run in the foreground, if nothing ended it before.
+            let ended = self.children.answered(id, update);
+            self.emit_all(ended);
         }
         let left = self
             .shells
@@ -1369,9 +1395,10 @@ impl Conversation {
             .entry(id.to_string())
             .insert_entry(known)
             .into_mut();
-        let shown = if child.is_none() && children::starts_one(known) {
+        let starts = children::starts_one(known).filter(|_| child.is_none());
+        let shown = if let Some(starts) = starts {
             let input = children::starting_input(known.get("rawInput").unwrap_or(&Value::Null));
-            self.children.starting(id, &input);
+            self.children.starting(id, &input, starts);
             AgentEvent::ToolUse {
                 id: id.to_string(),
                 name: children::STARTING_TOOL.to_string(),

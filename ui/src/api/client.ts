@@ -799,6 +799,12 @@ export interface Api {
     claudeTerminalResize(id: number, cols: number, rows: number): Promise<void>;
     /** Ends the Claude Code the session opened, if one runs. */
     claudeTerminalClose(id: number): Promise<void>;
+    /**
+     * An interactive helper's terminal as it stands: its Claude Code, typed into and resized
+     * as a screen is (`claudeTerminalWrite`, `claudeTerminalResize`) and heard on the same
+     * stream, or its last screen once it has ended. Only closing the session ends it.
+     */
+    helperTerminalOpen(id: number, cols: number, rows: number): Promise<TerminalOpened>;
     /** Calls `listener` for everything such a Claude Code prints, and when it ends. */
     onClaudeTerminalOutput(listener: (output: TerminalOutput) => void): Promise<Unsubscribe>;
     /**

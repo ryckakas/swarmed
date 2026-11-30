@@ -33,8 +33,9 @@ pub struct Notice {
 /// another session, or the user snoozed it (`snooze.rs`), and shows unread when its time comes.
 ///
 /// A permission request only names the tool and the agent's own summary: the tool's arguments
-/// may hold anything and are left out. It wakes a snoozed session, as an exit with an error
-/// does, so both are told as ever.
+/// may hold anything and are left out. An interactive helper that waits says only that it does
+/// (`helpers.rs`). Either wakes a snoozed session, as an exit with an error does, so all are
+/// told as ever.
 fn wording(event: &SessionEvent, held: bool) -> Option<(&'static str, String)> {
     match &event.event {
         AgentEvent::PermissionRequest {
@@ -46,6 +47,10 @@ fn wording(event: &SessionEvent, held: bool) -> Option<(&'static str, String)> {
                 .clone()
                 .unwrap_or_else(|| format!("Wants to use {tool_name}"));
             Some(("Needs you", detail))
+        }
+        // Only that it waits: what it asks is on its screen, which nothing reads.
+        AgentEvent::HelperState { waiting: true } => {
+            Some(("Needs you", "Waits for you in its terminal".to_string()))
         }
         // A session another session started reports to that one, not to the user, while that
         // one is there to hear it. A turn that ends while sub-agents work on in the background
@@ -173,6 +178,7 @@ impl Core {
         let candidate = matches!(
             event.event,
             AgentEvent::PermissionRequest { .. }
+                | AgentEvent::HelperState { waiting: true }
                 | AgentEvent::TurnDone { .. }
                 | AgentEvent::Exited { .. }
                 | AgentEvent::WorktreeMoved { .. }

@@ -178,6 +178,8 @@ impl Core {
                     fast: source.fast,
                     // A fork keeps what its session is for, and starts working for nobody.
                     role: source.role.clone(),
+                    // A helper's fork is an ordinary session: what it carries is its prompt.
+                    interactive: false,
                 };
                 // As it is, with what its role took the place of: a supervision the user chose
                 // in the first session still wins over the role's in the fork.
@@ -200,6 +202,7 @@ impl Core {
                     effort: None,
                     fast: false,
                     role: source.role.clone(),
+                    interactive: false,
                 };
                 self.session_insert(fork.task, &options)?
             }

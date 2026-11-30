@@ -7,7 +7,8 @@
 //! - **What it does.** The task's agents are stopped, its stack and its browser, and it is
 //!   marked done (`tasks.done_at`, with why), which front ends list apart. Its sessions stay open unless
 //!   `Settings::put_away_closes_sessions` says to close them: the user often keeps them for
-//!   what they say. Remote Control is turned off and continuations are cancelled, since
+//!   what they say. An interactive helper is closed either way (`helpers.rs`): its Claude Code
+//!   ends with the task, and nothing could start it again. Remote Control is turned off and continuations are cancelled, since
 //!   either would start an agent again by itself. Nothing is deleted: the worktree, the
 //!   branch, the notes and every conversation stay.
 //! - **Sessions of other tasks** that work for its sessions are left alone, unless the user
@@ -371,9 +372,15 @@ impl Core {
     }
 
     /// Stops session `id`'s agent for good, as a put away task's: closed if `close` says by
-    /// whom, else left open with nothing that would start its agent again by itself.
+    /// whom, else left open with nothing that would start its agent again by itself. An
+    /// interactive helper is closed as put away either way: left open, its Claude Code would
+    /// work on, and once it ended nothing could start it again.
     fn session_put_away(&self, id: i64, close: Option<ClosedBy>) -> Result<()> {
-        if let Some(by) = close {
+        let session = self.session(id)?;
+        let helper = session.interactive.then_some(ClosedBy::PutAway {
+            task: session.task_id,
+        });
+        if let Some(by) = close.or(helper) {
             return self.close_one(id, by);
         }
         self.remote_control_closing(id)?;

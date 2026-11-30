@@ -1070,13 +1070,16 @@ function ClosedSessions({ project, task, count }: ClosedProps) {
                     <span className="session-title" title={session.title}>
                         {session.title || words.untitled}
                     </span>
-                    <button
-                        type="button"
-                        className="closed-reopen"
-                        onClick={() => void reopen(session.id)}
-                    >
-                        {words.reopen}
-                    </button>
+                    {/* An interactive helper's Claude Code is not started again. */}
+                    {!session.interactive && (
+                        <button
+                            type="button"
+                            className="closed-reopen"
+                            onClick={() => void reopen(session.id)}
+                        >
+                            {words.reopen}
+                        </button>
+                    )}
                     <button
                         type="button"
                         className="row-close"

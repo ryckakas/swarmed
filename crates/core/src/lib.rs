@@ -42,6 +42,7 @@ mod fork;
 mod git;
 mod github_mentions;
 mod handoff;
+mod helpers;
 mod highlights;
 pub mod hooks;
 mod issues;
@@ -243,8 +244,11 @@ pub struct Core {
     secrets: Box<dyn SecretStore>,
     /// The sessions' terminals.
     terminals: Arc<Terminals>,
-    /// The Claude Code the sessions opened in a terminal, on a screen it has only there.
+    /// The Claude Code the sessions opened in a terminal, on a screen it has only there, and
+    /// the interactive helpers' (`helpers.rs`).
     claude_terminals: Arc<Terminals>,
+    /// The interactive helpers this process runs, and how each one's work stands.
+    helpers: helpers::Helpers,
     /// The changes to Swarmed's configuration that agents asked for and the user has not
     /// answered yet.
     proposals: configure::Proposals,
@@ -314,6 +318,7 @@ impl Core {
             secrets: Box::new(MemorySecrets::default()),
             terminals: Arc::default(),
             claude_terminals: Arc::default(),
+            helpers: helpers::Helpers::default(),
             proposals: configure::Proposals::default(),
             views: ViewStore::default(),
             apps: apps::AppStore::default(),

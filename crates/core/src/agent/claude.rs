@@ -20,8 +20,8 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, McpServerInfo, Namer, Naming, PULL_INSTRUCTIONS,
-    RemoteState, SessionSpec, Supervision, UsageLimit,
+    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo, Namer, Naming,
+    PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision, UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -215,9 +215,28 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
     ]
     .map(String::from)
     .to_vec();
+    let resumed = [
+        spec.resume.clone().map(|id| ["--resume".to_string(), id]),
+        // Claude Code takes it only with the conversation it is in.
+        spec.resume
+            .as_ref()
+            .and_then(|_| spec.resume_at.clone())
+            .map(|at| ["--resume-session-at".to_string(), at]),
+    ];
+    args.extend(resumed.into_iter().flatten().flatten());
+    args.extend(session_flags(spec, mcp_config));
+    args
+}
+
+/// The flags of what `spec` holds that every start of Claude Code takes, headless or with its
+/// own screen: the model and effort, the tool rules, Swarmed's guidance and the file the MCP
+/// servers are written in, `mcp_config`, last, since that flag takes every word after it
+/// that is no flag.
+fn session_flags(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
+    let mut flags = vec![];
     let mut flag = |name: &str, value: Option<String>| {
         if let Some(value) = value {
-            args.extend([name.to_string(), value]);
+            flags.extend([name.to_string(), value]);
         }
     };
     let joined = |rules: &[String]| (!rules.is_empty()).then(|| rules.join(","));
@@ -226,12 +245,6 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
         "--effort",
         spec.effort.map(|effort| effort.as_str().to_string()),
     );
-    flag("--resume", spec.resume.clone());
-    // Claude Code takes it only with the conversation it is in.
-    flag(
-        "--resume-session-at",
-        spec.resume.as_ref().and_then(|_| spec.resume_at.clone()),
-    );
     flag("--allowedTools", joined(&spec.allowed_tools));
     flag("--disallowedTools", joined(&spec.disallowed_tools));
     flag("--append-system-prompt", spec.append_system_prompt.clone());
@@ -239,7 +252,98 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
         "--mcp-config",
         mcp_config.map(|file| file.to_string_lossy().into_owned()),
     );
+    flags
+}
+
+/// The arguments Claude Code is started with as an interactive helper (`helpers.rs`): with its
+/// own screen, not `-p`, which every flag of the headless protocol needs. What `spec` holds
+/// goes in as for a headless start, `mcp_config` being the file its MCP servers are written
+/// in; `hooks` is the settings that hold the hooks that say how its work stands, and `prompt`
+/// its first message, after `--` so that one starting with `-` is no option.
+fn helper_args(
+    spec: &SessionSpec,
+    mcp_config: Option<&Path>,
+    hooks: &str,
+    prompt: &str,
+) -> Vec<String> {
+    let mut args: Vec<String> = [
+        // Always explicit: the user's own default mode must not override the task's setting.
+        "--permission-mode",
+        permission_mode(spec.supervision),
+        "--settings",
+        hooks,
+    ]
+    .map(String::from)
+    .to_vec();
+    args.extend(session_flags(spec, mcp_config));
+    args.extend(["--".to_string(), prompt.to_string()]);
     args
+}
+
+/// The hooks that say how an interactive helper's work stands, each running `command`, as
+/// the `--settings` JSON Claude Code takes. Claude Code adds them to the user's own. Each tells
+/// the command which it is on its input (`hook_event_name`): it started, a turn began, it
+/// waits for the user (a permission prompt, a question or a plan to approve), it works on, or
+/// its turn ended.
+fn helper_hooks(command: &str) -> String {
+    let run = json!([{ "type": "command", "command": command, "timeout": 10 }]);
+    let on = |matcher: Option<&str>| match matcher {
+        Some(matcher) => json!([{ "matcher": matcher, "hooks": run }]),
+        None => json!([{ "hooks": run }]),
+    };
+    json!({
+        "hooks": {
+            "SessionStart": on(None),
+            "UserPromptSubmit": on(None),
+            "PermissionRequest": on(None),
+            "PreToolUse": on(Some("AskUserQuestion|ExitPlanMode")),
+            "PostToolUse": on(None),
+            "PostToolUseFailure": on(None),
+            "Notification": on(Some(
+                "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog",
+            )),
+            "Stop": on(None),
+            "StopFailure": on(None),
+        }
+    })
+    .to_string()
+}
+
+/// What of one of its hooks' input, `given`, Swarmed's tool server passes on to the core: the
+/// hook's name, and for a notification its kind and for a tool its name. Nothing else: not the
+/// prompt, a tool's input, or where the transcript is.
+pub(crate) fn hook_said(given: &Value) -> Value {
+    let field = |key: &str| given.get(key).and_then(Value::as_str);
+    json!({
+        "event": field("hook_event_name"),
+        "notification": field("notification_type"),
+        "tool": field("tool_name"),
+    })
+}
+
+/// What a hook says of a helper's work, from what `hook_said` passed on of it. Hooks
+/// `helper_hooks` does not ask for, and kinds Swarmed does not know, say nothing.
+fn hook_heard(said: &Value) -> Option<HelperHeard> {
+    let word = |key: &str| said.get(key).and_then(Value::as_str);
+    match word("event")? {
+        "SessionStart" => Some(HelperHeard::Started),
+        "UserPromptSubmit" => Some(HelperHeard::TurnBegan),
+        "PermissionRequest" => Some(HelperHeard::Waits),
+        // Its question and its plan are put to the user on its screen.
+        "PreToolUse" => matches!(word("tool"), Some("AskUserQuestion" | "ExitPlanMode"))
+            .then_some(HelperHeard::Waits),
+        "PostToolUse" | "PostToolUseFailure" => Some(HelperHeard::Works),
+        "Notification" => match word("notification")? {
+            "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" => {
+                Some(HelperHeard::Waits)
+            }
+            // A turn the user stopped runs no `Stop` hook: this says it is over.
+            "idle_prompt" => Some(HelperHeard::TurnEnded),
+            _ => None,
+        },
+        "Stop" | "StopFailure" => Some(HelperHeard::TurnEnded),
+        _ => None,
+    }
 }
 
 /// What the files written for an agent are called, before a number that tells them apart.
@@ -359,6 +463,41 @@ impl ClaudeBackend {
 impl AgentBackend for ClaudeBackend {
     fn interactive(&self) -> Option<PathBuf> {
         Some(self.resolved())
+    }
+
+    fn offers_helpers(&self) -> bool {
+        true
+    }
+
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        hook_heard(said)
+    }
+
+    fn helper(&self, spec: &SessionSpec, prompt: &str, hook: &str) -> Option<Result<HelperLaunch>> {
+        let written = mcp_config(&spec.mcp_servers)
+            .map(|servers| PrivateFile::write(spec.private_dir.as_deref(), &servers))
+            .transpose();
+        let servers = match written {
+            Ok(servers) => servers,
+            Err(error) => return Some(Err(error.into())),
+        };
+        let hooks = helper_hooks(hook);
+        let args = helper_args(
+            spec,
+            servers.as_ref().map(|file| file.0.as_path()),
+            &hooks,
+            prompt,
+        );
+        // The task's own variables, except any that would decide what Claude Code signs in
+        // with or how it behaves: it signs in as the user's own does in a terminal.
+        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
+        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        Some(Ok(HelperLaunch {
+            program: self.resolved(),
+            args,
+            env: given.cloned().collect(),
+            held: Box::new(servers),
+        }))
     }
 
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
@@ -2086,10 +2225,8 @@ mod tests {
         assert!(args.contains("--permission-mode acceptEdits"), "{args}");
         assert!(args.contains("--prompt-suggestions"), "{args}");
         assert!(args.contains("--replay-user-messages"), "{args}");
-        assert!(
-            args.contains("--model haiku --effort high --resume abc"),
-            "{args}"
-        );
+        assert!(args.contains("--resume abc"), "{args}");
+        assert!(args.contains("--model haiku --effort high"), "{args}");
         assert!(
             args.contains("--allowedTools Bash(git add:*),Bash(git commit:*)"),
             "{args}"
@@ -2105,6 +2242,146 @@ mod tests {
         );
         assert!(!args.contains("mcpServers"), "{args}");
         assert!(!args.contains("--append-system-prompt"), "{args}");
+    }
+
+    #[test]
+    fn a_helper_runs_with_its_screen_its_hooks_and_its_prompt_last() {
+        let private = tempfile::tempdir().expect("temp dir");
+        let spec = SessionSpec {
+            model: Some("opus".into()),
+            effort: Some(crate::agent::Effort::Low),
+            supervision: Supervision::Auto,
+            allowed_tools: vec!["mcp__swarmed__show_html".into()],
+            append_system_prompt: Some("Swarmed's guidance".into()),
+            mcp_servers: vec![McpServer {
+                name: "swarmed".into(),
+                transport: McpTransport::Http {
+                    url: "http://127.0.0.1:1".into(),
+                    headers: BTreeMap::new(),
+                },
+            }],
+            env: crate::secrets::SecretEnv(vec![
+                ("SWARMED_SESSION".into(), "7".into()),
+                ("ANTHROPIC_API_KEY".into(), "not passed on".into()), // gitleaks:allow
+            ]),
+            private_dir: Some(private.path().to_path_buf()),
+            ..SessionSpec::default()
+        };
+        let backend = ClaudeBackend {
+            program: PathBuf::from("/opt/claude"),
+        };
+        let launch = backend
+            .helper(&spec, "-read the artifact", "the hook")
+            .expect("offered")
+            .expect("written");
+        let args = &launch.args;
+        // With its own screen: none of the headless protocol's flags.
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg == "-p" || arg == "--input-format")
+        );
+        let joined = args.join(" ");
+        assert!(
+            joined.starts_with("--permission-mode auto --settings "),
+            "{joined}"
+        );
+        assert!(joined.contains("--model opus --effort low"), "{joined}");
+        assert!(
+            joined.contains("--allowedTools mcp__swarmed__show_html"),
+            "{joined}"
+        );
+        assert!(
+            joined.contains("--append-system-prompt Swarmed's guidance"),
+            "{joined}"
+        );
+        // The prompt comes last, after `--`, so that one starting with `-` is no option.
+        assert_eq!(args[args.len() - 2..], ["--", "-read the artifact"]);
+        // The servers are in a file only the user can read, held while the helper runs.
+        let at = args
+            .iter()
+            .position(|arg| arg == "--mcp-config")
+            .expect("given");
+        let file = PathBuf::from(&args[at + 1]);
+        assert!(file.starts_with(private.path()));
+        assert!(
+            std::fs::read_to_string(&file)
+                .expect("written")
+                .contains("mcpServers")
+        );
+        assert_eq!(
+            launch.env,
+            [("SWARMED_SESSION".to_string(), "7".to_string())]
+        );
+        // Every hook runs the command, and says which it is on its input.
+        let settings: Value = serde_json::from_str(&args[3]).expect("json");
+        let hooks = settings["hooks"].as_object().expect("hooks");
+        for event in [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PermissionRequest",
+            "Stop",
+        ] {
+            assert_eq!(
+                hooks[event][0]["hooks"][0]["command"], "the hook",
+                "{event}"
+            );
+        }
+        assert_eq!(
+            hooks["PreToolUse"][0]["matcher"],
+            "AskUserQuestion|ExitPlanMode"
+        );
+        drop(launch);
+        assert!(!file.exists(), "removed with the helper");
+    }
+
+    #[test]
+    fn a_hook_passes_on_which_it_is_and_nothing_of_what_it_was_given() {
+        let given = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": ["the card number?"] },
+            "prompt": "what the user typed",
+            "transcript_path": "/Users/someone/.claude/projects/x.jsonl",
+            "session_id": "abc",
+        });
+        assert_eq!(
+            hook_said(&given),
+            json!({ "event": "PreToolUse", "notification": null, "tool": "AskUserQuestion" })
+        );
+    }
+
+    #[test]
+    fn each_hook_swarmed_asks_for_says_how_the_work_stands() {
+        let heard = |event: &str, notification: Option<&str>, tool: Option<&str>| {
+            hook_heard(&json!({ "event": event, "notification": notification, "tool": tool }))
+        };
+        assert_eq!(
+            heard("SessionStart", None, None),
+            Some(HelperHeard::Started)
+        );
+        assert_eq!(
+            heard("UserPromptSubmit", None, None),
+            Some(HelperHeard::TurnBegan)
+        );
+        let prompt = heard("PermissionRequest", None, Some("Bash"));
+        assert_eq!(prompt, Some(HelperHeard::Waits));
+        let asks = heard("PreToolUse", None, Some("AskUserQuestion"));
+        assert_eq!(asks, Some(HelperHeard::Waits));
+        assert_eq!(heard("PreToolUse", None, Some("Bash")), None);
+        assert_eq!(
+            heard("PostToolUse", None, Some("Bash")),
+            Some(HelperHeard::Works)
+        );
+        let notified = heard("Notification", Some("permission_prompt"), None);
+        assert_eq!(notified, Some(HelperHeard::Waits));
+        let idle = heard("Notification", Some("idle_prompt"), None);
+        assert_eq!(idle, Some(HelperHeard::TurnEnded));
+        assert_eq!(heard("Notification", Some("auth_success"), None), None);
+        assert_eq!(heard("Notification", None, None), None);
+        assert_eq!(heard("Stop", None, None), Some(HelperHeard::TurnEnded));
+        assert_eq!(heard("SessionEnd", None, None), None);
+        assert_eq!(hook_heard(&json!({})), None);
     }
 
     #[test]
