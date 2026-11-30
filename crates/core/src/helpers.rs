@@ -127,6 +127,17 @@ impl HelperRun {
         Step { event, tell }
     }
 
+    /// Takes it to wait for the user if no hook has run since it started and it still counts
+    /// as working, which is Claude Code asking whether to trust the folder, or to sign in,
+    /// before any hook runs. Whether it did.
+    fn quiet(&mut self) -> bool {
+        if self.heard || self.state != State::Working {
+            return false;
+        }
+        self.state = State::Waiting;
+        true
+    }
+
     /// What its parent is told once it has ended without having reported, if anything:
     /// `code` is its exit code, if it ended by itself. Only for one that ended by itself or that
     /// the user closed alone: nothing for one closed along with its parent, by its parent or
@@ -410,16 +421,13 @@ impl Core {
     /// started: it asks whether to trust the folder, or to sign in, before any hook runs.
     fn helper_quiet(&self, (id, run): (i64, u64)) {
         let mut runs = lock(&self.helpers.runs);
-        let Some(helper) = runs.get_mut(&id).filter(|helper| helper.run == run) else {
-            return;
-        };
-        if helper.heard || helper.state != State::Working {
-            return;
-        }
-        helper.state = State::Waiting;
+        let helper = runs.get_mut(&id).filter(|helper| helper.run == run);
+        let quiet = helper.is_some_and(HelperRun::quiet);
         drop(runs);
-        let waits = AgentEvent::HelperState { waiting: true };
-        self.live.note(&self.store, id, waits).ok();
+        if quiet {
+            let waits = AgentEvent::HelperState { waiting: true };
+            self.live.note(&self.store, id, waits).ok();
+        }
     }
 
     /// Forgets helper `id`'s run before what is about to end it, deleting its session or
@@ -593,6 +601,23 @@ mod tests {
             !helper.hear(HelperHeard::TurnEnded).tell,
             "its parent has its report"
         );
+    }
+
+    #[test]
+    fn a_helper_that_says_nothing_after_it_started_waits_and_only_then() {
+        let mut helper = running(5);
+        assert!(helper.quiet());
+        assert_eq!(helper.state, State::Waiting);
+        assert!(!helper.quiet(), "said once");
+        // One whose hooks were heard, or whose turn ended, is not waiting for the folder.
+        let mut started = running(5);
+        started.hear(HelperHeard::Started);
+        assert!(!started.quiet());
+        assert_eq!(started.state, State::Working);
+        let mut done = running(5);
+        done.state = State::Idle;
+        assert!(!done.quiet());
+        assert_eq!(done.state, State::Idle);
     }
 
     #[test]
