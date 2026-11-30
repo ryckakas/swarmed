@@ -66,3 +66,63 @@ pub(crate) async fn ask(
     }
     answer.ok().flatten()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::agent::AgentHandle;
+    use crate::error::Result;
+
+    /// Says so when it is dropped: when the task that holds it has ended.
+    struct Ended(Arc<AtomicBool>);
+
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// An agent that takes a message and never answers, as one that hangs does.
+    #[derive(Debug, Default)]
+    struct Silent {
+        ended: Arc<AtomicBool>,
+    }
+
+    impl AgentBackend for Silent {
+        fn start(&self, _spec: SessionSpec) -> Result<AgentHandle> {
+            let (said, events) = mpsc::unbounded_channel::<AgentEvent>();
+            let (commands, heard) = mpsc::unbounded_channel();
+            let ended = Ended(Arc::clone(&self.ended));
+            let hangs = tokio::spawn(hang((said, heard, ended)));
+            Ok(AgentHandle {
+                events,
+                commands,
+                pid: None,
+                tasks: vec![hangs.abort_handle()],
+            })
+        }
+    }
+
+    /// Keeps `held` and never ends by itself.
+    async fn hang<T>(held: T) {
+        std::future::pending::<()>().await;
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_does_not_answer_in_time_gives_none_and_is_ended() {
+        let silent = Silent::default();
+        let ended = Arc::clone(&silent.ended);
+        let limit = Duration::from_millis(20);
+        let spec = SessionSpec::default();
+        let answer = ask(Arc::new(silent), spec, "name this".into(), limit).await;
+        assert_eq!(answer, None);
+        // Aborted, which takes effect once the task is next looked at.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(ended.load(Ordering::SeqCst));
+    }
+}

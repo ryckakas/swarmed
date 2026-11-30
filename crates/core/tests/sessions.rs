@@ -1939,7 +1939,7 @@ impl Namer for ModelNamer {
 }
 
 /// An agent that answers every message with the model it was started on, and keeps what it
-/// was asked.
+/// was asked. Asked to name something `unnameable`, its turn fails.
 #[derive(Debug, Default)]
 struct Titler {
     asked: Arc<std::sync::Mutex<Vec<String>>>,
@@ -1971,11 +1971,13 @@ async fn titles(
         let AgentCommand::UserMessage(text) = command else {
             continue;
         };
+        // As an agent out of its limits, or signed out, fails the turn it is asked to name in.
+        let fails = text.starts_with("You name conversations.") && text.contains("unnameable");
         asked.lock().expect("not poisoned").push(text);
         let text = format!("Other on {model}");
         said.send(AgentEvent::Text { text }).ok();
         let done = AgentEvent::TurnDone {
-            is_error: false,
+            is_error: fails,
             result: None,
             cost_usd: None,
             duration_ms: None,
@@ -2066,6 +2068,21 @@ async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its
     turn(&mut bus, session.id).await;
     let named = title_once_named(&core, session.id, "tidy the parser").await;
     assert_eq!(named, "Other on small");
+
+    // An agent whose turn fails names nothing: the task is left to its prompt, and so is a
+    // session, whose own turn goes on as ever.
+    let failed = core.task_name_for("demo", "something unnameable", Some("other"));
+    assert_eq!(failed.await.expect("asks"), None);
+    let second = core.session_new("demo", "one", &options).expect("creates");
+    core.session_start(second.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(second.id, "something unnameable")
+        .expect("sends");
+    turn(&mut bus, second.id).await;
+    // Asked off the turn: long enough for an answer to have been taken, had one come.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let kept = core.session(second.id).expect("exists").title;
+    assert_eq!(kept, "something unnameable");
 
     // Switched off, no agent is asked.
     let off = Settings {
