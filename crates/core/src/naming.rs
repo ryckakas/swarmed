@@ -9,8 +9,9 @@
 //! conversation of its own that is held to words (`asking.rs`), which that agent may keep in
 //! its own history. The model is the one the user chose for that agent's naming
 //! (`Settings::naming_models`), or else the agent's default, as a session that leaves the
-//! model open gets it: no model is assumed to be there. No answer, for whatever reason, leaves
-//! the name to the prompt.
+//! model open gets it: no model is assumed to be there. Claude Code's is the one it comes
+//! with, not a `model` from its own settings, which the call leaves out with the rest of the
+//! user's setup. No answer, for whatever reason, leaves the name to the prompt.
 
 use std::path::Path;
 use std::time::Duration;
