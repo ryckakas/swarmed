@@ -309,12 +309,20 @@ async fn a_helper_that_ends_without_a_report_is_told_to_its_parent_and_keeps_its
     let shown = screen_with(&core, helper.id, "gave up").await;
     assert!(shown.ended);
     assert!(core.claude_terminal_write(helper.id, "q").is_err());
-    // Nor is it started headless, by a message or otherwise.
+    // Nor is it started headless, by a message or otherwise, nor reopened once closed.
     let start = core.session_start(helper.id, swarmed_core::agent::Auth::Subscription);
     assert!(matches!(
         start,
         Err(swarmed_core::Error::InteractiveHelper(_))
     ));
+    core.session_close(helper.id, false).expect("closes");
+    let reopened = core.session_reopen(helper.id);
+    assert!(matches!(
+        reopened,
+        Err(swarmed_core::Error::InteractiveHelper(_))
+    ));
+    let closed = core.sessions_closed("demo", "one").expect("lists");
+    assert!(closed.iter().any(|session| session.id == helper.id));
 }
 
 #[tokio::test]

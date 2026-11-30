@@ -468,11 +468,11 @@ pub enum Error {
     #[error("session {0} is closed: reopen it first")]
     SessionClosed(i64),
     /// The session is an interactive helper (`helpers.rs`): Claude Code with its own screen,
-    /// which takes no messages and is never started headless.
+    /// which takes no messages, is never started headless, and once closed is not reopened.
     #[error(
-        "session {0} is an interactive helper: it runs in a terminal of its own, which only the \
-         user types into, and takes no messages; it reports to the session it works for when it \
-         is done"
+        "session {0} is an interactive helper: Claude Code in a terminal of its own, which only \
+         the user types into. It takes no messages and, once closed, is not opened again; it \
+         reports to the session it works for when it is done"
     )]
     InteractiveHelper(i64),
     /// A session was to be snoozed until a time that is not in the future (`snooze.rs`).

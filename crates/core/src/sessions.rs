@@ -1895,9 +1895,12 @@ impl Core {
     }
 
     /// Puts a closed session back in the lists, as it was: its conversation was kept, and its
-    /// agent starts again with the next message.
+    /// agent starts again with the next message. Refused for an interactive helper
+    /// ([`Error::InteractiveHelper`]), whose Claude Code nothing starts again (`helpers.rs`).
     pub fn session_reopen(&self, id: i64) -> Result<Session> {
-        self.session(id)?;
+        if self.session(id)?.interactive {
+            return Err(Error::InteractiveHelper(id));
+        }
         self.store().session_reopen(id)?;
         // A put away task comes back with its session.
         self.bring_back_session(id)?;

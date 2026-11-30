@@ -3868,6 +3868,12 @@ class MockAgent {
     reopen(id: number): Session {
         for (const task of this.tasks()) {
             const back = this.closed(task.id).find((candidate) => candidate.id === id);
+            // As the core refuses it: nothing starts a helper's Claude Code again.
+            if (back?.interactive) {
+                throw new Error(
+                    `session ${id} is an interactive helper: once closed, it is not opened again`,
+                );
+            }
             if (back) {
                 this.closedSessions.set(
                     task.id,
