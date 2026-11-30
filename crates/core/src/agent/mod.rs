@@ -1214,6 +1214,12 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
         false
     }
 
+    /// What a session on this agent is told of the tools for claude.ai artifacts it is started
+    /// with, when they are on; `None` for an agent started with none.
+    fn artifact_guidance(&self) -> Option<&'static str> {
+        None
+    }
+
     /// What one of an interactive helper's hooks says of its work (`helpers.rs`), read from
     /// what Swarmed's tool server passed on of it, which `hook_said` picked out of the hook's
     /// input. `None` for a hook that says nothing Swarmed follows, or an agent with no helpers.

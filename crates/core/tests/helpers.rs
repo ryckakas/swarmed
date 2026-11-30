@@ -69,9 +69,13 @@ impl AgentBackend for WithScreen {
         true
     }
 
-    // Its hooks are Claude Code's, as the stand-in's screen is.
+    // Its hooks and its artifact tools are Claude Code's, as the stand-in's screen is.
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
         ClaudeBackend::default().helper_heard(said)
+    }
+
+    fn artifact_guidance(&self) -> Option<&'static str> {
+        ClaudeBackend::default().artifact_guidance()
     }
 
     fn helper(
@@ -576,6 +580,10 @@ impl AgentBackend for LiveHelpers {
 
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
         self.claude.helper_heard(said)
+    }
+
+    fn artifact_guidance(&self) -> Option<&'static str> {
+        self.claude.artifact_guidance()
     }
 
     fn helper(

@@ -199,17 +199,9 @@ more in your terminal, or close you."
     )
 }
 
-/// What a Claude Code session is told of claude.ai artifacts: Swarmed turns its `Artifact`
-/// tools on (`agent/claude.rs`), which it uses before anything else.
-const ARTIFACTS: &str = "# claude.ai artifacts
-
-Swarmed turns on Claude Code's `Artifact` tools in this session, where the user's account and \
-Claude Code's version offer them. Read, comment on and publish a `claude.ai/artifact/…` link \
-with `Artifact`, `ArtifactComments` and `ArtifactData`: not with the browser, which claude.ai \
-turns away, nor with a connector.";
-
-/// What it is told on top where it can start an interactive helper: the way left when it has
-/// no such tools.
+/// What a session whose agent has its tools for claude.ai artifacts turned on is told on top
+/// of what its backend says of them (`AgentBackend::artifact_guidance`), where it can start an
+/// interactive helper: the way left when it has no such tools after all.
 const ARTIFACTS_WITHOUT_THE_TOOL: &str = " If you have no `Artifact` tool, say so in your first \
 reply and offer an interactive helper instead: `spawn_session` with `interactive`, whose prompt \
 says what to read or publish, and where in the worktree to save a copy. It runs Claude Code \
@@ -501,25 +493,24 @@ impl Core {
     }
 
     /// What a session on `agent` is told of interactive helpers and the tools they stand in
-    /// for: being one, when it works for `helper_of`; else, on Claude Code (the agent that
-    /// offers helpers, whose headless runs Swarmed turns `Artifact` on in), to use `Artifact`
-    /// for claude.ai artifacts, and a helper where it has none, if one can be started here.
+    /// for: being one, when it works for `helper_of`; else, where its agent's tools for claude.ai
+    /// artifacts are on, what its backend says of them (`AgentBackend::artifact_guidance`), and
+    /// a helper for where it has none after all, if its agent offers helpers and one can be
+    /// started here. Nothing where those tools are off.
     pub(crate) fn helpers_guidance(&self, agent: &str, helper_of: Option<i64>) -> Option<String> {
         if let Some(parent) = helper_of {
             return Some(helper_section(parent));
         }
         let backend = self.agents_now().backend(agent).ok()?;
-        if !backend.offers_helpers() {
-            return None;
-        }
+        let artifacts = backend.artifact_guidance()?;
         // A command that ends with its turn starts no helper (`helper_spawn_said`).
-        let fallback = self.stays && self.tool_server.is_some();
+        let fallback = backend.offers_helpers() && self.stays && self.tool_server.is_some();
         let fallback = if fallback {
             ARTIFACTS_WITHOUT_THE_TOOL
         } else {
             ""
         };
-        Some(format!("{ARTIFACTS}{fallback}"))
+        Some(format!("{artifacts}{fallback}"))
     }
 }
 
