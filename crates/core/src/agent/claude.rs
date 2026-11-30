@@ -68,8 +68,9 @@ const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Names conversations with one short call to Claude Code.
 ///
 /// A title is thought of on the model the user chose for naming, or else on Claude Code's own
-/// default; commit messages and pull requests are written on its smallest model. The call uses the CLI's stored login and nothing else of the user's setup: no settings, no
-/// MCP servers, no tools, and no session is saved.
+/// default; commit messages and pull requests are written on its smallest model. The call
+/// uses the CLI's stored login and nothing else of the user's setup: no settings, no MCP
+/// servers, no tools, and no session is saved.
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeNamer {
     backend: ClaudeBackend,

@@ -323,8 +323,9 @@ impl Core {
         })
     }
 
-    /// A name and a title for a task started from `prompt` on `agent` in `project`, and whether the namer
-    /// gave them: made from the prompt's first words when it cannot answer, as the window does.
+    /// A name and a title for a task started from `prompt` on `agent` in `project`, and whether
+    /// the namer gave them: made from the prompt's first words when it cannot answer, as the
+    /// window does.
     async fn task_named(
         &self,
         project: &str,
