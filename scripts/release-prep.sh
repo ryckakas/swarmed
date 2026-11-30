@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
 # Prepares release VERSION: the entries under ## [Unreleased] in CHANGELOG.md become the
-# ## [VERSION] section, and the version in Cargo.toml, Cargo.lock and package.json becomes VERSION.
+# ## [VERSION] section, and the version in Cargo.toml and Cargo.lock becomes VERSION. Cargo.toml's
+# [workspace.package] is the one place the version is kept: every crate takes its own from it, the
+# app's About included, and release-tag.yml tags a merge that moves it up.
 #
 # It refuses a version that is not X.Y.Z, is not above the current one or is tagged already, and an
 # empty Unreleased section: nothing to release usually means the wrong branch is checked out.
@@ -80,7 +82,9 @@ rewrite CHANGELOG.md -v version="${version}" -v today="$(date -u +%Y-%m-%d)" \
 '
 
 # The workspace's version, and the exact one `swarmed` requires of swarmed-core (`=X.Y.Z`): the
-# core makes no promise about its API, so the command builds with its own and no other.
+# core makes no promise about its API, so the command builds with its own and no other. Cargo
+# cannot take a requirement from the workspace's version, so the pin is moved here; one left
+# behind cannot go unseen, as Cargo then finds no version of the path crate that matches it.
 # shellcheck disable=SC2016
 rewrite Cargo.toml -v old="\"${current}\"" -v new="\"${version}\"" \
     -v pinned="\"=${current}\"" -v repinned="\"=${version}\"" '
@@ -96,15 +100,10 @@ rewrite Cargo.toml -v old="\"${current}\"" -v new="\"${version}\"" \
     { print }
 '
 
-rewrite package.json -v new="${version}" '
-    !done && /^    "version": "/ { sub(/"version": "[^"]*"/, "\"version\": \"" new "\""); done = 1 }
-    { print }
-'
-
 # Only the workspace's own entries change in the lockfile.
 cargo update --workspace --quiet
 
-for file in Cargo.toml Cargo.lock package.json; do
+for file in Cargo.toml Cargo.lock; do
     grep -q "\"${version}\"" "${file}" || fail "${file} does not name ${version}: check it by hand"
 done
 if grep -q "\"=\{0,1\}${current}\"" Cargo.toml; then
