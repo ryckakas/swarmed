@@ -19,16 +19,22 @@ import { Row } from "./SettingsRow";
 export function AgentsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
     const report = useStore((state) => state.report);
-    const [setups, setSetups] = useState<AgentSetup[]>([]);
+    // Not read yet is told apart from none: until then no agent is known to lack a setup.
+    const [setups, setSetups] = useState<AgentSetup[] | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: read once, when the settings open
     useEffect(() => {
         api.agentSetups().then(setSetups).catch(report);
     }, []);
     const agents = useAgents();
     // One set up by hand, in `agents.toml`: it has no setup to show, and names all the same.
-    const byHand = agents.filter((agent) => setups.every((setup) => setup.id !== agent.id));
+    const byHand =
+        setups === null
+            ? []
+            : agents.filter((agent) => setups.every((setup) => setup.id !== agent.id));
     const replace = (changed: AgentSetup) => {
-        setSetups((all) => all.map((setup) => (setup.id === changed.id ? changed : setup)));
+        setSetups(
+            (all) => all?.map((setup) => (setup.id === changed.id ? changed : setup)) ?? null,
+        );
         // The agent and model menus elsewhere read the agents again.
         useStore.getState().agentsChanged();
     };
@@ -40,7 +46,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                 Sessions run on Claude Code unless you choose another agent. Swarmed installs an
                 agent when you ask it to; signing in stays between you and the agent.
             </p>
-            {setups.map((setup) => {
+            {(setups ?? []).map((setup) => {
                 // Among the agents once sessions can run on it: installed and set up.
                 const agent = agents.find((agent) => agent.id === setup.id);
                 return (
