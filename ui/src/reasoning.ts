@@ -32,13 +32,14 @@ export function splitReasoning(text: string, streaming = false): Reasoned {
     }
     const tag = opening[1] ?? "";
     const rest = text.slice(opening[0].length);
-    const end = rest.toLowerCase().indexOf(`</${tag.toLowerCase()}>`);
-    if (end === -1) {
+    // Found in the text itself: a lowercased copy can be longer (`İ`), its places not the text's.
+    const closing = new RegExp(`</${tag}>`, "i").exec(rest);
+    if (closing === null) {
         const thinking = streaming ? withoutPartialTag(rest, [`/${tag}`]) : rest;
         return { thinking: thinking.trim(), reply: "" };
     }
-    const reply = rest.slice(end + tag.length + 3);
-    return { thinking: rest.slice(0, end).trim(), reply: unwrapped(reply, streaming) };
+    const reply = rest.slice(closing.index + closing[0].length);
+    return { thinking: rest.slice(0, closing.index).trim(), reply: unwrapped(reply, streaming) };
 }
 
 /** `reply` out of the answer tag it is wrapped in, if it starts with one. */
@@ -69,7 +70,7 @@ function withoutPartialTag(text: string, tags: string[]): string {
         return text;
     }
     const tail = text.slice(at).toLowerCase();
-    return tags.some((tag) => `<${tag}>`.startsWith(tail)) ? text.slice(0, at) : text;
+    return tags.some((tag) => `<${tag}>`.toLowerCase().startsWith(tail)) ? text.slice(0, at) : text;
 }
 
 /** The first line of a thought that is not blank, to stand for it while it is folded. */

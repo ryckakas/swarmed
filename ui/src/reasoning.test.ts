@@ -19,6 +19,15 @@ describe("splitReasoning", () => {
         });
     });
 
+    it("cuts the reply where the closing tag stands, whatever the reasoning's letters", () => {
+        // Lowercased, `İ` is two characters: places in a lowercased copy are not the text's.
+        expect(splitReasoning("<think>İstanbul İİ why.</think>Because it is.")).toEqual({
+            thinking: "İstanbul İİ why.",
+            reply: "Because it is.",
+        });
+        expect(splitReasoning("<THINK>Why.</th", true)).toEqual({ thinking: "Why.", reply: "" });
+    });
+
     it("takes the reply out of the answer tag it is wrapped in", () => {
         expect(
             splitReasoning("<think>Why.</think>\n<final_answer>\nBecause.\n</final_answer>\n"),
