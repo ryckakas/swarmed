@@ -145,6 +145,9 @@ import type {
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
 // - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`).
+// - What a model thought: a thought between two of "Fix the redirect loop after login"'s tool
+//   calls, inside their folded run, and in the "What is a monad" chat a reply whose reasoning
+//   the model wrote into it in `<contemplator>` tags, folded above the reply.
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
 //   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
