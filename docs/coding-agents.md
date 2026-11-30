@@ -546,7 +546,8 @@ run is opened.
 
 - **Which agents:** Claude Code, where the model shows its thinking (most of the time it passes
   on none), and every ACP agent that sends its thoughts apart from its reply, as the protocol
-  has it (`agent_thought_chunk`). A sub-agent's thoughts are not shown.
+  has it (`agent_thought_chunk`). A Claude Code sub-agent's thinking shows in its own pane; an
+  ACP agent's sub-agents' thoughts are not shown.
 - **Reasoning written into the reply:** some models write theirs at the start of the reply
   itself, in tags of their own, such as an open model's `<think>` or a `<contemplator>` a rule
   of yours asks for. A reply that starts with `<think>`, `<thinking>`, `<thought>`,
