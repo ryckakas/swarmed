@@ -35,6 +35,10 @@ describe("splitReasoning", () => {
             thinking: "Why.",
             reply: "Because.",
         });
+        expect(splitReasoning("<final_answer>Because.</final_answer>\nP.S. Done.")).toEqual({
+            thinking: null,
+            reply: "Because.\nP.S. Done.",
+        });
         expect(splitReasoning("<answer>Because.</answer>")).toEqual({
             thinking: null,
             reply: "Because.",

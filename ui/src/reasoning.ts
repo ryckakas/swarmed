@@ -53,7 +53,8 @@ function unwrapped(reply: string, streaming: boolean): string {
     }
     const tag = opening[1] ?? "";
     const rest = reply.slice(opening[0].length);
-    const closed = rest.replace(new RegExp(`</${tag}>\\s*$`, "i"), "");
+    // Its closing tag wherever it stands: a model may add a word after the answer.
+    const closed = rest.replace(new RegExp(`</${tag}>`, "i"), "");
     return (streaming ? withoutPartialTag(closed, [`/${tag}`]) : closed).trim();
 }
 
