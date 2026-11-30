@@ -871,7 +871,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | --- | --- |
 | `show_html` | shows HTML in the conversation, in a sandboxed frame |
 | `show_browser` | opens the task's browser beside the conversation, on an address, in a tab of the session's own; see [The task's browser and your browser tools](#the-tasks-browser-and-your-browser-tools) |
-| `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
+| `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. It also returns what that session wrote to the agent that still waits in the agent's queue, up to five messages, which then count as received. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen |
 | `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, and while that session's task is being set up or its first prompt still waits for the setup |
@@ -882,14 +882,25 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `configure` | change Swarmed's own settings, within limits |
 
 A message to a busy session waits in its queue and arrives when its turn ends, one message at
-a time. Nothing takes it out sooner, and no turn is interrupted for it, unless you send it at
-once yourself. So that an agent which looks at its workers during a long turn knows their
-replies wait for it, what `list_sessions` and `read_session` answer ends with how many messages
-wait in its own queue and from whom, for example "3 messages wait in your queue: 2 from session
-12 ("Tests"), 1 from the user", and when they arrive; `read_session` also says when the session
-it read is one of the senders. The agent is never shown their text this way, and the queue
-stays as it is. Agents are also told to end their turn with a brief status when only other
-sessions' work remains, rather than sleeping or polling: a worker's reply starts the next turn.
+a time, and no turn is interrupted for it unless you send it at once yourself. That is how
+agents are told messages arrive: they are told to end their turn with a brief status when only
+other sessions' work remains, rather than sleeping or polling, since a worker's reply starts
+the next turn. What `list_sessions` and `read_session` answer ends with how many messages wait
+in the agent's own queue and from whom, for example "3 messages wait in your queue: 2 from
+session 12 ("Tests"), 1 from the user", and when they arrive, never their text.
+
+Some agents poll their workers with `read_session` all the same, inside one long turn. So that
+such an agent gets what it expects, what `read_session` answers goes on, after the conversation
+it read and set apart from it, with the messages that session sent the reader and that still
+wait in the reader's queue, oldest first and up to five at a time, saying how many more wait.
+They count as received: they are taken out of the queue, so they do not arrive again when the
+turn ends, and they are not added to the reader's conversation, where the tool's answer is all
+there is of them. A message you have open for editing stays, and nothing is taken while the
+session's task is being set up or a turn you stopped is ending. Your own messages, a
+schedule's, a watch's and other sessions' keep their places and arrive as before, and
+`list_sessions` takes nothing. Agents are told only that `read_session` returns these, never to
+poll for them. Swarmed knows only which session called, so a sub-agent or a script that calls
+`read_session` for the agent takes the messages too, and is told to pass them on.
 
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,

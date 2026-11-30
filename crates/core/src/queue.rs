@@ -18,10 +18,24 @@
 //! database until it goes (`setup_prompt`), and is put back in the queue after a restart: the
 //! queue itself lives in memory.
 //!
-//! No tool call takes a message out: a waiting message goes only as above, one at a time, and
-//! never into a turn under way. An agent that looks at other sessions during a long turn is
-//! told what waits for it instead (`Core::queue_notice`): how many messages and from whom,
-//! never their text. That is only a look at this process's queue, which changes nothing.
+//! One tool call takes messages out besides: `read_session` (`peers.rs`), for an agent that
+//! polls the sessions working for it inside one turn although it is told not to. One that
+//! reads session X is handed, in what the tool answers, the messages X left in its queue,
+//! oldest first and a few at a time (`Core::queue_hand_over`). The agent has them then,
+//! so they are out of the queue as if sent, and the change is published; but nothing is
+//! recorded in the conversation, and no turn starts or ends for them. What waits among them
+//! keeps its place. A message the user has open for editing stays, and so does the one kept
+//! for a task's setup; nothing is taken while the session waits for its setup, nor while a
+//! turn the user stopped or a message they send at once is to send its first message
+//! (`pressing`), under whose lock the messages are taken, so that no turn's end sends one of
+//! them meanwhile. Everything else goes only as above, one at a time, never into a turn under
+//! way. An agent that looks at other sessions is also told what still waits for it
+//! (`Core::queue_notice`): how many messages and from whom, never their text.
+//!
+//! A queue is this process's, in memory, and a session's tool server reaches the core that
+//! started its agent: the one whose queue it is. A message left by a session that another
+//! Swarmed runs waits in that one's queue until this run is over (`elsewhere.rs`), and is
+//! neither told of nor handed over here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -125,20 +139,17 @@ fn senders(waiting: &[QueuedMessage]) -> Vec<(Sender, usize)> {
 }
 
 /// What is added for an agent that just read session `read`, if that is one of the `senders`
-/// of what waits for it, `many` saying whether more than one message waits.
+/// of what still waits for it, `many` saying whether more than one message waits: what
+/// `read_session` handed over of it is above, and these are not.
 fn read_among(senders: &[(Sender, usize)], read: i64, many: bool) -> Option<String> {
     let (_, count) = senders
         .iter()
         .find(|(sender, _)| *sender == Sender::Session(read))?;
-    let of_them = if many {
-        format!("{count} of them")
+    Some(if many {
+        format!(" Session {read}, which you just read, sent {count} of them, which are not above.")
     } else {
-        "it".to_string()
-    };
-    Some(format!(
-        " Session {read}, which you just read, sent {of_them}: what it wrote to you waits in \
-         your queue, and is not in what you read above."
-    ))
+        format!(" Session {read}, which you just read, sent it, and it is not above.")
+    })
 }
 
 /// What a session's waiting messages wait for.
@@ -194,11 +205,53 @@ impl Hold {
     }
 }
 
+/// What `read_session` took out of its caller's queue to hand to its agent
+/// ([`Core::queue_hand_over`]).
+#[derive(Debug, Default)]
+pub(crate) struct Handed {
+    /// The messages, in the order they waited, each with where it waited: put back there if
+    /// the answer they go with cannot be given.
+    taken: Vec<(usize, QueuedMessage)>,
+    /// How many more of the sender's messages wait that the next call would take.
+    pub(crate) more: usize,
+}
+
+impl Handed {
+    /// What the messages say, in the order they waited.
+    pub(crate) fn texts(&self) -> impl Iterator<Item = &str> {
+        self.taken.iter().map(|(_, message)| message.text.as_str())
+    }
+}
+
+/// The waiting messages of a session that `read_session` never hands over: the one the user
+/// has open for editing, by a hold that lasts, and the one kept for its task's setup.
+#[derive(Debug, Clone, Copy)]
+struct Stays {
+    held: Option<u64>,
+    kept: Option<u64>,
+}
+
+impl Stays {
+    fn of(session: i64, kept: &HashMap<i64, u64>, holds: &HashMap<i64, Hold>) -> Self {
+        let held = holds.get(&session).filter(|hold| hold.lasts());
+        Self {
+            held: held.map(|hold| hold.message),
+            kept: kept.get(&session).copied(),
+        }
+    }
+
+    /// Whether `message` may be handed over, as far as these say.
+    fn lets(self, message: &QueuedMessage) -> bool {
+        Some(message.id) != self.held && Some(message.id) != self.kept
+    }
+}
+
 /// Every session's queue.
 #[derive(Debug, Default)]
 pub(crate) struct Queues {
     waiting: Mutex<HashMap<i64, Vec<QueuedMessage>>>,
-    /// The waiting message of each session that the user has open for editing.
+    /// The waiting message of each session that the user has open for editing. Where it is
+    /// held with others, its lock is taken after `kept`'s and before `waiting`'s.
     holds: Mutex<HashMap<i64, Hold>>,
     /// The sessions whose first message would have been sent but was held: it goes once the
     /// hold is gone.
@@ -406,6 +459,45 @@ impl Queues {
             .entry(session)
             .or_default()
             .insert(0, message);
+    }
+
+    /// Takes out of the session's queue the oldest `most` of the messages session `sender`'s
+    /// agent left there, for `read_session` to hand to its agent, and counts how many more of
+    /// them the next call would take. What [`Stays`] stays, and so does every other message,
+    /// in its place.
+    fn take_left_by(&self, session: i64, sender: i64, most: usize) -> Handed {
+        // Held together, so that no edit starts on a message as it is taken.
+        let kept = lock(&self.kept);
+        let holds = lock(&self.holds);
+        let mut waiting = lock(&self.waiting);
+        let stays = Stays::of(session, &kept, &holds);
+        let Some(queue) = waiting.get_mut(&session) else {
+            return Handed::default();
+        };
+        let left_by =
+            |message: &QueuedMessage| message.from_session == Some(sender) && stays.lets(message);
+        let places: Vec<usize> = (0..queue.len()).filter(|at| left_by(&queue[*at])).collect();
+        let more = places.len().saturating_sub(most);
+        // From the last, so that each place is still where its message is.
+        let mut taken: Vec<(usize, QueuedMessage)> = places
+            .into_iter()
+            .take(most)
+            .rev()
+            .map(|at| (at, queue.remove(at)))
+            .collect();
+        taken.reverse();
+        Handed { taken, more }
+    }
+
+    /// Puts messages [`Queues::take_left_by`] took back where they waited, in the order they
+    /// waited: each at its place, or last if the queue has grown shorter since.
+    fn put_back_at(&self, session: i64, taken: Vec<(usize, QueuedMessage)>) {
+        let mut waiting = lock(&self.waiting);
+        let queue = waiting.entry(session).or_default();
+        for (at, message) in taken {
+            let at = at.min(queue.len());
+            queue.insert(at, message);
+        }
     }
 
     pub(crate) fn clear(&self, session: i64) {
@@ -659,8 +751,9 @@ impl Core {
     /// What session `id`'s agent is told of the messages waiting in its own queue, at the end
     /// of what a tool that looks at other sessions answers: how many wait, from whom, and
     /// when they arrive. `None` when nothing waits. Where `reading` is the session the agent
-    /// just read and one of the senders, that is said, since the agent is looking for what
-    /// that session told it.
+    /// just read and one of the senders, it is said that what that one sent is not in the
+    /// answer, since the agent is looking for what that session told it. Never that reading
+    /// a session would hand its messages over: agents are not to poll for them.
     ///
     /// Never a message's text, and only a look: nothing is taken, sent, stored or published,
     /// so it is safe whoever calls the tool, a sub-agent or a script too. It reads this
@@ -672,7 +765,7 @@ impl Core {
         if waiting.is_empty() {
             return Ok(None);
         }
-        let until = if self.live.queues.held_for_setup(id) || self.session(id)?.waits_for_setup {
+        let until = if self.waits_for_setup(id)? {
             Until::SetUp
         } else if self.live.queues.first_held(id) {
             Until::Edited
@@ -702,6 +795,53 @@ impl Core {
         };
         let read = reading.and_then(|read| read_among(&senders, read, many));
         Ok(Some(notice + &read.unwrap_or_default()))
+    }
+
+    /// Whether session `id`'s queue waits for its task's setup: one set up here now, or the
+    /// message the session was made with waits for it.
+    fn waits_for_setup(&self, id: i64) -> Result<bool> {
+        Ok(self.live.queues.held_for_setup(id) || self.session(id)?.waits_for_setup)
+    }
+
+    /// Takes out of session `id`'s queue the oldest `most` messages session `sender`'s agent
+    /// left there, for `read_session` to hand them to `id`'s agent in what it answers
+    /// (`peers.rs`). They are out of the queue then, as if sent, and the change is published;
+    /// nothing is recorded in the conversation, no turn starts, and the session's status,
+    /// unread flag and mark stay as they are. What waits among them keeps its place. Also says
+    /// how many more of `sender`'s the next call would take.
+    ///
+    /// Not the message the user has open for editing, nor the one kept for the task's setup;
+    /// nothing while the queue waits for that setup, nor while a turn the user stopped or a
+    /// message they send at once is to send its first message (`pressing`). They are taken
+    /// under that lock, so that no turn's end sends one of them meanwhile. What cannot be
+    /// handed over after all goes back with [`Core::queue_hand_back`].
+    pub(crate) fn queue_hand_over(&self, id: i64, sender: i64, most: usize) -> Result<Handed> {
+        // Read before any lock of the queue's: the store is never read under one.
+        if self.waits_for_setup(id)? {
+            return Ok(Handed::default());
+        }
+        let pressing = self.live.queues.pressing();
+        if pressing.contains(&id) {
+            return Ok(Handed::default());
+        }
+        let handed = self.live.queues.take_left_by(id, sender, most);
+        drop(pressing);
+        if !handed.taken.is_empty() {
+            // Only front ends are told, and an error only means none hears: they stay taken.
+            publish(&self.store, &self.live, id).ok();
+        }
+        Ok(handed)
+    }
+
+    /// Puts what [`Core::queue_hand_over`] took back where it waited, for an answer that could
+    /// not be given: nothing is lost.
+    pub(crate) fn queue_hand_back(&self, id: i64, handed: Handed) {
+        if handed.taken.is_empty() {
+            return;
+        }
+        self.live.queues.put_back_at(id, handed.taken);
+        // An error only means the session is gone, and its queue with it.
+        publish(&self.store, &self.live, id).ok();
     }
 
     fn sender_named(&self, sender: Sender) -> String {
@@ -1059,6 +1199,43 @@ mod tests {
         queues.edit(1, id, "Fix it my way");
         let edited = &queues.list(1)[0];
         assert_eq!((&edited.watched, &edited.filled), (&None, &None));
+    }
+
+    fn texts(queues: &Queues) -> Vec<String> {
+        queues
+            .list(1)
+            .into_iter()
+            .map(|message| message.text)
+            .collect()
+    }
+
+    #[test]
+    fn a_senders_messages_are_taken_a_few_at_a_time_and_put_back_where_they_were() {
+        let queues = Queues::default();
+        let from = |session| Origin::from_session(Some(session));
+        queues.push(1, "mine", Origin::default());
+        queues.push(1, "a1", from(4));
+        queues.push(1, "b1", from(5));
+        queues.push(1, "a2", from(4));
+        queues.push(1, "a3", from(4));
+        let before = queues.list(1);
+
+        let handed = queues.take_left_by(1, 4, 2);
+        assert_eq!(handed.texts().collect::<Vec<_>>(), ["a1", "a2"]);
+        assert_eq!(handed.more, 1);
+        assert_eq!(texts(&queues), ["mine", "b1", "a3"]);
+        queues.put_back_at(1, handed.taken);
+        assert_eq!(queues.list(1), before);
+
+        // One the user has open for editing stays where it is; nothing of another session's,
+        // or of a session with nothing waiting, is taken.
+        assert!(queues.hold(1, before[3].id));
+        let handed = queues.take_left_by(1, 4, 5);
+        assert_eq!(handed.texts().collect::<Vec<_>>(), ["a1", "a3"]);
+        assert_eq!(handed.more, 0);
+        assert_eq!(texts(&queues), ["mine", "b1", "a2"]);
+        assert!(queues.take_left_by(1, 6, 5).texts().next().is_none());
+        assert!(queues.take_left_by(2, 4, 5).texts().next().is_none());
     }
 
     #[test]
