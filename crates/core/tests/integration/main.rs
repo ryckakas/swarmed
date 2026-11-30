@@ -1,0 +1,53 @@
+//! Every integration test of the core, in one binary: each file here is a module of it.
+//!
+//! One binary and not one for each file, for the time the tests take, above all on CI's Macs.
+//! Each test binary is compiled and linked with all it uses on its own: 39 of them were half of
+//! what a build of the workspace compiled. And `cargo test` runs one binary after another, each
+//! waiting for its slowest test, where one binary runs every test in one pool, as many at a time
+//! as there are cores.
+//!
+//! So a new file goes in here, as a module below, and takes the shared fixtures with
+//! `use crate::common;`. One put beside this folder would be made a binary of its own. One
+//! file's tests run with `cargo test -p swarmed-core --test integration <file>::`.
+
+mod common;
+
+mod acp;
+mod agent_browser;
+mod agent_setup;
+mod apps;
+mod browser;
+mod builtin_mcp;
+mod chats;
+mod checkpoints;
+mod cleanup;
+mod close_workers;
+mod cloud;
+mod commands;
+mod continuation;
+mod elsewhere;
+mod following;
+mod github_mentions;
+mod helpers;
+mod issues;
+mod mentions;
+mod merging;
+mod models;
+mod one_call;
+mod parents;
+mod pasted;
+mod peer_tasks;
+mod peers;
+mod pick;
+mod put_away;
+mod remote;
+mod returned;
+mod rewind;
+mod roles;
+mod schedules;
+mod sessions;
+mod setups;
+mod skills;
+mod snooze;
+mod tasks;
+mod watches;

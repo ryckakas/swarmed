@@ -49,6 +49,9 @@ scripts/build-release.sh                            # what a release ships: RELE
   `cargo deny`'s advisories fail no run (one is published against crates already locked).
 - **Secrets in tests:** a made-up one is marked `gitleaks:allow` on its line; one already in the
   history is listed by its fingerprint in `.gitleaksignore`.
+- **The core's integration tests are one binary** (`crates/core/tests/integration/main.rs` says
+  why): a new file goes in there as a module, never beside it. One file's tests run with
+  `cargo test -p swarmed-core --test integration <file>::`.
 - **CodeQL** (`codeql.yml`) scans `main` in every language the repository has, and a pull request
   in the languages it changes. A file in a language new to the repository goes into its list
   there, with the patterns that name its files; a language listed keeps at least one file.
