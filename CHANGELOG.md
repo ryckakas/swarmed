@@ -17,12 +17,15 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Claude Code sessions read and publish claude.ai artifacts.** Swarmed now starts Claude Code
+  with its `Artifact` tools turned on (`CLAUDE_CODE_ARTIFACT=1`), which it otherwise offers only
+  with its own screen, where your account offers them. Untick claude.ai artifacts in Settings
+  to turn them off.
 - **Interactive helpers, for tools Claude Code has only on its own screen.** A Claude Code
-  session cannot read or publish a claude.ai artifact by its link: the `Artifact` tool comes only
-  with Claude Code's own screen. It can now start a helper for that step, which runs Claude Code
-  in a terminal you watch and answer in its session's place. The sidebar shows when it waits for
-  you, the session that started it gets only the report it sends, and is told if it stops
-  without one. Nothing of its screen is given to an agent.
+  session can start a helper that runs Claude Code in a terminal you watch and answer in its
+  session's place, for such a tool: `Artifact` where it is not offered headless. The sidebar
+  shows when it waits for you, the session that started it gets only the report it sends, and is
+  told if it stops without one. Nothing of its screen is given to an agent.
 
 - **Grok Build's sub-agents, shown apart from the conversation.** A sub-agent Grok starts shows
   under the call that started it, whether it runs in the background or Grok waits for it: open

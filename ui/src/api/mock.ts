@@ -4367,6 +4367,7 @@ export function createMockApi(): Api {
         math: "standard",
         limit_warnings: "frequent",
         continue_after_limit: false,
+        claude_artifacts: true,
         notifications: true,
         rules: "",
         status_items: ["branch", "changes", "model", "context", "cost", "duration"],

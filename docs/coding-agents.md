@@ -241,15 +241,26 @@ Other agents have no Remote Control. `swarmed session remote-control <id>` does 
 command line for as long as it runs. With `--off` it keeps later runs of the agent from turning
 it on; a session the app has running stays reachable until it is turned off there.
 
+### claude.ai artifacts
+
+Claude Code offers its `Artifact` tools (`Artifact`, `ArtifactComments`, `ArtifactData`), which
+read, comment on and publish claude.ai artifacts by their link, only with its own screen unless
+it is started with `CLAUDE_CODE_ARTIFACT=1`. Swarmed starts every Claude Code session with it, so
+a session reads and publishes an artifact itself, where your account and Claude Code's version
+offer the tools. Its agent is told to use them, not the task's browser, which claude.ai turns
+away, nor a connector. To turn them off, untick **claude.ai artifacts** in Settings
+(`claude_artifacts`); sessions started from then on are started without them and told nothing
+of them. A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed itself was started from, such as
+`0` for a command run from a shell, wins over the setting. Agents cannot change it.
+
 ### Interactive helpers: tools Claude Code has only on its own screen
 
 Swarmed runs Claude Code headless (`claude -p`), which is what gives it a conversation to show,
 messages in the middle of a turn and permission requests to answer here. Some built-in tools
-come only with Claude Code's own screen. The one that matters today is `Artifact`, which reads
-and publishes claude.ai artifacts by their link: a session here does not have it, and claude.ai
-turns the task's browser away. A Claude Code session is told so, and that when it meets a
-`claude.ai/artifact/…` link that is not a Claude Doc it can start an **interactive helper** for
-that step instead of trying the browser or a connector.
+come only with Claude Code's own screen. For those, an agent can start an **interactive
+helper**. A session that has no `Artifact` tool, where your account or version does not offer
+it headless, is told to offer one for a `claude.ai/artifact/…` link instead of trying the
+browser or a connector.
 
 An agent starts one with `spawn_session` and `interactive`. The helper is a session of the same
 task, working for that one, that runs `claude` with its own screen in a terminal of its own, on

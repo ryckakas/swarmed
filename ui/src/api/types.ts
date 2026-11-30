@@ -922,6 +922,12 @@ export interface Settings {
     limit_warnings: LimitWarnings;
     /** Whether a session a usage limit stopped goes on by itself when it resets, unasked. */
     continue_after_limit: boolean;
+    /**
+     * Whether Claude Code sessions start with Claude Code's Artifact tools on, which read,
+     * comment on and publish claude.ai artifacts by their link. A `CLAUDE_CODE_ARTIFACT` in the
+     * environment Swarmed was started from wins over it.
+     */
+    claude_artifacts: boolean;
     /** Whether the system notifies when a session needs you, finishes or fails out of sight. */
     notifications: boolean;
     /** The built-in pieces of the status line under the message box, in order. */

@@ -27,7 +27,9 @@
 //!   tasks away and `put_away_remove_days`, which removes them: they stop agents and delete
 //!   work by themselves (`put_away.rs`). Nor the user's own stylesheet (`stylesheet.rs`), its
 //!   text or whether it is used, not even as a proposal: CSS can hide a Deny button or this
-//!   very kind of proposal, and few users can tell from CSS what it would hide. The custom
+//!   very kind of proposal, and few users can tell from CSS what it would hide. Nor whether
+//!   Claude Code's `Artifact` tools are on (`claude_artifacts`): they publish to claude.ai, and
+//!   an agent must not widen what it may do. The custom
 //!   layout is reachable because it can hide nothing. An agent that asks for it is told where
 //!   the file is: written there, it waits for the user's yes in the window, which shows what
 //!   changed.

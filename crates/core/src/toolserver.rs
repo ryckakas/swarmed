@@ -222,12 +222,13 @@ fn interactive_argument() -> Value {
     json!({
         "type": "boolean",
         "description": "Only for a tool your own session lacks that Claude Code offers only \
-            interactively: today Artifact, which reads and publishes claude.ai artifacts by \
-            their link. The new session then runs Claude Code with its own screen, in a \
-            terminal the user watches and answers its prompts in, and has no transcript \
-            Swarmed can show. It takes no messages, has no role, and only Claude Code sessions \
-            can start one. What it does reaches you only through the report it sends you; if it \
-            stops without one, you are told.",
+            with its own screen, such as Artifact (claude.ai artifacts by their link) where \
+            your session has no Artifact tool: use your own when you have it. The new session \
+            then runs Claude Code with its own screen, in a terminal the user watches and \
+            answers its prompts in, and has no transcript Swarmed can show. It takes no \
+            messages, has no role, and only Claude Code sessions can start one. What it does \
+            reaches you only through the report it sends you; if it stops without one, you are \
+            told.",
     })
 }
 
