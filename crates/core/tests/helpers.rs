@@ -390,6 +390,35 @@ async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
 }
 
 #[tokio::test]
+async fn removing_its_task_ends_a_helper_without_a_word_or_starting_its_parent() {
+    let fx = fixture();
+    let (core, backend) = helping(&fx, "sleep 30").await;
+    let mut bus = core.subscribe();
+    let parent = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    let helper = spawn_helper(&core, &parent).await;
+    let force = swarmed_core::RemoveOptions {
+        force: true,
+        delete_branch: false,
+    };
+    core.task_remove("demo", "one", force, &hooks::discard)
+        .await
+        .expect("removes");
+    // Long enough for its end to have been heard, were it heard.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let guided = backend.guided.lock().expect("not poisoned").clone();
+    assert_eq!(guided, Vec::<String>::new(), "the parent's agent started");
+    assert_eq!(left_by(&core, parent.id, helper.id), Vec::<String>::new());
+    let heard: Vec<swarmed_core::SessionEvent> =
+        std::iter::from_fn(|| bus.try_recv().ok()).collect();
+    let exited = |event: &swarmed_core::SessionEvent| {
+        event.session_id == helper.id && matches!(event.event, AgentEvent::Exited { .. })
+    };
+    assert!(!heard.iter().any(exited), "its end was recorded");
+}
+
+#[tokio::test]
 async fn a_helper_has_no_role() {
     let fx = fixture();
     let (core, _) = helping(&fx, "sleep 30").await;

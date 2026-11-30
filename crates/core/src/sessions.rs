@@ -1796,6 +1796,8 @@ impl Core {
         let mut endings = vec![];
         for id in ids {
             self.session_stop(id);
+            // An interactive helper goes without a word: its parent goes with the task.
+            self.helper_forget(id);
             self.terminal_close(id);
             endings.extend(self.live.endings_of(id));
         }
@@ -1973,6 +1975,8 @@ impl Core {
         }
         // What its agent would still say is dropped, the end of Remote Control with it.
         self.live.remote_ends(id);
+        // An interactive helper's end is nothing to record or tell: the session is going.
+        self.helper_forget(id);
         self.terminal_close(id);
         self.live.queues.clear(id);
         // Views the agent showed and nobody has read yet. Gone already is as good as removed.

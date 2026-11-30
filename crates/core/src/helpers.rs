@@ -166,26 +166,27 @@ impl HelperRun {
     }
 
     /// What its parent is told once it has ended without having reported, if anything:
-    /// `code` is its exit code, if it ended by itself. Nothing for one whose parent closed it,
-    /// or that was told already when its turn ended and has said nothing since.
+    /// `code` is its exit code, if it ended by itself. Only for one that ended by itself or that
+    /// the user closed alone: nothing for one closed along with its parent, by its parent or
+    /// as its task was put away, nor for one told already when its turn ended that has said
+    /// nothing since.
     fn last_word(&self, code: Option<i32>) -> Option<String> {
-        let by_parent = self.closing
-            == Some(ClosedBy::Session {
-                session: self.parent,
-            });
-        if self.reported || by_parent || self.state == State::Idle {
+        if self.reported || self.state == State::Idle {
             return None;
         }
-        if self.closing.is_some() {
-            return Some(format!(
+        match self.closing {
+            None => {
+                let how = code.map_or_else(String::new, |code| format!(" with exit code {code}"));
+                Some(format!(
+                    "{SWARMED_SAYS} Its Claude Code ended{how} before it reported to you. \
+                     {NOTHING_SEEN} Close it with close_session once you have what you need."
+                ))
+            }
+            Some(ClosedBy::User) => Some(format!(
                 "{SWARMED_SAYS} The user closed it before it reported to you. {NOTHING_SEEN}"
-            ));
+            )),
+            Some(_) => None,
         }
-        let how = code.map_or_else(String::new, |code| format!(" with exit code {code}"));
-        Some(format!(
-            "{SWARMED_SAYS} Its Claude Code ended{how} before it reported to you. \
-             {NOTHING_SEEN} Close it with close_session once you have what you need."
-        ))
     }
 }
 
@@ -485,6 +486,15 @@ impl Core {
         self.live.note(&self.store, id, waits).ok();
     }
 
+    /// Forgets helper `id`'s run before what is about to end it, deleting its session or
+    /// removing its task, so that its end records nothing and tells nobody: its parent's agent
+    /// must not be started by it, least of all in a worktree that is going.
+    pub(crate) fn helper_forget(&self, id: i64) {
+        if lock(&self.helpers.runs).remove(&id).is_some() {
+            self.helper_let_go(id);
+        }
+    }
+
     /// Lets go of the claim on helper `id`'s run, which said this process runs it.
     fn helper_let_go(&self, id: i64) {
         elsewhere::let_go_run(&mut lock(&self.live.runs_held), id);
@@ -660,6 +670,10 @@ mod tests {
         assert!(closed.contains("The user closed it"), "{closed}");
         helper.closing = Some(ClosedBy::Session { session: 5 });
         assert_eq!(helper.last_word(None), None, "its parent closed it");
+        helper.closing = Some(ClosedBy::With { session: 5 });
+        assert_eq!(helper.last_word(None), None, "closed along with its parent");
+        helper.closing = Some(ClosedBy::PutAway { task: 2 });
+        assert_eq!(helper.last_word(None), None, "its task was put away");
         helper.closing = None;
         helper.reported = true;
         assert_eq!(helper.last_word(Some(1)), None);
