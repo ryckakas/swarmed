@@ -145,6 +145,9 @@ import type {
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
 // - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`).
+// - What a model thought: a thought between two of "Fix the redirect loop after login"'s tool
+//   calls, inside their folded run, and in the "What is a monad" chat a reply whose reasoning
+//   the model wrote into it in `<contemplator>` tags, folded above the reply.
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
 //   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
@@ -1928,6 +1931,11 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
                 content: "src/auth/login.ts:41",
                 is_error: false,
             },
+            // What the model thought between two calls: in their folded run, opened to read.
+            {
+                type: "thinking",
+                text: "**Where the loop starts**\n\nOnly one place builds the redirect. If it takes `next` as it is, `next=/login` sends a signed-in user back to the login page, which sends them on to `next` again.",
+            },
             { type: "tool_use", id: "t2", name: "Read", input: { file_path: "src/auth/login.ts" } },
             {
                 type: "tool_result",
@@ -1988,6 +1996,14 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
                 text: "Checking after every call whether there is a value at all, and only then going on: `if user is None: return None`, then the same for the address, then for the street. The monad does that check once, between every two steps.",
             },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.02, duration_ms: 3100 },
+            // Reasoning a model wrote into its reply, as a user's own rules may ask for: taken
+            // out of the reply and folded above it.
+            { type: "user_message", text: "Is a list one too?" },
+            {
+                type: "text",
+                text: '<contemplator>\nA list wraps many results rather than one that may be missing. Chaining steps over it means running the next step on every item and joining what comes back, which is what `flatMap` does.\n</contemplator>\n\n<final_answer>\nYes. Its context is "many results": each step runs on every item, and the lists that come back are joined into one, as `flatMap` does.\n</final_answer>',
+            },
+            { type: "turn_done", is_error: false, result: null, cost_usd: 0.01, duration_ms: 2600 },
         ];
     }
     if (sessionId === 8) {

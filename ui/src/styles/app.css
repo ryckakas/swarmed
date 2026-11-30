@@ -4971,6 +4971,43 @@ code {
     content: "▾";
 }
 
+/* What the model thought: one folded line, as a run of calls is, opened to read the rest. */
+.thought {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+/* A thought written into a reply stands above the reply, in the reply's own item. */
+.item-text > .thought {
+    margin-bottom: var(--space-2);
+}
+
+/* In a run, the list draws the frame. */
+.tool-run-calls .thought {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
+/* A thought is prose: its line reads in the window's own font, not as a call's arguments. */
+.thought > summary {
+    font-family: var(--font-ui);
+}
+
+.thought-label {
+    flex: none;
+    color: var(--lilac);
+}
+
+.thought-text {
+    max-height: 28rem;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+    overflow: auto;
+    color: var(--muted);
+}
+
 .tool-label {
     display: flex;
     align-items: baseline;

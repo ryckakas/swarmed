@@ -1408,6 +1408,10 @@ fn parse_assistant_block(block: &Value) -> Option<AgentEvent> {
         "text" => Some(AgentEvent::Text {
             text: str_of(block, "text"),
         }),
+        // Mostly empty: Claude Code passes on the thinking itself only where the model shows it.
+        "thinking" => Some(str_of(block, "thinking"))
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| AgentEvent::Thinking { text }),
         "tool_use" => Some(AgentEvent::ToolUse {
             id: str_of(block, "id"),
             name: str_of(block, "name"),
@@ -1632,6 +1636,28 @@ mod tests {
             capabilities: vec!["mcp_read_resource_v1".into(), "interrupt_receipt_v1".into()],
         };
         assert_eq!(events, vec![expected]);
+    }
+
+    #[test]
+    fn thinking_the_model_shows_is_passed_on_before_what_it_says() {
+        let events = parse(&json!({
+            "type": "assistant",
+            "message": { "content": [
+                { "type": "thinking", "thinking": "The test is flaky, not wrong." },
+                { "type": "text", "text": "Rerunning it." },
+            ]},
+        }));
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::Thinking {
+                    text: "The test is flaky, not wrong.".into()
+                },
+                AgentEvent::Text {
+                    text: "Rerunning it.".into()
+                },
+            ]
+        );
     }
 
     #[test]
