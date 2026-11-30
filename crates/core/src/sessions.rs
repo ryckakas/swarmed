@@ -15,7 +15,7 @@ use tokio::task::AbortHandle;
 
 use crate::account_usage::UsageHeard;
 use crate::agent::{
-    AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Namer, PLAN_TOOL,
+    AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
 };
 use crate::agents::CLAUDE;
@@ -1131,16 +1131,16 @@ fn rename(store: &Mutex<Store>, live: &Live, id: i64, title: String) -> Result<(
     live.note(store, id, AgentEvent::Renamed { title })
 }
 
-/// Asks `namer` to name `asked`, what stands for the session's first message, and uses the
-/// answer, unless it is no title or the session was renamed in the meantime.
+/// Waits for `naming`, the answer to naming the session's first message, and uses it, unless
+/// it is no title or the session was renamed in the meantime.
 async fn name_session(
-    namer: Arc<dyn Namer>,
+    naming: Naming,
     store: Arc<Mutex<Store>>,
     live: Arc<Live>,
-    (id, prompt, asked): (i64, String, String),
+    (id, prompt): (i64, String),
 ) {
     let from_prompt = title_from(&prompt);
-    let suggested = namer.name(asked).await;
+    let suggested = naming.await;
     let Some(title) = suggested.and_then(|answer| title_of(&answer, &prompt)) else {
         return;
     };
@@ -1520,29 +1520,23 @@ impl Core {
         self.session(id)
     }
 
-    /// Has the session named after its first message, if the user wants that and something
-    /// can do it. Until the name arrives the title is the start of the message.
+    /// Has the session named after its first message by its own agent (`naming.rs`), if the
+    /// user wants that and something can do it. Until the name arrives the title is the start
+    /// of the message.
     pub(crate) fn name_later(&self, id: i64, prompt: &str) {
-        let wanted = self.settings().is_ok_and(|settings| settings.auto_title);
-        let Some(namer) = self.namer.clone().filter(|_| wanted) else {
+        let Ok(session) = self.store().session_by_id(id) else {
             return;
         };
-        let asked = self.naming_prompt_for(id, prompt);
-        let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
-        let naming = name_session(namer, store, live, (id, prompt.to_string(), asked));
-        drop(tokio::spawn(naming));
-    }
-
-    /// What the namer is asked to name for `prompt`, the first message of session `id`, with
-    /// the session's agent and worktree to find a skill it calls by.
-    fn naming_prompt_for(&self, id: i64, prompt: &str) -> String {
-        let session = self.store().session_by_id(id).ok();
-        let task = session
-            .as_ref()
-            .and_then(|session| self.store().task_by_id(session.task_id).ok().flatten());
-        let agent = session.as_ref().map(|session| session.agent.as_str());
+        // The session's agent and worktree, to find a skill the message calls by.
+        let task = self.store().task_by_id(session.task_id).ok().flatten();
         let worktree = task.as_ref().map(|task| task.worktree_path.as_path());
-        self.naming_prompt(prompt, agent, worktree)
+        let asked = self.naming_prompt(prompt, Some(&session.agent), worktree);
+        let Some(naming) = self.naming(&session.agent, asked) else {
+            return;
+        };
+        let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
+        let naming = name_session(naming, store, live, (id, prompt.to_string()));
+        drop(tokio::spawn(naming));
     }
 
     /// Starts a turn with `text` in a running session. A message that is one of the agent's

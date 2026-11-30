@@ -340,7 +340,13 @@ enum TaskCommand {
     /// chat: a folder of its own, with no repository and no branch.
     New(NewArgs),
     /// Suggest a name for a task that starts with PROMPT, as the app names new tasks.
-    Name { project: String, prompt: String },
+    Name {
+        project: String,
+        prompt: String,
+        /// The agent the task is to run on, which thinks of the name. Claude Code if left out.
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// List a project's tasks.
     List {
         project: String,
@@ -1383,8 +1389,13 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
         return Ok(());
     };
     match command {
-        TaskCommand::Name { project, prompt } => {
-            let naming = core.task_name_for(&project, &prompt).await?;
+        TaskCommand::Name {
+            project,
+            prompt,
+            agent,
+        } => {
+            let naming = core.task_name_for(&project, &prompt, agent.as_deref());
+            let naming = naming.await?;
             say(&naming.map_or_else(
                 || "no name: naming is off, or no answer came in time".to_string(),
                 |naming| format!("{}\t{}", naming.name, naming.title),

@@ -409,15 +409,12 @@ async fn a_skill_call_is_named_with_its_description_only_when_one_skill_answers_
         answer: "A title",
         asked: Arc::clone(&asked),
     }));
-    let task_named = |prompt: &'static str| core.task_name_for("demo", prompt);
+    let task_named = |prompt: &'static str| core.task_name_for("demo", prompt, None);
 
-    // A new task's agent is not known yet: Claude Code's and Codex's `both-have` say
-    // different things, so neither is taken for what the user meant.
+    // A new task's agent is known, here Claude Code: it takes its own `both-have`, not
+    // Codex's, which says something else.
     task_named("/both-have 1").await.expect("asks");
-    assert_eq!(
-        last_asked(),
-        "The user calls the command `both-have`.\nWhat they give after it: 1"
-    );
+    assert!(last_asked().contains("skill `both-have`, which is for: Claude's copy."));
     // One skill of that name anywhere: it is the one.
     task_named("/triage 2").await.expect("asks");
     assert!(last_asked().contains("skill `triage`, which is for: Sort incoming bugs."));

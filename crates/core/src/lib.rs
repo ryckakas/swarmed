@@ -368,7 +368,8 @@ impl Core {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Lets `namer` give new sessions their titles, where the user's settings allow it.
+    /// Lets new tasks and sessions be named, where the user's settings allow it: those on Claude
+    /// Code by `namer`, any other by its own agent (`naming.rs`).
     pub fn set_namer(&mut self, namer: Arc<dyn Namer>) {
         self.namer = Some(namer);
     }

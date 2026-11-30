@@ -347,7 +347,7 @@ impl Core {
     /// A commit message for everything in a task's worktree, for the user to read and change
     /// before anything is committed. It is written by the agent of `session`, on that
     /// session's model, in a conversation of its own; for a session on Claude Code, or without
-    /// one, by the small model that titles sessions. Whoever writes is shown what git says
+    /// one, by Claude Code's smallest model. Whoever writes is shown what git says
     /// changed, and nothing is committed here.
     pub async fn task_commit_message(
         &self,
@@ -379,7 +379,7 @@ impl Core {
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Has the small model that titles sessions write the message.
+    /// Has Claude Code's smallest model write the message.
     async fn name_message(&self, changes: String) -> Result<Option<String>> {
         let namer = self.namer.clone();
         let namer = namer.ok_or_else(|| refused("nothing here can write a commit message"))?;

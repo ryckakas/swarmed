@@ -1,18 +1,22 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import type { AgentSetup } from "../api/types";
+import type { AgentSetup, Settings } from "../api/types";
+import { namingModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
+import { useAgents } from "./options";
+import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
+import { Row } from "./SettingsRow";
 
 /**
  * The agents sessions can run on: whether each is installed, a button that installs it, how to
- * sign in to it, and the models it offers. What used to be commands in a terminal and a file
- * edited by hand.
+ * sign in to it, the models it offers, and the model it names tasks and sessions on. What used
+ * to be commands in a terminal and a file edited by hand.
  */
-export function AgentsSettings() {
+export function AgentsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
     const report = useStore((state) => state.report);
     const [setups, setSetups] = useState<AgentSetup[]>([]);
@@ -36,7 +40,45 @@ export function AgentsSettings() {
             {setups.map((setup) => (
                 <AgentRow key={setup.id} setup={setup} onChange={replace} />
             ))}
+            <NamingModels settings={settings} />
         </section>
+    );
+}
+
+/**
+ * The model each agent names on: every agent a session can run on, one set up by hand too. A
+ * task or session is named by the agent it runs on, with that agent's own login, so naming
+ * never needs another agent's account. Agents cannot change these.
+ */
+function NamingModels({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const agents = useAgents();
+    const chosen = settings.naming_models;
+    return (
+        <>
+            <h3>Naming</h3>
+            <p className="settings-hint">
+                A new {words.terms.task} or session is named by the {words.terms.agent} it runs on,
+                on the {words.terms.model} chosen here. Left on its default, it names on what a
+                session that leaves the {words.terms.model} open runs on; a smaller one is quicker
+                and costs less.
+            </p>
+            {agents.map((agent) => (
+                <Row key={agent.id} label={agent.name}>
+                    <Picker
+                        label={`${agent.name}: naming model`}
+                        value={chosen?.[agent.id] ?? ""}
+                        onChange={(model) =>
+                            void change(api, {
+                                naming_models: withNamingModel(chosen, agent.id, model),
+                            })
+                        }
+                        options={namingModelChoices(agent, chosen?.[agent.id])}
+                    />
+                </Row>
+            ))}
+        </>
     );
 }
 

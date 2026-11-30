@@ -6,7 +6,8 @@ use common::{AskedNamer, core_with_project, fixture, git, next, turn};
 use std::sync::Arc;
 
 use swarmed_core::agent::{
-    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, Namer, Naming, PLAN_TOOL, Supervision,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState, Effort,
+    FakeBackend, Namer, Naming, PLAN_TOOL, SessionSpec, Supervision,
 };
 use swarmed_core::{
     AccountUsage, AgentInfo, Attached, BackgroundCount, Core, Error, Mark, MarkColour,
@@ -322,7 +323,7 @@ async fn two_sessions_run_side_by_side() {
 struct FixedNamer(&'static str);
 
 impl Namer for FixedNamer {
-    fn name(&self, _prompt: String) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
         let title = self.0.to_string();
         Box::pin(async move {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -1866,11 +1867,14 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
     // Nothing to ask yet: the caller names the task itself.
-    assert_eq!(core.task_name_for("demo", "x").await.expect("asks"), None);
+    assert_eq!(
+        core.task_name_for("demo", "x", None).await.expect("asks"),
+        None
+    );
 
     core.set_namer(Arc::new(FixedNamer("\"Fix Login Redirect\"")));
     let naming = core
-        .task_name_for("demo", "users get stuck after logging in, please fix")
+        .task_name_for("demo", "users get stuck after logging in, please fix", None)
         .await
         .expect("asks")
         .expect("names");
@@ -1887,7 +1891,7 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     .await
     .expect("creates");
     let again = core
-        .task_name_for("demo", "same again")
+        .task_name_for("demo", "same again", None)
         .await
         .expect("asks");
     assert_eq!(again.expect("names").name, "fix-login-redirect-2");
@@ -1912,11 +1916,164 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
         ..Settings::default()
     };
     core.set_settings(&off).expect("saves");
-    assert_eq!(core.task_name_for("demo", "x").await.expect("asks"), None);
+    assert_eq!(
+        core.task_name_for("demo", "x", None).await.expect("asks"),
+        None
+    );
     assert!(matches!(
-        core.task_name_for("nowhere", "x").await,
+        core.task_name_for("nowhere", "x", None).await,
         Err(Error::ProjectNotFound(_))
     ));
+}
+
+/// Names every conversation after the model it was asked to think on, as Claude Code's namer
+/// is asked.
+#[derive(Debug)]
+struct ModelNamer;
+
+impl Namer for ModelNamer {
+    fn name(&self, _prompt: String, model: Option<String>) -> Naming {
+        let model = model.unwrap_or_else(|| "its default".to_string());
+        Box::pin(async move { Some(format!("Claude on {model}")) })
+    }
+}
+
+/// An agent that answers every message with the model it was started on, and keeps what it
+/// was asked.
+#[derive(Debug, Default)]
+struct Titler {
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl AgentBackend for Titler {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        let (said, events) = tokio::sync::mpsc::unbounded_channel();
+        let (commands, heard) = tokio::sync::mpsc::unbounded_channel();
+        let model = spec.model.unwrap_or_else(|| "its default".to_string());
+        let turns = tokio::spawn(titles(heard, said, Arc::clone(&self.asked), model));
+        Ok(AgentHandle {
+            events,
+            commands,
+            pid: None,
+            tasks: vec![turns.abort_handle()],
+        })
+    }
+}
+
+/// Answers each message `heard` with `model`, and keeps the message in `asked`.
+async fn titles(
+    mut heard: tokio::sync::mpsc::UnboundedReceiver<AgentCommand>,
+    said: tokio::sync::mpsc::UnboundedSender<AgentEvent>,
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
+    model: String,
+) {
+    while let Some(command) = heard.recv().await {
+        let AgentCommand::UserMessage(text) = command else {
+            continue;
+        };
+        asked.lock().expect("not poisoned").push(text);
+        let text = format!("Other on {model}");
+        said.send(AgentEvent::Text { text }).ok();
+        let done = AgentEvent::TurnDone {
+            is_error: false,
+            result: None,
+            cost_usd: None,
+            duration_ms: None,
+            tokens: None,
+        };
+        said.send(done).ok();
+    }
+}
+
+/// The title session `id` has once it is no longer `from_prompt`, named off its turn.
+async fn title_once_named(core: &Core, id: i64, from_prompt: &str) -> String {
+    for _ in 0..200 {
+        let title = core.session(id).expect("exists").title;
+        if title != from_prompt {
+            return title;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    from_prompt.to_string()
+}
+
+#[tokio::test]
+async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its_naming() {
+    let fx = fixture();
+    let mut core = core_with_task(&fx).await;
+    core.set_namer(Arc::new(ModelNamer));
+    let titler = Titler::default();
+    let asked = Arc::clone(&titler.asked);
+    let info = AgentInfo {
+        id: "other".into(),
+        name: "Other".into(),
+        models: vec!["small".into()],
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    };
+    core.add_agent(info, Arc::new(titler));
+    let title = async |agent: Option<&str>| {
+        let naming = core.task_name_for("demo", "fix the login", agent).await;
+        naming.expect("asks").map(|naming| naming.title)
+    };
+
+    // No model chosen: each agent's own default, and no agent names for another.
+    assert_eq!(title(None).await.as_deref(), Some("Claude on its default"));
+    assert_eq!(
+        title(Some("other")).await.as_deref(),
+        Some("Other on its default")
+    );
+    let question = asked.lock().expect("not poisoned").pop().expect("asked");
+    assert!(
+        question.starts_with("You name conversations."),
+        "{question}"
+    );
+    assert!(question.contains("<request>\nfix the login\n</request>"));
+
+    let chosen = [("claude", "haiku"), ("other", "small")];
+    let chosen = Settings {
+        naming_models: chosen
+            .into_iter()
+            .map(|(agent, model)| (agent.to_string(), model.to_string()))
+            .collect(),
+        ..Settings::default()
+    };
+    core.set_settings(&chosen).expect("saves");
+    assert_eq!(
+        title(Some("claude")).await.as_deref(),
+        Some("Claude on haiku")
+    );
+    assert_eq!(
+        title(Some("other")).await.as_deref(),
+        Some("Other on small")
+    );
+    // An agent there is not names nothing: the caller names the task after the prompt.
+    assert_eq!(title(Some("nobody")).await, None);
+
+    // A session is named by its own agent too, whatever model it runs on itself.
+    let mut bus = core.subscribe();
+    let options = SessionOptions {
+        agent: Some("other".into()),
+        ..Default::default()
+    };
+    let session = core.session_new("demo", "one", &options).expect("creates");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(session.id, "tidy the parser")
+        .expect("sends");
+    turn(&mut bus, session.id).await;
+    let named = title_once_named(&core, session.id, "tidy the parser").await;
+    assert_eq!(named, "Other on small");
+
+    // Switched off, no agent is asked.
+    let off = Settings {
+        auto_title: false,
+        ..chosen
+    };
+    core.set_settings(&off).expect("saves");
+    assert_eq!(title(Some("other")).await, None);
 }
 
 #[tokio::test]
@@ -1937,7 +2094,7 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
         asked: Arc::clone(&asked),
     }));
     let naming = core
-        .task_name_for("demo", "/triage 123")
+        .task_name_for("demo", "/triage 123", None)
         .await
         .expect("asks");
     assert_eq!(naming, None, "the caller names the task after the prompt");

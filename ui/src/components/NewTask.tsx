@@ -130,7 +130,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             // A task on a new branch is named for what it is about; one on an existing branch
             // keeps that branch's name.
             const asked = mentionsAsWords(prompt.trim());
-            const naming = from === null ? await named(home, asked) : null;
+            const naming = from === null ? await named(home, asked, agentId) : null;
             const chosen = naming ? uniqueTaskName(naming.name, taken) : name;
             useStore.getState().forgetHookLine(hookKey(home, chosen));
             noteCreating(home, chosen);
@@ -323,9 +323,16 @@ function note(
         : `${words.settingUp(creating)} ${hookLine ?? ""}`;
 }
 
-/** What a model calls the task, or `null` to name it after the prompt. Never fails a send. */
-async function named(project: string, prompt: string): Promise<TaskNaming | null> {
-    return api.taskNameFor(project, prompt).catch(() => null);
+/**
+ * What `agent`, which the task is to run on, calls it, or `null` to name it after the prompt.
+ * Never fails a send.
+ */
+async function named(
+    project: string,
+    prompt: string,
+    agent: string | null,
+): Promise<TaskNaming | null> {
+    return api.taskNameFor(project, prompt, agent).catch(() => null);
 }
 
 interface Start {

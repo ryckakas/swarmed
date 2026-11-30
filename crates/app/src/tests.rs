@@ -1990,12 +1990,12 @@ fn the_ui_can_ask_for_a_task_name_and_is_told_when_there_is_none() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     // The scripted agent comes without anything that names, so the UI names the task itself.
-    let asked = json!({ "project": "demo", "prompt": "fix the login redirect" });
+    let asked = json!({ "project": "demo", "prompt": "fix the login redirect", "agent": "claude" });
     assert_eq!(app.ok("task_name_for", asked), json!(null));
     assert_eq!(
         app.invoke(
             "task_name_for",
-            json!({ "project": "nowhere", "prompt": "x" })
+            json!({ "project": "nowhere", "prompt": "x", "agent": null })
         ),
         Err(json!("project `nowhere` not found"))
     );
@@ -2377,7 +2377,7 @@ fn the_ui_can_start_a_chat_and_carry_it_on_in_a_repository() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     // A chat is asked for as a task in `.chats`, which no repository can be called.
-    let none = json!({ "project": ".chats", "prompt": "What is a monad?" });
+    let none = json!({ "project": ".chats", "prompt": "What is a monad?", "agent": null });
     app.ok("task_name_for", none);
     let chat =
         json!({ "project": ".chats", "name": "monads", "branch": null, "environment": null });

@@ -23,8 +23,9 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo, Namer, Naming,
-    PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision, UsageLimit,
+    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo,
+    NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision,
+    UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -58,17 +59,16 @@ impl Default for ClaudeBackend {
 /// How long naming a conversation may take before the title from the prompt is kept.
 const NAMING_TIMEOUT: Duration = Duration::from_secs(30);
 
-const NAMING_INSTRUCTIONS: &str = "You name conversations. Reply with a title of three to six \
-    words for the request you are given: plain text, no quotes, no full stop, in the language \
-    of the request. Never answer the request itself. A request may be a call of a skill or \
-    command, given with what it is for: name what the user asks of it.";
+/// The model commit messages and pull requests are written on: Claude Code's smallest.
+const WRITING_MODEL: &str = "haiku";
 
 /// How long writing a commit message may take: the changes take longer to read than a prompt.
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Names conversations with one short call to Claude Code's smallest model.
+/// Names conversations with one short call to Claude Code.
 ///
-/// The call uses the CLI's stored login and nothing else of the user's setup: no settings, no
+/// A title is thought of on the model the user chose for naming, or else on Claude Code's own
+/// default; commit messages and pull requests are written on its smallest model. The call uses the CLI's stored login and nothing else of the user's setup: no settings, no
 /// MCP servers, no tools, and no session is saved.
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeNamer {
@@ -76,17 +76,20 @@ pub struct ClaudeNamer {
 }
 
 impl ClaudeNamer {
-    fn command(&self, prompt: &str) -> Command {
-        self.asking(NAMING_INSTRUCTIONS, prompt)
+    fn command(&self, prompt: &str, model: Option<&str>) -> Command {
+        self.asking(NAMING_INSTRUCTIONS, prompt, model)
     }
 
-    /// One call to the smallest model under `instructions`, with nothing of the user's setup.
-    /// No skill or command runs either: Claude Code reads a prompt that starts with `/` as one,
-    /// even with no settings, and the model then answers with a stand-in for a tool call.
-    fn asking(&self, instructions: &str, prompt: &str) -> Command {
+    /// One call under `instructions`, with nothing of the user's setup, on `model` or else on
+    /// Claude Code's own default. No skill or command runs either: Claude Code reads a prompt
+    /// that starts with `/` as one, even with no settings, and the model then answers with a
+    /// stand-in for a tool call.
+    fn asking(&self, instructions: &str, prompt: &str, model: Option<&str>) -> Command {
         let mut command = Command::new(self.backend.resolved());
         command
-            .args(["-p", "--model", "haiku", "--output-format", "text"])
+            .arg("-p")
+            .args(model.into_iter().flat_map(|model| ["--model", model]))
+            .args(["--output-format", "text"])
             .args(["--setting-sources", "", "--strict-mcp-config"])
             .args(["--no-session-persistence", "--tools", ""])
             .arg("--disable-slash-commands")
@@ -102,18 +105,18 @@ impl ClaudeNamer {
 }
 
 impl Namer for ClaudeNamer {
-    fn name(&self, prompt: String) -> Naming {
-        let command = self.command(&prompt);
+    fn name(&self, prompt: String, model: Option<String>) -> Naming {
+        let command = self.command(&prompt, model.as_deref());
         Box::pin(answer(command, NAMING_TIMEOUT))
     }
 
     fn commit_message(&self, changes: String) -> Naming {
-        let command = self.asking(COMMIT_INSTRUCTIONS, &changes);
+        let command = self.asking(COMMIT_INSTRUCTIONS, &changes, Some(WRITING_MODEL));
         Box::pin(answer(command, COMMIT_TIMEOUT))
     }
 
     fn pull_message(&self, branch: String) -> Naming {
-        let command = self.asking(PULL_INSTRUCTIONS, &branch);
+        let command = self.asking(PULL_INSTRUCTIONS, &branch, Some(WRITING_MODEL));
         Box::pin(answer(command, COMMIT_TIMEOUT))
     }
 }
@@ -1855,9 +1858,13 @@ mod tests {
     }
 
     #[test]
-    fn naming_uses_the_small_model_and_none_of_the_users_setup() {
+    fn naming_uses_the_model_chosen_for_it_and_none_of_the_users_setup() {
         let namer = ClaudeNamer::default();
-        let command = namer.command("fix the login");
+        // No model chosen: Claude Code's own default, so none is named.
+        let open = namer.command("fix the login", None);
+        let is_model = |arg: &OsStr| arg == "--model";
+        assert!(!open.as_std().get_args().any(is_model));
+        let command = namer.command("fix the login", Some("haiku"));
         let args: Vec<_> = command
             .as_std()
             .get_args()

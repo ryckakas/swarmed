@@ -72,7 +72,7 @@ impl Gh {
 struct Writer;
 
 impl Namer for Writer {
-    fn name(&self, _prompt: String) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
         Box::pin(async { None })
     }
 

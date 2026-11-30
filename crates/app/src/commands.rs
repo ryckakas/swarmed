@@ -304,8 +304,11 @@ pub(crate) async fn task_name_for(
     core: CoreState<'_>,
     project: String,
     prompt: String,
+    agent: Option<String>,
 ) -> Command<Option<TaskNaming>> {
-    Ok(core.task_name_for(&project, &prompt).await?)
+    Ok(core
+        .task_name_for(&project, &prompt, agent.as_deref())
+        .await?)
 }
 
 #[tauri::command]

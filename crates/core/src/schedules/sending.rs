@@ -277,7 +277,10 @@ impl Core {
             project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {project_id}")))?;
         let (name, title, named) = match plan.named {
             Some((name, title)) => (name, title, true),
-            None => self.task_named(&project.name, prompt).await,
+            None => {
+                self.task_named(&project.name, prompt, start.agent.as_deref())
+                    .await
+            }
         };
         let options = NewTaskOptions {
             environment: EnvironmentChoice::Default,
@@ -320,11 +323,17 @@ impl Core {
         })
     }
 
-    /// A name and a title for a task started from `prompt` in `project`, and whether the namer
+    /// A name and a title for a task started from `prompt` on `agent` in `project`, and whether the namer
     /// gave them: made from the prompt's first words when it cannot answer, as the window does.
-    async fn task_named(&self, project: &str, prompt: &str) -> (String, String, bool) {
+    async fn task_named(
+        &self,
+        project: &str,
+        prompt: &str,
+        agent: Option<&str>,
+    ) -> (String, String, bool) {
         // A namer that cannot answer leaves the name to the prompt, as the window does.
-        let naming = self.task_name_for(project, prompt).await.ok().flatten();
+        let naming = self.task_name_for(project, prompt, agent).await;
+        let naming = naming.ok().flatten();
         let named = naming.is_some();
         let title = naming
             .as_ref()
