@@ -62,6 +62,28 @@ describe("toItems", () => {
         expect(items[1]).toMatchObject({ result: { content: "/tmp", isError: false } });
     });
 
+    it("takes reasoning written into a reply out of it, and shows what the agent thought", () => {
+        const items = toItems([
+            { type: "thinking", text: "Which file?" },
+            {
+                type: "text",
+                text: "<contemplator>\nauth.rs, by its name.\n</contemplator>\n\n<final_answer>\nIn `auth.rs`.\n</final_answer>",
+            },
+            { type: "text", text: "No reasoning here." },
+        ]);
+        expect(items).toEqual([
+            { kind: "thinking", key: 0, text: "Which file?" },
+            {
+                kind: "text",
+                key: 1,
+                text: "In `auth.rs`.",
+                streaming: false,
+                thinking: "auth.rs, by its name.",
+            },
+            { kind: "text", key: 2, text: "No reasoning here.", streaming: false },
+        ]);
+    });
+
     it("keeps a proposed change where it was made, and says how it was answered", () => {
         const proposed: AgentEvent = {
             type: "config_proposed",
@@ -291,6 +313,12 @@ describe("activity", () => {
 
     it("says a reply is being written while its pieces arrive", () => {
         expect(activity([said, { type: "text_delta", text: "Rain" }])).toBe("Writing");
+    });
+
+    it("thinks while the pieces are reasoning written into the reply", () => {
+        const piece = (text: string): AgentEvent => ({ type: "text_delta", text });
+        expect(activity([said, piece("<think>Which file")])).toBe("Thinking");
+        expect(activity([said, piece("<think>auth.rs</think>It is in")])).toBe("Writing");
     });
 });
 
@@ -911,6 +939,40 @@ describe("shownTools", () => {
         const first = folded[1];
         expect(first?.kind === "tools" && first.calls.map((call) => call.key)).toEqual([1, 3]);
         expect(first?.key).toBe(1);
+    });
+
+    it("puts what the agent thought after a call into the call's run, without breaking it", () => {
+        const thought = (text: string): AgentEvent => ({ type: "thinking", text });
+        const thinking = [
+            { type: "user_message", text: "fix the build" },
+            thought("Where does it fail?"),
+            toolUse("a", "ls"),
+            thought("The build script."),
+            toolUse("b", "cargo build"),
+            thought("A missing import."),
+            { type: "text", text: "It needs an import." },
+        ] satisfies AgentEvent[];
+        const folded = shownTools(toItems(thinking), "folded");
+        expect(kinds(folded)).toEqual(["user", "thinking", "tools", "text"]);
+        const run = folded[2];
+        if (run?.kind !== "tools") {
+            throw new Error("expected a folded run");
+        }
+        expect(run.calls.map((call) => call.key)).toEqual([2, 4]);
+        expect(run.steps.map((step) => step.kind)).toEqual([
+            "tool",
+            "thinking",
+            "tool",
+            "thinking",
+        ]);
+        // Shown or hidden, every call has its own line, and so does every thought.
+        expect(kinds(shownTools(toItems(thinking), "hidden"))).toEqual([
+            "user",
+            "thinking",
+            "thinking",
+            "thinking",
+            "text",
+        ]);
     });
 
     it("keeps calls that talk to the user, and leaves out the rest when hidden", () => {

@@ -16,6 +16,7 @@ import type { Mentioned } from "./mentions";
 import type { Regrouped } from "./parents";
 import { QUESTION_TOOL, type Question, questionsOf } from "./questions";
 import { type RateLimit, refusalNotice } from "./rateLimit";
+import { splitReasoning } from "./reasoning";
 import type { RoleChange } from "./roles";
 import { type Words, wordsFor } from "./wording";
 
@@ -50,11 +51,23 @@ export type Item =
       }
     /** A message another of the user's sessions left for this one. */
     | { kind: "peer"; key: number; from: number; title: string; text: string }
-    /** Something the agent said. `streaming` while its end has not arrived yet. */
-    | { kind: "text"; key: number; text: string; streaming: boolean }
+    /**
+     * Something the agent said. `streaming` while its end has not arrived yet. `thinking` is
+     * the reasoning a model wrote ahead of it in tags of its own, taken out (`splitReasoning`).
+     */
+    | { kind: "text"; key: number; text: string; streaming: boolean; thinking?: string }
+    | ThoughtItem
     | ToolItem
-    /** Tool calls that followed each other, folded into one line (`shownTools`). */
-    | { kind: "tools"; key: number; calls: [ToolItem, ...ToolItem[]] }
+    /**
+     * Tool calls that followed each other, folded into one line (`shownTools`), with what the
+     * agent thought between them: `steps` holds both, in order.
+     */
+    | {
+          kind: "tools";
+          key: number;
+          calls: [ToolItem, ...ToolItem[]];
+          steps: (ToolItem | ThoughtItem)[];
+      }
     /** A request nobody has decided yet. It leaves the transcript once it is. */
     | {
           kind: "permission";
@@ -209,6 +222,13 @@ export interface ToolResult {
     images: string[];
 }
 
+/** What the model thought, where the agent passed it on: shown folded. */
+export interface ThoughtItem {
+    kind: "thinking";
+    key: number;
+    text: string;
+}
+
 /** One tool call, as the transcript holds it. */
 export type ToolItem = {
     kind: "tool";
@@ -340,6 +360,13 @@ export function permissionDetails(input: unknown): string | null {
  */
 const CLOSES_REQUESTS = new Set<AgentEvent["type"]>(["user_message", "turn_done", "exited"]);
 
+/** Something the agent said, with the reasoning a model wrote ahead of it taken out. */
+function textItem(text: string, key: number, streaming: boolean): Item {
+    const { thinking, reply } = splitReasoning(text, streaming);
+    const item = { kind: "text" as const, key, text: reply, streaming };
+    return thinking === null ? item : { ...item, thinking };
+}
+
 function single(event: AgentEvent, key: number, words: Words): Item | null {
     switch (event.type) {
         case "user_message":
@@ -350,10 +377,12 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
                 ...(event.watched === undefined ? {} : { watched: event.watched }),
             });
         case "text":
-            return { kind: "text", key, text: event.text, streaming: false };
+            return textItem(event.text, key, false);
         // A reply still being written reads like a finished one, and becomes one in place.
         case "text_delta":
-            return { kind: "text", key, text: event.text, streaming: true };
+            return textItem(event.text, key, true);
+        case "thinking":
+            return { kind: "thinking", key, text: event.text };
         case "terminal_shared":
             return { kind: "terminal", key, text: event.text };
         case "terminal_only":
@@ -584,7 +613,9 @@ export function shownLines(items: Item[], turnEnds: boolean): Item[] {
  * the ones that follow each other folded into one item (`folded`), or none (`hidden`). Calls
  * that talk to the user stay as they are, and so does everything else. The images calls
  * returned stay in view with a folded run; hidden, they go with the calls, the turn's last
- * one at the end of its reply too.
+ * one at the end of its reply too. What the agent thought after a call it made goes into
+ * that call's run, where it does not break it: some agents think between every two calls.
+ * Elsewhere a thought stands by itself, folded as it is.
  */
 export function shownTools(items: Item[], mode: ToolCalls): Item[] {
     if (mode === "all") {
@@ -597,14 +628,17 @@ export function shownTools(items: Item[], mode: ToolCalls): Item[] {
     const shown: Item[] = [];
     for (const item of items) {
         const last = shown.at(-1);
-        if (!atWork(item)) {
+        if (item.kind === "thinking" && last?.kind === "tools") {
+            last.steps.push(item);
+        } else if (!atWork(item)) {
             shown.push(item);
         } else if (last?.kind === "tools") {
             // Made in this loop, so it is this function's own to add to.
             last.calls.push(item);
+            last.steps.push(item);
         } else {
             // Keyed by its first call, so it keeps its place in the list as calls join it.
-            shown.push({ kind: "tools", key: item.key, calls: [item] });
+            shown.push({ kind: "tools", key: item.key, calls: [item], steps: [item] });
         }
     }
     return shown;
@@ -942,7 +976,7 @@ export function activity(events: AgentEvent[]): string {
         return "Starting";
     }
     if (last.type === "text_delta") {
-        return "Writing";
+        return splitReasoning(last.text, true).reply === "" ? "Thinking" : "Writing";
     }
     const finished = new Set(
         turn.flatMap((event) => (event.type === "tool_result" ? [event.tool_use_id] : [])),

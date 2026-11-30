@@ -36,6 +36,8 @@
   and Grok takes that up in a turn of its own, which it says is over;
 - "printed": runs a command and sends what it printed only in `_meta`, as Codex does;
 - "screenshot": calls a browser's screenshot tool, which returns a line of text and a PNG;
+- "think": thinks and says by turns, each in pieces: "Which file?", "Reading.", "Found it.",
+  "In auth.rs.", with a thought of blank space before the last;
 - "usage": says "hi" and ends with the usage codex-acp reports of a turn on a warm cache;
 - "slow usage": works until the turn is cancelled, and ends with the same usage.
 
@@ -243,6 +245,21 @@ def update(session, body):
 
 def chunk(session, text):
     update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def thought(session, text):
+    update(session, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": text}})
+
+
+def think(session):
+    thought(session, "Which ")
+    thought(session, "file?")
+    chunk(session, "Reading.")
+    thought(session, "Found it.")
+    chunk(session, "In ")
+    thought(session, "\n ")
+    chunk(session, "auth.rs.")
+    finish()
 
 
 def child_notice(session, child, title, body):
@@ -733,6 +750,8 @@ def on_prompt(request_id, params):
         printed(session)
     elif text == "screenshot":
         screenshot(session)
+    elif text == "think":
+        think(session)
     elif text == "usage":
         chunk(session, "hi")
         finish(usage=WARM_USAGE)

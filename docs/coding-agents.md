@@ -537,6 +537,25 @@ command that runs for good, such as a dev server, keeps its session marked for g
 from the Background list once you no longer need it. The session is still idle, and a message
 goes at once.
 
+## What the model thought
+
+Where an agent passes on what its model thought, the conversation shows it folded under one
+**Thought** line, with the thought's first line beside it; press it to read the rest. In a run of
+folded tool calls, a thought between two calls goes into the run, listed between them when the
+run is opened.
+
+- **Which agents:** Claude Code, where the model shows its thinking (most of the time it passes
+  on none), and every ACP agent that sends its thoughts apart from its reply, as the protocol
+  has it (`agent_thought_chunk`). A sub-agent's thoughts are not shown.
+- **Reasoning written into the reply:** some models write theirs at the start of the reply
+  itself, in tags of their own, such as an open model's `<think>` or a `<contemplator>` a rule
+  of yours asks for. A reply that starts with `<think>`, `<thinking>`, `<thought>`,
+  `<reasoning>` or `<contemplator>` shows that block folded the same way, and the reply after
+  it out of the `<final_answer>` or `<answer>` it may be wrapped in. Only the display changes:
+  what is kept, searched and handed on is the reply as the agent wrote it.
+- **Where it goes:** a thought is kept with the conversation, and never handed to another
+  session, a fork or a title.
+
 ## Screenshots and other images tools return
 
 When a tool returns an image, such as a screenshot from Playwright MCP's

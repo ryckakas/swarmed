@@ -254,6 +254,34 @@ async fn a_stored_api_key_reaches_other_agents_and_never_claude_code() {
 }
 
 #[tokio::test]
+async fn what_the_agent_thinks_is_kept_whole_and_in_turn_with_what_it_says() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    core.session_send(id, "think").expect("sends");
+    turn(&mut bus, id).await;
+    let thinking = |text: &str| AgentEvent::Thinking {
+        text: text.to_string(),
+    };
+    let stored = core.session_events(id).expect("exists");
+    let said: Vec<_> = stored
+        .into_iter()
+        .filter(|event| matches!(event, AgentEvent::Text { .. } | AgentEvent::Thinking { .. }))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            thinking("Which file?"),
+            text("Reading."),
+            thinking("Found it."),
+            text("In auth.rs."),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn pieces_of_a_reply_are_published_as_they_arrive_but_not_stored() {
     let fx = fixture();
     let core = core_with(&fx, scripted_agent(&[])).await;
