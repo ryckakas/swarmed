@@ -166,6 +166,29 @@ jobs:
       - name: Workflows
         run: actionlint
 
+  clippy-macos:
+    # The lint job's Clippy runs on Linux, where the code only a Mac compiles (the
+    # notifications, the Dock) is left out. It is held to the same policy here, in a job of its
+    # own: run after the tests in theirs, it made the slowest job of the run slower still.
+    name: Clippy on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
+
+      # The app embeds ui/dist at compile time; Clippy only needs the directory to exist.
+      - name: Stand in for the built UI
+        run: mkdir -p ui/dist && touch ui/dist/index.html
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
   secrets:
     # A token or key committed by mistake, anywhere in the history: once pushed, it has to be
     # revoked, so this is the last place to catch one. A test's made-up token is marked
@@ -287,6 +310,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
+    # Of the debug information only the line tables, which a backtrace needs: the rest is never
+    # read here, and builds slower and caches larger. The test profile takes it from dev.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -389,9 +416,3 @@ jobs:
 
       - name: Test
         run: cargo test --locked --workspace --all-features
-
-      # The lint job's Clippy runs on Linux, where the code only a Mac compiles (the
-      # notifications, the Dock) is left out. It is held to the same policy here.
-      - name: Clippy, for what only a Mac compiles
-        if: runner.os == 'macOS'
-        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
