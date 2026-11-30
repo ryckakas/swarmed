@@ -32,10 +32,12 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
-- **Worker replies during long orchestrator turns.** `list_sessions` now receives the first
-  waiting message from another session, so agents such as Codex can react before their turn
-  ends. Agents are also told to end their turn when only workers' work remains, letting
-  replies start the next turn instead of waiting in a polling loop.
+- **Worker replies left waiting by a long orchestrator turn.** An agent that kept one turn
+  open while it polled its workers never got their replies, which wait in its queue until
+  the turn ends. `list_sessions` and `read_session` now end by telling the agent how many
+  messages wait in its own queue and from whom, never their text, and agents are told to end
+  their turn when only workers' work remains. Messages still arrive only when a turn ends,
+  one at a time.
 
 ## [0.4.16] - 2026-11-29
 
