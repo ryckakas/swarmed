@@ -402,8 +402,9 @@ commands left running, with a Stop button where the agent has a way to stop them
   done. A sub-agent of Grok's shows under the call that started it, whether it runs in the
   background or Grok waits for it, and is listed while it works. It hands back what Grok says
   it ended with, and Swarmed has no way to stop it. One that ran in the background is taken up
-  by Grok in a turn of its own, as a command's end is. A sub-agent's own sub-agents are not
-  followed: they are tool calls in its conversation.
+  by Grok in a turn of its own, as a command's end is. How a sub-agent of Grok's asks
+  permission has not been seen yet. A sub-agent's own sub-agents are not followed: they are tool
+  calls in its conversation.
 
 A sub-agent's permission requests are answered in its session's conversation, which names the
 sub-agent asking. While a sub-agent works on after its session's turn, the session waits to

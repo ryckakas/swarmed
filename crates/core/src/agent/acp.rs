@@ -562,6 +562,7 @@ impl Conversation {
         }
         // Whatever it was doing by itself is part of the turn that starts now.
         self.woken = false;
+        self.children.prompted();
         let mut prompt = vec![json!({ "type": "text", "text": text })];
         // The protocol has nowhere to put instructions of the client's own, so what Claude Code
         // is given as part of its system prompt goes along with the first message instead:
@@ -1034,7 +1035,9 @@ impl Conversation {
         };
         self.emit_by(child, result);
         if child.is_none() {
-            self.children.answered(id, update);
+            // The end of a sub-agent's run in the foreground, if nothing ended it before.
+            let ended = self.children.answered(id, update);
+            self.emit_all(ended);
         }
         let left = self
             .shells

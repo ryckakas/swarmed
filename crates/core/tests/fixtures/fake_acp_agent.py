@@ -355,7 +355,8 @@ def grok_subagent(session):
                 "_meta": GROK_TOOL}
     update(session, {"sessionUpdate": "tool_call_update", **retitled})
     state["grok"] = "spawn"
-    grok_ask(session, retitled)
+    # As the issue records Grok 1.0.92's own request: naming its own session as the one asking.
+    grok_ask(session, retitled, meta={"x.ai/requestingSessionId": session})
 
 
 def grok_spawned(session):

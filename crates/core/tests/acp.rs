@@ -1739,6 +1739,7 @@ async fn grok_sub_agent_allowed(
     else {
         unreachable!("until_asked ends on a request");
     };
+    // It names the agent's own session as the one asking, which is no sub-agent.
     assert_eq!(description, None, "the agent's own request");
     core.session_allow(id, &request_id).expect("sends");
     (fx, core, bus, id, events)
@@ -1899,7 +1900,8 @@ async fn a_grok_sub_agent_in_the_foreground_starts_and_ends_within_its_call() {
         "{events:?}"
     );
     assert_eq!(own_words(&events), ["I'll launch a helper.", "ROOT_DONE"]);
-    // Grok takes up nothing by itself after it (`will_wake: false`).
+    // No turn of Grok's own follows here. A `will_wake: false` heard after the turn, which then
+    // wakes nothing, is not what this tries.
     assert!(stays_quiet(&mut bus, id).await);
 }
 
