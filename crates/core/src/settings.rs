@@ -381,13 +381,20 @@ impl Settings {
     /// The settings a table read from the file holds, key by key, with what could not be
     /// understood ([`Settings::read`]).
     fn from_table(mut table: toml::Table) -> (Self, Problems) {
-        // Entry by entry: one role's that cannot be read must not cost the others.
+        // Entry by entry: one role's, or one agent's, that cannot be read must not cost the
+        // others.
         let roles = table.remove(ROLE_DEFAULTS);
+        let naming = table.remove(NAMING_MODELS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
+            problems.extend(said);
+        }
+        if let Some(naming) = naming {
+            let (read, said) = naming_models_read(naming);
+            settings.naming_models = read;
             problems.extend(said);
         }
         (settings.within_limits(), problems)
@@ -522,6 +529,16 @@ fn role_defaults_read(value: toml::Value) -> (BTreeMap<String, RoleDefault>, Pro
         )
     }));
     (read, problems)
+}
+
+/// The naming models in `value`, entry by entry, with what could not be understood, said for
+/// the user: an agent's that cannot be read is left out, and that agent names on its default.
+fn naming_models_read(value: toml::Value) -> (BTreeMap<String, String>, Problems) {
+    let toml::Value::Table(table) = value else {
+        let said = format!("`{NAMING_MODELS}` is not a table of agents, so it is at its default.");
+        return (BTreeMap::new(), vec![said]);
+    };
+    lenient::entries_at::<String>(table, NAMING_MODELS)
 }
 
 /// Trims each role's model, takes a blank one for none, and leaves out a role left with
@@ -671,6 +688,15 @@ mod tests {
         let written = std::fs::read_to_string(&path).expect("reads");
         let table: toml::Table = written.parse().expect("TOML");
         assert_eq!(table["later"].as_integer(), Some(7), "{written}");
+
+        // One agent's that cannot be read costs only itself, and a save keeps the others.
+        std::fs::write(&path, "[naming_models]\ncodex = 5\nclaude = \"haiku\"\n").expect("writes");
+        let (mut settings, said) = Settings::read(&path).expect("reads");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("`naming_models.codex`"), "{said:?}");
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads").naming_models;
+        assert_eq!(read.get("claude").map(String::as_str), Some("haiku"));
 
         settings.naming_models.clear();
         settings.save(&path).expect("saves");
