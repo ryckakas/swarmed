@@ -390,6 +390,7 @@ pub(crate) async fn task_start<R: Runtime>(
             effort: start.how.effort,
             fast: start.how.fast,
             role: start.role,
+            interactive: false,
         },
         prompt: start.prompt,
         files: start.files,
@@ -1378,6 +1379,7 @@ pub(crate) fn session_new(
         effort: how.effort,
         fast: how.fast,
         role,
+        interactive: false,
     };
     Ok(core.session_new(&project, &task, &options)?)
 }
@@ -1875,6 +1877,18 @@ pub(crate) fn claude_terminal_resize(
 #[tauri::command]
 pub(crate) fn claude_terminal_close(core: CoreState<'_>, id: i64) {
     core.claude_terminal_close(id);
+}
+
+/// Shows an interactive helper's terminal as it stands; it is typed into and resized as a
+/// Claude Code screen is. Async for the same reason as [`terminal_open`].
+#[tauri::command]
+pub(crate) async fn helper_terminal_open(
+    core: CoreState<'_>,
+    id: i64,
+    cols: u16,
+    rows: u16,
+) -> Command<TerminalOpened> {
+    Ok(core.helper_terminal_open(id, cols, rows)?)
 }
 
 #[tauri::command]

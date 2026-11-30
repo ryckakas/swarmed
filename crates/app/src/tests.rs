@@ -469,6 +469,11 @@ fn claude_code_in_a_terminal(app: &App, id: &Value, size: &Value) {
         assert!(answer.is_ok() || answer == gone, "{command}: {answer:?}");
     }
     app.ok("claude_terminal_close", json!({ "id": id }));
+    // A session that is no interactive helper has no helper's terminal to show.
+    assert_eq!(
+        app.invoke("helper_terminal_open", size.clone()),
+        Err(json!("that session is no interactive helper"))
+    );
     // One Swarmed refuses is not opened this way either.
     open["command"] = json!("cd");
     assert_eq!(
@@ -875,7 +880,7 @@ fn the_ui_can_deny_interrupt_and_remove() {
     let size = json!({ "id": id, "cols": 80, "rows": 24 });
     assert_eq!(
         app.ok("terminal_open", size.clone()),
-        json!({ "replay": "", "end": 0, "run": 0 })
+        json!({ "replay": "", "end": 0, "run": 0, "ended": false })
     );
     app.ok("terminal_write", json!({ "id": id, "data": "true\n" }));
     app.ok("terminal_resize", size.clone());

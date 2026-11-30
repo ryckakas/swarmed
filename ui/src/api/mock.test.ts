@@ -557,12 +557,45 @@ describe("the mock's terminal", () => {
             offsets.push(output.offset);
             printed += output.data;
         });
-        expect(await api.terminalOpen(1, 80, 24)).toEqual({ replay: "", end: 0, run: 0 });
+        expect(await api.terminalOpen(1, 80, 24)).toEqual({
+            replay: "",
+            end: 0,
+            run: 0,
+            ended: false,
+        });
         await expect.poll(() => printed).not.toBe("");
         await api.terminalWrite(1, "ls");
         expect(offsets).toEqual([0, printed.length - 2]);
         const again = await api.terminalOpen(1, 80, 24);
-        expect(again).toEqual({ replay: printed, end: printed.length, run: 0 });
+        expect(again).toEqual({ replay: printed, end: printed.length, run: 0, ended: false });
+    });
+
+    it("starts an interactive helper that waits in its terminal, then reports once allowed", async () => {
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "helper");
+        const helperOf = async () => {
+            const tasks = (await api.overview()).flatMap((project) => project.tasks);
+            return tasks.flatMap((task) => task.sessions).find((session) => session.interactive);
+        };
+        await expect.poll(helperOf).toBeDefined();
+        const helper = await helperOf();
+        expect(helper).toMatchObject({ parent: 3, spawned: true, status: "waiting" });
+        const id = helper?.id ?? 0;
+        const opened = await api.helperTerminalOpen(id, 80, 24);
+        expect(opened.ended).toBe(false);
+        expect(opened.replay).toContain("Do you want to let Claude read this artifact?");
+        await expect(api.helperTerminalOpen(3, 80, 24)).rejects.toThrow("no interactive helper");
+        await api.claudeTerminalWrite(id, "\r");
+        const reported = () =>
+            heard.some(
+                ({ session_id, event }) =>
+                    session_id === 3 && event.type === "user_message" && event.from_session === id,
+            );
+        await expect.poll(reported, { timeout: 3000 }).toBe(true);
+        const statuses = heard.filter((event) => event.session_id === id).map((e) => e.status);
+        expect(statuses).toEqual(["working", "idle"]);
     });
 
     it("shows a Claude Code again on the same command, and another run on another", async () => {

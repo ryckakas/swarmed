@@ -501,6 +501,12 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE sessions ADD COLUMN closed_by TEXT;
 ",
+    // An interactive helper (`helpers.rs`): Claude Code run with its own screen, in a terminal
+    // of the session's own, rather than headless. Set when another session's agent starts it,
+    // never changed.
+    "
+    ALTER TABLE sessions ADD COLUMN interactive INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

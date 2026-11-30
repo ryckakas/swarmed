@@ -469,6 +469,7 @@ pub(crate) mod tests {
             background: crate::BackgroundCount::default(),
             highlight: None,
             snoozed_until: None,
+            interactive: false,
         }
     }
 

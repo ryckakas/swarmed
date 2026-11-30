@@ -197,7 +197,8 @@ into one feature's details has them moved to that module.
   does (their choice, so that looking costs nothing; keep it so). `docs/coding-agents.md` says
   how fresh the figures are because of it (`account_usage.rs`).
 - **Only the user's eyes:** Claude Code's screens (`AgentEvent::Screen`), the Claude Code opened
-  in a session's terminal, what a background command printed (`background.rs`), an image a tool
+  in a session's terminal, an interactive helper's terminal and what its hooks were handed
+  (`helpers.rs`), what a background command printed (`background.rs`), an image a tool
   returned (`returned.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
   logged, or handed to an agent, another session, a fork, the cloud or search.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent

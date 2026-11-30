@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
+pub(crate) use self::claude::hook_said;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub use self::fake::FakeBackend;
 use crate::error::Result;
@@ -756,6 +757,14 @@ pub enum AgentEvent {
         /// The end of what the process wrote to stderr.
         stderr: String,
     },
+    /// An interactive helper (`helpers.rs`) is at work in its terminal, or waits there for the
+    /// user: a permission prompt, a question, or whether to trust the folder. Recorded by the
+    /// core from what Claude Code's hooks say; nothing of its screen is in it. The end of its
+    /// turn is an [`AgentEvent::TurnDone`], and its end an [`AgentEvent::Exited`].
+    HelperState {
+        /// It waits for the user, rather than working.
+        waiting: bool,
+    },
     /// Something the agent left running behind its turn, such as a command it put in the
     /// background: reported when it starts and again when it ends.
     Background {
@@ -1197,6 +1206,68 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
     /// has a screen only there; `None` for an agent Swarmed opens no screen of.
     fn interactive(&self) -> Option<PathBuf> {
         None
+    }
+
+    /// Whether the agent can run interactive helpers (`helpers.rs`): [`AgentBackend::helper`]
+    /// gives what starts one.
+    fn offers_helpers(&self) -> bool {
+        false
+    }
+
+    /// What one of an interactive helper's hooks says of its work (`helpers.rs`), read from
+    /// what Swarmed's tool server passed on of it, which `hook_said` picked out of the hook's
+    /// input. `None` for a hook that says nothing Swarmed follows, or an agent with no helpers.
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        let _: &Value = said;
+        None
+    }
+
+    /// What runs an interactive helper (`helpers.rs`) on this agent: the agent with its own
+    /// screen, started with all `spec` holds and `prompt` as its first message, running `hook`
+    /// on each of its hooks that says how its work stands. `None` for an agent that has no
+    /// such mode, or whose hooks Swarmed does not know.
+    fn helper(&self, spec: &SessionSpec, prompt: &str, hook: &str) -> Option<Result<HelperLaunch>> {
+        let _: (&SessionSpec, &str, &str) = (spec, prompt, hook);
+        None
+    }
+}
+
+/// What one of an interactive helper's hooks says of its work (`helpers.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperHeard {
+    /// It started: anything asked before it, such as trusting the folder, is answered.
+    Started,
+    /// A turn began, with a message the user typed or the first prompt.
+    TurnBegan,
+    /// It works on, a tool having run.
+    Works,
+    /// It waits for the user: a permission prompt, a question or a plan to approve.
+    Waits,
+    /// Its turn ended, or it has been waiting at its prompt long enough to say so.
+    TurnEnded,
+}
+
+/// What starts an interactive helper in a terminal: a program with its arguments and the
+/// variables it gets, and what it holds until it has ended, such as the file its MCP servers
+/// are written in.
+pub struct HelperLaunch {
+    /// The executable.
+    pub program: PathBuf,
+    /// Its arguments.
+    pub args: Vec<String>,
+    /// The variables it gets on top of the user's own, without any that decide how it signs
+    /// in.
+    pub env: Vec<(String, String)>,
+    /// Dropped once the program has ended.
+    pub held: Box<dyn std::any::Any + Send>,
+}
+
+impl fmt::Debug for HelperLaunch {
+    /// Names the program only: the arguments hold the prompt, the variables the task's own.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HelperLaunch")
+            .field("program", &self.program)
+            .finish_non_exhaustive()
     }
 }
 

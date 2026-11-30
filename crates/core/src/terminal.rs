@@ -8,7 +8,9 @@
 //! A session on Claude Code can also open Claude Code itself in a terminal of its own, on the
 //! screen of a command that has one only there, such as `/vim`. It runs as the user would
 //! start it, with their own sign-in, and nothing it shows is given to the agent: a screen such
-//! as `/usage-credits` shows a balance and card digits.
+//! as `/usage-credits` shows a balance and card digits. An interactive helper (`helpers.rs`)
+//! runs in that same terminal of its session's, started by the core rather than opened by a
+//! front end, and is kept with its last screen once it has ended, for the user to read.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -63,6 +65,9 @@ pub struct TerminalOpened {
     pub end: u64,
     /// Which run of the terminal this is: only output of the same run belongs to it.
     pub run: u64,
+    /// What ran there has ended: `replay` is all it printed, and nothing follows. Only a
+    /// terminal kept once it ended says so (`Terminals::start`); any other is gone by then.
+    pub ended: bool,
 }
 
 /// What a terminal has printed: all of it for redrawing, and what the agent has not seen.
@@ -94,6 +99,7 @@ impl Log {
             replay: self.replay.clone(),
             end: self.end,
             run,
+            ended: false,
         }
     }
 }
@@ -130,15 +136,27 @@ pub(crate) enum Program {
     },
 }
 
+/// What a run of a terminal is, apart from the program it starts.
+struct Run {
+    session_id: i64,
+    program: Option<Program>,
+    keeps_ended: bool,
+}
+
 /// A running shell: the way to reach it, and what it has printed.
 struct Terminal {
     /// Tells this shell apart from one opened later for the same session.
     run: u64,
-    /// What it runs.
-    program: Program,
+    /// What it runs; `None` for a program the core started (`Terminals::start`), which no
+    /// front end opens.
+    program: Option<Program>,
     /// Dropping this ends the shell.
     input: mpsc::UnboundedSender<Input>,
     log: Arc<Mutex<Log>>,
+    /// It stays once what runs there has ended, until it is closed, for its last screen.
+    keeps_ended: bool,
+    /// What ran there has ended, in one that stays.
+    ended: bool,
 }
 
 /// Every session's terminal, and the channel their output is published on.
@@ -171,17 +189,17 @@ fn failed(reason: impl fmt::Display) -> Error {
     Error::Terminal(reason.to_string())
 }
 
-fn size(cols: u16, rows: u16) -> Size {
+pub(crate) fn size(cols: u16, rows: u16) -> Size {
     Size::new(rows.max(2), cols.max(10))
 }
 
-/// Starts `program` in `cwd` on a new pseudo-terminal, and returns a hold on the program's
+/// Starts `command` in `cwd` on a new pseudo-terminal, and returns a hold on the program's
 /// side of it too, for [`pump`] to keep open.
-fn start_in(cwd: &Path, size: Size, program: &Program) -> Result<(Pty, OwnedFd, Child)> {
+fn start_in(cwd: &Path, size: Size, command: Command) -> Result<(Pty, OwnedFd, Child)> {
     let (pty, pts) = pty_process::open().map_err(failed)?;
     pty.resize(size).map_err(failed)?;
     let slave = pts.as_fd().try_clone_to_owned().map_err(failed)?;
-    let child = command(program)
+    let child = command
         .current_dir(cwd)
         .env("TERM", "xterm-256color")
         // The terminal draws 24-bit colour, and tools on macOS colour nothing unless asked.
@@ -203,12 +221,18 @@ fn command(program: &Program) -> Command {
             Command::new(shell).arg("-l")
         }
         Program::Claude { program, command } => {
-            let started = Command::new(program)
-                .arg(command)
-                .env("PATH", crate::shellenv::path());
-            claude_variables().fold(started, Command::env_remove)
+            let started = Command::new(program).arg(command);
+            as_the_users(started)
         }
     }
+}
+
+/// `command` with the `PATH` a shell would give it, and none of the variables of Swarmed's
+/// own that would decide how Claude Code signs in or behaves: no credential, and no mark of a
+/// Claude Code that Swarmed itself may have been started from.
+pub(crate) fn as_the_users(command: Command) -> Command {
+    let started = command.env("PATH", crate::shellenv::path());
+    claude_variables().fold(started, Command::env_remove)
 }
 
 /// The variables of this process that would decide how Claude Code signs in or behaves.
@@ -219,19 +243,26 @@ fn claude_variables() -> impl Iterator<Item = OsString> {
     })
 }
 
+/// What a program started in a terminal holds until it has ended, such as a file it reads.
+pub(crate) type Held = Box<dyn std::any::Any + Send>;
+
 /// Passes on what is typed until the terminal is closed or the program has ended. Owns the
-/// program: when this ends, it is killed if it is still there, and `_gone` is let go of, which
-/// tells [`pump`] either way.
+/// program, and what it holds: when this ends, it is killed if it is still there, and `gone`
+/// is told its exit code if it ended by itself, or let go of, which tells [`pump`] either way.
 async fn feed(
     mut writer: OwnedWritePty,
     mut input: mpsc::UnboundedReceiver<Input>,
-    mut child: Child,
-    _gone: oneshot::Sender<()>,
+    (mut child, _held): (Child, Held),
+    gone: oneshot::Sender<Option<i32>>,
 ) {
     loop {
         let typed = tokio::select! {
             typed = input.recv() => typed,
-            _ = child.wait() => None,
+            status = child.wait() => {
+                // Nobody waiting only means the terminal is no longer followed.
+                gone.send(status.ok().and_then(|status| status.code())).ok();
+                return;
+            }
         };
         let written = match typed {
             Some(Input::Typed(text)) => writer.write_all(text.as_bytes()).await.is_ok(),
@@ -252,6 +283,8 @@ struct Printing {
     log: Arc<Mutex<Log>>,
     /// Bytes read that end in the middle of a character.
     pending: Vec<u8>,
+    /// Who is told that the run ended, and its exit code if it ended by itself.
+    ended: Option<oneshot::Sender<Option<i32>>>,
 }
 
 impl Printing {
@@ -270,9 +303,13 @@ impl Printing {
         self.terminals.publish(output);
     }
 
-    /// Publishes that the run has ended, and forgets the terminal, unless another run has
-    /// taken its place.
-    fn end(self) {
+    /// Publishes that the run has ended, and forgets the terminal, or keeps it ended if it is
+    /// one that stays, unless another run has taken its place. Whoever follows the run is told
+    /// either way, with `code`.
+    fn end(mut self, code: Option<i32>) {
+        if let Some(ended) = self.ended.take() {
+            ended.send(code).ok();
+        }
         let ended = TerminalOutput {
             session_id: self.session_id,
             data: String::new(),
@@ -281,12 +318,17 @@ impl Printing {
             run: self.run,
         };
         let mut open = lock(&self.terminals.open);
-        let current = open.get(&self.session_id);
-        if current.is_some_and(|terminal| terminal.run == self.run) {
+        let current = open.get_mut(&self.session_id);
+        let Some(terminal) = current.filter(|terminal| terminal.run == self.run) else {
+            return;
+        };
+        if terminal.keeps_ended {
+            terminal.ended = true;
+        } else {
             open.remove(&self.session_id);
-            // An error only means nobody is listening right now.
-            self.terminals.bus.send(ended).ok();
         }
+        // An error only means nobody is listening right now.
+        self.terminals.bus.send(ended).ok();
     }
 }
 
@@ -302,13 +344,17 @@ impl Printing {
 async fn pump(
     mut printing: Printing,
     (mut reader, slave): (OwnedReadPty, OwnedFd),
-    mut gone: oneshot::Receiver<()>,
+    mut gone: oneshot::Receiver<Option<i32>>,
 ) {
     let mut buffer = [0_u8; 8192];
+    let mut code = None;
     loop {
         let read = tokio::select! {
             read = reader.read(&mut buffer) => read,
-            _ = &mut gone => break,
+            ended = &mut gone => {
+                code = Some(ended.ok().flatten());
+                break;
+            }
         };
         match read {
             Ok(read) if read > 0 => printing.print(&buffer[..read]),
@@ -321,7 +367,17 @@ async fn pump(
         printing.print(&buffer[..read]);
     }
     drop(slave);
-    printing.end();
+    // A terminal that stopped answering before its program was heard to end is given a
+    // moment for its exit code.
+    let code = match code {
+        Some(code) => code,
+        None => tokio::time::timeout(LAST_WORDS, gone)
+            .await
+            .ok()
+            .and_then(std::result::Result::ok)
+            .flatten(),
+    };
+    printing.end(code);
 }
 
 /// Takes the text at the start of `bytes`, leaving a character that is still arriving.
@@ -427,37 +483,112 @@ impl Terminals {
     ) -> Result<TerminalOpened> {
         let mut open = lock(&self.open);
         let running = open.get(&session_id);
-        if let Some(terminal) = running.filter(|terminal| terminal.program == *program) {
+        let same = |terminal: &&Terminal| terminal.program.as_ref() == Some(program);
+        if let Some(terminal) = running.filter(same) {
             terminal.input.send(Input::Resized(size)).ok();
             return Ok(lock(&terminal.log).opened(terminal.run));
         }
-        let (pty, slave, child) = start_in(cwd, size, program)?;
+        let run = Run {
+            session_id,
+            program: Some(program.clone()),
+            keeps_ended: false,
+        };
+        let started = self.begin(
+            &mut open,
+            run,
+            (cwd, size),
+            (command(program), Box::new(())),
+        )?;
+        Ok(TerminalOpened {
+            run: started.0,
+            ..TerminalOpened::default()
+        })
+    }
+
+    /// Starts `command` in `cwd` as the terminal of `session_id`, in the place of whatever
+    /// runs there, holding `held` until it has ended. Unlike one a front end opens, it is
+    /// kept once it has ended, with what it printed, until it is closed ([`Terminals::close`]).
+    /// Returns which run it is, and what is told once it has ended, with its exit code if it
+    /// ended by itself.
+    ///
+    /// Must be called from within a tokio runtime.
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        session_id: i64,
+        (cwd, size): (&Path, Size),
+        (command, held): (Command, Held),
+    ) -> Result<(u64, oneshot::Receiver<Option<i32>>)> {
+        let mut open = lock(&self.open);
+        let run = Run {
+            session_id,
+            program: None,
+            keeps_ended: true,
+        };
+        self.begin(&mut open, run, (cwd, size), (command, held))
+    }
+
+    /// Starts a run of a terminal in the place of whatever runs there, under the lock on the
+    /// open terminals, and sets it publishing what it prints.
+    fn begin(
+        self: &Arc<Self>,
+        open: &mut HashMap<i64, Terminal>,
+        what: Run,
+        (cwd, size): (&Path, Size),
+        (command, held): (Command, Held),
+    ) -> Result<(u64, oneshot::Receiver<Option<i32>>)> {
+        let (pty, slave, child) = start_in(cwd, size, command)?;
         let (reader, writer) = pty.into_split();
         let (input, typed) = mpsc::unbounded_channel();
         let log = Arc::<Mutex<Log>>::default();
         let run = self.runs.fetch_add(1, Ordering::Relaxed);
         let terminal = Terminal {
             run,
-            program: program.clone(),
+            program: what.program,
             input,
             log: Arc::clone(&log),
+            keeps_ended: what.keeps_ended,
+            ended: false,
         };
         // One this takes the place of ends, as its way in is dropped.
-        open.insert(session_id, terminal);
+        open.insert(what.session_id, terminal);
         let (gone, is_gone) = oneshot::channel();
-        drop(tokio::spawn(feed(writer, typed, child, gone)));
+        drop(tokio::spawn(feed(writer, typed, (child, held), gone)));
+        let (ended, is_ended) = oneshot::channel();
         let printing = Printing {
             terminals: Arc::clone(self),
-            session_id,
+            session_id: what.session_id,
             run,
             log,
             pending: vec![],
+            ended: Some(ended),
         };
         drop(tokio::spawn(pump(printing, (reader, slave), is_gone)));
+        Ok((run, is_ended))
+    }
+
+    /// The terminal of `session_id` as it stands, told its size if it still runs: what it
+    /// printed, and whether what ran there has ended. Starts nothing.
+    pub(crate) fn attach(&self, session_id: i64, size: Size) -> Result<TerminalOpened> {
+        let open = lock(&self.open);
+        let terminal = open
+            .get(&session_id)
+            .ok_or(Error::TerminalNotOpen(session_id))?;
+        if !terminal.ended {
+            terminal.input.send(Input::Resized(size)).ok();
+        }
+        let opened = lock(&terminal.log).opened(terminal.run);
         Ok(TerminalOpened {
-            run,
-            ..TerminalOpened::default()
+            ended: terminal.ended,
+            ..opened
         })
+    }
+
+    /// Whether the terminal of `session_id` runs something its front ends did not open
+    /// (`Terminals::start`), still or ended.
+    pub(crate) fn runs_started(&self, session_id: i64) -> bool {
+        let open = lock(&self.open);
+        open.get(&session_id)
+            .is_some_and(|terminal| terminal.program.is_none())
     }
 
     /// What the session's terminal printed since this was last asked, as plain text, and
@@ -550,7 +681,8 @@ impl Core {
     ) -> Result<TerminalOpened> {
         let session = self.session(session_id)?;
         let refused = || Error::NoClaudeScreen(command.to_string());
-        if !crate::commands::opens_its_screen(&session.agent, command) {
+        // A helper's terminal is its own Claude Code, which a screen would take the place of.
+        if session.interactive || !crate::commands::opens_its_screen(&session.agent, command) {
             return Err(refused());
         }
         let backend = self.agents_now().backend(&session.agent)?;
@@ -576,9 +708,12 @@ impl Core {
             .send(session_id, Input::Resized(size(cols, rows)))
     }
 
-    /// Ends the Claude Code the session opened. Does nothing if there is none.
+    /// Ends the Claude Code the session opened. Does nothing if there is none, or if what runs
+    /// there is an interactive helper, which only closing its session ends (`helpers.rs`).
     pub fn claude_terminal_close(&self, session_id: i64) {
-        self.claude_terminals.close(session_id);
+        if !self.claude_terminals.runs_started(session_id) {
+            self.claude_terminals.close(session_id);
+        }
     }
 
     /// What every Claude Code the sessions opened prints, from now on, and when each ends.
@@ -730,6 +865,31 @@ mod tests {
         let whole = |seen: &String| seen.contains("last words");
         assert!(printed.iter().all(whole), "{printed:?}");
         assert_eq!(terminals.take_unshared(0), "");
+    }
+
+    #[tokio::test]
+    async fn a_started_program_is_kept_with_its_last_screen_and_its_exit_code_once_it_ends() {
+        let terminals = Arc::<Terminals>::default();
+        let mut output = terminals.bus.subscribe();
+        let script = Command::new("/bin/sh").args(["-c", "printf 'done here'; exit 4"]);
+        let at = (Path::new("/"), size(80, 24));
+        let (run, ended) = terminals
+            .start(9, at, (script, Box::new(())))
+            .expect("starts");
+        assert_eq!(ended.await.expect("told"), Some(4));
+        let printed = all_of_a_run(&mut output, (9, run)).await;
+        assert!(printed.contains("done here"), "{printed}");
+        assert!(terminals.runs_started(9));
+        let opened = terminals.attach(9, size(100, 30)).expect("kept");
+        assert!(opened.ended && opened.replay.contains("done here"));
+        // A screen a front end opens does not take its place, nor is it typed into.
+        let typed = terminals.send(9, Input::Typed("q".to_string()));
+        assert!(matches!(typed, Err(Error::TerminalNotOpen(9))));
+        terminals.close(9);
+        assert!(matches!(
+            terminals.attach(9, size(80, 24)),
+            Err(Error::TerminalNotOpen(9))
+        ));
     }
 
     #[test]

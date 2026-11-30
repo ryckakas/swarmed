@@ -319,9 +319,12 @@ function ClosedWorker({ line }: { line: WorkerLine }) {
             </span>
             {elsewhere && <PullBadge project={elsewhere.project} task={elsewhere.task} />}
             {line.parent !== null && <ParentLink id={line.parent} />}
-            <button type="button" className="closed-reopen" onClick={() => void reopen()}>
-                {words.reopen}
-            </button>
+            {/* An interactive helper's Claude Code is not started again. */}
+            {!session.interactive && (
+                <button type="button" className="closed-reopen" onClick={() => void reopen()}>
+                    {words.reopen}
+                </button>
+            )}
         </li>
     );
 }

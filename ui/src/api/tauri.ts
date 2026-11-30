@@ -375,6 +375,8 @@ export const tauriApi: Api = {
     claudeTerminalWrite: (id, data) => invoke("claude_terminal_write", { id, data }),
     claudeTerminalResize: (id, cols, rows) => invoke("claude_terminal_resize", { id, cols, rows }),
     claudeTerminalClose: (id) => invoke("claude_terminal_close", { id }),
+    helperTerminalOpen: (id, cols, rows) =>
+        invoke<TerminalOpened>("helper_terminal_open", { id, cols, rows }),
     onClaudeTerminalOutput: (listener) =>
         listen<TerminalOutput>("claude-terminal-output", (event) => listener(event.payload)),
     statusLine: (id) => invoke<string | null>("status_line", { id }),
