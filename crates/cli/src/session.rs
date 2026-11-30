@@ -1093,6 +1093,17 @@ fn said(event: &AgentEvent) -> Option<String> {
     Some(format!("> {from}{text}"))
 }
 
+/// The first line of `text` that is not blank, with `…` after it when more follows.
+fn first_line(text: &str) -> String {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.next().unwrap_or_default();
+    if lines.next().is_some() {
+        format!("{first} …")
+    } else {
+        first.to_string()
+    }
+}
+
 /// The line an event is shown as, or `None` for events not worth a line.
 pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
     match event {
@@ -1121,6 +1132,8 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
             ))
         }
         AgentEvent::Text { text } => Some(text.clone()),
+        // Only that it thought, and how it started: the rest is for the app to unfold.
+        AgentEvent::Thinking { text } => Some(format!("∴ {}", first_line(text))),
         AgentEvent::Suggestion { text } => Some(format!("↳ suggested next: {text}")),
         // The plan is printed in full with the question that follows.
         AgentEvent::ToolUse { name, .. } if name == PLAN_TOOL => None,
@@ -1529,6 +1542,17 @@ mod tests {
         // Anything else is the turn still going.
         let text = AgentEvent::Text { text: "hi".into() };
         assert!(ending(&text).is_none());
+    }
+
+    #[test]
+    fn thinking_shows_as_its_first_line() {
+        let thought = AgentEvent::Thinking {
+            text: "\n\nThe flaky test first.\nThen the rest.".into(),
+        };
+        assert_eq!(
+            describe(&thought).as_deref(),
+            Some("∴ The flaky test first. …")
+        );
     }
 
     #[test]

@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **What the model thought shows in the conversation, folded.** Claude Code's thinking, where
+  the model shows it, and the thoughts an ACP agent such as Cursor or Codex sends apart from its
+  reply show under a **Thought** line you press to read.
+  A reply that starts with reasoning in tags of its own, such as `<think>` or a
+  `<contemplator>` your own rules ask for, shows that part folded the same way, and the reply
+  out of its `<final_answer>` tag.
+
 ## [0.4.17] - 2026-11-30
 
 ### Added

@@ -412,6 +412,14 @@ pub enum AgentEvent {
         /// The next few characters.
         text: String,
     },
+    /// What the model thought before it said or did what follows, where the agent passes its
+    /// reasoning on: Claude Code's thinking blocks, an ACP agent's thought chunks. Front ends
+    /// show it folded away. It is the model's, not what it said: nothing hands it on to
+    /// another session, a fork or a title.
+    Thinking {
+        /// Markdown text.
+        text: String,
+    },
     /// The tokens the turn under way has used so far, across its requests, and which way they
     /// go now. Published as they change and never stored, like [`AgentEvent::TextDelta`]: the
     /// turn's end records its totals. A sub-agent's are its own, under [`AgentEvent::Sub`].

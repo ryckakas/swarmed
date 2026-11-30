@@ -113,6 +113,7 @@ impl SessionStatus {
             AgentEvent::UserMessage { .. } => Some(Self::Working),
             AgentEvent::HelperState { waiting } => Some(Self::busy(*waiting)),
             AgentEvent::Text { .. }
+            | AgentEvent::Thinking { .. }
             | AgentEvent::ToolUse { .. }
             | AgentEvent::ToolResult { .. }
             | AgentEvent::PermissionRequest { .. }
