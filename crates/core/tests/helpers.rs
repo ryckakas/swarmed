@@ -373,20 +373,25 @@ async fn an_agent_without_a_screen_or_a_command_that_ends_starts_no_helper() {
     // Neither left a session behind.
     let sessions = command.sessions("demo", "one").expect("lists");
     assert!(sessions.iter().all(|session| !session.interactive));
-    // Nor is a session the command runs told of helpers it cannot start.
+    // A session the command runs is told to use its own Artifact tools, never of helpers it
+    // cannot start.
     command
         .session_start(parent.id, swarmed_core::agent::Auth::Subscription)
         .expect("starts");
     let guided = backend.guided.lock().expect("not poisoned").clone();
+    let told = guided.first().expect("started");
     assert!(
-        guided
-            .iter()
-            .all(|text| !text.contains("# claude.ai artifacts"))
+        told.contains("Swarmed turns on Claude Code's `Artifact` tools"),
+        "{told}"
+    );
+    assert!(
+        !told.contains("`spawn_session` with `interactive`"),
+        "{told}"
     );
 }
 
 #[tokio::test]
-async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
+async fn a_session_in_the_window_is_told_to_use_artifact_and_a_helper_only_without_it() {
     let fx = fixture();
     let (core, backend) = helping(&fx, "sleep 30").await;
     let session = core
@@ -396,7 +401,10 @@ async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
         .expect("starts");
     let guided = backend.guided.lock().expect("not poisoned").clone();
     let told = guided.first().expect("started");
-    assert!(told.contains("# claude.ai artifacts"), "{told}");
+    let artifact = told.find("Swarmed turns on Claude Code's `Artifact` tools");
+    let helper = told.find("If you have no `Artifact` tool, say so");
+    assert!(artifact.is_some() && helper.is_some(), "{told}");
+    assert!(artifact < helper, "the tool comes first: {told}");
     assert!(
         told.contains("`spawn_session` with `interactive`"),
         "{told}"

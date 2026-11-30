@@ -1,7 +1,10 @@
 //! Interactive helpers: a session another session's agent starts (`spawn_session` with
 //! `interactive`) that runs Claude Code with its own screen rather than headless, for one job
-//! that needs a tool Claude Code offers only there. Today that is `Artifact`, which reads and
-//! publishes claude.ai artifacts by their link, and which no `claude -p` run is offered.
+//! that needs a tool Claude Code offers only there. They were made for `Artifact`, which reads
+//! and publishes claude.ai artifacts by their link. Swarmed now turns that on in headless runs
+//! (`CLAUDE_CODE_ARTIFACT`, `agent/claude.rs`), and a Claude Code session is told to use it
+//! first: a helper is the way left where its account or version does not offer it headless,
+//! and for any other tool offered only with Claude Code's own screen.
 //!
 //! Headless stays the way every other session runs: the transcript, messages in the middle of a
 //! turn and the supervision of permission requests rest on flags that work only with `-p`. A
@@ -34,8 +37,8 @@
 //!   Claude Code ends, or that the user closes, is reported to its parent by Swarmed, so that it
 //!   does not wait for good. Messages to a helper are refused: what is typed into its terminal
 //!   is the user's, and a message typed there could answer a prompt the user was asked.
-//! - **Removable.** Should Claude Code offer `Artifact` headless one day, the option stays only
-//!   for whatever else is interactive-only.
+//! - **Kept for now.** With `Artifact` headless, a helper is rarely needed for it; it stays for
+//!   where that is not offered, and for whatever else is interactive-only.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -196,17 +199,22 @@ more in your terminal, or close you."
     )
 }
 
-/// What a session that can start interactive helpers is told of claude.ai artifacts, which it
-/// cannot open itself.
+/// What a Claude Code session is told of claude.ai artifacts: Swarmed turns its `Artifact`
+/// tools on (`agent/claude.rs`), which it uses before anything else.
 const ARTIFACTS: &str = "# claude.ai artifacts
 
-You have no `Artifact` tool: Claude Code offers it only interactively, and this session runs \
-headless. A `claude.ai/artifact/…` link that is not a Claude Doc cannot be read or published \
-from here: not with the browser, which claude.ai turns away, nor with a connector. Say so in \
-your first reply, and offer an interactive helper: `spawn_session` with `interactive`, whose \
-prompt says what to read or publish, and where in the worktree to save a copy. It runs Claude \
-Code in a terminal the user watches and answers, and reports back to you with what it did. To \
-publish a change, edit the saved copy, then start a helper to publish it to the same link.";
+Swarmed turns on Claude Code's `Artifact` tools in this session, where the user's account and \
+Claude Code's version offer them. Read, comment on and publish a `claude.ai/artifact/…` link \
+with `Artifact`, `ArtifactComments` and `ArtifactData`: not with the browser, which claude.ai \
+turns away, nor with a connector.";
+
+/// What it is told on top where it can start an interactive helper: the way left when it has
+/// no such tools.
+const ARTIFACTS_WITHOUT_THE_TOOL: &str = " If you have no `Artifact` tool, say so in your first \
+reply and offer an interactive helper instead: `spawn_session` with `interactive`, whose prompt \
+says what to read or publish, and where in the worktree to save a copy. It runs Claude Code \
+with its own screen, which offers `Artifact`, in a terminal the user watches and answers, and \
+reports back to you with what it did.";
 
 /// A word for a POSIX shell that reads back as `word` and nothing else.
 fn shell_word(word: &str) -> String {
@@ -492,19 +500,26 @@ impl Core {
         }
     }
 
-    /// What a session on `agent` is told of interactive helpers: being one, when it works for
-    /// `helper_of`; else, when its agent can run them and this Swarmed stays to show them, what
-    /// one is for.
+    /// What a session on `agent` is told of interactive helpers and the tools they stand in
+    /// for: being one, when it works for `helper_of`; else, on Claude Code (the agent that
+    /// offers helpers, whose headless runs Swarmed turns `Artifact` on in), to use `Artifact`
+    /// for claude.ai artifacts, and a helper where it has none, if one can be started here.
     pub(crate) fn helpers_guidance(&self, agent: &str, helper_of: Option<i64>) -> Option<String> {
         if let Some(parent) = helper_of {
             return Some(helper_section(parent));
         }
-        // A command that ends with its turn starts no helper (`helper_spawn_said`).
-        if !self.stays {
+        let backend = self.agents_now().backend(agent).ok()?;
+        if !backend.offers_helpers() {
             return None;
         }
-        let backend = self.agents_now().backend(agent).ok()?;
-        backend.offers_helpers().then(|| ARTIFACTS.to_string())
+        // A command that ends with its turn starts no helper (`helper_spawn_said`).
+        let fallback = self.stays && self.tool_server.is_some();
+        let fallback = if fallback {
+            ARTIFACTS_WITHOUT_THE_TOOL
+        } else {
+            ""
+        };
+        Some(format!("{ARTIFACTS}{fallback}"))
     }
 }
 

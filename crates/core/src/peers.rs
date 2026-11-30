@@ -79,7 +79,8 @@ of the work that can go on beside you. It shares your files, so give it a part t
 collide with what you are editing. It works for you, and is told to report back to you with \
 `send_message` when it is done; you do not have to wait for it. With `interactive`, it is a \
 helper that runs Claude Code in a terminal the user watches, only for a tool your session \
-lacks that Claude Code offers only interactively, such as `Artifact`.
+lacks that Claude Code offers only with its own screen, such as `Artifact` where your session \
+has none.
 - `start_task`: start a new task, with a branch, worktree and session of its own, for work that \
 needs a branch of its own: a separate change, a fix to another pull request, the next pull \
 request of a stack. Its session gets your prompt once the task is set up, works for you, and \

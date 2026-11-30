@@ -1446,7 +1446,8 @@ impl Core {
         let sessions = self.tool_server.as_ref().map(|_| peers::INSTRUCTIONS);
         // Handed over through the tool server, so only worth naming when there is one.
         let skills = sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path));
-        let helpers = sessions.and_then(|_| self.helpers_guidance(agent, helper_of));
+        // Not only with session tools: it tells Claude Code to use its `Artifact` tools.
+        let helpers = self.helpers_guidance(agent, helper_of);
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
         let browser = browser.map(browser::instructions);
         let parts = [

@@ -1,10 +1,12 @@
 //! Drives the installed Claude Code CLI over its line-delimited JSON protocol.
 //!
 //! The protocol has no published specification, so this is the only module that knows its
-//! shapes. Parsing is deliberately loose: unknown message types become [`AgentEvent::Other`]
+//! shapes. A headless run is started with Claude Code's `Artifact` tools turned on
+//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen. Parsing is deliberately loose: unknown message types become [`AgentEvent::Other`]
 //! and missing fields fall back to defaults, because the CLI changes often.
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -415,6 +417,19 @@ fn mcp_config(servers: &[McpServer]) -> Option<String> {
     (!by_name.is_empty()).then(|| json!({ "mcpServers": by_name }).to_string())
 }
 
+/// The variable that has a headless Claude Code offer its `Artifact` tools (`Artifact`,
+/// `ArtifactComments`, `ArtifactData`), which read, comment on and publish claude.ai artifacts
+/// by their link, where the user's account allows them. Without it they come only with its own
+/// screen, which is what interactive helpers were first made for (`helpers.rs`).
+const ARTIFACT_ENV: &str = "CLAUDE_CODE_ARTIFACT";
+
+/// The value of [`ARTIFACT_ENV`] a headless Claude Code is given: `own`, the one Swarmed itself
+/// was started with, if any, so that `0` there turns the tools off; else `1`. The child gets it
+/// set explicitly, since `apply_auth` takes every inherited `CLAUDE` variable away.
+fn artifact_flag(own: Option<OsString>) -> OsString {
+    own.unwrap_or_else(|| OsString::from("1"))
+}
+
 /// Shapes the child's environment for the chosen credentials.
 fn apply_auth(command: &mut Command, auth: &Auth) {
     if matches!(auth, Auth::Inherit) {
@@ -519,6 +534,7 @@ impl AgentBackend for ClaudeBackend {
         let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
         command.envs(given.map(|(name, value)| (name, value)));
         apply_auth(&mut command, &spec.auth);
+        command.env(ARTIFACT_ENV, artifact_flag(std::env::var_os(ARTIFACT_ENV)));
 
         let mut child = command.spawn().map_err(|error| self.not_started(error))?;
         let pid = child.id();
@@ -1515,6 +1531,16 @@ fn tail(text: &str, max_chars: usize) -> String {
     text.chars().skip(count.saturating_sub(max_chars)).collect()
 }
 
+/// Waits until the agent of `handle` has said it exited, or said nothing more.
+#[cfg(test)]
+async fn until_exited(handle: &mut AgentHandle) {
+    while let Some(event) = handle.events.recv().await {
+        if matches!(event, AgentEvent::Exited { .. }) {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -2242,6 +2268,36 @@ mod tests {
         );
         assert!(!args.contains("mcpServers"), "{args}");
         assert!(!args.contains("--append-system-prompt"), "{args}");
+    }
+
+    #[test]
+    fn artifacts_are_turned_on_unless_swarmed_itself_was_started_saying_otherwise() {
+        assert_eq!(artifact_flag(None), "1");
+        assert_eq!(artifact_flag(Some(OsString::from("0"))), "0");
+    }
+
+    #[tokio::test]
+    async fn a_headless_claude_code_is_started_with_its_artifact_tools_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let said = dir.path().join("flag");
+        let script = dir.path().join("claude");
+        let body = format!(
+            "#!/bin/sh\nprintf '%s' \"${{CLAUDE_CODE_ARTIFACT-unset}}\" > '{}'\n",
+            said.display()
+        );
+        std::fs::write(&script, body).expect("written");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&script, mode).expect("made runnable");
+        let backend = ClaudeBackend { program: script };
+        let spec = SessionSpec {
+            cwd: dir.path().to_path_buf(),
+            ..SessionSpec::default()
+        };
+        let mut handle = backend.start(spec).expect("starts");
+        until_exited(&mut handle).await;
+        let flag = std::fs::read_to_string(&said).expect("the child wrote it");
+        let expected = artifact_flag(std::env::var_os(ARTIFACT_ENV));
+        assert_eq!(OsString::from(flag), expected);
     }
 
     #[test]
