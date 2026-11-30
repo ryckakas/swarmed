@@ -253,6 +253,22 @@ async fn a_stored_api_key_reaches_other_agents_and_never_claude_code() {
     );
 }
 
+/// What the agent thought, said and did, in order: each thought and reply by its text, each
+/// tool call by its kind, and the end of the turn.
+fn thought_and_said(events: &[AgentEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::Thinking { text } => Some(format!("thought: {text}")),
+            AgentEvent::Text { text } => Some(format!("said: {text}")),
+            AgentEvent::ToolUse { .. } => Some("tool use".to_string()),
+            AgentEvent::ToolResult { .. } => Some("tool result".to_string()),
+            AgentEvent::TurnDone { .. } => Some("turn done".to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn what_the_agent_thinks_is_kept_whole_and_in_turn_with_what_it_says() {
     let fx = fixture();
@@ -262,22 +278,46 @@ async fn what_the_agent_thinks_is_kept_whole_and_in_turn_with_what_it_says() {
 
     core.session_send(id, "think").expect("sends");
     turn(&mut bus, id).await;
-    let thinking = |text: &str| AgentEvent::Thinking {
-        text: text.to_string(),
-    };
     let stored = core.session_events(id).expect("exists");
-    let said: Vec<_> = stored
-        .into_iter()
-        .filter(|event| matches!(event, AgentEvent::Text { .. } | AgentEvent::Thinking { .. }))
-        .collect();
+    // A blank thought leaves the reply around it whole; a thought before a call goes before
+    // it, and one left at the turn's end before that end.
     assert_eq!(
-        said,
+        thought_and_said(&stored),
         [
-            thinking("Which file?"),
-            text("Reading."),
-            thinking("Found it."),
-            text("In auth.rs."),
+            "thought: Which file?",
+            "said: Reading.",
+            "thought: Found it.",
+            "said: In auth.rs.",
+            "thought: Checking it.",
+            "tool use",
+            "tool result",
+            "thought: It holds.",
+            "turn done",
         ]
+    );
+}
+
+#[tokio::test]
+async fn what_the_agent_thinks_after_its_turn_is_kept_with_what_it_does_by_itself() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+    core.session_send(id, "think later").expect("sends");
+    turn(&mut bus, id).await;
+
+    let own = turn(&mut bus, id).await;
+    assert_eq!(
+        thought_and_said(&own),
+        [
+            "thought: The timer went off.",
+            "said: It went off.",
+            "turn done"
+        ]
+    );
+    assert_eq!(
+        core.session(id).expect("exists").status,
+        SessionStatus::Idle
     );
 }
 
