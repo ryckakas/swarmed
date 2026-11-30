@@ -18,9 +18,10 @@
 //! database until it goes (`setup_prompt`), and is put back in the queue after a restart: the
 //! queue itself lives in memory.
 //!
-//! An agent can also receive the first waiting peer message through `list_sessions`, during
-//! its turn. This consumes and records it without sending another prompt or stopping the
-//! turn. A user's message or an open edit at the front still holds everything behind it.
+//! No tool call takes a message out: a waiting message goes only as above, one at a time, and
+//! never into a turn under way. An agent that looks at other sessions during a long turn is
+//! told what waits for it instead (`Core::queue_notice`): how many messages and from whom,
+//! never their text. That is only a look at this process's queue, which changes nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -76,6 +77,99 @@ impl QueuedMessage {
             scheduled: self.scheduled,
             watched: self.watched.clone(),
             filled: self.filled.clone(),
+        }
+    }
+}
+
+/// Who left a waiting message, as an agent is told of it (`Core::queue_notice`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sender {
+    /// Another session's agent.
+    Session(i64),
+    /// A schedule or a watch of the user's.
+    Schedule,
+    Watch,
+    /// The user: what they wrote, changed, or had Swarmed send when a usage limit reset.
+    User,
+}
+
+impl Sender {
+    fn of(message: &QueuedMessage) -> Self {
+        match message {
+            QueuedMessage {
+                from_session: Some(session),
+                ..
+            } => Self::Session(*session),
+            QueuedMessage {
+                scheduled: Some(_), ..
+            } => Self::Schedule,
+            QueuedMessage {
+                watched: Some(_), ..
+            } => Self::Watch,
+            _ => Self::User,
+        }
+    }
+}
+
+/// The senders of `waiting` messages, each once, in the order their first message waits,
+/// with how many each left.
+fn senders(waiting: &[QueuedMessage]) -> Vec<(Sender, usize)> {
+    let mut counted: Vec<(Sender, usize)> = Vec::new();
+    for sender in waiting.iter().map(Sender::of) {
+        match counted.iter_mut().find(|(known, _)| *known == sender) {
+            Some((_, count)) => *count += 1,
+            None => counted.push((sender, 1)),
+        }
+    }
+    counted
+}
+
+/// What is added for an agent that just read session `read`, if that is one of the `senders`
+/// of what waits for it, `many` saying whether more than one message waits.
+fn read_among(senders: &[(Sender, usize)], read: i64, many: bool) -> Option<String> {
+    let (_, count) = senders
+        .iter()
+        .find(|(sender, _)| *sender == Sender::Session(read))?;
+    let of_them = if many {
+        format!("{count} of them")
+    } else {
+        "it".to_string()
+    };
+    Some(format!(
+        " Session {read}, which you just read, sent {of_them}: what it wrote to you waits in \
+         your queue, and is not in what you read above."
+    ))
+}
+
+/// What a session's waiting messages wait for.
+#[derive(Debug, Clone, Copy)]
+enum Until {
+    TurnEnds,
+    /// The user has the first one open for editing.
+    Edited,
+    /// The session's task is being set up, or its setup failed.
+    SetUp,
+}
+
+impl Until {
+    fn said(self, many: bool) -> &'static str {
+        match (self, many) {
+            (Self::TurnEnds, false) => {
+                "It arrives when your turn ends: end your turn to receive it."
+            }
+            (Self::TurnEnds, true) => {
+                "They arrive one at a time, the first when your turn ends: end your turn to \
+                 receive them."
+            }
+            (Self::Edited, false) => {
+                "The user is editing it: it arrives once they are done and your turn has ended."
+            }
+            (Self::Edited, true) => {
+                "The user is editing the first: they arrive one at a time once the user is done \
+                 and your turn has ended."
+            }
+            (Self::SetUp, false) => "It arrives once your task is set up.",
+            (Self::SetUp, true) => "They arrive one at a time once your task is set up.",
         }
     }
 }
@@ -305,18 +399,6 @@ impl Queues {
         let mut waiting = lock(&self.waiting);
         let queue = waiting.get_mut(&session)?;
         (!queue.is_empty()).then(|| queue.remove(0))
-    }
-
-    /// Takes only a peer message at the front, unless the user is editing it.
-    fn take_peer(&self, session: i64) -> Option<QueuedMessage> {
-        let holds = lock(&self.holds);
-        let mut waiting = lock(&self.waiting);
-        let queue = waiting.get_mut(&session)?;
-        let first = queue.first()?;
-        let held = holds
-            .get(&session)
-            .is_some_and(|hold| hold.message == first.id && hold.lasts());
-        (first.from_session.is_some() && !held).then(|| queue.remove(0))
     }
 
     fn put_back(&self, session: i64, message: QueuedMessage) {
@@ -565,30 +647,6 @@ fn send_owed(outbox: &Outbox, session: i64) -> Result<()> {
 }
 
 impl Core {
-    /// Receives the first waiting peer message as a tool result, without starting a turn.
-    pub(crate) fn receive_peer_message(&self, id: i64) -> Result<Option<String>> {
-        let pressing = self.live.queues.pressing();
-        if pressing.contains(&id)
-            || !self.live.is_running(id)
-            || self.live.queues.held_for_setup(id)
-        {
-            return Ok(None);
-        }
-        let Some(message) = self.live.queues.take_peer(id) else {
-            return Ok(None);
-        };
-        let text = fresh_list(&message.text, &self.live.github);
-        if let Err(error) = self
-            .live
-            .receive_peer(&self.store, id, &text, message.from_session)
-        {
-            self.live.queues.put_back(id, message);
-            return Err(error);
-        }
-        publish(&self.store, &self.live, id)?;
-        Ok(Some(text))
-    }
-
     /// The messages waiting for the session's agent, in the order they will be sent. The
     /// message the session was made with and keeps for its task's setup is among them, also
     /// after a restart.
@@ -596,6 +654,68 @@ impl Core {
         self.session(id)?;
         self.queue_kept_again(id)?;
         Ok(self.live.queues.list(id))
+    }
+
+    /// What session `id`'s agent is told of the messages waiting in its own queue, at the end
+    /// of what a tool that looks at other sessions answers: how many wait, from whom, and
+    /// when they arrive. `None` when nothing waits. Where `reading` is the session the agent
+    /// just read and one of the senders, that is said, since the agent is looking for what
+    /// that session told it.
+    ///
+    /// Never a message's text, and only a look: nothing is taken, sent, stored or published,
+    /// so it is safe whoever calls the tool, a sub-agent or a script too. It reads this
+    /// process's queue as it is, without putting back a message kept for a setup
+    /// ([`Core::session_queue`] does that), and holds no lock of the queue's while it reads
+    /// the store.
+    pub fn queue_notice(&self, id: i64, reading: Option<i64>) -> Result<Option<String>> {
+        let waiting = self.live.queues.list(id);
+        if waiting.is_empty() {
+            return Ok(None);
+        }
+        let until = if self.live.queues.held_for_setup(id) || self.session(id)?.waits_for_setup {
+            Until::SetUp
+        } else if self.live.queues.first_held(id) {
+            Until::Edited
+        } else {
+            Until::TurnEnds
+        };
+        let senders = senders(&waiting);
+        let from: Vec<String> = senders
+            .iter()
+            .map(|(sender, count)| format!("{count} from {}", self.sender_named(*sender)))
+            .collect();
+        let many = waiting.len() > 1;
+        let notice = if many {
+            format!(
+                "{} messages wait in your queue: {}. {}",
+                waiting.len(),
+                from.join(", "),
+                until.said(true)
+            )
+        } else {
+            let from = from.concat();
+            let from = from.trim_start_matches("1 ");
+            format!(
+                "1 message waits in your queue, {from}. {}",
+                until.said(false)
+            )
+        };
+        let read = reading.and_then(|read| read_among(&senders, read, many));
+        Ok(Some(notice + &read.unwrap_or_default()))
+    }
+
+    fn sender_named(&self, sender: Sender) -> String {
+        match sender {
+            Sender::Session(id) => match self.session(id) {
+                Ok(session) if !session.title.is_empty() => {
+                    format!("session {id} (\"{}\")", session.title)
+                }
+                _ => format!("session {id}"),
+            },
+            Sender::Schedule => "a schedule of the user's".to_string(),
+            Sender::Watch => "a watch of the user's".to_string(),
+            Sender::User => "the user".to_string(),
+        }
     }
 
     /// Puts `text`, the message a new session is made with, from whom `origin` says, in its
