@@ -271,8 +271,10 @@ message. Only a Claude Code session can start one, only in the window, and it ha
   its task away closes it, whatever Settings say about the task's other sessions.
 - **How Swarmed follows it.** Claude Code's own hooks, given to the helper alone and added to
   yours, tell Swarmed whether it works, waits for you or has finished, and nothing else of what
-  it does. With hooks turned off in your Claude Code settings (`disableAllHooks`), its row does
-  not follow it, but its end is still told.
+  it does. With hooks turned off in your Claude Code settings (`disableAllHooks`), no hook
+  arrives: a few seconds after it starts, its row shows it waiting for you, and it stays so
+  until its Claude Code ends, which is still told. The agent that started it cannot close it
+  meanwhile; you can.
 - Quitting Swarmed ends a helper's Claude Code with it. When Swarmed starts again, the helper's
   view says it ended; the session it works for is not told, since its own agent ended with
   Swarmed too.
