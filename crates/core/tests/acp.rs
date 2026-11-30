@@ -1704,6 +1704,232 @@ async fn a_grok_command_runs_until_grok_says_it_ended_and_the_turn_it_wakes_for_
     );
 }
 
+/// The call Grok Build starts a sub-agent with, and what it describes it by, in the scripted agent.
+const GROK_SPAWN: &str = "call-spawn";
+const GROK_HELPER: &str = "Run the tests";
+
+/// What Grok Build said it used in a turn of its own, in the scripted agent.
+const GROK_TURN_TOKENS: Option<Tokens> = Some(Tokens {
+    input: 180,
+    output: 133,
+});
+
+/// Starts the scripted agent's Grok sub-agent with `env` set, and allows its start: the events
+/// up to the request, which are the turn's first.
+async fn grok_sub_agent_allowed(
+    env: &[(&str, &str)],
+) -> (
+    common::Fixture,
+    Core,
+    Receiver<SessionEvent>,
+    i64,
+    Vec<AgentEvent>,
+) {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(env)).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+    core.session_send(id, "grok subagent").expect("sends");
+    let (events, asked) = until_asked(&mut bus, id).await;
+    let AgentEvent::PermissionRequest {
+        request_id,
+        description,
+        ..
+    } = asked
+    else {
+        unreachable!("until_asked ends on a request");
+    };
+    // It names the agent's own session as the one asking, which is no sub-agent.
+    assert_eq!(description, None, "the agent's own request");
+    core.session_allow(id, &request_id).expect("sends");
+    (fx, core, bus, id, events)
+}
+
+/// The calls a front end knows a sub-agent's start by, with their arguments.
+fn agent_calls(events: &[AgentEvent]) -> Vec<(&str, &serde_json::Value)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::ToolUse { id, name, input } if name == "Agent" => {
+                Some((id.as_str(), input))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// What a report of the sub-agent's run shown by `call` says it handed back, if one does.
+fn handed_back<'a>(events: &'a [AgentEvent], call: &str) -> Option<&'a str> {
+    events.iter().find_map(|event| match event {
+        AgentEvent::Background {
+            task_id,
+            summary: Some(said),
+            ..
+        } if task_id == call => Some(said.as_str()),
+        _ => None,
+    })
+}
+
+/// Whether the session's agent publishes nothing more for a while.
+async fn stays_quiet(bus: &mut Receiver<SessionEvent>, id: i64) -> bool {
+    let heard = async { while next(bus).await.session_id != id {} };
+    tokio::time::timeout(std::time::Duration::from_millis(500), heard)
+        .await
+        .is_err()
+}
+
+#[tokio::test]
+async fn a_grok_sub_agent_hangs_from_its_call_works_on_after_the_turn_and_hands_back_its_output() {
+    use swarmed_core::agent::BackgroundState::{Completed, Running};
+    let (_fx, core, mut bus, id, mut asked) = grok_sub_agent_allowed(&[]).await;
+    // The sub-agent's own request is answered here, and says whose it is.
+    let (more, child_asked) = until_asked(&mut bus, id).await;
+    asked.extend(more);
+    let AgentEvent::PermissionRequest {
+        request_id,
+        description,
+        ..
+    } = child_asked
+    else {
+        unreachable!("until_asked ends on a request");
+    };
+    assert_eq!(
+        description.as_deref(),
+        Some("Asked by the sub-agent Run the tests")
+    );
+    core.session_allow(id, &request_id).expect("sends");
+    let (rest, unread) = turn_and_unread(&mut bus, id).await;
+    asked.extend(rest);
+
+    // Its own call shows it, once: nothing is made up for it.
+    let calls = agent_calls(&asked);
+    assert_eq!(calls.len(), 1, "{asked:?}");
+    assert_eq!(calls[0].0, GROK_SPAWN);
+    assert_eq!(calls[0].1["description"], GROK_HELPER);
+    assert!(calls[0].1["prompt"].is_string(), "{calls:?}");
+    // What it says and does stays out of the conversation, under that call.
+    assert_eq!(own_words(&asked), ["I'll launch a helper.", "ROOT_DONE"]);
+    let its_own = filed_under(&asked, GROK_SPAWN);
+    assert!(
+        its_own.contains(&&text("I'll run the tests in the background.")),
+        "{its_own:?}"
+    );
+    assert!(
+        its_own
+            .iter()
+            .any(|event| matches!(event, AgentEvent::ToolUse { id, .. } if id == "call_child")),
+        "{its_own:?}"
+    );
+    // It is at work in the background past the turn, and so is the command it left running.
+    assert_eq!(
+        reports(&asked),
+        [(Running, GROK_SPAWN), (Running, "task_c")]
+    );
+    assert_ne!(
+        unread,
+        Some(true),
+        "it works on: nothing is handed back yet"
+    );
+    let listed = core.task_background("demo", "one").expect("lists");
+    let sub_agent = listed
+        .iter()
+        .find(|one| one.task_id == GROK_SPAWN)
+        .expect("listed");
+    assert_eq!(
+        (
+            sub_agent.kind.as_str(),
+            sub_agent.description.as_str(),
+            sub_agent.tool_use_id.as_deref(),
+            sub_agent.state,
+        ),
+        ("local_agent", GROK_HELPER, Some(GROK_SPAWN), Running)
+    );
+    assert!(
+        !sub_agent.stoppable,
+        "Swarmed sends Grok nothing that stops one"
+    );
+    let command = listed
+        .iter()
+        .find(|one| one.task_id == "task_c")
+        .expect("listed");
+    assert_eq!(
+        (command.kind.as_str(), command.tool_use_id.as_deref()),
+        ("local_bash", Some("call_child"))
+    );
+
+    // Finished, it hands back what Grok says, and Grok takes that up in a turn of its own, which
+    // ends when Grok says so, with what it used. The sub-agent's own end of a turn ended none.
+    let (own, unread) = turn_and_unread(&mut bus, id).await;
+    assert!(
+        !matches!(own.first(), Some(AgentEvent::TurnDone { .. })),
+        "{own:?}"
+    );
+    assert_eq!(
+        reports(&own),
+        [(Completed, "task_c"), (Completed, GROK_SPAWN)]
+    );
+    assert_eq!(handed_back(&own, GROK_SPAWN), Some("SUBAGENT_DONE"));
+    assert!(
+        filed_under(&own, GROK_SPAWN).contains(&&text("SUBAGENT_DONE")),
+        "{own:?}"
+    );
+    assert_eq!(own_words(&own), ["The helper is done."]);
+    let done = own.last().expect("ends");
+    assert!(
+        matches!(done, AgentEvent::TurnDone { is_error: false, tokens, .. } if *tokens == GROK_TURN_TOKENS),
+        "{own:?}"
+    );
+    assert_eq!(unread, Some(true));
+}
+
+#[tokio::test]
+async fn a_grok_sub_agent_in_the_foreground_starts_and_ends_within_its_call() {
+    use swarmed_core::agent::BackgroundState::{Completed, Running};
+    let (_fx, _core, mut bus, id, mut events) =
+        grok_sub_agent_allowed(&[("FAKE_ACP_GROK_FOREGROUND", "1")]).await;
+    events.extend(turn(&mut bus, id).await);
+
+    assert_eq!(agent_calls(&events).len(), 1, "{events:?}");
+    assert_eq!(
+        reports(&events),
+        [(Running, GROK_SPAWN), (Completed, GROK_SPAWN)]
+    );
+    assert_eq!(handed_back(&events, GROK_SPAWN), Some("SUBAGENT_DONE"));
+    assert!(
+        events.iter().any(|event| matches!(event, AgentEvent::ToolResult { tool_use_id, .. } if tool_use_id == GROK_SPAWN)),
+        "{events:?}"
+    );
+    assert_eq!(own_words(&events), ["I'll launch a helper.", "ROOT_DONE"]);
+    // No turn of Grok's own follows here. A `will_wake: false` heard after the turn, which then
+    // wakes nothing, is not what this tries.
+    assert!(stays_quiet(&mut bus, id).await);
+}
+
+#[tokio::test]
+async fn a_grok_sub_agent_that_finishes_within_the_turn_ends_there_and_wakes_grok_after_it() {
+    use swarmed_core::agent::BackgroundState::{Completed, Running};
+    let (_fx, _core, mut bus, id, mut events) =
+        grok_sub_agent_allowed(&[("FAKE_ACP_GROK_FINISH_IN_TURN", "1")]).await;
+    events.extend(turn(&mut bus, id).await);
+
+    assert_eq!(agent_calls(&events).len(), 1, "{events:?}");
+    assert_eq!(
+        reports(&events),
+        [(Running, GROK_SPAWN), (Completed, GROK_SPAWN)]
+    );
+    assert_eq!(handed_back(&events, GROK_SPAWN), Some("SUBAGENT_DONE"));
+    assert_eq!(own_words(&events), ["I'll launch a helper.", "ROOT_DONE"]);
+
+    let own = turn(&mut bus, id).await;
+    assert!(reports(&own).is_empty(), "it ended once: {own:?}");
+    assert_eq!(own_words(&own), ["The helper is done."]);
+    let done = own.last().expect("ends");
+    assert!(
+        matches!(done, AgentEvent::TurnDone { is_error: false, tokens, .. } if *tokens == GROK_TURN_TOKENS),
+        "{own:?}"
+    );
+}
+
 #[tokio::test]
 async fn what_a_command_printed_beside_its_call_is_its_result() {
     let fx = fixture();

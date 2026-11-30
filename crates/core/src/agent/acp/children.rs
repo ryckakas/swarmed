@@ -1,29 +1,58 @@
 //! The sub-agents of an ACP agent: sessions of their own that it starts for parts of its work.
 //!
-//! Two shapes are read. The protocol's own, still unstable, which Codex sends to a client that
-//! declares `subagents`: a `subagent_update` on the agent's session announces a child session
-//! and says how its work stands, and the child's own updates and permission requests come
-//! under the child's session id. And OpenCode's, to a client that declares
+//! Three shapes are read. The protocol's own, still unstable, which Codex sends to a client
+//! that declares `subagents`: a `subagent_update` on the agent's session announces a child
+//! session and says how its work stands, and the child's own updates and permission requests
+//! come under the child's session id. OpenCode's, to a client that declares
 //! `opencode/child-session-updates` in its `_meta`: `opencode/session/child_update`
 //! notifications carry a child's status and its updates. Without that, what a child does
-//! during the turn that started it comes on the agent's own stream, marked as the child's.
+//! during the turn that started it comes on the agent's own stream, marked as the child's. And
+//! Grok Build's, below.
 //!
 //! A sub-agent is shown as Claude Code's are: by the call that started it, with its events
 //! filed under that call, and reported at work in the background from when its agent says it
 //! runs to when it says it is done. Codex does not show the call that starts one, so one is
 //! made up for it. A sub-agent that is set to work again is shown again, by a call of its own.
-//! Antigravity tells of no sub-agents in either shape, so its are plain tool calls.
+//! Antigravity tells of no sub-agents in any of these shapes, so its are plain tool calls.
 //!
-//! Grok Build tells of its sub-agents in a shape of its own: its `spawn_subagent` call ends at
-//! once, `_x.ai/session_notification`s say `subagent_spawned` and `subagent_finished` with the
-//! child's session id, and the child's updates come under that id with nothing before them
-//! that announces it. Neither shape is that, so its sub-agents are plain tool calls too, and
-//! what they do is not shown (tried with Grok Build 1.0.92). Its call ends before
-//! `subagent_spawned` comes, and names the child only in its text, so a run would be tied to a
-//! call made up for it, unless a starter outlived its call's end, which would change how
-//! OpenCode's runs are tied.
-//! When one is done, Grok takes it up in a turn of its own, which ends when Grok says so, as
-//! for its background commands (`on_notice`).
+//! Grok Build starts one with its `spawn_subagent` call, with a `prompt` in its input. Then
+//! `_x.ai/session_notification`s on the agent's own session say `subagent_spawned`, with the
+//! child's session id, the call's description and the child's type, and later
+//! `subagent_finished`, with how it ended and what it handed back; the child's own updates come
+//! under its session id in between. One run in the background (`background` or
+//! `run_in_background` in the call's input) ends its call at once, before `subagent_spawned`,
+//! and names the sub-agent only in its text. So such a starter of Grok's is tied only once its
+//! call has ended: it is kept apart from OpenCode's, whose tying would change otherwise, a few
+//! at most, until a `subagent_spawned` with its description takes it, in the order they came,
+//! or the user's next message is sent (`subagent_spawned` comes within its call's turn, and one
+//! kept longer, such as a refused spawn Grok ended `completed`, would take a later sub-agent).
+//! One run in the foreground holds its call open until it is done, and is tied to it while
+//! open; its run ends with that call, if `subagent_finished` did not end it first. A call that
+//! sets one to work again names it by `task_id` or `resume_from`; failing that, as Grok may
+//! resume one under a new session, it is tied by its description, last of all. The sub-agent is
+//! followed from those notices: listed, opened, and reported at work from `subagent_spawned` to
+//! `subagent_finished`, with what Grok says it handed back in place of what it said last.
+//! Swarmed cannot stop one. Only sub-agents of the agent's own session are followed: one that a
+//! sub-agent starts stays a plain call in that sub-agent's conversation. When one in the
+//! background is done, Grok takes it up in a turn of its own (`will_wake`), at once or after
+//! the user's turn under way, and that turn ends when Grok says so, as for its background
+//! commands (`on_notice`).
+//!
+//! Seen with Grok Build 1.0.92: one in the background, whose call ended `completed` a
+//! millisecond or two before `subagent_spawned`, and whose first update came 70 to 150 ms after
+//! it, never before (one before it would be dropped, as from a session nobody announced);
+//! one that finished before the turn that started it was over, taken up by Grok as soon as it
+//! was; one in the foreground, with `subagent_spawned`, then `subagent_finished` with
+//! `will_wake: false`, before its call ended with what it handed back (`SubagentCompleted`),
+//! and no turn of Grok's own after it; and `subagent_finished` saying `completed` with its
+//! `output`, or `failed` with an `error` and no `output`. Not tried, as Grok decided every
+//! request itself: a spawn that is refused, and a request of a sub-agent's own, which is taken
+//! to come from the session it names, or, on the agent's own session, from the one
+//! `x.ai/requestingSessionId` in its `_meta` names. Not tried either: one set to work again
+//! (what one in the foreground hands back says to continue it with `resume_from`); one in the
+//! foreground whose call ended without `subagent_finished`; `cancelled`; and whether
+//! `_x.ai/subagent/cancel` (`{subagentId}`) stops a running one: Grok answers it for an unknown
+//! id, and Swarmed sends it nothing.
 
 use std::collections::HashMap;
 
@@ -38,6 +67,14 @@ pub(super) const STARTING_TOOL: &str = "Agent";
 const CHILD_META: &str = "opencode/child-session";
 /// OpenCode's names for its tool that starts a sub-agent: the newer, then the older.
 const OPENCODE_TOOLS: [&str; 2] = ["subagent", "task"];
+/// Grok Build's name for its tool that starts a sub-agent.
+const GROK_TOOL: &str = "spawn_subagent";
+/// The `_meta` key Grok Build names a tool call's tool under.
+const GROK_TOOL_META: &str = "x.ai/tool";
+/// The `_meta` key Grok Build names the session a request on the agent's own comes from with.
+const REQUESTING_META: &str = "x.ai/requestingSessionId";
+/// How many of Grok Build's starters whose calls ended are kept for the sub-agents they start.
+const KEPT: usize = 8;
 /// What a call made up for a sub-agent answers: the call that started it returned at once.
 const STARTED: &str = "Started; it works in the background.";
 
@@ -46,8 +83,19 @@ const STARTED: &str = "Started; it works in the background.";
 pub(super) enum Work {
     /// It is at work, or waits on the user.
     Running,
-    /// It is done, and how: with the error it ended on, if it failed.
+    /// It is done, and how: with what it ended with, where its agent says, such as the error
+    /// it failed on or what it handed back.
     Ended(BackgroundState, Option<String>),
+}
+
+/// Whose way a call of the agent's own starts a sub-agent, which says how long it waits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Starts {
+    /// OpenCode's: its call names the sub-agent as it ends, if nothing tied the two before.
+    OpenCode,
+    /// Grok Build's: its call ends at once in the background, before anything names the
+    /// sub-agent, and is kept; in the foreground it is open until the sub-agent is done.
+    Grok,
 }
 
 /// How the agent tells of a sub-agent, which says what can be reported of it.
@@ -56,7 +104,8 @@ enum Told {
     /// Only by what it does, on the agent's own stream: nothing says when it starts or ends.
     #[default]
     ByWhatItDoes,
-    /// In OpenCode's notifications, which say when it starts and ends. Nothing stops one.
+    /// In notifications of the agent's own (OpenCode's, Grok Build's), which say when it
+    /// starts and ends. Nothing stops one.
     InNotices,
     /// As the protocol has it, which says when it starts and ends, and stops what it does
     /// when its session is cancelled.
@@ -97,6 +146,9 @@ struct Child {
     runs: u32,
     /// How its agent tells of it.
     told: Told,
+    /// Whether its run under way ends as the call it is shown by does, if nothing ended it
+    /// before: Grok Build's in the foreground, whose `subagent_finished` may never come.
+    ends_with_call: bool,
 }
 
 impl Child {
@@ -128,10 +180,33 @@ impl Child {
 #[derive(Debug)]
 struct Starter {
     call: String,
-    /// What the sub-agent is to do, which OpenCode also titles the sub-agent with.
+    /// What the sub-agent is to do, which OpenCode also titles the sub-agent with, and Grok
+    /// Build describes it by.
     description: String,
-    /// The sub-agent it sets to work again, if it names one.
+    /// The sub-agent it sets to work again, if it names one: OpenCode by `sessionID`, Grok Build
+    /// by `task_id` or `resume_from` (what a sub-agent of its hands back says to use), as the
+    /// frame the call is announced with says.
     continues: Option<String>,
+    starts: Starts,
+    /// Whether it runs its sub-agent in the background, as Grok Build's says by `background` or
+    /// `run_in_background`.
+    background: bool,
+}
+
+impl Starter {
+    /// Whether it is a call of Grok Build's that runs its sub-agent in the background: Grok
+    /// spawns that sub-agent only once the call has ended, so it is not tied while open.
+    fn spawns_once_ended(&self) -> bool {
+        self.starts == Starts::Grok && self.background
+    }
+}
+
+/// The call of the agent's that a run of a sub-agent is tied to.
+#[derive(Debug)]
+struct Tie {
+    call: String,
+    /// Whether the run ends as the call does: one Grok Build runs in the foreground.
+    ends_with_call: bool,
 }
 
 /// Every sub-agent of a conversation, by its session id.
@@ -139,6 +214,10 @@ struct Starter {
 pub(super) struct Children {
     by_session: HashMap<String, Child>,
     starters: Vec<Starter>,
+    /// Grok Build's starters whose calls ended before the sub-agents they start were heard
+    /// of, oldest first, until the user's next message: apart from `starters`, so that
+    /// OpenCode's are tied as they were.
+    kept: Vec<Starter>,
 }
 
 impl Children {
@@ -252,6 +331,35 @@ impl Children {
         events
     }
 
+    /// Takes in Grok Build's `subagent_spawned`: a run of the sub-agent it names starts, shown
+    /// by the call that set out to do what it describes, or that continues it.
+    pub(super) fn spawned(&mut self, update: &Value) -> Vec<AgentEvent> {
+        let Some(child) = noticed(update) else {
+            return vec![];
+        };
+        let one = self.by_session.entry(child.to_string()).or_default();
+        // Before its run starts, which is tied to a call by what it is titled.
+        if let Some(title) = str_of(update, "description").filter(|title| !title.is_empty()) {
+            one.title = title.to_string();
+        }
+        if let Some(role) = str_of(update, "subagent_type") {
+            one.role = role.to_string();
+        }
+        let mut events = self.follow_as(child, None, Told::InNotices);
+        // One followed before, and set to work again, starts its next run here.
+        events.extend(self.work(child, &Work::Running));
+        events
+    }
+
+    /// Takes in Grok Build's `subagent_finished`: the run of the sub-agent it names ends, as
+    /// it says, with what it handed back or the error it ended on.
+    pub(super) fn finished(&mut self, update: &Value) -> Vec<AgentEvent> {
+        let Some(child) = noticed(update) else {
+            return vec![];
+        };
+        self.work(child, &finished_as(update))
+    }
+
     /// Makes sure sub-agent `child` is known and has a call to file its events under, which
     /// starts a run of it if it has none: what it does says it is at work.
     pub(super) fn follow(&mut self, child: &str, title: Option<&str>) -> Vec<AgentEvent> {
@@ -275,32 +383,73 @@ impl Children {
         self.start_run(child)
     }
 
-    /// Notes that the agent itself called `call`, a tool that starts a sub-agent, with `input`.
-    pub(super) fn starting(&mut self, call: &str, input: &Value) {
+    /// Notes that the agent itself called `call`, a tool that starts a sub-agent `starts`'s
+    /// way, with `input`.
+    pub(super) fn starting(&mut self, call: &str, input: &Value, starts: Starts) {
+        let flag = |key: &str| input.get(key).and_then(Value::as_bool);
         self.starters.push(Starter {
             call: call.to_string(),
             description: str_of(input, "description").unwrap_or_default().to_string(),
             continues: str_of(input, "sessionID")
                 .or_else(|| str_of(input, "task_id"))
+                .or_else(|| str_of(input, "resume_from"))
                 .map(String::from),
+            starts,
+            background: flag("background")
+                .or_else(|| flag("run_in_background"))
+                .unwrap_or(false),
         });
     }
 
-    /// Takes in the end of the agent's own call `call`: one that started a sub-agent names it,
-    /// as OpenCode's does, and that ties the two if nothing has yet.
-    pub(super) fn answered(&mut self, call: &str, update: &Value) {
+    /// Notes that the user's next message is sent: a call of Grok Build's kept from before
+    /// started no sub-agent still to come, as `subagent_spawned` comes within its call's turn.
+    /// One that Grok ended `completed` without starting one would take a later one otherwise.
+    pub(super) fn prompted(&mut self) {
+        self.kept.clear();
+    }
+
+    /// Takes in the end of the agent's own call `call`, and passes on what follows from it: the
+    /// end of a run of Grok Build's in the foreground that it showed and that still runs.
+    pub(super) fn answered(&mut self, call: &str, update: &Value) -> Vec<AgentEvent> {
+        self.answered_untied(call, update);
+        let ends =
+            |one: &Child| one.running() && one.ends_with_call && one.call.as_deref() == Some(call);
+        let child = self.by_session.iter().find(|(_, one)| ends(one));
+        let Some(child) = child.map(|(child, _)| child.clone()) else {
+            return vec![];
+        };
+        self.work(&child, &call_ended_as(update))
+    }
+
+    /// Takes in the end of the agent's own call `call`, if it started a sub-agent and is not
+    /// yet tied to one: OpenCode's names it, and that ties the two. One of Grok Build's names
+    /// none, and is kept for the sub-agent it started, if it did.
+    fn answered_untied(&mut self, call: &str, update: &Value) {
         let Some(at) = self.starters.iter().position(|one| one.call == call) else {
             return;
         };
-        self.starters.remove(at);
+        let starter = self.starters.remove(at);
         let named = update.pointer("/rawOutput/metadata/sessionID");
         let Some(child) = named.and_then(Value::as_str) else {
-            return;
+            return self.keep(starter, update);
         };
         let one = self.by_session.entry(child.to_string()).or_default();
         if !one.running() {
             one.next = Some(call.to_string());
         }
+    }
+
+    /// Keeps `starter` for the sub-agent it started, if it is one of Grok Build's and its call
+    /// ended as `update` says, `completed`: one that failed, refused, started none. The oldest
+    /// goes past `KEPT`, or a sub-agent that never came would hold its starter for good.
+    fn keep(&mut self, starter: Starter, update: &Value) {
+        if starter.starts != Starts::Grok || str_of(update, "status") != Some("completed") {
+            return;
+        }
+        if self.kept.len() >= KEPT {
+            self.kept.remove(0);
+        }
+        self.kept.push(starter);
     }
 
     /// Takes in a message the agent sent one of its sub-agents, as Codex tells it: shown with
@@ -363,8 +512,9 @@ impl Children {
         one.runs += 1;
         // What the run before it said last is not what this one hands back.
         one.voice.said.clear();
+        one.ends_with_call = tied.as_ref().is_some_and(|tie| tie.ends_with_call);
         let (call, mut events) = match tied {
-            Some(call) => (call, vec![]),
+            Some(tie) => (tie.call, vec![]),
             None => made_up(child, one),
         };
         one.call = Some(call.clone());
@@ -376,30 +526,62 @@ impl Children {
 
     /// The agent's own call that starts sub-agent `child`'s next run, if there is one: the one
     /// its end named it in, else one that says it continues it, else one that set out to do
-    /// what it is titled with.
-    fn tie(&mut self, child: &str) -> Option<String> {
+    /// what it is titled with, else, last, one of Grok Build's that set out to do that and
+    /// continues another, as Grok may resume a sub-agent under a new session. Calls still open
+    /// come before those of Grok Build's that ended, and the first that fits is taken, so that
+    /// sub-agents alike are tied in the order they came.
+    fn tie(&mut self, child: &str) -> Option<Tie> {
         let one = self.by_session.get_mut(child)?;
         if let Some(call) = one.next.take() {
-            return Some(call);
+            return Some(Tie {
+                call,
+                ends_with_call: false,
+            });
         }
         let title = one.title.clone();
         let continues = |starter: &Starter| starter.continues.as_deref() == Some(child);
         let titled =
             |starter: &Starter| starter.continues.is_none() && starter.description == title;
-        let at = self
-            .starters
-            .iter()
-            .position(continues)
-            .or_else(|| self.starters.iter().position(titled))?;
-        Some(self.starters.remove(at).call)
+        let resumed =
+            |starter: &Starter| starter.starts == Starts::Grok && starter.description == title;
+        self.take_open(continues)
+            .or_else(|| self.take_kept(continues))
+            .or_else(|| self.take_open(titled))
+            .or_else(|| self.take_kept(titled))
+            .or_else(|| self.take_open(resumed))
+            .or_else(|| self.take_kept(resumed))
     }
 
-    /// Ends the run of sub-agent `child` under way: what it last said is what it hands back.
+    /// The first call still open that `fits`, taken out, but for one of Grok Build's that runs
+    /// its sub-agent in the background. A run tied to one of Grok's, in the foreground, ends as
+    /// its call does.
+    fn take_open(&mut self, fits: impl Fn(&Starter) -> bool) -> Option<Tie> {
+        let open = |starter: &Starter| !starter.spawns_once_ended() && fits(starter);
+        let at = self.starters.iter().position(open)?;
+        let starter = self.starters.remove(at);
+        let ends_with_call = starter.starts == Starts::Grok;
+        Some(Tie {
+            call: starter.call,
+            ends_with_call,
+        })
+    }
+
+    /// The first call of Grok Build's kept after it ended that `fits`, taken out.
+    fn take_kept(&mut self, fits: impl Fn(&Starter) -> bool) -> Option<Tie> {
+        let at = self.kept.iter().position(fits)?;
+        Some(Tie {
+            call: self.kept.remove(at).call,
+            ends_with_call: false,
+        })
+    }
+
+    /// Ends the run of sub-agent `child` under way: what it hands back is what it ended with,
+    /// where its agent says, else what it last said.
     fn end_run(
         &mut self,
         child: &str,
         state: BackgroundState,
-        error: Option<String>,
+        ended_with: Option<String>,
     ) -> Vec<AgentEvent> {
         let mut events: Vec<AgentEvent> = self.flush(child).into_iter().collect();
         let Some(one) = self.by_session.get_mut(child) else {
@@ -410,7 +592,7 @@ impl Children {
             return events;
         };
         let summary =
-            error.or_else(|| Some(one.voice.said.clone()).filter(|said| !said.is_empty()));
+            ended_with.or_else(|| Some(one.voice.said.clone()).filter(|said| !said.is_empty()));
         events.push(report(one, &call, state, summary));
         events
     }
@@ -476,6 +658,60 @@ fn ended_as(state: &Value) -> Work {
     }
 }
 
+/// How a run ended, by what Grok Build's `subagent_finished` says: with what the sub-agent
+/// handed back, or the error it ended on. A status not known of ends it all the same.
+fn finished_as(update: &Value) -> Work {
+    let said = |key: &str| {
+        str_of(update, key)
+            .filter(|text| !text.is_empty())
+            .map(String::from)
+    };
+    match str_of(update, "status").unwrap_or_default() {
+        "completed" => Work::Ended(BackgroundState::Completed, said("output")),
+        "cancelled" | "canceled" => Work::Ended(BackgroundState::Stopped, said("error")),
+        _ => Work::Ended(
+            BackgroundState::Failed,
+            said("error").or_else(|| said("output")),
+        ),
+    }
+}
+
+/// How a run of Grok Build's in the foreground ended, by how its call did: with what the
+/// sub-agent handed back, which the call's `SubagentCompleted` output holds, or with what the
+/// call said as it failed.
+fn call_ended_as(update: &Value) -> Work {
+    if str_of(update, "status") == Some("failed") {
+        return Work::Ended(BackgroundState::Failed, call_said(update));
+    }
+    let output = update
+        .get("rawOutput")
+        .filter(|output| str_of(output, "type") == Some("SubagentCompleted"));
+    let handed_back = output.and_then(|output| str_of(output, "output"));
+    Work::Ended(BackgroundState::Completed, handed_back.map(String::from))
+}
+
+/// What a call said as it ended, in the text of its content.
+fn call_said(update: &Value) -> Option<String> {
+    let blocks = update.get("content").and_then(Value::as_array)?;
+    let texts: Vec<&str> = blocks
+        .iter()
+        .filter_map(|block| block.pointer("/content/text").and_then(Value::as_str))
+        .collect();
+    Some(texts.join("\n")).filter(|said| !said.is_empty())
+}
+
+/// The session of the sub-agent one of Grok Build's notices is about.
+fn noticed(update: &Value) -> Option<&str> {
+    str_of(update, "child_session_id").or_else(|| str_of(update, "subagent_id"))
+}
+
+/// The session Grok Build says a request on the agent's own session comes from, which may be
+/// one of its sub-agents'.
+pub(super) fn requesting(params: &Value) -> Option<&str> {
+    // Not a JSON pointer: the key has a `/` in it.
+    params.get("_meta")?.get(REQUESTING_META)?.as_str()
+}
+
 /// The sub-agent an update on the agent's own stream belongs to, by its session id and
 /// title, if OpenCode marked it as one's.
 pub(super) fn marked(value: &Value) -> Option<(String, String)> {
@@ -499,14 +735,26 @@ pub(super) fn untitled(update: &Value, title: &str) -> Value {
     update
 }
 
-/// Whether `tool`, a call of the agent's own, starts a sub-agent the way OpenCode's does.
-pub(super) fn starts_one(tool: &Value) -> bool {
-    let named = |key: &str| str_of(tool, key).is_some_and(|name| OPENCODE_TOOLS.contains(&name));
+/// Whose way `tool`, a call of the agent's own, starts a sub-agent, if it starts one: with a
+/// prompt for it, and of kind `think` by one of OpenCode's names, or by Grok Build's, in its
+/// title or its `_meta`.
+pub(super) fn starts_one(tool: &Value) -> Option<Starts> {
     let asked = tool
         .get("rawInput")
         .and_then(|input| str_of(input, "prompt"))
         .is_some();
-    str_of(tool, "kind") == Some("think") && (named("name") || named("title")) && asked
+    if !asked {
+        return None;
+    }
+    let named = |key: &str| str_of(tool, key).is_some_and(|name| OPENCODE_TOOLS.contains(&name));
+    if str_of(tool, "kind") == Some("think") && (named("name") || named("title")) {
+        return Some(Starts::OpenCode);
+    }
+    let tagged = tool
+        .get("_meta")
+        .and_then(|meta| meta.get(GROK_TOOL_META))
+        .and_then(|tool| str_of(tool, "name"));
+    (str_of(tool, "title") == Some(GROK_TOOL) || tagged == Some(GROK_TOOL)).then_some(Starts::Grok)
 }
 
 /// The arguments of a call that starts a sub-agent, with its kind under the name front ends
@@ -683,10 +931,10 @@ mod tests {
         let mut children = Children::default();
         let call = json!({ "toolCallId": "call_1", "name": "subagent", "title": "subagent", "kind": "think",
             "rawInput": { "agent": "explore", "description": "Find auth code", "prompt": "Look." } });
-        assert!(starts_one(&call));
+        assert_eq!(starts_one(&call), Some(Starts::OpenCode));
         let input = starting_input(&call["rawInput"]);
         assert_eq!(input["subagent_type"], "explore");
-        children.starting("call_1", &input);
+        children.starting("call_1", &input, Starts::OpenCode);
         let created = children.status("ses_C", "Find auth code", &json!({ "status": "created" }));
         // Its own call shows it: nothing is made up.
         assert_eq!(kinds(&created), ["background Running"]);
@@ -713,7 +961,7 @@ mod tests {
         );
         // Continued by a call that names it, that call shows its next run.
         let again = json!({ "agent": "explore", "description": "Look again", "prompt": "More.", "sessionID": "ses_C" });
-        children.starting("call_2", &again);
+        children.starting("call_2", &again, Starts::OpenCode);
         let running = children.status("ses_C", "Find auth code", &json!({ "status": "running" }));
         assert!(
             matches!(&running[..], [AgentEvent::Background { task_id, .. }] if task_id == "call_2")
@@ -726,6 +974,7 @@ mod tests {
         children.starting(
             "call_9",
             &json!({ "description": "Other words", "prompt": "Go." }),
+            Starts::OpenCode,
         );
         children.answered(
             "call_9",
@@ -749,7 +998,309 @@ mod tests {
         assert_eq!(marked(&json!({ "title": "x" })), None);
         // A call of another kind, or of another name, starts none.
         let read = json!({ "kind": "read", "title": "subagent", "rawInput": { "prompt": "x" } });
-        assert!(!starts_one(&read));
+        assert_eq!(starts_one(&read), None);
+    }
+
+    const GROK_CHILD: &str = "019a-child";
+
+    /// Grok Build's `spawn_subagent` call as it first comes, with what it is to do.
+    fn grok_call(description: &str) -> Value {
+        json!({ "sessionUpdate": "tool_call", "toolCallId": "call-1", "title": "spawn_subagent",
+            "rawInput": { "description": description, "prompt": "Count them.", "background": true },
+            "_meta": { "x.ai/tool": { "version": 1, "name": "spawn_subagent", "kind": "task",
+                "label": "Subagent" }, "subagentBackground": true } })
+    }
+
+    /// Notes Grok Build's call `call` with `input`, and ends it as Grok does, before the
+    /// sub-agent it starts is heard of.
+    fn grok_started_by(children: &mut Children, call: &str, input: &Value) {
+        children.starting(call, input, Starts::Grok);
+        let text = "Subagent started in background.\nsubagent_id: 019a-child\ndescription: x";
+        let ended = json!({ "sessionUpdate": "tool_call_update", "toolCallId": call,
+            "status": "completed", "rawOutput": { "type": "Text", "text": text } });
+        children.answered(call, &ended);
+    }
+
+    fn grok_spawned(child: &str, description: &str) -> Value {
+        json!({ "sessionUpdate": "subagent_spawned", "subagent_id": child,
+            "child_session_id": child, "parent_session_id": "P", "parent_prompt_id": "p1",
+            "subagent_type": "general-purpose", "description": description, "model": "grok" })
+    }
+
+    #[test]
+    fn grok_s_call_is_known_by_its_title_or_its_meta_and_others_are_not() {
+        assert_eq!(starts_one(&grok_call("Count lines")), Some(Starts::Grok));
+        let retitled = json!({ "title": "Count lines", "kind": "other",
+            "rawInput": { "variant": "Task", "prompt": "Count them.", "description": "Count lines",
+                "run_in_background": true, "task_id": null },
+            "_meta": { "x.ai/tool": { "name": "spawn_subagent", "kind": "task" } } });
+        assert_eq!(starts_one(&retitled), Some(Starts::Grok), "by its `_meta`");
+        let titled = json!({ "title": "spawn_subagent", "rawInput": { "prompt": "Count them." } });
+        assert_eq!(starts_one(&titled), Some(Starts::Grok), "by its title");
+        // Without a prompt, or by another name, it starts none.
+        let unasked = json!({ "title": "spawn_subagent", "rawInput": { "description": "x" } });
+        assert_eq!(starts_one(&unasked), None);
+        let other = json!({ "title": "run_command", "rawInput": { "prompt": "x" },
+            "_meta": { "x.ai/tool": { "name": "run_command" } } });
+        assert_eq!(starts_one(&other), None);
+    }
+
+    #[test]
+    fn a_grok_sub_agent_whose_call_ended_first_hangs_from_that_call_and_cannot_be_stopped() {
+        let mut children = Children::default();
+        let input = starting_input(&grok_call("Count lines")["rawInput"]);
+        grok_started_by(&mut children, "call-1", &input);
+        let started = children.spawned(&grok_spawned(GROK_CHILD, "Count lines"));
+        // Its own call shows it: nothing is made up.
+        assert!(
+            matches!(&started[..], [AgentEvent::Background { task_id, description, state: BackgroundState::Running, unstoppable: true, .. }] if task_id == "call-1" && description == "Count lines"),
+            "{started:?}"
+        );
+        assert_eq!(children.call_of(GROK_CHILD), Some("call-1"));
+        assert_eq!(children.to_stop("call-1"), None, "Swarmed cannot stop one");
+        assert_eq!(
+            children.asked_by(GROK_CHILD).as_deref(),
+            Some("Asked by the sub-agent Count lines")
+        );
+        // What Grok says it handed back is what it hands back, not what it said last.
+        let voice = children.voice(GROK_CHILD).expect("known");
+        voice.text.push_str("SUBAGENT_DONE");
+        let finished = json!({ "sessionUpdate": "subagent_finished", "subagent_id": GROK_CHILD,
+            "child_session_id": GROK_CHILD, "status": "completed", "output": "42 lines",
+            "tool_calls": 2, "turns": 1, "will_wake": true });
+        let ended = children.finished(&finished);
+        assert!(
+            matches!(&ended[..], [AgentEvent::Sub { parent, .. }, AgentEvent::Background { task_id, state: BackgroundState::Completed, summary: Some(said), .. }] if parent == "call-1" && task_id == "call-1" && said == "42 lines"),
+            "{ended:?}"
+        );
+        assert_eq!(children.finished(&finished), [], "it ended once");
+    }
+
+    #[test]
+    fn how_grok_says_a_sub_agent_finished_is_how_its_run_ends() {
+        let ended = |body: Value| finished_as(&body);
+        let with = |state, said: &str| Work::Ended(state, Some(said.to_string()));
+        assert_eq!(
+            ended(json!({ "status": "completed", "output": "Done." })),
+            with(BackgroundState::Completed, "Done.")
+        );
+        assert_eq!(
+            ended(json!({ "status": "failed", "error": "no model", "output": "Half." })),
+            with(BackgroundState::Failed, "no model")
+        );
+        assert_eq!(
+            ended(json!({ "status": "failed", "output": "Half." })),
+            with(BackgroundState::Failed, "Half.")
+        );
+        assert_eq!(
+            ended(json!({ "status": "cancelled", "error": "stopped" })),
+            with(BackgroundState::Stopped, "stopped")
+        );
+        assert_eq!(
+            ended(json!({ "status": "canceled" })),
+            Work::Ended(BackgroundState::Stopped, None)
+        );
+        // One not known of is not left running.
+        assert_eq!(
+            ended(json!({ "status": "timed_out", "error": "too slow" })),
+            with(BackgroundState::Failed, "too slow")
+        );
+    }
+
+    #[test]
+    fn a_starter_whose_call_ended_without_naming_its_sub_agent_is_kept_only_if_grok_s() {
+        let mut children = Children::default();
+        let input = json!({ "description": "Find auth code", "prompt": "Look." });
+        children.starting("call_1", &input, Starts::OpenCode);
+        children.answered("call_1", &json!({ "status": "completed", "rawOutput": {} }));
+        let created = children.status("ses_C", "Find auth code", &json!({ "status": "created" }));
+        assert_eq!(
+            kinds(&created),
+            ["use Agent", "result", "background Running"],
+            "a call made up for it"
+        );
+        assert_eq!(children.call_of("ses_C"), Some("ses_C"));
+        // Grok's call that failed, refused, started none.
+        children.starting("call-2", &input, Starts::Grok);
+        children.answered("call-2", &json!({ "status": "failed" }));
+        let spawned = children.spawned(&grok_spawned(GROK_CHILD, "Find auth code"));
+        assert_eq!(
+            kinds(&spawned),
+            ["use Agent", "result", "background Running"]
+        );
+    }
+
+    #[test]
+    fn grok_sub_agents_alike_hang_from_their_calls_in_order_and_few_calls_are_kept() {
+        let mut children = Children::default();
+        let input = json!({ "description": "Look", "prompt": "Look." });
+        for at in 0..=KEPT {
+            grok_started_by(&mut children, &format!("call-{at}"), &input);
+        }
+        assert_eq!(children.kept.len(), KEPT);
+        // The oldest was let go: the first sub-agent hangs from the second call.
+        children.spawned(&grok_spawned("a", "Look"));
+        assert_eq!(children.call_of("a"), Some("call-1"));
+        children.spawned(&grok_spawned("b", "Look"));
+        assert_eq!(children.call_of("b"), Some("call-2"));
+        // A call still open, in the foreground, comes first.
+        children.starting("open", &input, Starts::Grok);
+        children.spawned(&grok_spawned("c", "Look"));
+        assert_eq!(children.call_of("c"), Some("open"));
+    }
+
+    #[test]
+    fn a_grok_call_running_its_sub_agent_in_the_background_is_not_tied_while_open() {
+        let mut children = Children::default();
+        let input = json!({ "description": "Look", "prompt": "Look.", "background": true });
+        grok_started_by(&mut children, "call-a", &input);
+        let open = json!({ "description": "Look", "prompt": "Look.", "run_in_background": true });
+        children.starting("call-b", &open, Starts::Grok);
+        children.spawned(&grok_spawned("a", "Look"));
+        assert_eq!(
+            children.call_of("a"),
+            Some("call-a"),
+            "B's call is open: its sub-agent comes once it ended"
+        );
+        let started = json!({ "status": "completed",
+            "rawOutput": { "type": "Text", "text": "Subagent started in background." } });
+        assert_eq!(children.answered("call-b", &started), []);
+        children.spawned(&grok_spawned("b", "Look"));
+        assert_eq!(children.call_of("b"), Some("call-b"));
+    }
+
+    #[test]
+    fn a_grok_sub_agent_in_the_foreground_ends_with_its_call_if_nothing_ended_it_before() {
+        let mut children = Children::default();
+        let input =
+            json!({ "description": "Count lines", "prompt": "Count.", "background": false });
+        children.starting("call-f", &input, Starts::Grok);
+        let started = children.spawned(&grok_spawned(GROK_CHILD, "Count lines"));
+        assert!(
+            matches!(&started[..], [AgentEvent::Background { task_id, state: BackgroundState::Running, .. }] if task_id == "call-f"),
+            "tied while its call is open: {started:?}"
+        );
+        let voice = children.voice(GROK_CHILD).expect("known");
+        voice.text.push_str("Counting.");
+        let output = json!({ "type": "SubagentCompleted", "output": "42 lines",
+            "subagent_id": GROK_CHILD, "resume_from_hint": GROK_CHILD });
+        let ended = children.answered(
+            "call-f",
+            &json!({ "status": "completed", "rawOutput": output }),
+        );
+        assert!(
+            matches!(&ended[..], [AgentEvent::Sub { .. }, AgentEvent::Background { task_id, state: BackgroundState::Completed, summary: Some(said), .. }] if task_id == "call-f" && said == "42 lines"),
+            "{ended:?}"
+        );
+        let finished = json!({ "child_session_id": GROK_CHILD, "status": "completed",
+            "output": "42 lines", "will_wake": false });
+        assert_eq!(children.finished(&finished), [], "it ended with its call");
+        // One whose call failed failed with it, with what the call said.
+        let again = json!({ "description": "Again", "prompt": "x", "background": false });
+        children.starting("call-g", &again, Starts::Grok);
+        children.spawned(&grok_spawned("019a-other", "Again"));
+        let failed = json!({ "status": "failed",
+            "content": [{ "type": "content", "content": { "type": "text", "text": "Interrupted" } }] });
+        let ended = children.answered("call-g", &failed);
+        assert!(
+            matches!(&ended[..], [AgentEvent::Background { state: BackgroundState::Failed, summary: Some(said), .. }] if said == "Interrupted"),
+            "{ended:?}"
+        );
+    }
+
+    #[test]
+    fn an_opencode_sub_agent_tied_to_its_open_call_runs_on_when_the_call_ends() {
+        let mut children = Children::default();
+        let input =
+            json!({ "agent": "explore", "description": "Find auth code", "prompt": "Look." });
+        children.starting("call_1", &input, Starts::OpenCode);
+        children.status("ses_C", "Find auth code", &json!({ "status": "running" }));
+        assert_eq!(children.call_of("ses_C"), Some("call_1"));
+        let returned = json!({ "status": "completed",
+            "rawOutput": { "metadata": { "sessionID": "ses_C", "status": "running" } } });
+        assert_eq!(children.answered("call_1", &returned), []);
+        let done = children.status("ses_C", "Find auth code", &json!({ "status": "completed" }));
+        assert!(
+            matches!(
+                &done[..],
+                [AgentEvent::Background {
+                    state: BackgroundState::Completed,
+                    ..
+                }]
+            ),
+            "it ran on until OpenCode said it ended: {done:?}"
+        );
+    }
+
+    #[test]
+    fn a_grok_sub_agent_resumed_under_a_new_session_hangs_from_the_call_that_resumed_it() {
+        let mut children = Children::default();
+        let first = json!({ "description": "Count lines", "prompt": "Count." });
+        grok_started_by(&mut children, "call-1", &first);
+        children.spawned(&grok_spawned(GROK_CHILD, "Count lines"));
+        children.finished(&json!({ "child_session_id": GROK_CHILD, "status": "completed" }));
+        let resumed =
+            json!({ "description": "Count again", "prompt": "Again.", "resume_from": GROK_CHILD });
+        grok_started_by(&mut children, "call-2", &resumed);
+        let running = children.spawned(&grok_spawned("019a-new", "Count again"));
+        // Nothing is made up for it.
+        assert!(
+            matches!(&running[..], [AgentEvent::Background { task_id, .. }] if task_id == "call-2"),
+            "{running:?}"
+        );
+        assert_eq!(children.call_of("019a-new"), Some("call-2"));
+    }
+
+    #[test]
+    fn a_grok_call_kept_from_before_the_users_next_message_takes_no_sub_agent() {
+        let mut children = Children::default();
+        // Ended `completed`, as a refused spawn may be, without a sub-agent coming.
+        let input = json!({ "description": "Look", "prompt": "Look.", "background": true });
+        grok_started_by(&mut children, "call-1", &input);
+        children.prompted();
+        let spawned = children.spawned(&grok_spawned("a", "Look"));
+        assert_eq!(
+            kinds(&spawned),
+            ["use Agent", "result", "background Running"],
+            "a call made up for it"
+        );
+    }
+
+    #[test]
+    fn a_grok_sub_agent_set_to_work_again_hangs_from_the_call_that_continues_it() {
+        let mut children = Children::default();
+        let first = json!({ "description": "Count lines", "prompt": "Count." });
+        grok_started_by(&mut children, "call-1", &first);
+        children.spawned(&grok_spawned(GROK_CHILD, "Count lines"));
+        let done = json!({ "child_session_id": GROK_CHILD, "status": "completed", "output": "42" });
+        children.finished(&done);
+        let again =
+            json!({ "description": "Count again", "prompt": "Again.", "task_id": GROK_CHILD });
+        grok_started_by(&mut children, "call-2", &again);
+        let running = children.spawned(&grok_spawned(GROK_CHILD, "Count again"));
+        assert!(
+            matches!(&running[..], [AgentEvent::Background { task_id, description, state: BackgroundState::Running, .. }] if task_id == "call-2" && description == "Count again"),
+            "{running:?}"
+        );
+        assert_eq!(children.call_of(GROK_CHILD), Some("call-2"));
+        // Or by `resume_from`, as what one hands back tells Grok to continue it.
+        children.finished(&done);
+        let resumed = json!({ "description": "Count once more", "prompt": "More.",
+            "resume_from": GROK_CHILD });
+        grok_started_by(&mut children, "call-3", &resumed);
+        children.spawned(&grok_spawned(GROK_CHILD, "Count once more"));
+        assert_eq!(children.call_of(GROK_CHILD), Some("call-3"));
+    }
+
+    #[test]
+    fn the_session_grok_says_a_request_comes_from_is_read() {
+        let params = json!({ "sessionId": "P", "toolCall": {},
+            "_meta": { "x.ai/requestingSessionId": GROK_CHILD } });
+        assert_eq!(requesting(&params), Some(GROK_CHILD));
+        assert_eq!(requesting(&json!({ "sessionId": "P" })), None);
+        // The agent's own request may name its own session: `child_of` takes only another's.
+        let own = json!({ "sessionId": "P", "_meta": { "x.ai/requestingSessionId": "P" } });
+        assert_eq!(requesting(&own), Some("P"));
     }
 
     #[test]

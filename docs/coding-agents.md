@@ -384,7 +384,7 @@ commands left running, with a Stop button where the agent has a way to stop them
 | Codex | listed, opened, stopped | not shown |
 | OpenCode | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 | Antigravity | not shown apart | not shown |
-| Grok Build | not shown apart | listed; cannot be stopped from Swarmed |
+| Grok Build | listed, opened; cannot be stopped from Swarmed | listed; cannot be stopped from Swarmed |
 
 - **Codex** does not show the call that starts a sub-agent, so Swarmed shows one for it,
   named after the sub-agent, with what it was asked. A sub-agent that Codex sets to work
@@ -399,7 +399,12 @@ commands left running, with a Stop button where the agent has a way to stop them
 - **Grok Build** says when a command it left running ends, and how: it is listed until then,
   with its exit code once it ends. Grok stops one with its own `kill_task` tool; Swarmed has no
   way to. After one ends, Grok starts a turn by itself, which ends as soon as Grok says it is
-  done. Its sub-agents are not read yet: they are tool calls in the conversation like any other.
+  done. A sub-agent of Grok's shows under the call that started it, whether it runs in the
+  background or Grok waits for it, and is listed while it works. It hands back what Grok says
+  it ended with, and Swarmed has no way to stop it. One that ran in the background is taken up
+  by Grok in a turn of its own, as a command's end is. How a sub-agent of Grok's asks
+  permission has not been seen yet. A sub-agent's own sub-agents are not followed: they are tool
+  calls in its conversation.
 
 A sub-agent's permission requests are answered in its session's conversation, which names the
 sub-agent asking. While a sub-agent works on after its session's turn, the session waits to

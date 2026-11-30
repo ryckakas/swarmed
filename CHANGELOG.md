@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Grok Build's sub-agents, shown apart from the conversation.** A sub-agent Grok starts shows
+  under the call that started it, whether it runs in the background or Grok waits for it: open
+  it to read what it says and does. It is listed in the Background list and marks the session
+  while it works, and shows what it handed back once Grok says it finished. Swarmed cannot stop
+  one.
+
 ## [0.4.16] - 2026-11-29
 
 ### Added
