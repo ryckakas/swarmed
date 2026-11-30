@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-11-30
+
 ### Added
 
 - **Claude Code sessions read and publish claude.ai artifacts.** Swarmed now starts Claude Code
@@ -26,7 +28,6 @@ notice adds its line under Unreleased.
   session's place, for such a tool: `Artifact` where it is not offered headless. The sidebar
   shows when it waits for you, the session that started it gets only the report it sends, and is
   told if it stops without one. Nothing of its screen is given to an agent.
-
 - **Grok Build's sub-agents, shown apart from the conversation.** A sub-agent Grok starts shows
   under the call that started it, whether it runs in the background or Grok waits for it: open
   it to read what it says and does. It is listed in the Background list and marks the session
@@ -58,7 +59,6 @@ notice adds its line under Unreleased.
   model or on the one you choose for it in Settings, in its own section under Agents
   (`naming_models`). Claude Code names on its default model too, no longer on Haiku: choose
   Haiku there to keep naming quick and cheap. `swarmed task name` takes `--agent`.
-
 - **Ask before commands no longer runs an ACP agent in a mode named `ask`.** It takes the
   agent's read-only mode, else its default, else its agent mode: an `ask` mode, such as
   Cursor's, may only answer questions and refuse to change anything. An agent that has none of
@@ -76,8 +76,8 @@ notice adds its line under Unreleased.
   with `read_session` anyway now also gets what that worker sent it and still waits, up to
   five messages at a time, which then count as received and do not arrive again; they are not
   added to the conversation beyond the tool's answer. Only the agent's own call hands them
-  over: one its sub-agent or a script makes gets the conversation alone. `list_sessions` and `read_session` also
-  say how many messages wait and from whom.
+  over: one its sub-agent or a script makes gets the conversation alone. `list_sessions` and
+  `read_session` also say how many messages wait and from whom.
 
 ## [0.4.16] - 2026-11-29
 
@@ -1386,7 +1386,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.16...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.17...HEAD
+[0.4.17]: https://github.com/ryckakas/swarmed/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/ryckakas/swarmed/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/ryckakas/swarmed/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/ryckakas/swarmed/compare/v0.4.13...v0.4.14
