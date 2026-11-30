@@ -66,6 +66,11 @@ pub struct Settings {
     pub notifications: bool,
     /// Whether agents are told they may answer with small HTML views, and those are shown.
     pub html_views: bool,
+    /// Whether Claude Code sessions are started with Claude Code's `Artifact` tools on, which
+    /// read, comment on and publish claude.ai artifacts by their link (`agent/claude.rs`). A
+    /// `CLAUDE_CODE_ARTIFACT` in the environment Swarmed was started from wins over it. Not
+    /// reachable through `configure`: it widens what an agent may do.
+    pub claude_artifacts: bool,
     /// How the agents' tool calls show in a conversation.
     pub tool_calls: ToolCalls,
     /// Whether a conversation draws a line where each turn that showed something ends. A turn
@@ -305,6 +310,7 @@ impl Default for Settings {
             role_defaults: BTreeMap::new(),
             notifications: true,
             html_views: true,
+            claude_artifacts: true,
             tool_calls: ToolCalls::Folded,
             turn_end_lines: true,
             math: MathShown::Standard,
@@ -641,6 +647,7 @@ mod tests {
             )]),
             notifications: false,
             html_views: false,
+            claude_artifacts: false,
             tool_calls: ToolCalls::Hidden,
             turn_end_lines: false,
             math: MathShown::WithSingleDollars,

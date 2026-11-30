@@ -69,9 +69,13 @@ impl AgentBackend for WithScreen {
         true
     }
 
-    // Its hooks are Claude Code's, as the stand-in's screen is.
+    // Its hooks and its artifact tools are Claude Code's, as the stand-in's screen is.
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
         ClaudeBackend::default().helper_heard(said)
+    }
+
+    fn artifact_guidance(&self, wanted: bool) -> Option<&'static str> {
+        ClaudeBackend::default().artifact_guidance(wanted)
     }
 
     fn helper(
@@ -373,20 +377,25 @@ async fn an_agent_without_a_screen_or_a_command_that_ends_starts_no_helper() {
     // Neither left a session behind.
     let sessions = command.sessions("demo", "one").expect("lists");
     assert!(sessions.iter().all(|session| !session.interactive));
-    // Nor is a session the command runs told of helpers it cannot start.
+    // A session the command runs is told to use its own Artifact tools, never of helpers it
+    // cannot start.
     command
         .session_start(parent.id, swarmed_core::agent::Auth::Subscription)
         .expect("starts");
     let guided = backend.guided.lock().expect("not poisoned").clone();
+    let told = guided.first().expect("started");
     assert!(
-        guided
-            .iter()
-            .all(|text| !text.contains("# claude.ai artifacts"))
+        told.contains("Swarmed turns on Claude Code's `Artifact` tools"),
+        "{told}"
+    );
+    assert!(
+        !told.contains("`spawn_session` with `interactive`"),
+        "{told}"
     );
 }
 
 #[tokio::test]
-async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
+async fn a_session_in_the_window_is_told_to_use_artifact_and_a_helper_only_without_it() {
     let fx = fixture();
     let (core, backend) = helping(&fx, "sleep 30").await;
     let session = core
@@ -396,7 +405,10 @@ async fn a_session_in_the_window_is_told_what_a_helper_is_for() {
         .expect("starts");
     let guided = backend.guided.lock().expect("not poisoned").clone();
     let told = guided.first().expect("started");
-    assert!(told.contains("# claude.ai artifacts"), "{told}");
+    let artifact = told.find("Swarmed turns on Claude Code's `Artifact` tools");
+    let helper = told.find("If you have no `Artifact` tool, say so");
+    assert!(artifact.is_some() && helper.is_some(), "{told}");
+    assert!(artifact < helper, "the tool comes first: {told}");
     assert!(
         told.contains("`spawn_session` with `interactive`"),
         "{told}"
@@ -521,6 +533,28 @@ async fn removing_its_task_ends_a_helper_without_a_word_or_starting_its_parent()
 }
 
 #[tokio::test]
+async fn a_session_is_told_nothing_of_artifact_tools_the_user_turned_off() {
+    let fx = fixture();
+    let (core, backend) = helping(&fx, "sleep 30").await;
+    let off = swarmed_core::Settings {
+        claude_artifacts: false,
+        ..core.settings().expect("reads")
+    };
+    core.set_settings(&off).expect("saves");
+    let session = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    core.session_start(session.id, swarmed_core::agent::Auth::Subscription)
+        .expect("starts");
+    let guided = backend.guided.lock().expect("not poisoned").clone();
+    let told = guided.first().expect("started");
+    // Unless Swarmed itself was started saying otherwise, which this test cannot change.
+    if std::env::var_os("CLAUDE_CODE_ARTIFACT").is_none() {
+        assert!(!told.contains("# claude.ai artifacts"), "{told}");
+    }
+}
+
+#[tokio::test]
 async fn a_helper_has_no_role() {
     let fx = fixture();
     let (core, _) = helping(&fx, "sleep 30").await;
@@ -568,6 +602,10 @@ impl AgentBackend for LiveHelpers {
 
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
         self.claude.helper_heard(said)
+    }
+
+    fn artifact_guidance(&self, wanted: bool) -> Option<&'static str> {
+        self.claude.artifact_guidance(wanted)
     }
 
     fn helper(

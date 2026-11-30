@@ -1,10 +1,13 @@
 //! Drives the installed Claude Code CLI over its line-delimited JSON protocol.
 //!
 //! The protocol has no published specification, so this is the only module that knows its
-//! shapes. Parsing is deliberately loose: unknown message types become [`AgentEvent::Other`]
-//! and missing fields fall back to defaults, because the CLI changes often.
+//! shapes. A headless run is started with Claude Code's `Artifact` tools turned on
+//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen. Parsing is
+//! deliberately loose: unknown message types become [`AgentEvent::Other`] and missing fields
+//! fall back to defaults, because the CLI changes often.
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -392,7 +395,7 @@ impl Drop for PrivateFile {
 /// Removes the files written for earlier runs of an agent from a session's own `folder`.
 fn remove_private_files(folder: &Path) {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    let ours = |name: &std::ffi::OsStr| name.to_string_lossy().starts_with(PRIVATE_FILE_PREFIX);
+    let ours = |name: &OsStr| name.to_string_lossy().starts_with(PRIVATE_FILE_PREFIX);
     for entry in entries.filter(|entry| ours(&entry.file_name())) {
         std::fs::remove_file(entry.path()).ok();
     }
@@ -413,6 +416,42 @@ fn mcp_config(servers: &[McpServer]) -> Option<String> {
         .map(|server| (server.name.clone(), definition(server)))
         .collect();
     (!by_name.is_empty()).then(|| json!({ "mcpServers": by_name }).to_string())
+}
+
+/// The variable that has a headless Claude Code offer its `Artifact` tools (`Artifact`,
+/// `ArtifactComments`, `ArtifactData`), which read, comment on and publish claude.ai artifacts
+/// by their link, where the user's account allows them. Without it they come only with its own
+/// screen, which is what interactive helpers were first made for (`helpers.rs`).
+const ARTIFACT_ENV: &str = "CLAUDE_CODE_ARTIFACT";
+
+/// The value of [`ARTIFACT_ENV`] a headless Claude Code is given: `own`, the one Swarmed itself
+/// was started with, if any, which wins over the setting; else `1` where the user `wanted` the
+/// tools (`Settings::claude_artifacts`); else none, which leaves them off. The child gets it set
+/// explicitly, since `apply_auth` takes every inherited `CLAUDE` variable away.
+fn artifact_flag(own: Option<OsString>, wanted: bool) -> Option<OsString> {
+    own.or_else(|| wanted.then(|| OsString::from("1")))
+}
+
+/// Whether `value` of [`ARTIFACT_ENV`] turns the tools on, as Claude Code reads a variable that
+/// switches something on: `1`, `true`, `yes` or `on`, whatever their case.
+fn artifacts_on(value: &OsStr) -> bool {
+    let value = value.to_string_lossy().trim().to_ascii_lowercase();
+    matches!(value.as_str(), "1" | "true" | "yes" | "on")
+}
+
+/// What a Claude Code session started with its `Artifact` tools on is told of them: to use
+/// them before anything else.
+const ARTIFACTS: &str = "# claude.ai artifacts
+
+Swarmed turns on Claude Code's `Artifact` tools in this session, where the user's account and \
+Claude Code's version offer them. Read, comment on and publish a `claude.ai/artifact/…` link \
+with `Artifact`, `ArtifactComments` and `ArtifactData`: not with the browser, which claude.ai \
+turns away, nor with a connector.";
+
+/// What a session is told of its `Artifact` tools when it is started with [`ARTIFACT_ENV`] at
+/// `value`: [`ARTIFACTS`], or nothing when that value turns them off.
+fn artifact_guidance_at(value: &OsStr) -> Option<&'static str> {
+    artifacts_on(value).then_some(ARTIFACTS)
 }
 
 /// Shapes the child's environment for the chosen credentials.
@@ -469,6 +508,11 @@ impl AgentBackend for ClaudeBackend {
         true
     }
 
+    fn artifact_guidance(&self, wanted: bool) -> Option<&'static str> {
+        let flag = artifact_flag(std::env::var_os(ARTIFACT_ENV), wanted)?;
+        artifact_guidance_at(&flag)
+    }
+
     fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
         hook_heard(said)
     }
@@ -519,6 +563,9 @@ impl AgentBackend for ClaudeBackend {
         let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
         command.envs(given.map(|(name, value)| (name, value)));
         apply_auth(&mut command, &spec.auth);
+        if let Some(flag) = artifact_flag(std::env::var_os(ARTIFACT_ENV), spec.artifacts) {
+            command.env(ARTIFACT_ENV, flag);
+        }
 
         let mut child = command.spawn().map_err(|error| self.not_started(error))?;
         let pid = child.id();
@@ -1515,6 +1562,16 @@ fn tail(text: &str, max_chars: usize) -> String {
     text.chars().skip(count.saturating_sub(max_chars)).collect()
 }
 
+/// Waits until the agent of `handle` has said it exited, or said nothing more.
+#[cfg(test)]
+async fn until_exited(handle: &mut AgentHandle) {
+    while let Some(event) = handle.events.recv().await {
+        if matches!(event, AgentEvent::Exited { .. }) {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -2242,6 +2299,63 @@ mod tests {
         );
         assert!(!args.contains("mcpServers"), "{args}");
         assert!(!args.contains("--append-system-prompt"), "{args}");
+    }
+
+    #[test]
+    fn artifacts_are_on_where_wanted_and_swarmed_itself_was_started_saying_nothing_else() {
+        let zero = || Some(OsString::from("0"));
+        assert_eq!(artifact_flag(None, true), Some(OsString::from("1")));
+        assert_eq!(artifact_flag(None, false), None);
+        // What Swarmed itself was started with wins over the setting, either way.
+        assert_eq!(artifact_flag(zero(), true), zero());
+        let one = Some(OsString::from("1"));
+        assert_eq!(artifact_flag(one.clone(), false), one);
+        // The session is told of the tools only where they are on.
+        for on in ["1", "true", "YES", " on "] {
+            assert_eq!(
+                artifact_guidance_at(OsStr::new(on)),
+                Some(ARTIFACTS),
+                "{on}"
+            );
+        }
+        for off in ["0", "false", "", "no"] {
+            assert_eq!(artifact_guidance_at(OsStr::new(off)), None, "{off}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_headless_claude_code_is_started_with_its_artifact_tools_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let said = dir.path().join("flag");
+        let script = dir.path().join("claude");
+        let body = format!(
+            "#!/bin/sh\nprintf '%s' \"${{CLAUDE_CODE_ARTIFACT-unset}}\" > '{}'\n",
+            said.display()
+        );
+        std::fs::write(&script, body).expect("written");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&script, mode).expect("made runnable");
+        let backend = ClaudeBackend { program: script };
+        let given = || OsString::from(std::fs::read_to_string(&said).expect("the child wrote"));
+        let flag = flag_given(&backend, dir.path(), true).await;
+        assert_eq!(given(), flag, "wanted");
+        let flag = flag_given(&backend, dir.path(), false).await;
+        assert_eq!(given(), flag, "not wanted");
+    }
+
+    /// Starts `backend` in `cwd` with the artifact tools `wanted` or not, waits for its end, and
+    /// says what its child should have been given, `unset` for nothing.
+    async fn flag_given(backend: &ClaudeBackend, cwd: &Path, wanted: bool) -> OsString {
+        let spec = SessionSpec {
+            cwd: cwd.to_path_buf(),
+            artifacts: wanted,
+            ..SessionSpec::default()
+        };
+        let mut handle = start_noting(backend, &spec).await;
+        let exited = tokio::time::timeout(Duration::from_secs(10), until_exited(&mut handle));
+        exited.await.expect("the child exits");
+        let expected = artifact_flag(std::env::var_os(ARTIFACT_ENV), wanted);
+        expected.unwrap_or_else(|| OsString::from("unset"))
     }
 
     #[test]
