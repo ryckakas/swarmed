@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use common::{fixture, next, turn};
 use serde_json::json;
-use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, Effort, FakeBackend, Supervision, Tokens};
+use swarmed_core::agent::{
+    AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, PLAN_TOOL, Supervision,
+    Tokens,
+};
 use swarmed_core::{
     AgentInfo, Core, Error, McpServerInput, NewTaskOptions, RemoveOptions, SessionEvent,
     SessionOptions, SessionSettings, SessionStatus, hooks,
@@ -495,6 +498,163 @@ async fn the_effort_an_agent_opens_with_is_recorded_and_is_its_default_from_then
     assert_eq!(known.as_deref(), Some("medium"));
 }
 
+/// A started session on the scripted agent, with these settings.
+fn started_with(core: &Core, settings: &SessionSettings) -> i64 {
+    let options = SessionOptions {
+        agent: Some(AGENT.into()),
+        model: settings.model.clone(),
+        supervision: settings.supervision,
+        effort: settings.effort,
+        fast: settings.fast,
+        ..Default::default()
+    };
+    let id = core
+        .session_new("demo", "one", &options)
+        .expect("creates")
+        .id;
+    core.session_start(id, Auth::Subscription).expect("starts");
+    id
+}
+
+/// Has the session's agent say what it was set to since it was last asked, in order.
+async fn settings_heard(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) -> Vec<AgentEvent> {
+    core.session_send(id, "settings").expect("sends");
+    turn(bus, id).await
+}
+
+fn applied(model: &str, effort: Option<&str>) -> AgentEvent {
+    AgentEvent::Applied {
+        model: model.into(),
+        effort: effort.map(String::from),
+    }
+}
+
+#[tokio::test]
+async fn effort_and_fast_are_set_from_what_the_model_offers_once_it_is_on_it() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[("FAKE_ACP_CURSOR", "1")])).await;
+    let mut bus = core.subscribe();
+    let mut settings = SessionSettings {
+        model: Some("gpt-5.5".into()),
+        supervision: Supervision::Ask,
+        effort: Some(Effort::Xhigh),
+        fast: true,
+    };
+    let id = started_with(&core, &settings);
+    let events = settings_heard(&core, &mut bus, id).await;
+    // The model first: only the agent's answer to it lists the effort and fast that model has,
+    // under names of its own. The message waits until they are set.
+    let set = "set: mode=agent, model=gpt-5.5, reasoning=extra-high, fast=true";
+    assert!(events.contains(&text(set)), "{events:?}");
+    assert!(
+        events.contains(&applied("gpt-5.5", Some("extra-high"))),
+        "{events:?}"
+    );
+
+    // Another model has its effort by another name, and no fast mode.
+    settings.model = Some("sonnet-4.6".into());
+    core.session_configure(id, &settings).expect("configures");
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(
+        events.contains(&text("set: model=sonnet-4.6, effort=high")),
+        "{events:?}"
+    );
+    assert!(
+        events.contains(&applied("sonnet-4.6", Some("high"))),
+        "{events:?}"
+    );
+
+    // One with neither is said to have no effort, so that the last one is not taken for its.
+    settings.model = Some("auto".into());
+    core.session_configure(id, &settings).expect("configures");
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(events.contains(&text("set: model=auto")), "{events:?}");
+    assert!(events.contains(&applied("auto", None)), "{events:?}");
+}
+
+#[tokio::test]
+async fn fast_mode_cursor_kept_from_another_session_is_turned_off_unless_asked_for() {
+    let fx = fixture();
+    let kept = [("FAKE_ACP_CURSOR", "1"), ("FAKE_ACP_FAST_ON", "1")];
+    let core = core_with(&fx, scripted_agent(&kept)).await;
+    let mut bus = core.subscribe();
+    let settings = SessionSettings {
+        model: Some("gpt-5.5".into()),
+        supervision: Supervision::Ask,
+        effort: None,
+        fast: false,
+    };
+    let id = started_with(&core, &settings);
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(
+        events.contains(&text("set: mode=agent, model=gpt-5.5, fast=false")),
+        "{events:?}"
+    );
+    // The effort it keeps is left as it is, and said.
+    assert!(
+        events.contains(&applied("gpt-5.5", Some("medium"))),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_model_the_agent_refuses_leaves_it_on_its_own_and_messages_still_go() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[("FAKE_ACP_CURSOR", "1")])).await;
+    let mut bus = core.subscribe();
+    let mut settings = SessionSettings {
+        model: Some("gpt-9".into()),
+        supervision: Supervision::Ask,
+        effort: None,
+        fast: false,
+    };
+    let id = started_with(&core, &settings);
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(events.contains(&text("set: mode=agent")), "{events:?}");
+    assert!(events.contains(&applied("auto", None)), "{events:?}");
+
+    settings.model = Some("gpt-5.5".into());
+    core.session_configure(id, &settings).expect("configures");
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(
+        events.contains(&applied("gpt-5.5", Some("medium"))),
+        "{events:?}"
+    );
+    // Refused while on another: it stays on that one.
+    settings.model = Some("gone".into());
+    core.session_configure(id, &settings).expect("configures");
+    let events = settings_heard(&core, &mut bus, id).await;
+    assert!(events.contains(&text("set: ")), "{events:?}");
+    assert!(
+        events.contains(&applied("gpt-5.5", Some("medium"))),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_whose_answer_lists_no_options_keeps_the_effort_it_opened_with() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[("FAKE_ACP_EFFORT", "1")])).await;
+    let mut bus = core.subscribe();
+    let settings = SessionSettings {
+        model: Some("some/model".into()),
+        supervision: Supervision::Ask,
+        effort: Some(Effort::Max),
+        fast: false,
+    };
+    let id = started_with(&core, &settings);
+    let events = settings_heard(&core, &mut bus, id).await;
+    // As Codex's effort does not change with its model: picked from what it opened with.
+    assert!(
+        events.contains(&text("set: model=some/model, reasoning_effort=high")),
+        "{events:?}"
+    );
+    assert!(
+        events.contains(&applied("some/model", Some("high"))),
+        "{events:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_commit_message_is_written_by_the_agent_the_session_runs_on() {
     let fx = fixture();
@@ -553,8 +713,13 @@ async fn an_agent_asked_for_words_is_held_to_planning_or_not_asked_at_all() {
     let read = commit_message_from("workspace-write,read-only").await;
     let read = read.expect("writes");
     assert!(read.contains("(mode: read-only)"), "{read}");
+    // Cursor's: held in `plan`, never in `agent`, which edits without asking.
+    let cursor = commit_message_from("agent,plan,ask").await.expect("writes");
+    assert!(cursor.contains("(mode: plan)"), "{cursor}");
     // With modes none of which holds it back it would act without asking: it is not asked.
     let refused = commit_message_from("build,yolo").await;
+    assert!(refused.is_err(), "{refused:?}");
+    let refused = commit_message_from("agent,auto").await;
     assert!(refused.is_err(), "{refused:?}");
 }
 
@@ -1396,7 +1561,7 @@ fn own_words(events: &[AgentEvent]) -> Vec<&str> {
 }
 
 /// The reports of work in the background, by state and task.
-fn reports(events: &[AgentEvent]) -> Vec<(swarmed_core::agent::BackgroundState, &str)> {
+fn reports(events: &[AgentEvent]) -> Vec<(BackgroundState, &str)> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -1747,4 +1912,193 @@ async fn an_image_a_tool_call_returned_is_kept_and_listed_on_its_result() {
     );
     let shown = core.session_image(id, &kept).expect("read");
     assert!(shown.starts_with("data:image/png;base64,iVBORw0KGgo"));
+}
+
+/// A core with the scripted agent answering as Cursor does, with these settings besides, and
+/// a session started on it under `supervision`.
+async fn cursor_session(
+    fx: &common::Fixture,
+    env: &[(&str, &str)],
+    supervision: Supervision,
+) -> (Core, Receiver<SessionEvent>, i64) {
+    let env: Vec<(&str, &str)> = [("FAKE_ACP_CURSOR", "1")]
+        .into_iter()
+        .chain(env.iter().copied())
+        .collect();
+    let core = core_with(fx, scripted_agent(&env)).await;
+    let bus = core.subscribe();
+    let id = started(&core, supervision);
+    (core, bus, id)
+}
+
+/// The id of a plan the agent asks to have approved, after checking it is shown once, as
+/// the call front ends know a plan by.
+fn plan_request(before: &[AgentEvent], asked: &AgentEvent) -> String {
+    let AgentEvent::PermissionRequest {
+        request_id,
+        tool_name,
+        input,
+        description,
+    } = asked
+    else {
+        panic!("not a request: {asked:?}");
+    };
+    assert_eq!(tool_name, PLAN_TOOL);
+    let plan = json!({ "plan": "# Add a README\n\n1. Write README.md.\n" });
+    assert_eq!(input, &plan);
+    assert_eq!(
+        description.as_deref(),
+        Some("Give the repository a README.")
+    );
+    let calls: Vec<(&str, &str)> = before
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::ToolUse { id, name, input } => {
+                assert_eq!(input, &plan, "{event:?}");
+                Some((id.as_str(), name.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, [("call-plan", PLAN_TOOL)], "{before:?}");
+    request_id.clone()
+}
+
+fn turns_ended(events: &[AgentEvent]) -> usize {
+    let ended = |event: &&AgentEvent| matches!(event, AgentEvent::TurnDone { .. });
+    events.iter().filter(ended).count()
+}
+
+#[tokio::test]
+async fn a_cursor_plan_approved_is_carried_out_in_the_same_turn() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    core.session_send(id, "make a plan").expect("sends");
+    let (before, asked) = until_asked(&mut bus, id).await;
+    let request = plan_request(&before, &asked);
+    core.session_allow(id, &request).expect("sends");
+    let rest = turn(&mut bus, id).await;
+    // Cursor ends its turn once the plan is saved: it is told to carry it out, now out of
+    // plan mode, and the user's turn ends only after that.
+    let words = own_words(&rest);
+    assert!(words.contains(&"The plan is saved."), "{rest:?}");
+    let carried = "echo: The plan is approved. Carry it out now. (mode: agent)";
+    assert!(words.contains(&carried), "{rest:?}");
+    assert_eq!(turns_ended(&before) + turns_ended(&rest), 1, "{rest:?}");
+    // What it was told is no message of the user's.
+    let typed = core.session_events(id).expect("reads");
+    let typed = typed
+        .iter()
+        .filter(|event| matches!(event, AgentEvent::UserMessage { .. }))
+        .count();
+    assert_eq!(typed, 1);
+    // Out of plan mode, as the settings have new sessions supervised.
+    let session = core.session(id).expect("exists");
+    assert_ne!(session.supervision, Supervision::Plan);
+}
+
+#[tokio::test]
+async fn a_cursor_plan_carried_out_at_once_is_not_asked_for_again() {
+    let builds = [("FAKE_ACP_PLAN_BUILDS", "1")];
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &builds, Supervision::Plan).await;
+    core.session_send(id, "make a plan").expect("sends");
+    let (before, asked) = until_asked(&mut bus, id).await;
+    let request = plan_request(&before, &asked);
+    core.session_allow(id, &request).expect("sends");
+    let rest = turn(&mut bus, id).await;
+    let words = own_words(&rest);
+    assert!(words.contains(&"built it"), "{rest:?}");
+    assert!(
+        !words.iter().any(|said| said.contains("Carry it out")),
+        "{rest:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_cursor_plan_sent_back_is_told_why_and_one_stopped_is_cancelled() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    core.session_send(id, "make a plan").expect("sends");
+    let (before, asked) = until_asked(&mut bus, id).await;
+    let request = plan_request(&before, &asked);
+    core.session_deny(id, &request, "Write it in Rust.")
+        .expect("sends");
+    let rest = turn(&mut bus, id).await;
+    let words = own_words(&rest);
+    assert!(
+        words.contains(&"plan rejected: Write it in Rust."),
+        "{rest:?}"
+    );
+    assert!(!words.iter().any(|said| said.contains("Carry it out")));
+    assert_eq!(
+        core.session(id).expect("exists").supervision,
+        Supervision::Plan
+    );
+
+    core.session_send(id, "make a plan").expect("sends");
+    until_asked(&mut bus, id).await;
+    core.session_interrupt(id).expect("sends");
+    let rest = turn(&mut bus, id).await;
+    assert!(own_words(&rest).contains(&"plan: cancelled"), "{rest:?}");
+    assert!(matches!(
+        rest.last(),
+        Some(AgentEvent::TurnDone { is_error: true, .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_cursor_sub_agent_hangs_from_its_task_call_and_hands_back_what_it_found() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Ask).await;
+    core.session_send(id, "task").expect("sends");
+    let events = turn(&mut bus, id).await;
+    // Its "Task: ..." call shows it, as front ends know such a call, with what it was asked.
+    let started = AgentEvent::ToolUse {
+        id: "call-task".into(),
+        name: "Agent".into(),
+        input: json!({ "prompt": "Read notes.txt.", "description": "Read the notes" }),
+    };
+    assert!(events.contains(&started), "{events:?}");
+    assert_eq!(
+        reports(&events),
+        [
+            (BackgroundState::Running, "call-task"),
+            (BackgroundState::Completed, "call-task"),
+        ]
+    );
+    // Cursor cannot stop one on its own, and it is named by what it set out to do.
+    let report = events.iter().find_map(|event| match event {
+        AgentEvent::Background {
+            description,
+            unstoppable,
+            summary,
+            state: BackgroundState::Completed,
+            ..
+        } => Some((description.as_str(), *unstoppable, summary.clone())),
+        _ => None,
+    });
+    let said = "notes.txt says hello.";
+    assert_eq!(
+        report,
+        Some(("Read the notes", true, Some(said.to_string())))
+    );
+    // What it did is filed under the call, never taken for the agent's own.
+    let under = filed_under(&events, "call-task");
+    assert!(
+        matches!(under.first(), Some(AgentEvent::ToolUse { name, .. }) if name == "Read notes.txt"),
+        "{under:?}"
+    );
+    assert!(under.contains(&&text(said)), "{under:?}");
+    assert_eq!(own_words(&events), ["The helper read it."]);
+    // The call hands back what the sub-agent found, not how long it took.
+    let handed = events.iter().find_map(|event| match event {
+        AgentEvent::ToolResult {
+            tool_use_id,
+            content,
+            ..
+        } if tool_use_id == "call-task" => Some(content.as_str()),
+        _ => None,
+    });
+    assert_eq!(handed, Some(said));
 }

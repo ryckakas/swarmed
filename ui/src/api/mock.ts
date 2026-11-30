@@ -4247,6 +4247,7 @@ export function createMockApi(): Api {
         { name: "OPENAI_API_KEY", provider: "OpenAI", stored: true },
         { name: "ANTHROPIC_API_KEY", provider: "Anthropic API", stored: false },
         { name: "GEMINI_API_KEY", provider: "Google Gemini", stored: false },
+        { name: "CURSOR_API_KEY", provider: "Cursor", stored: false },
     ];
     const environments = environmentApi();
     const images = mockImagesApi(agent.returned);

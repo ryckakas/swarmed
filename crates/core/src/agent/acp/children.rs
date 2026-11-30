@@ -1,12 +1,19 @@
 //! The sub-agents of an ACP agent: sessions of their own that it starts for parts of its work.
 //!
-//! Two shapes are read. The protocol's own, still unstable, which Codex sends to a client that
+//! Three shapes are read. The protocol's own, still unstable, which Codex sends to a client that
 //! declares `subagents`: a `subagent_update` on the agent's session announces a child session
 //! and says how its work stands, and the child's own updates and permission requests come
-//! under the child's session id. And OpenCode's, to a client that declares
+//! under the child's session id. OpenCode's, to a client that declares
 //! `opencode/child-session-updates` in its `_meta`: `opencode/session/child_update`
 //! notifications carry a child's status and its updates. Without that, what a child does
 //! during the turn that started it comes on the agent's own stream, marked as the child's.
+//! And Cursor's, to a client that declares `subagents` in its `_meta`: its "Task: ..." call
+//! starts one, a `subagent_spawned` update on the agent's session names the child's session
+//! and that call, the child's updates come under the child's session id, and a
+//! `subagent_state_update` says how its run ended (`completed`, `failed`, `cancelled`, or
+//! `disconnected` when Cursor lost it). A child set to work again gets a session id of its
+//! own. Cursor cancels only its own sessions, so its sub-agents cannot be stopped apart, and
+//! its `cursor/task` request, which only sums up a run that ended, is not needed.
 //!
 //! A sub-agent is shown as Claude Code's are: by the call that started it, with its events
 //! filed under that call, and reported at work in the background from when its agent says it
@@ -38,6 +45,8 @@ pub(super) const STARTING_TOOL: &str = "Agent";
 const CHILD_META: &str = "opencode/child-session";
 /// OpenCode's names for its tool that starts a sub-agent: the newer, then the older.
 const OPENCODE_TOOLS: [&str; 2] = ["subagent", "task"];
+/// What Cursor names its tool that starts a sub-agent, among that call's arguments.
+const CURSOR_TOOL: &str = "task";
 /// What a call made up for a sub-agent answers: the call that started it returned at once.
 const STARTED: &str = "Started; it works in the background.";
 
@@ -56,7 +65,8 @@ enum Told {
     /// Only by what it does, on the agent's own stream: nothing says when it starts or ends.
     #[default]
     ByWhatItDoes,
-    /// In OpenCode's notifications, which say when it starts and ends. Nothing stops one.
+    /// In updates of the agent's own that say when it starts and ends, which nothing it
+    /// offers stops: OpenCode's notifications, and Cursor's `subagent_spawned`.
     InNotices,
     /// As the protocol has it, which says when it starts and ends, and stops what it does
     /// when its session is cancelled.
@@ -232,6 +242,66 @@ impl Children {
         };
         events.extend(self.work(child, &work));
         events
+    }
+
+    /// Takes in what Cursor says of a sub-agent on the agent's own session: that a run of it
+    /// started under the session it names, by the call of the agent's it names, or how that
+    /// run ended.
+    pub(super) fn cursor(&mut self, update: &Value) -> Vec<AgentEvent> {
+        let Some(child) = str_of(update, "subagentSessionId") else {
+            return vec![];
+        };
+        if str_of(update, "sessionUpdate") == Some("subagent_spawned") {
+            let call = update
+                .pointer("/_meta/cursor/toolCallId")
+                .and_then(Value::as_str);
+            let kind = str_of(update, "name").unwrap_or_default();
+            return self.spawned(child, call, kind);
+        }
+        let work = match str_of(update, "state").unwrap_or_default() {
+            "completed" => Work::Ended(BackgroundState::Completed, None),
+            "failed" => Work::Ended(BackgroundState::Failed, None),
+            "cancelled" | "disconnected" => Work::Ended(BackgroundState::Stopped, None),
+            _ => return vec![],
+        };
+        self.work(child, &work)
+    }
+
+    /// Starts a run of Cursor's sub-agent `child`, of the `kind` it names, by `call` of the
+    /// agent's own. It is titled by what that call set out to do, as Claude Code's are, else by
+    /// its kind.
+    fn spawned(&mut self, child: &str, call: Option<&str>, kind: &str) -> Vec<AgentEvent> {
+        let started = |starter: &&Starter| Some(starter.call.as_str()) == call;
+        let described = self.starters.iter().find(started);
+        let title = described.map(|starter| starter.description.clone());
+        let one = self.by_session.entry(child.to_string()).or_default();
+        one.told = one.told.max(Told::InNotices);
+        one.role = kind.to_string();
+        one.title = title.unwrap_or_default();
+        if !one.running() {
+            one.next = call.map(String::from);
+        }
+        self.work(child, &Work::Running)
+    }
+
+    /// What the agent's own call `call` hands back, where Cursor's says only how long the
+    /// sub-agent it started took: what that sub-agent ended its run with, or for one left at
+    /// work in the background, that it is. `None` for any call that started no sub-agent.
+    pub(super) fn handed_back(&self, call: &str, update: &Value) -> Option<String> {
+        let child = self
+            .by_session
+            .values()
+            .find(|one| one.call.as_deref() == Some(call));
+        let started = self.starters.iter().any(|starter| starter.call == call);
+        if child.is_none() && !started {
+            return None;
+        }
+        let background = update.pointer("/rawOutput/isBackground")?.as_bool()?;
+        if background {
+            return Some(STARTED.to_string());
+        }
+        let said = child.map(|one| [&one.voice.said, &one.voice.text])?;
+        said.into_iter().find(|said| !said.is_empty()).cloned()
     }
 
     /// Takes in what OpenCode says of a sub-agent's work: `created`, `running`, `completed`,
@@ -499,22 +569,28 @@ pub(super) fn untitled(update: &Value, title: &str) -> Value {
     update
 }
 
-/// Whether `tool`, a call of the agent's own, starts a sub-agent the way OpenCode's does.
+/// Whether `tool`, a call of the agent's own, starts a sub-agent the way OpenCode's or
+/// Cursor's does.
 pub(super) fn starts_one(tool: &Value) -> bool {
+    let input = tool.get("rawInput");
+    let cursor = input.and_then(|input| str_of(input, "_toolName")) == Some(CURSOR_TOOL);
     let named = |key: &str| str_of(tool, key).is_some_and(|name| OPENCODE_TOOLS.contains(&name));
-    let asked = tool
-        .get("rawInput")
-        .and_then(|input| str_of(input, "prompt"))
-        .is_some();
-    str_of(tool, "kind") == Some("think") && (named("name") || named("title")) && asked
+    let asked = input.and_then(|input| str_of(input, "prompt")).is_some();
+    let opencode = str_of(tool, "kind") == Some("think") && (named("name") || named("title"));
+    cursor || (opencode && asked)
 }
 
 /// The arguments of a call that starts a sub-agent, with its kind under the name front ends
 /// read it by: OpenCode calls it `agent`, and before that called it what Claude Code does.
+/// Cursor names its own tool among them, which is no argument.
 pub(super) fn starting_input(input: &Value) -> Value {
     let mut input = input.clone();
     let agent = str_of(&input, "agent").map(String::from);
-    if let (Some(agent), Some(fields)) = (agent, input.as_object_mut()) {
+    let Some(fields) = input.as_object_mut() else {
+        return input;
+    };
+    fields.remove("_toolName");
+    if let Some(agent) = agent {
         fields
             .entry("subagent_type")
             .or_insert(Value::String(agent));
@@ -750,6 +826,120 @@ mod tests {
         // A call of another kind, or of another name, starts none.
         let read = json!({ "kind": "read", "title": "subagent", "rawInput": { "prompt": "x" } });
         assert!(!starts_one(&read));
+    }
+
+    /// What Cursor says of a sub-agent on the agent's session, `body` besides.
+    fn cursor_said(kind: &str, child: &str, call: &str, body: Value) -> Value {
+        let mut said = json!({ "sessionUpdate": kind, "subagentSessionId": child,
+            "_meta": { "cursor": { "toolCallId": call, "agentId": child } } });
+        if let (Some(said), Value::Object(body)) = (said.as_object_mut(), body) {
+            said.extend(body);
+        }
+        said
+    }
+
+    #[test]
+    fn a_cursor_sub_agent_hangs_from_the_call_its_start_names_and_cannot_be_stopped() {
+        let mut children = Children::default();
+        let call = json!({ "toolCallId": "call_t", "title": "Task: Read the notes", "kind": "other",
+            "rawInput": { "_toolName": "task", "prompt": "Read notes.txt.", "description": "Read the notes" } });
+        assert!(starts_one(&call));
+        let input = starting_input(&call["rawInput"]);
+        assert_eq!(
+            input,
+            json!({ "prompt": "Read notes.txt.", "description": "Read the notes" })
+        );
+        children.starting("call_t", &input);
+        let spawned =
+            json!({ "name": "generalPurpose", "task": "Read notes.txt.", "capabilities": {} });
+        let started = children.cursor(&cursor_said("subagent_spawned", "s1", "call_t", spawned));
+        assert!(
+            matches!(&started[..], [AgentEvent::Background { task_id, description, state: BackgroundState::Running, unstoppable: true, .. }]
+                if task_id == "call_t" && description == "Read the notes"),
+            "{started:?}"
+        );
+        assert_eq!(children.call_of("s1"), Some("call_t"));
+        assert_eq!(
+            children.to_stop("call_t"),
+            None,
+            "Cursor cancels only its own sessions"
+        );
+        children
+            .voice("s1")
+            .expect("known")
+            .text
+            .push_str("It says hello.");
+        let ended = children.cursor(&cursor_said(
+            "subagent_state_update",
+            "s1",
+            "call_t",
+            json!({ "state": "completed" }),
+        ));
+        assert!(
+            matches!(&ended[..], [AgentEvent::Sub { .. }, AgentEvent::Background { state: BackgroundState::Completed, summary: Some(said), .. }]
+                if said == "It says hello."),
+            "{ended:?}"
+        );
+        // Its call says only how long it took: it hands back what the sub-agent found.
+        let done = json!({ "rawOutput": { "durationMs": 4440, "isBackground": false } });
+        assert_eq!(
+            children.handed_back("call_t", &done).as_deref(),
+            Some("It says hello.")
+        );
+        let left = json!({ "rawOutput": { "isBackground": true } });
+        assert_eq!(
+            children.handed_back("call_t", &left).as_deref(),
+            Some(STARTED)
+        );
+        // Any other call's end is its own, even one that says it went on in the background.
+        assert_eq!(
+            children.handed_back("call_t", &json!({ "rawOutput": "x" })),
+            None
+        );
+        assert_eq!(children.handed_back("call_other", &left), None);
+    }
+
+    #[test]
+    fn a_cursor_run_ends_as_cursor_says_and_one_unheard_of_is_left_alone() {
+        let ended = |state: &str| {
+            let mut children = Children::default();
+            let spawned = json!({ "name": "explore" });
+            children.cursor(&cursor_said("subagent_spawned", "s", "c", spawned));
+            let said = children.cursor(&cursor_said(
+                "subagent_state_update",
+                "s",
+                "c",
+                json!({ "state": state }),
+            ));
+            said.iter().find_map(|event| match event {
+                AgentEvent::Background { state, .. } => Some(*state),
+                _ => None,
+            })
+        };
+        assert_eq!(ended("completed"), Some(BackgroundState::Completed));
+        assert_eq!(ended("failed"), Some(BackgroundState::Failed));
+        assert_eq!(ended("cancelled"), Some(BackgroundState::Stopped));
+        assert_eq!(ended("disconnected"), Some(BackgroundState::Stopped));
+        assert_eq!(ended("something new"), None);
+        // Without a call of its own to start it, it is named by its kind.
+        let mut children = Children::default();
+        let started = children.cursor(&cursor_said(
+            "subagent_spawned",
+            "s",
+            "c",
+            json!({ "name": "explore" }),
+        ));
+        assert!(
+            matches!(&started[..], [AgentEvent::Background { description, task_id, .. }] if description == "explore" && task_id == "c")
+        );
+        // An end of a run nobody heard start says nothing.
+        let unheard = cursor_said(
+            "subagent_state_update",
+            "x",
+            "c",
+            json!({ "state": "completed" }),
+        );
+        assert_eq!(children.cursor(&unheard), []);
     }
 
     #[test]

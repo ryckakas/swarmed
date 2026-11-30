@@ -189,8 +189,9 @@ fn secret_names(entry: &Map<String, Value>) -> Vec<String> {
 }
 
 /// `text` without what JSON with comments allows on top of JSON: `//` and `/* */` comments,
-/// and a comma before a closing bracket. What stands inside strings is left alone.
-fn plain_json(text: &str) -> String {
+/// and a comma before a closing bracket. What stands inside strings is left alone. Cursor's
+/// `mcp.json` is also read through it (`mcp_cursor.rs`).
+pub(crate) fn plain_json(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut rest = text.chars().peekable();
     while let Some(c) = rest.next() {

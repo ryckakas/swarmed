@@ -5,7 +5,7 @@ import { SUPERVISION_LABELS, supervisionChoices } from "./options";
 interface Props {
     value: Supervision;
     onChange(value: Supervision): void;
-    /** The agent the session runs on: plan mode is offered for Claude Code only. */
+    /** The agent the session runs on: plan mode is offered only where `takesPlan` says so. */
     agentId: string;
     /** Why the menu is fixed, while a role holds the supervision; otherwise left out. */
     held?: string | null;

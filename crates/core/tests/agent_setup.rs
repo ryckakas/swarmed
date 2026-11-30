@@ -3,9 +3,10 @@
 mod common;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use common::fixture;
+use swarmed_core::agent::FakeBackend;
 use swarmed_core::{AgentSetup, Core, Error};
 
 /// An executable file at `path` that runs `script`.
@@ -13,10 +14,12 @@ fn executable(path: &Path, script: &str) {
     common::executable(path, &format!("#!/bin/sh\n{script}\n"));
 }
 
-/// A core that looks for programs in `tools` only.
+/// A core that looks for programs in `tools` only. Its API keys are kept in memory, never in
+/// the system's keychain: asking an agent for its models hands it the stored keys.
 fn core_with_tools(fx: &common::Fixture, tools: &Path) -> Core {
     std::fs::create_dir_all(tools).expect("dir");
-    let mut core = Core::open(fx.paths.clone()).expect("opens");
+    let backend = Arc::new(FakeBackend::default());
+    let mut core = Core::with_backend(fx.paths.clone(), backend).expect("opens");
     core.set_tool_dirs(vec![tools.to_path_buf()]);
     core
 }
@@ -39,7 +42,17 @@ fn claude_code_and_codex_can_be_set_up_like_any_other_agent() {
         .into_iter()
         .map(|s| s.id)
         .collect();
-    assert_eq!(ids, ["claude", "codex", "opencode", "antigravity", "grok"]);
+    assert_eq!(
+        ids,
+        [
+            "claude",
+            "codex",
+            "opencode",
+            "antigravity",
+            "grok",
+            "cursor"
+        ]
+    );
 
     // Claude Code is installed by its own installer, and needs nothing written down.
     let claude = setup_of(&core, "claude");
@@ -181,6 +194,71 @@ sleep 5"#;
     let env = table["grok"]["env"].as_table().expect("env");
     assert_eq!(env["GROK_AUTO_PERMISSION_MODE"].as_str(), Some("true"));
     assert_eq!(env["GROK_LOG"].as_str(), Some("debug"));
+}
+
+#[tokio::test]
+async fn cursor_is_started_as_cursor_agent_on_the_first_model_it_lists() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let cursor = setup_of(&core, "cursor");
+    assert_eq!(cursor.name, "Cursor");
+    assert_eq!(
+        cursor.install_command,
+        "curl https://cursor.com/install -fsS | bash"
+    );
+    assert!(
+        cursor.sign_in.contains("cursor-agent login"),
+        "{}",
+        cursor.sign_in
+    );
+    assert_eq!(cursor.model_source, "agent");
+
+    // A stand-in signed in only by the key stored in Swarmed, which lists models by their
+    // plain names only when the greeting asks for them.
+    let answers = r#"[ "$1" = acp ] || exit 1
+read greeting
+case "$greeting" in
+  *'"parameterizedModelPicker":true'*) model=gpt-5.5 ;;
+  *) model='gpt-5.5[context=272k,reasoning=medium,fast=false]' ;;
+esac
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read session
+if [ "$CURSOR_API_KEY" != cursor-key-test ]; then
+  echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"not signed in"}}'
+  exit 0
+fi
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"auto-smart"},{"value":"'"$model"'"}]}]}}'
+sleep 5"#;
+    executable(&tools.join("cursor-agent"), answers);
+    let unsigned = core.agent_models_refresh("cursor").await;
+    let refused =
+        matches!(&unsigned, Err(Error::Install { reason, .. }) if reason.contains("not signed in"));
+    assert!(refused, "{unsigned:?}");
+    core.set_api_key("CURSOR_API_KEY", "cursor-key-test")
+        .expect("stores");
+    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    assert_eq!(setup.models, ["auto-smart", "gpt-5.5"]);
+
+    let written = std::fs::read_to_string(fx.paths.agents_config()).expect("written");
+    let table: toml::Table = toml::from_str(&written).expect("toml");
+    let entry = table["cursor"].as_table().expect("an entry");
+    let command = tools.join("cursor-agent").to_string_lossy().into_owned();
+    assert_eq!(entry["command"].as_str(), Some(command.as_str()));
+    let args: Vec<&str> = entry["args"]
+        .as_array()
+        .expect("args")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(args, ["acp"]);
+    assert!(!entry.contains_key("env"), "{written}");
+
+    // Cursor's own default is the model chosen last anywhere: a session runs on Auto instead.
+    let agents = core.agents();
+    let cursor = agents.iter().find(|agent| agent.id == "cursor");
+    let cursor = cursor.expect("offered");
+    assert_eq!(cursor.default_model.as_deref(), Some("auto-smart"));
 }
 
 #[test]

@@ -349,10 +349,14 @@ OPENCODE_CONFIG = "/tmp/x"
     }
 
     #[test]
-    fn only_an_agent_whose_models_come_from_openrouter_defaults_to_the_first_listed() {
+    fn only_openrouter_agents_and_cursor_default_to_the_first_listed() {
+        // Cursor's own default is the model last chosen anywhere; the others keep theirs.
         let agents = load(
             "[opencode]\ncommand = \"opencode\"\nmodels = [\"openrouter/a/one\", \"openrouter/b/two\"]\n\
              [codex]\ncommand = \"codex-acp\"\nmodels = [\"gpt-x\", \"gpt-y\"]\n\
+             [cursor]\ncommand = \"cursor-agent\"\nmodels = [\"auto-smart\", \"gpt-5.5\"]\n\
+             [antigravity]\ncommand = \"agy\"\nmodels = [\"gemini-a\", \"gemini-b\"]\n\
+             [grok]\ncommand = \"grok\"\nmodels = [\"grok-a\", \"grok-b\"]\n\
              [bare]\ncommand = \"opencode\"\n",
         )
         .expect("loads");
@@ -365,8 +369,11 @@ OPENCODE_CONFIG = "/tmp/x"
             defaults,
             [
                 ("claude".to_string(), None),
+                ("antigravity".to_string(), None),
                 ("bare".to_string(), None),
                 ("codex".to_string(), None),
+                ("cursor".to_string(), Some("auto-smart".to_string())),
+                ("grok".to_string(), None),
                 ("opencode".to_string(), Some("openrouter/a/one".to_string())),
             ]
         );

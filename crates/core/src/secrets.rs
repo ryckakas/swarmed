@@ -19,6 +19,7 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("OPENAI_API_KEY", "OpenAI"),
     ("ANTHROPIC_API_KEY", "Anthropic API"),
     ("GEMINI_API_KEY", "Google Gemini"),
+    ("CURSOR_API_KEY", "Cursor"),
 ];
 
 /// Somewhere secrets are kept by name.

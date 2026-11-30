@@ -35,6 +35,12 @@ struct Known {
     install: Install,
     /// Where the models offered for it come from.
     models: Models,
+    /// Whether a session that leaves the model open is started on the first model listed for
+    /// it, as one whose models come from OpenRouter always is (`defaults_to_first_listed`).
+    first_listed: bool,
+    /// Whether it plans before it acts when asked to, and asks for the plan to be approved
+    /// (`plans_first`). The UI's `plan` flag in `providerIcons.ts` mirrors it.
+    plans: bool,
     /// How the user gets it to act on their account, once it is installed.
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
@@ -99,6 +105,8 @@ const KNOWN: &[Known] = &[
         env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
         models: Models::BuiltIn,
+        first_listed: false,
+        plans: true,
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
                   that login and never sees it.",
         built_in: true,
@@ -112,6 +120,8 @@ const KNOWN: &[Known] = &[
         env: &[],
         install: Install::Brew("codex-acp"),
         models: Models::Agent,
+        first_listed: false,
+        plans: false,
         sign_in: "To sign in, run `codex login` in a terminal once. Without the Codex CLI, \
                   `codex-acp login` does the same.",
         built_in: false,
@@ -129,6 +139,8 @@ const KNOWN: &[Known] = &[
             "openrouter/google/gemini-3.8-flash",
             "openrouter/anthropic/claude-sonnet-5.5",
         ]),
+        first_listed: false,
+        plans: false,
         sign_in: "It uses the API keys stored in Settings.",
         built_in: false,
     },
@@ -141,6 +153,8 @@ const KNOWN: &[Known] = &[
         env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
         models: Models::Agent,
+        first_listed: false,
+        plans: false,
         sign_in: "To sign in, run `agy` in a terminal once and sign in with Google. Versions \
                   before 1.5 cannot be run from here: `agy update` brings it up to date.",
         built_in: false,
@@ -159,8 +173,30 @@ const KNOWN: &[Known] = &[
         ],
         install: Install::Script("curl -fsSL https://x.ai/cli/install.sh | bash"),
         models: Models::Agent,
+        first_listed: false,
+        plans: false,
         sign_in: "To sign in, run `grok login` in a terminal once. An xAI API key is not \
                   enough: sessions run on that sign-in.",
+        built_in: false,
+    },
+    Known {
+        id: "cursor",
+        name: "Cursor",
+        about: "Cursor's coding agent, on your Cursor plan.",
+        // Never `agent`, its other name: Grok Build installs an `agent` too, which may come
+        // first on the `PATH`.
+        program: "cursor-agent",
+        args: &["acp"],
+        env: &[],
+        install: Install::Script("curl https://cursor.com/install -fsS | bash"),
+        models: Models::Agent,
+        // Cursor starts on the model last chosen in any of its windows or sessions; the first
+        // it lists is Auto, whose id differs from one account to another.
+        first_listed: true,
+        plans: true,
+        sign_in: "To sign in, run `cursor-agent login` in a terminal once, or store a Cursor \
+                  API key in Settings, under API keys. `agent login` may reach Grok Build's \
+                  `agent` instead.",
         built_in: false,
     },
 ];
@@ -200,9 +236,19 @@ pub struct AgentSetup {
 /// from OpenRouter: with no model named in its own configuration, OpenCode's default is
 /// whichever model OpenRouter added last, which may be one the user's account is not allowed,
 /// or one no good at using tools. Whether its configuration names one is the caller's to ask.
+/// And so for an agent marked `first_listed`, such as Cursor, whose own default is whatever
+/// was chosen last anywhere.
 pub(crate) fn defaults_to_first_listed(id: &str) -> bool {
-    let picked = |agent: &&Known| matches!(agent.models, Models::OpenRouter(_));
+    let picked =
+        |agent: &&Known| agent.first_listed || matches!(agent.models, Models::OpenRouter(_));
     KNOWN.iter().filter(picked).any(|agent| agent.id == id)
+}
+
+/// Whether a session on agent `id` can plan before it acts, so that one forked onto it from a
+/// planning session keeps planning. Claude Code does, and Cursor; any other agent, and one
+/// the user set up by hand, does not.
+pub(crate) fn plans_first(id: &str) -> bool {
+    KNOWN.iter().any(|agent| agent.plans && agent.id == id)
 }
 
 fn known(id: &str) -> Result<&'static Known> {
@@ -367,7 +413,9 @@ impl Core {
     }
 
     /// Asks an agent that knows its own models which ones it offers, and offers those from now
-    /// on. For any other agent nothing changes.
+    /// on. For any other agent nothing changes. It is asked with what a session on it is
+    /// started with: its own variables and the stored API keys (`key_env`), one of which may
+    /// be how the user signed in to it.
     pub async fn agent_models_refresh(&self, id: &str) -> Result<AgentSetup> {
         let agent = known(id)?;
         let Some(program) = find_program(agent.program, &self.tool_dirs) else {
@@ -377,7 +425,13 @@ impl Core {
             return self.agent_configure(id, None);
         }
         let args: Vec<String> = agent.args.iter().map(ToString::to_string).collect();
-        let models = agent_models::offered(&program, &args, agent.env)
+        let keys = self.key_env()?;
+        let keys = keys
+            .0
+            .iter()
+            .map(|(name, key)| (name.as_str(), key.as_str()));
+        let env: Vec<(&str, &str)> = keys.chain(agent.env.iter().copied()).collect();
+        let models = agent_models::offered(&program, &args, &env)
             .await
             .map_err(|reason| Error::Install {
                 agent: agent.name.to_string(),
@@ -486,6 +540,15 @@ mod tests {
             find_program("opencode", &dirs),
             Some(second.join("opencode"))
         );
+    }
+
+    #[test]
+    fn only_claude_code_and_cursor_plan_before_they_act() {
+        assert!(plans_first(CLAUDE));
+        assert!(plans_first("cursor"));
+        for id in ["codex", "opencode", "antigravity", "grok", "goose"] {
+            assert!(!plans_first(id), "{id}");
+        }
     }
 
     #[test]

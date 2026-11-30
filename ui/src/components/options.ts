@@ -61,6 +61,14 @@ export function takesFast(agentId: string): boolean {
     return knownAgent(agentId)?.fast ?? false;
 }
 
+/**
+ * Whether sessions on an agent can be put in plan mode, as the table of known agents says: only
+ * an agent whose plan the core asks to have approved is. An agent set up by hand is not.
+ */
+export function takesPlan(agentId: string): boolean {
+    return knownAgent(agentId)?.plan ?? false;
+}
+
 /** A model name as shown: Claude Code's short names get labels, other names are shown as they are. */
 export function modelLabel(model: string | null): string {
     return MODEL_LABELS[model ?? ""] ?? model ?? "";
@@ -95,10 +103,10 @@ export function modelChoices(
 
 /**
  * The supervision choices as menu options, with the current one even if it is not offered.
- * Plan mode is Claude Code's own, so it is left out for another agent.
+ * Plan mode is left out for an agent that has none (`takesPlan`).
  */
 export function supervisionChoices(current?: Supervision, agentId: string = CLAUDE) {
-    const plans = agentId === CLAUDE;
+    const plans = takesPlan(agentId);
     const offered = new Set<Supervision>(
         SUPERVISION_CHOICES.filter((choice) => plans || choice !== "plan"),
     );

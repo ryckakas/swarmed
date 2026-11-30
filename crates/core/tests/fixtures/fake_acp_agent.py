@@ -10,6 +10,13 @@
 - "mcp": names the MCP servers it was given; "mcp args" says what each runs;
 - "guidance browser": says whether Swarmed's guidance told it of the task's browser;
 - "model": names the model it was put on, or "fake/default" if none;
+- "settings": names the options it was set, in the order it was set them, since it was last
+  asked;
+- "make a plan": presents a plan as Cursor does, by `cursor/create_plan`, and waits. Approved,
+  it ends its turn, as Cursor does, or with FAKE_ACP_PLAN_BUILDS=1 sets to work on it at once;
+  sent back, it says why; cancelled, it says so and waits for the turn to be cancelled;
+- "plan after": ends its turn, then presents a plan as "make a plan" does, outside any turn;
+- "task": starts a sub-agent as Cursor does, which reads a file and hands back what it found;
 - "wake": ends its turn, then carries on by itself, as an agent whose timer went off does;
 - "linger": ends its turn, then starts a tool and never says another word;
 - "spawn": starts a sub-agent the way the protocol has it, as Codex does, which asks
@@ -33,6 +40,14 @@ Set FAKE_ACP_RESUME_NOTICE=1 to remark, as Codex does, on the model an earlier c
 was opened with, right after opening it.
 Set FAKE_ACP_MODES=a,b to have modes of its own by these names, standing at the first. An
 echo then ends by naming the mode it was put into.
+Set FAKE_ACP_CURSOR=1 to answer about its options as Cursor does: modes `agent`, `plan` and
+`ask`, standing at `agent`, and a model standing at `auto`. To a client that asks for its
+parameterized model picker its models have plain names, and each has effort and fast options
+of its own, which only the answer to setting it lists; to any other, every pairing of a model
+with an effort is a model of its own. It refuses a model it does not list, and every answer to
+setting an option lists all of them as they then stand. With FAKE_ACP_FAST_ON=1 the fast mode of
+`gpt-5.5` stands on, as Cursor keeps it from an earlier session.
+Set FAKE_ACP_MUTE_OPTIONS=a,b never to answer setting the options by these ids.
 Set FAKE_ACP_TITLE_COMMAND=1 to title a shell call with the command itself, as some agents do.
 Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reported arguments
 from the permission request, or context to update only the working directory.
@@ -45,7 +60,12 @@ import sys
 import time
 
 LOAD_ONLY = os.environ.get("FAKE_ACP_LOAD_ONLY") == "1"
+CURSOR = os.environ.get("FAKE_ACP_CURSOR") == "1"
+MUTED = [name for name in os.environ.get("FAKE_ACP_MUTE_OPTIONS", "").split(",") if name]
+FAST_ON = "true" if os.environ.get("FAKE_ACP_FAST_ON") == "1" else "false"
 MODES = [name for name in os.environ.get("FAKE_ACP_MODES", "").split(",") if name]
+if CURSOR and not MODES:
+    MODES = ["agent", "plan", "ask"]
 MODE = [{"id": "mode", "currentValue": MODES[0],
          "options": [{"value": name} for name in MODES]}] if MODES else []
 TITLE_COMMAND = os.environ.get("FAKE_ACP_TITLE_COMMAND") == "1"
@@ -55,12 +75,149 @@ EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
            "options": [{"value": "low"}, {"value": "medium"}, {"value": "high"}]}
           ] if os.environ.get("FAKE_ACP_EFFORT") == "1" else []
 state = {"pending_prompt": None, "tool": None, "permission_id": None, "requests": 100,
-         "subagents": False, "child_updates": False, "child": None}
+         "subagents": False, "child_updates": False, "child": None, "picker": False, "set": [],
+         "chosen": {}, "cursor_subagents": False, "plan_id": None}
+
+
+def levels(*names):
+    return [{"value": name} for name in names]
+
+
+# The options each of Cursor's models has under its parameterized picker, as Cursor 2026.11.22
+# names them: the id of its effort differs from model to model, and only some have fast.
+CURSOR_MODELS = {
+    "auto": [],
+    "gpt-5.5": [
+        {"id": "reasoning", "category": "thought_level", "currentValue": "medium",
+         "options": levels("none", "low", "medium", "high", "extra-high")},
+        {"id": "fast", "currentValue": FAST_ON, "options": levels("false", "true")},
+    ],
+    "sonnet-4.6": [
+        {"id": "effort", "category": "thought_level", "currentValue": "high",
+         "options": levels("low", "medium", "high", "max")},
+    ],
+}
 CHILD = "acp-1:subagent:T1"
 # As codex-acp says it of a turn on a warm cache: the input leaves out what was read from the
 # cache, the output holds the reasoning, and the total adds up all but the thoughts.
 WARM_USAGE = {"totalTokens": 24275, "inputTokens": 199, "cachedReadTokens": 24064,
               "cachedWriteTokens": 0, "outputTokens": 12, "thoughtTokens": 7}
+
+
+def cursor_models():
+    """The models Cursor lists: by plain names under its parameterized picker, else each with
+    its effort in its name."""
+    if state["picker"]:
+        return list(CURSOR_MODELS)
+    return ["auto", "gpt-5.5-medium", "gpt-5.5-high", "sonnet-4.6-high"]
+
+
+def cursor_options():
+    """Cursor's options as they stand: its mode, its model, and what that model has."""
+    model = state.get("model", "auto")
+    chosen = state["chosen"].get(model, {})
+    params = CURSOR_MODELS.get(model, []) if state["picker"] else []
+    params = [{**option, "currentValue": chosen.get(option["id"], option["currentValue"])}
+              for option in params]
+    return [{"id": "mode", "category": "mode", "currentValue": state.get("mode", MODES[0]),
+             "options": levels(*MODES)},
+            {"id": "model", "category": "model", "currentValue": model,
+             "options": levels(*cursor_models())}] + params
+
+
+def set_option(request_id, params):
+    option, value = params.get("configId"), params.get("value")
+    if option in MUTED:
+        return
+    if CURSOR and option == "model" and value not in cursor_models():
+        return send({"id": request_id, "error": {"code": -32602, "message": "no such model: " + value}})
+    state["set"].append("%s=%s" % (option, value))
+    if option in ("mode", "model"):
+        state[option] = value
+    elif CURSOR:
+        state["chosen"].setdefault(state.get("model", "auto"), {})[option] = value
+    send({"id": request_id, "result": {"configOptions": cursor_options()} if CURSOR else {}})
+
+
+PLAN_CALL = "call-plan"
+PLAN = "# Add a README\n\n1. Write README.md.\n"
+
+
+def make_plan(session):
+    """A plan as Cursor presents one: its call, the plan as a list, then the request it waits on."""
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": PLAN_CALL, "title": "Create Plan",
+                     "kind": "other", "status": "pending", "rawInput": {"_toolName": "createPlan"}})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL,
+                     "title": "Create Plan: Add a README",
+                     "rawInput": {"_toolName": "createPlan", "name": "Add a README", "plan": PLAN}})
+    update(session, {"sessionUpdate": "plan", "entries": [
+        {"content": "Write README.md", "priority": "medium", "status": "pending"}]})
+    state["requests"] += 1
+    state["plan_id"] = state["requests"]
+    state["session"] = session
+    send({"id": state["requests"], "method": "cursor/create_plan", "params": {
+        "toolCallId": PLAN_CALL, "name": "Add a README", "overview": "Give the repository a README.",
+        "plan": PLAN, "todos": [{"id": "write", "content": "Write README.md", "status": "pending"}],
+        "isProject": False, "phases": []}})
+
+
+def plan_answered(result):
+    session = state["session"]
+    outcome = result["outcome"]
+    if outcome["outcome"] == "cancelled":
+        # The turn's own cancellation follows, which ends it.
+        chunk(session, "plan: cancelled")
+        return
+    if outcome["outcome"] == "rejected":
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "failed"})
+        chunk(session, "plan rejected: " + outcome.get("reason", "(no reason)"))
+        return finish()
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "in_progress",
+                     "content": [{"type": "content", "content": {"type": "text",
+                                  "text": "Plan saved to file:///plans/readme.plan.md"}}]})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "completed"})
+    if os.environ.get("FAKE_ACP_PLAN_BUILDS") == "1":
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-write", "title": "Edit README.md",
+                         "kind": "edit", "status": "completed", "rawInput": {"path": "README.md"}})
+        chunk(session, "built it")
+    else:
+        chunk(session, "The plan is saved.")
+    finish()
+
+
+TASK_CALL = "call-task"
+CURSOR_CHILD = "d3fd6dd0"
+
+
+def cursor_task(session):
+    """A sub-agent as Cursor 2026.11.22 tells of one, to a client that asked in `_meta`."""
+    if not state["cursor_subagents"]:
+        chunk(session, "You did not ask to hear of sub-agents.")
+        return finish()
+    meta = {"cursor": {"toolCallId": TASK_CALL, "agentId": CURSOR_CHILD, "model": "gpt-5.5-medium"}}
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": TASK_CALL, "title": "Task: Read the notes",
+                     "kind": "other", "status": "pending",
+                     "rawInput": {"_toolName": "task", "prompt": "Read notes.txt.", "description": "Read the notes"}})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": TASK_CALL, "status": "in_progress"})
+    update(session, {"sessionUpdate": "subagent_spawned", "subagentSessionId": CURSOR_CHILD,
+                     "name": "generalPurpose", "task": "Read notes.txt.", "capabilities": {}, "_meta": meta})
+    update(CURSOR_CHILD, {"sessionUpdate": "tool_call", "toolCallId": "child-read", "title": "Read File",
+                          "kind": "read", "status": "pending", "rawInput": {}})
+    update(CURSOR_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "child-read",
+                          "title": "Read notes.txt", "rawInput": {"path": "notes.txt"}})
+    update(CURSOR_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "child-read",
+                          "status": "completed", "rawOutput": {"content": "hello\n"}})
+    chunk(CURSOR_CHILD, "notes.txt says hello.")
+    update(session, {"sessionUpdate": "subagent_state_update", "subagentSessionId": CURSOR_CHILD,
+                     "state": "completed", "_meta": meta})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": TASK_CALL, "status": "completed",
+                     "rawOutput": {"durationMs": 4440, "isBackground": False}})
+    state["requests"] += 1
+    send({"id": state["requests"], "method": "cursor/task", "params": {
+        "toolCallId": TASK_CALL, "description": "Read the notes", "prompt": "Read notes.txt.",
+        "subagentType": "unspecified", "durationMs": 4440}})
+    chunk(session, "The helper read it.")
+    finish()
 
 
 def send(message):
@@ -370,6 +527,18 @@ def on_prompt(request_id, params):
     elif text == "model":
         chunk(session, "model: " + state.get("model", "fake/default"))
         finish()
+    elif text == "make a plan":
+        make_plan(session)
+    elif text == "plan after":
+        chunk(session, "Done for now.")
+        finish()
+        make_plan(session)
+    elif text == "task":
+        cursor_task(session)
+    elif text == "settings":
+        chunk(session, "set: " + ", ".join(state["set"]))
+        state["set"] = []
+        finish()
     elif text == "key":
         chunk(session, "key: " + os.environ.get("OPENROUTER_API_KEY", "none"))
         finish()
@@ -478,9 +647,9 @@ def open_session(request_id, method, params):
     if method == "session/new":
         if not os.path.isdir(params["cwd"]):
             return send({"id": request_id, "error": {"code": -32602, "message": "no such directory"}})
-        return send({"id": request_id, "result": {
-            "sessionId": "acp-1",
-            "configOptions": [{"id": "model", "currentValue": "fake/default"}] + EFFORT + MODE}})
+        options = cursor_options() if CURSOR else [
+            {"id": "model", "currentValue": "fake/default"}] + EFFORT + MODE
+        return send({"id": request_id, "result": {"sessionId": "acp-1", "configOptions": options}})
     if method == "session/load":
         # A real agent replays the conversation before it answers.
         chunk(params["sessionId"], "replayed history")
@@ -498,6 +667,9 @@ for line in sys.stdin:
         # As Codex and OpenCode read what a client asks for.
         state["subagents"] = isinstance(asked.get("subagents"), dict)
         state["child_updates"] = asked.get("_meta", {}).get("opencode/child-session-updates") is True
+        # As Cursor reads them: only from `_meta`.
+        state["picker"] = asked.get("_meta", {}).get("parameterizedModelPicker") is True
+        state["cursor_subagents"] = asked.get("_meta", {}).get("subagents") is True
         capabilities = {"loadSession": True} if LOAD_ONLY else {"sessionCapabilities": {"resume": {}}}
         if os.environ.get("FAKE_ACP_NO_HTTP") != "1":
             capabilities["mcpCapabilities"] = {"http": True}
@@ -505,9 +677,7 @@ for line in sys.stdin:
     elif method in ("session/new", "session/load", "session/resume"):
         open_session(request_id, method, params)
     elif method == "session/set_config_option":
-        if params.get("configId") in ("mode", "model"):
-            state[params["configId"]] = params.get("value")
-        send({"id": request_id, "result": {}})
+        set_option(request_id, params)
     elif method == "session/prompt":
         on_prompt(request_id, params)
     elif method == "session/cancel" and params.get("sessionId") == CHILD:
@@ -520,6 +690,9 @@ for line in sys.stdin:
     elif method == "session/cancel":
         usage = WARM_USAGE if state.pop("usage_on_cancel", False) else None
         finish("cancelled", usage=usage)
+    elif method is None and request_id == state["plan_id"]:
+        state["plan_id"] = None
+        plan_answered(message["result"])
     elif method is None and request_id == state["permission_id"] and state["child"] == "asking":
         child_answered(message["result"])
     elif method is None and request_id == state["permission_id"]:

@@ -52,14 +52,23 @@ async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Va
     let (mut stdin, stdout) = pipes.ok_or("its pipes are missing")?;
     let mut lines = BufReader::new(stdout).lines();
 
-    let greeting = json!({
-        "protocolVersion": 1,
-        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-        "clientInfo": { "name": "swarmed", "version": env!("CARGO_PKG_VERSION") },
-    });
-    call(&mut stdin, &mut lines, (1, "initialize"), &greeting).await?;
+    call(&mut stdin, &mut lines, (1, "initialize"), &greeting()).await?;
     let session = json!({ "cwd": cwd, "mcpServers": [] });
     call(&mut stdin, &mut lines, (2, "session/new"), &session).await
+}
+
+/// What the agent is greeted with. `parameterizedModelPicker` has Cursor list its models by
+/// their plain names (`gpt-5.5`), with effort and speed as options of their own, as sessions
+/// are greeted too (`agent/acp.rs`), rather than one id for each combination of them.
+fn greeting() -> Value {
+    json!({
+        "protocolVersion": 1,
+        "clientCapabilities": {
+            "fs": { "readTextFile": false, "writeTextFile": false },
+            "_meta": { "parameterizedModelPicker": true },
+        },
+        "clientInfo": { "name": "swarmed", "version": env!("CARGO_PKG_VERSION") },
+    })
 }
 
 /// One request to the agent, and the result of its answer. What it says in between, to
@@ -132,6 +141,16 @@ mod tests {
             models_in(&json!({ "sessionId": "s" })),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn the_greeting_asks_for_models_by_their_plain_names() {
+        let greeting = greeting();
+        let picker = "/clientCapabilities/_meta/parameterizedModelPicker";
+        assert_eq!(greeting.pointer(picker), Some(&json!(true)));
+        let fs = greeting.pointer("/clientCapabilities/fs/readTextFile");
+        assert_eq!(fs, Some(&json!(false)));
+        assert_eq!(greeting["protocolVersion"], 1);
     }
 
     #[test]

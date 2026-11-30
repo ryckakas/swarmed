@@ -20,12 +20,15 @@ pub struct Paths {
     /// Grok Build's own config file, which is only ever read, to show the MCP servers it lists;
     /// its skills are in `skills` beside it.
     pub grok_config: PathBuf,
+    /// Cursor's own `mcp.json`, which is only ever read, to show the MCP servers it lists; its
+    /// skills are in `skills` beside it.
+    pub cursor_mcp: PathBuf,
 }
 
 impl Paths {
     /// The default locations, overridable with `SWARMED_DATA_DIR`, `SWARMED_WORKTREES_DIR`,
-    /// `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG`, `SWARMED_OPENCODE_CONFIG_DIR` and
-    /// `SWARMED_GROK_CONFIG`.
+    /// `SWARMED_CLAUDE_CONFIG`, `SWARMED_CODEX_CONFIG`, `SWARMED_OPENCODE_CONFIG_DIR`,
+    /// `SWARMED_GROK_CONFIG` and `SWARMED_CURSOR_MCP`.
     pub fn from_env() -> Result<Self> {
         let home = std::env::home_dir().ok_or(Error::NoHome)?;
         let data_dir = std::env::var_os("SWARMED_DATA_DIR")
@@ -40,6 +43,8 @@ impl Paths {
             .map_or_else(|| home.join(".config/opencode"), PathBuf::from);
         let grok_config = std::env::var_os("SWARMED_GROK_CONFIG")
             .map_or_else(|| home.join(".grok/config.toml"), PathBuf::from);
+        let cursor_mcp = std::env::var_os("SWARMED_CURSOR_MCP")
+            .map_or_else(|| home.join(".cursor/mcp.json"), PathBuf::from);
         Ok(Self {
             data_dir,
             worktrees_root,
@@ -47,6 +52,7 @@ impl Paths {
             codex_config,
             opencode_config_dir,
             grok_config,
+            cursor_mcp,
         })
     }
 

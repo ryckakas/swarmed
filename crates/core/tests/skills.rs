@@ -237,6 +237,58 @@ async fn grok_build_is_offered_none_it_reads_itself_and_its_own_go_to_the_others
 }
 
 #[tokio::test]
+async fn cursor_is_offered_none_it_reads_itself_and_its_own_go_to_the_others() {
+    let fx = fixture();
+    let core = core_with_skills(&fx).await;
+    let root = fx.paths.claude_config.parent().expect("a folder");
+    let cursor = fx.paths.cursor_mcp.parent().expect("a folder");
+    skill(&cursor.join("skills"), "explain", "Explain some code.");
+    let grok = fx.paths.grok_config.parent().expect("a folder");
+    skill(&grok.join("skills"), "summarize", "Sum up a change.");
+    let design = root.join("cache/design/1.0.0");
+    skill(&design.join("skills"), "mock-up", "Draw a screen.");
+    let installed = serde_json::json!({ "version": 2, "plugins": {
+        "design@official": [{ "scope": "user", "installPath": design }],
+    }});
+    let plugins = root.join(".claude/plugins");
+    std::fs::create_dir_all(&plugins).expect("dir");
+    std::fs::write(
+        plugins.join("installed_plugins.json"),
+        installed.to_string(),
+    )
+    .expect("writes");
+    let worktree = root.join("worktree");
+    skill(
+        &worktree.join(".claude/skills"),
+        "release",
+        "Cut a release.",
+    );
+    skill(&worktree.join(".agents/skills"), "lint", "Run the linters.");
+
+    let listed: Vec<String> = core
+        .skills()
+        .iter()
+        .map(|s| format!("{}/{}", s.origin, s.name))
+        .collect();
+    assert!(listed.contains(&"cursor/explain".to_string()), "{listed:?}");
+    // It reads Claude Code's, Codex's, Grok Build's, the shared folder's and the repository's
+    // itself: only the plugins' are left to offer it.
+    assert_eq!(
+        names(&core.skills_offered("cursor", Some(&worktree))),
+        ["design:mock-up"]
+    );
+    // Its own are offered to the others.
+    assert_eq!(
+        names(&core.skills_offered("claude", None)),
+        ["deploy", "summarize", "explain", "triage"]
+    );
+    assert_eq!(
+        names(&core.skills_offered("codex", None)),
+        ["review", "summarize", "explain", "design:mock-up"]
+    );
+}
+
+#[tokio::test]
 async fn a_session_is_told_of_its_skills_and_handed_one_when_it_asks() {
     let fx = fixture();
     let core = Arc::new(core_with_skills(&fx).await);

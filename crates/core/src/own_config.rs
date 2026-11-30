@@ -3,9 +3,9 @@
 //! An agent keeps its own MCP servers and skills in files of its own, which Swarmed reads and
 //! never writes: to show them, to give the other agents what this one has, and to give this one
 //! nothing it would have twice. Each agent whose files Swarmed reads has one implementation,
-//! beside its reader (`mcp_codex.rs`, `mcp_opencode.rs`, `mcp_grok.rs`), listed in
-//! [`own_configs`]. Adding an agent of this kind is one more implementation and one more line
-//! there; nothing else looks an agent up by its id for what is in its files.
+//! beside its reader (`mcp_codex.rs`, `mcp_opencode.rs`, `mcp_grok.rs`, `mcp_cursor.rs`),
+//! listed in [`own_configs`]. Adding an agent of this kind is one more implementation and one
+//! more line there; nothing else looks an agent up by its id for what is in its files.
 //!
 //! Claude Code is not here: what it has depends on the repository and the worktree, its plugins
 //! and what the user approved in it, and it says what became of each server as it starts. It
@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use crate::mcp::McpServer;
 use crate::mcp_own::McpServerView;
 use crate::paths::Paths;
-use crate::{mcp_codex, mcp_grok, mcp_opencode, skills};
+use crate::{mcp_codex, mcp_cursor, mcp_grok, mcp_opencode, skills};
 
 /// An agent whose own files Swarmed reads: where its MCP servers and its skills are.
 pub(crate) trait OwnConfig: Sync {
@@ -65,8 +65,12 @@ pub(crate) trait OwnConfig: Sync {
 
 /// Every agent whose own files Swarmed reads. The order is the pool's: where two of them name a
 /// server alike, the one earlier here has it.
-static OWN_CONFIGS: &[&dyn OwnConfig] =
-    &[&mcp_codex::Codex, &mcp_opencode::OpenCode, &mcp_grok::Grok];
+static OWN_CONFIGS: &[&dyn OwnConfig] = &[
+    &mcp_codex::Codex,
+    &mcp_opencode::OpenCode,
+    &mcp_grok::Grok,
+    &mcp_cursor::Cursor,
+];
 
 /// Every agent whose own files Swarmed reads, in the pool's order.
 pub(crate) fn own_configs() -> &'static [&'static dyn OwnConfig] {
