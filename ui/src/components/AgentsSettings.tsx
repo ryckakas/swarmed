@@ -150,6 +150,8 @@ function AgentRow({
     };
     const configure = (models: string[] | null) =>
         api.agentConfigure(setup.id, models).then(onChange).catch(report);
+    const chooseDefault = (model: string) =>
+        void api.agentDefaultModel(setup.id, model).then(onChange).catch(report);
 
     return (
         <div className="agent-row">
@@ -195,10 +197,14 @@ function AgentRow({
             )}
             {installing && <p className="agent-output mono">{printed ?? "Starting…"}</p>}
             {setup.configured && setup.model_source === "agent" && (
-                <OwnModels setup={setup} onChange={onChange} />
+                <OwnModels setup={setup} onChange={onChange} onDefault={chooseDefault} />
             )}
             {setup.configured && setup.model_source === "openrouter" && (
-                <Models models={setup.models} onChange={(models) => void configure(models)} />
+                <Models
+                    setup={setup}
+                    onChange={(models) => void configure(models)}
+                    onDefault={chooseDefault}
+                />
             )}
             {naming}
         </div>
@@ -206,10 +212,60 @@ function AgentRow({
 }
 
 /**
+ * One of an agent's models. Where Swarmed decides the agent's default, `defaultModel` names it:
+ * its chip says so, and any other is a button that makes its model the default, moving it to
+ * the front. Pointing at one changes only its colour.
+ */
+function ModelChip({
+    model,
+    defaultModel,
+    onDefault,
+    children,
+}: {
+    model: string;
+    defaultModel: string | null;
+    onDefault(model: string): void;
+    /** What else the chip holds: the button that takes its model out, say. */
+    children?: ReactNode;
+}) {
+    const words = useWords();
+    const isDefault = model === defaultModel;
+    const pickable = defaultModel !== null && !isDefault;
+    return (
+        <li className={isDefault ? "model-chip model-chip-default mono" : "model-chip mono"}>
+            {pickable ? (
+                <button
+                    type="button"
+                    className="model-pick"
+                    aria-label={`Make ${model} the default ${words.terms.model}`}
+                    title={`Make this the default ${words.terms.model}`}
+                    onClick={() => onDefault(model)}
+                >
+                    {model}
+                </button>
+            ) : (
+                <span>{model}</span>
+            )}
+            {isDefault && <span className="model-default-mark">default</span>}
+            {children}
+        </li>
+    );
+}
+
+/**
  * The models of an agent that knows them itself: read from the agent, not typed in. Asked
  * for by itself the first time, and again whenever the user wants the list brought up to date.
+ * Where Swarmed decides its default, any of them can be made the default.
  */
-function OwnModels({ setup, onChange }: { setup: AgentSetup; onChange(setup: AgentSetup): void }) {
+function OwnModels({
+    setup,
+    onChange,
+    onDefault,
+}: {
+    setup: AgentSetup;
+    onChange(setup: AgentSetup): void;
+    onDefault(model: string): void;
+}) {
     const words = useWords();
     const report = useStore((state) => state.report);
     const [asking, setAsking] = useState(false);
@@ -232,9 +288,12 @@ function OwnModels({ setup, onChange }: { setup: AgentSetup; onChange(setup: Age
             <p className="settings-hint">{ownModelsLine(setup, asking)}</p>
             <ul className="model-chips">
                 {setup.models.map((model) => (
-                    <li key={model} className="model-chip mono">
-                        {model}
-                    </li>
+                    <ModelChip
+                        key={model}
+                        model={model}
+                        defaultModel={setup.default_model}
+                        onDefault={onDefault}
+                    />
                 ))}
             </ul>
             <button type="button" className="button" disabled={asking} onClick={ask}>
@@ -244,18 +303,48 @@ function OwnModels({ setup, onChange }: { setup: AgentSetup; onChange(setup: Age
     );
 }
 
-/** What stands above the models an agent told Swarmed about. */
+/**
+ * What stands above the models an agent told Swarmed about: which one a session left on the
+ * default model runs on, the agent's own or the one chosen here.
+ */
 export function ownModelsLine(setup: AgentSetup, asking: boolean): string {
-    if (setup.models.length > 0) {
-        return `Models ${setup.name} offers on your account. Its own default is used unless you pick one:`;
+    if (setup.models.length === 0) {
+        return asking
+            ? `Asking ${setup.name} which models it offers…`
+            : `${setup.name} has not said which models it offers. Its own default is used.`;
     }
-    return asking
-        ? `Asking ${setup.name} which models it offers…`
-        : `${setup.name} has not said which models it offers. Its own default is used.`;
+    const offered = `Models ${setup.name} offers on your account.`;
+    return setup.default_model === null
+        ? `${offered} Its own default is used unless you pick one:`
+        : `${offered} ${choosingDefault}`;
 }
 
-/** The models an agent's menu offers: taken out one by one, added from OpenRouter's own list. */
-function Models({ models, onChange }: { models: string[]; onChange(models: string[]): void }) {
+/** How the default is chosen, for an agent whose default Swarmed decides. */
+const choosingDefault =
+    "Sessions left on the default model run on the one marked default; click another to change it:";
+
+/** What stands above the models picked for an agent from OpenRouter's list. */
+export function pickedModelsLine(setup: AgentSetup): string {
+    const offered = "Models offered when a session runs on it.";
+    return setup.default_model === null
+        ? `${offered} Its own default is used unless you pick one:`
+        : `${offered} ${choosingDefault}`;
+}
+
+/**
+ * The models an agent's menu offers: taken out one by one, added from OpenRouter's own list,
+ * and, where Swarmed decides the default, any of them made the default.
+ */
+function Models({
+    setup,
+    onChange,
+    onDefault,
+}: {
+    setup: AgentSetup;
+    onChange(models: string[]): void;
+    onDefault(model: string): void;
+}) {
+    const { models } = setup;
     const words = useWords();
     const [typed, setTyped] = useState("");
     // Every model OpenRouter has, fetched when the box is first used; typing narrows them down.
@@ -279,20 +368,25 @@ function Models({ models, onChange }: { models: string[]; onChange(models: strin
     };
     return (
         <div className="agent-models">
-            <p className="settings-hint">Models offered when a session runs on it:</p>
+            <p className="settings-hint">{pickedModelsLine(setup)}</p>
             <ul className="model-chips">
                 {models.map((model) => (
-                    <li key={model} className="model-chip mono">
-                        {model}
+                    <ModelChip
+                        key={model}
+                        model={model}
+                        defaultModel={setup.default_model}
+                        onDefault={onDefault}
+                    >
                         <button
                             type="button"
+                            className="model-remove"
                             aria-label={`Stop offering ${model}`}
                             title={`Stop offering this ${words.terms.model}`}
                             onClick={() => onChange(models.filter((other) => other !== model))}
                         >
                             ×
                         </button>
-                    </li>
+                    </ModelChip>
                 ))}
             </ul>
             <form className="key-row" onSubmit={add}>

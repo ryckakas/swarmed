@@ -1328,6 +1328,11 @@ export interface AgentSetup {
     configured: boolean;
     /** The models offered for it. */
     models: string[];
+    /**
+     * What a session on it that picks no model runs on, where Swarmed decides that: the first of
+     * `models`, which the user chooses. `null` where the agent's own default is used.
+     */
+    default_model: string | null;
     /** The command that installs it, shown before it is run. */
     install_command: string;
     /** How the user signs in to it, which Swarmed never does for them. */

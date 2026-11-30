@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the model Cursor and OpenCode sessions start on.** When a session picks no model,
+  Swarmed starts Cursor and OpenCode on a default of its own, the first model listed. Settings →
+  Agents now marks that default, and clicking another model makes it the default, say when
+  Cursor's Auto routes to a model your account refuses. Reading Cursor's models again keeps your
+  choice for as long as Cursor still offers it. `swarmed agent default ID MODEL` does the same
+  from a terminal.
+
 ## [0.4.17] - 2026-11-30
 
 ### Added

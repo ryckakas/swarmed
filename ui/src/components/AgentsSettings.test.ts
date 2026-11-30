@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import type { AgentSetup } from "../api/types";
+import { ownModelsLine, pickedModelsLine } from "./AgentsSettings";
+
+const cursor: AgentSetup = {
+    id: "cursor",
+    name: "Cursor",
+    about: "",
+    installed: "/bin/cursor-agent",
+    configured: true,
+    models: ["grok-4.7", "auto"],
+    default_model: "grok-4.7",
+    install_command: "",
+    sign_in: "",
+    built_in: false,
+    model_source: "agent",
+};
+
+describe("ownModelsLine", () => {
+    it("says the marked one is the default where Swarmed decides it", () => {
+        const line = ownModelsLine(cursor, false);
+        expect(line).toContain("Models Cursor offers on your account.");
+        expect(line).toContain("marked default");
+        expect(line).not.toContain("Its own default");
+    });
+
+    it("says the agent's own default is used where Swarmed decides none", () => {
+        const codex = { ...cursor, id: "codex", name: "Codex", default_model: null };
+        expect(ownModelsLine(codex, false)).toContain("Its own default is used");
+    });
+
+    it("says what is known while nothing is listed", () => {
+        const none = { ...cursor, models: [], default_model: null };
+        expect(ownModelsLine(none, true)).toBe("Asking Cursor which models it offers…");
+        expect(ownModelsLine(none, false)).toContain("has not said");
+    });
+});
+
+describe("pickedModelsLine", () => {
+    it("says how the default is chosen unless the agent's own configuration names one", () => {
+        const opencode = { ...cursor, id: "opencode", model_source: "openrouter" as const };
+        expect(pickedModelsLine(opencode)).toContain("marked default");
+        const own = { ...opencode, default_model: null };
+        expect(pickedModelsLine(own)).toContain("Its own default is used");
+    });
+});
