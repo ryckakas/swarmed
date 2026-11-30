@@ -30,6 +30,13 @@ notice adds its line under Unreleased.
   while it works, and shows what it handed back once Grok says it finished. Swarmed cannot stop
   one.
 
+### Fixed
+
+- **Worker replies during long orchestrator turns.** `list_sessions` now receives the first
+  waiting message from another session, so agents such as Codex can react before their turn
+  ends. Agents are also told to end their turn when only workers' work remains, letting
+  replies start the next turn instead of waiting in a polling loop.
+
 ## [0.4.16] - 2026-11-29
 
 ### Added

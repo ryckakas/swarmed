@@ -2796,6 +2796,38 @@ impl Live {
         stored.map(|_| ())
     }
 
+    /// Records a peer message received in a tool result, leaving the turn's state alone.
+    pub(crate) fn receive_peer(
+        &self,
+        store: &Mutex<Store>,
+        id: i64,
+        text: &str,
+        from_session: Option<i64>,
+    ) -> Result<()> {
+        let event = AgentEvent::UserMessage {
+            text: text.to_string(),
+            remote: false,
+            at_reset: false,
+            from_session,
+            scheduled: None,
+            watched: None,
+        };
+        // This is input to the turn already under way, not a new turn. In particular, an
+        // open permission stays open, and a turn that ended meanwhile must not look busy.
+        let background = lock(store).record(id, &event, None, None)?;
+        self.bus
+            .send(SessionEvent {
+                session_id: id,
+                status: None,
+                unread: Some(false),
+                background,
+                event,
+                elsewhere: false,
+            })
+            .ok();
+        Ok(())
+    }
+
     /// Publishes an event another Swarmed process stored, as [`Live::note`] would have here,
     /// and after it the account's usage if the event changed that.
     pub(crate) fn pass_on(&self, store: &Mutex<Store>, published: SessionEvent) {

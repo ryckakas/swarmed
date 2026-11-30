@@ -17,6 +17,10 @@
 //! by themselves; the setup sends them when it finishes well. That message is also kept in the
 //! database until it goes (`setup_prompt`), and is put back in the queue after a restart: the
 //! queue itself lives in memory.
+//!
+//! An agent can also receive the first waiting peer message through `list_sessions`, during
+//! its turn. This consumes and records it without sending another prompt or stopping the
+//! turn. A user's message or an open edit at the front still holds everything behind it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -303,6 +307,18 @@ impl Queues {
         (!queue.is_empty()).then(|| queue.remove(0))
     }
 
+    /// Takes only a peer message at the front, unless the user is editing it.
+    fn take_peer(&self, session: i64) -> Option<QueuedMessage> {
+        let holds = lock(&self.holds);
+        let mut waiting = lock(&self.waiting);
+        let queue = waiting.get_mut(&session)?;
+        let first = queue.first()?;
+        let held = holds
+            .get(&session)
+            .is_some_and(|hold| hold.message == first.id && hold.lasts());
+        (first.from_session.is_some() && !held).then(|| queue.remove(0))
+    }
+
     fn put_back(&self, session: i64, message: QueuedMessage) {
         lock(&self.waiting)
             .entry(session)
@@ -549,6 +565,30 @@ fn send_owed(outbox: &Outbox, session: i64) -> Result<()> {
 }
 
 impl Core {
+    /// Receives the first waiting peer message as a tool result, without starting a turn.
+    pub(crate) fn receive_peer_message(&self, id: i64) -> Result<Option<String>> {
+        let pressing = self.live.queues.pressing();
+        if pressing.contains(&id)
+            || !self.live.is_running(id)
+            || self.live.queues.held_for_setup(id)
+        {
+            return Ok(None);
+        }
+        let Some(message) = self.live.queues.take_peer(id) else {
+            return Ok(None);
+        };
+        let text = fresh_list(&message.text, &self.live.github);
+        if let Err(error) = self
+            .live
+            .receive_peer(&self.store, id, &text, message.from_session)
+        {
+            self.live.queues.put_back(id, message);
+            return Err(error);
+        }
+        publish(&self.store, &self.live, id)?;
+        Ok(Some(text))
+    }
+
     /// The messages waiting for the session's agent, in the order they will be sent. The
     /// message the session was made with and keeps for its task's setup is among them, also
     /// after a restart.

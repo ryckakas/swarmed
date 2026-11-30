@@ -786,6 +786,14 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `set_mark` | put a colour and a few words on its own session in the sidebar |
 | `configure` | change Swarmed's own settings, within limits |
 
+While an agent works, `list_sessions` also receives the first waiting message from another
+session, includes its full text in the tool's answer, and removes it from the queue. It is
+recorded in the conversation with its sender and does not interrupt the turn. A message you
+wrote, or one you have open for editing, stays in place and holds up those behind it. This
+lets an orchestrator such as Codex hear from its workers during a long turn. Agents are also
+told to end their turn with a brief status when only other sessions' work remains, rather
+than sleeping or polling: a worker's reply starts the next turn automatically.
+
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,
 `spawn_session`, `start_task` and `close_session` without asking: they are its role's work. In

@@ -1365,6 +1365,148 @@ async fn session_helpers_receive_the_address_bound_by_their_core() {
 }
 
 #[tokio::test]
+async fn a_busy_orchestrator_receives_worker_messages_when_it_lists_sessions() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let (parent, worker) = (new_session(&core), new_session(&core));
+    let socket = core.serve_session_tools().expect("serves");
+    core.session_start(parent.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(parent.id, "slow").expect("sends");
+    next(&mut bus).await;
+    assert_eq!(
+        core.peer_message(worker.id, parent.id, "the implementation is ready")
+            .expect("queues"),
+        Delivery::Queued
+    );
+
+    let reply = asked(
+        socket,
+        serde_json::json!({ "session": parent.id, "tool": "list_sessions", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(
+        reply["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("the implementation is ready")),
+        "a worker's reply must reach the orchestrator before its turn ends: {reply}"
+    );
+    assert_eq!(core.session_queue(parent.id).expect("reads"), vec![]);
+    assert!(core.session_events(parent.id).expect("reads").iter().any(
+        |event| matches!(event, AgentEvent::UserMessage { from_session: Some(id), text, .. }
+            if *id == worker.id && text.ends_with("the implementation is ready"))
+    ));
+    let again = listed_by(&core, parent.id).await;
+    assert!(!again.contains("the implementation is ready"), "{again}");
+    assert_eq!(
+        core.session(parent.id).expect("reads").status,
+        swarmed_core::SessionStatus::Working
+    );
+    core.session_interrupt(parent.id).expect("interrupts");
+    turn(&mut bus, parent.id).await;
+    assert_eq!(core.session_queue(parent.id).expect("reads"), vec![]);
+}
+
+/// Calls the session-listing tool as the agent does, including its incoming peer message.
+async fn listed_by(core: &Arc<Core>, session: i64) -> String {
+    let socket = core.serve_session_tools().expect("serves");
+    let reply = asked(
+        socket,
+        serde_json::json!({ "session": session, "tool": "list_sessions", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(reply["ok"], true, "{reply}");
+    reply["text"].as_str().expect("text").to_string()
+}
+
+#[tokio::test]
+async fn receiving_peer_messages_respects_user_messages_edits_and_delivery_order() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let (parent, worker) = (new_session(&core), new_session(&core));
+    core.session_start(parent.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(parent.id, "slow").expect("sends");
+    next(&mut bus).await;
+    let user = core
+        .session_enqueue(parent.id, "my instructions")
+        .expect("queues")[0]
+        .id;
+    core.peer_message(worker.id, parent.id, "first worker report")
+        .expect("queues");
+    core.peer_message(worker.id, parent.id, "second worker report")
+        .expect("queues");
+    let waiting = core.session_queue(parent.id).expect("reads");
+    assert!(!listed_by(&core, parent.id).await.contains("worker report"));
+    assert_eq!(core.session_queue(parent.id).expect("reads"), waiting);
+    core.session_queue_edit(parent.id, user, "")
+        .expect("removes");
+
+    let held = waiting[1].id;
+    core.session_queue_hold(parent.id, held).expect("holds");
+    assert!(!listed_by(&core, parent.id).await.contains("worker report"));
+    core.session_queue_let_go(parent.id, held).expect("lets go");
+    let first = listed_by(&core, parent.id).await;
+    assert!(first.contains("first worker report"), "{first}");
+    assert!(!first.contains("second worker report"), "{first}");
+    let second = listed_by(&core, parent.id).await;
+    assert!(second.contains("second worker report"), "{second}");
+    assert_eq!(core.session_queue(parent.id).expect("reads"), vec![]);
+
+    core.peer_message(worker.id, parent.id, "third worker report")
+        .expect("queues");
+    let edited = core.session_queue(parent.id).expect("reads")[0].id;
+    core.session_queue_edit(parent.id, edited, "my revised instructions")
+        .expect("edits");
+    assert!(
+        !listed_by(&core, parent.id)
+            .await
+            .contains("revised instructions")
+    );
+    assert_eq!(core.session_queue(parent.id).expect("reads").len(), 1);
+}
+
+#[tokio::test]
+async fn receiving_a_peer_message_keeps_an_open_permission_waiting() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let (parent, worker) = (new_session(&core), new_session(&core));
+    core.session_start(parent.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(parent.id, "run: ls").expect("sends");
+    let request = next_permission(&mut bus).await;
+    core.peer_message(worker.id, parent.id, "worker needs an answer")
+        .expect("queues");
+    assert!(
+        listed_by(&core, parent.id)
+            .await
+            .contains("worker needs an answer")
+    );
+    assert_eq!(
+        core.session(parent.id).expect("reads").status,
+        swarmed_core::SessionStatus::Waiting
+    );
+    core.session_allow(parent.id, &request).expect("allows");
+    turn(&mut bus, parent.id).await;
+    assert_eq!(
+        core.session(parent.id).expect("reads").status,
+        swarmed_core::SessionStatus::Idle
+    );
+}
+
+async fn next_permission(bus: &mut Receiver<SessionEvent>) -> String {
+    loop {
+        if let AgentEvent::PermissionRequest { request_id, .. } = next(bus).await.event {
+            return request_id;
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_tool_server_reaches_the_core_over_its_socket() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);

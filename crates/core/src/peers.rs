@@ -15,6 +15,10 @@
 //! starts. Each listener owns a private temporary directory and gives its socket address to
 //! the helpers of sessions started here. Older versions sweep only top-level socket files.
 //! Requests and answers are newline-delimited JSON.
+//!
+//! `list_sessions` also receives the first queued peer message in its tool result, so an
+//! orchestrator can hear its workers during a long turn, even on an agent whose transport
+//! accepts prompts only between turns. User messages and held edits keep their place.
 
 use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
@@ -68,10 +72,12 @@ You are one of possibly several agent sessions the user runs side by side in Swa
 a task with its own git worktree. The `swarmed` tool server (in Claude Code: `mcp__swarmed__…`) \
 lets you work with the others:
 - `list_sessions`: who else is there, in which task, whether they are busy, and which session \
-each works for; also the sessions you started that are closed, which you can reopen.
+each works for; also the sessions you started that are closed, which you can reopen. It also \
+receives your first waiting message from another session, in its answer, during your turn.
 - `read_session`: the latest messages of another session.
 - `send_message`: leave another session a message. It arrives as a message in its \
-conversation, at once if it is idle, else when its turn ends. With `reopen`, it reopens a \
+conversation, at once if it is idle, else when its turn ends or it receives it with \
+`list_sessions`. With `reopen`, it reopens a \
 session you started that is closed, when work for it comes back, and its agent goes on with \
 its conversation as it was.
 - `spawn_session`: start a new session in your own worktree with a prompt of yours, for a part \
@@ -97,6 +103,12 @@ and made when the user accepts them.
 a skill or a prompt asks for one, such as green once a check has passed. It stays until the \
 user writes to you again.
 
+When only other sessions' work remains, end your turn with a brief status. Their messages \
+start your next turn automatically. Do not sleep, poll or keep a tool running to wait for \
+them: staying in a turn holds up queued messages. Ending that turn is how you keep following \
+the work, even though the overall task is not finished. While doing useful work of your own, \
+use `list_sessions` to receive waiting replies without ending your turn.
+
 Use these when they help the user's task, not as a matter of course. A session or task you \
 start costs the user money like any other.";
 
@@ -105,7 +117,7 @@ start costs the user money like any other.";
 pub enum Delivery {
     /// The session was idle and has started on it.
     Sent,
-    /// The session is busy; the message waits in its queue until its turn ends.
+    /// The session is busy; the message waits for its turn to end or `list_sessions` to receive it.
     Queued,
     /// The session was closed, and is open again and has started on it (`peer_reopen`).
     Reopened,
@@ -117,7 +129,8 @@ impl Delivery {
         match self {
             Self::Sent => "Delivered: that session has started on it.",
             Self::Queued => {
-                "That session is busy. Your message is in its queue and arrives when its turn ends."
+                "That session is busy. Your message is in its queue and arrives when its turn \
+                 ends or it receives it with list_sessions."
             }
             Self::Reopened => {
                 "Reopened: that session is back in the sidebar, and its agent has started on your \
@@ -587,6 +600,18 @@ impl Core {
         Ok(lines.join("\n"))
     }
 
+    // Receiving through the tool result works even when the agent cannot hear a prompt
+    // during a turn. Keep this at the tool boundary, so other readers only list sessions.
+    fn peer_list(&self, from: i64) -> Result<String> {
+        let sessions = self.peer_sessions(from)?;
+        let Some(message) = self.receive_peer_message(from)? else {
+            return Ok(sessions);
+        };
+        Ok(format!(
+            "{sessions}\n\nReceived message (removed from your queue):\n{message}"
+        ))
+    }
+
     /// Whether `from`'s agent started `session`, which works for `from`: beside itself or any
     /// other agent beside its own ([`Session::spawned`]), so one the user moved to work for
     /// `from` counts too, or `from`'s agent otherwise, with `start_task` or from its shell
@@ -762,7 +787,7 @@ impl Core {
 
     /// Leaves session `to` a message from session `from`. It arrives as a message in the
     /// conversation, marked with who sent it: now if `to` is idle, starting its agent if need
-    /// be, else when its turn ends.
+    /// be, else when its turn ends or it receives it through `list_sessions`.
     ///
     /// Only an open session `from` can reach can be written to: one it can read, or a chat, so
     /// that a session a chat wrote to can answer it. A closed one stays closed: only an
@@ -1127,7 +1152,7 @@ impl Core {
         let word = |key: &str| arguments.get(key).and_then(Value::as_str);
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
         match tool {
-            "list_sessions" => self.peer_sessions(from),
+            "list_sessions" => self.peer_list(from),
             "read_session" => {
                 let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
                 self.peer_digest(from, other()?, count("messages"), count("from"))

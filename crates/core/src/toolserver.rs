@@ -137,7 +137,12 @@ fn local_tools() -> Value {
             it runs on, and its title. Use it to see who else is at work, and who works for \
             you, before reading from or writing to another session. After them come the \
             sessions you started that work for you and are closed, marked closed and with who \
-            closed them, which send_message can reopen.",
+            closed them, which send_message can reopen. Also receives your first waiting \
+            message from another session, including its full text in this result and taking \
+            it out of your queue, so you can act on it during this turn. A user's message or \
+            an open edit ahead of it still waits for the turn to end. When only workers' \
+            work remains, end your turn: their messages start your next turn automatically. \
+            Do not poll or sleep to wait for them.",
         "inputSchema": { "type": "object", "properties": {} },
     },
     read_session_tool(),
@@ -194,7 +199,8 @@ fn send_message_tool() -> Value {
         "title": "Send a message to another session",
         "description": "Leaves another session a message, which arrives in its conversation \
             marked as coming from you: at once if that session is idle, else when its current \
-            turn ends. Its agent then acts on it. Say what you need or what you found in full: \
+            turn ends or it receives it with list_sessions. Its agent then acts on it. Say \
+            what you need or what you found in full: \
             the other session does not see your conversation. A closed session gets no \
             message unless you reopen it with `reopen`: only one you started that works for \
             you, as list_sessions lists them, whoever closed it, while you have room for \
