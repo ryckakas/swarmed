@@ -2293,8 +2293,9 @@ mod tests {
             cwd: dir.path().to_path_buf(),
             ..SessionSpec::default()
         };
-        let mut handle = backend.start(spec).expect("starts");
-        until_exited(&mut handle).await;
+        let mut handle = start_noting(&backend, &spec).await;
+        let exited = tokio::time::timeout(Duration::from_secs(10), until_exited(&mut handle));
+        exited.await.expect("the child exits");
         let flag = std::fs::read_to_string(&said).expect("the child wrote it");
         let expected = artifact_flag(std::env::var_os(ARTIFACT_ENV));
         assert_eq!(OsString::from(flag), expected);
