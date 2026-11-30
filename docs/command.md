@@ -85,6 +85,13 @@ first. If another Swarmed runs any of them, nothing is closed. See
 no longer knows; `--force` removes it anyway. A failing `teardown` does not stop it: what it had
 to pass over is printed.
 
+`swarmed task name shop "Fix the login redirect" --agent codex` asks Codex for a task name
+and first-session title. Claude Code and supported Codex and OpenCode installations can answer
+this request. For other adapters, the command reports `no name` and the app names tasks and
+sessions from the opening words of the prompt. The command uses the project's default
+environment. Pass `--environment staging` to use a named environment, or `--no-environment`
+to use the project's own settings. See [Task names and session titles](coding-agents.md#task-names-and-session-titles).
+
 `task new --branch <branch>` checks out an existing branch, here or on a remote, instead of
 making one. `task new --from <branch>` makes the new branch from that branch instead of the
 base, which it then is for the task: its changes and its pull request are against it, for work
@@ -134,12 +141,12 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | Command | What it does |
 | --- | --- |
 | `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
-| `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`) and merge it (`task merge`) |
+| `task` | ask the selected agent for a task name and session title, create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`) and merge it (`task merge`) |
 | `issue` | list a repository's GitHub issues with filters, or print one with its comments, through your own `gh` |
 | `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends) |
 | `environment` | list a project's environments; choose the default one new tasks are set up in |
 | `snapshot` | keep the files git ignores in a set-up task, for new tasks to start from; list them, saying which are behind the base branch |
-| `agents`, `agent` | list the agents sessions can run on; install and configure the others |
+| `agents`, `agent` | list available agents and install or configure others. `agent naming-model ID` shows the current naming model, `agent naming-model ID MODEL` sets it, and `agent naming-model ID --default` restores the agent’s default |
 | `key` | store, remove or list API keys for agents other than Claude Code |
 | `mcp`, `skills` | list the MCP servers and skills agents are given; set up the built-in repolore (`mcp builtin`: [repolore, built in](coding-agents.md#repolore-built-in)) |
 | `rules` | print or replace the rules every agent is given |
@@ -153,7 +160,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
 | `cleanup` | list or delete what removed tasks left behind, and snapshots: removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browser profiles of tasks that are gone |
-| `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
+| `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, automatic naming of tasks and sessions, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it
 from standard input, so it stays out of the shell's history.

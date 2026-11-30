@@ -128,15 +128,20 @@ export function useSlashCommands(sessionId: number | null, refreshOn?: unknown):
     return commands;
 }
 
-/** The agents sessions can run on; empty until they are read. */
-export function useAgents(): AgentInfo[] {
+/** The agents sessions can run on, or every configured agent when editing settings. */
+export function useAgents(scope: "available" | "configured" = "available"): AgentInfo[] {
     const [agents, setAgents] = useState<AgentInfo[]>([]);
     // Read again when an agent is set up or its models are changed in the settings.
     const version = useStore((state) => state.agentsVersion);
     // biome-ignore lint/correctness/useExhaustiveDependencies: version exists to trigger a re-read
     useEffect(() => {
-        api.agents().then(setAgents).catch(useStore.getState().report);
-    }, [version]);
+        let current = true;
+        const read = scope === "configured" ? api.configuredAgents() : api.agents();
+        read.then((rows) => current && setAgents(rows)).catch(useStore.getState().report);
+        return () => {
+            current = false;
+        };
+    }, [scope, version]);
     return agents;
 }
 

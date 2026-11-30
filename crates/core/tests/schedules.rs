@@ -331,6 +331,52 @@ async fn a_one_off_starts_a_new_task_and_a_repeating_one_may_not() {
 }
 
 #[tokio::test]
+async fn a_schedule_asks_its_chosen_agent_once_for_the_task_and_session_title() {
+    let fx = fixture();
+    let mut core = core_with_project(&fx).await;
+    let asked = Arc::default();
+    common::register(
+        &mut core,
+        "codex",
+        common::AskedNamer {
+            answer: "Repair Redirect",
+            asked: Arc::clone(&asked),
+        },
+    );
+    let core = Arc::new(core);
+    core.arrive().expect("arrives");
+    let schedule = added(
+        &core,
+        &NewSchedule {
+            prompt: "The first message".into(),
+            rule: in_an_hour(),
+            target: ScheduleTarget::NewTask {
+                project_id: core.project("demo").expect("exists").id,
+                start: SessionSetup {
+                    agent: Some("codex".into()),
+                    ..plain_setup()
+                },
+            },
+        },
+    );
+    let mut bus = core.subscribe();
+    core.schedule_run_now(schedule.id).expect("asks");
+    core.schedules_due().await.expect("runs");
+    let task = core.task("demo", "repair-redirect").expect("named").1;
+    let session = core
+        .sessions("demo", &task.name)
+        .expect("sessions")
+        .remove(0);
+    turn(&mut bus, session.id).await;
+    assert_eq!(session.title, "Repair Redirect");
+    assert_eq!(session.agent, "codex");
+    assert_eq!(
+        asked.lock().expect("requests").as_slice(),
+        ["The first message"]
+    );
+}
+
+#[tokio::test]
 async fn a_closed_session_pauses_its_schedule_and_says_so_once() {
     let fx = fixture();
     let core = house(&fx).await;

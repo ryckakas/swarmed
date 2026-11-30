@@ -2,16 +2,19 @@
 //!
 //! A task's name becomes its worktree's folder and its branch, and neither can sensibly be
 //! renamed once an agent works in them. So the name is asked for before the task exists, from
-//! the same small model that titles sessions, and one answer serves as both.
+//! the selected agent, using its naming model or its usual default, and one answer serves as both.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::Core;
+use crate::agent::{Auth, Naming};
 use crate::error::Result;
+use crate::secrets::{SecretEnv, key_env};
 use crate::sessions::title_of;
+use crate::{CLAUDE, Core, EnvironmentChoice, Project, Task};
 
 /// How long a task waits to be named. Past that, whoever asked falls back on the prompt.
 const NAMING_TIMEOUT: Duration = Duration::from_secs(8);
@@ -98,45 +101,119 @@ fn unique(name: &str, taken: &[String]) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
+/// The source of a title request's skills, account configuration and environment.
+#[derive(Clone, Copy)]
+pub(crate) enum NamingContext<'a> {
+    Session(&'a Task),
+    NewTask(Option<&'a Project>, &'a EnvironmentChoice),
+}
+
+impl NamingContext<'_> {
+    fn directory(&self) -> Option<&Path> {
+        match self {
+            Self::Session(task) => Some(&task.worktree_path),
+            Self::NewTask(project, _) => project.and_then(|p| p.repo().ok()),
+        }
+    }
+
+    fn environment(&self, core: &Core) -> Result<SecretEnv> {
+        let vars = match self {
+            Self::Session(task) => core.task_env(task)?,
+            Self::NewTask(Some(project), choice) if !project.chats => {
+                core.env_before_task(project, choice)?
+            }
+            Self::NewTask(_, _) => Vec::new(),
+        };
+        Ok(SecretEnv(
+            vars.into_iter()
+                .filter(|(key, _)| !key.starts_with("SWARMED_"))
+                .collect(),
+        ))
+    }
+}
+
 impl Core {
-    /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
-    /// where those are known: the message itself, or for a message that calls a skill or
-    /// command, the request that stands for.
-    pub(crate) fn naming_prompt(
+    /// A bounded title request to the chosen agent, if automatic naming is enabled.
+    pub(crate) fn ask_for_title(
         &self,
         message: &str,
-        agent: Option<&str>,
-        worktree: Option<&Path>,
-    ) -> String {
-        let Some((name, rest)) = command_called(message) else {
-            return message.to_string();
+        agent: &str,
+        context: NamingContext<'_>,
+        auth: Auth,
+        limit: Duration,
+    ) -> Result<Option<Naming>> {
+        let settings = self.settings()?;
+        if !settings.auto_title {
+            return Ok(None);
+        }
+        let Ok(backend) = self.agents_now().backend(agent) else {
+            return Ok(None);
         };
-        let description = self.paths.skill_description(agent, worktree, name);
-        naming_request(name, rest, description.as_deref())
+        let Ok(scoped) = context.environment(self) else {
+            return Ok(None);
+        };
+        let asked = match command_called(message) {
+            Some((name, rest)) => {
+                let description = self
+                    .paths
+                    .skill_description(agent, context.directory(), name);
+                naming_request(name, rest, description.as_deref())
+            }
+            None => message.to_string(),
+        };
+        let model = settings.naming_models.get(agent).cloned();
+        let source = context.directory().map(Path::to_path_buf);
+        let message = message.to_string();
+        let store = (agent != CLAUDE).then(|| Arc::clone(&self.secrets));
+        let request = async move {
+            let mut env = match store {
+                Some(store) => tokio::task::spawn_blocking(move || key_env(&*store))
+                    .await
+                    .ok()?
+                    .ok()?,
+                None => SecretEnv::default(),
+            };
+            env.0.extend(scoped.0);
+            backend
+                .name_with_auth(asked, model, auth, env, source)
+                .await
+        };
+        Ok(Some(Box::pin(async move {
+            let answer = tokio::time::timeout(limit, request).await.ok()??;
+            title_of(&answer, &message)
+        })))
     }
 
     /// A name for a task in `project` that starts with `prompt`, and the title its first
     /// session gets. `None` if the user has naming switched off, nothing here can name, or no
     /// usable answer came in time: the caller then names the task itself.
-    pub async fn task_name_for(&self, project: &str, prompt: &str) -> Result<Option<TaskNaming>> {
+    pub async fn task_name_for(
+        &self,
+        project: &str,
+        prompt: &str,
+        agent: Option<&str>,
+        environment: &EnvironmentChoice,
+    ) -> Result<Option<TaskNaming>> {
         // A removed task's name too: its branch may still be there.
         let taken: Vec<String> = self
             .tasks(project, true)?
             .into_iter()
             .map(|task| task.name)
             .collect();
-        let wanted = self.settings()?.auto_title;
-        let Some(namer) = self.namer.clone().filter(|_| wanted) else {
+        // A task does not have a worktree yet. Its repository has the project's skills.
+        let project = self.project(project).ok();
+        let context = NamingContext::NewTask(project.as_ref(), environment);
+        let Some(request) = self.ask_for_title(
+            prompt,
+            agent.unwrap_or(CLAUDE),
+            context,
+            Auth::default(),
+            NAMING_TIMEOUT,
+        )?
+        else {
             return Ok(None);
         };
-        // No task yet, so no worktree: the repository's own skills are the same. A chat has
-        // neither.
-        let repo = self.project(project).ok();
-        let repo = repo.as_ref().and_then(|project| project.repo().ok());
-        let asked = self.naming_prompt(prompt, None, repo);
-        let answer = tokio::time::timeout(NAMING_TIMEOUT, namer.name(asked)).await;
-        let title = answer.ok().flatten();
-        let title = title.and_then(|answer| title_of(&answer, prompt));
+        let title = request.await;
         let naming = title.and_then(|title| {
             let name = name_from(&title);
             (!name.is_empty()).then(|| TaskNaming {

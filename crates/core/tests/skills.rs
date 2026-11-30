@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use common::{AskedNamer, core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
-use swarmed_core::{CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks};
+use swarmed_core::{
+    CommandKind, Core, EnvironmentChoice, Error, NewTaskOptions, SessionOptions, SlashCommand,
+    hooks,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
@@ -353,18 +356,54 @@ async fn a_skill_call_is_named_with_its_description_only_when_one_skill_answers_
     let mut core = core_with_skills(&fx).await;
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let last_asked = || asked.lock().expect("not poisoned").pop().expect("asked");
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "A title",
-        asked: Arc::clone(&asked),
-    }));
-    let task_named = |prompt: &'static str| core.task_name_for("demo", prompt);
+    common::register(
+        &mut core,
+        "claude",
+        AskedNamer {
+            answer: "A title",
+            asked: Arc::clone(&asked),
+        },
+    );
+    common::register(
+        &mut core,
+        "codex",
+        AskedNamer {
+            answer: "A Codex title",
+            asked: Arc::clone(&asked),
+        },
+    );
+    core.task_name_for(
+        "demo",
+        "/both-have 1",
+        Some("codex"),
+        &EnvironmentChoice::Default,
+    )
+    .await
+    .expect("asks Codex");
+    assert!(last_asked().contains("Codex's copy."));
+    skill(
+        &fx.repo.join(".agents/skills"),
+        "project-only",
+        "The local repository skill.",
+    );
+    core.task_name_for(
+        "demo",
+        "/project-only",
+        Some("codex"),
+        &EnvironmentChoice::Default,
+    )
+    .await
+    .expect("asks Codex");
+    assert!(last_asked().contains("The local repository skill."));
+    let task_named = |prompt: &'static str| {
+        core.task_name_for("demo", prompt, None, &EnvironmentChoice::Default)
+    };
 
-    // A new task's agent is not known yet: Claude Code's and Codex's `both-have` say
-    // different things, so neither is taken for what the user meant.
+    // With no explicit agent, the new task will use Claude Code's own copy.
     task_named("/both-have 1").await.expect("asks");
     assert_eq!(
         last_asked(),
-        "The user calls the command `both-have`.\nWhat they give after it: 1"
+        "The user calls the skill `both-have`, which is for: Claude's copy.\nWhat they give after it: 1"
     );
     // One skill of that name anywhere: it is the one.
     task_named("/triage 2").await.expect("asks");

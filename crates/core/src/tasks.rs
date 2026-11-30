@@ -862,6 +862,23 @@ impl Core {
         Ok(vars)
     }
 
+    /// The environment a naming request can resolve before the task has a name or worktree.
+    /// Declared task ports can wait for a slot. Other unresolved inputs make naming fall back
+    /// because a provider can use an arbitrary environment variable to select its account.
+    pub(crate) fn env_before_task(
+        &self,
+        project: &Project,
+        choice: &EnvironmentChoice,
+    ) -> Result<Vec<(String, String)>> {
+        let environment = self.environment_chosen(&project.name, choice)?;
+        let config = self.config_in(&project.name, environment.as_deref())?;
+        let mut vars = Vars::default();
+        vars.set("project", project.name.as_str());
+        vars.set("repo", project.repo()?.to_string_lossy());
+        vars.set("user", prefix::login());
+        naming_env(&config, &vars)
+    }
+
     /// The variables a task's agents are started with: what the task's environment sets, the
     /// project's own and, on top, those of the environment the task was created in, with their
     /// values worked out; then every task variable as `SWARMED_<NAME>`, as hooks have them. A
@@ -877,9 +894,7 @@ impl Core {
         }
         let config = self.config_in(&project.name, task.environment.as_deref())?;
         let vars = self.task_vars(&project, &config, task)?;
-        let rendered = |(name, value): (&String, &String)| Ok((name.clone(), vars.render(value)?));
-        let mut env: Vec<(String, String)> =
-            config.env.iter().map(rendered).collect::<Result<_>>()?;
+        let mut env = rendered_env(&config, &vars)?;
         env.extend(exported(&vars));
         Ok(env)
     }
@@ -922,13 +937,84 @@ impl Core {
     ) -> Result<(String, Vec<(String, String)>)> {
         let vars = self.task_vars(project, config, task)?;
         let command = vars.render_for_shell(template)?;
-        let mut env: Vec<(String, String)> = Vec::new();
-        for (key, value) in &config.env {
-            env.push((key.clone(), vars.render(value)?));
-        }
+        let mut env = rendered_env(config, &vars)?;
         env.extend(exported(&vars));
         Ok((command, env))
     }
+}
+
+fn naming_env(config: &ProjectConfig, vars: &Vars) -> Result<Vec<(String, String)>> {
+    let mut env = Vec::new();
+    for (name, template) in &config.env {
+        if name.starts_with("SWARMED_") {
+            continue;
+        }
+        match vars.render(template) {
+            Ok(value) => env.push((name.clone(), value)),
+            Err(Error::UnknownVariable(var)) if is_task_port(config, name, &var) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(env)
+}
+
+fn is_task_port(config: &ProjectConfig, name: &str, var: &str) -> bool {
+    (name == "PORT" || name.ends_with("_PORT") || name.starts_with("PORT_"))
+        && var
+            .strip_prefix("port.")
+            .is_some_and(|port| config.ports.contains_key(port))
+        && !naming_needs_env(name)
+}
+
+fn rendered_env(config: &ProjectConfig, vars: &Vars) -> Result<Vec<(String, String)>> {
+    config
+        .env
+        .iter()
+        .map(|(name, value)| Ok((name.clone(), vars.render(value)?)))
+        .collect()
+}
+
+/// Provider configuration, credentials and their lookup paths cannot be silently dropped.
+/// Provider prefixes also cover selectors such as `OPENAI_BASE_URL` and `AWS_REGION`.
+fn naming_needs_env(name: &str) -> bool {
+    const CONFIG_PREFIXES: &[&str] = &[
+        "ANTHROPIC",
+        "AWS",
+        "AZURE",
+        "CLAUDE",
+        "CODEX",
+        "GEMINI",
+        "GOOGLE",
+        "GROK",
+        "OPENAI",
+        "OPENCODE",
+        "OPENROUTER",
+        "XAI",
+        "XDG",
+    ];
+    const ACCOUNT_PARTS: &[&str] = &[
+        "ACCOUNT",
+        "AUTH",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "ENDPOINT",
+        "HOME",
+        "KEY",
+        "LOGIN",
+        "PASSWORD",
+        "PROFILE",
+        "PROVIDER",
+        "PROXY",
+        "SECRET",
+        "TOKEN",
+    ];
+    let name = name.to_ascii_uppercase();
+    name == "PATH"
+        || name
+            .split('_')
+            .next()
+            .is_some_and(|prefix| CONFIG_PREFIXES.contains(&prefix))
+        || name.split('_').any(|part| ACCOUNT_PARTS.contains(&part))
 }
 
 /// Every task variable as an environment variable, `SWARMED_<NAME>`. Put last, so that they are

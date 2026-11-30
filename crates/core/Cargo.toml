@@ -41,3 +41,6 @@ toml = { workspace = true }
 objc2-foundation = { workspace = true }
 rustix = { workspace = true }
 security-framework = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

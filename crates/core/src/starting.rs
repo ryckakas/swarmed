@@ -154,7 +154,7 @@ impl Core {
         }
         let made = self.task_made(project, name, &options, sink).await?;
         let run = self.setup_begin(&made.task)?;
-        let mut session = self.session_for_prompt(&made.task, &first.options, &message)?;
+        let mut session = self.session_for_prompt(&made.task, &first.options, &message, &auth)?;
         // Started by that session's agent, which may close it (`peer_close`).
         if let Some(starter) = parent {
             self.store().session_set_started_by(session.id, starter)?;
@@ -186,7 +186,7 @@ impl Core {
     ) -> Result<(TaskStarted, SetupGoing)> {
         let task = self.chat_new(name, options).await?;
         let message = with_files(&first.prompt, &first.files)?;
-        let session = self.session_for_prompt(&task, &first.options, &message)?;
+        let session = self.session_for_prompt(&task, &first.options, &message, &auth)?;
         let attached = Attached {
             files: self.with_images(session.id, &first.files, images)?,
             sessions: first.sessions.clone(),

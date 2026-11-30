@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { AgentInfo, FileChange } from "./api/types";
 import {
     compared,
+    taskNames,
     totals,
     variantChoices,
     variantFrom,
     variantKey,
     variantLabel,
-    variantNames,
 } from "./broadcast";
 
 const agents: AgentInfo[] = [
@@ -71,17 +71,50 @@ describe("variants", () => {
         expect(variantLabel({ agent: "other", model: "" }, agents)).toBe("other");
     });
 
-    it("names the variants' tasks after the first one, without clashes", () => {
+    it("uses each agent's title and asks once per agent, across conversation models", async () => {
+        const asked: string[] = [];
         const variants = [
+            { agent: "codex", model: "conversation-only" },
             { agent: "codex", model: "" },
-            { agent: "codex", model: "gpt-6.2-sol" },
+            { agent: "custom", model: "" },
             { agent: "claude", model: "sonnet" },
         ];
-        expect(variantNames("fix-login", variants, ["fix-login-claude"])).toEqual([
-            "fix-login-codex",
-            "fix-login-codex-2",
-            "fix-login-claude-2",
+        const names = await taskNames(
+            "claude",
+            variants,
+            "fix-login",
+            ["repair-codex"],
+            async (id) => {
+                asked.push(id);
+                if (id === "custom") {
+                    throw new Error("unavailable");
+                }
+                return id === "claude"
+                    ? { name: "login-loop", title: "Login loop" }
+                    : { name: "repair", title: "Repair redirect" };
+            },
+        );
+        expect(asked).toEqual(["claude", "codex", "custom"]);
+        expect(names.name).toBe("login-loop");
+        expect(names.title).toBe("Login loop");
+        expect(names.others.map(({ name, title }) => [name, title])).toEqual([
+            ["repair-codex-2", "Repair redirect"],
+            ["repair-codex-3", "Repair redirect"],
+            ["fix-login-custom", null],
+            ["login-loop-claude", "Login loop"],
         ]);
+    });
+    it("keeps the numbered prompt fallback for the first task and its variants", async () => {
+        const names = await taskNames(
+            "codex",
+            [{ agent: "claude", model: "" }],
+            "fix-login",
+            ["fix-login", "fix-login-2-claude"],
+            async () => null,
+        );
+        expect(names.name).toBe("fix-login-2");
+        expect(names.title).toBeNull();
+        expect(names.others[0]).toMatchObject({ name: "fix-login-2-claude-2", title: null });
     });
 });
 

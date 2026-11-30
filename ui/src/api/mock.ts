@@ -68,6 +68,7 @@ import type {
     AccountUsage,
     Action,
     AgentEvent,
+    AgentInfo,
     AgentSetup,
     ApiKeyInfo,
     BackgroundCount,
@@ -143,6 +144,8 @@ import type {
 // and a stopped `slow` say what the turn used only at its end, and nothing counts before.
 //
 // What the sample data holds, to check the UI against:
+// - "naming demo" gives Claude, Codex and OpenCode (once installed in Settings) a title with
+//   their agent, model and environment. The uninstalled Custom ACP agent uses the prompt.
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
 // - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`).
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
@@ -709,15 +712,26 @@ const SAMPLE_USAGE: Usage = {
     ],
 };
 
-/** Setting up an agent: the sample starts with OpenCode not installed, and "installs" it. */
-function setupApi(
-    hookListeners: Set<(output: HookOutput) => void>,
-): Pick<
-    Api,
-    "agentSetups" | "agentInstall" | "agentConfigure" | "agentModelsRefresh" | "openrouterModels"
-> {
+function sampleAgentInfo(setup: AgentSetup): AgentInfo {
+    return {
+        id: setup.id,
+        name: setup.name,
+        models: setup.built_in ? ["opus", "sonnet", "haiku", "fable"] : [...setup.models],
+        default_model: setup.model_source === "openrouter" ? (setup.models[0] ?? null) : null,
+        hears_mid_turn: setup.built_in,
+        sends_to_background: setup.built_in,
+        usage: setup.built_in
+            ? CLAUDE_SHOWN
+            : setup.id === "codex"
+              ? standaloneShown(setup.id, setup.name)
+              : null,
+    };
+}
+
+/** The sample starts with Claude Code and Codex available. Settings can install OpenCode. */
+function sampleAgentSetups(): AgentSetup[] {
     const hint = "To sign in, run its program in a terminal once.";
-    const setups: AgentSetup[] = [
+    return [
         {
             id: "claude",
             name: "Claude Code",
@@ -735,9 +749,9 @@ function setupApi(
             id: "codex",
             name: "Codex",
             about: "OpenAI's coding agent, on your ChatGPT plan or an OpenAI API key.",
-            installed: null,
-            configured: false,
-            models: [],
+            installed: "/opt/homebrew/bin/codex-acp",
+            configured: true,
+            models: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"],
             install_command: "brew install codex-acp",
             sign_in: hint,
             built_in: false,
@@ -756,6 +770,21 @@ function setupApi(
             model_source: "openrouter",
         },
     ];
+}
+
+function setupApi(
+    setups: AgentSetup[],
+    hookListeners: Set<(output: HookOutput) => void>,
+): Pick<
+    Api,
+    | "agents"
+    | "configuredAgents"
+    | "agentSetups"
+    | "agentInstall"
+    | "agentConfigure"
+    | "agentModelsRefresh"
+    | "openrouterModels"
+> {
     const setup = (id: string): AgentSetup => {
         const found = setups.find((candidate) => candidate.id === id);
         if (!found) {
@@ -763,7 +792,22 @@ function setupApi(
         }
         return found;
     };
+    const custom: AgentInfo = {
+        id: "custom",
+        name: "Custom ACP",
+        models: [],
+        default_model: null,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: null,
+    };
     return {
+        agents: async () =>
+            setups.filter((each) => each.configured && each.installed).map(sampleAgentInfo),
+        configuredAgents: async () => [
+            ...setups.filter((each) => each.configured).map(sampleAgentInfo),
+            custom,
+        ],
         agentSetups: async () => setups.map((each) => ({ ...each })),
         agentInstall: async (id) => {
             const installing = setup(id);
@@ -1598,7 +1642,10 @@ function environmentApi(): EnvironmentApi {
                     teardown: "",
                     open_url: "http://localhost:{{port.web}}",
                     ports: { web: 3000 },
-                    env: { APP_ENV: "staging", DATABASE_URL: "postgres://localhost/{{task}}" },
+                    env: {
+                        APP_ENV: "staging",
+                        DATABASE_URL: "postgres://localhost/{{project}}_staging",
+                    },
                     snapshot_keys: ["package-lock.json"],
                 },
             },
@@ -2413,6 +2460,23 @@ export function suggestedTitle(message: string): string {
     return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+function sampleNamingTitle(
+    settings: Settings,
+    text: string,
+    setup: AgentSetup | undefined,
+    environment: string | null,
+) {
+    if (!(settings.auto_title && setup?.configured && setup.installed)) {
+        return null;
+    }
+    if (text.trim() === "naming demo") {
+        const model =
+            settings.naming_models?.[setup.id] || sampleAgentInfo(setup).default_model || "default";
+        return `Naming with ${setup.id} ${model}${environment ? ` in ${environment}` : ""}`;
+    }
+    return suggestedTitle(text);
+}
+
 /** The sample session snoozed as the window opens, and for how long. */
 const SAMPLE_SNOOZED = 5;
 const SAMPLE_SNOOZE_SECONDS = 60;
@@ -2443,6 +2507,8 @@ class MockAgent {
     );
     /** Whether every refused turn goes on by itself when its limit resets, as the setting says. */
     continueAfterLimit = false;
+    namingTitle: (text: string, agent: string, environment: string | null) => string | null =
+        suggestedTitle;
     /** When Claude Code last fetched the usage, which it answers from for a minute after. */
     private usageFetchedAt: number | null = null;
     private readonly continuations = new MockContinuations((id) => this.continueNow(id));
@@ -2900,6 +2966,19 @@ class MockAgent {
         setTimeout(() => this.publish(sessionId, event, status), PACE * steps);
     }
 
+    taskNameFor(project: string, prompt: string, id: string | null, environment: string | null) {
+        const title = this.namingTitle(prompt, id ?? CLAUDE, environment);
+        if (!title) {
+            return null;
+        }
+        const taken = this.projects.find((item) => item.name === project)?.tasks ?? [];
+        const name = uniqueTaskName(
+            taskNameForPrompt(title),
+            taken.map((task) => task.name),
+        );
+        return { name, title };
+    }
+
     newSession(taskId: number): Session {
         const created = session(this.nextId++, taskId, "", "idle");
         // Nothing has been said to an agent yet, so which one it is can still be chosen.
@@ -2956,6 +3035,7 @@ class MockAgent {
         if (this.command(id, text)) {
             return;
         }
+        const untitled = this.configure(id, {}).title === "";
         this.workedOn(id);
         const message: AgentEvent = { type: "user_message", text, ...marked(marks) };
         this.publish(id, message, "working");
@@ -2987,7 +3067,7 @@ class MockAgent {
         } else if (this.configure(id, {}).supervision === "plan") {
             this.presentPlan(id, text, done);
         } else if (!this.scripted(id, text, done)) {
-            this.reply(id, text, done, first);
+            this.reply(id, text, done, first && untitled);
         }
     }
 
@@ -3237,15 +3317,28 @@ class MockAgent {
         });
         // A better title arrives while the first reply is still being written, as the
         // core's does: the reply so far must stay on screen through it.
-        if (first) {
-            this.later(id, { type: "renamed", title: suggestedTitle(text) }, null, 0.5);
+        const session = this.configure(id, {});
+        const title = first
+            ? this.namingTitle(
+                  text,
+                  session.agent,
+                  this.tasks().find((task) => task.id === session.task_id)?.environment ?? null,
+              )
+            : null;
+        if (title) {
+            const original = session.title;
+            setTimeout(() => {
+                if (session.title === original) {
+                    this.publish(id, { type: "renamed", title }, null);
+                }
+            }, PACE * 0.5);
         }
         this.later(id, { type: "text", text: reply }, "working");
         this.later(id, this.replyEnd(id, done), "idle", 2);
         this.later(id, SAMPLE_CONTEXT, null, 3);
         this.later(id, sampleLimits(), null, 3);
         this.later(id, SAMPLE_EXTRA_USAGE, null, 3);
-        const { model, effort } = this.configure(id, {});
+        const { model, effort } = session;
         const applied = { model: model ?? "claude-opus-5-5", effort: effort ?? "xhigh" };
         this.later(id, { type: "applied", ...applied }, null, 3);
         if (text.startsWith("suggest:")) {
@@ -4385,6 +4478,14 @@ export function createMockApi(): Api {
         browser_idle_minutes: 30,
         browser_display: "pane",
     };
+    const agentSetups = sampleAgentSetups();
+    agent.namingTitle = (text, id, environment) =>
+        sampleNamingTitle(
+            settings,
+            text,
+            agentSetups.find((setup) => setup.id === id),
+            environment,
+        );
     const browserHost = {
         projects: () => agent.projects,
         settings: () => settings,
@@ -4457,36 +4558,7 @@ export function createMockApi(): Api {
         ...watchesApi(watches),
         analytics: async () => sampleAnalytics(new Date()),
         effortDefault: sampleEffortDefault,
-        ...setupApi(hookListeners),
-        agents: async () => [
-            {
-                id: "claude",
-                name: "Claude Code",
-                models: ["opus", "sonnet", "haiku", "fable"],
-                default_model: null,
-                hears_mid_turn: true,
-                sends_to_background: true,
-                usage: CLAUDE_SHOWN,
-            },
-            {
-                id: "codex",
-                name: "Codex",
-                models: [],
-                default_model: null,
-                hears_mid_turn: false,
-                sends_to_background: false,
-                usage: standaloneShown("codex", "Codex"),
-            },
-            {
-                id: "opencode",
-                name: "OpenCode",
-                models: ["openrouter/openai/gpt-5.6", "openrouter/google/gemini-3-pro"],
-                default_model: "openrouter/openai/gpt-5.6",
-                hears_mid_turn: false,
-                sends_to_background: false,
-                usage: null,
-            },
-        ],
+        ...setupApi(agentSetups, hookListeners),
         // A browser gives no paths, so the sample hands out two that look real.
         pickFiles: async () => [
             "/Users/you/Desktop/login-error.png",
@@ -4536,8 +4608,13 @@ export function createMockApi(): Api {
             existing:
                 projectName === "storefront" ? ["feature/vat-export", "shop-118-invoices"] : [],
         }),
-        // The sample data has no model to ask, so tasks are named after their prompts.
-        taskNameFor: async () => null,
+        taskNameFor: async (project, prompt, id, choice) =>
+            agent.taskNameFor(
+                project,
+                prompt,
+                id,
+                await environmentIn(environments, project, choice),
+            ),
         ...environments,
         ...skillApi(),
         ...stackApi(() => agent.projects),

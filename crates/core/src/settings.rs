@@ -30,6 +30,9 @@ pub struct Settings {
     /// Whether a new session is given a short title by a model once its first message is sent.
     /// Without it, the title stays the start of that message.
     pub auto_title: bool,
+    /// The model each agent uses to name tasks and sessions. An absent entry leaves the
+    /// choice to the agent. Only the user chooses these models.
+    pub naming_models: BTreeMap<String, String>,
     /// Whether the app is dark, light, or whatever the system is.
     pub theme: Theme,
     /// Which set of colours the app is drawn in, in dark and in light alike.
@@ -283,6 +286,7 @@ pub struct RoleDefault {
 
 /// The key the role defaults are kept under, a table of their own.
 const ROLE_DEFAULTS: &str = "role_defaults";
+const NAMING_MODELS: &str = "naming_models";
 
 /// The smallest and largest text the app can be set to, in percent.
 const TEXT_SCALE_RANGE: (u16, u16) = (80, 150);
@@ -294,6 +298,7 @@ impl Default for Settings {
             editor: "code".to_string(),
             terminal_app: "Terminal".to_string(),
             auto_title: true,
+            naming_models: BTreeMap::new(),
             theme: Theme::System,
             palette: Palette::Swarm,
             style: Style::Colony,
@@ -366,12 +371,24 @@ impl Settings {
     fn from_table(mut table: toml::Table) -> (Self, Problems) {
         // Entry by entry: one role's that cannot be read must not cost the others.
         let roles = table.remove(ROLE_DEFAULTS);
+        let models = table.remove(NAMING_MODELS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
             problems.extend(said);
+        }
+        match models {
+            Some(toml::Value::Table(models)) => {
+                let (read, said) = lenient::entries_at(models, NAMING_MODELS);
+                settings.naming_models = read;
+                problems.extend(said);
+            }
+            Some(_) => problems.push(format!(
+                "`{NAMING_MODELS}` is not a table of agents, so each uses its default."
+            )),
+            None => {}
         }
         (settings.within_limits(), problems)
     }
@@ -405,6 +422,10 @@ impl Settings {
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
         chosen_only(&mut self.role_defaults);
+        self.naming_models.retain(|_, model| {
+            *model = model.trim().to_owned();
+            !model.is_empty()
+        });
         self
     }
 
@@ -435,27 +456,22 @@ impl Settings {
         if !WORKER_LIMITS.contains(&self.max_workers) {
             return Err(Error::WorkersOutOfRange(self.max_workers));
         }
-        let mut settings = self.clone().within_limits();
-        let roles = std::mem::take(&mut settings.role_defaults);
-        let mut text = toml::to_string(&settings).map_err(|e| invalid(path, &e))?;
-        // Every plain value before the first table, which would take in whatever follows it:
-        // the settings' own, then the unknown ones, then the role defaults' table, then the
-        // unknown tables.
+        let settings = self.clone().within_limits();
+        let mut table = toml::Table::try_from(&settings).map_err(|e| invalid(path, &e))?;
         let kept = kept(path)?;
-        let (tables, values): (toml::Table, toml::Table) = kept
-            .unknown
-            .into_iter()
-            .partition(|(_, value)| tabular(value));
-        let mut parts = vec![values];
-        let roles = roles_written(&roles, kept.roles).map_err(|e| invalid(path, &e))?;
+        let models = models_written(settings.naming_models, kept.models);
+        if let Some(models) = models {
+            table.insert(NAMING_MODELS.to_string(), models);
+        } else {
+            table.remove(NAMING_MODELS);
+        }
+        let roles =
+            roles_written(&settings.role_defaults, kept.roles).map_err(|e| invalid(path, &e))?;
         if !roles.is_empty() {
-            let roles = toml::Value::Table(roles);
-            parts.push(toml::Table::from_iter([(ROLE_DEFAULTS.to_string(), roles)]));
+            table.insert(ROLE_DEFAULTS.to_string(), toml::Value::Table(roles));
         }
-        parts.push(tables);
-        for part in parts.iter().filter(|part| !part.is_empty()) {
-            text.push_str(&toml::to_string(part).map_err(|e| invalid(path, &e))?);
-        }
+        table.extend(kept.unknown);
+        let text = toml::to_string(&table).map_err(|e| invalid(path, &e))?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -464,13 +480,26 @@ impl Settings {
     }
 }
 
-/// Whether `value` is written as a table of its own: a table, or a list of tables.
-fn tabular(value: &toml::Value) -> bool {
-    match value {
-        toml::Value::Table(_) => true,
-        toml::Value::Array(items) => !items.is_empty() && items.iter().all(toml::Value::is_table),
-        _ => false,
-    }
+/// An unread model entry stays as written until the user replaces it. A readable entry
+/// absent from the new choices was cleared by the user.
+fn models_written(
+    chosen: BTreeMap<String, String>,
+    written: Option<toml::Value>,
+) -> Option<toml::Value> {
+    let mut table = match written {
+        Some(toml::Value::Table(mut table)) => {
+            table.retain(|_, model| !model.is_str());
+            table
+        }
+        other if chosen.is_empty() => return other,
+        _ => toml::Table::new(),
+    };
+    table.extend(
+        chosen
+            .into_iter()
+            .map(|(id, model)| (id, toml::Value::String(model))),
+    );
+    (!table.is_empty()).then_some(toml::Value::Table(table))
 }
 
 /// The role defaults in `value`, entry by entry, with what could not be understood, said for
@@ -578,6 +607,7 @@ struct Kept {
     unknown: toml::Table,
     /// The role defaults as the file has them, entry by entry, before anything is read.
     roles: toml::Table,
+    models: Option<toml::Value>,
 }
 
 /// What of the file at `path` is written back: the keys this version does not know, and the
@@ -595,12 +625,17 @@ fn kept(path: &Path) -> Result<Kept> {
         Some(toml::Value::Table(roles)) => roles,
         _ => toml::Table::new(),
     };
+    let models = table.remove(NAMING_MODELS);
     let known = known_keys();
     let unknown = table
         .into_iter()
         .filter(|(key, _)| !known.contains(key))
         .collect();
-    Ok(Kept { unknown, roles })
+    Ok(Kept {
+        unknown,
+        roles,
+        models,
+    })
 }
 
 fn invalid(path: &Path, error: &dyn std::fmt::Display) -> Error {
@@ -624,6 +659,7 @@ mod tests {
             editor: "zed --new".to_string(),
             terminal_app: "Ghostty".to_string(),
             auto_title: false,
+            naming_models: BTreeMap::from([("codex".to_string(), "chosen".to_string())]),
             theme: Theme::Light,
             palette: Palette::Forest,
             style: Style::Plain,
@@ -672,6 +708,41 @@ mod tests {
         };
         assert!(matches!(endless.save(&path), Err(Error::RulesTooLong(_))));
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
+    }
+
+    #[test]
+    fn naming_models_preserve_unread_entries_and_other_agents_on_save() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let text = "future = true\n[naming_models]\ncodex = ' chosen '  \ncustom = 'works'\nlater = { model = 'new' }\n";
+        std::fs::write(&path, text).expect("writes");
+        let (mut settings, problems) = Settings::read(&path).expect("reads");
+        assert!(problems.iter().any(|s| s.contains("`naming_models.later`")));
+        assert_eq!(settings.naming_models["codex"], "chosen");
+        assert_eq!(settings.naming_models.len(), 2);
+        settings.naming_models.remove("codex");
+        settings.save(&path).expect("saves");
+        let table: toml::Table = std::fs::read_to_string(&path)
+            .expect("reads")
+            .parse()
+            .expect("TOML");
+        assert_eq!(table["future"].as_bool(), Some(true));
+        let models = table[NAMING_MODELS].as_table().expect("models table");
+        assert!(!models.contains_key("codex"));
+        assert_eq!(models["custom"].as_str(), Some("works"));
+        assert_eq!(models["later"]["model"].as_str(), Some("new"));
+
+        // A future format for the whole setting also survives unrelated changes.
+        std::fs::write(&path, "naming_models = 7").expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert!(settings.naming_models.is_empty());
+        assert_eq!(problems.len(), 1);
+        settings.save(&path).expect("saves");
+        let table: toml::Table = std::fs::read_to_string(&path)
+            .expect("reads")
+            .parse()
+            .expect("TOML");
+        assert_eq!(table[NAMING_MODELS].as_integer(), Some(7));
     }
 
     #[test]

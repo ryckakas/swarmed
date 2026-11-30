@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Core, Paths};
+use swarmed_core::agent::{AgentEvent, FakeBackend};
+use swarmed_core::{Core, Paths, SessionEvent};
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
 use tauri::test::{
@@ -832,6 +832,24 @@ fn the_ui_can_put_a_task_away_and_bring_it_back() {
     .expect_err("no such task");
 }
 
+/// The sidebar uses the event's origin to decide whether it can show the title directly.
+#[test]
+fn the_session_event_sent_to_the_ui_identifies_a_replayed_rename() {
+    let mut rename = SessionEvent {
+        session_id: 1,
+        status: None,
+        unread: None,
+        background: None,
+        event: AgentEvent::Renamed {
+            title: "An older title".to_owned(),
+        },
+        elsewhere: false,
+    };
+    assert_ne!(json!(rename)["elsewhere"], true);
+    rename.elsewhere = true;
+    assert_eq!(json!(rename)["elsewhere"], true);
+}
+
 #[test]
 fn the_ui_can_deny_interrupt_and_remove() {
     let app = app();
@@ -1063,7 +1081,7 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
             "task_commit_message",
             json!({ "project": "demo", "name": "one", "session": null }),
         )
-        .expect_err("no namer");
+        .expect_err("no commit writer");
     assert_eq!(unwritten, json!("nothing here can write a commit message"));
     // A pull request is described from the branch's commits, and there are none yet.
     let describe = json!({ "project": "demo", "name": "one", "session": null });
@@ -1085,7 +1103,7 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
     // With a commit to describe, it comes down to the same as the commit message: no writer.
     let unwritten = app.invoke("task_pull_message", describe);
     assert_eq!(
-        unwritten.expect_err("no namer"),
+        unwritten.expect_err("no pull request writer"),
         json!("nothing here can write a pull request")
     );
     // The worktree is on the task's own branch, so putting it there changes nothing.
@@ -1418,7 +1436,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     assert_eq!(
         app.ok("settings", json!({})),
         json!({
-            "editor": "code", "terminal_app": "Terminal", "auto_title": true, "theme": "system", "palette": "swarm",
+            "editor": "code", "terminal_app": "Terminal", "auto_title": true, "naming_models": {}, "theme": "system", "palette": "swarm",
             "style": "colony", "layout": "classic",
             "text_scale": 100, "user_stylesheet": false,
             "html_views": true, "tool_calls": "folded", "turn_end_lines": true, "math": "standard", "limit_warnings": "frequent", "continue_after_limit": false, "notifications": true, "default_supervision": "auto",
@@ -1985,11 +2003,24 @@ fn the_ui_can_answer_what_an_agent_asks() {
 }
 
 #[test]
+fn the_ui_saves_naming_models_for_each_agent_and_can_restore_the_default() {
+    let app = app();
+    let mut settings = app.ok("settings", json!({}));
+    settings["naming_models"] = json!({ "claude": "sonnet", "custom": "my-model" });
+    app.ok("set_settings", json!({ "settings": settings }));
+    let mut read = app.ok("settings", json!({}));
+    assert_eq!(read["naming_models"], settings["naming_models"]);
+    read["naming_models"] = json!({ "custom": "my-model" });
+    app.ok("set_settings", json!({ "settings": read }));
+    assert_eq!(app.ok("settings", json!({})), read);
+}
+
+#[test]
 fn the_ui_can_ask_for_a_task_name_and_is_told_when_there_is_none() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     // The scripted agent comes without anything that names, so the UI names the task itself.
-    let asked = json!({ "project": "demo", "prompt": "fix the login redirect" });
+    let asked = json!({ "project": "demo", "prompt": "fix the login redirect", "agent": "claude", "environment": "own" });
     assert_eq!(app.ok("task_name_for", asked), json!(null));
     assert_eq!(
         app.invoke(
@@ -2035,6 +2066,37 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
     assert_eq!(
         app.invoke("agent_models_refresh", json!({ "id": "nope" })),
         Err(json!("agent `nope` is not configured"))
+    );
+}
+
+#[test]
+fn the_ui_lists_unavailable_custom_agents_for_naming_settings() {
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        std::fs::write(
+            core.paths().agents_config(),
+            "[custom]\ncommand = '/no/such/acp-agent'\nmodels = ['mine']\n",
+        )
+        .expect("writes the custom agent");
+    });
+    // Configuring a known agent reloads the entries written to agents.toml by hand too.
+    let setup = app.ok(
+        "agent_configure",
+        json!({ "id": "opencode", "models": ["openrouter/x-ai/grok-4.7"] }),
+    );
+    let agents = app.ok("agents", json!({}));
+    let configured = app.ok("configured_agents", json!({}));
+    assert_eq!(configured[0]["id"], "claude");
+    assert_eq!(configured[1]["id"], "custom");
+    assert_eq!(configured[1]["models"], json!(["mine"]));
+    assert_eq!(configured[2]["id"], "opencode");
+    assert_eq!(configured[2]["models"], setup["models"]);
+    assert!(
+        agents
+            .as_array()
+            .expect("agents")
+            .iter()
+            .all(|agent| agent["id"] != "custom"),
+        "the custom agent is configured but its program is unavailable"
     );
 }
 
@@ -2376,7 +2438,7 @@ fn the_ui_can_start_a_chat_and_carry_it_on_in_a_repository() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     // A chat is asked for as a task in `.chats`, which no repository can be called.
-    let none = json!({ "project": ".chats", "prompt": "What is a monad?" });
+    let none = json!({ "project": ".chats", "prompt": "What is a monad?", "agent": null, "environment": "default" });
     app.ok("task_name_for", none);
     let chat =
         json!({ "project": ".chats", "name": "monads", "branch": null, "environment": null });
@@ -2970,6 +3032,7 @@ fn the_ui_can_keep_an_environment_start_a_task_in_it_and_snapshot_what_its_setup
         environment
     );
 
+    app.ok("task_name_for", json!({ "project": "demo", "prompt": "cache packages", "agent": "claude", "environment": { "named": "cached" } }));
     let task = app.ok(
         "task_new",
         json!({

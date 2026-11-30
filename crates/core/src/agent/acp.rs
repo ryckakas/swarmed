@@ -31,6 +31,7 @@ use crate::mcp::{McpServer, McpTransport};
 use crate::returned::Taking;
 
 mod children;
+mod naming;
 mod printed;
 mod shells;
 mod usage;
@@ -67,6 +68,17 @@ fn missing_pipe() -> Error {
 }
 
 impl AcpBackend {
+    fn command(&self, env: &crate::secrets::SecretEnv) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .args(&self.args)
+            .env("PATH", crate::shellenv::path())
+            .envs(env.0.iter().map(|(name, value)| (name, value)))
+            // What the user wrote for this agent in agents.toml wins over a stored key.
+            .envs(self.env.iter().map(|(name, value)| (name, value)));
+        command
+    }
+
     /// Why the agent's program could not be started, said so that the user can act on it: a
     /// bare "No such file or directory" does not say which file, or what to do.
     fn not_started(&self, error: std::io::Error) -> Error {
@@ -78,17 +90,43 @@ impl AcpBackend {
 }
 
 impl AgentBackend for AcpBackend {
+    fn name(&self, prompt: String, model: Option<String>) -> super::Naming {
+        self.name_with_auth(
+            prompt,
+            model,
+            super::Auth::Subscription,
+            super::SecretEnv::default(),
+            None,
+        )
+    }
+
+    fn name_with_auth(
+        &self,
+        prompt: String,
+        model: Option<String>,
+        _auth: super::Auth,
+        env: super::SecretEnv,
+        source: Option<PathBuf>,
+    ) -> super::Naming {
+        let backend = self.clone();
+        let model = model.or_else(|| self.default_model.clone());
+        Box::pin(async move {
+            tokio::time::timeout(
+                super::naming::TIMEOUT,
+                naming::title(&backend, &env, model.as_deref(), &prompt, source.as_deref()),
+            )
+            .await
+            .ok()?
+        })
+    }
+
     fn account_env(&self) -> crate::secrets::SecretEnv {
         crate::secrets::SecretEnv(self.env.clone())
     }
 
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
-        let mut child = Command::new(&self.program)
-            .args(&self.args)
-            .env("PATH", crate::shellenv::path())
-            .envs(spec.env.0.iter().map(|(name, value)| (name, value)))
-            // What the user wrote for this agent in agents.toml wins over a stored key.
-            .envs(self.env.iter().map(|(name, value)| (name, value)))
+        let mut child = self
+            .command(&spec.env)
             .current_dir(&spec.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -187,12 +225,23 @@ fn fast_value(wanted: bool, offered: &[String]) -> Option<&'static str> {
 
 /// The values the agent offers for its option `id`, from what it answers to opening a session.
 fn option_values(opened: &Value, id: &str) -> Vec<String> {
+    // ACP select options can also be groups (Codex groups modes with permission profiles).
+    fn choices(item: &Value) -> &[Value] {
+        item.get("options")
+            .and_then(Value::as_array)
+            .map_or_else(|| std::slice::from_ref(item), Vec::as_slice)
+    }
     let options = opened.get("configOptions").and_then(Value::as_array);
     let named = |option: &&Value| str_of(option, "id") == Some(id);
     let option = options.and_then(|options| options.iter().find(named));
     let values = option.and_then(|option| option.get("options")?.as_array());
     let value = |choice: &Value| str_of(choice, "value").map(String::from);
-    values.map_or_else(Vec::new, |values| values.iter().filter_map(value).collect())
+    values
+        .into_iter()
+        .flatten()
+        .flat_map(choices)
+        .filter_map(value)
+        .collect()
 }
 
 /// A permission request the agent is waiting on.
@@ -1539,8 +1588,12 @@ mod tests {
         let opened = json!({ "configOptions": [
             { "id": "model", "options": [{ "value": "gpt-a" }] },
             { "id": "mode", "options": [
-                { "value": "read-only" }, { "value": "workspace-write" },
-                { "value": "agent" }, { "value": "agent-full-access" },
+                { "group": "sandbox-modes", "options": [
+                    { "value": "read-only" }, { "value": "workspace-write" }
+                ] },
+                { "group": "permission-profiles", "options": [
+                    { "value": "agent" }, { "value": "agent-full-access" }
+                ] },
             ]},
         ]});
         let modes = option_values(&opened, "mode");

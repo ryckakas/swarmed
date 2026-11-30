@@ -1,7 +1,7 @@
 // Sending one prompt to several agents at once, each in a task of its own, and comparing what
 // two tasks changed. Pure, so it can be tested.
 
-import type { AgentInfo, FileChange } from "./api/types";
+import type { AgentInfo, FileChange, TaskNaming } from "./api/types";
 import { uniqueTaskName } from "./tree";
 
 /** One more agent to run the same prompt on, and the model to run it with. */
@@ -40,16 +40,35 @@ export function variantChoices(agents: AgentInfo[], taken: Variant[]): Variant[]
 }
 
 /**
- * The names of the tasks the variants run in: the first task's name with the agent's id after
- * it, numbered where that is taken, by another task or by an earlier variant.
+ * Names a new task and its variants from each agent's answer. Variants of the same agent
+ * share one naming request even when their conversation models differ. A failed request
+ * falls back to the prompt for that agent alone.
  */
-export function variantNames(base: string, variants: Variant[], taken: string[]): string[] {
-    const used = [...taken, base];
-    return variants.map((variant) => {
-        const name = uniqueTaskName(`${base}-${variant.agent}`, used);
-        used.push(name);
-        return name;
+export async function taskNames(
+    firstAgent: string,
+    variants: Variant[],
+    fallback: string,
+    taken: string[],
+    ask: (agent: string) => Promise<TaskNaming | null>,
+) {
+    const agents = new Set([firstAgent, ...variants.map((variant) => variant.agent)]);
+    const answers = new Map<string, TaskNaming | null>();
+    await Promise.all(
+        [...agents].map(async (agent) => {
+            answers.set(agent, await ask(agent).catch(() => null));
+        }),
+    );
+    const promptName = uniqueTaskName(fallback, taken);
+    const first = answers.get(firstAgent);
+    const name = uniqueTaskName(first?.name ?? promptName, taken);
+    const used = [...taken, name];
+    const others = variants.map((variant) => {
+        const answer = answers.get(variant.agent);
+        const chosen = uniqueTaskName(`${answer?.name ?? promptName}-${variant.agent}`, used);
+        used.push(chosen);
+        return { ...variant, name: chosen, title: answer?.title ?? null };
     });
+    return { name, title: first?.title ?? null, others };
 }
 
 /** One file in a comparison of two tasks: what each of them did to it, if anything. */

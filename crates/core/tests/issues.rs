@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use common::fixture;
-use swarmed_core::agent::{FakeBackend, Namer, Naming};
+use swarmed_core::agent::{FakeBackend, PublishWriter, SuggestedText};
 use swarmed_core::{
     CHATS, Core, Error, IssueFilter, IssueState, IssueWho, NewTaskOptions, SessionOptions, hooks,
 };
@@ -71,12 +71,8 @@ impl Gh {
 #[derive(Debug)]
 struct Writer;
 
-impl Namer for Writer {
-    fn name(&self, _prompt: String) -> Naming {
-        Box::pin(async { None })
-    }
-
-    fn pull_message(&self, branch: String) -> Naming {
+impl PublishWriter for Writer {
+    fn pull_message(&self, branch: String) -> SuggestedText {
         Box::pin(async move {
             Some(format!(
                 "feat: add notes\n\nWhy.\n\n<shown>{branch}</shown>"
@@ -96,7 +92,7 @@ async fn scene() -> (Gh, Core, common::Fixture) {
     let backend = Arc::new(FakeBackend::default());
     let mut core = Core::with_backend(fx.paths.clone(), backend).expect("opens");
     core.set_tool_dirs(vec![gh.tools.clone()]);
-    core.set_namer(Arc::new(Writer));
+    core.set_writer(Arc::new(Writer));
     core.project_add(&fx.repo, None).await.expect("adds");
     (gh, core, fx)
 }

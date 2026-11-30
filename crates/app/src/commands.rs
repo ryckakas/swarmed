@@ -85,6 +85,12 @@ pub(crate) fn agents(core: CoreState<'_>) -> Vec<AgentInfo> {
     core.agents()
 }
 
+/// Every configured agent, including ones whose program is currently unavailable.
+#[tauri::command(async)]
+pub(crate) fn configured_agents(core: CoreState<'_>) -> Vec<AgentInfo> {
+    core.configured_agents()
+}
+
 #[tauri::command(async)]
 pub(crate) fn overview(core: CoreState<'_>) -> Command<Vec<ProjectOverview>> {
     Ok(core.overview()?)
@@ -304,8 +310,17 @@ pub(crate) async fn task_name_for(
     core: CoreState<'_>,
     project: String,
     prompt: String,
+    agent: Option<String>,
+    environment: Option<EnvironmentChoice>,
 ) -> Command<Option<TaskNaming>> {
-    Ok(core.task_name_for(&project, &prompt).await?)
+    Ok(core
+        .task_name_for(
+            &project,
+            &prompt,
+            agent.as_deref(),
+            &environment.unwrap_or_default(),
+        )
+        .await?)
 }
 
 #[tauri::command]

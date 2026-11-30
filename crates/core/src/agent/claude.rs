@@ -20,8 +20,9 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo, Namer, Naming,
-    PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision, UsageLimit,
+    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo, Naming,
+    PULL_INSTRUCTIONS, PublishWriter, RemoteState, SessionSpec, SuggestedText, Supervision,
+    UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -29,6 +30,7 @@ use crate::mcp::{McpServer, McpTransport};
 use crate::returned::Taking;
 
 mod apps;
+mod naming;
 mod screens;
 mod tokens;
 
@@ -52,36 +54,14 @@ impl Default for ClaudeBackend {
     }
 }
 
-/// How long naming a conversation may take before the title from the prompt is kept.
-const NAMING_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long Claude Code gets to read a diff and draft a commit message or pull request.
+const PUBLISH_TIMEOUT: Duration = Duration::from_secs(60);
 
-const NAMING_INSTRUCTIONS: &str = "You name conversations. Reply with a title of three to six \
-    words for the request you are given: plain text, no quotes, no full stop, in the language \
-    of the request. Never answer the request itself. A request may be a call of a skill or \
-    command, given with what it is for: name what the user asks of it.";
-
-/// How long writing a commit message may take: the changes take longer to read than a prompt.
-const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Names conversations with one short call to Claude Code's smallest model.
-///
-/// The call uses the CLI's stored login and nothing else of the user's setup: no settings, no
-/// MCP servers, no tools, and no session is saved.
-#[derive(Debug, Clone, Default)]
-pub struct ClaudeNamer {
-    backend: ClaudeBackend,
-}
-
-impl ClaudeNamer {
-    fn command(&self, prompt: &str) -> Command {
-        self.asking(NAMING_INSTRUCTIONS, prompt)
-    }
-
-    /// One call to the smallest model under `instructions`, with nothing of the user's setup.
-    /// No skill or command runs either: Claude Code reads a prompt that starts with `/` as one,
-    /// even with no settings, and the model then answers with a stand-in for a tool call.
-    fn asking(&self, instructions: &str, prompt: &str) -> Command {
-        let mut command = Command::new(self.backend.resolved());
+impl ClaudeBackend {
+    /// Drafts publishing text with Haiku. The diff is data, even when it starts with a
+    /// slash command that Claude Code would normally run.
+    fn publish_command(&self, instructions: &str, prompt: &str) -> Command {
+        let mut command = Command::new(self.resolved());
         command
             .args(["-p", "--model", "haiku", "--output-format", "text"])
             .args(["--setting-sources", "", "--strict-mcp-config"])
@@ -98,26 +78,22 @@ impl ClaudeNamer {
     }
 }
 
-impl Namer for ClaudeNamer {
-    fn name(&self, prompt: String) -> Naming {
-        let command = self.command(&prompt);
-        Box::pin(answer(command, NAMING_TIMEOUT))
+impl PublishWriter for ClaudeBackend {
+    fn commit_message(&self, changes: String) -> SuggestedText {
+        Box::pin(publish_text(
+            self.publish_command(COMMIT_INSTRUCTIONS, &changes),
+        ))
     }
 
-    fn commit_message(&self, changes: String) -> Naming {
-        let command = self.asking(COMMIT_INSTRUCTIONS, &changes);
-        Box::pin(answer(command, COMMIT_TIMEOUT))
-    }
-
-    fn pull_message(&self, branch: String) -> Naming {
-        let command = self.asking(PULL_INSTRUCTIONS, &branch);
-        Box::pin(answer(command, COMMIT_TIMEOUT))
+    fn pull_message(&self, branch: String) -> SuggestedText {
+        Box::pin(publish_text(
+            self.publish_command(PULL_INSTRUCTIONS, &branch),
+        ))
     }
 }
 
-/// What `command` printed, if it ended well within `limit`.
-async fn answer(mut command: Command, limit: Duration) -> Option<String> {
-    let output = tokio::time::timeout(limit, command.output()).await;
+async fn publish_text(mut command: Command) -> Option<String> {
+    let output = tokio::time::timeout(PUBLISH_TIMEOUT, command.output()).await;
     let output = output.ok()?.ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -434,6 +410,12 @@ fn apply_auth(command: &mut Command, auth: &Auth) {
     }
 }
 
+fn task_env(env: &super::SecretEnv) -> impl Iterator<Item = &(String, String)> {
+    env.0
+        .iter()
+        .filter(|(name, _)| !name.starts_with("ANTHROPIC_") && !name.starts_with("CLAUDE"))
+}
+
 fn missing_pipe() -> Error {
     Error::Io(std::io::Error::other("the agent's pipes are missing"))
 }
@@ -461,6 +443,27 @@ impl ClaudeBackend {
 }
 
 impl AgentBackend for ClaudeBackend {
+    fn name(&self, prompt: String, model: Option<String>) -> Naming {
+        self.name_with_auth(
+            prompt,
+            model,
+            Auth::Subscription,
+            super::SecretEnv::default(),
+            None,
+        )
+    }
+
+    fn name_with_auth(
+        &self,
+        prompt: String,
+        model: Option<String>,
+        auth: Auth,
+        env: super::SecretEnv,
+        source: Option<PathBuf>,
+    ) -> Naming {
+        naming::name(self.resolved(), prompt, model, &auth, &env, source)
+    }
+
     fn interactive(&self) -> Option<PathBuf> {
         Some(self.resolved())
     }
@@ -490,8 +493,7 @@ impl AgentBackend for ClaudeBackend {
         );
         // The task's own variables, except any that would decide what Claude Code signs in
         // with or how it behaves: it signs in as the user's own does in a terminal.
-        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
-        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        let given = task_env(&spec.env);
         Some(Ok(HelperLaunch {
             program: self.resolved(),
             args,
@@ -515,8 +517,7 @@ impl AgentBackend for ClaudeBackend {
             .kill_on_drop(true);
         // The task's own variables, except any that would decide what Claude Code signs in
         // with or how it behaves: those stay as `auth` and the user's own setup have them.
-        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
-        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        let given = task_env(&spec.env);
         command.envs(given.map(|(name, value)| (name, value)));
         apply_auth(&mut command, &spec.auth);
 
@@ -1798,9 +1799,9 @@ mod tests {
     }
 
     #[test]
-    fn naming_uses_the_small_model_and_none_of_the_users_setup() {
-        let namer = ClaudeNamer::default();
-        let command = namer.command("fix the login");
+    fn publishing_uses_the_small_model_and_none_of_the_users_setup() {
+        let writer = ClaudeBackend::default();
+        let command = writer.publish_command(COMMIT_INSTRUCTIONS, "fix the login");
         let args: Vec<_> = command
             .as_std()
             .get_args()

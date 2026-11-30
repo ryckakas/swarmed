@@ -251,13 +251,18 @@ impl Core {
 
     /// Every stored key, as the environment an agent other than Claude Code is started with.
     pub(crate) fn key_env(&self) -> Result<SecretEnv> {
-        let mut env = vec![];
-        for (name, _) in PROVIDERS {
-            let key = self.secrets.get(name)?;
-            env.extend(key.map(|key| ((*name).to_string(), key)));
-        }
-        Ok(SecretEnv(env))
+        key_env(&*self.secrets)
     }
+}
+
+/// The stored provider credentials for one agent process.
+pub(crate) fn key_env(store: &dyn SecretStore) -> Result<SecretEnv> {
+    let mut env = vec![];
+    for (name, _) in PROVIDERS {
+        let key = store.get(name)?;
+        env.extend(key.map(|key| ((*name).to_string(), key)));
+    }
+    Ok(SecretEnv(env))
 }
 
 #[cfg(test)]

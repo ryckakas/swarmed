@@ -30,6 +30,13 @@ notice adds its line under Unreleased.
   while it works, and shows what it handed back once Grok says it finished. Swarmed cannot stop
   one.
 
+### Fixed
+
+- Claude Code and supported installations of Codex and OpenCode can now name tasks and sessions
+  using their own account and model. Other adapters use names taken from the first message.
+  In Settings → Agents, you can save a separate naming model for any configured agent, including
+  custom ACP agents, or clear it to use the agent's default.
+
 ## [0.4.16] - 2026-11-29
 
 ### Added

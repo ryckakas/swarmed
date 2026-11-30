@@ -23,7 +23,8 @@
 //!   (`max_workers`): it caps how many agents one session keeps running, and so what it can
 //!   spend, and an agent must not raise its own ceiling. Nor the model and effort each role's
 //!   sessions start on (`role_defaults`): they decide what agents cost, and an agent picks
-//!   those of a session it starts in its call, where the user sees it. Nor the rules that put
+//!   those of a session it starts in its call, where the user sees it. Naming models also affect
+//!   spending and only the user sets them. Nor the rules that put
 //!   tasks away and `put_away_remove_days`, which removes them: they stop agents and delete
 //!   work by themselves (`put_away.rs`). Nor the user's own stylesheet (`stylesheet.rs`), its
 //!   text or whether it is used, not even as a proposal: CSS can hide a Deny button or this

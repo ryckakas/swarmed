@@ -6,12 +6,13 @@ use common::{AskedNamer, core_with_project, fixture, git, next, turn};
 use std::sync::Arc;
 
 use swarmed_core::agent::{
-    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, Namer, Naming, PLAN_TOOL, Supervision,
+    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, PLAN_TOOL, PublishWriter,
+    SuggestedText, Supervision,
 };
 use swarmed_core::{
-    AccountUsage, AgentInfo, Attached, BackgroundCount, Core, Error, Mark, MarkColour,
-    NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
-    Settings, TerminalOutput, UsageWindow, hooks,
+    AccountUsage, AgentInfo, Attached, BackgroundCount, Core, EnvironmentChoice, Error, Mark,
+    MarkColour, NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings,
+    SessionStatus, Settings, TerminalOutput, UsageWindow, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -317,25 +318,16 @@ async fn two_sessions_run_side_by_side() {
     );
 }
 
-/// Names every conversation the same, after a moment, as a model would.
 #[derive(Debug)]
-struct FixedNamer(&'static str);
+struct Writer;
 
-impl Namer for FixedNamer {
-    fn name(&self, _prompt: String) -> Naming {
-        let title = self.0.to_string();
-        Box::pin(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            Some(title)
-        })
-    }
-
-    fn commit_message(&self, changes: String) -> Naming {
+impl PublishWriter for Writer {
+    fn commit_message(&self, changes: String) -> SuggestedText {
         // What it was shown, so that a test can see it.
         Box::pin(async move { Some(format!("```\nfeat: written\n\n{changes}\n```")) })
     }
 
-    fn pull_message(&self, branch: String) -> Naming {
+    fn pull_message(&self, branch: String) -> SuggestedText {
         // What it was shown, so that a test can see it.
         Box::pin(async move { Some(format!("# feat: add notes\n\n**Adds notes.**\n\n{branch}")) })
     }
@@ -562,7 +554,11 @@ async fn renamed(bus: &mut Receiver<SessionEvent>) -> String {
 async fn a_session_is_named_after_its_first_message_and_can_be_renamed() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("\"Greeting the agent\"")));
+    common::register(
+        &mut core,
+        "claude",
+        AskedNamer::fixed("\"Greeting the agent\""),
+    );
     let mut bus = core.subscribe();
     let session = started_session(&core);
 
@@ -742,7 +738,7 @@ fn core_again(fx: &common::Fixture) -> Core {
 async fn a_title_chosen_before_the_suggestion_arrives_is_kept_and_naming_can_be_off() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("Suggested")));
+    common::register(&mut core, "claude", AskedNamer::fixed("Suggested"));
     let mut bus = core.subscribe();
     let session = started_session(&core);
     core.session_send(session.id, "hello").expect("sends");
@@ -1801,7 +1797,7 @@ async fn a_commit_message_is_written_from_what_changed_and_commits_nothing() {
     std::fs::write(worktree.join("notes.txt"), "one\n").expect("writes");
     assert!(core.task_commit_message("demo", "one", None).await.is_err());
 
-    core.set_namer(Arc::new(FixedNamer("unused")));
+    core.set_writer(Arc::new(Writer));
     let message = core
         .task_commit_message("demo", "one", None)
         .await
@@ -1821,7 +1817,7 @@ async fn a_commit_message_is_written_from_what_changed_and_commits_nothing() {
 async fn a_pull_request_is_written_from_the_branch_and_opens_nothing() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("unused")));
+    core.set_writer(Arc::new(Writer));
     let worktree = core.task("demo", "one").expect("exists").1.worktree_path;
     // A branch with no commits of its own has nothing to describe.
     let nothing = core.task_pull_message("demo", "one", None).await;
@@ -1866,11 +1862,25 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
     // Nothing to ask yet: the caller names the task itself.
-    assert_eq!(core.task_name_for("demo", "x").await.expect("asks"), None);
+    assert_eq!(
+        core.task_name_for("demo", "x", None, &EnvironmentChoice::Default)
+            .await
+            .expect("asks"),
+        None
+    );
 
-    core.set_namer(Arc::new(FixedNamer("\"Fix Login Redirect\"")));
+    common::register(
+        &mut core,
+        "claude",
+        AskedNamer::fixed("\"Fix Login Redirect\""),
+    );
     let naming = core
-        .task_name_for("demo", "users get stuck after logging in, please fix")
+        .task_name_for(
+            "demo",
+            "users get stuck after logging in, please fix",
+            None,
+            &EnvironmentChoice::Default,
+        )
         .await
         .expect("asks")
         .expect("names");
@@ -1887,7 +1897,7 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     .await
     .expect("creates");
     let again = core
-        .task_name_for("demo", "same again")
+        .task_name_for("demo", "same again", None, &EnvironmentChoice::Default)
         .await
         .expect("asks");
     assert_eq!(again.expect("names").name, "fix-login-redirect-2");
@@ -1912,9 +1922,15 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
         ..Settings::default()
     };
     core.set_settings(&off).expect("saves");
-    assert_eq!(core.task_name_for("demo", "x").await.expect("asks"), None);
+    assert_eq!(
+        core.task_name_for("demo", "x", None, &EnvironmentChoice::Default)
+            .await
+            .expect("asks"),
+        None
+    );
     assert!(matches!(
-        core.task_name_for("nowhere", "x").await,
+        core.task_name_for("nowhere", "x", None, &EnvironmentChoice::Default)
+            .await,
         Err(Error::ProjectNotFound(_))
     ));
 }
@@ -1932,12 +1948,16 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let last_asked = || asked.lock().expect("not poisoned").pop().expect("asked");
     // Given a skill call as typed, a model without tools answers with a stand-in for one.
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "<invoke_skill_or_bash_placeholder>",
-        asked: Arc::clone(&asked),
-    }));
+    common::register(
+        &mut core,
+        "claude",
+        AskedNamer {
+            answer: "<invoke_skill_or_bash_placeholder>",
+            asked: Arc::clone(&asked),
+        },
+    );
     let naming = core
-        .task_name_for("demo", "/triage 123")
+        .task_name_for("demo", "/triage 123", None, &EnvironmentChoice::Default)
         .await
         .expect("asks");
     assert_eq!(naming, None, "the caller names the task after the prompt");
@@ -1959,10 +1979,14 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
     assert!(last_asked().contains("skill `triage`"));
 
     // A command Swarmed knows nothing of is named by its name and what follows.
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "Triage Bug 789",
-        asked: Arc::clone(&asked),
-    }));
+    common::register(
+        &mut core,
+        "claude",
+        AskedNamer {
+            answer: "Triage Bug 789",
+            asked: Arc::clone(&asked),
+        },
+    );
     let other = core
         .session_new("demo", "one", &SessionOptions::default())
         .expect("creates");

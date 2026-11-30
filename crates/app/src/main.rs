@@ -233,7 +233,7 @@ fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
 #[rustfmt::skip]
 fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     with_state(builder, core).invoke_handler(tauri::generate_handler![
-        commands::agents, commands::usage, commands::cleanup, commands::cleanup_clean,
+        commands::agents, commands::configured_agents, commands::usage, commands::cleanup, commands::cleanup_clean,
         commands::costs, commands::analytics,
         commands::effort_default, commands::mcp_servers, commands::mcp_save,
         commands::mcp_remove, commands::builtin_mcp_servers, commands::builtin_mcp_check,

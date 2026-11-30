@@ -8,15 +8,14 @@ import type {
     Project,
     SessionSetup,
     Supervision,
-    TaskNaming,
 } from "../api/types";
 import {
+    taskNames,
     type Variant,
     variantChoices,
     variantFrom,
     variantKey,
     variantLabel,
-    variantNames,
 } from "../broadcast";
 import { branchAsked, newTaskPlace, newTaskSays, repositoryChoices } from "../chats";
 import {
@@ -113,12 +112,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // Nothing is ever picked for the chats, which have no environments.
     const environment = picked[home];
 
-    // A removed task's name too, since its branch may still be there. The core has the last
-    // word: it steps past branches here and on a remote, and the task it makes says its name.
     const from = branchAsked(repository, branch, NEW_BRANCH);
-    // A session the prompt mentions is named by its title's words, not by its token.
-    const base = from === null ? taskNameForPrompt(mentionsAsWords(prompt)) : taskNameFrom(from);
-    const name = uniqueTaskName(base || "task", taken);
     const canSend = prompt.trim() !== "" && creating === null;
 
     const send = async () => {
@@ -127,19 +121,25 @@ export function NewTask({ projects }: { projects: Project[] }) {
         }
         noteCreating(home, NAMING);
         try {
-            // A task on a new branch is named for what it is about; one on an existing branch
-            // keeps that branch's name.
-            const asked = mentionsAsWords(prompt.trim());
-            const naming = from === null ? await named(home, asked) : null;
-            const chosen = naming ? uniqueTaskName(naming.name, taken) : name;
+            const choice = environmentChoice(environments.names, environment);
+            const naming = await namesForStart(
+                home,
+                prompt,
+                from,
+                agentId,
+                variants,
+                taken,
+                choice,
+            );
+            const chosen = naming.name;
             useStore.getState().forgetHookLine(hookKey(home, chosen));
             noteCreating(home, chosen);
             const start = {
                 project: home,
                 name: chosen,
-                title: naming?.title ?? null,
+                title: naming.title,
                 branch: from,
-                environment: environmentChoice(environments.names, environment),
+                environment: choice,
                 setup: { ...setupFor(agentId, model, supervision, effort, fast), role },
                 prompt: expandTokens(prompt.trim()),
                 files,
@@ -157,7 +157,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             editNewTaskDraft(start.project, NO_DRAFT);
             linkIssue(start.project, null);
             noteCreating(home, null);
-            await startVariants(start, variants, taken, { supervision, effort, role });
+            await startVariants(start, naming.others, { supervision, effort, role });
             forgetTokens(prompt);
         } catch (error) {
             reportStartFailed(error);
@@ -323,9 +323,27 @@ function note(
         : `${words.settingUp(creating)} ${hookLine ?? ""}`;
 }
 
-/** What a model calls the task, or `null` to name it after the prompt. Never fails a send. */
-async function named(project: string, prompt: string): Promise<TaskNaming | null> {
-    return api.taskNameFor(project, prompt).catch(() => null);
+/** An existing branch keeps its name. On a new one, ask each agent about the prompt. */
+async function namesForStart(
+    project: string,
+    prompt: string,
+    branch: string | null,
+    firstAgent: string,
+    variants: Variant[],
+    taken: string[],
+    environment: EnvironmentChoice,
+) {
+    if (branch !== null) {
+        return {
+            name: uniqueTaskName(taskNameFrom(branch) || "task", taken),
+            title: null,
+            others: [],
+        };
+    }
+    const asked = mentionsAsWords(prompt.trim());
+    return taskNames(firstAgent, variants, taskNameForPrompt(asked), taken, (id) =>
+        api.taskNameFor(project, asked, id === CLAUDE ? null : id, environment),
+    );
 }
 
 interface Start {
@@ -358,22 +376,19 @@ interface Start {
  */
 async function startVariants(
     start: Start,
-    variants: Variant[],
-    taken: string[],
+    variants: (Variant & Pick<Start, "name" | "title">)[],
     how: { supervision: Supervision; effort: Effort | null; role: string | null },
 ) {
-    const also = start.branch === null ? variants : [];
-    const names = variantNames(start.name, also, taken);
-    const started = also.map((variant, index) => {
+    const started = variants.map((variant) => {
         const chosen = setupFor(variant.agent, variant.model, how.supervision, how.effort);
-        // Each does the same work, so each is for the same.
         const setup = { ...chosen, role: how.role };
-        return startTask({ ...start, name: names[index] ?? start.name, setup }, false).catch(
-            reportStartFailed,
-        );
+        return startTask(
+            { ...start, name: variant.name, title: variant.title, setup },
+            false,
+        ).catch(reportStartFailed);
     });
     await Promise.all(started);
-    if (also.length > 0) {
+    if (variants.length > 0) {
         await useStore.getState().refresh(api);
     }
 }

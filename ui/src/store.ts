@@ -598,11 +598,11 @@ export interface Reading {
 const loading = new Map<number, Reading>();
 
 /**
- * The reads of the tree asked for, and the latest whose answer was taken. The core answers each
- * read on a thread of its own, and several are often under way at once (an action's, the event
- * it sets off, another process's changes), so an answer can reach the window after one asked for
- * later. Taken, it would put back the tree as it was before: a row pinned or moved since, back
- * in its old place (#407).
+ * The reads of the tree asked for, and the latest accepted or superseded by a rename.
+ * The core answers each read on a thread of its own. Several are often under way at once
+ * (an action's, the event it sets off, another process's changes), so an answer can reach the
+ * window after one asked for later. Taking it would put a row pinned or moved since back in
+ * its old place (#407).
  */
 const treeReads = { asked: 0, taken: 0 };
 
@@ -1905,12 +1905,19 @@ function readAccountUsage(api: Api) {
 /**
  * Reads the tree again for an event that changes what it holds: one from a session it does
  * not know, which an agent started, the closing of one by an agent or another window, or a
- * command such as `/model` having set something of a session's.
+ * command such as `/model` having set something of a session's. Replayed renames can arrive
+ * after newer local ones, so their current title comes from the tree. A rename heard during
+ * a read also supersedes that read, whose snapshot may still hold the previous title.
  */
 function readTreeIfChanged(api: Api, event: SessionEvent) {
     const unknown = !findSession(useStore.getState().projects, event.session_id);
     const changes = event.event.type === "closed" || event.event.type === "command_answered";
-    if (unknown || changes) {
+    const rereadTitle =
+        event.event.type === "renamed" && (event.elsewhere || treeReads.asked > treeReads.taken);
+    if (rereadTitle) {
+        treeReads.taken = treeReads.asked;
+    }
+    if (unknown || changes || rereadTitle) {
         void useStore.getState().refresh(api);
     }
 }

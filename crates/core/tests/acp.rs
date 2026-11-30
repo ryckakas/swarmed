@@ -42,6 +42,12 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> Core {
         sends_to_background: false,
         usage: None,
     };
+    // Listen only to the scripted conversation. A separate title turn would race its events.
+    core.set_settings(&swarmed_core::Settings {
+        auto_title: false,
+        ..Default::default()
+    })
+    .expect("saves");
     core.add_agent(info, Arc::new(backend));
     core.project_add(&fx.repo, None).await.expect("test setup");
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
@@ -510,7 +516,7 @@ async fn a_commit_message_is_written_by_the_agent_the_session_runs_on() {
     let worktree = core.task("demo", "one").expect("exists").1.worktree_path;
     std::fs::write(worktree.join("notes.txt"), "one\n").expect("writes");
 
-    // No namer is set: the session's own agent is asked, and it echoes what it was shown.
+    // The session's own agent echoes the changes it was shown.
     let message = core
         .task_commit_message("demo", "one", Some(id))
         .await

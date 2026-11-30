@@ -347,7 +347,7 @@ impl Core {
     /// A commit message for everything in a task's worktree, for the user to read and change
     /// before anything is committed. It is written by the agent of `session`, on that
     /// session's model, in a conversation of its own; for a session on Claude Code, or without
-    /// one, by the small model that titles sessions. Whoever writes is shown what git says
+    /// one, by the Claude Code commit writer. Whoever writes is shown what git says
     /// changed, and nothing is committed here.
     pub async fn task_commit_message(
         &self,
@@ -371,7 +371,7 @@ impl Core {
                 self.ask_for_message(&session, COMMIT_INSTRUCTIONS, &changes)
                     .await?
             }
-            None => self.name_message(changes).await?,
+            None => self.write_commit_message(changes).await?,
         };
         let message = answer.map(|answer| message_of(&answer));
         message
@@ -379,11 +379,11 @@ impl Core {
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Has the small model that titles sessions write the message.
-    async fn name_message(&self, changes: String) -> Result<Option<String>> {
-        let namer = self.namer.clone();
-        let namer = namer.ok_or_else(|| refused("nothing here can write a commit message"))?;
-        Ok(namer.commit_message(changes).await)
+    /// Uses the configured commit writer for the message.
+    async fn write_commit_message(&self, changes: String) -> Result<Option<String>> {
+        let writer = self.writer.as_ref();
+        let writer = writer.ok_or_else(|| refused("nothing here can write a commit message"))?;
+        Ok(writer.commit_message(changes).await)
     }
 
     /// Has the agent of `session` write the message, on the session's model, in a
@@ -435,8 +435,8 @@ impl Core {
     /// A title and a description for the task's pull request, written from its commits and
     /// from what the branch changes against its base, for the user to read and change before
     /// anything is opened. Written by the agent of `session` on that session's model, in a
-    /// conversation of its own; for a session on Claude Code, or without one, by the small
-    /// model that titles sessions. A repository's own pull request template is filled in. For
+    /// conversation of its own; for a session on Claude Code, or without one, by the Claude Code
+    /// pull request writer. A repository's own pull request template is filled in. For
     /// a task started for an issue, the writer is told so, and the description closes it.
     pub async fn task_pull_message(
         &self,
@@ -466,9 +466,9 @@ impl Core {
             self.ask_for_message(&session, PULL_INSTRUCTIONS, &branch)
                 .await?
         } else {
-            let namer = self.namer.clone();
-            let namer = namer.ok_or_else(|| refused("nothing here can write a pull request"))?;
-            namer.pull_message(branch).await
+            let writer = self.writer.as_ref();
+            let writer = writer.ok_or_else(|| refused("nothing here can write a pull request"))?;
+            writer.pull_message(branch).await
         };
         let draft = answer.as_deref().and_then(draft_of);
         let draft = draft

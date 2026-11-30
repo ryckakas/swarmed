@@ -398,6 +398,33 @@ describe("reading the tree again", () => {
         expect(useStore.getState().load).toBe("ready");
         expect(shown()).toEqual(order(after));
     });
+
+    it("discards an in-flight tree snapshot when a newer local rename arrives", async () => {
+        const { api, before, answers } = await withReadsHeld();
+        let hear: (event: SessionEvent) => void = () => {};
+        const disconnect = connect({
+            ...api,
+            onSessionEvent: async (listener) => {
+                hear = listener;
+                return () => {};
+            },
+        });
+        answers[0]?.answer(before);
+        await Promise.resolve();
+        const shown = () => findSession(useStore.getState().projects, 3)?.title;
+        const replay = published(3, { type: "renamed", title: "Older remote title" });
+        hear({ ...replay, elsewhere: true });
+        const latest = "My new title";
+        hear(published(3, { type: "renamed", title: latest }));
+        expect(shown()).toBe(latest);
+        answers[1]?.answer(before);
+        await Promise.resolve();
+        expect(shown()).toBe(latest);
+        expect(answers).toHaveLength(3);
+        answers[2]?.answer(useStore.getState().projects);
+        await Promise.resolve();
+        disconnect();
+    });
 });
 
 describe("removing", () => {
@@ -833,6 +860,42 @@ describe("what another Swarmed process writes", () => {
         heard(published(0, { type: "tree_changed" }));
         expect(refreshes).toBe(before + 1);
         expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+
+    it("keeps a replayed rename in history and reads the current title for the sidebar", async () => {
+        let hear: (event: SessionEvent) => void = () => {};
+        const mock = createMockApi();
+        const overview = vi.fn(mock.overview);
+        const api: Api = {
+            ...mock,
+            overview,
+            onSessionEvent: async (listener) => {
+                hear = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await settle();
+        await useStore.getState().open(api, 3);
+        const shown = () => findSession(useStore.getState().projects, 3)?.title;
+        const rename = (title: string) => published(3, { type: "renamed", title });
+        await mock.sessionRename(3, "My title");
+        hear(rename("My title"));
+        const old = rename("Earlier automatic title");
+        const before = overview.mock.calls.length;
+        hear({ ...old, elsewhere: true });
+        expect(overview).toHaveBeenCalledTimes(before + 1);
+        expect(shown()).toBe("My title");
+        expect(useStore.getState().events[3]?.at(-1)).toEqual(old.event);
+        await settle();
+        expect(shown()).toBe("My title");
+
+        // A later rename in the other process is visible even if its replay is still catching up.
+        await mock.sessionRename(3, "New title from elsewhere");
+        hear({ ...rename("Intermediate title"), elsewhere: true });
+        await settle();
+        expect(shown()).toBe("New title from elsewhere");
         disconnect();
     });
 

@@ -194,6 +194,14 @@ enum AgentCommand {
     /// Ask an agent that knows its own models, such as Codex, which ones it offers, and
     /// offer those.
     Models { id: String },
+    /// Show or set the model this agent uses to name tasks and sessions.
+    NamingModel {
+        id: String,
+        model: Option<String>,
+        /// Return to the agent's normal default model.
+        #[arg(long, conflicts_with = "model")]
+        default: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -340,7 +348,19 @@ enum TaskCommand {
     /// chat: a folder of its own, with no repository and no branch.
     New(NewArgs),
     /// Suggest a name for a task that starts with PROMPT, as the app names new tasks.
-    Name { project: String, prompt: String },
+    Name {
+        project: String,
+        prompt: String,
+        /// The agent for the new task's first session.
+        #[arg(long)]
+        agent: Option<String>,
+        /// Use the account and environment variables of this project environment.
+        #[arg(long, conflicts_with = "no_environment")]
+        environment: Option<String>,
+        /// Use the project's own environment even when a default is set.
+        #[arg(long)]
+        no_environment: bool,
+    },
     /// List a project's tasks.
     List {
         project: String,
@@ -1031,6 +1051,21 @@ async fn agent(core: &Core, command: AgentCommand) -> Result<()> {
         ));
     };
     match command {
+        AgentCommand::NamingModel { id, model, default } => {
+            if !core.configured_agents().iter().any(|agent| agent.id == id) {
+                return Err(swarmed_core::Error::AgentNotFound(id).into());
+            }
+            let mut settings = core.settings()?;
+            if let Some(model) = model {
+                settings.naming_models.insert(id.clone(), model);
+                core.set_settings(&settings)?;
+            } else if default {
+                settings.naming_models.remove(&id);
+                core.set_settings(&settings)?;
+            }
+            let models = core.settings()?.naming_models;
+            say(models.get(&id).map_or("default", String::as_str));
+        }
         AgentCommand::Status => core.agent_setups()?.iter().for_each(row),
         AgentCommand::Install { id } => row(&core.agent_install(&id, &hook_line).await?),
         AgentCommand::Models { id } => row(&core.agent_models_refresh(&id).await?),
@@ -1383,8 +1418,17 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
         return Ok(());
     };
     match command {
-        TaskCommand::Name { project, prompt } => {
-            let naming = core.task_name_for(&project, &prompt).await?;
+        TaskCommand::Name {
+            project,
+            prompt,
+            agent,
+            environment,
+            no_environment,
+        } => {
+            let choice = environment_choice(environment, no_environment);
+            let naming = core
+                .task_name_for(&project, &prompt, agent.as_deref(), &choice)
+                .await?;
             say(&naming.map_or_else(
                 || "no name: naming is off, or no answer came in time".to_string(),
                 |naming| format!("{}\t{}", naming.name, naming.title),

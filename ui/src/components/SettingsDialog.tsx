@@ -171,7 +171,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
         case "status":
             return <StatusLineSettings settings={settings} />;
         case "agents":
-            return <AgentsSettings />;
+            return <AgentsSettings settings={settings} />;
         case "skills":
             return <SkillsSettings />;
         case "prompts":
@@ -405,6 +405,7 @@ function JsonEditor({ label, hint, kept, saveLabel, onSave }: JsonEditorProps) {
 }
 
 function Sessions({ settings }: { settings: Settings }) {
+    const words = useWords();
     const change = useStore((state) => state.changeSettings);
     return (
         <section className="settings-group" aria-label="Sessions">
@@ -487,12 +488,12 @@ function Sessions({ settings }: { settings: Settings }) {
                 />
             </Row>
             <Row
-                label="Name new sessions"
-                hint="A small model reads the first message and gives the session a short title."
+                label="Name new tasks and sessions"
+                hint={`Generate titles with Claude Code or a supported installation of Codex or OpenCode. Otherwise, use the opening words of the first message. Choose a naming model in Settings → ${capitalized(words.terms.agents)}.`}
             >
                 <input
                     type="checkbox"
-                    aria-label="Name new sessions automatically"
+                    aria-label="Name new tasks and sessions automatically"
                     checked={settings.auto_title}
                     onChange={(event) => void change(api, { auto_title: event.target.checked })}
                 />

@@ -878,8 +878,10 @@ export interface Settings {
     editor: string;
     /** The terminal application a task's worktree is opened in, by its name. */
     terminal_app: string;
-    /** Whether a model names a new session once its first message is sent. */
+    /** Whether to request a generated title when the selected agent supports it. */
     auto_title: boolean;
+    /** Explicit naming models by agent ID. An absent or empty entry uses the agent's default. */
+    naming_models?: Record<string, string>;
     theme: Theme;
     /** Which set of colours the app is drawn in, in dark and in light alike. */
     palette: Palette;
@@ -1828,6 +1830,8 @@ export interface BackgroundOutput {
 
 export interface SessionEvent {
     session_id: number;
+    /** True when this process replays an event another process stored earlier. */
+    elsewhere?: boolean;
     /** The session's status after this event, if the event changed it. */
     status: SessionStatus | null;
     /**

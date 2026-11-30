@@ -73,7 +73,11 @@ struct AgentConfig {
 
 /// The agents by id, each with the backend that runs it.
 #[derive(Debug, Clone)]
-pub(crate) struct Agents(BTreeMap<String, Agent>);
+pub(crate) struct Agents {
+    by_id: BTreeMap<String, Agent>,
+    /// A core on a stand-in backend stays on it when an agent is configured or reloaded.
+    stand_in: Option<Arc<dyn AgentBackend>>,
+}
 
 #[derive(Debug, Clone)]
 struct Agent {
@@ -144,8 +148,13 @@ fn claude_info() -> AgentInfo {
 }
 
 impl Agents {
-    /// Claude Code on `claude`, and nothing else.
-    pub(crate) fn only_claude(claude: Arc<dyn AgentBackend>) -> Self {
+    pub(crate) fn with_backend(backend: Arc<dyn AgentBackend>) -> Self {
+        let mut agents = Self::only_claude(Arc::clone(&backend));
+        agents.stand_in = Some(backend);
+        agents
+    }
+
+    fn only_claude(claude: Arc<dyn AgentBackend>) -> Self {
         let agent = Agent {
             info: claude_info(),
             backend: claude,
@@ -153,7 +162,10 @@ impl Agents {
             from_file: false,
             program: None,
         };
-        Self(BTreeMap::from([(CLAUDE.to_string(), agent)]))
+        Self {
+            by_id: BTreeMap::from([(CLAUDE.to_string(), agent)]),
+            stand_in: None,
+        }
     }
 
     /// Claude Code plus the ACP agents in `agents.toml`, if that file exists. `opencode` is
@@ -175,7 +187,7 @@ impl Agents {
         let Some((entries, problems)) = entries_in(&text) else {
             return Ok(problems_in_text(&text));
         };
-        self.0.retain(|_, agent| !agent.from_file);
+        self.by_id.retain(|_, agent| !agent.from_file);
         let has_its_own = |id: &str| id == OPENCODE && opencode_model(opencode).is_some();
         for (id, entry) in entries {
             let first_listed = defaults_to_first_listed(&id) && !has_its_own(&id);
@@ -210,12 +222,12 @@ impl Agents {
         };
         let agent = Agent {
             info,
-            backend: Arc::new(backend),
+            backend: self.stand_in.clone().unwrap_or_else(|| Arc::new(backend)),
             gets_shared_mcp_servers: entry.shared_mcp_servers.unwrap_or(true),
             from_file: true,
             program: Some(program),
         };
-        self.0.insert(id, agent);
+        self.by_id.insert(id, agent);
     }
 
     /// Registers an agent directly; how the tests add ones that are not in a file.
@@ -230,32 +242,34 @@ impl Agents {
             from_file: false,
             program: None,
         };
-        self.0.insert(agent.info.id.clone(), agent);
+        self.by_id.insert(agent.info.id.clone(), agent);
     }
 
     /// What agent `id` is called, if it is set up here.
     pub(crate) fn name(&self, id: &str) -> Option<String> {
-        self.0.get(id).map(|agent| agent.info.name.clone())
+        self.by_id.get(id).map(|agent| agent.info.name.clone())
     }
 
     /// Whether agent `id` takes a message into the turn under way: see [`AgentInfo`].
     pub(crate) fn hears_mid_turn(&self, id: &str) -> bool {
-        self.0
+        self.by_id
             .get(id)
             .is_some_and(|agent| agent.info.hears_mid_turn)
     }
 
     /// Whether agent `id` can send work a call waits on to the background: see [`AgentInfo`].
     pub(crate) fn sends_to_background(&self, id: &str) -> bool {
-        self.0
+        self.by_id
             .get(id)
             .is_some_and(|agent| agent.info.sends_to_background)
     }
 
     pub(crate) fn infos(&self) -> Vec<AgentInfo> {
         // Claude Code first, the rest by id.
-        let (claude, others): (Vec<_>, Vec<_>) =
-            self.0.values().partition(|agent| agent.info.id == CLAUDE);
+        let (claude, others): (Vec<_>, Vec<_>) = self
+            .by_id
+            .values()
+            .partition(|agent| agent.info.id == CLAUDE);
         claude
             .into_iter()
             .chain(others)
@@ -269,7 +283,7 @@ impl Agents {
     pub(crate) fn available(&self, dirs: &[PathBuf]) -> Vec<AgentInfo> {
         let installed = |info: &AgentInfo| {
             let program = self
-                .0
+                .by_id
                 .get(&info.id)
                 .and_then(|agent| agent.program.as_ref());
             program.is_none_or(|program| is_installed(program, dirs))
@@ -278,19 +292,19 @@ impl Agents {
     }
 
     fn agent(&self, id: &str) -> Result<&Agent> {
-        self.0
+        self.by_id
             .get(id)
             .ok_or_else(|| Error::AgentNotFound(id.to_string()))
     }
 
     /// What a session on this agent that leaves the model open runs on, if Swarmed decides it.
     pub(crate) fn default_model(&self, id: &str) -> Option<String> {
-        self.0.get(id)?.info.default_model.clone()
+        self.by_id.get(id)?.info.default_model.clone()
     }
 
     /// The models agent `id` offers, as its menu lists them: none for an agent there is not.
     pub(crate) fn models(&self, id: &str) -> &[String] {
-        self.0.get(id).map_or(&[], |agent| &agent.info.models)
+        self.by_id.get(id).map_or(&[], |agent| &agent.info.models)
     }
 
     /// Every model some agent offers, each once, in the order the agents list them.

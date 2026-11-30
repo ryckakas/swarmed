@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
-import type { BrowserEvent, SessionEvent } from "./types";
+import type { BrowserEvent, EnvironmentChoice, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
 // what the store makes of an `Api` is tested with the store.
@@ -256,6 +256,61 @@ describe("the mock's pull requests and issues", () => {
 });
 
 describe("the mock's agent setup", () => {
+    it("offers naming settings for configured agents even when their program is missing", async () => {
+        const api = createMockApi();
+        expect((await api.configuredAgents()).map((agent) => agent.id)).toEqual([
+            "claude",
+            "codex",
+            "custom",
+        ]);
+        expect((await api.agents()).some((agent) => agent.id === "custom")).toBe(false);
+        const settings = await api.settings();
+        const name = (agent: string | null) =>
+            api.taskNameFor("storefront", "naming demo", agent, "default");
+        expect((await name(null))?.title).toBe("Naming with claude default");
+        await api.setSettings({
+            ...settings,
+            naming_models: { codex: "for-titles", custom: "saved-for-custom" },
+        });
+        expect((await name("codex"))?.title).toBe("Naming with codex for-titles");
+        expect((await name(null))?.title).toBe("Naming with claude default");
+        expect((await api.settings()).naming_models?.custom).toBe("saved-for-custom");
+        expect(await name("custom")).toBeNull();
+        await api.setSettings({ ...settings, auto_title: false });
+        expect(await name("codex")).toBeNull();
+    });
+
+    it("names in the chosen task environment even before its worktree exists", async () => {
+        const api = createMockApi();
+        const name = (environment: EnvironmentChoice) =>
+            api.taskNameFor("storefront", "naming demo", "codex", environment);
+        expect((await name({ named: "staging" }))?.title).toBe(
+            "Naming with codex default in staging",
+        );
+        await api.environmentSetDefault("storefront", "staging");
+        expect((await name("default"))?.title).toBe("Naming with codex default in staging");
+        expect((await name("own"))?.title).toBe("Naming with codex default");
+    });
+
+    it("names with the installed OpenCode adapter's default or its saved naming model", async () => {
+        const api = createMockApi();
+        const title = async () =>
+            (await api.taskNameFor("storefront", "naming demo", "opencode", { named: "staging" }))
+                ?.title;
+        expect(await title()).toBeUndefined();
+        await api.agentInstall("opencode");
+        await api.agentConfigure("opencode", ["openrouter/sample-chat"]);
+        expect(await title()).toBe("Naming with opencode openrouter/sample-chat in staging");
+        const settings = await api.settings();
+        await api.setSettings({
+            ...settings,
+            naming_models: { opencode: "openrouter/sample-title" },
+        });
+        expect(await title()).toBe("Naming with opencode openrouter/sample-title in staging");
+        await api.setSettings(settings);
+        expect(await title()).toBe("Naming with opencode openrouter/sample-chat in staging");
+    });
+
     it("installs an agent, then lets its models be chosen", async () => {
         const api = createMockApi();
         const setups = await api.agentSetups();

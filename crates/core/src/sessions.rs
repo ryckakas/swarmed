@@ -15,7 +15,7 @@ use tokio::task::AbortHandle;
 
 use crate::account_usage::UsageHeard;
 use crate::agent::{
-    AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Namer, PLAN_TOOL,
+    AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
 };
 use crate::agents::CLAUDE;
@@ -573,12 +573,29 @@ impl Store {
         Ok(())
     }
 
-    fn session_rename(&self, id: i64, title: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE sessions SET title = ?2 WHERE id = ?1",
-            params![id, title],
+    /// Keeps the title and its event together. A suggestion only replaces the original
+    /// fallback and yields to a manual rename, even if the user chose the fallback text.
+    fn session_rename(
+        &self,
+        id: i64,
+        title: String,
+        fallback: Option<&str>,
+    ) -> Result<Option<AgentEvent>> {
+        let tx = self.conn.unchecked_transaction()?;
+        let updated = tx.execute(
+            "UPDATE sessions SET title = ?2 WHERE id = ?1 AND (?3 IS NULL OR
+             (title = ?3 AND NOT EXISTS (SELECT 1 FROM session_events WHERE session_id = ?1
+             AND event LIKE '{\"type\":\"renamed\"%')))",
+            params![id, title, fallback],
         )?;
-        Ok(())
+        if updated == 0 {
+            return Ok(None);
+        }
+        let event = AgentEvent::Renamed { title };
+        let row = self.append_event(id, &event)?;
+        tx.commit()?;
+        self.wrote(row);
+        Ok(Some(event))
     }
 
     /// Puts every session that counts as busy back to idle, but those in `except`, and says
@@ -792,13 +809,16 @@ impl Store {
 
     /// Stores an event and nothing else: the session's row stays as it is.
     fn keep(&self, session_id: i64, event: &AgentEvent) -> Result<()> {
+        self.wrote(self.append_event(session_id, event)?);
+        Ok(())
+    }
+
+    fn append_event(&self, session_id: i64, event: &AgentEvent) -> Result<i64> {
         self.conn.execute(
             "INSERT INTO session_events (session_id, event) VALUES (?1, ?2)",
             params![session_id, serde_json::to_string(event)?],
         )?;
-        // Published here: it is not to be published again as another process's.
-        self.wrote(self.conn.last_insert_rowid());
-        Ok(())
+        Ok(self.conn.last_insert_rowid())
     }
 
     /// What the session's agent has running in the background once `event` is stored, kept on
@@ -1126,28 +1146,39 @@ fn shortened(text: &str, limit: usize) -> String {
 }
 
 /// Stores a session's new title and tells every front end.
-fn rename(store: &Mutex<Store>, live: &Live, id: i64, title: String) -> Result<()> {
-    lock(store).session_rename(id, &title)?;
-    live.note(store, id, AgentEvent::Renamed { title })
+fn rename(
+    store: &Mutex<Store>,
+    live: &Live,
+    id: i64,
+    title: String,
+    fallback: Option<&str>,
+) -> Result<()> {
+    // Keep the lock through publication: a later rename must reach this window later too.
+    let store = lock(store);
+    if let Some(event) = store.session_rename(id, title, fallback)? {
+        live.bus
+            .send(SessionEvent {
+                session_id: id,
+                status: None,
+                unread: None,
+                background: None,
+                event,
+                elsewhere: false,
+            })
+            .ok();
+    }
+    Ok(())
 }
 
-/// Asks `namer` to name `asked`, what stands for the session's first message, and uses the
-/// answer, unless it is no title or the session was renamed in the meantime.
 async fn name_session(
-    namer: Arc<dyn Namer>,
     store: Arc<Mutex<Store>>,
     live: Arc<Live>,
-    (id, prompt, asked): (i64, String, String),
+    id: i64,
+    from_prompt: String,
+    request: Naming,
 ) {
-    let from_prompt = title_from(&prompt);
-    let suggested = namer.name(asked).await;
-    let Some(title) = suggested.and_then(|answer| title_of(&answer, &prompt)) else {
-        return;
-    };
-    let current = lock(&store).session_by_id(id).map(|session| session.title);
-    if current.is_ok_and(|current| current == from_prompt) {
-        rename(&store, &live, id, title).ok();
-    }
+    let Some(title) = request.await else { return };
+    rename(&store, &live, id, title, Some(&from_prompt)).ok();
 }
 
 impl Core {
@@ -1197,6 +1228,7 @@ impl Core {
         task: &Task,
         options: &SessionOptions,
         prompt: &str,
+        auth: &Auth,
     ) -> Result<Session> {
         let given = options
             .title
@@ -1210,7 +1242,7 @@ impl Core {
         };
         let session = self.session_insert(task.id, &options)?;
         if !named {
-            self.name_later(session.id, prompt);
+            self.name_with_auth(&session, task, prompt, auth.clone());
         }
         Ok(session)
     }
@@ -1514,33 +1546,37 @@ impl Core {
         if title.is_empty() {
             return Err(Error::EmptyTitle);
         }
-        rename(&self.store, &self.live, id, title)?;
+        rename(&self.store, &self.live, id, title, None)?;
         self.session(id)
     }
 
     /// Has the session named after its first message, if the user wants that and something
     /// can do it. Until the name arrives the title is the start of the message.
     pub(crate) fn name_later(&self, id: i64, prompt: &str) {
-        let wanted = self.settings().is_ok_and(|settings| settings.auto_title);
-        let Some(namer) = self.namer.clone().filter(|_| wanted) else {
+        let Ok(session) = self.session(id) else {
             return;
         };
-        let asked = self.naming_prompt_for(id, prompt);
-        let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
-        let naming = name_session(namer, store, live, (id, prompt.to_string(), asked));
-        drop(tokio::spawn(naming));
+        let Ok(task) = self.task_of(&session) else {
+            return;
+        };
+        let auth = self.live.commands().get(&id).map(|run| run.auth.clone());
+        self.name_with_auth(&session, &task, prompt, auth.unwrap_or_default());
     }
 
-    /// What the namer is asked to name for `prompt`, the first message of session `id`, with
-    /// the session's agent and worktree to find a skill it calls by.
-    fn naming_prompt_for(&self, id: i64, prompt: &str) -> String {
-        let session = self.store().session_by_id(id).ok();
-        let task = session
-            .as_ref()
-            .and_then(|session| self.store().task_by_id(session.task_id).ok().flatten());
-        let agent = session.as_ref().map(|session| session.agent.as_str());
-        let worktree = task.as_ref().map(|task| task.worktree_path.as_path());
-        self.naming_prompt(prompt, agent, worktree)
+    fn name_with_auth(&self, session: &Session, task: &Task, prompt: &str, auth: Auth) {
+        let id = session.id;
+        let limit = Duration::from_secs(30);
+        let request = self.ask_for_title(
+            prompt,
+            &session.agent,
+            crate::naming::NamingContext::Session(task),
+            auth,
+            limit,
+        );
+        let Ok(Some(request)) = request else { return };
+        let from_prompt = title_from(prompt);
+        let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
+        tokio::spawn(name_session(store, live, id, from_prompt, request));
     }
 
     /// Starts a turn with `text` in a running session. A message that is one of the agent's
@@ -1568,11 +1604,13 @@ impl Core {
     /// whom `origin` says.
     pub(crate) fn send_as(&self, id: i64, text: &str, origin: Origin) -> Result<()> {
         self.live.sender(id)?;
-        if self.session(id)?.title.is_empty() {
+        let needs_title = self.session(id)?.title.is_empty();
+        let with = (&*self.terminals, &self.paths);
+        send_text(&self.store, &self.live, with, id, text, origin)?;
+        if needs_title {
             self.name_later(id, text);
         }
-        let with = (&*self.terminals, &self.paths);
-        send_text(&self.store, &self.live, with, id, text, origin)
+        Ok(())
     }
 
     /// Lets a pending permission request go ahead. Does nothing if it is no longer pending.
@@ -2265,8 +2303,9 @@ pub struct SessionEvent {
     /// What happened.
     pub event: AgentEvent,
     /// Whether another Swarmed process on the same data stored the event, and this one only
-    /// passes it on ([`Core::notice_others`]). Front ends are not sent it.
-    #[serde(skip)]
+    /// passes it on ([`Core::notice_others`]). A replayed rename can precede the title on
+    /// the session row, which a front end reads again when it receives one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
 }
 
@@ -2275,6 +2314,7 @@ pub struct SessionEvent {
 struct Run {
     /// Tells this run from the session's earlier and later ones.
     number: u64,
+    auth: Auth,
     commands: mpsc::UnboundedSender<AgentCommand>,
     /// Never sent on. It goes when the run is dropped from the running ones, which is what
     /// tells the task following the run that it was stopped.
@@ -3090,6 +3130,7 @@ fn launch(shared: Shared, id: i64, how: Launch) -> Result<()> {
     };
     let run = Run {
         number,
+        auth: shared.spec.auth.clone(),
         commands: handle.commands,
         _stop: stop,
         told,
@@ -3472,6 +3513,7 @@ mod tests {
         let (stop, _stopped) = oneshot::channel();
         let run = Run {
             number: 1,
+            auth: Auth::default(),
             commands,
             _stop: stop,
             told: SessionSettings::default(),

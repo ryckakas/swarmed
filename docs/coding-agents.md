@@ -47,6 +47,56 @@ An agent other than Claude Code is offered for a session only while its program 
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
 `~/.opencode/bin` or `~/.grok/bin`.
 
+## Task names and session titles
+
+With automatic naming on, Swarmed can ask the selected agent to generate a title from the
+first message using the selected environment's account.
+
+| Agent | When it can generate a title |
+| --- | --- |
+| Claude Code | With your installed Claude Code CLI |
+| Codex | Requires native Codex `0.166.0`. Verified with the `@agentclientprotocol/codex-acp` adapter release `2.7.0` |
+| OpenCode | When the installed adapter reports `OpenCode` over ACP version 1 and supports `api --standalone` and `serve --stdio`. Verified with OpenCode `2.3.2` |
+
+Before sending a title request, Swarmed checks the settings that disable Codex tools, features
+and MCP servers, since Codex does not report a complete tool list before the turn. In loopback
+tests with native Codex `0.166.0` installed, the provider received zero tools in each title request.
+
+When the Codex adapter has a nonempty `DEFAULT_AUTH_REQUEST`, the native title request cannot
+reproduce its login exchange. Swarmed uses the opening words of the message for the title.
+
+For OpenCode, the configured command must include exactly one `acp` argument. Options that
+redirect or change the API request, such as `--server` or `--data`, and interactive `--login`
+use the fallback. Swarmed keeps the configured executable and compatible options. It uses
+`api --standalone GET /api/config` to read the model and provider settings, then starts
+`serve --stdio --hostname 127.0.0.1 --port 0` on a fresh localhost port with a one-time
+password. It sends the prompt in the body of an authenticated POST to
+`/api/experimental/generate/text`. The prompt and password stay out of command-line
+arguments. OpenCode generates the title with MCP servers
+disabled, without opening a session or giving the model any tools. Swarmed accepts a
+successful response containing a single JSON object with a usable `title`.
+
+Swarmed uses the opening words of the message for unsupported adapters, versions or command
+configurations, or when it cannot use the project's provider settings in isolation or disable
+an MCP server for the request. It also uses those words if a title request fails or times out.
+Before task creation, an unresolved environment override such as
+`TEAM_SELECTOR = "{{worktree}}/login"` triggers the same fallback. Declared task ports are
+the exception. Swarmed can generate the title and resolve `WEB_PORT = "{{port.web}}"` when
+it creates the task.
+
+For a task on a new branch, Swarmed uses the title for the first session and turns it into
+a folder and branch name. When you send one prompt to several agents, Swarmed names each task
+according to its agent. New sessions in existing tasks follow the same naming rules.
+
+Under **Settings → Agents → Naming model**, choose or type a model ID for any configured
+agent, including one you added in `agents.toml`. OpenCode accepts `provider/model`, such as
+`openrouter/openai/gpt-6.2-sol`, or `provider/model#variant`. Swarmed uses the saved model
+when the adapter supports title generation. Clear the field and save to use the agent's
+default for generated titles. The conversation's model picker changes only the conversation.
+You can rename a session yourself or turn off **Name new tasks and sessions** in Settings →
+Sessions to always use the opening words. From a terminal, `swarmed agent naming-model codex`
+shows Codex’s naming model. Add a model ID to set it, or `--default` to clear the override.
+
 ## Claude Code
 
 Claude Code is built in. Swarmed runs your installed `claude` with your own login, settings and

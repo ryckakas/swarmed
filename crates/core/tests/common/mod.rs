@@ -7,8 +7,10 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, FakeBackend, Namer, Naming};
-use swarmed_core::{Core, Paths, SessionEvent};
+use swarmed_core::agent::{
+    AgentBackend, AgentEvent, AgentHandle, FakeBackend, Naming, SessionSpec,
+};
+use swarmed_core::{AgentInfo, Core, Paths, SessionEvent};
 use tempfile::TempDir;
 use tokio::sync::broadcast::Receiver;
 
@@ -124,8 +126,35 @@ pub struct AskedNamer {
     pub asked: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
-impl Namer for AskedNamer {
-    fn name(&self, prompt: String) -> Naming {
+/// Registers a deterministic backend for `id`, replacing the fake installed by the fixture.
+pub fn register(core: &mut Core, id: &str, backend: impl AgentBackend + 'static) {
+    let info = AgentInfo {
+        id: id.into(),
+        name: id.into(),
+        models: vec![],
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    };
+    core.add_agent(info, Arc::new(backend));
+}
+
+impl AskedNamer {
+    pub fn fixed(answer: &'static str) -> Self {
+        Self {
+            answer,
+            asked: Arc::default(),
+        }
+    }
+}
+
+impl AgentBackend for AskedNamer {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        FakeBackend::default().start(spec)
+    }
+
+    fn name(&self, prompt: String, _model: Option<String>) -> Naming {
         self.asked.lock().expect("not poisoned").push(prompt);
         let answer = self.answer.to_string();
         Box::pin(async move { Some(answer) })

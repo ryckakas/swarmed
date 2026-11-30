@@ -1,5 +1,4 @@
 import type {
-    AgentEvent,
     BackgroundCount,
     Project,
     Session,
@@ -67,10 +66,11 @@ function mapSession(
 }
 
 /** What an event sets on its session's row by itself, whatever it does to the status. */
-function rowChange(event: AgentEvent): ((session: Session) => Session) | null {
+function rowChange({ event, elsewhere }: SessionEvent): ((session: Session) => Session) | null {
     switch (event.type) {
         case "renamed":
-            return (session) => ({ ...session, title: event.title });
+            // A replay may predate a local rename. The fresh tree supplies its current title.
+            return elsewhere ? null : (session) => ({ ...session, title: event.title });
         case "marked": {
             const mark =
                 event.colour === null ? null : { colour: event.colour, label: event.label };
@@ -104,7 +104,7 @@ function withBackground(projects: Project[], published: SessionEvent): Project[]
 export function applySessionEvent(tree: Project[], published: SessionEvent): Project[] {
     const { session_id: id, status, event } = published;
     const projects = withBackground(tree, published);
-    const change = rowChange(event);
+    const change = rowChange(published);
     if (change !== null) {
         return mapSession(projects, id, change);
     }

@@ -95,6 +95,8 @@ export interface Api {
     overview(): Promise<Project[]>;
     /** The agents a session can run on, Claude Code first. */
     agents(): Promise<AgentInfo[]>;
+    /** Agents with settings, including configured agents whose program is unavailable. */
+    configuredAgents(): Promise<AgentInfo[]>;
     /** Every MCP server Swarmed knows of: those set up here, then Claude Code's own. */
     mcpServers(): Promise<McpServerView[]>;
     /** Adds a server set up here, or replaces the one of that name. Returns the new list. */
@@ -292,11 +294,15 @@ export interface Api {
     /** What a new task in the project can start from. */
     branchChoices(project: string): Promise<BranchChoices>;
     /**
-     * A name for a task that starts with `prompt`, and a title for its first session, from the
-     * model that names sessions. `null` if naming is off or no answer came in time: the task is
-     * then named after the prompt's first words.
+     * Ask the selected agent for a task name and its first session's title. A null agent uses
+     * the session default. A null answer leaves the caller to name the task from the prompt.
      */
-    taskNameFor(project: string, prompt: string): Promise<TaskNaming | null>;
+    taskNameFor(
+        project: string,
+        prompt: string,
+        agent: string | null,
+        environment: EnvironmentChoice,
+    ): Promise<TaskNaming | null>;
     /**
      * Creates a task: a worktree on a new branch, or on `branch` if one is given, then the
      * project's `setup` hook. Resolves once it is set up, which can take a while.

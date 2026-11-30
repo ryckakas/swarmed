@@ -82,6 +82,7 @@ function attached(files?: string[], sessions?: number[], github?: number[], elem
 export const tauriApi: Api = {
     overview: () => invoke<Project[]>("overview"),
     agents: () => invoke<AgentInfo[]>("agents"),
+    configuredAgents: () => invoke<AgentInfo[]>("configured_agents"),
     mcpServers: () => invoke<McpServerView[]>("mcp_servers"),
     mcpSave: (server) => invoke<McpServerView[]>("mcp_save", { server }),
     mcpRemove: (name) => invoke<McpServerView[]>("mcp_remove", { name }),
@@ -161,8 +162,8 @@ export const tauriApi: Api = {
         invoke<Descendant[]>("task_descendants_elsewhere", { project, name }),
     taskUndone: (project, name) => invoke<void>("task_undone", { project, name }),
     branchChoices: (project) => invoke<BranchChoices>("branch_choices", { project }),
-    taskNameFor: (project, prompt) =>
-        invoke<TaskNaming | null>("task_name_for", { project, prompt }),
+    taskNameFor: (project, prompt, agent, environment) =>
+        invoke<TaskNaming | null>("task_name_for", { project, prompt, agent, environment }),
     taskNew: (project, name, branch, environment) =>
         invoke<Task>("task_new", { project, name, branch, environment }),
     taskStart: (project, name, { setup: { agent, role, ...how }, ...start }) =>

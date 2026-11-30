@@ -22,7 +22,10 @@ app and a `swarmed` command, over one Rust core.
 ## Why this one
 
 - **Any agent, one pool.** Claude Code, Codex, OpenCode, Antigravity, Grok Build or any ACP
-  agent, each on its own login, sharing one pool of MCP servers and skills.
+  agent, each on its own login, sharing one pool of MCP servers and skills. Settings → Agents
+  lets you choose a naming model for each configured agent. Claude Code and supported
+  installations of Codex and OpenCode can generate titles. Other adapters use the opening
+  words of your message.
 - **Agents that delegate.** Give a session a role (architect, planner, implementer, reviewer)
   and it splits the work into sessions and tasks of their own, which report back to it.
 - **Sessions survive restarts.** Quit or reboot and every session is still there: write to it

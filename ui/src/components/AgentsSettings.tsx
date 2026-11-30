@@ -1,10 +1,11 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { api } from "../api";
-import type { AgentSetup } from "../api/types";
+import type { AgentInfo, AgentSetup, Settings } from "../api/types";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
+import { useAgents } from "./options";
 import { ProviderMark } from "./ProviderMark";
 
 /**
@@ -12,7 +13,10 @@ import { ProviderMark } from "./ProviderMark";
  * sign in to it, and the models it offers. What used to be commands in a terminal and a file
  * edited by hand.
  */
-export function AgentsSettings() {
+export function AgentsSettings({ settings }: { settings: Settings }) {
+    const configured = useAgents("configured");
+    const modelsByAgent = new Map(Object.entries(settings.naming_models ?? {}));
+    const change = useStore((state) => state.changeSettings);
     const words = useWords();
     const report = useStore((state) => state.report);
     const [setups, setSetups] = useState<AgentSetup[]>([]);
@@ -36,7 +40,78 @@ export function AgentsSettings() {
             {setups.map((setup) => (
                 <AgentRow key={setup.id} setup={setup} onChange={replace} />
             ))}
+            <h3>Naming model</h3>
+            <p className="settings-hint">
+                Save a model ID for any configured agent, or clear the field to use its default.
+                Claude Code and supported installations of Codex and OpenCode can generate titles.
+                For other adapters, Swarmed uses the opening words of your message.
+            </p>
+            {configured.map((agent) => {
+                const saved = modelsByAgent.get(agent.id) ?? "";
+                return (
+                    <NamingModel
+                        key={JSON.stringify([agent.id, saved])}
+                        agent={agent}
+                        saved={saved}
+                        onSave={(model) => {
+                            const models = { ...settings.naming_models, [agent.id]: model };
+                            if (!model) {
+                                delete models[agent.id];
+                            }
+                            void change(api, { naming_models: models });
+                        }}
+                    />
+                );
+            })}
         </section>
+    );
+}
+
+/** An agent can accept a model ID even when it has supplied no list of models. */
+function NamingModel({
+    agent,
+    saved,
+    onSave,
+}: {
+    agent: AgentInfo;
+    saved: string;
+    onSave(model: string): void;
+}) {
+    const [typed, setTyped] = useState(saved);
+    const list = useId();
+    const model = typed.trim();
+    return (
+        <form
+            className="settings-row"
+            onSubmit={(event) => {
+                event.preventDefault();
+                onSave(model);
+            }}
+        >
+            <label className="settings-label" htmlFor={`${list}-model`}>
+                {agent.name}
+            </label>
+            <div className="key-row">
+                <input
+                    id={`${list}-model`}
+                    className="key-input"
+                    aria-label={`${agent.name} naming model`}
+                    placeholder="Agent default"
+                    list={list}
+                    spellCheck={false}
+                    value={typed}
+                    onChange={(event) => setTyped(event.target.value)}
+                />
+                <datalist id={list}>
+                    {agent.models.map((offered) => (
+                        <option key={offered} value={offered} />
+                    ))}
+                </datalist>
+                <button className="button" type="submit" disabled={saved === model}>
+                    Save
+                </button>
+            </div>
+        </form>
     );
 }
 

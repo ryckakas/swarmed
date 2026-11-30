@@ -115,7 +115,7 @@ pub use account_usage::{
     AccountUsage, Billed, ExtraPays, ExtraUsageHeard, UsageShown, UsageSide, UsageWindow,
 };
 pub use actions::Action;
-use agent::{AgentBackend, ClaudeNamer, Namer};
+use agent::{AgentBackend, ClaudeBackend, PublishWriter};
 pub use agent_setup::{AgentSetup, openrouter_models};
 use agents::Agents;
 pub use agents::{AgentInfo, CLAUDE};
@@ -237,10 +237,10 @@ pub struct Core {
     /// Where programs such as agents and their installers are looked for.
     tool_dirs: Vec<PathBuf>,
     live: Arc<Live>,
-    /// What gives new sessions their titles, if anything does.
-    namer: Option<Arc<dyn Namer>>,
+    /// What writes commit messages and pull requests.
+    writer: Option<Arc<dyn PublishWriter>>,
     /// Where API keys are kept.
-    secrets: Box<dyn SecretStore>,
+    secrets: Arc<dyn SecretStore>,
     /// The sessions' terminals.
     terminals: Arc<Terminals>,
     /// The Claude Code the sessions opened in a terminal, on a screen it has only there, and
@@ -294,14 +294,16 @@ impl Core {
     pub fn open(paths: Paths) -> Result<Self> {
         let agents = Agents::load(&paths.agents_config(), &paths.opencode_config_dir)?;
         let mut core = Self::with_agents(paths, agents)?;
-        core.set_namer(Arc::new(ClaudeNamer::default()));
-        core.secrets = secrets::platform_store();
+        core.set_writer(Arc::new(ClaudeBackend::default()));
+        core.secrets = secrets::platform_store().into();
         Ok(core)
     }
 
-    /// Like [`Core::open`], with `backend` standing in for Claude Code and no other agents.
+    /// Opens the data directory with every configured agent on the given backend.
     pub fn with_backend(paths: Paths, backend: Arc<dyn AgentBackend>) -> Result<Self> {
-        Self::with_agents(paths, Agents::only_claude(backend))
+        let mut agents = Agents::with_backend(backend);
+        agents.reload(&paths.agents_config(), &paths.opencode_config_dir)?;
+        Self::with_agents(paths, agents)
     }
 
     fn with_agents(paths: Paths, agents: Agents) -> Result<Self> {
@@ -312,9 +314,9 @@ impl Core {
             agents: RwLock::new(agents),
             tool_dirs: agent_setup::default_tool_dirs(),
             live: Arc::default(),
-            namer: None,
+            writer: None,
             // Nothing outside this process until `open` says where keys really live.
-            secrets: Box::new(MemorySecrets::default()),
+            secrets: Arc::new(MemorySecrets::default()),
             terminals: Arc::default(),
             claude_terminals: Arc::default(),
             helpers: helpers::Helpers::default(),
@@ -367,9 +369,9 @@ impl Core {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Lets `namer` give new sessions their titles, where the user's settings allow it.
-    pub fn set_namer(&mut self, namer: Arc<dyn Namer>) {
-        self.namer = Some(namer);
+    /// Sets the writer for suggested commit messages and pull requests.
+    pub fn set_writer(&mut self, writer: Arc<dyn PublishWriter>) {
+        self.writer = Some(writer);
     }
 
     /// Adds an agent that runs on `backend`, replacing one with the same id.
@@ -382,6 +384,12 @@ impl Core {
     #[must_use]
     pub fn agents(&self) -> Vec<AgentInfo> {
         self.agents_now().available(&self.tool_dirs)
+    }
+
+    /// Every configured agent, including those awaiting installation.
+    #[must_use]
+    pub fn configured_agents(&self) -> Vec<AgentInfo> {
+        self.agents_now().infos()
     }
 
     /// The locations this core reads and writes.
