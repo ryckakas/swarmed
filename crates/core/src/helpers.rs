@@ -20,7 +20,9 @@
 //!   its last screen until the session is closed.
 //! - **How its work stands.** Claude Code's own hooks, given to it with `--settings`, run
 //!   Swarmed's tool server ([`HOOK_ENV`]), which tells the core which hook ran and nothing else
-//!   of what the hook was handed. From them the session is working, waiting for the user (a
+//!   of what the hook was handed. What a hook is called and what it says are Claude Code's
+//!   shapes, read in `agent/claude.rs` alone (`AgentBackend::helper_heard`); this module keeps
+//!   what follows from them. From them the session is working, waiting for the user (a
 //!   permission prompt, a question, a plan to approve) or idle once its turn ended, as any
 //!   session is, and the sidebar and notices follow ([`AgentEvent::HelperState`]). A helper
 //!   that says nothing at all for a while after it started is taken to wait too: hooks run only
@@ -42,7 +44,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::agent::{AgentEvent, Auth};
+use crate::agent::{AgentEvent, Auth, HelperHeard};
 use crate::error::{Error, Result};
 use crate::peers::{PeerSpawn, started_by};
 use crate::sessions::ClosedBy;
@@ -89,46 +91,6 @@ struct HelperRun {
     closing: Option<ClosedBy>,
 }
 
-/// What a hook says about a helper's work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Heard {
-    /// Claude Code started: anything asked before it, such as trusting the folder, is answered.
-    Started,
-    /// A turn began, with a message the user typed or the first prompt.
-    TurnBegan,
-    /// It works on, a tool having run.
-    Works,
-    /// It waits for the user.
-    Waits,
-    /// Its turn ended, or it has been waiting at its prompt long enough to say so.
-    TurnEnded,
-}
-
-/// What hook `event` says, with its notification's kind or its tool's name where it has one.
-/// Hooks Swarmed did not ask for, and kinds it does not know, say nothing.
-fn heard(event: &str, notification: Option<&str>, tool: Option<&str>) -> Option<Heard> {
-    match event {
-        "SessionStart" => Some(Heard::Started),
-        "UserPromptSubmit" => Some(Heard::TurnBegan),
-        "PermissionRequest" => Some(Heard::Waits),
-        // Its question and its plan are put to the user on its screen.
-        "PreToolUse" => {
-            matches!(tool, Some("AskUserQuestion" | "ExitPlanMode")).then_some(Heard::Waits)
-        }
-        "PostToolUse" | "PostToolUseFailure" => Some(Heard::Works),
-        "Notification" => match notification? {
-            "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" => {
-                Some(Heard::Waits)
-            }
-            // A turn the user stopped runs no `Stop` hook: this says it is over.
-            "idle_prompt" => Some(Heard::TurnEnded),
-            _ => None,
-        },
-        "Stop" | "StopFailure" => Some(Heard::TurnEnded),
-        _ => None,
-    }
-}
-
 /// What follows from a hook: what to record, and whether to tell the parent that a turn ended
 /// without a report.
 #[derive(Debug, PartialEq)]
@@ -139,16 +101,15 @@ struct Step {
 
 impl HelperRun {
     /// Takes in what a hook said, and says what follows.
-    fn hear(&mut self, heard: Heard) -> Step {
+    fn hear(&mut self, heard: HelperHeard) -> Step {
         self.heard = true;
         let before = self.state;
         self.state = match (heard, before) {
-            (Heard::Waits, _) => State::Waiting,
-            (Heard::TurnEnded, _) => State::Idle,
-            (Heard::TurnBegan, _) | (Heard::Works | Heard::Started, State::Waiting) => {
-                State::Working
-            }
-            (Heard::Works | Heard::Started, state) => state,
+            (HelperHeard::Waits, _) => State::Waiting,
+            (HelperHeard::TurnEnded, _) => State::Idle,
+            (HelperHeard::TurnBegan, _)
+            | (HelperHeard::Works | HelperHeard::Started, State::Waiting) => State::Working,
+            (HelperHeard::Works | HelperHeard::Started, state) => state,
         };
         let event = match self.state {
             _ if self.state == before => None,
@@ -378,16 +339,12 @@ impl Core {
         Ok(())
     }
 
-    /// Takes in one of helper `from`'s hooks, as its tool server reports it (`arguments`: the
-    /// hook's `event`, its `notification` kind and its `tool`'s name). Refused for a session
-    /// that is no helper this process runs.
+    /// Takes in one of helper `from`'s hooks, as its tool server reports it (`arguments`, which
+    /// its agent's backend reads: `AgentBackend::helper_heard`). Refused for a session that is
+    /// no helper this process runs.
     pub(crate) fn helper_heard(&self, from: i64, arguments: &Value) -> Result<String> {
-        let word = |key: &str| arguments.get(key).and_then(Value::as_str);
-        let said = heard(
-            word("event").unwrap_or_default(),
-            word("notification"),
-            word("tool"),
-        );
+        let agent = self.session(from)?.agent;
+        let said = self.agents_now().backend(&agent)?.helper_heard(arguments);
         let mut runs = lock(&self.helpers.runs);
         let run = runs
             .get_mut(&from)
@@ -593,34 +550,9 @@ mod tests {
     }
 
     #[test]
-    fn each_hook_swarmed_asks_for_says_how_the_work_stands() {
-        assert_eq!(heard("SessionStart", None, None), Some(Heard::Started));
-        assert_eq!(
-            heard("UserPromptSubmit", None, None),
-            Some(Heard::TurnBegan)
-        );
-        assert_eq!(
-            heard("PermissionRequest", None, Some("Bash")),
-            Some(Heard::Waits)
-        );
-        let asks = heard("PreToolUse", None, Some("AskUserQuestion"));
-        assert_eq!(asks, Some(Heard::Waits));
-        assert_eq!(heard("PreToolUse", None, Some("Bash")), None);
-        assert_eq!(heard("PostToolUse", None, Some("Bash")), Some(Heard::Works));
-        let prompt = heard("Notification", Some("permission_prompt"), None);
-        assert_eq!(prompt, Some(Heard::Waits));
-        let idle = heard("Notification", Some("idle_prompt"), None);
-        assert_eq!(idle, Some(Heard::TurnEnded));
-        assert_eq!(heard("Notification", Some("auth_success"), None), None);
-        assert_eq!(heard("Notification", None, None), None);
-        assert_eq!(heard("Stop", None, None), Some(Heard::TurnEnded));
-        assert_eq!(heard("SessionEnd", None, None), None);
-    }
-
-    #[test]
     fn a_turn_that_ends_without_a_report_is_told_once_and_one_after_a_report_never() {
         let mut helper = running(5);
-        let started = helper.hear(Heard::Started);
+        let started = helper.hear(HelperHeard::Started);
         assert_eq!(
             started,
             Step {
@@ -628,11 +560,11 @@ mod tests {
                 tell: false
             }
         );
-        assert_eq!(helper.hear(Heard::Waits).event, Some(waits(true)));
+        assert_eq!(helper.hear(HelperHeard::Waits).event, Some(waits(true)));
         // Said twice, as a prompt runs both `PermissionRequest` and a notification.
-        assert_eq!(helper.hear(Heard::Waits).event, None);
-        assert_eq!(helper.hear(Heard::Works).event, Some(waits(false)));
-        let ended = helper.hear(Heard::TurnEnded);
+        assert_eq!(helper.hear(HelperHeard::Waits).event, None);
+        assert_eq!(helper.hear(HelperHeard::Works).event, Some(waits(false)));
+        let ended = helper.hear(HelperHeard::TurnEnded);
         assert!(matches!(
             ended.event,
             Some(AgentEvent::TurnDone {
@@ -643,19 +575,22 @@ mod tests {
         assert!(ended.tell);
         // A minute at the prompt says it again, and nothing follows.
         assert_eq!(
-            helper.hear(Heard::TurnEnded),
+            helper.hear(HelperHeard::TurnEnded),
             Step {
                 event: None,
                 tell: false
             }
         );
         // The user asks for more, and it reports this time.
-        assert_eq!(helper.hear(Heard::TurnBegan).event, Some(waits(false)));
+        assert_eq!(
+            helper.hear(HelperHeard::TurnBegan).event,
+            Some(waits(false))
+        );
         helper.reported = true;
-        assert!(!helper.hear(Heard::TurnEnded).tell);
-        helper.hear(Heard::TurnBegan);
+        assert!(!helper.hear(HelperHeard::TurnEnded).tell);
+        helper.hear(HelperHeard::TurnBegan);
         assert!(
-            !helper.hear(Heard::TurnEnded).tell,
+            !helper.hear(HelperHeard::TurnEnded).tell,
             "its parent has its report"
         );
     }
@@ -664,7 +599,7 @@ mod tests {
     fn a_helper_that_waited_through_a_quiet_start_works_once_claude_code_has_started() {
         let mut helper = running(5);
         helper.state = State::Waiting;
-        assert_eq!(helper.hear(Heard::Started).event, Some(waits(false)));
+        assert_eq!(helper.hear(HelperHeard::Started).event, Some(waits(false)));
         assert_eq!(helper.state, State::Working);
     }
 

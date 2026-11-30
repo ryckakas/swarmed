@@ -11,7 +11,8 @@ use std::time::Duration;
 use common::{fixture, next};
 use serde_json::{Value, json};
 use swarmed_core::agent::{
-    AgentBackend, AgentEvent, AgentHandle, FakeBackend, HelperLaunch, SessionSpec,
+    AgentBackend, AgentEvent, AgentHandle, ClaudeBackend, FakeBackend, HelperHeard, HelperLaunch,
+    SessionSpec,
 };
 use swarmed_core::{Core, NewTaskOptions, Session, SessionOptions, SessionStatus, hooks};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -66,6 +67,11 @@ impl AgentBackend for WithScreen {
 
     fn offers_helpers(&self) -> bool {
         true
+    }
+
+    // Its hooks are Claude Code's, as the stand-in's screen is.
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        ClaudeBackend::default().helper_heard(said)
     }
 
     fn helper(
@@ -544,7 +550,7 @@ async fn until(limit: Duration, done: impl Fn() -> bool) -> bool {
 #[derive(Debug, Default)]
 struct LiveHelpers {
     headless: FakeBackend,
-    claude: swarmed_core::agent::ClaudeBackend,
+    claude: ClaudeBackend,
 }
 
 impl AgentBackend for LiveHelpers {
@@ -558,6 +564,10 @@ impl AgentBackend for LiveHelpers {
 
     fn offers_helpers(&self) -> bool {
         true
+    }
+
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        self.claude.helper_heard(said)
     }
 
     fn helper(

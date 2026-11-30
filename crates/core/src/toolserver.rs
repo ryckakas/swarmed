@@ -680,20 +680,10 @@ fn report_hook(mut input: impl Read, link: &Link) {
     let mut given = String::new();
     input.read_to_string(&mut given).ok();
     let given: Value = serde_json::from_str(&given).unwrap_or_default();
-    let arguments = hook_heard(&given);
+    let arguments = crate::agent::hook_said(&given);
     if !link.socket.as_os_str().is_empty() {
         ask_core(link, HELPER_HOOK, &arguments).ok();
     }
-}
-
-/// What of a hook's input is told to the core.
-fn hook_heard(given: &Value) -> Value {
-    let field = |key: &str| given.get(key).and_then(Value::as_str);
-    json!({
-        "event": field("hook_event_name"),
-        "notification": field("notification_type"),
-        "tool": field("tool_name"),
-    })
 }
 
 fn serve(input: impl BufRead, mut output: impl Write, link: &Link) -> std::io::Result<()> {
@@ -798,21 +788,8 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_passes_on_which_it_is_and_nothing_of_what_it_was_given() {
-        let given = json!({
-            "hook_event_name": "PreToolUse",
-            "tool_name": "AskUserQuestion",
-            "tool_input": { "questions": ["the card number?"] },
-            "prompt": "what the user typed",
-            "transcript_path": "/Users/someone/.claude/projects/x.jsonl",
-            "session_id": "abc",
-        });
-        let heard = hook_heard(&given);
-        assert_eq!(
-            heard,
-            json!({ "event": "PreToolUse", "notification": null, "tool": "AskUserQuestion" })
-        );
-        // Without a core to tell, a hook says nothing and does not fail.
+    fn a_hook_without_a_core_to_tell_says_nothing_and_is_offered_to_no_agent() {
+        let given = json!({ "hook_event_name": "Stop", "prompt": "what the user typed" });
         report_hook(given.to_string().as_bytes(), &Link::default());
         assert!(!serves(HELPER_HOOK), "no agent is offered it");
     }

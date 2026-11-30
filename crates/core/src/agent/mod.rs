@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
+pub(crate) use self::claude::hook_said;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub use self::fake::FakeBackend;
 use crate::error::Result;
@@ -1213,6 +1214,14 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
         false
     }
 
+    /// What one of an interactive helper's hooks says of its work (`helpers.rs`), read from
+    /// what Swarmed's tool server passed on of it, which `hook_said` picked out of the hook's
+    /// input. `None` for a hook that says nothing Swarmed follows, or an agent with no helpers.
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        let _: &Value = said;
+        None
+    }
+
     /// What runs an interactive helper (`helpers.rs`) on this agent: the agent with its own
     /// screen, started with all `spec` holds and `prompt` as its first message, running `hook`
     /// on each of its hooks that says how its work stands. `None` for an agent that has no
@@ -1221,6 +1230,21 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
         let _: (&SessionSpec, &str, &str) = (spec, prompt, hook);
         None
     }
+}
+
+/// What one of an interactive helper's hooks says of its work (`helpers.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperHeard {
+    /// It started: anything asked before it, such as trusting the folder, is answered.
+    Started,
+    /// A turn began, with a message the user typed or the first prompt.
+    TurnBegan,
+    /// It works on, a tool having run.
+    Works,
+    /// It waits for the user: a permission prompt, a question or a plan to approve.
+    Waits,
+    /// Its turn ended, or it has been waiting at its prompt long enough to say so.
+    TurnEnded,
 }
 
 /// What starts an interactive helper in a terminal: a program with its arguments and the

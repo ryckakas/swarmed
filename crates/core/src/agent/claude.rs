@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, HelperLaunch, McpServerInfo, Namer, Naming,
+    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo, Namer, Naming,
     PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision, UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -309,6 +309,43 @@ fn helper_hooks(command: &str) -> String {
     .to_string()
 }
 
+/// What of one of its hooks' input, `given`, Swarmed's tool server passes on to the core: the
+/// hook's name, and for a notification its kind and for a tool its name. Nothing else: not the
+/// prompt, a tool's input, or where the transcript is.
+pub(crate) fn hook_said(given: &Value) -> Value {
+    let field = |key: &str| given.get(key).and_then(Value::as_str);
+    json!({
+        "event": field("hook_event_name"),
+        "notification": field("notification_type"),
+        "tool": field("tool_name"),
+    })
+}
+
+/// What a hook says of a helper's work, from what `hook_said` passed on of it. Hooks
+/// `helper_hooks` does not ask for, and kinds Swarmed does not know, say nothing.
+fn hook_heard(said: &Value) -> Option<HelperHeard> {
+    let word = |key: &str| said.get(key).and_then(Value::as_str);
+    match word("event")? {
+        "SessionStart" => Some(HelperHeard::Started),
+        "UserPromptSubmit" => Some(HelperHeard::TurnBegan),
+        "PermissionRequest" => Some(HelperHeard::Waits),
+        // Its question and its plan are put to the user on its screen.
+        "PreToolUse" => matches!(word("tool"), Some("AskUserQuestion" | "ExitPlanMode"))
+            .then_some(HelperHeard::Waits),
+        "PostToolUse" | "PostToolUseFailure" => Some(HelperHeard::Works),
+        "Notification" => match word("notification")? {
+            "permission_prompt" | "elicitation_dialog" | "elicitation_url_dialog" => {
+                Some(HelperHeard::Waits)
+            }
+            // A turn the user stopped runs no `Stop` hook: this says it is over.
+            "idle_prompt" => Some(HelperHeard::TurnEnded),
+            _ => None,
+        },
+        "Stop" | "StopFailure" => Some(HelperHeard::TurnEnded),
+        _ => None,
+    }
+}
+
 /// What the files written for an agent are called, before a number that tells them apart.
 const PRIVATE_FILE_PREFIX: &str = "swarmed-mcp-";
 
@@ -430,6 +467,10 @@ impl AgentBackend for ClaudeBackend {
 
     fn offers_helpers(&self) -> bool {
         true
+    }
+
+    fn helper_heard(&self, said: &Value) -> Option<HelperHeard> {
+        hook_heard(said)
     }
 
     fn helper(&self, spec: &SessionSpec, prompt: &str, hook: &str) -> Option<Result<HelperLaunch>> {
@@ -2292,6 +2333,55 @@ mod tests {
         );
         drop(launch);
         assert!(!file.exists(), "removed with the helper");
+    }
+
+    #[test]
+    fn a_hook_passes_on_which_it_is_and_nothing_of_what_it_was_given() {
+        let given = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": { "questions": ["the card number?"] },
+            "prompt": "what the user typed",
+            "transcript_path": "/Users/someone/.claude/projects/x.jsonl",
+            "session_id": "abc",
+        });
+        assert_eq!(
+            hook_said(&given),
+            json!({ "event": "PreToolUse", "notification": null, "tool": "AskUserQuestion" })
+        );
+    }
+
+    #[test]
+    fn each_hook_swarmed_asks_for_says_how_the_work_stands() {
+        let heard = |event: &str, notification: Option<&str>, tool: Option<&str>| {
+            hook_heard(&json!({ "event": event, "notification": notification, "tool": tool }))
+        };
+        assert_eq!(
+            heard("SessionStart", None, None),
+            Some(HelperHeard::Started)
+        );
+        assert_eq!(
+            heard("UserPromptSubmit", None, None),
+            Some(HelperHeard::TurnBegan)
+        );
+        let prompt = heard("PermissionRequest", None, Some("Bash"));
+        assert_eq!(prompt, Some(HelperHeard::Waits));
+        let asks = heard("PreToolUse", None, Some("AskUserQuestion"));
+        assert_eq!(asks, Some(HelperHeard::Waits));
+        assert_eq!(heard("PreToolUse", None, Some("Bash")), None);
+        assert_eq!(
+            heard("PostToolUse", None, Some("Bash")),
+            Some(HelperHeard::Works)
+        );
+        let notified = heard("Notification", Some("permission_prompt"), None);
+        assert_eq!(notified, Some(HelperHeard::Waits));
+        let idle = heard("Notification", Some("idle_prompt"), None);
+        assert_eq!(idle, Some(HelperHeard::TurnEnded));
+        assert_eq!(heard("Notification", Some("auth_success"), None), None);
+        assert_eq!(heard("Notification", None, None), None);
+        assert_eq!(heard("Stop", None, None), Some(HelperHeard::TurnEnded));
+        assert_eq!(heard("SessionEnd", None, None), None);
+        assert_eq!(hook_heard(&json!({})), None);
     }
 
     #[test]
