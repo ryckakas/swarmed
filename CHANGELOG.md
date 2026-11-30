@@ -60,6 +60,15 @@ notice adds its line under Unreleased.
   mode, where before it was left in the mode it was in, so that leaving plan mode never leaves it
   planning. Swarmed allows every request it sends, as before.
 
+### Fixed
+
+- **Worker replies left waiting by a long orchestrator turn.** An agent that kept one turn
+  open while it polled its workers never got their replies, which wait in its queue until
+  the turn ends. `list_sessions` and `read_session` now end by telling the agent how many
+  messages wait in its own queue and from whom, never their text, and agents are told to end
+  their turn when only workers' work remains. Messages still arrive only when a turn ends,
+  one at a time.
+
 ## [0.4.16] - 2026-11-29
 
 ### Added

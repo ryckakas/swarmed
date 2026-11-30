@@ -15,6 +15,13 @@
 //! starts. Each listener owns a private temporary directory and gives its socket address to
 //! the helpers of sessions started here. Older versions sweep only top-level socket files.
 //! Requests and answers are newline-delimited JSON.
+//!
+//! A message to a busy session waits in its queue until its turn ends (`queue.rs`): no tool
+//! takes it out, and no turn is interrupted for it. So that an agent that looks at its workers
+//! during a long turn learns that their replies wait for it, what `list_sessions` and
+//! `read_session` answer ends with how many messages wait in the caller's own queue and from
+//! whom (`Core::queue_notice`), never with their text. The notice is added where the tools are
+//! called (`with_waiting`), so `peer_sessions` and `peer_digest` stay what other readers get.
 
 use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
@@ -97,6 +104,12 @@ and made when the user accepts them.
 - `set_mark`: put a colour and a few words on your own session in the sidebar, when the user, \
 a skill or a prompt asks for one, such as green once a check has passed. It stays until the \
 user writes to you again.
+
+When only other sessions' work remains, end your turn with a brief status. Their messages \
+start your next turn automatically. Do not sleep, poll or keep a tool running to wait for \
+them: staying in a turn holds up queued messages. Ending that turn is how you keep following \
+the work, even though the overall task is not finished. `list_sessions` and `read_session` \
+tell you when messages wait for you: they arrive only once your turn ends.
 
 Use these when they help the user's task, not as a matter of course. A session or task you \
 start costs the user money like any other.";
@@ -1123,15 +1136,26 @@ impl Core {
         ))
     }
 
+    /// What a tool answered session `from`, and after it what waits in `from`'s own queue,
+    /// if anything does ([`Core::queue_notice`]): `read` is the session it just read.
+    fn with_waiting(&self, from: i64, read: Option<i64>, answer: String) -> Result<String> {
+        Ok(match self.queue_notice(from, read)? {
+            Some(notice) => format!("{answer}\n\n({notice})"),
+            None => answer,
+        })
+    }
+
     fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
         let number = |key: &str| arguments.get(key).and_then(Value::as_i64);
         let word = |key: &str| arguments.get(key).and_then(Value::as_str);
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
         match tool {
-            "list_sessions" => self.peer_sessions(from),
+            "list_sessions" => self.with_waiting(from, None, self.peer_sessions(from)?),
             "read_session" => {
                 let count = |key: &str| number(key).and_then(|n| usize::try_from(n).ok());
-                self.peer_digest(from, other()?, count("messages"), count("from"))
+                let read = other()?;
+                let said = self.peer_digest(from, read, count("messages"), count("from"))?;
+                self.with_waiting(from, Some(read), said)
             }
             "send_message" => {
                 let text = word("text").unwrap_or_default();

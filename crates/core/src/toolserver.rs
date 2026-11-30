@@ -137,7 +137,8 @@ fn local_tools() -> Value {
             it runs on, and its title. Use it to see who else is at work, and who works for \
             you, before reading from or writing to another session. After them come the \
             sessions you started that work for you and are closed, marked closed and with who \
-            closed them, which send_message can reopen.",
+            closed them, which send_message can reopen. Ends by naming who has messages \
+            waiting for you, if any.",
         "inputSchema": { "type": "object", "properties": {} },
     },
     read_session_tool(),
@@ -335,7 +336,7 @@ fn read_session_tool() -> Value {
         "title": "Read another session's latest messages",
         "description": "Returns what was last said in another session, by the user and by \
             its agent, oldest first, after who works with it. Tool calls and their output are \
-            left out.",
+            left out. Ends by naming who has messages waiting for you, if any.",
         "inputSchema": {
             "type": "object",
             "properties": {
