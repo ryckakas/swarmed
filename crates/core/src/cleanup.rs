@@ -97,6 +97,9 @@ pub struct CleanupItem {
     /// no folder is ever deleted for one.
     #[serde(skip)]
     record: bool,
+    /// For a task put away, its id: the task is read again by it just before it is removed.
+    #[serde(skip)]
+    task_id: Option<i64>,
 }
 
 /// What can be cleaned up, kind by kind, as of when it was asked.
@@ -284,24 +287,47 @@ impl Core {
     }
 
     /// Removes a listed task put away as the setting that removes them does: forced, with its
-    /// branch, which is kept where commits on it exist nowhere else. Every front end hears of
-    /// it, and what the removal passed over is returned with the task's name, to be said.
+    /// branch, which is kept where commits on it exist nowhere else. Kept if it changed since it
+    /// was listed (`put_away_still`). Every front end hears of it, and what the removal passed
+    /// over is returned with the task's name, to be said.
     async fn remove_put_away(
         &self,
         item: &CleanupItem,
     ) -> std::result::Result<Vec<String>, String> {
-        let task = item.task.as_deref().ok_or("it names no task")?;
+        let still = self
+            .put_away_still(item)
+            .map_err(|error| error.to_string())?;
+        let Some((project, task)) = still else {
+            return Err("it was brought back, or work went on in it, since it was listed".into());
+        };
         let options = RemoveOptions {
             force: true,
             delete_branch: true,
         };
-        let removal = self.task_remove(&item.project, task, options, &hooks::discard);
+        let removal = self.task_remove(&project.name, &task.name, options, &hooks::discard);
         let removed = removal.await;
         // Even one that failed may have gone part of the way, archived before what failed.
         self.live.publish_apart(AgentEvent::TreeChanged);
         let notes = removed.map_err(|error| error.to_string())?;
-        let said = |note: String| format!("{} / {task}: {note}", item.project);
+        let said = |note: String| format!("{} / {}: {note}", project.name, task.name);
         Ok(notes.into_iter().map(said).collect())
+    }
+
+    /// The task put away that `item` was listed for, as it is now, with its repository; `None`
+    /// once it is another task of that name, not put away, or work goes on in it. Read just
+    /// before it goes: the removals before it each run their `teardown`, which takes a while,
+    /// and the task may be brought back or worked on meanwhile.
+    fn put_away_still(&self, item: &CleanupItem) -> Result<Option<(Project, Task)>> {
+        let (Some(id), Some(name)) = (item.task_id, item.task.as_deref()) else {
+            return Ok(None);
+        };
+        let project = self.project(&item.project)?;
+        let now = self.store().task_by_name(project.id, name)?;
+        let Some(task) = now.filter(|task| task.id == id && task.done_at.is_some()) else {
+            return Ok(None);
+        };
+        let works = self.works_on(&task, &self.sessions_run_elsewhere())?;
+        Ok((!works).then_some((project, task)))
     }
 
     /// What every project's removals moved aside and is still there.
@@ -568,6 +594,7 @@ impl Core {
             at_risk: false,
             path: Some(path.clone()),
             record: false,
+            task_id: None,
         };
         Ok(Some((item, vec![path])))
     }
@@ -683,6 +710,7 @@ fn removed_item(project: &str, path: PathBuf) -> Measured {
         at_risk: false,
         path: Some(path.clone()),
         record: false,
+        task_id: None,
     };
     (item, vec![path])
 }
@@ -790,6 +818,7 @@ fn put_away_item(project: String, task: Task, fate: Fate) -> CleanupItem {
         at_risk,
         path: Some(task.worktree_path),
         record: false,
+        task_id: Some(task.id),
     }
 }
 
@@ -878,6 +907,7 @@ fn branch_item(project: &str, branch: &RemovedBranch, only_here: Result<u32>) ->
         at_risk,
         path: None,
         record: false,
+        task_id: None,
     }
 }
 
@@ -994,6 +1024,7 @@ fn stale_folder_item(project: &str, folder: PathBuf, risk: Option<String>) -> Me
         since: changed_at(&folder),
         path: Some(folder.clone()),
         record: false,
+        task_id: None,
     };
     (item, vec![folder])
 }
@@ -1011,6 +1042,7 @@ fn record_item(project: &str, path: PathBuf) -> Measured {
         at_risk: false,
         path: Some(path),
         record: true,
+        task_id: None,
     };
     (item, vec![])
 }
@@ -1068,6 +1100,7 @@ fn snapshot_item(project: &str, found: SnapshotFolders) -> Measured {
         at_risk: false,
         path: None,
         record: false,
+        task_id: None,
     };
     (item, found.folders)
 }
@@ -1086,6 +1119,7 @@ fn checkpoint_item(project: Option<String>, task: Option<Task>, path: PathBuf) -
         at_risk: false,
         path: Some(path.clone()),
         record: false,
+        task_id: None,
     };
     (item, vec![path])
 }
@@ -1177,6 +1211,7 @@ mod tests {
             at_risk,
             path: None,
             record: false,
+            task_id: None,
         }
     }
 

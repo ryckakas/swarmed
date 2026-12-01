@@ -565,3 +565,43 @@ async fn tasks_put_away_are_removed_with_their_branch_and_work_goes_only_when_na
     let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
     assert_eq!(left, ["current"]);
 }
+
+/// Waits until something is at `path`.
+async fn until_there(path: &Path) {
+    while !path.exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_task_put_away_brought_back_while_others_go_is_kept() {
+    let fx = fixture();
+    // The first removal's teardown says it began, then takes a while.
+    let begun = fx.paths.data_dir.join("tearing-down");
+    let teardown = format!("touch '{}' && sleep 1", begun.display());
+    write_config(&fx, &format!("[hooks]\nteardown = {teardown:?}\n"));
+    let core = core_with_project(&fx).await;
+    for name in ["first", "back"] {
+        new_task(&core, name).await;
+        put_away(&core, name).await;
+    }
+
+    // Brought back while the first one is torn down, after both were listed.
+    let bring_back = async {
+        until_there(&begun).await;
+        core.task_undone("demo", "back").expect("brings back");
+    };
+    let cleaning = core.cleanup_clean(CleanupKind::PutAway, None, None);
+    let (cleaned, ()) = tokio::join!(cleaning, bring_back);
+    let cleaned = cleaned.expect("cleans");
+    assert_eq!(cleaned.deleted, ["demo:first"]);
+    assert_eq!(cleaned.kept.len(), 1, "{cleaned:?}");
+    assert_eq!(cleaned.kept[0].key, "demo:back");
+    assert!(
+        cleaned.kept[0].reason.contains("brought back"),
+        "{cleaned:?}"
+    );
+    let left = core.tasks("demo", false).expect("lists");
+    let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
+    assert_eq!(left, ["back"]);
+}
