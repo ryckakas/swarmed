@@ -33,7 +33,7 @@ use crate::snapshots::SnapshotFolders;
 use crate::store::{Project, RemovedBranch, Task};
 use crate::tasks::REMOVED;
 use crate::usage::folder_bytes;
-use crate::{Core, RemoveOptions, git, hooks, lock};
+use crate::{Core, git, lock};
 
 /// A kind of thing a clean-up deletes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -286,10 +286,10 @@ impl Core {
         Ok(idle)
     }
 
-    /// Removes a listed task put away as the setting that removes them does: forced, with its
-    /// branch, which is kept where commits on it exist nowhere else. Kept if it changed since it
-    /// was listed (`put_away_still`). Every front end hears of it, and what the removal passed
-    /// over is returned with the task's name, to be said.
+    /// Removes a listed task put away as the setting that removes them does, with the same
+    /// `remove_done`: forced, with its branch, which is kept where commits on it exist nowhere
+    /// else. Kept if it changed since it was listed (`put_away_still`). Every front end hears
+    /// of it, and what the removal passed over is returned with the task's name, to be said.
     async fn remove_put_away(
         &self,
         item: &CleanupItem,
@@ -300,15 +300,11 @@ impl Core {
         let Some((project, task)) = still else {
             return Err("it was brought back, or work went on in it, since it was listed".into());
         };
-        let options = RemoveOptions {
-            force: true,
-            delete_branch: true,
-        };
-        let removal = self.task_remove(&project.name, &task.name, options, &hooks::discard);
-        let removed = removal.await;
-        // Even one that failed may have gone part of the way, archived before what failed.
+        let removed = self.remove_done(&project, &task).await;
+        // Even one that failed may have gone part of the way.
         self.live.publish_apart(AgentEvent::TreeChanged);
-        let notes = removed.map_err(|error| error.to_string())?;
+        let said = |error: Error| error.to_string();
+        let notes = removed.map_err(said)?.map_err(said)?;
         let said = |note: String| format!("{} / {}: {note}", project.name, task.name);
         Ok(notes.into_iter().map(said).collect())
     }
