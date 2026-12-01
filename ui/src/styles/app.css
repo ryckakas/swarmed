@@ -8374,7 +8374,8 @@ kbd {
 }
 
 .mcp-group[open] .mcp-group-fold,
-.builtin-mcp[open] .mcp-group-fold {
+.builtin-mcp[open] .mcp-group-fold,
+.model-fold[open] .mcp-group-fold {
     transform: rotate(90deg);
 }
 
@@ -8982,6 +8983,21 @@ kbd {
     padding-bottom: var(--space-2);
 }
 
+/* An agent's models, folded under how many there are and which is the default. */
+.model-fold summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    cursor: default;
+    list-style: none;
+}
+
+.model-fold summary::-webkit-details-marker {
+    display: none;
+}
+
 .model-chips {
     display: flex;
     flex-wrap: wrap;
@@ -8989,6 +9005,11 @@ kbd {
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+/* Spaced by a margin, not a grid, which not every engine lays a `<details>` out as. */
+.model-fold .model-chips {
+    margin-top: var(--space-1);
 }
 
 .model-chip {
@@ -9002,7 +9023,7 @@ kbd {
     font-size: var(--text-xs);
 }
 
-.model-chip button {
+.model-remove {
     width: 18px;
     height: 18px;
     border: 0;
@@ -9013,9 +9034,45 @@ kbd {
     line-height: 1;
 }
 
-.model-chip button:hover,
-.model-chip button:focus-visible {
+.model-remove:hover,
+.model-remove:focus-visible {
     background: var(--line);
+    color: var(--text);
+}
+
+/* The model sessions start on when they pick none, where Swarmed decides it. */
+.model-chip-default {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+/* A chip with no button that takes its model out keeps as much room on the right as on the left. */
+.model-chip:not(:has(.model-remove)) {
+    padding-right: var(--space-2);
+}
+
+.model-default-mark {
+    padding-left: var(--space-1);
+    color: var(--muted);
+    font-family: var(--font-ui);
+}
+
+.model-chip:has(.model-remove) .model-default-mark {
+    padding-right: var(--space-1);
+}
+
+/* Any other model, made the default by a click: pointing at it changes only its colour. */
+.model-pick {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.model-pick:hover,
+.model-pick:focus-visible {
     color: var(--text);
 }
 

@@ -259,14 +259,29 @@ describe("the mock's agent setup", () => {
     it("installs an agent, then lets its models be chosen", async () => {
         const api = createMockApi();
         const setups = await api.agentSetups();
-        expect(setups.map((setup) => setup.id)).toEqual(["claude", "codex", "opencode"]);
+        expect(setups.map((setup) => setup.id)).toEqual(["claude", "codex", "opencode", "cursor"]);
         expect(setups[2]?.installed).toBeNull();
         const installed = await api.agentInstall("opencode");
         expect(installed.configured).toBe(true);
         const chosen = await api.agentConfigure("opencode", ["openrouter/x-ai/grok-4.7"]);
         expect(chosen.models).toEqual(["openrouter/x-ai/grok-4.7"]);
+        expect(chosen.default_model).toBe("openrouter/x-ai/grok-4.7");
         // Asked again without naming models, the choice stands.
         expect((await api.agentConfigure("opencode", null)).models).toEqual(chosen.models);
+    });
+
+    it("lets Cursor's default be chosen, and keeps it when its models are read again", async () => {
+        const api = createMockApi();
+        const cursor = (await api.agentSetups()).find((setup) => setup.id === "cursor");
+        expect(cursor?.default_model).toBe("auto");
+        const chosen = await api.agentDefaultModel("cursor", "gpt-6.2-sol");
+        const others = (cursor?.models ?? []).filter((model) => model !== "gpt-6.2-sol");
+        expect(chosen.models).toEqual(["gpt-6.2-sol", ...others]);
+        expect(chosen.default_model).toBe("gpt-6.2-sol");
+        expect((await api.agentModelsRefresh("cursor")).models).toEqual(chosen.models);
+        await expect(api.agentDefaultModel("cursor", "nope")).rejects.toThrow();
+        // Codex keeps its own default: there is none to choose.
+        await expect(api.agentDefaultModel("codex", "gpt-6.2-sol")).rejects.toThrow();
     });
 });
 

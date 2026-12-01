@@ -227,6 +227,8 @@ export interface Api {
     agentConfigure(id: string, models: string[] | null): Promise<AgentSetup>;
     /** Asks an agent that knows its own models which ones it offers, and offers those. */
     agentModelsRefresh(id: string): Promise<AgentSetup>;
+    /** Makes `model` what a session on the agent that picks none runs on, listing it first. */
+    agentDefaultModel(id: string, model: string): Promise<AgentSetup>;
     /** Every model OpenRouter offers right now, named as agents take them. */
     openrouterModels(): Promise<string[]>;
     /** Lets the user choose files to point an agent at; empty if they cancelled. */

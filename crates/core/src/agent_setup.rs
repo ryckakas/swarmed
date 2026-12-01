@@ -5,6 +5,12 @@
 //! Only agents listed in [`KNOWN`] can be set up from here. Each is installed by a command a
 //! front end shows the user before it is run. Signing in to an agent's account is never done
 //! from here: that stays between the user and the agent's own program.
+//!
+//! Where Swarmed decides what a session that picks no model runs on (`picks_first`), that
+//! default is the first model in the agent's entry. The user chooses it by moving another to
+//! the front (`agent_default_model`), and reading the agent's models again keeps it there
+//! while the agent still offers it. It has no key of its own, so that a Swarmed of another
+//! version sharing the data directory reads the same default from the same file.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +20,7 @@ use toml::{Table, Value};
 
 use crate::Core;
 use crate::agent_models;
-use crate::agents::{Agents, CLAUDE};
+use crate::agents::{Agents, CLAUDE, picks_first};
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 
@@ -219,6 +225,10 @@ pub struct AgentSetup {
     pub configured: bool,
     /// The models offered for it.
     pub models: Vec<String>,
+    /// What a session on it that picks no model runs on, where Swarmed decides that: the first
+    /// of `models`, which the user chooses (`agent_default_model`). `None` where the agent's
+    /// own default is used.
+    pub default_model: Option<String>,
     /// The command that installs it, to show before it is run.
     pub install_command: String,
     /// How the user signs in to it, which is never done from Swarmed.
@@ -316,6 +326,15 @@ fn write_env(entry: &mut Table, env: &[(&str, &str)]) {
     }
 }
 
+/// `models` with `model` moved to the front, the others in their order; as they were if
+/// `model` is not among them.
+fn put_first(mut models: Vec<String>, model: &str) -> Vec<String> {
+    if let Some(at) = models.iter().position(|listed| listed == model) {
+        models[..=at].rotate_right(1);
+    }
+    models
+}
+
 /// The model ids in OpenRouter's answer, each with the prefix agents name the provider by.
 fn openrouter_ids(answer: &str) -> Vec<String> {
     let parsed: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
@@ -358,6 +377,8 @@ impl Core {
             let name = |model: &Value| model.as_str().map(String::from);
             models.iter().filter_map(name).collect::<Vec<String>>()
         };
+        let models = models.map_or_else(Vec::new, named);
+        let first_is_default = picks_first(agent.id, &self.paths.opencode_config_dir);
         let installed = find_program(agent.program, &self.tool_dirs);
         AgentSetup {
             id: agent.id.to_string(),
@@ -365,7 +386,8 @@ impl Core {
             about: agent.about.to_string(),
             configured: entry.is_some() || (agent.built_in && installed.is_some()),
             installed,
-            models: models.map_or_else(Vec::new, named),
+            default_model: models.first().filter(|_| first_is_default).cloned(),
+            models,
             install_command: agent.install.shown(),
             sign_in: agent.sign_in.to_string(),
             built_in: agent.built_in,
@@ -413,7 +435,8 @@ impl Core {
     }
 
     /// Asks an agent that knows its own models which ones it offers, and offers those from now
-    /// on. For any other agent nothing changes. It is asked with what a session on it is
+    /// on, in its order, but for the default the user chose, which stays first while it is
+    /// offered. For any other agent nothing changes. It is asked with what a session on it is
     /// started with: its own variables and the stored API keys (`key_env`), one of which may
     /// be how the user signed in to it.
     pub async fn agent_models_refresh(&self, id: &str) -> Result<AgentSetup> {
@@ -437,7 +460,38 @@ impl Core {
                 agent: agent.name.to_string(),
                 reason: format!("its models could not be read: {reason}"),
             })?;
+        let config = read_config(&self.paths.agents_config())?;
+        let models = match self.setup_of(agent, &config).default_model {
+            Some(chosen) => put_first(models, &chosen),
+            None => models,
+        };
         self.agent_configure(id, Some(models))
+    }
+
+    /// Makes `model` what a session on agent `id` that picks no model runs on, by listing it
+    /// first: only for an agent whose default Swarmed decides (`AgentSetup::default_model`),
+    /// and only a model offered for it. The other models keep their order.
+    pub fn agent_default_model(&self, id: &str, model: &str) -> Result<AgentSetup> {
+        let agent = known(id)?;
+        let refused = |reason: String| Error::Install {
+            agent: agent.name.to_string(),
+            reason,
+        };
+        if !picks_first(agent.id, &self.paths.opencode_config_dir) {
+            return Err(refused(
+                "a session that picks no model runs on its own default, which is not Swarmed's \
+                 to choose"
+                    .to_string(),
+            ));
+        }
+        let config = read_config(&self.paths.agents_config())?;
+        let models = self.setup_of(agent, &config).models;
+        if !models.iter().any(|offered| offered == model) {
+            return Err(refused(format!(
+                "`{model}` is not among the models offered for it"
+            )));
+        }
+        self.agent_configure(id, Some(put_first(models, model)))
     }
 
     /// Writes a known agent's entry in `agents.toml` and puts it to use: where its executable
@@ -549,6 +603,19 @@ mod tests {
         for id in ["codex", "opencode", "antigravity", "grok", "goose"] {
             assert!(!plans_first(id), "{id}");
         }
+    }
+
+    #[test]
+    fn a_model_is_put_first_and_the_others_keep_their_order() {
+        let models = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let listed = models(&["auto", "gpt", "grok", "gemini"]);
+        assert_eq!(
+            put_first(listed.clone(), "grok"),
+            models(&["grok", "auto", "gpt", "gemini"])
+        );
+        assert_eq!(put_first(listed.clone(), "auto"), listed);
+        assert_eq!(put_first(listed.clone(), "gone"), listed);
+        assert_eq!(put_first(vec![], "grok"), Vec::<String>::new());
     }
 
     #[test]

@@ -260,6 +260,16 @@ pub(crate) fn agent_configure(
     Ok(core.agent_configure(&id, models)?)
 }
 
+/// Makes a model the one a session on the agent that picks none runs on.
+#[tauri::command]
+pub(crate) fn agent_default_model(
+    core: CoreState<'_>,
+    id: String,
+    model: String,
+) -> Command<AgentSetup> {
+    Ok(core.agent_default_model(&id, &model)?)
+}
+
 /// Asks an agent that knows its own models which ones it offers, and offers those.
 #[tauri::command]
 pub(crate) async fn agent_models_refresh(core: CoreState<'_>, id: String) -> Command<AgentSetup> {
