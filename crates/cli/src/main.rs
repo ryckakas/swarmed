@@ -73,10 +73,11 @@ enum Command {
     Usage,
     /// Show the last account usage figures, or explicitly refresh them through a session.
     Limits(limits::LimitsArgs),
-    /// List what removed tasks left behind, and the snapshots, or delete them: removed
-    /// worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, and
-    /// the checkpoints of tasks that are gone. Nothing of a current task, no remote branch and
-    /// no repository's own checkout is listed.
+    /// List tasks put away, what removed tasks left behind, and the snapshots, or delete them:
+    /// tasks put away, removed with their branch; removed worktrees not deleted yet, branches
+    /// of removed tasks, stale worktrees, snapshots, and the checkpoints of tasks that are gone.
+    /// Nothing of a task that is not put away, no remote branch and no repository's own
+    /// checkout is listed.
     Cleanup(cleanup::CleanupArgs),
     /// Keep what a task's setup produced, for new tasks of its environment to start from.
     Snapshot {
@@ -1120,8 +1121,10 @@ async fn usage(core: &Core) -> Result<()> {
         let size = worktree
             .bytes
             .map_or_else(|| "not measured".to_string(), bytes);
+        // A column more for a task put away, which `cleanup put-away` removes.
+        let done = if worktree.put_away { "\tput away" } else { "" };
         say(&format!(
-            "worktree\t{size}\t{}/{}",
+            "worktree\t{size}\t{}/{}{done}",
             worktree.project, worktree.task
         ));
     }

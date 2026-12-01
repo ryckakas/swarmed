@@ -109,11 +109,14 @@ swarmed task new shop monads                          # when it turns into work
 swarmed session fork 14 --into shop monads            # the whole conversation, in that task
 ```
 
-`swarmed cleanup` lists what removed tasks left behind, and the snapshots, one to a line: its
-kind, size, key, task and why it is there. `swarmed cleanup branches --delete` deletes every
-branch of a removed task that loses no work; one marked `at risk` goes only when its key is
-given, as in `swarmed cleanup branches --delete shop:jd/spike`. The kinds are `removed`,
-`branches`, `stale`, `snapshots`, `checkpoints` and `browsers`.
+`swarmed cleanup` lists tasks put away, what removed tasks left behind, and the snapshots, one
+to a line: its kind, size, key, task and why it is there. `swarmed cleanup branches --delete`
+deletes every branch of a removed task that loses no work; one marked `at risk` goes only when
+its key is given, as in `swarmed cleanup branches --delete shop:jd/spike`. `swarmed cleanup
+put-away --delete` removes every task put away whose removal loses no work, as `task rm --force
+--delete-branch` does, and prints what a removal kept, such as a branch with commits found
+nowhere else. The kinds are `put-away`, `removed`, `branches`, `stale`, `snapshots`,
+`checkpoints` and `browsers`. `swarmed usage` marks the worktrees of tasks put away.
 
 `session run` and `session send` print the conversation as it happens and ask on the terminal
 when the agent wants permission (`[y/N]`). Ctrl-C stops the turn, not the session. Typing `bg`
@@ -152,7 +155,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
-| `cleanup` | list or delete what removed tasks left behind, and snapshots: removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browser profiles of tasks that are gone |
+| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browser profiles of tasks that are gone |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it

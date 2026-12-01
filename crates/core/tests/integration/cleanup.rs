@@ -1,4 +1,5 @@
-//! Cleaning up what removed tasks left, and the snapshots, against real git repositories.
+//! Cleaning up tasks put away, what removed tasks left, and the snapshots, against real git
+//! repositories.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -462,4 +463,105 @@ async fn checkpoints_of_tasks_that_are_gone_are_listed_and_a_current_tasks_never
     assert!(!fx.paths.checkpoints(gone.id).exists());
     assert!(!unknown.exists());
     assert!(fx.paths.checkpoints(current.id).exists());
+}
+
+async fn put_away(core: &Core, name: &str) {
+    core.task_done("demo", name, false, &hooks::discard)
+        .await
+        .expect("test setup");
+}
+
+#[tokio::test]
+async fn tasks_put_away_are_removed_with_their_branch_and_work_goes_only_when_named() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let current = new_task(&core, "current").await;
+    let done = new_task(&core, "done").await;
+    let committed = new_task(&core, "committed").await;
+    commit(&committed.worktree_path, "work.txt");
+    let changed = new_task(&core, "changed").await;
+    std::fs::write(changed.worktree_path.join("draft.txt"), "draft").expect("test setup");
+    for name in ["done", "committed", "changed"] {
+        put_away(&core, name).await;
+    }
+
+    let usage = core.usage().await.expect("measures");
+    let mut shown: Vec<(&str, bool)> = usage
+        .worktrees
+        .iter()
+        .map(|worktree| (worktree.task.as_str(), worktree.put_away))
+        .collect();
+    shown.sort_unstable();
+    let expected = [
+        ("changed", true),
+        ("committed", true),
+        ("current", false),
+        ("done", true),
+    ];
+    assert_eq!(shown, expected);
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    let mut tasks: Vec<&str> = listed
+        .iter()
+        .filter_map(|item| item.task.as_deref())
+        .collect();
+    tasks.sort_unstable();
+    assert_eq!(tasks, ["changed", "committed", "done"]);
+    let of = |task: &str| {
+        let item = listed
+            .iter()
+            .find(|item| item.task.as_deref() == Some(task));
+        item.expect("listed").clone()
+    };
+    assert!(!of("done").at_risk);
+    assert_eq!(of("done").reason, "you put it away");
+    assert!(of("done").since.is_some() && of("done").bytes.is_some());
+    assert!(of("changed").at_risk);
+    assert!(
+        of("changed").reason.contains("never committed"),
+        "{listed:?}"
+    );
+    // Its branch stays, so nothing is lost: only said.
+    assert!(!of("committed").at_risk);
+    assert!(of("committed").reason.contains("its branch"), "{listed:?}");
+
+    // Asked for everything, what would lose work stays.
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, None, None)
+        .await
+        .expect("cleans");
+    let mut deleted = cleaned.deleted.clone();
+    deleted.sort_unstable();
+    assert_eq!(deleted, ["demo:committed", "demo:done"]);
+    assert!(!done.worktree_path.exists());
+    assert!(!has_branch(&fx.repo, &done.branch));
+    assert!(has_branch(&fx.repo, &committed.branch));
+    let said = cleaned
+        .notes
+        .iter()
+        .any(|note| note.starts_with("demo / committed: ") && note.contains(&committed.branch));
+    assert!(said, "{cleaned:?}");
+    assert!(changed.worktree_path.exists());
+    // Named on its own, it goes.
+    let named = ["demo:changed".to_string()];
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&named), Some(&named))
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, named);
+    assert!(!changed.worktree_path.exists());
+
+    // A task not put away is never listed, and stays.
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
+    assert!(current.worktree_path.exists());
+    let left = core.tasks("demo", false).expect("lists");
+    let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
+    assert_eq!(left, ["current"]);
 }

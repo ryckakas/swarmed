@@ -7,6 +7,7 @@ import { capitalized, type Words } from "./wording";
 
 /** Every kind, in the order the settings list them. */
 export const CLEANUP_KINDS: CleanupKind[] = [
+    "put_away",
     "removed",
     "branches",
     "stale",
@@ -29,8 +30,15 @@ const FOR_GOOD = "Deleting cannot be undone.";
 
 /** A kind's line and dialog, in the style's words. */
 export function kindWording(kind: CleanupKind, words: Words): KindWording {
-    const { task, tasks, worktrees, branches } = words.terms;
+    const { task, tasks, worktree, worktrees, branch, branches } = words.terms;
     switch (kind) {
+        case "put_away":
+            return {
+                label: `Put away ${tasks}`,
+                detail: `removed with their ${worktrees} and ${branches}`,
+                title: `Remove put away ${tasks}?`,
+                what: `Each is removed as Remove… does with its ${branch}: its ${worktree}, its browser, its checkpoints, its sessions and your notes on it go. Its ${branch} goes too, unless commits on it are found nowhere else; a copy on a remote always stays. One with uncommitted changes is listed apart, and goes only if you tick it. ${FOR_GOOD}`,
+            };
         case "removed":
             return {
                 label: `Removed ${worktrees}`,
@@ -108,26 +116,54 @@ export function shownAtRisk(items: CleanupItem[], keys: string[]): string[] {
     return items.filter((item) => item.at_risk && keys.includes(item.key)).map((item) => item.key);
 }
 
-/** What the dialog's button says. */
-export function deleteLabel(count: number, busy: boolean): string {
+/** What the dialog's button says: tasks put away are removed, the rest deleted. */
+export function deleteLabel(kind: CleanupKind, count: number, busy: boolean): string {
+    const [verb, doing] = kind === "put_away" ? ["Remove", "Removing…"] : ["Delete", "Deleting…"];
     if (busy) {
-        return "Deleting…";
+        return doing;
     }
-    return count === 0 ? "Delete" : `Delete ${count}`;
+    return count === 0 ? verb : `${verb} ${count}`;
 }
 
-/** What could not be deleted, each with why; `null` when everything asked for went. */
+/**
+ * What could not be deleted, each with why, and what did not go as set up on the way; `null`
+ * when everything asked for went as it should.
+ */
 export function keptNote(cleaned: Cleaned): string | null {
-    if (cleaned.kept.length === 0) {
-        return null;
-    }
     const each = cleaned.kept.map((kept) => `${kept.name} (${kept.reason})`);
-    return `Not deleted: ${each.join("; ")}.`;
+    const said = [
+        each.length > 0 ? `Not deleted: ${each.join("; ")}.` : null,
+        cleaned.notes.length > 0
+            ? `Not everything went as set up: ${cleaned.notes.join("; ")}.`
+            : null,
+    ];
+    const lines = said.filter((line) => line !== null);
+    return lines.length === 0 ? null : lines.join(" ");
+}
+
+/**
+ * The tasks a clean-up removed, by repository and name, so that what the window keeps of them
+ * is forgotten: only tasks put away are, of what was listed and deleted.
+ */
+export function removedTasks(
+    kind: CleanupKind,
+    items: CleanupItem[],
+    cleaned: Cleaned,
+): { project: string; task: string }[] {
+    if (kind !== "put_away") {
+        return [];
+    }
+    return items.flatMap((item) =>
+        item.task !== null && cleaned.deleted.includes(item.key)
+            ? [{ project: item.project, task: item.task }]
+            : [],
+    );
 }
 
 /** What an item is called in the dialog's list. */
 export function itemTitle(kind: CleanupKind, item: CleanupItem): string {
     switch (kind) {
+        case "put_away":
         case "removed":
             return `${item.project} / ${item.task ?? item.name}`;
         case "snapshots":
@@ -149,6 +185,7 @@ export function itemDetail(kind: CleanupKind, item: CleanupItem, now: number): s
 
 /** What `since` means for each kind. */
 const SINCE: Record<CleanupKind, string> = {
+    put_away: "done",
     removed: "removed",
     branches: "removed",
     stale: "changed",
@@ -159,7 +196,9 @@ const SINCE: Record<CleanupKind, string> = {
 
 /** The task an item was, or was taken from. */
 function origin(kind: CleanupKind, item: CleanupItem): string | null {
-    if (item.task === null || kind === "removed" || kind === "checkpoints" || kind === "browsers") {
+    // Those named by their task in their title say it there.
+    const named: CleanupKind[] = ["put_away", "removed", "checkpoints", "browsers"];
+    if (item.task === null || named.includes(kind)) {
         return null;
     }
     return kind === "snapshots" ? `from ${item.task}` : `of ${item.task}`;

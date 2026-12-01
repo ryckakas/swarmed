@@ -1,6 +1,11 @@
-//! Clean-up: what removed tasks left behind, and the snapshots, listed and deleted on request.
+//! Clean-up: tasks put away, what removed tasks left behind, and the snapshots, listed and
+//! deleted on request.
 //!
-//! Six kinds of thing are listed:
+//! Seven kinds of thing are listed:
+//! - tasks put away (`put_away.rs`), which are removed as the user's forced Remove… with the
+//!   branch removes them, and as `Settings::put_away_remove_days` does some days later: their
+//!   worktree, browser and checkpoints go, and their branch where nothing on it would be lost.
+//!   One that work goes on in, as that setting counts it, is not listed;
 //! - removed tasks' worktrees that are not deleted yet, in each project's [`REMOVED`] folder;
 //! - the branches of removed tasks that Swarmed made for them and that are still there;
 //! - stale worktrees: folders beside the tasks' own that no task owns, and git's records of
@@ -9,8 +14,8 @@
 //! - the checkpoints of tasks that are gone, which their removal did not delete;
 //! - the browser profiles of tasks that are gone.
 //!
-//! Nothing of a current task, no remote branch, no branch Swarmed did not make and no
-//! repository's own checkout is ever listed. What would lose work found nowhere else is
+//! Nothing of a task that is not put away, no remote branch, no branch Swarmed did not make and
+//! no repository's own checkout is ever listed. What would lose work found nowhere else is
 //! listed as at risk, and deleted only when it is named on its own. Deleting lists again
 //! first, and deletes only what is still listed: much can change while the user reads.
 
@@ -21,17 +26,21 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
+use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
+use crate::put_away::DoneWhy;
 use crate::snapshots::SnapshotFolders;
 use crate::store::{Project, RemovedBranch, Task};
 use crate::tasks::REMOVED;
 use crate::usage::folder_bytes;
-use crate::{Core, git, lock};
+use crate::{Core, RemoveOptions, git, hooks, lock};
 
 /// A kind of thing a clean-up deletes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CleanupKind {
+    /// Tasks put away, removed with their branch.
+    PutAway,
     /// Removed tasks' worktrees that are not deleted yet, or could not be.
     Removed,
     /// Branches Swarmed made for tasks that are removed, kept when they were.
@@ -49,7 +58,8 @@ pub enum CleanupKind {
 
 impl CleanupKind {
     /// Every kind, in the order they are shown.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
+        Self::PutAway,
         Self::Removed,
         Self::Branches,
         Self::Stale,
@@ -92,6 +102,8 @@ pub struct CleanupItem {
 /// What can be cleaned up, kind by kind, as of when it was asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Cleanup {
+    /// Tasks put away.
+    pub put_away: Vec<CleanupItem>,
     /// Removed tasks' worktrees that are not deleted yet.
     pub removed: Vec<CleanupItem>,
     /// Branches of removed tasks.
@@ -124,13 +136,35 @@ pub struct Cleaned {
     pub deleted: Vec<String>,
     /// What was not, each with why.
     pub kept: Vec<NotCleaned>,
+    /// What did not go as set up on the way, each to be said: for a task put away, what its
+    /// removal passed over or kept, such as its branch.
+    pub notes: Vec<String>,
+}
+
+impl Cleaned {
+    /// Notes what deleting `item` came to: deleted, with what is to be said of it, or kept,
+    /// with why.
+    fn took(&mut self, item: &CleanupItem, done: std::result::Result<Vec<String>, String>) {
+        match done {
+            Ok(notes) => {
+                self.deleted.push(item.key.clone());
+                self.notes.extend(notes);
+            }
+            Err(reason) => self.kept.push(NotCleaned {
+                key: item.key.clone(),
+                name: item.name.clone(),
+                reason,
+            }),
+        }
+    }
 }
 
 impl Core {
     /// What can be cleaned up, every kind of it. Measures folders and asks git, so this can
     /// take a few seconds.
     pub async fn cleanup(&self) -> Result<Cleanup> {
-        let (removed, branches, stale, snapshots, checkpoints, browsers) = tokio::join!(
+        let (put_away, removed, branches, stale, snapshots, checkpoints, browsers) = tokio::join!(
+            self.cleanup_items(CleanupKind::PutAway),
             self.cleanup_items(CleanupKind::Removed),
             self.cleanup_items(CleanupKind::Branches),
             self.cleanup_items(CleanupKind::Stale),
@@ -139,6 +173,7 @@ impl Core {
             self.cleanup_items(CleanupKind::Browsers),
         );
         Ok(Cleanup {
+            put_away: put_away?,
             removed: removed?,
             branches: branches?,
             stale: stale?,
@@ -173,16 +208,11 @@ impl Core {
         let mut cleaned = Cleaned {
             deleted: vec![],
             kept,
+            notes: vec![],
         };
         for item in chosen {
-            match self.clean_one(kind, item).await {
-                Ok(()) => cleaned.deleted.push(item.key.clone()),
-                Err(reason) => cleaned.kept.push(NotCleaned {
-                    key: item.key.clone(),
-                    name: item.name.clone(),
-                    reason,
-                }),
-            }
+            let done = self.clean_one(kind, item).await;
+            cleaned.took(item, done);
         }
         Ok(cleaned)
     }
@@ -190,6 +220,7 @@ impl Core {
     /// What of one kind can be cleaned up, each with the folders its size is the sum of.
     async fn listed(&self, kind: CleanupKind) -> Result<Vec<Measured>> {
         match kind {
+            CleanupKind::PutAway => self.put_away_items().await,
             CleanupKind::Removed => Ok(self.removed_items()),
             CleanupKind::Branches => self.branch_items().await,
             CleanupKind::Stale => self.stale_items().await,
@@ -199,20 +230,78 @@ impl Core {
         }
     }
 
-    /// Deletes one listed thing; why not, when it could not be.
+    /// Deletes one listed thing, and returns what is to be said of it; why not, when it could
+    /// not be.
     async fn clean_one(
         &self,
         kind: CleanupKind,
         item: &CleanupItem,
-    ) -> std::result::Result<(), String> {
-        match kind {
+    ) -> std::result::Result<Vec<String>, String> {
+        let done = match kind {
+            CleanupKind::PutAway => return self.remove_put_away(item).await,
             CleanupKind::Removed => delete_folder(item_path(item)?).await,
             CleanupKind::Branches => self.delete_branch(item).await,
             CleanupKind::Stale => self.delete_stale(item).await,
             CleanupKind::Snapshots => self.forget_snapshot(item),
             CleanupKind::Checkpoints => self.delete_checkpoints(item).await,
             CleanupKind::Browsers => self.delete_browser(item).await,
+        };
+        done.map(|()| vec![])
+    }
+
+    /// Every task put away in a repository that no work goes on in, as the setting that
+    /// removes them counts work, each with what its removal would lose and the folders that go
+    /// with it: its worktree, its browser and its checkpoints. Chats are never put away.
+    async fn put_away_items(&self) -> Result<Vec<Measured>> {
+        let mut checking = vec![];
+        for (project, task) in self.put_away_idle()? {
+            let repo = project.repo()?.to_path_buf();
+            let fate = tokio::spawn(put_away_fate(repo, task.clone()));
+            let folders = vec![
+                task.worktree_path.clone(),
+                self.paths.browser(task.id),
+                self.paths.checkpoints(task.id),
+            ];
+            checking.push((project.name, task, folders, fate));
         }
+        let mut items = Vec::with_capacity(checking.len());
+        for (project, task, folders, fate) in checking {
+            let fate = fate.await.unwrap_or_else(|_| Fate::unchecked());
+            items.push((put_away_item(project, task, fate), folders));
+        }
+        Ok(items)
+    }
+
+    /// The tasks put away in a repository that no work goes on in, each with its repository.
+    fn put_away_idle(&self) -> Result<Vec<(Project, Task)>> {
+        let elsewhere = self.sessions_run_elsewhere();
+        let mut idle = vec![];
+        for (project, task) in self.repository_tasks(true)? {
+            let works = self.works_on(&task, &elsewhere)?;
+            idle.extend((!works).then_some((project, task)));
+        }
+        Ok(idle)
+    }
+
+    /// Removes a listed task put away as the setting that removes them does: forced, with its
+    /// branch, which is kept where commits on it exist nowhere else. Every front end hears of
+    /// it, and what the removal passed over is returned with the task's name, to be said.
+    async fn remove_put_away(
+        &self,
+        item: &CleanupItem,
+    ) -> std::result::Result<Vec<String>, String> {
+        let task = item.task.as_deref().ok_or("it names no task")?;
+        let options = RemoveOptions {
+            force: true,
+            delete_branch: true,
+        };
+        let removal = self.task_remove(&item.project, task, options, &hooks::discard);
+        let removed = removal.await;
+        // Even one that failed may have gone part of the way, archived before what failed.
+        self.live.publish_apart(AgentEvent::TreeChanged);
+        let notes = removed.map_err(|error| error.to_string())?;
+        let said = |note: String| format!("{} / {task}: {note}", item.project);
+        Ok(notes.into_iter().map(said).collect())
     }
 
     /// What every project's removals moved aside and is still there.
@@ -616,6 +705,92 @@ fn removed_name(folder: &str) -> (Option<String>, Option<u64>) {
 fn changed_at(path: &Path) -> Option<u64> {
     let changed = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
     Some(changed.duration_since(UNIX_EPOCH).ok()?.as_secs())
+}
+
+/// What removing a task put away would lose, and what of it would stay.
+struct Fate {
+    /// Why it would lose work found nowhere else, if it would.
+    lost: Option<String>,
+    /// Why its branch would stay, if it would.
+    kept: Option<String>,
+}
+
+impl Fate {
+    /// What is said of a task whose checking ended before it said anything.
+    fn unchecked() -> Self {
+        Self {
+            lost: Some("it could not be checked for work found nowhere else".to_string()),
+            kept: None,
+        }
+    }
+}
+
+/// What removing `task`, put away, would lose: changes never committed or commits on no
+/// branch in its worktree, or a worktree git no longer knows, whose work cannot be checked; and
+/// whether its branch would stay, with commits on neither its base nor a remote. A worktree
+/// that is gone loses nothing.
+async fn put_away_fate(repo: PathBuf, task: Task) -> Fate {
+    let worktree = &task.worktree_path;
+    let lost = if !worktree.exists() {
+        None
+    } else if git::worktree_known(worktree).await {
+        work_in(worktree).await
+    } else {
+        Some("git no longer knows its worktree, so what is in it cannot be checked".to_string())
+    };
+    let kept = branch_kept(&repo, &task).await;
+    Fate { lost, kept }
+}
+
+/// Why the removal would keep `task`'s branch: commits on it are on neither its base nor a
+/// remote. Nothing for one that is gone, or that could not be compared, which the removal
+/// says once it has looked again.
+async fn branch_kept(repo: &Path, task: &Task) -> Option<String> {
+    if !git::local_branch_exists(repo, &task.branch).await {
+        return None;
+    }
+    let count = git::commits_only_on(repo, &task.branch, &task.base_ref)
+        .await
+        .ok()
+        .filter(|count| *count > 0)?;
+    let commits = if count == 1 {
+        "1 commit".to_string()
+    } else {
+        format!("{count} commits")
+    };
+    let on = if count == 1 { "is" } else { "are" };
+    Some(format!(
+        "its branch {} stays: {commits} on it {on} on neither {} nor a remote",
+        task.branch, task.base_ref
+    ))
+}
+
+/// A task put away, as an item: at risk where its removal would lose work, and saying why it
+/// was put away and whether its branch stays.
+fn put_away_item(project: String, task: Task, fate: Fate) -> CleanupItem {
+    let why = match task.done_why.unwrap_or(DoneWhy::Hand) {
+        DoneWhy::Hand => "you put it away",
+        DoneWhy::Merged => "put away once its pull request merged",
+        DoneWhy::Idle => "put away when nothing happened in it for long",
+    };
+    let at_risk = fate.lost.is_some();
+    let reason = fate.lost.unwrap_or_else(|| why.to_string());
+    let reason = match fate.kept {
+        Some(kept) => format!("{reason}; {kept}"),
+        None => reason,
+    };
+    CleanupItem {
+        key: format!("{project}:{}", task.name),
+        project,
+        name: task.worktree_path.to_string_lossy().into_owned(),
+        task: Some(task.name),
+        reason,
+        bytes: None,
+        since: task.done_at.and_then(|done_at| u64::try_from(done_at).ok()),
+        at_risk,
+        path: Some(task.worktree_path),
+        record: false,
+    }
 }
 
 /// The removed tasks' branches that Swarmed made, once each, the latest removed first. A

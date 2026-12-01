@@ -34,7 +34,7 @@ pub struct Usage {
     pub browsers_bytes: u64,
     /// The built-in repolore's home, in bytes: its configuration, index and model.
     pub repolore_bytes: u64,
-    /// Every active task's worktree, largest first.
+    /// Every task's worktree that is not removed, put away or not, largest first.
     pub worktrees: Vec<WorktreeUsage>,
     /// Removed tasks' worktrees that are not deleted yet, or could not be, in bytes.
     pub removed_bytes: u64,
@@ -55,6 +55,8 @@ pub struct WorktreeUsage {
     pub path: PathBuf,
     /// Its size in bytes, or `None` if it could not be measured in time.
     pub bytes: Option<u64>,
+    /// Whether its task is put away (`put_away.rs`): the clean-up lists it, to be removed.
+    pub put_away: bool,
 }
 
 /// What a group of processes takes right now.
@@ -205,7 +207,8 @@ impl Core {
         })
     }
 
-    /// Every active task's worktree with its size, all measured at once, largest first.
+    /// Every task's worktree that is not removed, with its size, all measured at once, largest
+    /// first.
     async fn worktree_sizes(&self) -> Result<Vec<WorktreeUsage>> {
         let mut tasks = Vec::new();
         for project in self.projects()? {
@@ -225,6 +228,7 @@ impl Core {
                 task: task.name,
                 path: task.worktree_path,
                 bytes: size.await.ok().flatten(),
+                put_away: task.done_at.is_some(),
             });
         }
         worktrees.sort_by_key(|worktree| std::cmp::Reverse(worktree.bytes));

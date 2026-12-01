@@ -35,7 +35,7 @@ export function formatBytes(bytes: number): string {
  * and what is left of removed ones.
  */
 export function totalBytes(usage: Usage): number {
-    const worktrees = usage.worktrees.reduce((sum, worktree) => sum + (worktree.bytes ?? 0), 0);
+    const worktrees = worktreeBytes(usage.worktrees);
     const kept =
         usage.database_bytes +
         usage.notes_bytes +
@@ -44,6 +44,28 @@ export function totalBytes(usage: Usage): number {
         usage.browsers_bytes +
         usage.repolore_bytes;
     return kept + worktrees + usage.removed_bytes;
+}
+
+/** A worktree as the usage lists it. */
+type Worktree = Usage["worktrees"][number];
+
+/** What the worktrees that were measured take up together. */
+export function worktreeBytes(worktrees: Worktree[]): number {
+    return worktrees.reduce((sum, worktree) => sum + (worktree.bytes ?? 0), 0);
+}
+
+/**
+ * The worktrees as the figures show them: those of tasks not put away, the first `listed` of
+ * them one by one and the rest summed up; and those of tasks put away, apart, so that what
+ * they take is seen beside the clean-up that removes them.
+ */
+export function worktreeGroups(worktrees: Worktree[], listed: number) {
+    const working = worktrees.filter((worktree) => !worktree.put_away);
+    return {
+        listed: working.slice(0, listed),
+        rest: working.slice(listed),
+        putAway: worktrees.filter((worktree) => worktree.put_away),
+    };
 }
 
 /** Processor use as a share of one core: 0.4%, 12%, 180%. */

@@ -43,8 +43,10 @@
 //!   work goes on, and each removal is said to the user ([`AgentEvent::TaskRemoved`], with
 //!   what the removal passed over). Agents cannot turn it on through `configure`: it deletes
 //!   work by itself.
-//! - **To the clean-up a done task is still a task like any other**: its worktree and its
-//!   branch are never offered there.
+//! - **Removed at once where the user asks** (`cleanup.rs`): the clean-up lists the done tasks
+//!   no work goes on in, as `works_on` counts it, and removes those the user ticks as
+//!   the setting does, without waiting for its days. Those whose removal would lose work are
+//!   listed apart and go only when ticked on their own.
 
 use std::sync::Weak;
 use std::time::Duration;
@@ -408,7 +410,7 @@ impl Core {
     /// Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work an agent
     /// left running, its setup, or a schedule that runs or a watch that looks and points at it
     /// or one of its sessions (`schedules.rs`, `watches.rs`).
-    fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
+    pub(crate) fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
         let setting_up = matches!(
@@ -562,7 +564,7 @@ impl Core {
 
     /// Every task in a repository that is done, or every one that is not, as `done` says, with
     /// its repository. Chats are never put away.
-    fn repository_tasks(&self, done: bool) -> Result<Vec<(Project, Task)>> {
+    pub(crate) fn repository_tasks(&self, done: bool) -> Result<Vec<(Project, Task)>> {
         let store = self.store();
         let projects = store.projects()?;
         let mut found = Vec::new();

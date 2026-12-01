@@ -9,6 +9,7 @@ import {
     keptNote,
     kindSummary,
     kindWording,
+    removedTasks,
     shownAtRisk,
     tickedKeys,
     toggledTick,
@@ -68,18 +69,46 @@ describe("ticks", () => {
         expect(shownAtRisk([safe, risky, other], ["safe"])).toEqual([]);
     });
 
-    it("says how many the button deletes", () => {
-        expect(deleteLabel(0, false)).toBe("Delete");
-        expect(deleteLabel(3, false)).toBe("Delete 3");
-        expect(deleteLabel(3, true)).toBe("Deleting…");
+    it("says how many the button deletes, or removes for tasks put away", () => {
+        expect(deleteLabel("removed", 0, false)).toBe("Delete");
+        expect(deleteLabel("branches", 3, false)).toBe("Delete 3");
+        expect(deleteLabel("branches", 3, true)).toBe("Deleting…");
+        expect(deleteLabel("put_away", 72, false)).toBe("Remove 72");
+        expect(deleteLabel("put_away", 72, true)).toBe("Removing…");
     });
 });
 
 describe("keptNote", () => {
     it("names what was not deleted and why, and says nothing when all went", () => {
-        expect(keptNote({ deleted: ["a"], kept: [] })).toBeNull();
+        expect(keptNote({ deleted: ["a"], kept: [], notes: [] })).toBeNull();
         const kept = [{ key: "shop:x", name: "x", reason: "git would not delete it" }];
-        expect(keptNote({ deleted: [], kept })).toBe("Not deleted: x (git would not delete it).");
+        expect(keptNote({ deleted: [], kept, notes: [] })).toBe(
+            "Not deleted: x (git would not delete it).",
+        );
+    });
+
+    it("says what did not go as set up, after what was not deleted", () => {
+        const kept = [{ key: "shop:x", name: "x", reason: "it runs elsewhere" }];
+        const notes = ["shop / y: the branch ada/y was kept: 1 commit(s) on it are on neither"];
+        expect(keptNote({ deleted: ["shop:y"], kept: [], notes })).toBe(
+            `Not everything went as set up: ${notes[0]}.`,
+        );
+        expect(keptNote({ deleted: ["shop:y"], kept, notes })).toBe(
+            `Not deleted: x (it runs elsewhere). Not everything went as set up: ${notes[0]}.`,
+        );
+    });
+});
+
+describe("removedTasks", () => {
+    const one = item("shop:one", { task: "one" });
+    const two = item("shop:two", { task: "two" });
+
+    it("names the tasks put away that a clean-up removed, and nothing for other kinds", () => {
+        const cleaned = { deleted: ["shop:two"], kept: [], notes: [] };
+        expect(removedTasks("put_away", [one, two], cleaned)).toEqual([
+            { project: "shop", task: "two" },
+        ]);
+        expect(removedTasks("removed", [one, two], cleaned)).toEqual([]);
     });
 });
 
@@ -97,6 +126,8 @@ describe("items", () => {
             "shop / fix-login",
         );
         expect(itemTitle("checkpoints", item(store, { project: "" }))).toBe(store);
+        const done = item("shop:dark-mode", { name: "/w/shop/dark-mode", task: "dark-mode" });
+        expect(itemTitle("put_away", done)).toBe("shop / dark-mode");
     });
 
     it("says whose it was, why it is there, since when and its size", () => {
@@ -116,6 +147,15 @@ describe("items", () => {
         });
         expect(itemDetail("snapshots", snapshot, NOW)).toBe(
             "from one · new tasks start from it · taken 2 weeks ago · 640 MB",
+        );
+        const done = item("shop:dark-mode", {
+            task: "dark-mode",
+            reason: "you put it away",
+            since: NOW - 5 * DAY,
+            bytes: 23_700_000_000,
+        });
+        expect(itemDetail("put_away", done, NOW)).toBe(
+            "you put it away · done 5 days ago · 23.7 GB",
         );
     });
 });
@@ -140,5 +180,7 @@ describe("kindWording", () => {
         expect(kindWording("checkpoints", wordsFor("plain")).label).toBe(
             "Checkpoints of removed tasks",
         );
+        expect(kindWording("put_away", wordsFor("plain")).label).toBe("Put away tasks");
+        expect(kindWording("put_away", wordsFor("colony")).title).toBe("Remove put away broods?");
     });
 });

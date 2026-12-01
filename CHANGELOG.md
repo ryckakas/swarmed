@@ -29,6 +29,14 @@ notice adds its line under Unreleased.
   Cursor's Auto routes to a model your account refuses. Reading Cursor's models again keeps your
   choice for as long as Cursor still offers it. `swarmed agent default ID MODEL` does the same
   from a terminal.
+- **Remove every task put away at once, from Settings → Clean up.** Tasks put away keep their
+  worktree, and with it whatever was built there, which can come to gigabytes each. Clean up
+  now lists them with their size and removes those you tick, all ticked to begin with, as the
+  forced **Remove…** with the branch does. A task with uncommitted changes is listed apart and
+  goes only if you tick it, and a branch with commits found nowhere else is kept and said.
+  Storage and activity shows what the worktrees of tasks put away take up in a line of their
+  own, where they were mixed in with the others before. `swarmed cleanup put-away --delete`
+  does the same from a terminal.
 
 ### Changed
 

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Usage } from "./api/types";
-import { formatBytes, formatCpu, formatUsd, totalBytes } from "./usage";
+import {
+    formatBytes,
+    formatCpu,
+    formatUsd,
+    totalBytes,
+    worktreeBytes,
+    worktreeGroups,
+} from "./usage";
 
 describe("formatBytes", () => {
     it("says a size in the unit that fits it", () => {
@@ -14,7 +21,13 @@ describe("formatBytes", () => {
 
 describe("totalBytes", () => {
     it("adds up the database, the notes, the images, the checkpoints, the browsers, repolore, the measured worktrees and what removals left", () => {
-        const worktree = (bytes: number | null) => ({ project: "p", task: "t", path: "/w", bytes });
+        const worktree = (bytes: number | null) => ({
+            project: "p",
+            task: "t",
+            path: "/w",
+            bytes,
+            put_away: false,
+        });
         const usage: Usage = {
             database_bytes: 1000,
             events: 3,
@@ -29,6 +42,33 @@ describe("totalBytes", () => {
             sessions: [],
         };
         expect(totalBytes(usage)).toBe(10_855);
+    });
+});
+
+describe("worktreeGroups", () => {
+    const worktree = (task: string, bytes: number | null, putAway = false) => ({
+        project: "p",
+        task,
+        path: `/w/${task}`,
+        bytes,
+        put_away: putAway,
+    });
+
+    it("lists the first worktrees one by one, sums up the rest, and those put away apart", () => {
+        const worktrees = [
+            worktree("big", 9000, true),
+            worktree("one", 500),
+            worktree("two", 300),
+            worktree("old", 200, true),
+            worktree("three", null),
+        ];
+        const { listed, rest, putAway } = worktreeGroups(worktrees, 2);
+        expect(listed.map((one) => one.task)).toEqual(["one", "two"]);
+        expect(rest.map((one) => one.task)).toEqual(["three"]);
+        expect(putAway.map((one) => one.task)).toEqual(["big", "old"]);
+        expect(worktreeBytes(putAway)).toBe(9200);
+        // One not measured counts as nothing.
+        expect(worktreeBytes(rest)).toBe(0);
     });
 });
 
