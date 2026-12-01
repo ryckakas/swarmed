@@ -4,7 +4,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use swarmed_core::{CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, Task, hooks};
+use swarmed_core::{
+    CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, SessionOptions, Task, hooks,
+};
 
 use crate::common::{core_with_project, fixture, git, write_config};
 
@@ -604,4 +606,39 @@ async fn a_task_put_away_brought_back_while_others_go_is_kept() {
     let left = core.tasks("demo", false).expect("lists");
     let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
     assert_eq!(left, ["back"]);
+}
+
+#[tokio::test]
+async fn a_task_put_away_that_work_goes_on_in_is_not_listed_nor_removed() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let busy = new_task(&core, "busy").await;
+    let session = core
+        .session_new("demo", "busy", &SessionOptions::default())
+        .expect("test setup");
+    put_away(&core, "busy").await;
+    // Its session goes on by itself when a usage limit resets, in an hour.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE sessions SET continue_at = CAST(strftime('%s', 'now') AS INTEGER) + 3600 \
+         WHERE id = ?1",
+        [session.id],
+    )
+    .expect("waits for a reset");
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
+    // Named all the same, as an old list or the command line could, it stays.
+    let named = ["demo:busy".to_string()];
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&named), None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, Vec::<String>::new());
+    assert_eq!(cleaned.kept.len(), 1, "{cleaned:?}");
+    assert_eq!(cleaned.kept[0].key, "demo:busy");
+    assert!(busy.worktree_path.exists());
 }
