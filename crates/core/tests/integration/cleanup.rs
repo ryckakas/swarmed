@@ -1,9 +1,12 @@
-//! Cleaning up what removed tasks left, and the snapshots, against real git repositories.
+//! Cleaning up tasks put away, what removed tasks left, and the snapshots, against real git
+//! repositories.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use swarmed_core::{CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, Task, hooks};
+use swarmed_core::{
+    CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, SessionOptions, Task, hooks,
+};
 
 use crate::common::{core_with_project, fixture, git, write_config};
 
@@ -462,4 +465,180 @@ async fn checkpoints_of_tasks_that_are_gone_are_listed_and_a_current_tasks_never
     assert!(!fx.paths.checkpoints(gone.id).exists());
     assert!(!unknown.exists());
     assert!(fx.paths.checkpoints(current.id).exists());
+}
+
+async fn put_away(core: &Core, name: &str) {
+    core.task_done("demo", name, false, &hooks::discard)
+        .await
+        .expect("test setup");
+}
+
+#[tokio::test]
+async fn tasks_put_away_are_removed_with_their_branch_and_work_goes_only_when_named() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let current = new_task(&core, "current").await;
+    let done = new_task(&core, "done").await;
+    let committed = new_task(&core, "committed").await;
+    commit(&committed.worktree_path, "work.txt");
+    let changed = new_task(&core, "changed").await;
+    std::fs::write(changed.worktree_path.join("draft.txt"), "draft").expect("test setup");
+    for name in ["done", "committed", "changed"] {
+        put_away(&core, name).await;
+    }
+
+    let usage = core.usage().await.expect("measures");
+    let mut shown: Vec<(&str, bool)> = usage
+        .worktrees
+        .iter()
+        .map(|worktree| (worktree.task.as_str(), worktree.put_away))
+        .collect();
+    shown.sort_unstable();
+    let expected = [
+        ("changed", true),
+        ("committed", true),
+        ("current", false),
+        ("done", true),
+    ];
+    assert_eq!(shown, expected);
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    let mut tasks: Vec<&str> = listed
+        .iter()
+        .filter_map(|item| item.task.as_deref())
+        .collect();
+    tasks.sort_unstable();
+    assert_eq!(tasks, ["changed", "committed", "done"]);
+    let of = |task: &str| {
+        let item = listed
+            .iter()
+            .find(|item| item.task.as_deref() == Some(task));
+        item.expect("listed").clone()
+    };
+    assert!(!of("done").at_risk);
+    assert_eq!(of("done").reason, "you put it away");
+    assert!(of("done").since.is_some() && of("done").bytes.is_some());
+    assert!(of("changed").at_risk);
+    assert!(
+        of("changed").reason.contains("never committed"),
+        "{listed:?}"
+    );
+    // Its branch stays, so nothing is lost: only said.
+    assert!(!of("committed").at_risk);
+    assert!(of("committed").reason.contains("its branch"), "{listed:?}");
+
+    // Asked for everything, what would lose work stays.
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, None, None)
+        .await
+        .expect("cleans");
+    let mut deleted = cleaned.deleted.clone();
+    deleted.sort_unstable();
+    assert_eq!(deleted, ["demo:committed", "demo:done"]);
+    assert!(!done.worktree_path.exists());
+    assert!(!has_branch(&fx.repo, &done.branch));
+    assert!(has_branch(&fx.repo, &committed.branch));
+    let said = cleaned
+        .notes
+        .iter()
+        .any(|note| note.starts_with("demo / committed: ") && note.contains(&committed.branch));
+    assert!(said, "{cleaned:?}");
+    assert!(changed.worktree_path.exists());
+    // Named on its own, it goes.
+    let named = ["demo:changed".to_string()];
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&named), Some(&named))
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, named);
+    assert!(!changed.worktree_path.exists());
+
+    // A task not put away is never listed, and stays.
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
+    assert!(current.worktree_path.exists());
+    let left = core.tasks("demo", false).expect("lists");
+    let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
+    assert_eq!(left, ["current"]);
+}
+
+/// Waits until something is at `path`.
+async fn until_there(path: &Path) {
+    while !path.exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_task_put_away_brought_back_while_others_go_is_kept() {
+    let fx = fixture();
+    // The first removal's teardown says it began, then takes a while.
+    let begun = fx.paths.data_dir.join("tearing-down");
+    let teardown = format!("touch '{}' && sleep 1", begun.display());
+    write_config(&fx, &format!("[hooks]\nteardown = {teardown:?}\n"));
+    let core = core_with_project(&fx).await;
+    for name in ["first", "back"] {
+        new_task(&core, name).await;
+        put_away(&core, name).await;
+    }
+
+    // Brought back while the first one is torn down, after both were listed.
+    let bring_back = async {
+        until_there(&begun).await;
+        core.task_undone("demo", "back").expect("brings back");
+    };
+    let cleaning = core.cleanup_clean(CleanupKind::PutAway, None, None);
+    let (cleaned, ()) = tokio::join!(cleaning, bring_back);
+    let cleaned = cleaned.expect("cleans");
+    assert_eq!(cleaned.deleted, ["demo:first"]);
+    assert_eq!(cleaned.kept.len(), 1, "{cleaned:?}");
+    assert_eq!(cleaned.kept[0].key, "demo:back");
+    assert!(
+        cleaned.kept[0].reason.contains("brought back"),
+        "{cleaned:?}"
+    );
+    let left = core.tasks("demo", false).expect("lists");
+    let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
+    assert_eq!(left, ["back"]);
+}
+
+#[tokio::test]
+async fn a_task_put_away_that_work_goes_on_in_is_not_listed_nor_removed() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let busy = new_task(&core, "busy").await;
+    let session = core
+        .session_new("demo", "busy", &SessionOptions::default())
+        .expect("test setup");
+    put_away(&core, "busy").await;
+    // Its session goes on by itself when a usage limit resets, in an hour.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE sessions SET continue_at = CAST(strftime('%s', 'now') AS INTEGER) + 3600 \
+         WHERE id = ?1",
+        [session.id],
+    )
+    .expect("waits for a reset");
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed, []);
+    // Named all the same, as an old list or the command line could, it stays.
+    let named = ["demo:busy".to_string()];
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&named), None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, Vec::<String>::new());
+    assert_eq!(cleaned.kept.len(), 1, "{cleaned:?}");
+    assert_eq!(cleaned.kept[0].key, "demo:busy");
+    assert!(busy.worktree_path.exists());
 }

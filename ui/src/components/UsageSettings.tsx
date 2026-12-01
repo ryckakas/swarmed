@@ -3,12 +3,23 @@ import { api } from "../api";
 import type { Costs, Usage } from "../api/types";
 import { placeName } from "../chats";
 import { useStore } from "../store";
-import { formatBytes, formatCpu, formatUsd, totalBytes } from "../usage";
+import {
+    formatBytes,
+    formatCpu,
+    formatUsd,
+    putAwayDetail,
+    totalBytes,
+    worktreeBytes,
+    worktreeGroups,
+} from "../usage";
 import { useWords } from "../useWords";
 import { ActivityCharts } from "./ActivityCharts";
 import { CleanupSettings } from "./CleanupSettings";
 
-/** How many worktrees are listed before the rest are summed up in one line. */
+/**
+ * How many worktrees of tasks not put away are listed before the rest are summed up in one
+ * line. Those of tasks put away are summed up in a line of their own.
+ */
 const LISTED = 8;
 
 /** What Swarmed takes up on disk, and what it and its agents are using right now. */
@@ -88,9 +99,7 @@ function CostFigures() {
 
 function Figures({ usage }: { usage: Usage }) {
     const words = useWords();
-    const listed = usage.worktrees.slice(0, LISTED);
-    const rest = usage.worktrees.slice(LISTED);
-    const restBytes = rest.reduce((sum, worktree) => sum + (worktree.bytes ?? 0), 0);
+    const { listed, rest, putAway } = worktreeGroups(usage.worktrees, LISTED);
     return (
         <dl className="usage">
             <Figure name="Conversations" detail={`${usage.events.toLocaleString()} events`}>
@@ -122,7 +131,15 @@ function Figures({ usage }: { usage: Usage }) {
             ))}
             {rest.length > 0 && (
                 <Figure name={`${rest.length} more ${words.terms.worktrees}`}>
-                    {formatBytes(restBytes)}
+                    {formatBytes(worktreeBytes(rest))}
+                </Figure>
+            )}
+            {putAway.length > 0 && (
+                <Figure
+                    name={`Put away ${words.terms.tasks}`}
+                    detail={putAwayDetail(putAway, words.terms)}
+                >
+                    {formatBytes(worktreeBytes(putAway))}
                 </Figure>
             )}
             {usage.removed_bytes > 0 && (

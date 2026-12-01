@@ -43,8 +43,10 @@
 //!   work goes on, and each removal is said to the user ([`AgentEvent::TaskRemoved`], with
 //!   what the removal passed over). Agents cannot turn it on through `configure`: it deletes
 //!   work by itself.
-//! - **To the clean-up a done task is still a task like any other**: its worktree and its
-//!   branch are never offered there.
+//! - **Removed at once where the user asks** (`cleanup.rs`): the clean-up lists the done tasks
+//!   no work goes on in, as `works_on` counts it, and removes those the user ticks as
+//!   the setting does, without waiting for its days. Those whose removal would lose work are
+//!   listed apart and go only when ticked on their own.
 
 use std::sync::Weak;
 use std::time::Duration;
@@ -408,7 +410,7 @@ impl Core {
     /// Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work an agent
     /// left running, its setup, or a schedule that runs or a watch that looks and points at it
     /// or one of its sessions (`schedules.rs`, `watches.rs`).
-    fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
+    pub(crate) fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
         let setting_up = matches!(
@@ -512,22 +514,10 @@ impl Core {
         let Some((task, days)) = self.removal_still_due(project, listed)? else {
             return Ok(None);
         };
-        // What the window's forced Remove… sends.
-        let options = RemoveOptions {
-            force: true,
-            delete_branch: true,
-        };
-        let removal = self.task_remove(&project.name, &task.name, options, &unsaid);
-        let notes = match removal.await {
-            Ok(notes) => notes,
-            // Archived, it is gone all the same: only what comes after failed, its branch's
-            // deletion with it, and that is said.
-            Err(error) if self.removed_anyway(task.id, &error)? => vec![format!(
-                "not everything of it could be forgotten, and its branch was not deleted: {error}"
-            )],
-            // Tried again at the next look, `teardown` included, for as long as it fails:
-            // accepted, as for a task a rule could not put away.
-            Err(_) => return Ok(None),
+        // Tried again at the next look, `teardown` included, for as long as it fails: accepted,
+        // as for a task a rule could not put away.
+        let Ok(notes) = self.remove_done(project, &task).await? else {
+            return Ok(None);
         };
         self.live.publish_apart(AgentEvent::TaskRemoved {
             project: project.name.clone(),
@@ -537,6 +527,30 @@ impl Core {
         });
         self.live.publish_apart(AgentEvent::TreeChanged);
         Ok(Some(notes))
+    }
+
+    /// Removes `task`, put away, as the window's forced Remove… with the branch does, for this
+    /// rule and for the clean-up (`cleanup.rs`), and returns what the removal passed over, to
+    /// be said. A task archived before what failed is gone all the same: only what comes after
+    /// failed, its branch's deletion with it, and that is said. The inner error is a removal
+    /// that left the task where it was.
+    pub(crate) async fn remove_done(
+        &self,
+        project: &Project,
+        task: &Task,
+    ) -> Result<std::result::Result<Vec<String>, Error>> {
+        let options = RemoveOptions {
+            force: true,
+            delete_branch: true,
+        };
+        let removal = self.task_remove(&project.name, &task.name, options, &unsaid);
+        Ok(match removal.await {
+            Ok(notes) => Ok(notes),
+            Err(error) if self.removed_anyway(task.id, &error)? => Ok(vec![format!(
+                "not everything of it could be forgotten, and its branch was not deleted: {error}"
+            )]),
+            Err(error) => Err(error),
+        })
     }
 
     /// `listed` as it is now, with the days the settings say now, if it is still to be
@@ -562,7 +576,7 @@ impl Core {
 
     /// Every task in a repository that is done, or every one that is not, as `done` says, with
     /// its repository. Chats are never put away.
-    fn repository_tasks(&self, done: bool) -> Result<Vec<(Project, Task)>> {
+    pub(crate) fn repository_tasks(&self, done: bool) -> Result<Vec<(Project, Task)>> {
         let store = self.store();
         let projects = store.projects()?;
         let mut found = Vec::new();

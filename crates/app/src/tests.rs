@@ -2100,8 +2100,54 @@ fn the_ui_can_clean_up_what_removed_tasks_left() {
         "cleanup_clean",
         json!({ "kind": "branches", "keys": [key], "atRisk": [] }),
     );
-    assert_eq!(cleaned, json!({ "deleted": [key], "kept": [] }));
+    assert_eq!(
+        cleaned,
+        json!({ "deleted": [key], "kept": [], "notes": [] })
+    );
     assert_eq!(app.ok("cleanup", json!({}))["branches"], json!([]));
+}
+
+#[test]
+fn the_ui_can_remove_tasks_put_away_from_the_clean_up() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    for name in ["one", "two"] {
+        app.ok(
+            "task_new",
+            json!({ "project": "demo", "name": name, "branch": null }),
+        );
+    }
+    let done = json!({ "project": "demo", "name": "one", "closeWorkers": false });
+    app.ok("task_done", done);
+
+    let usage = app.ok("usage", json!({}));
+    let put_away = |task: &str| {
+        let worktrees = usage["worktrees"].as_array().expect("a list");
+        let worktree = worktrees.iter().find(|worktree| worktree["task"] == task);
+        worktree.expect("listed")["put_away"].clone()
+    };
+    assert_eq!(
+        (put_away("one"), put_away("two")),
+        (json!(true), json!(false))
+    );
+    let listed = app.ok("cleanup", json!({}))["put_away"].clone();
+    assert_eq!(listed[0]["key"], json!("demo:one"), "{listed}");
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{listed}");
+    let cleaned = app.ok(
+        "cleanup_clean",
+        json!({ "kind": "put_away", "keys": ["demo:one"], "atRisk": [] }),
+    );
+    assert_eq!(cleaned["deleted"], json!(["demo:one"]));
+    let tasks = app.ok("overview", json!({}))[0]["tasks"].clone();
+    let archived = |task: &str| {
+        let tasks = tasks.as_array().expect("a list");
+        let found = tasks.iter().find(|one| one["name"] == task);
+        found.expect("listed")["archived"].clone()
+    };
+    assert_eq!(
+        (archived("one"), archived("two")),
+        (json!(true), json!(false))
+    );
 }
 
 #[test]

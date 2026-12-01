@@ -206,8 +206,8 @@ pub(crate) async fn usage(core: CoreState<'_>) -> Command<Usage> {
     Ok(core.usage().await?)
 }
 
-/// What can be cleaned up: removed worktrees not deleted yet, branches of removed tasks, stale
-/// worktrees and snapshots. Async: it measures folders and asks git.
+/// What can be cleaned up: tasks put away, removed worktrees not deleted yet, branches of
+/// removed tasks, stale worktrees and snapshots. Async: it measures folders and asks git.
 #[tauri::command]
 pub(crate) async fn cleanup(core: CoreState<'_>) -> Command<Cleanup> {
     Ok(core.cleanup().await?)

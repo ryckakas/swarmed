@@ -10,18 +10,20 @@ import {
     keptNote,
     kindSummary,
     kindWording,
+    removedTasks,
     shownAtRisk,
     tickedKeys,
     toggledTick,
 } from "../cleanup";
+import { removedIds } from "../putAway";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
 
 /**
- * What removed tasks left behind, and the snapshots: each kind with how many and their size,
- * and a button that lists exactly what it deletes and asks first. `onCleaned` is told after
- * every clean-up, so the figures above can be measured again.
+ * Tasks put away, what removed tasks left behind, and the snapshots: each kind with how many
+ * and their size, and a button that lists exactly what it deletes and asks first. `onCleaned`
+ * is told after every clean-up, so the figures above can be measured again.
  */
 export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
     const words = useWords();
@@ -41,10 +43,10 @@ export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
         <section className="settings-group" aria-label="Clean up">
             <h3>Clean up</h3>
             <p className="settings-hint">
-                What removed {words.terms.tasks} left behind, and {words.snapshots.toLowerCase()}.
-                Each button lists what it deletes and asks first. Nothing of a current{" "}
-                {words.terms.task}, no {words.terms.branch} on a remote and no{" "}
-                {words.terms.repository}'s own checkout is ever listed.
+                Put away {words.terms.tasks}, what removed {words.terms.tasks} left behind, and{" "}
+                {words.snapshots.toLowerCase()}. Each button lists what it deletes and asks first.
+                Nothing of a {words.terms.task} that is not put away, no {words.terms.branch} on a
+                remote and no {words.terms.repository}'s own checkout is ever listed.
             </p>
             {cleanup === null ? (
                 <p className="settings-hint">Looking…</p>
@@ -133,6 +135,7 @@ function CleanupDialog({ kind, items, onClose, onCleaned }: DialogProps) {
         setProblem(null);
         try {
             const done = await api.cleanupClean(kind, chosen, shownAtRisk(items, chosen));
+            forgetRemoved(removedTasks(kind, items, done));
             onCleaned();
             const note = keptNote(done);
             if (note === null) {
@@ -164,7 +167,7 @@ function CleanupDialog({ kind, items, onClose, onCleaned }: DialogProps) {
                     disabled={chosen.length === 0}
                     onClick={() => void clean()}
                 >
-                    {deleteLabel(chosen.length, busy)}
+                    {deleteLabel(kind, chosen.length, busy)}
                 </button>
             }
         >
@@ -179,6 +182,19 @@ function CleanupDialog({ kind, items, onClose, onCleaned }: DialogProps) {
             )}
         </Dialog>
     );
+}
+
+/**
+ * Forgets what the window keeps of tasks a clean-up removed, as Remove… does, and reads the
+ * tree again: the centre leaves a session of theirs if it shows one.
+ */
+function forgetRemoved(removed: { project: string; task: string }[]) {
+    if (removed.length === 0) {
+        return;
+    }
+    const { projects, forgetTasks, refresh } = useStore.getState();
+    forgetTasks(removed.flatMap((one) => removedIds(projects, one)));
+    void refresh(api);
 }
 
 interface ItemsProps {

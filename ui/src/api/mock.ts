@@ -74,6 +74,7 @@ import type {
     BackgroundState,
     BackgroundTask,
     Check,
+    Cleaned,
     Cleanup,
     CleanupItem,
     CloudProvider,
@@ -540,8 +541,12 @@ function mcpApi(): Pick<Api, "mcpServers" | "mcpSave" | "mcpRemove"> {
 const NOW_SECONDS = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
 
-/** What the sample projects' removed tasks left behind, and their snapshots. */
+/**
+ * What the sample projects' removed tasks left behind, and their snapshots. Their tasks put
+ * away are listed from the projects as they are (`putAwayItems`).
+ */
 const SAMPLE_CLEANUP: Cleanup = {
+    put_away: [],
     removed: [
         {
             key: "/w/storefront/.removed/old-checkout-3-1",
@@ -646,16 +651,53 @@ const SAMPLE_CLEANUP: Cleanup = {
     ],
 };
 
+/** The size each sample task put away has its worktree measured at, by its name. */
+const PUT_AWAY_BYTES: Record<string, number> = { "dark-mode": 8_200_000_000 };
+
+/** The sample tasks put away, as the clean-up lists them: their branch is kept and said. */
+function putAwayItems(projects: Project[]): CleanupItem[] {
+    return projects.flatMap((project) =>
+        project.tasks
+            .filter((task) => task.done_at !== null && !task.archived)
+            .map((task) => ({
+                key: `${project.name}:${task.name}`,
+                project: project.name,
+                name: task.worktree_path,
+                task: task.name,
+                reason: "put away once its pull request merged",
+                bytes: PUT_AWAY_BYTES[task.name] ?? 120_000_000,
+                since: task.done_at,
+                at_risk: false,
+            })),
+    );
+}
+
+/** Removes the sample tasks put away that `keys` name, as Remove… with the branch does. */
+function removePutAway(projects: Project[], keys: string[]): Cleaned {
+    const deleted: string[] = [];
+    for (const project of projects) {
+        const named = (task: Task) => keys.includes(`${project.name}:${task.name}`);
+        deleted.push(...project.tasks.filter(named).map((task) => `${project.name}:${task.name}`));
+        project.tasks = project.tasks.filter((task) => !named(task));
+    }
+    return { deleted, kept: [], notes: [] };
+}
+
 /**
  * Clean-up of the sample data: what is deleted is gone from the list and from the usage
- * figures. One branch is refused, as git refuses a branch it cannot lock.
+ * figures. One branch is refused, as git refuses a branch it cannot lock. Tasks put away are
+ * removed from the sample projects.
  */
-function cleanupApi(): Pick<Api, "cleanup" | "cleanupClean" | "usage"> {
+function cleanupApi(projects: () => Project[]): Pick<Api, "cleanup" | "cleanupClean" | "usage"> {
     const listed: Cleanup = structuredClone(SAMPLE_CLEANUP);
     const refused = "storefront:ada/stuck";
+    const putAwayNow = () => putAwayItems(projects());
     return {
-        cleanup: async () => structuredClone(listed),
+        cleanup: async () => ({ ...structuredClone(listed), put_away: putAwayNow() }),
         cleanupClean: async (kind, keys, atRisk) => {
+            if (kind === "put_away") {
+                return removePutAway(projects(), keys);
+            }
             // As the core: what loses work and was not shown so is not deleted.
             const agreed = (item: CleanupItem) => !item.at_risk || atRisk.includes(item.key);
             const named = listed[kind].filter((item) => keys.includes(item.key) && agreed(item));
@@ -666,10 +708,21 @@ function cleanupApi(): Pick<Api, "cleanup" | "cleanupClean" | "usage"> {
             return {
                 deleted,
                 kept: kept.map((item) => ({ key: item.key, name: item.name, reason })),
+                notes: [],
             };
         },
         usage: async () => ({
             ...SAMPLE_USAGE,
+            worktrees: [
+                ...SAMPLE_USAGE.worktrees,
+                ...putAwayNow().map((item) => ({
+                    project: item.project,
+                    task: item.task ?? item.name,
+                    path: item.name,
+                    bytes: item.bytes,
+                    put_away: true,
+                })),
+            ].sort((one, other) => (other.bytes ?? 0) - (one.bytes ?? 0)),
             removed_bytes: listed.removed.reduce((sum, item) => sum + (item.bytes ?? 0), 0),
         }),
     };
@@ -689,15 +742,29 @@ const SAMPLE_USAGE: Usage = {
             task: "invoice-export",
             path: "/w/storefront/a",
             bytes: 365_600_000,
+            put_away: false,
         },
         {
             project: "storefront",
             task: "fix-login-redirect",
             path: "/w/storefront/b",
             bytes: 282_800_000,
+            put_away: false,
         },
-        { project: "bonsai-lint", task: "rust-support", path: "/w/b/c", bytes: 540_700 },
-        { project: "storefront", task: "shop-142", path: "/w/storefront/d", bytes: null },
+        {
+            project: "bonsai-lint",
+            task: "rust-support",
+            path: "/w/b/c",
+            bytes: 540_700,
+            put_away: false,
+        },
+        {
+            project: "storefront",
+            task: "shop-142",
+            path: "/w/storefront/d",
+            bytes: null,
+            put_away: false,
+        },
     ],
     removed_bytes: 0,
     running: { processes: 9, memory_bytes: 612_000_000, cpu_percent: 14.2 },
@@ -4534,7 +4601,7 @@ export function createMockApi(): Api {
         ...templatesApi(),
         ...stylesheetApi(() => settings),
         ...actionsApi(),
-        ...cleanupApi(),
+        ...cleanupApi(() => agent.projects),
         costs: async () => SAMPLE_COSTS,
         ...snapshotApi(() => agent.projects),
         ...orderApi(() => agent.projects),

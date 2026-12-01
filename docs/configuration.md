@@ -133,16 +133,19 @@ Each hook runs with `sh -c` in the task's worktree, and an empty one is skipped.
    nor a remote: then it is kept, and you are told. From the command line the branch stays
    unless you pass `--delete-branch`. A branch on a remote is never touched.
 
-What removals leave behind can be deleted in Settings, under Storage and activity, in **Clean
-up**: worktrees of removed tasks that were not deleted yet, or could not be; the branches
-Swarmed made for removed tasks and kept; stale worktrees, which are folders beside your tasks'
-worktrees that no task owns and git's records of worktrees whose folder is gone; snapshots; and
-the checkpoints of tasks that are gone, which a removal cut short can leave.
+Tasks put away, and what removals leave behind, can be deleted in Settings, under Storage and
+activity, in **Clean up**: [tasks put away](#finished-tasks), which are removed as the forced
+**Remove…** with the branch removes them; worktrees of removed tasks that were not deleted yet,
+or could not be; the branches Swarmed made for removed tasks and kept; stale worktrees, which
+are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
+folder is gone; snapshots; and the checkpoints of tasks that are gone, which a removal cut short
+can leave. Storage and activity shows what the worktrees of tasks put away take up together, in
+a line apart from the others.
 Each kind's button lists exactly what it deletes and asks first. A branch with commits on
-neither its base nor a remote, or a folder with changes never committed, is listed apart and
-deleted only if you tick it on its own. Nothing of a current task, no branch on a remote, no
-branch Swarmed did not make and no repository's own checkout is ever listed. `swarmed cleanup`
-does the same from the command line.
+neither its base nor a remote, or a folder or a task put away with changes never committed, is
+listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
+no branch on a remote, no branch Swarmed did not make and no repository's own checkout is ever
+listed. `swarmed cleanup` does the same from the command line.
 
 A folder beside your tasks' worktrees that is no git worktree, with no `.git` in it, counts
 as safe to delete and is ticked: that place is Swarmed's, and what is left there is usually
@@ -396,8 +399,11 @@ the merge dialog offer to put it away; none of them does it unasked. **Bring bac
 on its row, or `swarmed task undone`) lists it with the others again, and so does anything
 that works on it: reopening one of its sessions, starting one of its agents (sending a message
 does), or starting its stack. Removing a done task is **Remove…** as for any other, with its
-rules, and the clean-up never offers one; with `put_away_remove_days` set, a task put away that
-many days is removed by itself (below).
+rules. **Clean up** in Settings lists every done task with its size and removes them all at
+once, each as the forced **Remove…** with the branch does: one with uncommitted changes is
+listed apart and goes only if you tick it, and one that work goes on in, as the rules below
+count it, is not listed. With `put_away_remove_days` set, a task put away that many days is
+removed by itself (below).
 
 Nothing is put away or removed by itself unless you turn a rule on, each with its own number of
 days:

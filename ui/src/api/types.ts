@@ -1265,8 +1265,17 @@ export interface Usage {
     browsers_bytes: number;
     /** The built-in repolore's folder: its configuration and its index. */
     repolore_bytes: number;
-    /** Every active task's worktree, largest first; `bytes` is `null` if it was not measured. */
-    worktrees: { project: string; task: string; path: string; bytes: number | null }[];
+    /**
+     * Every task's worktree that is not removed, largest first; `bytes` is `null` if it was not
+     * measured, and `put_away` says whether its task is put away, which the clean-up removes.
+     */
+    worktrees: {
+        project: string;
+        task: string;
+        path: string;
+        bytes: number | null;
+        put_away: boolean;
+    }[];
     /** Removed tasks' worktrees that are not deleted yet, or could not be. */
     removed_bytes: number;
     /** Swarmed's own process with everything it started. */
@@ -1276,11 +1285,12 @@ export interface Usage {
 }
 
 /**
- * A kind of thing a clean-up deletes: removed tasks' worktrees not deleted yet, branches of
- * removed tasks, stale worktrees, snapshots, and the checkpoints and browsers of tasks that
- * are gone.
+ * A kind of thing a clean-up deletes: tasks put away, removed with their branch; removed
+ * tasks' worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, and
+ * the checkpoints and browsers of tasks that are gone.
  */
 export type CleanupKind =
+    | "put_away"
     | "removed"
     | "branches"
     | "stale"
@@ -1314,6 +1324,8 @@ export type Cleanup = Record<CleanupKind, CleanupItem[]>;
 export interface Cleaned {
     deleted: string[];
     kept: { key: string; name: string; reason: string }[];
+    /** What did not go as set up on the way: for a task put away, what its removal kept. */
+    notes: string[];
 }
 
 /** An agent that can be set up from the settings, and how far along it is. */

@@ -1,4 +1,4 @@
-//! The `cleanup` command: what removed tasks left behind, and the snapshots.
+//! The `cleanup` command: tasks put away, what removed tasks left behind, and the snapshots.
 
 use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};
@@ -9,6 +9,8 @@ use crate::{bytes, say};
 /// What the command line calls each kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Kind {
+    /// Tasks put away: removed as `task rm --force --delete-branch` removes them.
+    PutAway,
     /// Removed tasks' worktrees that are not deleted yet, or could not be.
     Removed,
     /// Branches Swarmed made for tasks that are removed, kept when they were.
@@ -27,6 +29,7 @@ pub(crate) enum Kind {
 impl Kind {
     fn core(self) -> CleanupKind {
         match self {
+            Self::PutAway => CleanupKind::PutAway,
             Self::Removed => CleanupKind::Removed,
             Self::Branches => CleanupKind::Branches,
             Self::Stale => CleanupKind::Stale,
@@ -38,6 +41,7 @@ impl Kind {
 
     fn of(kind: CleanupKind) -> Self {
         match kind {
+            CleanupKind::PutAway => Self::PutAway,
             CleanupKind::Removed => Self::Removed,
             CleanupKind::Branches => Self::Branches,
             CleanupKind::Stale => Self::Stale,
@@ -49,6 +53,7 @@ impl Kind {
 
     fn name(self) -> &'static str {
         match self {
+            Self::PutAway => "put-away",
             Self::Removed => "removed",
             Self::Branches => "branches",
             Self::Stale => "stale",
@@ -94,6 +99,9 @@ pub(crate) async fn run(core: &Core, args: CleanupArgs) -> Result<()> {
     }
     for kept in &cleaned.kept {
         say(&format!("kept\t{}\t{}", kept.key, kept.reason));
+    }
+    for note in &cleaned.notes {
+        say(&format!("note\t{note}"));
     }
     if !cleaned.kept.is_empty() {
         bail!("{} not deleted", cleaned.kept.len());
