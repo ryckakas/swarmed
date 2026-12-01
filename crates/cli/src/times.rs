@@ -4,17 +4,19 @@
 use anyhow::{Result, anyhow};
 use jiff::civil::{DateTime, Time};
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 
 /// The time `text` names, read as `--until` takes it, with `now` for the day and time zone it
 /// leaves out.
-pub(crate) fn until_time(text: &str, now: &Zoned) -> Result<Timestamp> {
+pub(crate) fn until_time(text: &str, now: &ZonedDateTime) -> Result<Timestamp> {
     let text = text.trim();
     if let Ok(exact) = text.parse::<Timestamp>() {
         return Ok(exact);
     }
     if let Ok(local) = text.parse::<DateTime>() {
-        return Ok(local.to_zoned(now.time_zone().clone())?.timestamp());
+        return Ok(local
+            .to_zoned_datetime(now.time_zone().clone())?
+            .timestamp());
     }
     let time = text
         .parse::<Time>()
@@ -24,14 +26,20 @@ pub(crate) fn until_time(text: &str, now: &Zoned) -> Result<Timestamp> {
         return Ok(today.timestamp());
     }
     let tomorrow = today.date().tomorrow()?.to_datetime(time);
-    Ok(tomorrow.to_zoned(now.time_zone().clone())?.timestamp())
+    Ok(tomorrow
+        .to_zoned_datetime(now.time_zone().clone())?
+        .timestamp())
 }
 
 /// `at`, in seconds since 1970, as the local clock shows it: day, date and time.
 pub(crate) fn local(at: i64, zone: TimeZone) -> String {
     Timestamp::from_second(at).map_or_else(
         |_| at.to_string(),
-        |at| at.to_zoned(zone).strftime("%a %d %b %H:%M").to_string(),
+        |at| {
+            at.to_zoned_datetime(zone)
+                .strftime("%a %d %b %H:%M")
+                .to_string()
+        },
     )
 }
 
@@ -40,11 +48,11 @@ mod tests {
     use super::*;
 
     /// Now, as a clock in Berlin shows it at `at`.
-    fn berlin(at: &str) -> Zoned {
+    fn berlin(at: &str) -> ZonedDateTime {
         let zone = TimeZone::get("Europe/Berlin").expect("a known zone");
         at.parse::<DateTime>()
             .expect("a date and time")
-            .to_zoned(zone)
+            .to_zoned_datetime(zone)
             .expect("in the zone")
     }
 
