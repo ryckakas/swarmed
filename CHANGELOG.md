@@ -15,14 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-01
+
 ### Added
 
 - **What the model thought shows in the conversation, folded.** Claude Code's thinking, where
   the model shows it, and the thoughts an ACP agent such as Cursor or Codex sends apart from its
-  reply show under a **Thought** line you press to read.
-  A reply that starts with reasoning in tags of its own, such as `<think>` or a
-  `<contemplator>` your own rules ask for, shows that part folded the same way, and the reply
-  out of its `<final_answer>` tag.
+  reply show under a **Thought** line you press to read. A reply that starts with reasoning in
+  tags of its own, such as `<think>` or a `<contemplator>` your own rules ask for, shows that
+  part folded the same way, and the reply out of its `<final_answer>` tag.
 - **Choose the model Cursor and OpenCode sessions start on.** When a session picks no model,
   Swarmed starts Cursor and OpenCode on a default of its own, the first model listed. Settings →
   Agents now marks that default, and clicking another model makes it the default, say when
@@ -34,9 +35,9 @@ notice adds its line under Unreleased.
   now lists them with their size and removes those you tick, all ticked to begin with, as the
   forced **Remove…** with the branch does. A task with uncommitted changes is listed apart and
   goes only if you tick it, and a branch with commits found nowhere else is kept and said.
-  Storage and activity shows what the worktrees of tasks put away take up in a line of their
-  own, where they were mixed in with the others before. `swarmed cleanup put-away --delete`
-  does the same from a terminal.
+  `swarmed cleanup put-away --delete` does the same from a terminal. Storage and activity shows
+  what the worktrees of tasks put away take up in a line of their own, where they were mixed in
+  with the others before, and `swarmed usage` marks each of them `put away` in a column more.
 
 ### Changed
 
@@ -1414,7 +1415,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.17...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.18...HEAD
+[0.4.18]: https://github.com/ryckakas/swarmed/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/ryckakas/swarmed/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/ryckakas/swarmed/compare/v0.4.15...v0.4.16
 [0.4.15]: https://github.com/ryckakas/swarmed/compare/v0.4.14...v0.4.15
