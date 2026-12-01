@@ -68,6 +68,20 @@ export function worktreeGroups(worktrees: Worktree[], listed: number) {
     };
 }
 
+/**
+ * What the line summing up the worktrees of tasks put away says under its name: how many, how
+ * many of them could not be measured in time and so are not in its total, and where they go.
+ */
+export function putAwayDetail(
+    worktrees: Worktree[],
+    terms: { worktree: string; worktrees: string },
+): string {
+    const count = `${worktrees.length} ${worktrees.length === 1 ? terms.worktree : terms.worktrees}`;
+    const missing = worktrees.filter((worktree) => worktree.bytes === null).length;
+    const uncounted = missing > 0 ? ` (${missing} not measured, so not counted)` : "";
+    return `${count}${uncounted}, removed under Clean up below`;
+}
+
 /** Processor use as a share of one core: 0.4%, 12%, 180%. */
 export function formatCpu(percent: number): string {
     return `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;

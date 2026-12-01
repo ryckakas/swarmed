@@ -4,6 +4,7 @@ import {
     formatBytes,
     formatCpu,
     formatUsd,
+    putAwayDetail,
     totalBytes,
     worktreeBytes,
     worktreeGroups,
@@ -69,6 +70,17 @@ describe("worktreeGroups", () => {
         expect(worktreeBytes(putAway)).toBe(9200);
         // One not measured counts as nothing.
         expect(worktreeBytes(rest)).toBe(0);
+    });
+
+    it("says how many worktrees put away there are, and how many the total leaves out", () => {
+        const terms = { worktree: "worktree", worktrees: "worktrees" };
+        expect(putAwayDetail([worktree("big", 9000, true)], terms)).toBe(
+            "1 worktree, removed under Clean up below",
+        );
+        const some = [worktree("big", 9000, true), worktree("slow", null, true)];
+        expect(putAwayDetail(some, terms)).toBe(
+            "2 worktrees (1 not measured, so not counted), removed under Clean up below",
+        );
     });
 });
 

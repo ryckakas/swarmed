@@ -7,6 +7,7 @@ import {
     formatBytes,
     formatCpu,
     formatUsd,
+    putAwayDetail,
     totalBytes,
     worktreeBytes,
     worktreeGroups,
@@ -136,7 +137,7 @@ function Figures({ usage }: { usage: Usage }) {
             {putAway.length > 0 && (
                 <Figure
                     name={`Put away ${words.terms.tasks}`}
-                    detail={`${putAway.length} ${putAway.length === 1 ? words.terms.worktree : words.terms.worktrees}, removed under Clean up below`}
+                    detail={putAwayDetail(putAway, words.terms)}
                 >
                     {formatBytes(worktreeBytes(putAway))}
                 </Figure>
