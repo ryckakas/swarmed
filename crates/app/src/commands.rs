@@ -21,16 +21,16 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     AccountUsage, Action, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Cleaned, Cleanup, CleanupKind, CloudOrigin, CloudProvider, CloudTask,
-    ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice, FileChange,
-    FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail, IssueFilter,
-    IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport, MergeRules,
-    MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, PickedElement, Project,
-    ProjectOverview, Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
-    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    Viewport, Watch, hooks,
+    BuiltinMcpView, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
+    CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
+    FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail,
+    IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport,
+    MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, PickedElement,
+    Project, ProjectOverview, Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions,
+    RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings,
+    Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted,
+    Template, TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage,
+    UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -215,6 +215,8 @@ pub(crate) async fn cleanup(core: CoreState<'_>) -> Command<Cleanup> {
 
 /// Deletes what the user ticked of one kind, named by the keys it was listed with. `at_risk`
 /// names those the window showed as losing work, so that one which became so since is kept.
+/// How it goes is published as `cleanup` events, so the window follows it after the dialog
+/// that asked is closed.
 #[tauri::command]
 pub(crate) async fn cleanup_clean(
     core: CoreState<'_>,
@@ -225,6 +227,12 @@ pub(crate) async fn cleanup_clean(
     Ok(core
         .cleanup_clean(kind, Some(&keys), Some(&at_risk))
         .await?)
+}
+
+/// The clean-up under way, or the last one: what a window that opens meanwhile shows.
+#[tauri::command]
+pub(crate) fn cleanup_run(core: CoreState<'_>) -> Option<CleanupRun> {
+    core.cleanup_run()
 }
 
 /// What the agents report their work has cost: today, this week, in all, by task and by day.

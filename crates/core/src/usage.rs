@@ -2,19 +2,33 @@
 //!
 //! Sizes on disk are read with `du`, and what is running with `ps`: both are on every Mac and
 //! every Linux, and asking them is cheaper than carrying a library that does the same.
+//!
+//! A few folders are measured at a time ([`MEASURED_AT_ONCE`]), in the whole process. Dozens of
+//! `du` at once, over large builds on one disk, share it until all of them end at about the
+//! same late moment, past any limit on one, and nearly nothing was measured: dozens of tasks
+//! put away, with hundreds of gigabytes between them, were counted as a fraction of that. A
+//! folder that two ask for at once, as the storage overview and the clean-up do as they open
+//! together, is measured once for both. A `du` that runs out of time is stopped.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::process::Command;
+use tokio::sync::{OnceCell, Semaphore};
 
 use crate::error::Result;
 use crate::tasks::REMOVED;
 use crate::{Core, lock};
 
-/// How long one folder's size is waited for. A worktree with a large build can take a while.
-const SIZE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long one folder's size is waited for once it is being measured. A worktree with a
+/// large build can take a while.
+const SIZE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many folders are measured at once in this process.
+const MEASURED_AT_ONCE: usize = 8;
 
 /// What Swarmed takes up, as of when it was asked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -140,9 +154,53 @@ async fn processes() -> Vec<Process> {
     )
 }
 
-/// The size of everything under `path`, or `None` if it is not there or took too long.
+/// The size of everything under `path`, or `None` if it is not there or took too long. Waits
+/// for its turn among [`MEASURED_AT_ONCE`], and shares a measurement of the same folder that
+/// is under way.
 pub(crate) async fn folder_bytes(path: &Path) -> Option<u64> {
-    let measuring = Command::new("du").arg("-sk").arg(path).output();
+    let shared = measurement_of(path);
+    let bytes = *shared.get_or_init(|| measure(path)).await;
+    measured(path, &shared);
+    bytes
+}
+
+/// One folder's size, as it is being measured for whoever asks meanwhile.
+type Measurement = Arc<OnceCell<Option<u64>>>;
+
+/// The folders being measured now, each with its measurement.
+fn measurements() -> &'static Mutex<HashMap<PathBuf, Measurement>> {
+    static MEASURING: OnceLock<Mutex<HashMap<PathBuf, Measurement>>> = OnceLock::new();
+    MEASURING.get_or_init(Mutex::default)
+}
+
+/// The measurement of `path` under way, or a new one.
+fn measurement_of(path: &Path) -> Measurement {
+    let mut measuring = lock(measurements());
+    Arc::clone(measuring.entry(path.to_path_buf()).or_default())
+}
+
+/// Forgets the measurement of `path` once it is over, so that the next asking measures again.
+/// One that took its place meanwhile stays.
+fn measured(path: &Path, measurement: &Measurement) {
+    let mut measuring = lock(measurements());
+    if measuring
+        .get(path)
+        .is_some_and(|now| Arc::ptr_eq(now, measurement))
+    {
+        measuring.remove(path);
+    }
+}
+
+/// Measures `path` with `du` once its turn comes, for [`SIZE_TIMEOUT`] at most; `du` is
+/// stopped if it takes longer.
+async fn measure(path: &Path) -> Option<u64> {
+    static TURNS: Semaphore = Semaphore::const_new(MEASURED_AT_ONCE);
+    let _turn = TURNS.acquire().await.ok()?;
+    let measuring = Command::new("du")
+        .arg("-sk")
+        .arg(path)
+        .kill_on_drop(true)
+        .output();
     let output = tokio::time::timeout(SIZE_TIMEOUT, measuring)
         .await
         .ok()?

@@ -139,7 +139,7 @@ pub use apps::{AppCsp, AppPolicy, AppShown, MAX_APP_MB, app_policy};
 pub use changes::{ChangeKind, FileChange, FileDiff};
 pub use chats::CHATS;
 pub use checkpoints::{KEPT_TURNS, MAX_UNTRACKED_BYTES, SkippedFile, Turn, TurnChanges};
-pub use cleanup::{Cleaned, Cleanup, CleanupItem, CleanupKind, NotCleaned};
+pub use cleanup::{Cleaned, Cleanup, CleanupItem, CleanupKind, CleanupRun, NotCleaned};
 pub use cloud::{CloudOrigin, CloudProvider, CloudTask, MAX_DELEGATED};
 pub use commands::{CommandKind, SlashCommand};
 pub use config::{Hooks, ProjectConfig};
@@ -281,6 +281,8 @@ pub struct Core {
     stylesheet_left_out: std::sync::atomic::AtomicBool,
     /// The built-in repolore's page, while this Swarmed runs it (`builtin_mcp.rs`).
     repolore_page: Mutex<builtin_mcp::PageSlot>,
+    /// The clean-up this process runs, or the last one it ran (`cleanup.rs`).
+    cleaning: Mutex<Option<CleanupRun>>,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -334,6 +336,7 @@ impl Core {
             browsers: Arc::default(),
             stylesheet_left_out: std::sync::atomic::AtomicBool::new(false),
             repolore_page: Mutex::default(),
+            cleaning: Mutex::default(),
         })
     }
 

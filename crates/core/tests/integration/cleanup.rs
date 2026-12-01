@@ -4,8 +4,10 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
-    CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, SessionOptions, Task, hooks,
+    CleanupItem, CleanupKind, CleanupRun, Core, Error, NewTaskOptions, RemoveOptions,
+    SessionOptions, Task, hooks,
 };
 
 use crate::common::{core_with_project, fixture, git, write_config};
@@ -606,6 +608,127 @@ async fn a_task_put_away_brought_back_while_others_go_is_kept() {
     let left = core.tasks("demo", false).expect("lists");
     let left: Vec<&str> = left.iter().map(|task| task.name.as_str()).collect();
     assert_eq!(left, ["back"]);
+}
+
+#[tokio::test]
+async fn a_clean_up_says_how_it_goes_and_no_other_begins_until_it_ends() {
+    let fx = fixture();
+    // Each removal's teardown says it began, then takes a while.
+    let begun = fx.paths.data_dir.join("tearing-down");
+    let teardown = format!("touch '{}' && sleep 1", begun.display());
+    write_config(&fx, &format!("[hooks]\nteardown = {teardown:?}\n"));
+    let core = core_with_project(&fx).await;
+    for name in ["one", "two"] {
+        new_task(&core, name).await;
+        put_away(&core, name).await;
+    }
+    assert_eq!(core.cleanup_run(), None);
+    let mut bus = core.subscribe();
+
+    // While the first removal is torn down, the run says so, and refuses a second.
+    let meanwhile = async {
+        until_there(&begun).await;
+        let run = core.cleanup_run().expect("under way");
+        assert_eq!(
+            (run.kind, run.total, run.ended),
+            (CleanupKind::PutAway, 2, false)
+        );
+        assert!(run.current.is_some(), "{run:?}");
+        let refused = core.cleanup_clean(CleanupKind::Branches, None, None).await;
+        assert!(matches!(refused, Err(Error::CleanupRunning)), "{refused:?}");
+    };
+    let cleaning = core.cleanup_clean(CleanupKind::PutAway, None, None);
+    let (cleaned, ()) = tokio::join!(cleaning, meanwhile);
+    let cleaned = cleaned.expect("cleans");
+    assert_eq!(cleaned.deleted.len(), 2, "{cleaned:?}");
+
+    // How it ended stays, for a window that opens after it.
+    let run = core.cleanup_run().expect("kept");
+    assert_eq!((run.total, run.finished, run.ended), (2, 2, true));
+    assert_eq!(
+        (&run.cleaned, &run.failed, &run.current),
+        (&cleaned, &None, &None)
+    );
+    // Heard as it went: begun, then each removal named before it and counted after it, then
+    // ended, every one on session id 0.
+    let heard: Vec<CleanupRun> = std::iter::from_fn(|| bus.try_recv().ok())
+        .filter(|heard| heard.session_id == 0)
+        .filter_map(|heard| match heard.event {
+            AgentEvent::Cleanup { run } => Some(run),
+            _ => None,
+        })
+        .collect();
+    let steps: Vec<(usize, bool, bool)> = heard
+        .iter()
+        .map(|run| (run.finished, run.current.is_some(), run.ended))
+        .collect();
+    let expected = [
+        (0, false, false),
+        (0, false, false),
+        (0, true, false),
+        (1, false, false),
+        (1, true, false),
+        (2, false, false),
+        (2, false, true),
+    ];
+    assert_eq!(steps, expected);
+    assert_eq!(heard.last(), Some(&run));
+    // Once it has ended, another begins.
+    core.cleanup_clean(CleanupKind::Branches, None, None)
+        .await
+        .expect("begins");
+}
+
+#[tokio::test]
+async fn a_clean_up_cut_short_ends_saying_so_and_lets_the_next_begin() {
+    let fx = fixture();
+    let begun = fx.paths.data_dir.join("tearing-down");
+    let teardown = format!("touch '{}' && sleep 1", begun.display());
+    write_config(&fx, &format!("[hooks]\nteardown = {teardown:?}\n"));
+    let core = core_with_project(&fx).await;
+    new_task(&core, "one").await;
+    put_away(&core, "one").await;
+
+    // What awaited it gives up while the removal is torn down.
+    tokio::select! {
+        cleaned = core.cleanup_clean(CleanupKind::PutAway, None, None) => {
+            panic!("not cut short: {cleaned:?}");
+        }
+        () = until_there(&begun) => {}
+    }
+    let run = core.cleanup_run().expect("kept");
+    assert!(run.ended, "{run:?}");
+    assert_eq!(run.failed.as_deref(), Some("it stopped before it was done"));
+    core.cleanup_clean(CleanupKind::Branches, None, None)
+        .await
+        .expect("begins");
+}
+
+#[tokio::test]
+async fn a_folder_that_is_not_there_counts_nothing_and_its_item_is_measured() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let gone = new_task(&core, "gone").await;
+    put_away(&core, "gone").await;
+    // Its worktree deleted by hand, and it never had a browser or checkpoints.
+    std::fs::remove_dir_all(&gone.worktree_path).expect("test setup");
+
+    let listed = core
+        .cleanup_items(CleanupKind::PutAway)
+        .await
+        .expect("lists");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!((listed[0].bytes, listed[0].unmeasured), (Some(0), false));
+    // A branch is not on disk: it has no size, and is not said to be unmeasured.
+    let branches = core
+        .cleanup_items(CleanupKind::Branches)
+        .await
+        .expect("lists");
+    assert!(
+        branches
+            .iter()
+            .all(|item| item.bytes.is_none() && !item.unmeasured)
+    );
 }
 
 #[tokio::test]

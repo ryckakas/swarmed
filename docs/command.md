@@ -110,7 +110,8 @@ swarmed session fork 14 --into shop monads            # the whole conversation, 
 ```
 
 `swarmed cleanup` lists tasks put away, what removed tasks left behind, and the snapshots, one
-to a line: its kind, size, key, task and why it is there. `swarmed cleanup branches --delete`
+to a line: its kind, size, key, task and why it is there. The size is `-` for what is not on
+disk, such as a branch, and `?` for a folder that could not be measured in time. `swarmed cleanup branches --delete`
 deletes every branch of a removed task that loses no work; one marked `at risk` goes only when
 its key is given, as in `swarmed cleanup branches --delete shop:jd/spike`. `swarmed cleanup
 put-away --delete` removes every task put away whose removal loses no work, as `task rm --force

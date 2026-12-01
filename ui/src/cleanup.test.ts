@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { CleanupItem } from "./api/types";
+import type { CleanupItem, CleanupRun } from "./api/types";
 import {
     age,
     deleteLabel,
     initialTicks,
     itemDetail,
+    itemProgress,
     itemTitle,
     keptNote,
     kindSummary,
     kindWording,
+    laterRun,
+    refusedRun,
     removedTasks,
+    runSaid,
     shownAtRisk,
     tickedKeys,
     toggledTick,
@@ -28,6 +32,7 @@ const item = (key: string, extra: Partial<CleanupItem> = {}): CleanupItem => ({
     bytes: null,
     since: null,
     at_risk: false,
+    unmeasured: false,
     ...extra,
 });
 
@@ -37,6 +42,12 @@ describe("kindSummary", () => {
         expect(kindSummary([item("a"), item("b")])).toBe("2");
         const sized = [item("a", { bytes: 1_200_000 }), item("b"), item("c", { bytes: 300_000 })];
         expect(kindSummary(sized)).toBe("3, 1.5 MB");
+    });
+
+    it("says how many could not be measured, which the size leaves out", () => {
+        const some = [item("a", { bytes: 1_200_000 }), item("b", { unmeasured: true })];
+        expect(kindSummary(some)).toBe("2, 1.2 MB, 1 not measured");
+        expect(kindSummary([item("a", { unmeasured: true })])).toBe("1, 1 not measured");
     });
 });
 
@@ -157,6 +168,145 @@ describe("items", () => {
         expect(itemDetail("put_away", done, NOW)).toBe(
             "you put it away · done 5 days ago · 23.7 GB",
         );
+        const unmeasured = item("shop:big", { task: "big", reason: "you put it away" });
+        expect(itemDetail("put_away", { ...unmeasured, unmeasured: true }, NOW)).toBe(
+            "you put it away · not measured",
+        );
+    });
+});
+
+const run = (extra: Partial<CleanupRun> = {}): CleanupRun => ({
+    kind: "put_away",
+    began: 1000,
+    total: 3,
+    finished: 0,
+    current: null,
+    cleaned: { deleted: [], kept: [], notes: [] },
+    ended: false,
+    failed: null,
+    ...extra,
+});
+
+describe("laterRun", () => {
+    it("keeps the later run, and of one run the one further on", () => {
+        const first = run({ began: 1000, ended: true });
+        const second = run({ began: 2000 });
+        expect(laterRun(null, null)).toBeNull();
+        expect(laterRun(null, second)).toBe(second);
+        expect(laterRun(second, null)).toBe(second);
+        expect(laterRun(first, second)).toBe(second);
+        // An answer about the first, arriving after the second was heard, is not taken.
+        expect(laterRun(second, first)).toBe(second);
+        const on = run({ finished: 1, current: "shop:b" });
+        const before = run({ finished: 1 });
+        expect(laterRun(on, before)).toBe(on);
+        expect(laterRun(before, on)).toBe(on);
+        const ended = run({ finished: 1, ended: true, failed: "it stopped before it was done" });
+        expect(laterRun(ended, on)).toBe(ended);
+        const listed = run({ total: 3 });
+        expect(laterRun(listed, run({ total: 0 }))).toBe(listed);
+        // Neither further on: the one heard last.
+        const again = run();
+        expect(laterRun(run(), again)).toBe(again);
+    });
+});
+
+describe("refusedRun", () => {
+    it("shows the core's own run where it says more, else one that did not go ahead", () => {
+        const underWay = run({ began: 500 });
+        expect(refusedRun("branches", 1000, "refused", underWay)).toBe(underWay);
+        const since = run({ began: 1200, ended: true, failed: "it could not list them again" });
+        expect(refusedRun("put_away", 1000, "refused", since)).toBe(since);
+        const old = run({ began: 500, ended: true });
+        expect(refusedRun("branches", 1000, "no answer", old)).toEqual(
+            run({ kind: "branches", total: 0, ended: true, failed: "no answer" }),
+        );
+        expect(refusedRun("branches", 1000, "no answer", null).failed).toBe("no answer");
+    });
+});
+
+describe("runSaid", () => {
+    const words = wordsFor("plain");
+    const listed = [item("shop:dark-mode", { task: "dark-mode" }), item("shop:b", { task: "b" })];
+
+    it("says how far a clean-up under way is, and what it removes now", () => {
+        expect(runSaid(run({ total: 0 }), listed, words)).toEqual({
+            line: "Removing put away tasks: listing them again…",
+            detail: null,
+            share: null,
+            problem: false,
+        });
+        const going = run({ finished: 1, current: "shop:dark-mode", total: 4 });
+        expect(runSaid(going, listed, words)).toEqual({
+            line: "Removing put away tasks: 1 of 4 done",
+            detail: "Now shop / dark-mode",
+            share: 0.25,
+            problem: false,
+        });
+        // One no longer listed is named by its key.
+        const unlisted = run({ kind: "branches", current: "shop:gone", total: 2 });
+        expect(runSaid(unlisted, [], words).detail).toBe("Now shop:gone");
+    });
+
+    it("says how one ended: all of it, some with why not, or not at all", () => {
+        const deleted = ["shop:a", "shop:b", "shop:c"];
+        const all = run({ finished: 3, ended: true, cleaned: { deleted, kept: [], notes: [] } });
+        expect(runSaid(all, listed, words)).toMatchObject({
+            line: "Last clean-up: removed 3 put away tasks.",
+            detail: null,
+            problem: false,
+        });
+        const kept = [{ key: "shop:c", name: "/w/shop/c", reason: "it could not be deleted" }];
+        const some = run({
+            finished: 3,
+            ended: true,
+            cleaned: { deleted: ["shop:a", "shop:b"], kept, notes: [] },
+        });
+        expect(runSaid(some, listed, words)).toMatchObject({
+            line: "Last clean-up: removed 2 of 3 put away tasks.",
+            detail: "Not deleted: /w/shop/c (it could not be deleted).",
+            problem: true,
+        });
+        const cut = run({
+            finished: 1,
+            ended: true,
+            failed: "it stopped before it was done",
+            cleaned: { deleted: ["shop:a"], kept: [], notes: [] },
+        });
+        expect(runSaid(cut, listed, words).line).toBe(
+            "Last clean-up: removed 1 of 3 put away tasks, then it stopped: it stopped before it was done.",
+        );
+        const refused = run({
+            kind: "stale",
+            total: 0,
+            ended: true,
+            failed: "a clean-up is under way",
+        });
+        expect(runSaid(refused, [], words)).toMatchObject({
+            line: "The clean-up of stale worktrees did not go ahead.",
+            detail: "A clean-up is under way.",
+            problem: true,
+        });
+    });
+});
+
+describe("itemProgress", () => {
+    it("says where an item is in its kind's clean-up", () => {
+        const kept = [{ key: "shop:c", name: "c", reason: "git would not delete it" }];
+        const going = run({
+            kind: "branches",
+            current: "shop:b",
+            cleaned: { deleted: ["shop:a"], kept, notes: [] },
+        });
+        expect(itemProgress(going, "branches", "shop:a")).toBe("Deleted");
+        expect(itemProgress(going, "branches", "shop:b")).toBe("Deleting…");
+        expect(itemProgress(going, "branches", "shop:c")).toBe(
+            "Not deleted: git would not delete it",
+        );
+        expect(itemProgress(going, "branches", "shop:d")).toBeNull();
+        expect(itemProgress(going, "stale", "shop:a")).toBeNull();
+        expect(itemProgress(null, "branches", "shop:a")).toBeNull();
+        expect(itemProgress(run({ current: "shop:a" }), "put_away", "shop:a")).toBe("Removing…");
     });
 });
 

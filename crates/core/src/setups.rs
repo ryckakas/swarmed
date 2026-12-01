@@ -735,7 +735,7 @@ fn open_log(path: &PathBuf) -> Option<File> {
 }
 
 /// Now, in milliseconds since 1970.
-fn now_millis() -> u64 {
+pub(crate) fn now_millis() -> u64 {
     let since = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();

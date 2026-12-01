@@ -126,6 +126,9 @@ pub enum Error {
     /// The task's `setup` runs already.
     #[error("the setup of `{0}` is running already")]
     SetupRunning(String),
+    /// A clean-up runs already in this process: one runs at a time (`cleanup.rs`).
+    #[error("a clean-up is under way already: wait for it to end")]
+    CleanupRunning,
     /// The task's `setup` runs in another Swarmed process, which alone can stop it.
     #[error("the setup of `{0}` runs in another Swarmed, which alone can stop it")]
     SetupRunsElsewhere(String),
