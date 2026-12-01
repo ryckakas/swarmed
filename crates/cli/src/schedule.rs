@@ -7,7 +7,7 @@
 
 use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 use swarmed_core::agent::{Effort, Supervision};
 use swarmed_core::{
@@ -128,12 +128,12 @@ fn days_of(text: &str) -> Result<Vec<Weekday>> {
 /// The next whole minute after `now`, in seconds since 1970: where `--every` starts without
 /// `--from`. Now itself would race the clock: a second later, the core would count it as
 /// passed and start an interval later.
-fn next_minute(now: &Zoned) -> i64 {
+fn next_minute(now: &ZonedDateTime) -> i64 {
     (now.timestamp().as_second() / 60 + 1) * 60
 }
 
 /// When `args` asks a schedule to run, with `now` for the day and time zone a time leaves out.
-fn rule_of(args: &AddArgs, now: &Zoned) -> Result<ScheduleRule> {
+fn rule_of(args: &AddArgs, now: &ZonedDateTime) -> Result<ScheduleRule> {
     let when = &args.when;
     if let Some(at) = &when.at {
         let at = until_time(at, now)?.as_second();
@@ -223,7 +223,7 @@ pub(crate) fn run(core: &Core, command: ScheduleCommand) -> Result<()> {
         ScheduleCommand::Add(args) => {
             let new = NewSchedule {
                 prompt: args.prompt.clone(),
-                rule: rule_of(&args, &Zoned::now())?,
+                rule: rule_of(&args, &ZonedDateTime::now())?,
                 target: target_of(core, &args)?,
             };
             let all = core.schedule_add(&new)?;
@@ -272,10 +272,10 @@ mod tests {
     }
 
     /// Now, as a clock in Berlin shows it at `at`.
-    fn berlin(at: &str) -> Zoned {
+    fn berlin(at: &str) -> ZonedDateTime {
         let zone = TimeZone::get("Europe/Berlin").expect("a known zone");
         let civil = at.parse::<DateTime>().expect("a date and time");
-        civil.to_zoned(zone).expect("in the zone")
+        civil.to_zoned_datetime(zone).expect("in the zone")
     }
 
     fn second(at: &str) -> i64 {

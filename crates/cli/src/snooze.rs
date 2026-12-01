@@ -10,7 +10,7 @@
 use anyhow::{Result, anyhow};
 use clap::Args;
 use jiff::tz::TimeZone;
-use jiff::{Span, Timestamp, Zoned};
+use jiff::{Span, Timestamp, ZonedDateTime};
 use swarmed_core::{Core, Session};
 
 use crate::limits::span;
@@ -31,7 +31,7 @@ pub(crate) struct SnoozeWhen {
 }
 
 /// The time `text` from `now` is, read as `--for` takes it.
-fn after(text: &str, now: &Zoned) -> Result<Timestamp> {
+fn after(text: &str, now: &ZonedDateTime) -> Result<Timestamp> {
     let text = text.trim();
     let lasting = text
         .parse::<Span>()
@@ -40,7 +40,7 @@ fn after(text: &str, now: &Zoned) -> Result<Timestamp> {
 }
 
 /// Until when `when` asks, from `now`, in seconds since 1970.
-fn asked(when: &SnoozeWhen, now: &Zoned) -> Result<i64> {
+fn asked(when: &SnoozeWhen, now: &ZonedDateTime) -> Result<i64> {
     let time = match (&when.until, &when.lasting) {
         (Some(until), _) => until_time(until, now)?,
         (None, Some(lasting)) => after(lasting, now)?,
@@ -62,7 +62,7 @@ pub(crate) fn snoozed_said(session: &Session, now: i64) -> Option<String> {
 
 /// Snoozes session `id` until `when`, and says until when.
 pub(crate) fn snooze(core: &Core, id: i64, when: &SnoozeWhen) -> Result<()> {
-    let now = Zoned::now();
+    let now = ZonedDateTime::now();
     let session = core.session_snooze(id, Some(asked(when, &now)?))?;
     let said = snoozed_said(&session, now.timestamp().as_second());
     say(&said.unwrap_or_else(|| "awake".to_string()));
@@ -83,11 +83,11 @@ mod tests {
     use super::*;
 
     /// Now, as a clock in Berlin shows it at `at`.
-    fn berlin(at: &str) -> Zoned {
+    fn berlin(at: &str) -> ZonedDateTime {
         let zone = TimeZone::get("Europe/Berlin").expect("a known zone");
         at.parse::<DateTime>()
             .expect("a date and time")
-            .to_zoned(zone)
+            .to_zoned_datetime(zone)
             .expect("in the zone")
     }
 

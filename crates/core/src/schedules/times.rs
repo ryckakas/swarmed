@@ -85,7 +85,7 @@ fn on_days_after(time: &str, days: &[Weekday], after: i64, zone: &TimeZone) -> O
     let time = time_of_day(time)?;
     let today = Timestamp::from_second(after)
         .ok()?
-        .to_zoned(zone.clone())
+        .to_zoned_datetime(zone.clone())
         .date();
     // Today and the week after it hold each weekday at least once after today's time passed.
     let dates = std::iter::successors(Some(today), |date| date.tomorrow().ok()).take(8);
@@ -97,7 +97,10 @@ fn on_days_after(time: &str, days: &[Weekday], after: i64, zone: &TimeZone) -> O
 
 /// `time` on `date` in `zone`, in seconds since 1970.
 fn local_second(date: Date, time: Time, zone: &TimeZone) -> Option<i64> {
-    let zoned = date.to_datetime(time).to_zoned(zone.clone()).ok()?;
+    let zoned = date
+        .to_datetime(time)
+        .to_zoned_datetime(zone.clone())
+        .ok()?;
     Some(zoned.timestamp().as_second())
 }
 
@@ -161,7 +164,7 @@ pub(crate) fn time_named(text: &str, zone: &TimeZone) -> Option<i64> {
         return Some(exact.as_second());
     }
     let civil = text.parse::<jiff::civil::DateTime>().ok()?;
-    let zoned = civil.to_zoned(zone.clone()).ok()?;
+    let zoned = civil.to_zoned_datetime(zone.clone()).ok()?;
     Some(zoned.timestamp().as_second())
 }
 
@@ -171,7 +174,7 @@ pub(crate) fn local(at: i64, zone: &TimeZone) -> String {
     Timestamp::from_second(at).map_or_else(
         |_| at.to_string(),
         |at| {
-            at.to_zoned(zone.clone())
+            at.to_zoned_datetime(zone.clone())
                 .strftime("%a %d %b %Y %H:%M")
                 .to_string()
         },
@@ -222,7 +225,7 @@ mod tests {
     /// `at`, as a clock in Berlin shows it, in seconds since 1970.
     fn local_at(at: &str) -> i64 {
         let civil = at.parse::<DateTime>().expect("a date and time");
-        let zoned = civil.to_zoned(berlin()).expect("in the zone");
+        let zoned = civil.to_zoned_datetime(berlin()).expect("in the zone");
         zoned.timestamp().as_second()
     }
 
