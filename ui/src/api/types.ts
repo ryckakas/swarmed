@@ -1328,6 +1328,11 @@ export interface AgentSetup {
     configured: boolean;
     /** The models offered for it. */
     models: string[];
+    /**
+     * What a session on it that picks no model runs on, where Swarmed decides that: the first of
+     * `models`, which the user chooses. `null` where the agent's own default is used.
+     */
+    default_model: string | null;
     /** The command that installs it, shown before it is run. */
     install_command: string;
     /** How the user signs in to it, which Swarmed never does for them. */
@@ -1536,6 +1541,8 @@ export type AgentEvent =
     | { type: "text"; text: string }
     /** A piece of a reply still being written; the whole reply follows as `text`. */
     | { type: "text_delta"; text: string }
+    /** What the model thought before what follows, where the agent passes it on. */
+    | { type: "thinking"; text: string }
     /**
      * The tokens the turn under way has used so far, and which way they go now; published as
      * they change and never stored. A sub-agent's are its own, inside `sub`.

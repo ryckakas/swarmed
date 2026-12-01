@@ -15,6 +15,26 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **What the model thought shows in the conversation, folded.** Claude Code's thinking, where
+  the model shows it, and the thoughts an ACP agent such as Cursor or Codex sends apart from its
+  reply show under a **Thought** line you press to read.
+  A reply that starts with reasoning in tags of its own, such as `<think>` or a
+  `<contemplator>` your own rules ask for, shows that part folded the same way, and the reply
+  out of its `<final_answer>` tag.
+- **Choose the model Cursor and OpenCode sessions start on.** When a session picks no model,
+  Swarmed starts Cursor and OpenCode on a default of its own, the first model listed. Settings →
+  Agents now marks that default, and clicking another model makes it the default, say when
+  Cursor's Auto routes to a model your account refuses. Reading Cursor's models again keeps your
+  choice for as long as Cursor still offers it. `swarmed agent default ID MODEL` does the same
+  from a terminal.
+
+### Changed
+
+- **A long list of an agent's models is folded in Settings → Agents,** under one line that says
+  how many there are and which is the default. Cursor lists some fifty; a short list stays open.
+
 ## [0.4.17] - 2026-11-30
 
 ### Added

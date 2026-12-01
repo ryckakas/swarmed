@@ -145,6 +145,9 @@ import type {
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
 // - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`).
+// - What a model thought: a thought between two of "Fix the redirect loop after login"'s tool
+//   calls, inside their folded run, and in the "What is a monad" chat a reply whose reasoning
+//   the model wrote into it in `<contemplator>` tags, folded above the reply.
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
 //   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
@@ -709,14 +712,55 @@ const SAMPLE_USAGE: Usage = {
     ],
 };
 
-/** Setting up an agent: the sample starts with OpenCode not installed, and "installs" it. */
+/** The agents whose sessions start on the first model listed when they pick none. */
+const PICKS_FIRST = new Set(["opencode", "cursor"]);
+
+/** `models` with `model` first, the others in their order; as they were without it. */
+function putFirst(models: string[], model: string | null): string[] {
+    return model !== null && models.includes(model)
+        ? [model, ...models.filter((other) => other !== model)]
+        : models;
+}
+
+/** A setup as the core tells it, with its default worked out from its models. */
+function setupShown(setup: AgentSetup): AgentSetup {
+    const first = PICKS_FIRST.has(setup.id) ? (setup.models[0] ?? null) : null;
+    return { ...setup, models: [...setup.models], default_model: first };
+}
+
+/**
+ * Setting up an agent: the sample starts with OpenCode not installed, and "installs" it, and
+ * Cursor set up, its default chosen here among the models it offers.
+ */
 function setupApi(
     hookListeners: Set<(output: HookOutput) => void>,
 ): Pick<
     Api,
-    "agentSetups" | "agentInstall" | "agentConfigure" | "agentModelsRefresh" | "openrouterModels"
+    | "agentSetups"
+    | "agentInstall"
+    | "agentConfigure"
+    | "agentModelsRefresh"
+    | "agentDefaultModel"
+    | "openrouterModels"
 > {
     const hint = "To sign in, run its program in a terminal once.";
+    // Cursor offers dozens: enough here for its list to start folded.
+    const offered: Record<string, string[]> = {
+        cursor: [
+            "auto",
+            "grok-4.7",
+            "grok-4.7-fast",
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-sol",
+            "gemini-3.8-pro",
+            "gemini-3.8-flash",
+            "composer-2",
+            "deepseek-v4.1",
+            "kimi-k3",
+            "qwen-4-coder",
+        ],
+    };
     const setups: AgentSetup[] = [
         {
             id: "claude",
@@ -725,6 +769,7 @@ function setupApi(
             installed: "/Users/you/.local/bin/claude",
             configured: true,
             models: [],
+            default_model: null,
             install_command: "curl -fsSL https://claude.ai/install.sh | bash",
             sign_in:
                 "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses that login and never sees it.",
@@ -738,6 +783,7 @@ function setupApi(
             installed: null,
             configured: false,
             models: [],
+            default_model: null,
             install_command: "brew install codex-acp",
             sign_in: hint,
             built_in: false,
@@ -750,10 +796,24 @@ function setupApi(
             installed: null,
             configured: false,
             models: [],
+            default_model: null,
             install_command: "brew install anomalyco/tap/opencode-v2",
             sign_in: "It uses the API keys stored in Settings.",
             built_in: false,
             model_source: "openrouter",
+        },
+        {
+            id: "cursor",
+            name: "Cursor",
+            about: "Cursor's coding agent, on your Cursor plan.",
+            installed: "/Users/you/.local/bin/cursor-agent",
+            configured: true,
+            models: offered.cursor ?? [],
+            default_model: null,
+            install_command: "curl https://cursor.com/install -fsS | bash",
+            sign_in: "To sign in, run `cursor-agent login` in a terminal once.",
+            built_in: false,
+            model_source: "agent",
         },
     ];
     const setup = (id: string): AgentSetup => {
@@ -764,7 +824,7 @@ function setupApi(
         return found;
     };
     return {
-        agentSetups: async () => setups.map((each) => ({ ...each })),
+        agentSetups: async () => setups.map(setupShown),
         agentInstall: async (id) => {
             const installing = setup(id);
             for (const line of ["==> Fetching", "==> Pouring", "Installed"]) {
@@ -779,20 +839,32 @@ function setupApi(
                     : ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
             Object.assign(installing, { installed: `/opt/homebrew/bin/${id}`, models });
             installing.configured = true;
-            return { ...installing };
+            return setupShown(installing);
         },
+        // The default stays first while the agent still offers it.
         agentModelsRefresh: async (id) => {
             const asked = setup(id);
             if (asked.model_source === "agent") {
-                asked.models = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
+                const models = offered[id] ?? ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
+                asked.models = putFirst(models, setupShown(asked).default_model);
             }
-            return { ...asked };
+            return setupShown(asked);
         },
         agentConfigure: async (id, models) => {
             const configured = setup(id);
             configured.configured = true;
             configured.models = models ?? configured.models;
-            return { ...configured };
+            return setupShown(configured);
+        },
+        agentDefaultModel: async (id, model) => {
+            const chosen = setup(id);
+            if (!(PICKS_FIRST.has(id) && chosen.models.includes(model))) {
+                throw new Error(
+                    `could not set up ${chosen.name}: \`${model}\` cannot be its default`,
+                );
+            }
+            chosen.models = putFirst(chosen.models, model);
+            return setupShown(chosen);
         },
         openrouterModels: async () => [
             "openrouter/openai/gpt-6.2-sol",
@@ -1859,6 +1931,11 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
                 content: "src/auth/login.ts:41",
                 is_error: false,
             },
+            // What the model thought between two calls: in their folded run, opened to read.
+            {
+                type: "thinking",
+                text: "**Where the loop starts**\n\nOnly one place builds the redirect. If it takes `next` as it is, `next=/login` sends a signed-in user back to the login page, which sends them on to `next` again.",
+            },
             { type: "tool_use", id: "t2", name: "Read", input: { file_path: "src/auth/login.ts" } },
             {
                 type: "tool_result",
@@ -1919,6 +1996,14 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
                 text: "Checking after every call whether there is a value at all, and only then going on: `if user is None: return None`, then the same for the address, then for the street. The monad does that check once, between every two steps.",
             },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.02, duration_ms: 3100 },
+            // Reasoning a model wrote into its reply, as a user's own rules may ask for: taken
+            // out of the reply and folded above it.
+            { type: "user_message", text: "Is a list one too?" },
+            {
+                type: "text",
+                text: '<contemplator>\nA list wraps many results rather than one that may be missing. Chaining steps over it means running the next step on every item and joining what comes back, which is what `flatMap` does.\n</contemplator>\n\n<final_answer>\nYes. Its context is "many results": each step runs on every item, and the lists that come back are joined into one, as `flatMap` does.\n</final_answer>',
+            },
+            { type: "turn_done", is_error: false, result: null, cost_usd: 0.01, duration_ms: 2600 },
         ];
     }
     if (sessionId === 8) {

@@ -25,6 +25,10 @@
 //! carrying the plan out, which its own app starts a turn for: here it is told to, in the same
 //! turn (`carry_out_plan`).
 //!
+//! What the agent thinks (`agent_thought_chunk`) is passed on whole as `Thinking`, as its reply
+//! is as `Text`: each is passed on when the other starts, so that they keep their order. A
+//! sub-agent's thoughts are not followed.
+//!
 //! Permission requests can refer to details sent in earlier tool messages. Those details are
 //! kept by tool call id within each ACP session, and decisions use the JSON-RPC request id.
 
@@ -330,6 +334,9 @@ struct PendingPermission {
 struct Voice {
     /// The reply so far; ACP streams it in pieces and Swarmed shows whole blocks.
     text: String,
+    /// What the agent thought since it last said or did anything, streamed the same way.
+    /// Only the agent's own is followed, never a sub-agent's.
+    thought: String,
     /// The last whole reply passed on: what a sub-agent hands back when it is done.
     said: String,
     /// Tool calls announced without their arguments yet, by id; some agents send those later.
@@ -353,6 +360,12 @@ impl Voice {
         let text = std::mem::take(&mut self.text);
         self.said.clone_from(&text);
         Some(text)
+    }
+
+    /// What was thought since the agent last moved on, if it is more than blank space.
+    fn take_thought(&mut self) -> Option<String> {
+        let thought = std::mem::take(&mut self.thought);
+        (!thought.trim().is_empty()).then_some(thought)
     }
 }
 
@@ -825,11 +838,23 @@ impl Conversation {
     /// said since it last moved on.
     fn flush_text(&mut self, child: Option<&str>) {
         let said = match child {
-            None => self.own.take_text().map(|text| AgentEvent::Text { text }),
+            None => {
+                self.flush_thought();
+                self.own.take_text().map(|text| AgentEvent::Text { text })
+            }
             Some(child) => self.children.flush(child),
         };
         if let Some(said) = said {
             self.emit(said);
+        }
+    }
+
+    /// Passes on what the agent itself thought since it last moved on. Thinking and saying
+    /// take turns: each is passed on whole when the other starts (`on_thought`, `on_chunk`),
+    /// so the two keep their order.
+    fn flush_thought(&mut self) {
+        if let Some(text) = self.own.take_thought() {
+            self.emit(AgentEvent::Thinking { text });
         }
     }
 
@@ -1151,7 +1176,9 @@ impl Conversation {
             return;
         }
         match kind {
-            "agent_message_chunk" | "tool_call" | "tool_call_update" if !self.woken => {
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update"
+                if !self.woken =>
+            {
                 self.woken = true;
                 // What wakes it is something it left running that ended, and a shell does
                 // not say which it was: every one whose end is not told is taken to have ended.
@@ -1173,6 +1200,9 @@ impl Conversation {
         }
         let chunk = update.pointer("/content/text").and_then(Value::as_str);
         let chunk = chunk.unwrap_or_default();
+        if child.is_none() && !chunk.is_empty() {
+            self.flush_thought();
+        }
         let Some(voice) = self.voice(child) else {
             return;
         };
@@ -1181,6 +1211,23 @@ impl Conversation {
             self.emit(AgentEvent::TextDelta {
                 text: chunk.to_string(),
             });
+        }
+    }
+
+    /// A piece of what the agent itself thinks: kept to be passed on whole, as its reply is.
+    /// What it said before goes first, once the thought is more than blank space: a blank one
+    /// between two pieces of a reply leaves the reply whole.
+    fn on_thought(&mut self, update: &Value) {
+        if self.restoring {
+            return;
+        }
+        let chunk = update.pointer("/content/text").and_then(Value::as_str);
+        self.own.thought.push_str(chunk.unwrap_or_default());
+        if self.own.thought.trim().is_empty() {
+            return;
+        }
+        if let Some(text) = self.own.take_text() {
+            self.emit(AgentEvent::Text { text });
         }
     }
 
@@ -1204,6 +1251,7 @@ impl Conversation {
         let kind = str_of(update, "sessionUpdate").unwrap_or_default();
         match kind {
             "agent_message_chunk" => self.on_chunk(update, None),
+            "agent_thought_chunk" => self.on_thought(update),
             "tool_call" | "tool_call_update" => self.on_tool(update, None),
             "usage_update" => self.on_usage(update),
             "subagent_update" | "session_message" => self.on_children(update),
@@ -1211,7 +1259,7 @@ impl Conversation {
                 let events = self.children.cursor(update);
                 self.emit_for_children(events);
             }
-            // Thoughts, plans, mode and command lists are not shown yet.
+            // Plans, mode and command lists are not shown yet.
             _ => {}
         }
         self.on_own_activity(kind);

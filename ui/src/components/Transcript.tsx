@@ -57,6 +57,7 @@ import { QuestionPrompt } from "./QuestionPrompt";
 import { QuoteButton } from "./QuoteButton";
 import { SaidText } from "./SaidText";
 import { Spawning, Swarming } from "./Spawning";
+import { Thought } from "./Thought";
 import { ToolCall, ToolRun } from "./ToolCall";
 import { LastImage } from "./ToolImages";
 
@@ -254,7 +255,19 @@ function ItemView(props: ItemProps) {
         case "rewound":
             return <RewoundLine sessionId={sessionId} item={item} putBackKey={putBackKey} />;
         case "text":
-            return <Markdown text={item.text} streaming={item.streaming} />;
+            return (
+                <>
+                    {item.thinking !== undefined && (
+                        <Thought
+                            text={item.thinking}
+                            thinking={item.streaming && item.text === ""}
+                        />
+                    )}
+                    {item.text !== "" && <Markdown text={item.text} streaming={item.streaming} />}
+                </>
+            );
+        case "thinking":
+            return <Thought text={item.text} />;
         case "tool":
             return (
                 <ToolCall
@@ -268,7 +281,14 @@ function ItemView(props: ItemProps) {
                 />
             );
         case "tools":
-            return <ToolRun calls={item.calls} sessionId={sessionId} sendsFrom={sendsFrom} />;
+            return (
+                <ToolRun
+                    calls={item.calls}
+                    steps={item.steps}
+                    sessionId={sessionId}
+                    sendsFrom={sendsFrom}
+                />
+            );
         case "last-image":
             return <LastImage sessionId={sessionId} path={item.path} />;
         case "permission":

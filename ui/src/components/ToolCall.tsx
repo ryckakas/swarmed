@@ -9,6 +9,7 @@ import {
     planOf,
     sameToolCall,
     summarize,
+    type ThoughtItem,
     type ToolItem,
     type ToolShown,
     toolRunSummary,
@@ -17,6 +18,7 @@ import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
 import { HtmlView } from "./HtmlView";
 import { Markdown } from "./Markdown";
+import { Thought } from "./Thought";
 import { ToolImages } from "./ToolImages";
 
 /** What a call's line says once the work it waited on was moved to the background. */
@@ -157,6 +159,8 @@ type Run = [ToolItem, ...ToolItem[]];
 
 interface RunProps {
     calls: Run;
+    /** The calls and what the agent thought between them, in order. */
+    steps: (ToolItem | ThoughtItem)[];
     sessionId: number;
     /** As for [`ToolCall`]: offered for the last call, which the line names. */
     sendsFrom: number | null;
@@ -167,6 +171,7 @@ function sameRun(a: RunProps, b: RunProps): boolean {
     return (
         a.sessionId === b.sessionId &&
         a.sendsFrom === b.sendsFrom &&
+        a.steps.length === b.steps.length &&
         a.calls.length === b.calls.length &&
         a.calls.every((call, at) => {
             const other = b.calls[at];
@@ -177,11 +182,12 @@ function sameRun(a: RunProps, b: RunProps): boolean {
 
 /**
  * Tool calls that followed each other, folded into one line that counts them and names the
- * last one used. Opening it shows the last call's full title and lists the calls individually.
+ * last one used. Opening it shows the last call's full title and lists the calls individually,
+ * with what the agent thought between them, each thought folded in turn.
  * The images they returned stay in view, under the group when folded and under their calls
  * when open. While the agent works, the line counts up as calls join it.
  */
-export const ToolRun = memo(function ToolRun({ calls, sessionId, sendsFrom }: RunProps) {
+export const ToolRun = memo(function ToolRun({ calls, steps, sessionId, sendsFrom }: RunProps) {
     // The calls are only laid out once somebody opens the run to read them.
     const [opened, setOpened] = useState(false);
     const [open, setOpen] = useState(false);
@@ -211,23 +217,13 @@ export const ToolRun = memo(function ToolRun({ calls, sessionId, sendsFrom }: Ru
                     {!running && last.moved && <span className="tool-state">{MOVED}</span>}
                 </summary>
                 {opened && (
-                    <ol className="tool-run-calls">
-                        {calls.map((call) => (
-                            <li key={call.key}>
-                                {/* Calls made at once each wait on work of their own, so each
-                                offers it; the line above already does for the last. */}
-                                <ToolCall
-                                    id={call.id}
-                                    name={call.name}
-                                    input={call.input}
-                                    result={call.result}
-                                    moved={call.moved}
-                                    sessionId={sessionId}
-                                    sendsFrom={offered && call === last ? null : sendsFrom}
-                                />
-                            </li>
-                        ))}
-                    </ol>
+                    <RunSteps
+                        steps={steps}
+                        sessionId={sessionId}
+                        // The line above already offers it for the last call.
+                        offeredFor={offered ? last : null}
+                        sendsFrom={sendsFrom}
+                    />
                 )}
             </details>
             {/* Opened, each call shows its own. */}
@@ -235,6 +231,43 @@ export const ToolRun = memo(function ToolRun({ calls, sessionId, sendsFrom }: Ru
         </>
     );
 }, sameRun);
+
+interface StepsProps {
+    steps: (ToolItem | ThoughtItem)[];
+    sessionId: number;
+    /** The call whose work the run's own line offers to send to the background, if any. */
+    offeredFor: ToolItem | null;
+    sendsFrom: number | null;
+}
+
+/**
+ * The calls of an opened run, each on its own, with what the agent thought between them.
+ * Calls made at once each wait on work of their own, so each offers to send it to the
+ * background, but for the one the run's line offers it for.
+ */
+function RunSteps({ steps, sessionId, offeredFor, sendsFrom }: StepsProps) {
+    return (
+        <ol className="tool-run-calls">
+            {steps.map((step) => (
+                <li key={step.key}>
+                    {step.kind === "thinking" ? (
+                        <Thought text={step.text} />
+                    ) : (
+                        <ToolCall
+                            id={step.id}
+                            name={step.name}
+                            input={step.input}
+                            result={step.result}
+                            moved={step.moved}
+                            sessionId={sessionId}
+                            sendsFrom={step === offeredFor ? null : sendsFrom}
+                        />
+                    )}
+                </li>
+            ))}
+        </ol>
+    );
+}
 
 /** A plan the agent presents for approval, read as prose instead of as a tool call's arguments. */
 function Plan({ text }: { text: string }) {

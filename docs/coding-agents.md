@@ -24,9 +24,10 @@ with a few, with OpenRouter's public list to pick more from in Settings. `swarme
 the same from a terminal (`swarmed agent install grok`, say).
 
 An OpenCode session left on "Default model" runs on the first model listed for it, which the
-model menu names. Left to itself OpenCode would run on the newest model it knows of, which
-changes whenever one comes out. A `model` set in your own `opencode.json` is the exception: it
-stays OpenCode's default, and Swarmed picks none. Swarmed reads that file when it starts and
+model menu names and Settings → Agents marks as the default: click another model there to make
+it the default, or run `swarmed agent default opencode MODEL`. Left to itself OpenCode would run
+on the newest model it knows of, which changes whenever one comes out. A `model` set in your own
+`opencode.json` is the exception: it stays OpenCode's default, and Swarmed picks none. Swarmed reads that file when it starts and
 whenever the agents in Settings change.
 
 Grok Build's installer puts `grok` in `~/.grok/bin` and links it into `~/.local/bin`. Its
@@ -58,7 +59,10 @@ Cursor's models are asked of it, and listed by their plain names: the first is A
 depends on your account (`auto-smart` on a team account, say). Cursor keeps one model choice
 for all its windows and sessions: every choice, in Swarmed or in a terminal, is saved in Cursor's
 own configuration, and a Cursor started afterwards runs on the last one. So a Cursor session in
-Swarmed always sets its model when it starts (the first listed, Auto, when you chose none), and
+Swarmed always sets its model when it starts: when you chose none, the default model Settings →
+Agents marks, which is Auto, the first Cursor lists, until you click another model there (or run
+`swarmed agent default cursor MODEL`). Reading Cursor's models again keeps the default you chose
+for as long as Cursor still offers it. And
 choosing a model for a Cursor session also changes the one `cursor-agent` starts on in your
 terminal. Sessions already running keep their own. Cursor offers effort for each model under
 names of its own (none, low, medium, high, xhigh or extra-high, max, not all of them for every
@@ -536,6 +540,26 @@ folded task or repository shows what runs in it the same way, below working and 
 command that runs for good, such as a dev server, keeps its session marked for good: stop it
 from the Background list once you no longer need it. The session is still idle, and a message
 goes at once.
+
+## What the model thought
+
+Where an agent passes on what its model thought, the conversation shows it folded under one
+**Thought** line, with the thought's first line beside it; press it to read the rest. In a run of
+folded tool calls, a thought between two calls goes into the run, listed between them when the
+run is opened.
+
+- **Which agents:** Claude Code, where the model shows its thinking (most of the time it passes
+  on none), and every ACP agent that sends its thoughts apart from its reply, as the protocol
+  has it (`agent_thought_chunk`). A Claude Code sub-agent's thinking shows in its own pane; an
+  ACP agent's sub-agents' thoughts are not shown.
+- **Reasoning written into the reply:** some models write theirs at the start of the reply
+  itself, in tags of their own, such as an open model's `<think>` or a `<contemplator>` a rule
+  of yours asks for. A reply that starts with `<think>`, `<thinking>`, `<thought>`,
+  `<reasoning>` or `<contemplator>` shows that block folded the same way, and the reply after
+  it out of the `<final_answer>` or `<answer>` it may be wrapped in. Only the display changes:
+  what is kept, searched and handed on is the reply as the agent wrote it.
+- **Where it goes:** a thought is kept with the conversation, and never handed to another
+  session, a fork or a title.
 
 ## Screenshots and other images tools return
 

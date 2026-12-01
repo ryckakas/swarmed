@@ -30,7 +30,7 @@ objc2-user-notifications = { version = "0.3.2", features = ["UNUserNotificationC
 clap = { version = "4.6.8", features = ["derive"] }
 # Local times: the command line reads the times and durations a snooze or a schedule is given
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
-jiff = "0.2.46"
+jiff = "1.0.3"
 pty-process = { version = "0.5.4", features = ["async"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustix = { version = "1.1.6", features = ["fs"] }

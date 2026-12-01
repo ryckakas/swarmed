@@ -259,6 +259,79 @@ sleep 5"#;
     let cursor = agents.iter().find(|agent| agent.id == "cursor");
     let cursor = cursor.expect("offered");
     assert_eq!(cursor.default_model.as_deref(), Some("auto-smart"));
+    assert_eq!(setup.default_model.as_deref(), Some("auto-smart"));
+}
+
+/// The model a session on Cursor that picks none starts on, as the agent menu says it; `None`
+/// also while Cursor is not offered.
+fn cursor_default(core: &Core) -> Option<String> {
+    let agents = core.agents();
+    let cursor = agents.into_iter().find(|agent| agent.id == "cursor");
+    cursor?.default_model
+}
+
+#[tokio::test]
+async fn the_user_chooses_the_default_model_and_reading_the_models_again_keeps_it() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    // A stand-in that offers `models`, named with spaces between, in that order.
+    let offering = |models: &str| {
+        let options: Vec<String> = models
+            .split(' ')
+            .map(|model| format!(r#"{{"value":"{model}"}}"#))
+            .collect();
+        let answers = format!(
+            r#"read greeting
+echo '{{"jsonrpc":"2.0","id":1,"result":{{"protocolVersion":1}}}}'
+read session
+echo '{{"jsonrpc":"2.0","id":2,"result":{{"sessionId":"s","configOptions":[{{"id":"model","options":[{}]}}]}}}}'
+sleep 5"#,
+            options.join(",")
+        );
+        executable(&tools.join("cursor-agent"), &answers);
+    };
+    offering("auto-smart gpt-5.5 grok-4.7");
+    core.agent_models_refresh("cursor").await.expect("asks");
+    assert_eq!(cursor_default(&core).as_deref(), Some("auto-smart"));
+
+    // Chosen, it is listed first, and the rest keep the agent's order.
+    let setup = core
+        .agent_default_model("cursor", "grok-4.7")
+        .expect("chooses");
+    assert_eq!(setup.models, ["grok-4.7", "auto-smart", "gpt-5.5"]);
+    assert_eq!(setup.default_model.as_deref(), Some("grok-4.7"));
+    assert_eq!(cursor_default(&core).as_deref(), Some("grok-4.7"));
+    let written = std::fs::read_to_string(fx.paths.agents_config()).expect("written");
+    let table: toml::Table = toml::from_str(&written).expect("toml");
+    let first = table["cursor"]["models"][0].as_str();
+    assert_eq!(first, Some("grok-4.7"), "no key of its own: {written}");
+
+    // Reading the models again keeps it first while the agent still offers it.
+    offering("auto-smart gpt-5.6 grok-4.7");
+    let again = core.agent_models_refresh("cursor").await.expect("asks");
+    assert_eq!(again.models, ["grok-4.7", "auto-smart", "gpt-5.6"]);
+    assert_eq!(cursor_default(&core).as_deref(), Some("grok-4.7"));
+    // Gone from what it offers, the agent's own order is taken as it is.
+    offering("auto-smart gpt-5.6");
+    let gone = core.agent_models_refresh("cursor").await.expect("asks");
+    assert_eq!(gone.models, ["auto-smart", "gpt-5.6"]);
+    assert_eq!(cursor_default(&core).as_deref(), Some("auto-smart"));
+
+    // Only a model offered for it, and only for an agent whose default Swarmed decides.
+    let unknown = core.agent_default_model("cursor", "grok-4.7");
+    let not_offered =
+        matches!(&unknown, Err(Error::Install { reason, .. }) if reason.contains("not among"));
+    assert!(not_offered, "{unknown:?}");
+    executable(&tools.join("codex-acp"), "exit 0");
+    core.agent_configure("codex", Some(vec!["gpt-a".into(), "gpt-b".into()]))
+        .expect("configures");
+    assert_eq!(setup_of(&core, "codex").default_model, None);
+    let own = core.agent_default_model("codex", "gpt-b");
+    let refused =
+        matches!(&own, Err(Error::Install { reason, .. }) if reason.contains("its own default"));
+    assert!(refused, "{own:?}");
+    assert_eq!(setup_of(&core, "codex").models, ["gpt-a", "gpt-b"]);
 }
 
 #[test]
@@ -317,6 +390,17 @@ fn the_models_offered_are_the_users_to_choose() {
     // Configuring again without naming models leaves the choice alone.
     let again = core.agent_configure("opencode", None).expect("configures");
     assert_eq!(again.models, chosen);
+    assert_eq!(again.default_model, chosen.first().cloned());
+
+    // A model named in OpenCode's own configuration is its default, which Swarmed leaves be.
+    let own = &fx.paths.opencode_config_dir;
+    std::fs::create_dir_all(own).expect("dir");
+    std::fs::write(own.join("opencode.json"), r#"{"model":"anthropic/x"}"#).expect("writes");
+    assert_eq!(setup_of(&core, "opencode").default_model, None);
+    assert!(
+        core.agent_default_model("opencode", &chosen[0]).is_err(),
+        "its own default"
+    );
 
     assert!(matches!(
         core.agent_configure("nope", None),

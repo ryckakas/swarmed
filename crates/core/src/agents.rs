@@ -59,7 +59,8 @@ struct AgentConfig {
     /// Extra environment variables for the agent.
     #[serde(default)]
     env: BTreeMap<String, String>,
-    /// Model names to offer for it.
+    /// Model names to offer for it. For an agent whose default Swarmed decides
+    /// (`picks_first`), the first is that default.
     #[serde(default)]
     models: Vec<String>,
     /// Whether to give it the MCP servers the other agents have. On unless set to false.
@@ -69,6 +70,13 @@ struct AgentConfig {
     /// is read past: a file written then must still load.
     #[serde(rename = "claude_code_mcp_servers")]
     _before: Option<bool>,
+}
+
+/// Whether a session on agent `id` that leaves the model open runs on the first model its
+/// entry lists (`defaults_to_first_listed`), with `opencode` OpenCode's configuration
+/// directory: a model named there is OpenCode's default, and Swarmed picks none.
+pub(crate) fn picks_first(id: &str, opencode: &Path) -> bool {
+    defaults_to_first_listed(id) && !(id == OPENCODE && opencode_model(opencode).is_some())
 }
 
 /// The agents by id, each with the backend that runs it.
@@ -176,9 +184,8 @@ impl Agents {
             return Ok(problems_in_text(&text));
         };
         self.0.retain(|_, agent| !agent.from_file);
-        let has_its_own = |id: &str| id == OPENCODE && opencode_model(opencode).is_some();
         for (id, entry) in entries {
-            let first_listed = defaults_to_first_listed(&id) && !has_its_own(&id);
+            let first_listed = picks_first(&id, opencode);
             self.add(id, entry, first_listed);
         }
         Ok(problems)

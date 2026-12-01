@@ -2029,6 +2029,21 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
         json!({ "id": "opencode", "models": null }),
     );
     assert_eq!(kept["models"], json!(["openrouter/x-ai/grok-4.7"]));
+    assert_eq!(kept["default_model"], "openrouter/x-ai/grok-4.7");
+
+    // Whatever is chosen as the default is listed first.
+    let two = json!({ "id": "opencode", "models": ["openrouter/a/one", "openrouter/b/two"] });
+    app.ok("agent_configure", two);
+    let chosen = json!({ "id": "opencode", "model": "openrouter/b/two" });
+    let setup = app.ok("agent_default_model", chosen);
+    assert_eq!(
+        setup["models"],
+        json!(["openrouter/b/two", "openrouter/a/one"])
+    );
+    assert_eq!(setup["default_model"], "openrouter/b/two");
+    let unknown = json!({ "id": "opencode", "model": "openrouter/c/three" });
+    let refused = app.invoke("agent_default_model", unknown);
+    assert!(refused.is_err(), "{refused:?}");
     assert_eq!(
         app.invoke("agent_configure", json!({ "id": "nope", "models": null })),
         Err(json!("agent `nope` is not configured"))

@@ -106,7 +106,7 @@
     .queue-send,
     .queue-remove,
     .file-chip button,
-    .model-chip button
+    .model-remove
 ) {
     zoom: var(--button-zoom, 1);
 }
