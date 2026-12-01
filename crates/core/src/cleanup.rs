@@ -268,8 +268,8 @@ fn cut_short(run: &mut CleanupRun) {
 }
 
 impl Core {
-    /// What can be cleaned up, every kind of it. Measures folders and asks git, so this can
-    /// take a few seconds.
+    /// What can be cleaned up, every kind of it. Measures folders, a few at a time, and asks
+    /// git, so with many large worktrees this can take minutes.
     pub async fn cleanup(&self) -> Result<Cleanup> {
         let (put_away, removed, branches, stale, snapshots, checkpoints, browsers) = tokio::join!(
             self.cleanup_items(CleanupKind::PutAway),

@@ -225,7 +225,7 @@ fn file_bytes(path: &Path) -> u64 {
 
 impl Core {
     /// What Swarmed takes up on disk and what it is using right now. Measuring the worktrees
-    /// reads through them, so this can take a few seconds.
+    /// reads through them, a few at a time, so with many large builds this can take minutes.
     pub async fn usage(&self) -> Result<Usage> {
         let database = self.paths.db_file();
         let beside = |suffix: &str| PathBuf::from(format!("{}{suffix}", database.display()));
@@ -268,8 +268,8 @@ impl Core {
         })
     }
 
-    /// Every task's worktree that is not removed, with its size, all measured at once, largest
-    /// first.
+    /// Every task's worktree that is not removed, with its size, largest first: all asked for
+    /// at once, and measured a few at a time (`folder_bytes`).
     async fn worktree_sizes(&self) -> Result<Vec<WorktreeUsage>> {
         let mut tasks = Vec::new();
         for project in self.projects()? {
