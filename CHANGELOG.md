@@ -15,6 +15,21 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A clean-up shows how it goes, and cannot be started twice.** Clean up in Settings now says
+  what a clean-up is deleting and how far it has come, with a bar, and the dialog marks each
+  item as it goes. Closing the dialog or the settings no longer hides it: it goes on, and
+  reopening either shows where it is. Once it ends, both say how it ended: everything deleted,
+  or what was not, with why, or why it did not go ahead. One clean-up runs at a time, so a second
+  click while one runs no longer starts the same removals over again.
+- **Tasks put away count all of their size in Clean up and Storage and activity.** With dozens
+  of large worktrees, measuring every one at once ran each past its time limit, and the ones not
+  measured were silently counted as nothing: hundreds of gigabytes could show as a fraction of
+  that. Folders are now measured a few at a time, each measured once when both lists ask for it,
+  and one that still is not measured in time is said as not measured instead of counted as
+  nothing.
+
 ## [0.4.18] - 2026-12-01
 
 ### Added

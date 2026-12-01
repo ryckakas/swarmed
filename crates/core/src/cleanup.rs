@@ -18,10 +18,22 @@
 //! no repository's own checkout is ever listed. What would lose work found nowhere else is
 //! listed as at risk, and deleted only when it is named on its own. Deleting lists again
 //! first, and deletes only what is still listed: much can change while the user reads.
+//!
+//! One clean-up runs at a time in a process, and a second is refused while it does: two
+//! removing tasks put away at once would tear down the same task twice, and race on `git
+//! worktree prune`. How it goes is kept in [`CleanupRun`] and published as
+//! [`AgentEvent::Cleanup`] as it begins, before and after each thing it deletes, and as it
+//! ends, so a window shows it wherever it is looked at, and after the dialog that started it
+//! was closed; [`Core::cleanup_run`] says the same to a window that opens meanwhile. The last
+//! one stays, ended, until the next begins.
+//!
+//! Sizes are measured with `du` (`usage::folder_bytes`), a few folders at a time. A folder
+//! that is there and could not be measured in time makes its item's size unknown, said as
+//! [`CleanupItem::unmeasured`], never counted as nothing; one that is not there counts nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -29,10 +41,11 @@ use tokio::process::Command;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
 use crate::put_away::DoneWhy;
+use crate::setups::now_millis;
 use crate::snapshots::SnapshotFolders;
 use crate::store::{Project, RemovedBranch, Task};
 use crate::tasks::REMOVED;
-use crate::usage::folder_bytes;
+use crate::usage::{SIZE_TIMEOUT, folder_bytes_within};
 use crate::{Core, git, lock};
 
 /// A kind of thing a clean-up deletes.
@@ -90,6 +103,9 @@ pub struct CleanupItem {
     /// Whether deleting it would lose work found nowhere else, or work that could not be
     /// checked. Such an item is deleted only when it is named on its own.
     pub at_risk: bool,
+    /// Whether it is on disk but could not be measured in time: its size is not known, and
+    /// `bytes` is `None`.
+    pub unmeasured: bool,
     /// Where it is on disk, for a folder or a record of one.
     #[serde(skip)]
     path: Option<PathBuf>,
@@ -122,7 +138,7 @@ pub struct Cleanup {
 }
 
 /// Something a clean-up was asked to delete and did not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotCleaned {
     /// Its key.
     pub key: String,
@@ -133,7 +149,7 @@ pub struct NotCleaned {
 }
 
 /// What a clean-up did.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Cleaned {
     /// The keys of what was deleted.
     pub deleted: Vec<String>,
@@ -162,9 +178,98 @@ impl Cleaned {
     }
 }
 
+/// How a clean-up goes, or how it ended: what [`AgentEvent::Cleanup`] carries, and
+/// [`Core::cleanup_run`] answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupRun {
+    /// The kind it cleans up.
+    pub kind: CleanupKind,
+    /// When it began, in milliseconds since 1970: it tells one run from the next.
+    pub began: u64,
+    /// How many things it deletes one after another: those asked for that were still listed
+    /// when it listed again. Nought until it has.
+    pub total: usize,
+    /// How many of those it is done with, deleted or kept.
+    pub finished: usize,
+    /// The key of what it deletes now, while it does.
+    pub current: Option<String>,
+    /// What it did so far; once it has ended, everything it did.
+    pub cleaned: Cleaned,
+    /// Whether it is over.
+    pub ended: bool,
+    /// Why it ended before it was done, if it did: what was to be deleted could not be listed
+    /// again, or what ran it was cut short.
+    pub failed: Option<String>,
+}
+
+/// The clean-up under way in this process. Each change is kept and published as one, under
+/// the lock, so that what a window hears comes in the order it happened. Dropped before it
+/// ended, as when what awaited it was cut short, it ends, saying so: none other could ever
+/// begin otherwise.
+struct Running<'a> {
+    core: &'a Core,
+}
+
+impl Running<'_> {
+    /// Changes the run under way, and says so.
+    fn change(&self, change: impl FnOnce(&mut CleanupRun)) {
+        let mut cleaning = lock(&self.core.cleaning);
+        let Some(run) = cleaning.as_mut() else {
+            return;
+        };
+        change(run);
+        let run = run.clone();
+        self.core.live.publish_apart(AgentEvent::Cleanup { run });
+    }
+
+    /// Says what the run deletes now.
+    fn on(&self, item: &CleanupItem) {
+        self.change(|run| run.current = Some(item.key.clone()));
+    }
+
+    /// Notes what deleting `item` came to, and that the run is done with it.
+    fn took(&self, item: &CleanupItem, done: std::result::Result<Vec<String>, String>) {
+        self.change(|run| {
+            run.cleaned.took(item, done);
+            run.finished += 1;
+            run.current = None;
+        });
+    }
+
+    /// Ends the run, with why it stopped short if it did, and returns what it did.
+    fn end(self, failed: Option<String>) -> Cleaned {
+        let mut cleaned = Cleaned::default();
+        self.change(|run| {
+            run.ended = true;
+            run.current = None;
+            run.failed = failed;
+            cleaned = run.cleaned.clone();
+        });
+        cleaned
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        let ended = lock(&self.core.cleaning)
+            .as_ref()
+            .is_none_or(|run| run.ended);
+        if !ended {
+            self.change(cut_short);
+        }
+    }
+}
+
+/// Ends a run that what ran it gave up on before it was done.
+fn cut_short(run: &mut CleanupRun) {
+    run.ended = true;
+    run.current = None;
+    run.failed = Some("what ran it was cut short".to_string());
+}
+
 impl Core {
-    /// What can be cleaned up, every kind of it. Measures folders and asks git, so this can
-    /// take a few seconds.
+    /// What can be cleaned up, every kind of it. Measures folders, a few at a time, and asks
+    /// git, so with many large worktrees this can take minutes.
     pub async fn cleanup(&self) -> Result<Cleanup> {
         let (put_away, removed, branches, stale, snapshots, checkpoints, browsers) = tokio::join!(
             self.cleanup_items(CleanupKind::PutAway),
@@ -189,7 +294,7 @@ impl Core {
     /// What of one kind can be cleaned up, with sizes.
     pub async fn cleanup_items(&self, kind: CleanupKind) -> Result<Vec<CleanupItem>> {
         let items = self.listed(kind).await?;
-        Ok(with_sizes(items).await)
+        Ok(with_sizes(items, SIZE_TIMEOUT).await)
     }
 
     /// Deletes things of one kind: those `keys` name, at risk or not, or without `keys` every
@@ -199,25 +304,61 @@ impl Core {
     /// A caller that showed the user a list says in `shown_at_risk` which of `keys` it showed
     /// as at risk. What is at risk now and was not shown so is kept: the list may be old, and
     /// the user agreed to lose nothing by it. Without it, naming a key is agreeing.
+    ///
+    /// Refused with [`Error::CleanupRunning`] while another clean-up runs in this process. How
+    /// it goes is published as it goes ([`CleanupRun`]).
     pub async fn cleanup_clean(
         &self,
         kind: CleanupKind,
         keys: Option<&[String]>,
         shown_at_risk: Option<&[String]>,
     ) -> Result<Cleaned> {
-        let listed = self.listed(kind).await?;
+        let running = self.cleanup_begin(kind)?;
+        let listed = match self.listed(kind).await {
+            Ok(listed) => listed,
+            Err(error) => {
+                running.end(Some(format!("it could not list them again: {error}")));
+                return Err(error);
+            }
+        };
         let items: Vec<CleanupItem> = listed.into_iter().map(|(item, _)| item).collect();
         let (chosen, kept) = choose(&items, keys, shown_at_risk);
-        let mut cleaned = Cleaned {
-            deleted: vec![],
-            kept,
-            notes: vec![],
-        };
+        running.change(|run| {
+            run.total = chosen.len();
+            run.cleaned.kept = kept;
+        });
         for item in chosen {
-            let done = self.clean_one(kind, item).await;
-            cleaned.took(item, done);
+            running.on(item);
+            running.took(item, self.clean_one(kind, item).await);
         }
-        Ok(cleaned)
+        Ok(running.end(None))
+    }
+
+    /// The clean-up under way in this process, or the last one it ran: how far it came, and
+    /// what it did. `None` before the first.
+    pub fn cleanup_run(&self) -> Option<CleanupRun> {
+        lock(&self.cleaning).clone()
+    }
+
+    /// Begins a clean-up of `kind`, and says so; refused while one runs.
+    fn cleanup_begin(&self, kind: CleanupKind) -> Result<Running<'_>> {
+        let mut cleaning = lock(&self.cleaning);
+        if cleaning.as_ref().is_some_and(|run| !run.ended) {
+            return Err(Error::CleanupRunning);
+        }
+        let run = CleanupRun {
+            kind,
+            began: now_millis(),
+            total: 0,
+            finished: 0,
+            current: None,
+            cleaned: Cleaned::default(),
+            ended: false,
+            failed: None,
+        };
+        *cleaning = Some(run.clone());
+        self.live.publish_apart(AgentEvent::Cleanup { run });
+        Ok(Running { core: self })
     }
 
     /// What of one kind can be cleaned up, each with the folders its size is the sum of.
@@ -588,6 +729,7 @@ impl Core {
             bytes: None,
             since: changed_at(&path),
             at_risk: false,
+            unmeasured: false,
             path: Some(path.clone()),
             record: false,
             task_id: None,
@@ -619,29 +761,35 @@ impl Core {
 /// An item, with the folders whose sizes add up to its own.
 type Measured = (CleanupItem, Vec<PathBuf>);
 
-/// The items, each with its size, all measured at once.
-async fn with_sizes(items: Vec<Measured>) -> Vec<CleanupItem> {
+/// The items, each with its size, all asked for at once: `folder_bytes` measures a few at a
+/// time, each for `limit`. One with no folders, such as a branch, has no size.
+async fn with_sizes(items: Vec<Measured>, limit: Duration) -> Vec<CleanupItem> {
     let measuring: Vec<_> = items
         .into_iter()
-        .map(|(item, folders)| (item, tokio::spawn(folders_bytes(folders))))
+        .map(|(item, folders)| {
+            let size = (!folders.is_empty()).then(|| tokio::spawn(folders_bytes(folders, limit)));
+            (item, size)
+        })
         .collect();
     let mut measured = Vec::with_capacity(measuring.len());
     for (mut item, size) in measuring {
-        item.bytes = size.await.ok().flatten();
+        if let Some(size) = size {
+            item.bytes = size.await.ok().flatten();
+            item.unmeasured = item.bytes.is_none();
+        }
         measured.push(item);
     }
     measured
 }
 
-/// What the folders take up together; `None` when none of them could be measured.
-async fn folders_bytes(folders: Vec<PathBuf>) -> Option<u64> {
-    let mut sum = None;
-    for folder in &folders {
-        if let Some(bytes) = folder_bytes(folder).await {
-            sum = Some(sum.unwrap_or(0) + bytes);
-        }
+/// What the folders take up together, one that is not there counting nothing; `None` when one
+/// that is there could not be measured within `limit`, so that their size is not known.
+async fn folders_bytes(folders: Vec<PathBuf>, limit: Duration) -> Option<u64> {
+    let mut sum = 0;
+    for folder in folders.iter().filter(|folder| is_there(folder)) {
+        sum += folder_bytes_within(folder, limit).await?;
     }
-    sum
+    Some(sum)
 }
 
 /// Which of `items` to delete: those `keys` names, or without them every one not at risk.
@@ -704,6 +852,7 @@ fn removed_item(project: &str, path: PathBuf) -> Measured {
         bytes: None,
         since: since.or_else(|| changed_at(&path)),
         at_risk: false,
+        unmeasured: false,
         path: Some(path.clone()),
         record: false,
         task_id: None,
@@ -812,6 +961,7 @@ fn put_away_item(project: String, task: Task, fate: Fate) -> CleanupItem {
         bytes: None,
         since: task.done_at.and_then(|done_at| u64::try_from(done_at).ok()),
         at_risk,
+        unmeasured: false,
         path: Some(task.worktree_path),
         record: false,
         task_id: Some(task.id),
@@ -901,6 +1051,7 @@ fn branch_item(project: &str, branch: &RemovedBranch, only_here: Result<u32>) ->
         bytes: None,
         since: branch.removed_at,
         at_risk,
+        unmeasured: false,
         path: None,
         record: false,
         task_id: None,
@@ -1015,6 +1166,7 @@ fn stale_folder_item(project: &str, folder: PathBuf, risk: Option<String>) -> Me
         name: folder.to_string_lossy().into_owned(),
         task: None,
         at_risk: risk.is_some(),
+        unmeasured: false,
         reason: risk.unwrap_or_else(|| "no task owns this folder".to_string()),
         bytes: None,
         since: changed_at(&folder),
@@ -1036,6 +1188,7 @@ fn record_item(project: &str, path: PathBuf) -> Measured {
         bytes: None,
         since: None,
         at_risk: false,
+        unmeasured: false,
         path: Some(path),
         record: true,
         task_id: None,
@@ -1094,6 +1247,7 @@ fn snapshot_item(project: &str, found: SnapshotFolders) -> Measured {
         bytes: None,
         since,
         at_risk: false,
+        unmeasured: false,
         path: None,
         record: false,
         task_id: None,
@@ -1113,6 +1267,7 @@ fn checkpoint_item(project: Option<String>, task: Option<Task>, path: PathBuf) -
         bytes: None,
         since: changed_at(&path),
         at_risk: false,
+        unmeasured: false,
         path: Some(path.clone()),
         record: false,
         task_id: None,
@@ -1205,6 +1360,7 @@ mod tests {
             bytes: None,
             since: None,
             at_risk,
+            unmeasured: false,
             path: None,
             record: false,
             task_id: None,
@@ -1239,6 +1395,30 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].key, "b");
         assert!(kept[0].reason.starts_with("since it was listed"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_not_measured_in_time_leaves_its_item_unmeasured_never_empty() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("build"), vec![0_u8; 300_000]).expect("writes");
+        let gone = dir.path().join("gone");
+        // A folder `du` cannot read through within the first tick of the clock, on any system.
+        let slow = PathBuf::from("/usr");
+        let items = vec![
+            (item("slow", false), vec![slow, gone.clone()]),
+            (item("gone", false), vec![gone]),
+            (item("branch", false), vec![]),
+        ];
+        let listed = with_sizes(items, Duration::ZERO).await;
+        let sizes: Vec<(Option<u64>, bool)> = listed
+            .iter()
+            .map(|item| (item.bytes, item.unmeasured))
+            .collect();
+        assert_eq!(sizes, [(None, true), (Some(0), false), (None, false)]);
+        let there = vec![(item("there", false), vec![dir.path().to_path_buf()])];
+        let measured = with_sizes(there, SIZE_TIMEOUT).await;
+        assert!(!measured[0].unmeasured);
+        assert!(measured[0].bytes.is_some_and(|bytes| bytes >= 300_000));
     }
 
     #[test]

@@ -18,6 +18,7 @@ import type {
     Cleaned,
     Cleanup,
     CleanupKind,
+    CleanupRun,
     CloudProvider,
     CloudTask,
     ConsoleLine,
@@ -201,9 +202,12 @@ export interface Api {
      * Deletes the things of one kind named by their keys, after listing them again: only
      * what is still listed goes. Returns what was deleted, and what was not with why.
      * `atRisk` names those of the keys that were shown as losing work: one that loses work
-     * now and was not shown so is kept, since the list the user read may be old.
+     * now and was not shown so is kept, since the list the user read may be old. How it goes
+     * is published as `cleanup` events; refused while another clean-up runs.
      */
     cleanupClean(kind: CleanupKind, keys: string[], atRisk: string[]): Promise<Cleaned>;
+    /** The clean-up under way, or the last one: `null` before the first. */
+    cleanupRun(): Promise<CleanupRun | null>;
     /** What the agents report their work has cost: by day and by task. */
     costs(): Promise<Costs>;
     /** The project's snapshots: what new tasks of each environment start from. */

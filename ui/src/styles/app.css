@@ -8641,7 +8641,8 @@ kbd {
     font-size: var(--text-xs);
 }
 
-.builtin-busy::before {
+.builtin-busy::before,
+.cleanup-busy::before {
     content: "";
     display: inline-block;
     width: 0.55em;
@@ -8654,7 +8655,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .builtin-busy::before {
+    .builtin-busy::before,
+    .cleanup-busy::before {
         animation: none;
     }
 }
@@ -8747,6 +8749,39 @@ kbd {
 
 .cleanup-risk p {
     margin-top: var(--space-1);
+}
+
+/* How a clean-up goes, above the kinds and in its dialog, and how it ended. */
+.cleanup-status {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0 0 var(--space-3);
+}
+
+.cleanup-status-line,
+.cleanup-status-detail {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.cleanup-status-detail {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.cleanup-status[data-problem="true"] .cleanup-status-line {
+    color: var(--clay);
+}
+
+/* Where an item is in the clean-up under way: being deleted, deleted, or kept. */
+.cleanup-progress {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.cleanup-progress[data-kept="true"] {
+    color: var(--clay);
 }
 
 /* What the sessions did, drawn. The series colours are a set checked for colour-blind

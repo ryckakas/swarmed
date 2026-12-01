@@ -3,6 +3,9 @@ import type { Api } from "./api/client";
 import type {
     AccountUsage,
     AgentEvent,
+    CleanupItem,
+    CleanupKind,
+    CleanupRun,
     CustomLayout,
     Issue,
     NoteTarget,
@@ -24,6 +27,7 @@ import type {
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
 import { CLAUDE } from "./claude";
+import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
 import { withElementToken } from "./elements";
@@ -240,6 +244,19 @@ interface State {
      * coming back loses nothing.
      */
     setups: Record<number, SetupSeen>;
+    /**
+     * The clean-up under way, or the last one, as the core said it (`laterRun`). Kept here,
+     * since it goes on after the dialog that asked for it, and the settings, are closed.
+     */
+    cleaning: CleanupRun | null;
+    /** Reads how the clean-up stands, as settings opened meanwhile need. */
+    readCleaning(api: Api): Promise<void>;
+    /**
+     * Asks for a clean-up and follows it to its end, whatever is shown meanwhile: the tasks it
+     * removed are forgotten as Remove… forgets them, and a clean-up refused is said as one
+     * that did not go ahead. How it goes is heard as `cleanup` events.
+     */
+    cleanUp(api: Api, ask: CleanupAsk): Promise<void>;
     /** Reads the end of a task's setup log into `setups`; `began` names the run under way, if any. */
     readSetupLog(
         api: Api,
@@ -648,6 +665,7 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "tree_changed",
     "account_usage",
     "setup",
+    "cleanup",
     "pull_read",
     "task_removed",
     "schedule_paused",
@@ -1290,6 +1308,12 @@ export const useStore = create<State>((set, get) => ({
     hookLines: {},
     forgetHookLine: (key) => set((state) => ({ hookLines: without(state.hookLines, [key]) })),
     setups: {},
+    cleaning: null,
+    readCleaning: async (api) => {
+        const run = await api.cleanupRun();
+        set((state) => ({ cleaning: laterRun(state.cleaning, run) }));
+    },
+    cleanUp: (api, ask) => cleanUpFollowed(api, ask),
     readSetupLog: (api, target, began) => readSetupLogOf(api, target, began),
     creating: {},
     noteCreating: (project, name) =>
@@ -1772,6 +1796,39 @@ function heardOfRemoval(removed: Removed) {
     useStore.setState((state) => ({ problem: saidToo(state.problem, removedSaid(removed)) }));
 }
 
+/** A clean-up asked for: of which kind, what was listed and shown, and what was ticked. */
+export interface CleanupAsk {
+    kind: CleanupKind;
+    /** The kind's items as the dialog listed them. */
+    items: CleanupItem[];
+    /** The keys of those ticked. */
+    keys: string[];
+    /** Those of the keys shown as losing work. */
+    atRisk: string[];
+}
+
+/**
+ * Runs a clean-up as `cleanUp` says. A refusal is told as the core's own word on how its
+ * clean-up stands where that says more, such as one already under way (`refusedRun`).
+ */
+async function cleanUpFollowed(api: Api, ask: CleanupAsk) {
+    const asked = Date.now();
+    try {
+        const cleaned = await api.cleanupClean(ask.kind, ask.keys, ask.atRisk);
+        const removed = removedTasks(ask.kind, ask.items, cleaned);
+        if (removed.length > 0) {
+            const { projects, forgetTasks, refresh } = useStore.getState();
+            forgetTasks(removed.flatMap((one) => removedIds(projects, one)));
+            void refresh(api);
+        }
+    } catch (error) {
+        const why = String(error).replace(/^Error: /, "");
+        const now = await api.cleanupRun().catch(() => null);
+        const run = refusedRun(ask.kind, asked, why, now);
+        useStore.setState((state) => ({ cleaning: laterRun(state.cleaning, run) }));
+    }
+}
+
 /**
  * Something that belongs to no session, which comes with session id 0: repositories, tasks,
  * sessions or cloud tasks put in another order, here or in another window, or changed by
@@ -1779,7 +1836,8 @@ function heardOfRemoval(removed: Removed) {
  * usage, which every session shows; a configuration file changed on disk, and the
  * configuration is read again, or the schedules or the watches alone when they changed, one ran
  * or one looked; a task put away long enough removed by itself, forgotten and said
- * (`heardOfRemoval`); or a schedule or a watch that paused by itself, and said. Nothing else is
+ * (`heardOfRemoval`); how a clean-up goes (`cleaning`); or a schedule or a watch that paused
+ * by itself, and said. Nothing else is
  * done with it. Whether the event was that.
  */
 function heardApart(api: Api, event: SessionEvent): boolean {
@@ -1803,6 +1861,8 @@ function heardApart(api: Api, event: SessionEvent): boolean {
         useStore.setState((state) => ({ pulls: { ...state.pulls, [task_id]: pull } }));
     } else if (heard.type === "setup") {
         heardOfSetup(api, heard.progress);
+    } else if (heard.type === "cleanup") {
+        useStore.setState((state) => ({ cleaning: laterRun(state.cleaning, heard.run) }));
     } else if (heard.type === "config_changed") {
         heardOfChange(api, heard.kind);
     } else if (heard.type === "task_removed") {

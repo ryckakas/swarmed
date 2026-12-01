@@ -3,7 +3,7 @@ import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
 import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
-import type { AccountUsage, AgentEvent, Project, SessionEvent } from "./api/types";
+import type { AccountUsage, AgentEvent, CleanupRun, Project, SessionEvent } from "./api/types";
 import { inbox } from "./inbox";
 import { NO_DRAFT } from "./sending";
 import {
@@ -1540,5 +1540,71 @@ describe("schedules", () => {
         expect(useStore.getState().problem).toBe("A schedule was paused: Its session is closed.");
         expect(useStore.getState().events[0]).toBeUndefined();
         disconnect();
+    });
+});
+
+describe("a clean-up", () => {
+    const run = (extra: Partial<CleanupRun>): CleanupRun => ({
+        kind: "put_away",
+        began: 1000,
+        total: 2,
+        finished: 0,
+        current: null,
+        cleaned: { deleted: [], kept: [], notes: [] },
+        ended: false,
+        failed: null,
+        ...extra,
+    });
+
+    beforeEach(() => useStore.setState({ cleaning: null }));
+
+    it("is followed as heard, and an answer older than what was heard is not taken", async () => {
+        let heard: (event: SessionEvent) => void = () => {};
+        let answer: (run: CleanupRun | null) => void = () => {};
+        const api: Api = {
+            ...createMockApi(),
+            cleanupRun: () => new Promise((resolve) => (answer = resolve)),
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const asking = useStore.getState().readCleaning(api);
+        const going = run({ finished: 1, current: "demo:two" });
+        heard(published(0, { type: "cleanup", run: going }));
+        expect(useStore.getState().cleaning).toEqual(going);
+        answer(run({ finished: 1 }));
+        await asking;
+        expect(useStore.getState().cleaning).toEqual(going);
+        const ended = run({ finished: 2, ended: true });
+        heard(published(0, { type: "cleanup", run: ended }));
+        expect(useStore.getState().cleaning).toEqual(ended);
+        expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+
+    it("that is refused says so, unless one is under way already", async () => {
+        const refusing = (now: CleanupRun | null): Api => ({
+            ...createMockApi(),
+            cleanupClean: async () => {
+                throw new Error("a clean-up is under way already: wait for it to end");
+            },
+            cleanupRun: async () => now,
+        });
+        const ask = { kind: "branches" as const, items: [], keys: ["demo:x"], atRisk: [] };
+
+        await useStore.getState().cleanUp(refusing(null), ask);
+        expect(useStore.getState().cleaning).toMatchObject({
+            kind: "branches",
+            ended: true,
+            failed: "a clean-up is under way already: wait for it to end",
+        });
+
+        const underWay = run({ began: Date.now() + 1000 });
+        await useStore.getState().cleanUp(refusing(underWay), ask);
+        expect(useStore.getState().cleaning).toEqual(underWay);
     });
 });

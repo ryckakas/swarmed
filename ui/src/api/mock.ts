@@ -77,6 +77,8 @@ import type {
     Cleaned,
     Cleanup,
     CleanupItem,
+    CleanupKind,
+    CleanupRun,
     CloudProvider,
     CloudTask,
     Costs,
@@ -195,6 +197,10 @@ import type {
 //   `rule-engine`, which missed two runs; and one paused, its session closed. Run now goes after
 //   a second or two. A one-off at a time already past, a new task each run for one that repeats,
 //   an empty prompt and a closed session are refused, as the core refuses them.
+// - Settings → Usage → Clean up (`cleanupApi`): each thing a clean-up deletes takes
+//   `CLEANUP_STEP`, so it can be followed with its dialog closed and reopened, and a second is
+//   refused meanwhile. Deleting `ada/stuck` is refused, and the stale `huge-cache` was not
+//   measured in time.
 // - Watches (`mockWatches.ts`), listed with the schedules: one on bonsai-lint's issues labelled
 //   `bug`, which started the task `issue-57` from issue #57 (its first message is marked
 //   "Started by a watch", the prompt as written with its places), and one on storefront's
@@ -557,6 +563,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: 1_240_000_000,
             since: NOW_SECONDS - 3 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
     ],
     branches: [
@@ -569,6 +576,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: null,
             since: NOW_SECONDS - 3 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
         {
             key: "storefront:ada/stuck",
@@ -579,6 +587,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: null,
             since: NOW_SECONDS - 40 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
         {
             key: "storefront:ada/spike-search",
@@ -589,6 +598,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: null,
             since: NOW_SECONDS - 12 * DAY,
             at_risk: true,
+            unmeasured: false,
         },
     ],
     stale: [
@@ -601,6 +611,18 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: 12_400_000,
             since: NOW_SECONDS - 9 * DAY,
             at_risk: false,
+            unmeasured: false,
+        },
+        {
+            key: "/w/storefront/huge-cache",
+            project: "storefront",
+            name: "/w/storefront/huge-cache",
+            task: null,
+            reason: "no task owns this folder",
+            bytes: null,
+            since: NOW_SECONDS - 30 * DAY,
+            at_risk: false,
+            unmeasured: true,
         },
         {
             key: "/w/storefront/gone",
@@ -611,6 +633,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: null,
             since: null,
             at_risk: false,
+            unmeasured: false,
         },
     ],
     snapshots: [
@@ -623,6 +646,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: 640_000_000,
             since: NOW_SECONDS - 20 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
     ],
     checkpoints: [
@@ -635,6 +659,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: 3_400_000,
             since: NOW_SECONDS - 9 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
     ],
     browsers: [
@@ -647,6 +672,7 @@ const SAMPLE_CLEANUP: Cleanup = {
             bytes: 48_000_000,
             since: NOW_SECONDS - 9 * DAY,
             at_risk: false,
+            unmeasured: false,
         },
     ],
 };
@@ -668,49 +694,110 @@ function putAwayItems(projects: Project[]): CleanupItem[] {
                 bytes: PUT_AWAY_BYTES[task.name] ?? 120_000_000,
                 since: task.done_at,
                 at_risk: false,
+                unmeasured: false,
             })),
     );
 }
 
-/** Removes the sample tasks put away that `keys` name, as Remove… with the branch does. */
-function removePutAway(projects: Project[], keys: string[]): Cleaned {
-    const deleted: string[] = [];
+/** Removes the sample task put away that `key` names, as Remove… with the branch does. */
+function removePutAway(projects: Project[], key: string) {
     for (const project of projects) {
-        const named = (task: Task) => keys.includes(`${project.name}:${task.name}`);
-        deleted.push(...project.tasks.filter(named).map((task) => `${project.name}:${task.name}`));
-        project.tasks = project.tasks.filter((task) => !named(task));
+        project.tasks = project.tasks.filter((task) => `${project.name}:${task.name}` !== key);
     }
-    return { deleted, kept: [], notes: [] };
 }
+
+/** Nothing done yet. */
+const NOTHING: Cleaned = { deleted: [], kept: [], notes: [] };
+
+/** A sample clean-up as it begins. */
+const EMPTY_RUN: Omit<CleanupRun, "kind" | "began"> = {
+    total: 0,
+    finished: 0,
+    current: null,
+    cleaned: NOTHING,
+    ended: false,
+    failed: null,
+};
+
+/** What a clean-up did, with what deleting `item` came to. */
+function tookOne(cleaned: Cleaned, item: CleanupItem, went: Went): Cleaned {
+    if (went === null) {
+        return { ...cleaned, deleted: [...cleaned.deleted, item.key] };
+    }
+    const kept = { key: item.key, name: item.name, reason: went };
+    return { ...cleaned, kept: [...cleaned.kept, kept] };
+}
+
+/** How long each thing a sample clean-up deletes takes, so that it can be watched going on. */
+const CLEANUP_STEP = 1200;
+
+/** What deleting one sample item came to: `null` when it went, or why not. */
+type Went = string | null;
 
 /**
  * Clean-up of the sample data: what is deleted is gone from the list and from the usage
- * figures. One branch is refused, as git refuses a branch it cannot lock. Tasks put away are
- * removed from the sample projects.
+ * figures. Each thing takes `CLEANUP_STEP`, and how it goes is told as the core tells it, so a
+ * clean-up can be followed after its dialog is closed; a second is refused meanwhile. One
+ * branch is refused, as git refuses a branch it cannot lock. Tasks put away are removed from
+ * the sample projects, one after another.
  */
-function cleanupApi(projects: () => Project[]): Pick<Api, "cleanup" | "cleanupClean" | "usage"> {
+function cleanupApi(
+    projects: () => Project[],
+    announce: (event: AgentEvent) => void,
+): Pick<Api, "cleanup" | "cleanupClean" | "cleanupRun" | "usage"> {
     const listed: Cleanup = structuredClone(SAMPLE_CLEANUP);
     const refused = "storefront:ada/stuck";
     const putAwayNow = () => putAwayItems(projects());
+    let run: CleanupRun | null = null;
+    const change = (changed: (now: CleanupRun) => CleanupRun) => {
+        if (run !== null) {
+            run = changed(run);
+            announce({ type: "cleanup", run: structuredClone(run) });
+        }
+    };
+    const deleteOne = (kind: CleanupKind, key: string): Went => {
+        if (kind === "put_away") {
+            removePutAway(projects(), key);
+            announce({ type: "tree_changed" });
+            return null;
+        }
+        if (key === refused) {
+            return "git would not delete it: cannot lock ref 'refs/heads/ada/stuck'";
+        }
+        listed[kind] = listed[kind].filter((item) => item.key !== key);
+        return null;
+    };
+    const cleanOne = async (kind: CleanupKind, item: CleanupItem) => {
+        change((now) => ({ ...now, current: item.key }));
+        await new Promise((resolve) => setTimeout(resolve, CLEANUP_STEP));
+        const went = deleteOne(kind, item.key);
+        change((now) => ({
+            ...now,
+            current: null,
+            finished: now.finished + 1,
+            cleaned: tookOne(now.cleaned, item, went),
+        }));
+    };
     return {
         cleanup: async () => ({ ...structuredClone(listed), put_away: putAwayNow() }),
         cleanupClean: async (kind, keys, atRisk) => {
-            if (kind === "put_away") {
-                return removePutAway(projects(), keys);
+            if (run !== null && !run.ended) {
+                throw new Error("a clean-up is under way already: wait for it to end");
             }
+            run = { ...EMPTY_RUN, kind, began: Date.now(), cleaned: structuredClone(NOTHING) };
+            change((now) => now);
+            const items = kind === "put_away" ? putAwayNow() : listed[kind];
             // As the core: what loses work and was not shown so is not deleted.
             const agreed = (item: CleanupItem) => !item.at_risk || atRisk.includes(item.key);
-            const named = listed[kind].filter((item) => keys.includes(item.key) && agreed(item));
-            const kept = named.filter((item) => item.key === refused);
-            const deleted = named.filter((item) => item.key !== refused).map((item) => item.key);
-            listed[kind] = listed[kind].filter((item) => !deleted.includes(item.key));
-            const reason = "git would not delete it: cannot lock ref 'refs/heads/ada/stuck'";
-            return {
-                deleted,
-                kept: kept.map((item) => ({ key: item.key, name: item.name, reason })),
-                notes: [],
-            };
+            const chosen = items.filter((item) => keys.includes(item.key) && agreed(item));
+            change((now) => ({ ...now, total: chosen.length }));
+            for (const item of chosen) {
+                await cleanOne(kind, item);
+            }
+            change((now) => ({ ...now, ended: true }));
+            return structuredClone(run.cleaned);
         },
+        cleanupRun: async () => structuredClone(run),
         usage: async () => ({
             ...SAMPLE_USAGE,
             worktrees: [
@@ -4601,7 +4688,10 @@ export function createMockApi(): Api {
         ...templatesApi(),
         ...stylesheetApi(() => settings),
         ...actionsApi(),
-        ...cleanupApi(() => agent.projects),
+        ...cleanupApi(
+            () => agent.projects,
+            (event) => agent.announce(event),
+        ),
         costs: async () => SAMPLE_COSTS,
         ...snapshotApi(() => agent.projects),
         ...orderApi(() => agent.projects),

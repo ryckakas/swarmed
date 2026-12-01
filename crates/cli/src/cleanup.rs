@@ -110,10 +110,12 @@ pub(crate) async fn run(core: &Core, args: CleanupArgs) -> Result<()> {
 }
 
 /// One item to a line: its kind, size, key, the task it was or was taken from, and why it is
-/// there, `at risk` first where deleting it would lose work.
+/// there, `at risk` first where deleting it would lose work. The size is `-` for what is not
+/// on disk, and `?` for what could not be measured in time.
 fn list(kind: Kind, items: &[CleanupItem]) {
     for item in items {
-        let size = item.bytes.map_or_else(|| "-".to_string(), bytes);
+        let unknown = if item.unmeasured { "?" } else { "-" };
+        let size = item.bytes.map_or_else(|| unknown.to_string(), bytes);
         let task = item.task.as_deref().unwrap_or("-");
         let risk = if item.at_risk { "at risk: " } else { "" };
         say(&format!(

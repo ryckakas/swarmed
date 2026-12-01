@@ -154,6 +154,13 @@ of a worktree is listed only while nothing is at its path, and only the record i
 a folder made there again is never deleted. What became at risk after the list was read, a
 branch that gained commits say, is kept and named with why.
 
+A clean-up goes on when you close its dialog or the settings. **Clean up** shows how far it has
+come and what it deletes now, the dialog marks each item as it goes, and once it ends both say
+how: everything deleted, or what was not, each with why. One clean-up runs at a time: while one
+does, the others' buttons wait for it. Sizes are measured a few folders at a time, so a long
+list of large worktrees takes a while to measure; one that still could not be measured in time
+is marked as not measured and left out of its kind's total, which says how many were.
+
 Quitting the app ends its stacks' processes without running `stop`, and stops a `setup` under
 way, which leaves its task as not set up, to run setup again. From the command line,
 `swarmed task new` and `swarmed task setup` end the stack again when they exit, and Ctrl-C

@@ -19,6 +19,7 @@ import { coinsAbout } from "../usageShown";
 import { useAccountUsage } from "../useAccountUsage";
 import { useWords } from "../useWords";
 import { CoinsIcon } from "./IconButton";
+import { ProgressBar } from "./ProgressBar";
 import { UsageSections } from "./UsageSections";
 
 /**
@@ -127,7 +128,7 @@ function UsageOverview({
             <p className="usage-overview-title">{words.usage}</p>
             <div className="usage-asked" data-busy={busy}>
                 <p className="usage-asked-line">{askedLine(asked, now, same, reader)}</p>
-                {busy && <RefreshBar share={waitedShare(asked, now)} />}
+                {busy && <ProgressBar label="Refreshing" share={waitedShare(asked, now)} />}
                 {detail && <p className="usage-asked-detail">{detail}</p>}
             </div>
             <div
@@ -148,31 +149,6 @@ function UsageOverview({
                     {busy ? words.asking : words.askAgain}
                 </button>
             </div>
-        </div>
-    );
-}
-
-/**
- * A thin bar under the line that says the overview is refreshing: filled as far as the wait
- * for Claude Code's copy to run out has come (`share`), or moving to and fro while the question
- * is asked and there is no telling how long the answer takes (`null`).
- */
-function RefreshBar({ share }: { share: number | null }) {
-    const measured = share !== null;
-    return (
-        <div
-            className="usage-refresh"
-            role="progressbar"
-            aria-label="Refreshing"
-            aria-valuemin={measured ? 0 : undefined}
-            aria-valuemax={measured ? 100 : undefined}
-            aria-valuenow={measured ? Math.round(share * 100) : undefined}
-            data-measured={measured}
-        >
-            <span
-                className="usage-refresh-fill"
-                style={measured ? { width: `${share * 100}%` } : undefined}
-            />
         </div>
     );
 }

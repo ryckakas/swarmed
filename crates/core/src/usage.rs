@@ -2,19 +2,33 @@
 //!
 //! Sizes on disk are read with `du`, and what is running with `ps`: both are on every Mac and
 //! every Linux, and asking them is cheaper than carrying a library that does the same.
+//!
+//! A few folders are measured at a time ([`MEASURED_AT_ONCE`]), in the whole process. Dozens of
+//! `du` at once, over large builds on one disk, share it until all of them end at about the
+//! same late moment, past any limit on one, and nearly nothing was measured: dozens of tasks
+//! put away, with hundreds of gigabytes between them, were counted as a fraction of that. A
+//! folder that two ask for at once, as the storage overview and the clean-up do as they open
+//! together, is measured once for both. A `du` that runs out of time is stopped.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::process::Command;
+use tokio::sync::{OnceCell, Semaphore};
 
 use crate::error::Result;
 use crate::tasks::REMOVED;
 use crate::{Core, lock};
 
-/// How long one folder's size is waited for. A worktree with a large build can take a while.
-const SIZE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long one folder's size is waited for once it is being measured. A worktree with a
+/// large build can take a while.
+pub(crate) const SIZE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many folders are measured at once in this process.
+const MEASURED_AT_ONCE: usize = 8;
 
 /// What Swarmed takes up, as of when it was asked.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -140,13 +154,60 @@ async fn processes() -> Vec<Process> {
     )
 }
 
-/// The size of everything under `path`, or `None` if it is not there or took too long.
+/// The size of everything under `path`, or `None` if it is not there or took too long. Waits
+/// for its turn among [`MEASURED_AT_ONCE`], and shares a measurement of the same folder that
+/// is under way.
 pub(crate) async fn folder_bytes(path: &Path) -> Option<u64> {
-    let measuring = Command::new("du").arg("-sk").arg(path).output();
-    let output = tokio::time::timeout(SIZE_TIMEOUT, measuring)
-        .await
-        .ok()?
-        .ok()?;
+    folder_bytes_within(path, SIZE_TIMEOUT).await
+}
+
+/// [`folder_bytes`], with `du` given `limit` once it runs. A measurement of the folder that is
+/// under way already is shared, whatever its own limit.
+pub(crate) async fn folder_bytes_within(path: &Path, limit: Duration) -> Option<u64> {
+    let shared = measurement_of(path);
+    let bytes = *shared.get_or_init(|| measure(path, limit)).await;
+    measured(path, &shared);
+    bytes
+}
+
+/// One folder's size, as it is being measured for whoever asks meanwhile.
+type Measurement = Arc<OnceCell<Option<u64>>>;
+
+/// The folders being measured now, each with its measurement.
+fn measurements() -> &'static Mutex<HashMap<PathBuf, Measurement>> {
+    static MEASURING: OnceLock<Mutex<HashMap<PathBuf, Measurement>>> = OnceLock::new();
+    MEASURING.get_or_init(Mutex::default)
+}
+
+/// The measurement of `path` under way, or a new one.
+fn measurement_of(path: &Path) -> Measurement {
+    let mut measuring = lock(measurements());
+    Arc::clone(measuring.entry(path.to_path_buf()).or_default())
+}
+
+/// Forgets the measurement of `path` once it is over, so that the next asking measures again.
+/// One that took its place meanwhile stays.
+fn measured(path: &Path, measurement: &Measurement) {
+    let mut measuring = lock(measurements());
+    if measuring
+        .get(path)
+        .is_some_and(|now| Arc::ptr_eq(now, measurement))
+    {
+        measuring.remove(path);
+    }
+}
+
+/// Measures `path` with `du` once its turn comes, for `limit` at most; `du` is stopped if it
+/// takes longer.
+async fn measure(path: &Path, limit: Duration) -> Option<u64> {
+    static TURNS: Semaphore = Semaphore::const_new(MEASURED_AT_ONCE);
+    let _turn = TURNS.acquire().await.ok()?;
+    let measuring = Command::new("du")
+        .arg("-sk")
+        .arg(path)
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(limit, measuring).await.ok()?.ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     let kilobytes: u64 = text.split_whitespace().next()?.parse().ok()?;
     Some(kilobytes * 1024)
@@ -164,7 +225,7 @@ fn file_bytes(path: &Path) -> u64 {
 
 impl Core {
     /// What Swarmed takes up on disk and what it is using right now. Measuring the worktrees
-    /// reads through them, so this can take a few seconds.
+    /// reads through them, a few at a time, so with many large builds this can take minutes.
     pub async fn usage(&self) -> Result<Usage> {
         let database = self.paths.db_file();
         let beside = |suffix: &str| PathBuf::from(format!("{}{suffix}", database.display()));
@@ -207,8 +268,8 @@ impl Core {
         })
     }
 
-    /// Every task's worktree that is not removed, with its size, all measured at once, largest
-    /// first.
+    /// Every task's worktree that is not removed, with its size, largest first: all asked for
+    /// at once, and measured a few at a time (`folder_bytes`).
     async fn worktree_sizes(&self) -> Result<Vec<WorktreeUsage>> {
         let mut tasks = Vec::new();
         for project in self.projects()? {
@@ -306,5 +367,24 @@ mod tests {
         let bytes = folder_bytes(dir.path()).await.expect("measures");
         assert!(bytes >= 300_000, "{bytes}");
         assert_eq!(folder_bytes(&dir.path().join("nothing")).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_folder_not_measured_in_time_has_no_size() {
+        // A folder `du` cannot read through within the first tick of the clock, on any system.
+        assert_eq!(
+            folder_bytes_within(Path::new("/usr"), Duration::ZERO).await,
+            None
+        );
+    }
+
+    #[test]
+    fn one_measurement_of_a_folder_is_shared_until_it_is_over() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let first = measurement_of(dir.path());
+        let meanwhile = measurement_of(dir.path());
+        assert!(Arc::ptr_eq(&first, &meanwhile));
+        measured(dir.path(), &first);
+        assert!(!Arc::ptr_eq(&first, &measurement_of(dir.path())));
     }
 }

@@ -148,6 +148,7 @@ impl SessionStatus {
             | AgentEvent::AgentUsage { .. }
             | AgentEvent::UsageReadFailed { .. }
             | AgentEvent::Setup { .. }
+            | AgentEvent::Cleanup { .. }
             | AgentEvent::Background { .. }
             | AgentEvent::View { .. }
             | AgentEvent::App { .. }
@@ -2355,6 +2356,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::WatchPaused { .. }
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
+            | AgentEvent::Cleanup { .. }
     )
 }
 

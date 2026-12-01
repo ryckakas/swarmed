@@ -1,7 +1,7 @@
 // What a clean-up lists and deletes, put into words, and which of it is ticked. Pure, so it
 // can be tested.
 
-import type { Cleaned, CleanupItem, CleanupKind } from "./api/types";
+import type { Cleaned, CleanupItem, CleanupKind, CleanupRun } from "./api/types";
 import { formatBytes } from "./usage";
 import { capitalized, type Words } from "./wording";
 
@@ -84,16 +84,22 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
     }
 }
 
-/** What a kind's line says of it: how many, and their size where they are on disk. */
+/**
+ * What a kind's line says of it: how many, their size where they are on disk, and how many of
+ * those could not be measured in time, which the size leaves out.
+ */
 export function kindSummary(items: CleanupItem[]): string {
     if (items.length === 0) {
         return "None";
     }
     const sizes = items.flatMap((item) => (item.bytes === null ? [] : [item.bytes]));
-    if (sizes.length === 0) {
-        return `${items.length}`;
-    }
-    return `${items.length}, ${formatBytes(sizes.reduce((sum, bytes) => sum + bytes, 0))}`;
+    const unmeasured = items.filter((item) => item.unmeasured).length;
+    const parts = [
+        `${items.length}`,
+        sizes.length > 0 ? formatBytes(sizes.reduce((sum, bytes) => sum + bytes, 0)) : null,
+        unmeasured > 0 ? `${unmeasured} not measured` : null,
+    ];
+    return parts.filter((part) => part !== null).join(", ");
 }
 
 /** What is ticked when the dialog opens: everything that loses no work. */
@@ -116,13 +122,182 @@ export function shownAtRisk(items: CleanupItem[], keys: string[]): string[] {
     return items.filter((item) => item.at_risk && keys.includes(item.key)).map((item) => item.key);
 }
 
-/** What the dialog's button says: tasks put away are removed, the rest deleted. */
+/** How a kind's clean-up is said: tasks put away are removed, the rest deleted. */
+function verbs(kind: CleanupKind): { verb: string; doing: string; done: string } {
+    return kind === "put_away"
+        ? { verb: "Remove", doing: "Removing", done: "removed" }
+        : { verb: "Delete", doing: "Deleting", done: "deleted" };
+}
+
+/** What the dialog's button says. */
 export function deleteLabel(kind: CleanupKind, count: number, busy: boolean): string {
-    const [verb, doing] = kind === "put_away" ? ["Remove", "Removing…"] : ["Delete", "Deleting…"];
+    const { verb, doing } = verbs(kind);
     if (busy) {
-        return doing;
+        return `${doing}…`;
     }
     return count === 0 ? verb : `${verb} ${count}`;
+}
+
+/**
+ * Of two words on how a clean-up stands, the later: one heard as it went, and one the core
+ * answered when asked, which can arrive after an event published later. A later run wins;
+ * of one run, the one further on, and the one heard last when neither is.
+ */
+export function laterRun(known: CleanupRun | null, heard: CleanupRun | null): CleanupRun | null {
+    if (heard === null || known === null) {
+        return heard ?? known;
+    }
+    if (heard.began !== known.began) {
+        return heard.began > known.began ? heard : known;
+    }
+    const [now, then] = [stage(heard), stage(known)];
+    const further = now.findIndex((step, index) => step !== then[index]);
+    return further === -1 || (now[further] ?? 0) > (then[further] ?? 0) ? heard : known;
+}
+
+/** How far a run is, step by step, in the order it goes through them. */
+function stage(run: CleanupRun): number[] {
+    return [
+        run.ended ? 1 : 0,
+        run.finished,
+        run.current === null ? 0 : 1,
+        run.total,
+        run.cleaned.kept.length,
+    ];
+}
+
+/**
+ * The run to show for a clean-up that was asked for and refused with `why`: the core's own
+ * word on it (`now`) where that says more, as one under way or one that began since it was
+ * asked does, or else one that did not begin, saying why.
+ */
+export function refusedRun(
+    kind: CleanupKind,
+    asked: number,
+    why: string,
+    now: CleanupRun | null,
+): CleanupRun {
+    if (now !== null && (!now.ended || now.began >= asked)) {
+        return now;
+    }
+    return {
+        kind,
+        began: asked,
+        total: 0,
+        finished: 0,
+        current: null,
+        cleaned: { deleted: [], kept: [], notes: [] },
+        ended: true,
+        failed: why,
+    };
+}
+
+/** What is said of a clean-up as it goes, or once it ended. */
+export interface RunSaid {
+    /** One line: what it does and how far it is, or how it ended. */
+    line: string;
+    /** What it deletes now, or what did not go as asked; `null` for nothing to add. */
+    detail: string | null;
+    /** How far along it is, from 0 to 1; `null` while that is not known yet. */
+    share: number | null;
+    /** Whether it ended with something not done as asked. */
+    problem: boolean;
+}
+
+/** How a clean-up stands, in words: `items` are its kind's as listed, to name what it is on. */
+export function runSaid(run: CleanupRun, items: CleanupItem[], words: Words): RunSaid {
+    const what = lowered(kindWording(run.kind, words).label);
+    const { doing, done } = verbs(run.kind);
+    if (!run.ended) {
+        return runningSaid(run, items, `${doing} ${what}`);
+    }
+    const deleted = run.cleaned.deleted.length;
+    const out = deleted === run.total ? `${deleted}` : `${deleted} of ${run.total}`;
+    const line =
+        run.failed !== null && run.total === 0
+            ? `The clean-up of ${what} did not go ahead.`
+            : `Last clean-up: ${done} ${out} ${what}.`;
+    const detail = runProblem(run);
+    return { line, detail, share: null, problem: detail !== null };
+}
+
+/**
+ * What a clean-up that ended did not do as asked, in words: why it did not go ahead or
+ * stopped short, and what it did not delete, with why; `null` when it did everything.
+ */
+export function runProblem(run: CleanupRun): string | null {
+    const kept = keptNote(run.cleaned);
+    if (run.failed === null) {
+        return kept;
+    }
+    const why =
+        run.total === 0 ? capitalized(run.failed) : `It stopped before it was done: ${run.failed}`;
+    return [`${why}.`, kept].filter((line) => line !== null).join(" ");
+}
+
+/**
+ * The clean-up of `kind` a dialog opened at `opened` follows: one begun since, or the one it
+ * saw running, which began at `seen`; `null` for any other.
+ */
+export function followedRun(
+    run: CleanupRun | null,
+    kind: CleanupKind,
+    opened: number,
+    seen: number | null,
+): CleanupRun | null {
+    if (run === null || run.kind !== kind) {
+        return null;
+    }
+    return run.began >= opened || run.began === seen ? run : null;
+}
+
+/** A clean-up under way: how far it is, and what it deletes now. */
+function runningSaid(run: CleanupRun, items: CleanupItem[], doing: string): RunSaid {
+    if (run.total === 0) {
+        return { line: `${doing}: listing them again…`, detail: null, share: null, problem: false };
+    }
+    const line = `${doing}: ${run.finished} of ${run.total} done`;
+    const current = run.current === null ? null : itemName(run.kind, items, run.current);
+    return {
+        line,
+        detail: current === null ? null : `Now ${current}`,
+        share: run.finished / run.total,
+        problem: false,
+    };
+}
+
+/** What the item `key` names is called, as listed; its key once it is no longer listed. */
+function itemName(kind: CleanupKind, items: CleanupItem[], key: string): string {
+    const item = items.find((one) => one.key === key);
+    return item === undefined ? key : itemTitle(kind, item);
+}
+
+/** `text` with its first letter in lower case. */
+function lowered(text: string): string {
+    return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+/**
+ * Where an item is in the clean-up of its kind: being deleted now, deleted, or kept with why;
+ * `null` when the run is of another kind, or has not come to it.
+ */
+export function itemProgress(
+    run: CleanupRun | null,
+    kind: CleanupKind,
+    key: string,
+): string | null {
+    if (run === null || run.kind !== kind) {
+        return null;
+    }
+    const { doing, done } = verbs(kind);
+    if (run.current === key) {
+        return `${doing}…`;
+    }
+    if (run.cleaned.deleted.includes(key)) {
+        return capitalized(done);
+    }
+    const kept = run.cleaned.kept.find((one) => one.key === key);
+    return kept === undefined ? null : `Not ${done}: ${kept.reason}`;
 }
 
 /**
@@ -178,9 +353,14 @@ export function itemTitle(kind: CleanupKind, item: CleanupItem): string {
 /** What is said under an item: why it is there, since when, and its size. */
 export function itemDetail(kind: CleanupKind, item: CleanupItem, now: number): string {
     const since = item.since === null ? null : `${SINCE[kind]} ${age(item.since, now)}`;
-    const size = item.bytes === null ? null : formatBytes(item.bytes);
+    const size = item.unmeasured ? "not measured" : sizeOf(item);
     const parts = [origin(kind, item), item.reason, since, size];
     return parts.filter((part) => part !== null).join(" · ");
+}
+
+/** An item's size, where it is on disk. */
+function sizeOf(item: CleanupItem): string | null {
+    return item.bytes === null ? null : formatBytes(item.bytes);
 }
 
 /** What `since` means for each kind. */

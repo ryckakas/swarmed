@@ -1315,6 +1315,8 @@ export interface CleanupItem {
     since: number | null;
     /** Whether deleting it would lose work found nowhere else: then it goes only when ticked. */
     at_risk: boolean;
+    /** Whether it is on disk but could not be measured in time: its `bytes` are not known. */
+    unmeasured: boolean;
 }
 
 /** What can be cleaned up, kind by kind. */
@@ -1326,6 +1328,27 @@ export interface Cleaned {
     kept: { key: string; name: string; reason: string }[];
     /** What did not go as set up on the way: for a task put away, what its removal kept. */
     notes: string[];
+}
+
+/**
+ * How a clean-up goes, or how the last one ended, as the core keeps it: one runs at a time. It
+ * goes on after the dialog that asked for it is closed.
+ */
+export interface CleanupRun {
+    kind: CleanupKind;
+    /** When it began, in milliseconds since 1970: it tells one run from the next. */
+    began: number;
+    /** How many things it deletes one after another; nought until it has listed them again. */
+    total: number;
+    /** How many of those it is done with, deleted or kept. */
+    finished: number;
+    /** The key of what it deletes now. */
+    current: string | null;
+    /** What it did so far; once it has ended, everything it did. */
+    cleaned: Cleaned;
+    ended: boolean;
+    /** Why it ended before it was done, or did not begin, if it did. */
+    failed: string | null;
 }
 
 /** An agent that can be set up from the settings, and how far along it is. */
@@ -1637,6 +1660,11 @@ export type AgentEvent =
      * session: it comes with session id 0, and is never stored.
      */
     | { type: "setup"; progress: SetupProgress }
+    /**
+     * How a clean-up goes: as it begins, before and after each thing it deletes, and as it
+     * ends. It belongs to no session: it comes with session id 0, and is never stored.
+     */
+    | { type: "cleanup"; run: CleanupRun }
     /**
      * A task put away for `days` days was removed by itself, as a forced Remove… does; `notes`
      * are what the removal passed over. It belongs to no session: it comes with session id 0,

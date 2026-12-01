@@ -593,6 +593,13 @@ pub enum AgentEvent {
         /// How far it is.
         progress: crate::SetupProgress,
     },
+    /// How a clean-up goes (`cleanup.rs`): published as it begins, before and after each thing
+    /// it deletes, and as it ends. It belongs to no session: published with session id 0,
+    /// which no session has, and never recorded.
+    Cleanup {
+        /// How far it is, and what it did so far.
+        run: crate::CleanupRun,
+    },
     /// What a Claude Code session heard changed the account's usage, which every session
     /// shows. It belongs to no session: published with session id 0, which no session has,
     /// and never recorded. [`crate::Core::account_usage`] gives the same.
