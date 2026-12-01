@@ -1,16 +1,15 @@
 //! Task lifecycle against a real temporary git repository.
 
-use crate::common;
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use common::{core_with_project, fixture, git, write_config};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     Action, ChangeKind, Core, Environment, EnvironmentChoice, Error, NewTaskOptions, ProjectConfig,
     RemoveOptions, SessionOptions, Settings, SetupStatus, SetupStop, StackState, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, git, write_config};
 
 #[tokio::test]
 async fn project_add_writes_a_starter_config() {

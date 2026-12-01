@@ -1,12 +1,11 @@
 //! Cleaning up what removed tasks left, and the snapshots, against real git repositories.
 
-use crate::common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use common::{core_with_project, fixture, git, write_config};
 use swarmed_core::{CleanupItem, CleanupKind, Core, NewTaskOptions, RemoveOptions, Task, hooks};
+
+use crate::common::{core_with_project, fixture, git, write_config};
 
 async fn new_task(core: &Core, name: &str) -> Task {
     core.task_new("demo", name, NewTaskOptions::default(), &hooks::discard)

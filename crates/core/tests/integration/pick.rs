@@ -3,17 +3,16 @@
 //! the tab shown, a click picks an element, which is read and kept with its picture in the
 //! session's folder, and a message names it by its number.
 
-use crate::common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::{core_with_project, fixture};
 use swarmed_core::{
     Attached, BrowserGo, Core, ELEMENTS_PICKED, Error, Modifiers, MouseInput, MouseKind,
     NewTaskOptions, SessionOptions, Settings, Viewport, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture};
 
 const VIEW: Viewport = Viewport {
     width: 800,

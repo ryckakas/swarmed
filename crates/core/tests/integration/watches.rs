@@ -3,13 +3,10 @@
 //! places with GitHub's words marked as data, the limits hold, `gh` missing or signed out is
 //! said, and an agent can only propose one.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{core_with_project, fixture, next, turn, write_config};
 use swarmed_core::agent::{AgentEvent, FakeBackend, Supervision};
 use swarmed_core::{
     Core, Error, NewTaskOptions, NewWatch, RemoveOptions, ScheduleTarget, SessionEvent,
@@ -18,6 +15,8 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn, write_config};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A file called
 /// `refusal` holds what it says instead, failing.

@@ -1,16 +1,15 @@
 //! Sessions mentioned in a message, against the scripted agent.
 
-use crate::common;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     Attached, CHATS, Core, Error, FirstSession, NewTaskOptions, Reachable, Session, SessionOptions,
     hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// A core whose agents are given Swarmed's tools, as the app's and the command line's are, with
 /// a task `one` in the project.

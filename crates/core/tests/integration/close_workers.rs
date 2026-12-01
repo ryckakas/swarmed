@@ -1,16 +1,15 @@
 //! Closing a session with the sessions that work for it, all the way down the tree and across
 //! tasks, and putting a task away with the sessions of other tasks that work for its own (#470).
 
-use crate::common;
-
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, next};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     Attached, Core, Descendant, Error, NewTaskOptions, RemoveOptions, Session, SessionOptions,
     SessionStatus, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, next};
 
 /// No session at all.
 const NONE: [i64; 0] = [];

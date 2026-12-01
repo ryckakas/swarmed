@@ -6,9 +6,10 @@
 //! waiting for its slowest test, where one binary runs every test in one pool, as many at a time
 //! as there are cores.
 //!
-//! So a new file goes in here, as a module below, and takes the shared fixtures with
-//! `use crate::common;`. One put beside this folder would be made a binary of its own. One
-//! file's tests run with `cargo test -p swarmed-core --test integration <file>::`.
+//! So a new file goes in here, as a module below, and takes the shared fixtures from
+//! `crate::common`, in its last group of imports. One put beside this folder would be made a
+//! binary of its own. One file's tests run with `cargo test -p swarmed-core --test integration
+//! <file>::`.
 
 mod common;
 

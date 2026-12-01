@@ -1,12 +1,9 @@
 //! What another Swarmed process on the same data writes, as one core sees another's writes:
 //! two cores on one data directory, as the app and the command line are.
 
-use crate::common;
-
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, BackgroundState, Effort, FakeBackend};
 use swarmed_core::{
     Action, Attached, BackgroundCount, Core, Error, NewSchedule, NewTaskOptions, RemoveOptions,
@@ -14,6 +11,8 @@ use swarmed_core::{
     SessionStatus, SettingsReach, follow_others, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 /// The first core, with a task, and a second core on the same data.
 async fn two_cores(fx: &common::Fixture) -> (Core, Core) {

@@ -4,13 +4,10 @@
 //! names the session, `show_browser` opens a tab of the session's own, and the user's browser
 //! servers are handed to the agent pointed at the address.
 
-use crate::common;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{core_with_project, fixture, turn};
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
@@ -19,6 +16,8 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 const VIEW: Viewport = Viewport {
     width: 640,

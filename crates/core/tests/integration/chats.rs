@@ -1,13 +1,12 @@
 //! Chats: sessions with no repository, against the scripted agent.
 
-use crate::common;
-
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     CHATS, Core, Error, NewTaskOptions, RemoveOptions, SessionOptions, SetupStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// Makes the chat `name`, as the app does: named by the core, past any name taken.
 async fn chat(core: &Core, name: &str) -> swarmed_core::Task {

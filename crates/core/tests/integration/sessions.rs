@@ -1,8 +1,5 @@
 //! Session lifecycle against the scripted fake agent.
 
-use crate::common;
-
-use common::{AskedNamer, core_with_project, fixture, git, next, turn};
 use std::sync::Arc;
 
 use swarmed_core::agent::{
@@ -15,6 +12,8 @@ use swarmed_core::{
     Settings, TerminalOutput, UsageWindow, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, AskedNamer, core_with_project, fixture, git, next, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

@@ -3,19 +3,18 @@
 //! driven by the user's clicks and keys, found again by the next Swarmed, and stopped with its
 //! task.
 
-use crate::common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine;
-use common::{core_with_project, fixture};
 use swarmed_core::{
     BrowserDisplay, BrowserEvent, BrowserGo, BrowserState, CleanupKind, Core, KeyInput, KeyKind,
     Modifiers, MouseInput, MouseKind, NewTaskOptions, RemoveOptions, Settings, Viewport, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture};
 
 const VIEW: Viewport = Viewport {
     width: 640,

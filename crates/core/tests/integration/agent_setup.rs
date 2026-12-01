@@ -1,13 +1,12 @@
 //! Setting up agents, with stand-ins for Homebrew and for the agents' own programs.
 
-use crate::common;
-
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use common::fixture;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{AgentSetup, Core, Error};
+
+use crate::common::{self, fixture};
 
 /// An executable file at `path` that runs `script`.
 fn executable(path: &Path, script: &str) {

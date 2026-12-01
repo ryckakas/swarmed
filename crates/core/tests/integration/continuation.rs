@@ -2,14 +2,13 @@
 //! scripted fake agent: set by the user or by the setting, cancelled by whatever says the user
 //! is back, kept across a restart, and sent by the Swarmed that keeps house alone.
 
-use crate::common;
-
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{CONTINUE_MESSAGE, Core, Error, NewTaskOptions, SessionOptions, hooks};
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

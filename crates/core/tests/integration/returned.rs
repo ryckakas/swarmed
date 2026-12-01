@@ -1,13 +1,12 @@
 //! Images a tool returns, such as a browser's screenshot: kept as the session's own, listed on
 //! the result, shown only to the user, and gone with the session.
 
-use crate::common;
-
 use std::path::PathBuf;
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{Attached, Core, Error, NewTaskOptions, Session, SessionOptions, hooks};
+
+use crate::common::{core_with_project, fixture, turn};
 
 async fn session_in(core: &Core, project: &str, task: &str) -> Session {
     let options = NewTaskOptions {

@@ -2,16 +2,15 @@
 //! and read whole, an empty list that says why when they cannot be asked for, a task that
 //! records the issue it is for, and pull request text that closes it.
 
-use crate::common;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::fixture;
 use swarmed_core::agent::{FakeBackend, Namer, Naming};
 use swarmed_core::{
     CHATS, Core, Error, IssueFilter, IssueState, IssueWho, NewTaskOptions, SessionOptions, hooks,
 };
+
+use crate::common::{self, fixture};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A file called
 /// `refusal` holds what it says instead, failing.

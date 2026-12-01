@@ -1,11 +1,8 @@
 //! What sessions can do about each other, against the scripted agent.
 
-use crate::common;
-
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, mpsc};
 
-use common::{core_with_project, fixture, next, turn, write_config};
 use swarmed_core::agent::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec,
 };
@@ -19,6 +16,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::TryRecvError;
+
+use crate::common::{self, core_with_project, fixture, next, turn, write_config};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

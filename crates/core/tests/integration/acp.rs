@@ -1,11 +1,8 @@
 //! The ACP backend against a scripted ACP agent (`fixtures/fake_acp_agent.py`).
 
-use crate::common;
-
 use std::path::Path;
 use std::sync::Arc;
 
-use common::{fixture, next, turn};
 use serde_json::json;
 use swarmed_core::agent::{
     AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, PLAN_TOOL, Supervision,
@@ -16,6 +13,8 @@ use swarmed_core::{
     SessionOptions, SessionSettings, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, fixture, next, turn};
 
 const AGENT: &str = "scripted";
 

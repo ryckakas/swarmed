@@ -1,18 +1,17 @@
 //! Checkpoints: the worktree before each message and after each turn, kept outside the
 //! repository, and what one turn changed read back from them.
 
-use crate::common;
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     CHATS, ChangeKind, Core, Error, FileChange, MAX_UNTRACKED_BYTES, NewTaskOptions, RemoveOptions,
     Session, SessionOptions, Task, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{core_with_project, fixture, next, turn};
 
 async fn task(core: &Core) -> Task {
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)

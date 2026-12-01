@@ -1,19 +1,18 @@
 //! A task started from a prompt, and how its setup is followed, stopped, limited and told.
 
-use crate::common;
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use common::{core_with_project, fixture, turn, write_config};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     Core, Error, FirstSession, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
     SettingUp, SetupGoing, SetupProgress, SetupStatus, SetupStep, SetupStop, TaskStarted, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, turn, write_config};
 
 /// A setup that waits for a file called `go` in the worktree, then prints and ends.
 const WAITS_FOR_GO: &str = "[hooks]\nsetup = \"echo installing; while [ ! -f go ]; do sleep 0.05; done; echo installed\"\n";

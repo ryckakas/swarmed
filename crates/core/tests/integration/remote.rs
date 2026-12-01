@@ -1,17 +1,16 @@
 //! Remote Control against the scripted fake agent: turning it on and off, what is typed on
 //! claude.ai, and attaching to the same session there again when the agent starts again.
 
-use crate::common;
-
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, RemoteState};
 use swarmed_core::{
     AgentInfo, Attached, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
     SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

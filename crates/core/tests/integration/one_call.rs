@@ -1,11 +1,10 @@
 //! What a front end asks for in one call: operations made of several steps that every front
 //! end would otherwise have to put in the same order itself.
 
-use crate::common;
-
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{Attached, Core, Error, MarkColour, NewTaskOptions, SessionOptions, hooks};
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// A core with one task and one session in it whose agent has not been started.
 async fn core_with_session(fx: &common::Fixture) -> (Core, i64) {

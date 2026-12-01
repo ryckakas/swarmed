@@ -1,17 +1,16 @@
 //! Putting finished tasks away, by hand and by the user's rules: what it stops and keeps, what
 //! brings a task back, and that a rule never puts away a task that is at work.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     CHATS, Core, DoneWhy, Error, NewTaskOptions, Session, SessionEvent, SessionOptions, Settings,
     Task, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

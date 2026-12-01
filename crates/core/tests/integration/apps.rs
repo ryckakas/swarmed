@@ -2,14 +2,13 @@
 //! policy their server's declaration comes to, calling only their own server's tools, through
 //! the agent, and handed on to nothing.
 
-use crate::common;
-
 use std::path::PathBuf;
 
-use common::{core_with_project, fixture, turn};
 use serde_json::json;
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{AppCsp, Attached, Core, Error, NewTaskOptions, Session, SessionOptions, hooks};
+
+use crate::common::{core_with_project, fixture, turn};
 
 async fn session_in(core: &Core, project: &str, task: &str) -> Session {
     let options = NewTaskOptions {

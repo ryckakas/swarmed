@@ -1,16 +1,15 @@
 //! What a session is for: its role, as the user chooses and changes it, what its agent hears of
 //! it, and what a session with a role may start.
 
-use crate::common;
-
 use std::path::PathBuf;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, PLAN_TOOL, Supervision};
 use swarmed_core::{
     Attached, Core, Error, MAX_DEPTH, NewTaskOptions, Session, SessionOptions, SessionSettings,
     hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 /// A core with a repository `demo` and a task `one` in it, whose agents reach each other.
 async fn core_with_task(fx: &common::Fixture) -> Core {

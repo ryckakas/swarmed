@@ -1,18 +1,17 @@
 //! Snoozing a session until a time: what is kept and published, what refuses it, what wakes it
 //! and what does not, and that the core counts a snoozed session as the sidebar draws it.
 
-use crate::common;
-
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     Core, Delivery, DoneWhy, Error, NewTaskOptions, Session, SessionEvent, SessionOptions,
     Settings, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;

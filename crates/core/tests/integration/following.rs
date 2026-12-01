@@ -2,17 +2,16 @@
 //! recorded once, in the session the user wrote to last, kept across a restart, asked for only
 //! by the Swarmed that keeps house, and let go once the worktree leaves the branch.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::{fixture, git, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     CheckOutcome, Core, NewTaskOptions, PullChange, PullState, SessionEvent, SessionOptions,
     SessionStatus, hooks,
 };
+
+use crate::common::{self, fixture, git, turn};
 
 /// A `gh` that answers from files beside it, and notes every call in `asked`.
 const GH: &str = r#"#!/bin/sh

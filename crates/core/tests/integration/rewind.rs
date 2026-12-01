@@ -1,19 +1,18 @@
 //! Taking a session back to before one of its messages: its conversation, its files if asked,
 //! putting the files back, and every reason it is refused.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, git, next, turn};
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     AgentInfo, Attached, CHATS, ChangeKind, Core, Error, MAX_UNTRACKED_BYTES, NewTaskOptions,
     RewindDone, SessionEvent, SessionOptions, Task, hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, git, next, turn};
 
 async fn task(core: &Core) -> Task {
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)

@@ -2,13 +2,10 @@
 //! in the helper's terminal, and its hooks called over the core's socket as the tool server
 //! calls them.
 
-use crate::common;
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{fixture, next};
 use serde_json::{Value, json};
 use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, ClaudeBackend, FakeBackend, HelperHeard, HelperLaunch,
@@ -18,6 +15,8 @@ use swarmed_core::{Core, NewTaskOptions, Session, SessionOptions, SessionStatus,
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, fixture, next};
 
 /// What a helper printed, which no agent may ever be shown.
 const ON_SCREEN: &str = "card ending 4242";

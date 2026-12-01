@@ -2,13 +2,10 @@
 //! a role's defaults from the user's settings, whoever starts the session. Against the
 //! scripted agent.
 
-use crate::common;
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, turn};
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, Effort};
 use swarmed_core::{
@@ -16,6 +13,8 @@ use swarmed_core::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// A core with one task, in a process that stays after a turn as the window does, so that its
 /// sessions can start tasks.

@@ -1,12 +1,11 @@
 //! Who works for whom: a session's parent, as the user sets it, and what the agents hear of it.
 
-use crate::common;
-
 use std::path::PathBuf;
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{Core, Error, MAX_SPAWNED, NewTaskOptions, Session, SessionOptions, hooks};
+
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// A core with a repository `demo` and two tasks in it, `one` and `two`.
 async fn core_with_tasks(fx: &common::Fixture) -> Core {

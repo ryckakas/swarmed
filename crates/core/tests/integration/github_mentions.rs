@@ -2,17 +2,16 @@
 //! the `#` menu is offered, the list under the message, a number nobody read refused, and a
 //! waiting message that goes with each one's state as it is when it is sent.
 
-use crate::common;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     Attached, CHATS, Core, Error, FirstSession, GitHubKind, GitHubState, NewTaskOptions, Session,
     SessionOptions, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`: `pr-list.json`,
 /// `issue-list.json` and their `-search.json` for words, `pr-<n>.json` and `issue-<n>.json`

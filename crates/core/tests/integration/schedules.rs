@@ -2,12 +2,9 @@
 //! skipped run is counted, what pauses or deletes a schedule, that only the Swarmed that keeps
 //! house sends, and that an agent can only propose one.
 
-use crate::common;
-
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
     Core, DoneWhy, Error, NewSchedule, NewTaskOptions, RemoveOptions, Schedule, ScheduleRule,
@@ -17,6 +14,8 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Arc<Core> {
     let core = core_with_project(fx).await;

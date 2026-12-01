@@ -1,17 +1,16 @@
 //! What becomes of a message that is one of the agent's own commands, against the scripted
 //! fake agent, which stands in for Claude Code.
 
-use crate::common;
-
 use std::collections::BTreeMap;
 
-use common::{core_with_project, fixture, next, turn};
 use swarmed_core::agent::{AgentEvent, Asked, Auth, Effort};
 use swarmed_core::{
     Attached, CommandKind, Core, Error, NewTaskOptions, Session, SessionOptions, SessionStatus,
     hooks,
 };
 use tokio::sync::broadcast::Receiver;
+
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 async fn core_with_session(fx: &common::Fixture) -> (Core, Session) {
     let core = core_with_project(fx).await;

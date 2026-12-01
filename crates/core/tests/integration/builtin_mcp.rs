@@ -2,18 +2,17 @@
 //! command lines, which answer from files a test writes and keep what they were asked. What
 //! the stand-in for repolore answers is shaped as repolore 0.5.1 answers.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::{fixture, turn};
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     BuiltinMcpView, BuiltinState, CheckKind, Core, NewTaskOptions, REPOLORE, SessionOptions, hooks,
 };
+
+use crate::common::{self, fixture, turn};
 
 /// Answers each of repolore's commands from a file in `$state`, and notes every call with the
 /// home it was about and the folder it ran in. Its doctor exits 1 when a check failed, as

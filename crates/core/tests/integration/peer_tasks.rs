@@ -1,13 +1,10 @@
 //! A session starting a new task for work that needs a branch of its own, against the scripted
 //! agent.
 
-use crate::common;
-
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use common::{core_with_project, fixture, git, turn, write_config};
 use swarmed_core::agent::{AgentEvent, Auth, Supervision};
 use swarmed_core::{
     CHATS, Core, Error, MAX_SPAWNED, NewTaskOptions, PeerTask, Session, SessionOptions,
@@ -15,6 +12,8 @@ use swarmed_core::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+
+use crate::common::{self, core_with_project, fixture, git, turn, write_config};
 
 async fn core_with_task(fx: &common::Fixture) -> Arc<Core> {
     core_that(fx, true).await

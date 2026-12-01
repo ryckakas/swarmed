@@ -1,15 +1,14 @@
 //! Skills from every agent and from Swarmed itself, offered to the sessions that lack them.
 
-use crate::common;
-
 use std::path::Path;
 use std::sync::Arc;
 
-use common::{AskedNamer, core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+
+use crate::common::{self, AskedNamer, core_with_project, fixture, turn};
 
 /// Writes a skill called `name` into `folder`, the way an agent keeps one.
 fn skill(folder: &Path, name: &str, description: &str) {

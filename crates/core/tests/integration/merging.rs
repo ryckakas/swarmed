@@ -2,17 +2,16 @@
 //! saw is merged, no branch is deleted, GitHub's refusals reach the user in its words, a merge
 //! queue is named as one, and auto-merge is set and taken back.
 
-use crate::common;
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::fixture;
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
     Core, MergeMethod, MergeOutcome, MergeWhen, NewTaskOptions, PullChange, PullState,
     SessionOptions, hooks,
 };
+
+use crate::common::{self, fixture};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A merge leaves
 /// the pull request as `after.json` says, unless `refusal` holds what GitHub says instead.

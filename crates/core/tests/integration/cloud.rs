@@ -1,14 +1,13 @@
 //! Handing work to a cloud agent, with a stand-in for the user's `codex` program.
 
-use crate::common;
-
 use std::path::Path;
 
-use common::{core_with_project, fixture, git, turn};
 use swarmed_core::agent::Auth;
 use swarmed_core::{
     CloudOrigin, CloudProvider, Core, Error, MAX_DELEGATED, NewTaskOptions, SessionOptions, hooks,
 };
+
+use crate::common::{self, core_with_project, fixture, git, turn};
 
 /// A `codex` that knows one environment, `acme/tool`, starts tasks in it, and leaves a log
 /// behind the way the real one does.

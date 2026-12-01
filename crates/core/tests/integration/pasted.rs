@@ -1,15 +1,14 @@
 //! Images pasted into a message: kept as the session's own, handed on to a fork, and gone with
 //! the session.
 
-use crate::common;
-
 use std::path::PathBuf;
 
-use common::{core_with_project, fixture, turn};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
     Attached, CHATS, Core, Error, NewTaskOptions, RemoveOptions, Session, SessionOptions, hooks,
 };
+
+use crate::common::{core_with_project, fixture, turn};
 
 /// The first bytes of a PNG, which is all the core looks at, in base64.
 const PNG: &str = "iVBORw0KGgo=";
