@@ -698,7 +698,7 @@ async fn a_clean_up_cut_short_ends_saying_so_and_lets_the_next_begin() {
     }
     let run = core.cleanup_run().expect("kept");
     assert!(run.ended, "{run:?}");
-    assert_eq!(run.failed.as_deref(), Some("it stopped before it was done"));
+    assert_eq!(run.failed.as_deref(), Some("what ran it was cut short"));
     core.cleanup_clean(CleanupKind::Branches, None, None)
         .await
         .expect("begins");

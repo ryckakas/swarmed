@@ -264,7 +264,7 @@ impl Drop for Running<'_> {
 fn cut_short(run: &mut CleanupRun) {
     run.ended = true;
     run.current = None;
-    run.failed = Some("it stopped before it was done".to_string());
+    run.failed = Some("what ran it was cut short".to_string());
 }
 
 impl Core {

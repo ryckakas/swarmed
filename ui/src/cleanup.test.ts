@@ -203,7 +203,7 @@ describe("laterRun", () => {
         const before = run({ finished: 1 });
         expect(laterRun(on, before)).toBe(on);
         expect(laterRun(before, on)).toBe(on);
-        const ended = run({ finished: 1, ended: true, failed: "it stopped before it was done" });
+        const ended = run({ finished: 1, ended: true, failed: "what ran it was cut short" });
         expect(laterRun(ended, on)).toBe(ended);
         const listed = run({ total: 3 });
         expect(laterRun(listed, run({ total: 0 }))).toBe(listed);
@@ -272,12 +272,12 @@ describe("runSaid", () => {
         const cut = run({
             finished: 1,
             ended: true,
-            failed: "it stopped before it was done",
+            failed: "what ran it was cut short",
             cleaned: { deleted: ["shop:a"], kept: [], notes: [] },
         });
         expect(runSaid(cut, listed, words)).toMatchObject({
             line: "Last clean-up: removed 1 of 3 put away tasks.",
-            detail: "It stopped before it was done: it stopped before it was done.",
+            detail: "It stopped before it was done: what ran it was cut short.",
             problem: true,
         });
         const refused = run({
