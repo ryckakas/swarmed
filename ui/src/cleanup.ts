@@ -213,21 +213,42 @@ export function runSaid(run: CleanupRun, items: CleanupItem[], words: Words): Ru
     }
     const deleted = run.cleaned.deleted.length;
     const out = deleted === run.total ? `${deleted}` : `${deleted} of ${run.total}`;
+    const line =
+        run.failed !== null && run.total === 0
+            ? `The clean-up of ${what} did not go ahead.`
+            : `Last clean-up: ${done} ${out} ${what}.`;
+    const detail = runProblem(run);
+    return { line, detail, share: null, problem: detail !== null };
+}
+
+/**
+ * What a clean-up that ended did not do as asked, in words: why it did not go ahead or
+ * stopped short, and what it did not delete, with why; `null` when it did everything.
+ */
+export function runProblem(run: CleanupRun): string | null {
     const kept = keptNote(run.cleaned);
-    if (run.failed !== null && run.total === 0) {
-        const line = `The clean-up of ${what} did not go ahead.`;
-        return { line, detail: `${capitalized(run.failed)}.`, share: null, problem: true };
+    if (run.failed === null) {
+        return kept;
     }
-    if (run.failed !== null) {
-        const line = `Last clean-up: ${done} ${out} ${what}, then it stopped: ${run.failed}.`;
-        return { line, detail: kept, share: null, problem: true };
+    const why =
+        run.total === 0 ? capitalized(run.failed) : `It stopped before it was done: ${run.failed}`;
+    return [`${why}.`, kept].filter((line) => line !== null).join(" ");
+}
+
+/**
+ * The clean-up of `kind` a dialog opened at `opened` follows: one begun since, or the one it
+ * saw running, which began at `seen`; `null` for any other.
+ */
+export function followedRun(
+    run: CleanupRun | null,
+    kind: CleanupKind,
+    opened: number,
+    seen: number | null,
+): CleanupRun | null {
+    if (run === null || run.kind !== kind) {
+        return null;
     }
-    return {
-        line: `Last clean-up: ${done} ${out} ${what}.`,
-        detail: kept,
-        share: null,
-        problem: kept !== null,
-    };
+    return run.began >= opened || run.began === seen ? run : null;
 }
 
 /** A clean-up under way: how far it is, and what it deletes now. */

@@ -4,13 +4,14 @@ import type { Cleanup, CleanupItem, CleanupKind, CleanupRun } from "../api/types
 import {
     CLEANUP_KINDS,
     deleteLabel,
+    followedRun,
     initialTicks,
     itemDetail,
     itemProgress,
     itemTitle,
-    keptNote,
     kindSummary,
     kindWording,
+    runProblem,
     runSaid,
     shownAtRisk,
     tickedKeys,
@@ -193,7 +194,7 @@ function CleanupDialog({ kind, items, onClose }: DialogProps) {
             title={title}
             size="medium"
             onClose={onClose}
-            problem={followed?.ended ? endedProblem(followed) : null}
+            problem={followed?.ended ? runProblem(followed) : null}
             busy={underWay}
             actions={
                 <button
@@ -261,8 +262,8 @@ function useFollowed(
             setSeen(runningBegan);
         }
     }, [runningBegan]);
-    const followed = ours !== null && (ours.began >= opened || ours.began === seen) ? ours : null;
-    const wentWell = followed?.ended === true && endedProblem(followed) === null;
+    const followed = followedRun(ours, kind, opened, seen);
+    const wentWell = followed?.ended === true && runProblem(followed) === null;
     const close = useRef(onClose);
     close.current = onClose;
     useEffect(() => {
@@ -271,16 +272,6 @@ function useFollowed(
         }
     }, [wentWell]);
     return followed;
-}
-
-/** What a clean-up that ended did not do as asked, in words; `null` when it did everything. */
-function endedProblem(run: CleanupRun): string | null {
-    const kept = keptNote(run.cleaned);
-    if (run.failed === null) {
-        return kept;
-    }
-    const stopped = run.total === 0 ? "It did not go ahead" : "It stopped before it was done";
-    return [`${stopped}: ${run.failed}.`, kept].filter((line) => line !== null).join(" ");
 }
 
 interface ItemsProps {

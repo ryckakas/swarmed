@@ -3,6 +3,7 @@ import type { CleanupItem, CleanupRun } from "./api/types";
 import {
     age,
     deleteLabel,
+    followedRun,
     initialTicks,
     itemDetail,
     itemProgress,
@@ -13,6 +14,7 @@ import {
     laterRun,
     refusedRun,
     removedTasks,
+    runProblem,
     runSaid,
     shownAtRisk,
     tickedKeys,
@@ -273,9 +275,11 @@ describe("runSaid", () => {
             failed: "it stopped before it was done",
             cleaned: { deleted: ["shop:a"], kept: [], notes: [] },
         });
-        expect(runSaid(cut, listed, words).line).toBe(
-            "Last clean-up: removed 1 of 3 put away tasks, then it stopped: it stopped before it was done.",
-        );
+        expect(runSaid(cut, listed, words)).toMatchObject({
+            line: "Last clean-up: removed 1 of 3 put away tasks.",
+            detail: "It stopped before it was done: it stopped before it was done.",
+            problem: true,
+        });
         const refused = run({
             kind: "stale",
             total: 0,
@@ -287,6 +291,53 @@ describe("runSaid", () => {
             detail: "A clean-up is under way.",
             problem: true,
         });
+    });
+});
+
+describe("runProblem", () => {
+    const kept = [{ key: "shop:c", name: "c", reason: "git would not delete it" }];
+
+    it("is nothing for a clean-up that did everything asked", () => {
+        const all = run({
+            finished: 3,
+            ended: true,
+            cleaned: { deleted: ["a"], kept: [], notes: [] },
+        });
+        expect(runProblem(all)).toBeNull();
+    });
+
+    it("says what was kept, and why it stopped short or did not go ahead", () => {
+        const some = run({ ended: true, cleaned: { deleted: [], kept, notes: [] } });
+        expect(runProblem(some)).toBe("Not deleted: c (git would not delete it).");
+        const cut = run({
+            finished: 1,
+            ended: true,
+            failed: "what ran it was cut short",
+            cleaned: { deleted: [], kept, notes: [] },
+        });
+        expect(runProblem(cut)).toBe(
+            "It stopped before it was done: what ran it was cut short. Not deleted: c (git would not delete it).",
+        );
+        const refused = run({ total: 0, ended: true, failed: "a clean-up is under way" });
+        expect(runProblem(refused)).toBe("A clean-up is under way.");
+    });
+});
+
+describe("followedRun", () => {
+    const opened = 5000;
+
+    it("follows a run of its kind begun since it opened, or one it saw running", () => {
+        const since = run({ began: 6000 });
+        expect(followedRun(since, "put_away", opened, null)).toBe(since);
+        const seenRunning = run({ began: 4000, ended: true });
+        expect(followedRun(seenRunning, "put_away", opened, 4000)).toBe(seenRunning);
+    });
+
+    it("follows nothing else: an older run, another kind, or none", () => {
+        expect(followedRun(run({ began: 4000, ended: true }), "put_away", opened, null)).toBeNull();
+        expect(followedRun(run({ began: 4000 }), "put_away", opened, 3000)).toBeNull();
+        expect(followedRun(run({ began: 6000 }), "branches", opened, null)).toBeNull();
+        expect(followedRun(null, "put_away", opened, 4000)).toBeNull();
     });
 });
 
