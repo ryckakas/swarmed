@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -45,7 +45,7 @@ use crate::setups::now_millis;
 use crate::snapshots::SnapshotFolders;
 use crate::store::{Project, RemovedBranch, Task};
 use crate::tasks::REMOVED;
-use crate::usage::folder_bytes;
+use crate::usage::{SIZE_TIMEOUT, folder_bytes_within};
 use crate::{Core, git, lock};
 
 /// A kind of thing a clean-up deletes.
@@ -294,7 +294,7 @@ impl Core {
     /// What of one kind can be cleaned up, with sizes.
     pub async fn cleanup_items(&self, kind: CleanupKind) -> Result<Vec<CleanupItem>> {
         let items = self.listed(kind).await?;
-        Ok(with_sizes(items).await)
+        Ok(with_sizes(items, SIZE_TIMEOUT).await)
     }
 
     /// Deletes things of one kind: those `keys` name, at risk or not, or without `keys` every
@@ -762,12 +762,12 @@ impl Core {
 type Measured = (CleanupItem, Vec<PathBuf>);
 
 /// The items, each with its size, all asked for at once: `folder_bytes` measures a few at a
-/// time. One with no folders, such as a branch, has no size.
-async fn with_sizes(items: Vec<Measured>) -> Vec<CleanupItem> {
+/// time, each for `limit`. One with no folders, such as a branch, has no size.
+async fn with_sizes(items: Vec<Measured>, limit: Duration) -> Vec<CleanupItem> {
     let measuring: Vec<_> = items
         .into_iter()
         .map(|(item, folders)| {
-            let size = (!folders.is_empty()).then(|| tokio::spawn(folders_bytes(folders)));
+            let size = (!folders.is_empty()).then(|| tokio::spawn(folders_bytes(folders, limit)));
             (item, size)
         })
         .collect();
@@ -783,11 +783,11 @@ async fn with_sizes(items: Vec<Measured>) -> Vec<CleanupItem> {
 }
 
 /// What the folders take up together, one that is not there counting nothing; `None` when one
-/// that is there could not be measured in time, so that their size is not known.
-async fn folders_bytes(folders: Vec<PathBuf>) -> Option<u64> {
+/// that is there could not be measured within `limit`, so that their size is not known.
+async fn folders_bytes(folders: Vec<PathBuf>, limit: Duration) -> Option<u64> {
     let mut sum = 0;
     for folder in folders.iter().filter(|folder| is_there(folder)) {
-        sum += folder_bytes(folder).await?;
+        sum += folder_bytes_within(folder, limit).await?;
     }
     Some(sum)
 }
@@ -1395,6 +1395,30 @@ mod tests {
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].key, "b");
         assert!(kept[0].reason.starts_with("since it was listed"));
+    }
+
+    #[tokio::test]
+    async fn a_folder_not_measured_in_time_leaves_its_item_unmeasured_never_empty() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("build"), vec![0_u8; 300_000]).expect("writes");
+        let gone = dir.path().join("gone");
+        // A folder `du` cannot read through within the first tick of the clock, on any system.
+        let slow = PathBuf::from("/usr");
+        let items = vec![
+            (item("slow", false), vec![slow, gone.clone()]),
+            (item("gone", false), vec![gone]),
+            (item("branch", false), vec![]),
+        ];
+        let listed = with_sizes(items, Duration::ZERO).await;
+        let sizes: Vec<(Option<u64>, bool)> = listed
+            .iter()
+            .map(|item| (item.bytes, item.unmeasured))
+            .collect();
+        assert_eq!(sizes, [(None, true), (Some(0), false), (None, false)]);
+        let there = vec![(item("there", false), vec![dir.path().to_path_buf()])];
+        let measured = with_sizes(there, SIZE_TIMEOUT).await;
+        assert!(!measured[0].unmeasured);
+        assert!(measured[0].bytes.is_some_and(|bytes| bytes >= 300_000));
     }
 
     #[test]

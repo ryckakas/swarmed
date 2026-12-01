@@ -25,7 +25,7 @@ use crate::{Core, lock};
 
 /// How long one folder's size is waited for once it is being measured. A worktree with a
 /// large build can take a while.
-const SIZE_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const SIZE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How many folders are measured at once in this process.
 const MEASURED_AT_ONCE: usize = 8;
@@ -158,8 +158,14 @@ async fn processes() -> Vec<Process> {
 /// for its turn among [`MEASURED_AT_ONCE`], and shares a measurement of the same folder that
 /// is under way.
 pub(crate) async fn folder_bytes(path: &Path) -> Option<u64> {
+    folder_bytes_within(path, SIZE_TIMEOUT).await
+}
+
+/// [`folder_bytes`], with `du` given `limit` once it runs. A measurement of the folder that is
+/// under way already is shared, whatever its own limit.
+pub(crate) async fn folder_bytes_within(path: &Path, limit: Duration) -> Option<u64> {
     let shared = measurement_of(path);
-    let bytes = *shared.get_or_init(|| measure(path)).await;
+    let bytes = *shared.get_or_init(|| measure(path, limit)).await;
     measured(path, &shared);
     bytes
 }
@@ -191,9 +197,9 @@ fn measured(path: &Path, measurement: &Measurement) {
     }
 }
 
-/// Measures `path` with `du` once its turn comes, for [`SIZE_TIMEOUT`] at most; `du` is
-/// stopped if it takes longer.
-async fn measure(path: &Path) -> Option<u64> {
+/// Measures `path` with `du` once its turn comes, for `limit` at most; `du` is stopped if it
+/// takes longer.
+async fn measure(path: &Path, limit: Duration) -> Option<u64> {
     static TURNS: Semaphore = Semaphore::const_new(MEASURED_AT_ONCE);
     let _turn = TURNS.acquire().await.ok()?;
     let measuring = Command::new("du")
@@ -201,10 +207,7 @@ async fn measure(path: &Path) -> Option<u64> {
         .arg(path)
         .kill_on_drop(true)
         .output();
-    let output = tokio::time::timeout(SIZE_TIMEOUT, measuring)
-        .await
-        .ok()?
-        .ok()?;
+    let output = tokio::time::timeout(limit, measuring).await.ok()?.ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     let kilobytes: u64 = text.split_whitespace().next()?.parse().ok()?;
     Some(kilobytes * 1024)
@@ -364,5 +367,24 @@ mod tests {
         let bytes = folder_bytes(dir.path()).await.expect("measures");
         assert!(bytes >= 300_000, "{bytes}");
         assert_eq!(folder_bytes(&dir.path().join("nothing")).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_folder_not_measured_in_time_has_no_size() {
+        // A folder `du` cannot read through within the first tick of the clock, on any system.
+        assert_eq!(
+            folder_bytes_within(Path::new("/usr"), Duration::ZERO).await,
+            None
+        );
+    }
+
+    #[test]
+    fn one_measurement_of_a_folder_is_shared_until_it_is_over() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let first = measurement_of(dir.path());
+        let meanwhile = measurement_of(dir.path());
+        assert!(Arc::ptr_eq(&first, &meanwhile));
+        measured(dir.path(), &first);
+        assert!(!Arc::ptr_eq(&first, &measurement_of(dir.path())));
     }
 }
