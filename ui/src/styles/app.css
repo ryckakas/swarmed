@@ -4680,6 +4680,99 @@ code {
 }
 
 /*
+ * A posted message's words, folded to their first three lines until opened (`MessageFold`):
+ * lines of the words' own height, so the fold follows the text size and the transcript's width.
+ */
+.said-body[data-folded="true"] {
+    max-height: 3lh;
+    overflow: hidden;
+}
+
+/*
+ * Folded, its paragraphs, lists, quotes and the like stand flush, so that three of its lines
+ * are three lines of words, not two and the space between them. Opened, they are spaced as
+ * written. Prose sets every block apart, whatever wraps it (a code block's frame, a table's
+ * box), hence `.prose > *` and no other wrapper.
+ */
+.said-body[data-folded="true"]
+    :is(
+        .prose > *,
+        p,
+        ul,
+        ol,
+        li,
+        blockquote,
+        pre,
+        h1,
+        h2,
+        h3,
+        h4,
+        h5,
+        h6,
+        hr,
+        table,
+        details,
+        summary
+    ) {
+    margin-block: 0;
+    padding-block: 0;
+}
+
+/* Another session's words are prose, whose lines are a little taller: the fold counts those. */
+.said-peer > .said-body {
+    line-height: 1.55;
+}
+
+/* Words left out fade away down the last line shown, over the button that shows them. */
+.said-body[data-cut="true"] {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 1lh), rgb(0 0 0 / 15%));
+}
+
+/* Opens a folded message whole, or folds it again: always in sight while there is more. */
+.said-more {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    /* Its chevron lines up with the words, its padding kept for the focus ring. */
+    margin: var(--space-1) 0 0 calc(-1 * var(--space-1));
+    padding: 1px var(--space-2) 1px var(--space-1);
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.said-more:hover {
+    color: var(--text);
+}
+
+.said-more-chevron {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 120ms;
+}
+
+.said-more[aria-expanded="true"] .said-more-chevron {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .said-more-chevron {
+        transition: none;
+    }
+}
+
+/*
  * A word breaks inside itself only where it would overflow the line. Not `anywhere`, which
  * counts a break between any two letters when a table sizes its columns, so that a narrow
  * column was squeezed until its short words broke in the middle (#477).

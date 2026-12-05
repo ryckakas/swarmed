@@ -1,17 +1,9 @@
-import {
-    lazy,
-    type RefObject,
-    Suspense,
-    useCallback,
-    useEffect,
-    useLayoutEffect,
-    useRef,
-    useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { BackgroundTask } from "../api/types";
-import { cutShort, stopOffered } from "../background";
+import { stopOffered } from "../background";
 import { useStore } from "../store";
+import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
 
 // Drawn by the terminal's own code, loaded when first wanted, as the session's terminal is.
@@ -184,25 +176,4 @@ function Summary({ text }: { text: string }) {
             )}
         </>
     );
-}
-
-/**
- * Whether the folded text in `element` leaves some of it out, looked at again as it is drawn
- * wider or narrower. While it is open, it stays what it was when last folded.
- */
-function useCutShort(element: RefObject<HTMLElement | null>, text: string, folded: boolean) {
-    const [cut, setCut] = useState(false);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: other words fold differently
-    useLayoutEffect(() => {
-        const shown = element.current;
-        if (!(shown && folded)) {
-            return;
-        }
-        const look = () => setCut(cutShort(shown.scrollHeight, shown.clientHeight));
-        look();
-        const observer = new ResizeObserver(look);
-        observer.observe(shown);
-        return () => observer.disconnect();
-    }, [element, text, folded]);
-    return cut;
 }

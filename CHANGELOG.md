@@ -49,6 +49,12 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **Long messages in a conversation fold to three lines.** Your own messages and those another
+  session leaves, including ones from a schedule, a watch, claude.ai or a usage limit's reset,
+  show their first three lines as drawn under where they came from, so a long prompt no longer
+  buries the work after it. **Show all** under one opens it whole and **Show less** folds it
+  again; each stays as you left it while the conversation goes on and when you come back to the
+  session. A message that fits shows as it is.
 - **Storage and activity lists models and worktrees folded.** In Settings, the cost of each
   model and the size of each worktree are each folded under one line, closed whenever the
   settings open, so the totals, the chart and the other figures read first. The worktrees' line
