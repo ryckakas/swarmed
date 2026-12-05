@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.19] - 2026-12-05
+
 ### Added
 
 - **Review pull requests in the window, other people's included.** The pull request button on a
@@ -35,7 +37,7 @@ notice adds its line under Unreleased.
   same review, and ask about a stop in the task's session or a new chat. The agent gets no tools
   and no worktree, and is told the pull request is data, not instructions. A guide is written
   only when you ask, kept for you alone, and said to be out of date once someone pushes. Pick the
-  agent and model under Settings › Agents; `swarmed pr guide` prints it.
+  agent and model under Settings → Agents; `swarmed pr guide` prints it.
 - **Find the branch to start a task on by typing.** New task's branch menu now opens a box to
   type in: any part of a branch's name finds it, in any case, such as `vat` for
   `feature/vat-export`. ↑ and ↓ move through what matches, Enter or a click chooses, and Esc or
@@ -83,7 +85,7 @@ notice adds its line under Unreleased.
   measured were silently counted as nothing: hundreds of gigabytes could show as a fraction of
   that. Folders are now measured a few at a time, each measured once when both lists ask for it,
   and one that still is not measured in time is said as not measured instead of counted as
-  nothing.
+  nothing. `swarmed cleanup` shows the size of such a folder as `?`.
 - **Removing a task deletes its browser's cache too, on macOS.** Chrome keeps the cache of a
   task's browser apart from its profile, in `~/Library/Caches/swarmed/browsers/`, and removing
   the task left it behind: hundreds of megabytes over a few dozen tasks, which Storage and
@@ -95,6 +97,9 @@ notice adds its line under Unreleased.
   activity charts. They are now left out and counted apart: a model whose agent said none reads
   "not reported", and a figure that covers only some turns says how many, and whose are missing.
   A turn of an agent that said nothing new of its cost no longer counts as costing nothing either.
+  `swarmed costs` says the same, "not reported" or how many turns a sum covers, and
+  `swarmed analytics` has a last column more, `priced`, with how many of the turns said what
+  they cost.
 - **Grok Build's turns are priced where it says what they cost.** What Grok Build says a turn
   cost, the turns it takes up by itself included, now counts in the cost figures and charts. It
   says one only where xAI priced every call in the turn, which it often does not on the
@@ -1500,7 +1505,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.18...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.19...HEAD
+[0.4.19]: https://github.com/ryckakas/swarmed/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/ryckakas/swarmed/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/ryckakas/swarmed/compare/v0.4.16...v0.4.17
 [0.4.16]: https://github.com/ryckakas/swarmed/compare/v0.4.15...v0.4.16
