@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { PullDraft, Task, Unpublished } from "../api/types";
 import {
@@ -15,6 +15,8 @@ import { capitalized, withArticle } from "../wording";
 interface Props {
     project: string;
     task: Task;
+    /** What stands at the end of the line saying what is left, such as comparing the task. */
+    aside?: ReactNode;
 }
 
 /** What has not left the task's worktree, read again whenever its files may have changed. */
@@ -39,7 +41,7 @@ function useUnpublished(project: string, task: Task, version: number): Unpublish
  * The way out for a task's work, one step at a time: commit what changed, push the commits,
  * open a pull request. Each is done only when its button is pressed.
  */
-export function Publish({ project, task }: Props) {
+export function Publish({ project, task, aside }: Props) {
     const words = useWords();
     const edits = useStore((state) => state.edits[task.id] ?? 0);
     const hasPull = useStore((state) => Boolean(state.pulls[task.id]));
@@ -52,7 +54,8 @@ export function Publish({ project, task }: Props) {
     const [busy, setBusy] = useState(false);
     const state = useUnpublished(project, task, edits + done);
     if (!state) {
-        return null;
+        // Unread, or a worktree that cannot be read: what stands beside it stays.
+        return aside ? <div className="publish-head">{aside}</div> : null;
     }
     const notice = branchNotice(state, task.branch);
     const step = nextStep(state, hasPull);
@@ -80,7 +83,10 @@ export function Publish({ project, task }: Props) {
                     }
                 />
             )}
-            <p className="publish-summary">{unpublishedSummary(state, words)}</p>
+            <div className="publish-head">
+                <p className="publish-summary">{unpublishedSummary(state, words)}</p>
+                {aside}
+            </div>
             {step === "commit" && (
                 <CommitForm
                     taskId={task.id}

@@ -237,8 +237,13 @@ function Counts({ added, removed }: { added: number | null; removed: number | nu
     }
     return (
         <span className="counts">
-            <span className="count-added">+{added}</span>
-            <span className="count-removed">−{removed}</span>
+            {/* A count of none is muted: nothing came or went that way. */}
+            <span className="count-added" data-none={added === 0 || undefined}>
+                +{added}
+            </span>
+            <span className="count-removed" data-none={removed === 0 || undefined}>
+                −{removed}
+            </span>
         </span>
     );
 }

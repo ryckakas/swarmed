@@ -10,7 +10,7 @@ import { ActionBar } from "./ActionBar";
 import { Background, runningCount, useBackground } from "./Background";
 import { Changes } from "./Changes";
 import { Files } from "./Files";
-import { CloseIcon, EditorIcon, IconButton, TerminalIcon } from "./IconButton";
+import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./IconButton";
 import { IssuePart } from "./IssuePart";
 import { editorName } from "./options";
 import { Picker } from "./Picker";
@@ -75,7 +75,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
     const tabs: [Tab, string][] = [
         ["files", words.files],
         ...changes,
-        ["background", running > 0 ? `${words.background} (${running})` : words.background],
+        ["background", words.background],
     ];
     return (
         <div className="panel-tabs-card">
@@ -94,6 +94,12 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
                         onClick={() => setTab(id)}
                     >
                         {label}
+                        {id === "background" && running > 0 && (
+                            <>
+                                {" "}
+                                <span className="panel-tab-count">({running})</span>
+                            </>
+                        )}
                     </button>
                 ))}
             </div>
@@ -145,24 +151,31 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
             </p>
             {task.urls.length > 0 && (
                 <div className="panel-actions">
-                    {task.urls.map((url) => (
-                        <button
-                            key={url}
-                            type="button"
-                            className="button"
-                            title={`Opens ${url}`}
-                            onClick={() => api.openLink(url).catch(report)}
-                        >
-                            {browserLabel(url, task.urls.length)}
-                        </button>
-                    ))}
+                    {task.urls.map((url) => {
+                        const { label, where } = browserLabel(url, task.urls.length);
+                        return (
+                            <button
+                                key={url}
+                                type="button"
+                                className="button panel-open"
+                                title={`Opens ${url}`}
+                                onClick={() => api.openLink(url).catch(report)}
+                            >
+                                <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                                    <GlobeIcon />
+                                </svg>
+                                {label}
+                                {where && <span className="panel-open-where">{where}</span>}
+                            </button>
+                        );
+                    })}
                 </div>
             )}
             {!project.chats && <IssuePart project={project.name} task={task} />}
             {/* Each card holds what belongs together; one with nothing in it is not drawn. */}
             <div className="panel-card">
-                {!project.chats && <StackControls project={project.name} task={task} />}
                 <ActionBar project={project.name} />
+                {!project.chats && <StackControls project={project.name} task={task} />}
             </div>
             {!project.chats && <RepositoryParts project={project} task={task} />}
         </header>
@@ -177,8 +190,11 @@ function RepositoryParts({ project, task }: { project: Project; task: Task }) {
     return (
         <>
             <div className="panel-card">
-                <Publish project={project.name} task={task} />
-                <CompareWith project={project} task={task} />
+                <Publish
+                    project={project.name}
+                    task={task}
+                    aside={<CompareWith project={project} task={task} />}
+                />
             </div>
             <div className="panel-card">
                 <PullSection project={project.name} task={task} />
@@ -188,14 +204,24 @@ function RepositoryParts({ project, task }: { project: Project; task: Task }) {
     );
 }
 
-/** What the button that opens a stack's address says: which address, when there are several. */
-export function browserLabel(url: string, of: number): string {
-    return of > 1
-        ? `Open ${url.replace(/^https?:\/\//, "").replace(/\/$/, "")}`
-        : "Open in browser";
+/**
+ * What the button that opens a stack's address says, in words and then where, in a quieter
+ * face: the port of the one address on this Mac (":3100"), or which address, when there are
+ * several or it is elsewhere.
+ */
+export function browserLabel(url: string, of: number): { label: string; where: string } {
+    const address = url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    if (of > 1) {
+        return { label: "Open", where: address };
+    }
+    const local = /^(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)$/.exec(address);
+    return { label: "Open in browser", where: local ? `:${local[1]}` : address };
 }
 
-/** Sets this task beside another of the same repository. Nothing without another task. */
+/**
+ * Sets this task beside another of the same repository: a dashed chip at the end of the line
+ * saying what is left to publish. Nothing without another task.
+ */
 function CompareWith({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
     const compare = useStore((state) => state.compare);
@@ -204,7 +230,7 @@ function CompareWith({ project, task }: { project: Project; task: Task }) {
         return null;
     }
     return (
-        <div className="panel-actions">
+        <div className="publish-compare">
             <Picker
                 label={words.compareTask}
                 value=""

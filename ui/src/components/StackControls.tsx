@@ -65,6 +65,7 @@ export function StackControls({ project, task }: { project: string; task: Task }
                 disabled={change !== undefined}
                 onClick={() => toggleStack(project, task, running)}
             >
+                {change === undefined && <StackIcon running={running} />}
                 {stackAction(running, change, words.stackStarting)}
             </button>
             <button
@@ -73,10 +74,27 @@ export function StackControls({ project, task }: { project: string; task: Task }
                 aria-expanded={log !== null}
                 onClick={toggleLog}
             >
+                <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M4 1.5h5.5L13 5v9.5H4z" />
+                    <path d="M9.5 1.5V5H13M6 8.5h5M6 11h5" />
+                </svg>
                 {log === null ? "Show log" : "Hide log"}
             </button>
             {log !== null && <pre className="stack-log mono">{log || "Nothing printed yet."}</pre>}
         </div>
+    );
+}
+
+/** A square for stopping the stack, a triangle for starting it. */
+function StackIcon({ running }: { running: boolean }) {
+    return (
+        <svg className="button-icon button-icon-filled" viewBox="0 0 16 16" aria-hidden="true">
+            {running ? (
+                <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
+            ) : (
+                <path d="M5 3.2v9.6L12.5 8z" />
+            )}
+        </svg>
     );
 }
 
