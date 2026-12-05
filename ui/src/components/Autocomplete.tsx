@@ -194,18 +194,21 @@ function ChoiceList(props: ChoiceListProps) {
 }
 
 /**
- * What is typed in the open list, what it finds, and which match the arrows are on: typing
- * moves them to what it found first, or onto nothing where it found nothing.
+ * What is typed in the open list, what it finds, and which match the arrows are on: where an
+ * arrow or the pointer moved them since the last key typed, else where `startingActive` puts
+ * them, on what was typed and the choices as they are now, so that choices arriving while the
+ * list is open move them too.
  */
 function useFinding(choices: Choice[], value: string) {
     const [query, setQuery] = useState("");
+    const [moved, setActive] = useState<number | null>(null);
     const matches = matchingChoices(choices, query);
-    const [picked, setActive] = useState(() => startingActive(matches, "", value));
     const type = (typed: string) => {
         setQuery(typed);
-        setActive(startingActive(matchingChoices(choices, typed), typed, value));
+        setActive(null);
     };
-    return { query, matches, active: Math.min(picked, matches.length - 1), setActive, type };
+    const active = Math.min(moved ?? startingActive(matches, query, value), matches.length - 1);
+    return { query, matches, active, setActive, type };
 }
 
 /** Does what a key pressed in the search box does (`keyAction`). */

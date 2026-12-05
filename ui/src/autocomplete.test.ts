@@ -110,6 +110,13 @@ describe("startingActive", () => {
         expect(startingActive(matchingChoices(ZONES, typed), typed, "Asia/Tokyo")).toBe(1);
     });
 
+    it("moves to what was typed once the choices it finds arrive", () => {
+        // Typed while only what is always offered is there, as while the rest are read.
+        const reading = ZONES.filter((choice) => choice.always);
+        expect(startingActive(matchingChoices(reading, "tok"), "tok", "")).toBe(-1);
+        expect(startingActive(matchingChoices(ZONES, "tok"), "tok", "")).toBe(1);
+    });
+
     it("is on nothing where what is typed found nothing, so Enter changes nothing", () => {
         const none = matchingChoices(ZONES, "Lisbon");
         expect(startingActive(none, "Lisbon", "Asia/Tokyo")).toBe(-1);
