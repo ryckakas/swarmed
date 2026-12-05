@@ -17,7 +17,7 @@ import {
 import { type Rewinding, useStore } from "../store";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
-import { capitalized } from "../wording";
+import { capitalized, withArticle } from "../wording";
 import { Dialog } from "./Dialog";
 
 /** How many of the files that would go back are named; the rest are counted. */
@@ -398,8 +398,9 @@ function RewindChoices(props: {
             <p className="aside rewind-aside">
                 {commits ??
                     `Any ${commit} stays on the ${words.terms.branch}: only the files go back.`}{" "}
-                Nothing outside the {worktree} comes back: a {push}, a {pullRequest}, a database, a
-                package installed elsewhere. Files git ignores are left as they are.
+                Nothing outside the {worktree} comes back: {withArticle(push)},{" "}
+                {withArticle(pullRequest)}, a database, a package installed elsewhere. Files git
+                ignores are left as they are.
             </p>
         </>
     );
