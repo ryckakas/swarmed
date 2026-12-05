@@ -50,6 +50,7 @@ import { HtmlView } from "./HtmlView";
 import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
+import { MessageFold } from "./MessageFold";
 import { PermissionPrompt } from "./PermissionPrompt";
 import { SendFailure } from "./PullRequest";
 import { PutAwayButton } from "./PutAway";
@@ -121,6 +122,7 @@ export function Transcript(props: Props) {
                             <ItemView
                                 item={item}
                                 sessionId={sessionId}
+                                place={place}
                                 latest={[
                                     lastMove,
                                     lastLimit,
@@ -233,6 +235,8 @@ function SaidPart({ part, mentioned }: { part: MessagePart; mentioned: Mentions 
 interface ItemProps {
     item: Item;
     sessionId: number;
+    /** The transcript it is in, by `scrollKey`, which keeps the messages opened in it. */
+    place: string;
     /**
      * Whether this is the conversation's latest move of the worktree, or the line of its latest
      * turn a usage limit refused, with nothing written since: only those offer something.
@@ -247,13 +251,20 @@ interface ItemProps {
 }
 
 function ItemView(props: ItemProps) {
-    const { item, sessionId, latest, sendsFrom, putBackKey, folded = false } = props;
+    const { item, sessionId, place, latest, sendsFrom, putBackKey, folded = false } = props;
     const words = useWords();
     switch (item.kind) {
         case "user":
-            return <UserSaid item={item} sessionId={sessionId} folded={folded} />;
+            return <UserSaid item={item} sessionId={sessionId} place={place} folded={folded} />;
         case "rewound":
-            return <RewoundLine sessionId={sessionId} item={item} putBackKey={putBackKey} />;
+            return (
+                <RewoundLine
+                    sessionId={sessionId}
+                    place={place}
+                    item={item}
+                    putBackKey={putBackKey}
+                />
+            );
         case "text":
             return (
                 <>
@@ -321,15 +332,7 @@ function ItemView(props: ItemProps) {
                 </p>
             );
         case "peer":
-            return (
-                <div className="said said-peer">
-                    <p className="said-from">
-                        {words.fromSession(item.from)}
-                        {item.title && `, ${item.title}`}
-                    </p>
-                    <Markdown text={item.text} />
-                </div>
-            );
+            return <PeerSaid item={item} place={place} />;
         case "view":
             return <HtmlView html={item.html} />;
         case "app":
@@ -408,15 +411,17 @@ function ItemView(props: ItemProps) {
 }
 
 /**
- * What the user wrote, with the ways to go on from it: a fork from here, and taking the session
- * back to before it to edit it. A message a rewind took back offers neither.
+ * What the user wrote, folded to its first lines under where it came from (`MessageFold`), with
+ * the ways to go on from it: a fork from here, and taking the session back to before it to edit
+ * it. A message a rewind took back offers neither, whether it is folded or open.
  */
 function UserSaid(props: {
     item: Extract<Item, { kind: "user" }>;
     sessionId: number;
+    place: string;
     folded: boolean;
 }) {
-    const { item, sessionId, folded } = props;
+    const { item, sessionId, place, folded } = props;
     const words = useWords();
     return (
         <div className="said">
@@ -427,7 +432,9 @@ function UserSaid(props: {
             )}
             {/* Its title is anyone's on GitHub: text alone, never Markdown, links or mentions. */}
             {item.watched && <p className="said-from">{watchedSaid(item.watched)}</p>}
-            <Said text={item.text} mentioned={{ ...item, sessionId }} />
+            <MessageFold place={place} itemKey={item.key} text={item.text}>
+                <Said text={item.text} mentioned={{ ...item, sessionId }} />
+            </MessageFold>
             <MentionList
                 sessions={mentionedApart(item.text, item.sessions)}
                 github={githubApart(item.text, item.github)}
@@ -461,12 +468,36 @@ function UserSaid(props: {
 }
 
 /**
+ * What another session left here, folded to its first lines as the user's own messages are,
+ * under who sent it.
+ */
+function PeerSaid({ item, place }: { item: Extract<Item, { kind: "peer" }>; place: string }) {
+    const words = useWords();
+    return (
+        <div className="said said-peer">
+            <p className="said-from">
+                {words.fromSession(item.from)}
+                {item.title && `, ${item.title}`}
+            </p>
+            <MessageFold place={place} itemKey={item.key} text={item.text}>
+                <Markdown text={item.text} />
+            </MessageFold>
+        </div>
+    );
+}
+
+/**
  * Where the session was taken back to before one of its messages, with what that dropped
  * folded under it, as the transcript showed it. The latest rewind whose files went back
  * offers to put them back.
  */
-function RewoundLine(props: { sessionId: number; item: RewoundItem; putBackKey: number | null }) {
-    const { sessionId, item, putBackKey } = props;
+function RewoundLine(props: {
+    sessionId: number;
+    place: string;
+    item: RewoundItem;
+    putBackKey: number | null;
+}) {
+    const { sessionId, place, item, putBackKey } = props;
     const toolCalls = useStore((state) => state.settings?.tool_calls ?? "folded");
     const turnEnds = useStore((state) => state.settings?.turn_end_lines ?? true);
     const report = useStore((state) => state.report);
@@ -512,6 +543,7 @@ function RewoundLine(props: { sessionId: number; item: RewoundItem; putBackKey: 
                                 <ItemView
                                     item={inner}
                                     sessionId={sessionId}
+                                    place={place}
                                     latest={inner.kind === "rewound" && inner.key === putBackKey}
                                     sendsFrom={null}
                                     putBackKey={putBackKey}

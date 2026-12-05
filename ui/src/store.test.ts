@@ -25,6 +25,7 @@ import {
     type Reading,
     useStore,
     withEvent,
+    withMessageToggled,
     withStreamed,
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
@@ -772,6 +773,55 @@ describe("unsent messages", () => {
         await api.projectRemove("bonsai-lint", false);
         await useStore.getState().refresh(api);
         expect(useStore.getState().newTaskIssues).toEqual({});
+    });
+});
+
+describe("posted messages shown whole", () => {
+    const open = () => useStore.getState().openMessages;
+    beforeEach(() => useStore.setState({ openMessages: {} }));
+
+    it("start folded, and open and fold again one at a time", () => {
+        expect(open()).toEqual({});
+        const { toggleMessage } = useStore.getState();
+        toggleMessage("4", 0);
+        toggleMessage("4", 7);
+        expect(open()).toEqual({ "4": [0, 7] });
+        toggleMessage("4", 0);
+        expect(open()).toEqual({ "4": [7] });
+        toggleMessage("4", 7);
+        expect(open()).toEqual({});
+    });
+
+    it("are kept per transcript, a sub-agent's apart from its session's", () => {
+        expect(withMessageToggled({ "4": [3] }, "4/toolu_01", 3)).toEqual({
+            "4": [3],
+            "4/toolu_01": [3],
+        });
+    });
+
+    it("stay open while other sessions open and events arrive", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 4);
+        useStore.getState().toggleMessage("4", 0);
+        await useStore.getState().open(api, 3);
+        useStore.getState().apply(published(4, text("Later words.")));
+        await useStore.getState().open(api, 4);
+        expect(open()).toEqual({ "4": [0] });
+    });
+
+    it("go with a session that is deleted or closed, sub-agents' too", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        const { toggleMessage } = useStore.getState();
+        toggleMessage("3", 0);
+        toggleMessage("4", 0);
+        toggleMessage("4/toolu_01", 2);
+        toggleMessage("5", 0);
+        await useStore.getState().deleteSession(api, 4);
+        expect(Object.keys(open()).sort()).toEqual(["3", "5"]);
+        await useStore.getState().close(api, 5, false);
+        expect(Object.keys(open())).toEqual(["3"]);
     });
 });
 
