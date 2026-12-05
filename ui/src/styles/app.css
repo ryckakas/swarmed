@@ -7101,6 +7101,85 @@ code {
     padding: var(--space-2) var(--space-3) 0;
 }
 
+/* Over the text, under the files: what the message is for, each chip with a × of its own. */
+.composer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3) 0;
+}
+
+.composer-chips:empty {
+    display: none;
+}
+
+.box-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.box-chip[data-tone="moss"] {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
+}
+
+.box-chip > svg {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.box-chip .issue-dot {
+    fill: currentcolor;
+}
+
+.box-chip > .provider-mark {
+    fill: currentcolor;
+    stroke: none;
+}
+
+.box-chip-remove {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+}
+
+.box-chip-remove:hover,
+.box-chip-remove:focus-visible {
+    background: var(--line);
+    color: var(--text);
+}
+
+.box-chip-remove svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+
 .file-chip {
     display: flex;
     align-items: center;
@@ -8412,7 +8491,7 @@ code {
 }
 
 /* The menus under the box: chips as tall as its icons, their words a size up from the rest. */
-.composer-options :is(.picker, .fast-toggle, .variant-chip) {
+.composer-options :is(.picker, .fast-toggle) {
     min-height: max(28px, calc(var(--control-min, 0px) * 0.9));
     padding-block: 0;
     /* As wide as what is chosen, not as the longest choice. */
@@ -10898,22 +10977,6 @@ button.issue-task:focus-visible {
     min-width: 0;
     max-height: 50vh;
     overflow: auto;
-}
-
-/* One more agent the same prompt goes to, under the new task's options. */
-.variant-chip {
-    padding: 2px var(--space-2);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--text-xs);
-}
-
-.variant-chip:hover {
-    border-color: var(--clay);
-    color: var(--clay);
 }
 
 .environment-list {

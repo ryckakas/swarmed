@@ -77,6 +77,8 @@ interface Props {
     suggestion?: string | null;
     /** What sits under the text, left of the button: pickers or labels. */
     children?: ReactNode;
+    /** What stands over the text, under the files: chips for what the message is for. */
+    above?: ReactNode;
     /**
      * Brings back a message sent earlier, or goes on to a newer one, for ↑ at the very start
      * or ↓ at the very end: what the box holds then, or `null` to leave the key to move the caret.
@@ -189,6 +191,8 @@ export function ComposerBox(props: Props) {
                 images={images}
                 onRemoveImage={(image) => onImages(images.filter((other) => other !== image))}
             />
+            {/* Takes no room while it holds nothing (`:empty`). */}
+            <div className="composer-chips">{props.above}</div>
             <textarea
                 ref={(element) => {
                     own.current = element;

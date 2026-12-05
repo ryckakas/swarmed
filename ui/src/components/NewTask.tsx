@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type {
     AgentInfo,
@@ -38,6 +38,7 @@ import type { IssueLink } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
+import { iconForAgent } from "../providerIcons";
 import { removedWhileSetUp } from "../removal";
 import { type PullLink, pullTaskBase } from "../reviewing";
 import { heldSaid, roleHolds } from "../roles";
@@ -54,6 +55,7 @@ import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { Incubating } from "./Incubating";
+import { IssuePaths } from "./IssueLabels";
 import { ModePicker } from "./ModePicker";
 import { NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
 import {
@@ -67,6 +69,7 @@ import {
     useSlashCommands,
 } from "./options";
 import { Picker } from "./Picker";
+import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
 
 /** The value of the branch choice that means "create a new branch". */
@@ -210,9 +213,19 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         commands={commands}
                         mentionFrom={{ project: home }}
                         githubFrom={repository?.name}
+                        above={
+                            <>
+                                <IssueChip issue={issue} onRemove={() => linkIssue(home, null)} />
+                                <PullChip pull={pull} onRemove={() => linkPull(home, null)} />
+                                <VariantChips
+                                    offered={variantsOffered(branch, pull)}
+                                    agents={agents}
+                                    variants={variants}
+                                    onChange={setVariants}
+                                />
+                            </>
+                        }
                     >
-                        <IssueChip issue={issue} onRemove={() => linkIssue(home, null)} />
-                        <PullChip pull={pull} onRemove={() => linkPull(home, null)} />
                         <PlacePicker
                             projects={projects}
                             home={home}
@@ -243,7 +256,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         />
                         <AgentPicker agents={agents} agentId={agentId} onAgent={chooseAgent} />
                         <RoleMenu value={role} onChange={setRole} />
-                        <Variants
+                        <VariantPicker
                             offered={variantsOffered(branch, pull)}
                             agents={agents}
                             first={{ agent: agentId, model }}
@@ -282,20 +295,62 @@ export function NewTask({ projects }: { projects: Project[] }) {
     );
 }
 
+interface BoxChipProps {
+    /** What the chip names, in full, for the pointer. */
+    title: string;
+    /** What its × does, which is also the ×'s name. */
+    remove: string;
+    onRemove(): void;
+    /** Moss for what the task is for, such as an issue; outlined otherwise. */
+    tone?: "moss";
+    /** The icon before the words. */
+    icon: ReactNode;
+    children: ReactNode;
+}
+
+/**
+ * A chip over the box for what a new task is for, or also runs on, with a × of its own that
+ * takes it off: the issue, the pull request, another agent.
+ */
+function BoxChip(props: BoxChipProps) {
+    return (
+        <span className="box-chip" data-tone={props.tone} title={props.title}>
+            {props.icon}
+            {props.children}
+            <button
+                type="button"
+                className="box-chip-remove"
+                aria-label={props.remove}
+                title={props.remove}
+                onClick={props.onRemove}
+            >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                </svg>
+            </button>
+        </span>
+    );
+}
+
 /** The issue a new task is for, with a way to start it for none. */
 function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): void }) {
     if (issue === null) {
         return null;
     }
     return (
-        <button
-            type="button"
-            className="variant-chip issue-chip"
-            title={`Started for issue #${issue.number}: ${issue.title}. Press to start it for no issue.`}
-            onClick={onRemove}
+        <BoxChip
+            tone="moss"
+            icon={
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <IssuePaths />
+                </svg>
+            }
+            title={`Started for issue #${issue.number}: ${issue.title}`}
+            remove={`Not for issue #${issue.number}`}
+            onRemove={onRemove}
         >
-            For issue #{issue.number} ×
-        </button>
+            For issue #{issue.number}
+        </BoxChip>
     );
 }
 
@@ -398,15 +453,26 @@ function PullChip({ pull, onRemove }: { pull: PullLink | null; onRemove(): void 
     if (pull === null) {
         return null;
     }
+    const made = pull.fork
+        ? `a copy of the head of #${pull.number}`
+        : `the ${words.terms.branch} ${pull.head}`;
     return (
-        <button
-            type="button"
-            className="variant-chip issue-chip"
-            title={`Made on ${pull.fork ? `a copy of the head of #${pull.number}` : `the ${words.terms.branch} ${pull.head}`}: ${pull.title}. Press to start it on a ${words.terms.branch} of its own.`}
-            onClick={onRemove}
+        <BoxChip
+            tone="moss"
+            icon={
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="4.5" cy="3.5" r="1.5" />
+                    <circle cx="4.5" cy="12.5" r="1.5" />
+                    <circle cx="11.5" cy="12.5" r="1.5" />
+                    <path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7" />
+                </svg>
+            }
+            title={`Made on ${made}: ${pull.title}`}
+            remove={`Not on ${words.terms.pullRequest} #${pull.number}`}
+            onRemove={onRemove}
         >
-            On {words.terms.pullRequest} #{pull.number} ×
-        </button>
+            On {words.terms.pullRequest} #{pull.number}
+        </BoxChip>
     );
 }
 
@@ -587,57 +653,62 @@ interface VariantsProps {
     /** Whether more agents can be added at all: only where a new branch is made, or a chat. */
     offered: boolean;
     agents: AgentInfo[];
-    /** The agent and model the task runs on anyway. */
-    first: Variant;
     variants: Variant[];
     onChange(variants: Variant[]): void;
 }
 
 /**
- * More agents to run the same prompt on: a menu to add one, and what was added, each with a
- * way to take it off again. Only where a new branch is made, since each needs its own, or in a
- * chat, where each is a chat of its own.
+ * The menu that adds another agent to run the same prompt on. Only where a new branch is made,
+ * since each needs its own, or in a chat, where each is a chat of its own.
  */
-function Variants({ offered, agents, first, variants, onChange }: VariantsProps) {
+function VariantPicker(props: VariantsProps & { first: Variant }) {
     const words = useWords();
-    const choices = variantChoices(agents, [first, ...variants]);
-    if (!offered) {
+    const { agents, variants, onChange } = props;
+    const choices = variantChoices(agents, [props.first, ...variants]);
+    if (!props.offered || choices.length === 0) {
         return null;
     }
     return (
-        <>
-            {choices.length > 0 && (
-                <Picker
-                    label={`Also run on another ${words.terms.agent} or ${words.terms.model}`}
-                    unset={true}
-                    value=""
-                    onChange={(key) => key && onChange([...variants, variantFrom(key)])}
-                    options={[
-                        ["", words.alsoRunOn],
-                        ...choices.map((choice): [string, string] => [
-                            variantKey(choice),
-                            variantLabel(choice, agents),
-                        ]),
-                    ]}
-                />
-            )}
-            {variants.map((variant) => (
-                <button
-                    key={variantKey(variant)}
-                    type="button"
-                    className="variant-chip"
-                    title="Take this one off"
-                    onClick={() =>
-                        onChange(
-                            variants.filter((other) => variantKey(other) !== variantKey(variant)),
-                        )
-                    }
-                >
-                    + {variantLabel(variant, agents)} ×
-                </button>
-            ))}
-        </>
+        <Picker
+            label={`Also run on another ${words.terms.agent} or ${words.terms.model}`}
+            unset={true}
+            value=""
+            onChange={(key) => key && onChange([...variants, variantFrom(key)])}
+            options={[
+                ["", words.alsoRunOn],
+                ...choices.map((choice): [string, string] => [
+                    variantKey(choice),
+                    variantLabel(choice, agents),
+                ]),
+            ]}
+        />
     );
+}
+
+/** The other agents added, over the box, each with a × to take it off again. */
+function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
+    const words = useWords();
+    if (!offered) {
+        return null;
+    }
+    // "Also run on…" without its dots, to say what taking one off undoes.
+    const also = words.alsoRunOn.replace(/…$/, "");
+    return variants.map((variant) => {
+        const label = variantLabel(variant, agents);
+        return (
+            <BoxChip
+                key={variantKey(variant)}
+                icon={<ProviderMark icon={iconForAgent(variant.agent)} />}
+                title={`${words.alsoRunOn} ${label}`}
+                remove={`Do not ${also.toLowerCase()} ${label}`}
+                onRemove={() =>
+                    onChange(variants.filter((other) => variantKey(other) !== variantKey(variant)))
+                }
+            >
+                + {label}
+            </BoxChip>
+        );
+    });
 }
 
 export interface AgentPickersProps {

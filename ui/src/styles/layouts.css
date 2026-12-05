@@ -105,6 +105,7 @@
     .picker-icon,
     .new-task-section-icon,
     .issue-state-icon,
+    .box-chip > svg,
     .settings-tab-icon,
     .settings-find-icon,
     .button-icon,
@@ -136,6 +137,7 @@
     .queue-send,
     .queue-remove,
     .file-chip button,
+    .box-chip-remove,
     .model-remove,
     .switch
 ) {
