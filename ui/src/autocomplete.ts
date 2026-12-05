@@ -106,7 +106,12 @@ export interface LabelParts {
     after: string;
 }
 
-/** `label` around the first place `query` is found in it, in any case; all `before` if not. */
+/**
+ * `label` around the first place `query` is found in it, in any case; all `before` if not. The
+ * place is found in the label lowered as a whole, as `matchingChoices` matches: in a label with
+ * a letter whose lower case is longer, such as `İ`, the marked part is off by that much. Only
+ * the marking: what matches, and what is chosen, are not affected.
+ */
 export function labelParts(label: string, query: string): LabelParts {
     const sought = wanted(query);
     const at = sought === "" ? -1 : label.toLocaleLowerCase().indexOf(sought);
