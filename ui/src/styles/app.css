@@ -8518,8 +8518,9 @@ code {
     color: var(--muted);
 }
 
-/* What stands apart at the end of the row, beside Send: on the new-task screen the mind and its
-   effort, unframed until pointed at, which changes only their colour. */
+/* What stands apart at the end of the row, beside Send: on the new-task screen the mind,
+   unframed until pointed at, which changes only its colour, and its effort, framed as the other
+   controls are. */
 .composer-end {
     display: inline-flex;
     flex-wrap: wrap;
@@ -8528,7 +8529,7 @@ code {
     margin-left: auto;
 }
 
-.composer-end :is(.picker, .icon-picker):not(:hover, :focus-visible, :focus-within) {
+.composer-end .picker:not(:hover, :focus-visible) {
     border-color: transparent;
 }
 
