@@ -75,6 +75,10 @@ describe("taking a session back", () => {
             "1 commit made since stays on the branch: only the files went back.",
         );
         expect(commitsSaid(3)).toContain("3 commits made since stay");
+        const colony = { commit: "seal", commits: "seals", branch: "strain" };
+        expect(commitsSaid(2, colony)).toBe(
+            "2 seals made since stay on the strain: only the files went back.",
+        );
     });
 });
 

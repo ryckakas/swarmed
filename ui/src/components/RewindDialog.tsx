@@ -355,7 +355,7 @@ function RewindChoices(props: {
     const words = useWords();
     const { commit, push, pullRequest, worktree } = words.terms;
     const filesOut = check.files_refused;
-    const commits = commitsSaid(check.commits_since);
+    const commits = commitsSaid(check.commits_since, words.terms);
     return (
         <>
             <fieldset className="rewind-ways">

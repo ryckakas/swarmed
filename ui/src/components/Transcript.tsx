@@ -508,6 +508,7 @@ function RewoundLine(props: {
     putBackKey: number | null;
 }) {
     const { sessionId, place, item, putBackKey } = props;
+    const words = useWords();
     const toolCalls = useStore((state) => state.settings?.tool_calls ?? "folded");
     const turnEnds = useStore((state) => state.settings?.turn_end_lines ?? true);
     const report = useStore((state) => state.report);
@@ -517,7 +518,7 @@ function RewoundLine(props: {
         [item.dropped, turnEnds, toolCalls],
     );
     const messages = item.dropped.filter((one) => one.kind === "user" || one.kind === "peer");
-    const commits = item.putBack ? null : commitsSaid(item.commitsSince);
+    const commits = item.putBack ? null : commitsSaid(item.commitsSince, words.terms);
     const putBack = () => {
         setPutting(true);
         api.sessionFilesPutBack(sessionId)
