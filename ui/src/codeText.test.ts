@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import { describe, expect, it } from "vitest";
-import { barBeside, copiedText, textOf } from "./codeText";
+import { barBeside, codeLanguage, copiedText, textOf } from "./codeText";
 
 /** What the blocks drawn last copied, in order. */
 let copied: string[] = [];
@@ -99,5 +99,20 @@ describe("barBeside", () => {
 
     it("is never less than nothing, however the widths were rounded", () => {
         expect(barBeside(400, 401, 0)).toBe(0);
+    });
+});
+
+describe("codeLanguage", () => {
+    it("reads the language a block names, among the highlighter's classes", () => {
+        expect(codeLanguage(createElement("code", { className: "hljs language-ts" }))).toBe("ts");
+        expect(codeLanguage(createElement("code", { className: "language-typescript" }))).toBe(
+            "typescript",
+        );
+    });
+
+    it("finds none in a block that names none", () => {
+        expect(codeLanguage(createElement("code", {}))).toBeNull();
+        expect(codeLanguage(createElement("code", { className: "hljs" }))).toBeNull();
+        expect(codeLanguage("plain text")).toBeNull();
     });
 });

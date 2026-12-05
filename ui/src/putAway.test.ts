@@ -7,6 +7,7 @@ import {
     doneTasks,
     offersPutAway,
     openTasks,
+    putAwayBesidePull,
     putAwayDoes,
     putAwayInsteadSaid,
     removedIds,
@@ -59,6 +60,21 @@ describe("offersPutAway", () => {
     it("offers nothing for an open pull request, or none", () => {
         expect(offersPutAway(task("one"), { state: "open" } as Pull)).toBe(false);
         expect(offersPutAway(task("one"), null)).toBe(false);
+    });
+});
+
+describe("putAwayBesidePull", () => {
+    const open = { state: "open" } as Pull;
+
+    it("puts the button beside an open or closed pull request's own", () => {
+        expect(putAwayBesidePull(task("one"), open)).toBe(true);
+        expect(putAwayBesidePull(task("one"), { state: "closed" } as Pull)).toBe(true);
+    });
+
+    it("leaves it apart once merged, put away, or without a pull request", () => {
+        expect(putAwayBesidePull(task("one"), merged)).toBe(false);
+        expect(putAwayBesidePull(task("one", { at: NOW, why: "hand" }), open)).toBe(false);
+        expect(putAwayBesidePull(task("one"), null)).toBe(false);
     });
 });
 

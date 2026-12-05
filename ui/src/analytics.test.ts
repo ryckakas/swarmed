@@ -7,6 +7,7 @@ import {
     dayLabel,
     formatMetric,
     lastDays,
+    legendOf,
     type ModelRow,
     modelsDetail,
     OTHER,
@@ -159,6 +160,36 @@ describe("modelsDetail", () => {
     it("names the one model, which the chart has no key for", () => {
         const rows = byModel([entry("d1", "opus"), entry("d2", "opus")], ["d1", "d2"]);
         expect(modelsDetail(rows, terms)).toBe("opus");
+    });
+});
+
+describe("legendOf", () => {
+    const stats = [
+        entry("d1", "opus"),
+        entry("d1", "gpt", { agent: "codex", usd: 0, priced: 0 }),
+        entry("d1", "grok", { agent: "grok", usd: 0, priced: 0 }),
+    ];
+    const series = seriesOf(stats);
+    const rows = byModel(stats, ["d1"]);
+
+    it("keys every model by its colour for time and turns", () => {
+        const legend = legendOf(series, rows, "turns");
+        expect(legend.keyed.map((key) => key.name)).toEqual(["opus", "gpt", "grok"]);
+        expect(legend.silent).toEqual([]);
+    });
+
+    it("puts the models that reported no cost apart for a cost", () => {
+        const legend = legendOf(series, rows, "usd");
+        expect(legend.keyed).toEqual([{ name: "opus", index: 0 }]);
+        expect(legend.silent).toEqual(["gpt", "grok"]);
+    });
+
+    it("keys nothing for one model, which the table's line names", () => {
+        const one = [entry("d1", "opus")];
+        expect(legendOf(seriesOf(one), byModel(one, ["d1"]), "usd")).toEqual({
+            keyed: [],
+            silent: [],
+        });
     });
 });
 

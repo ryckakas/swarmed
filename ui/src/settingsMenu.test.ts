@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import {
+    findSettings,
+    menuGroups,
+    SETTINGS_TABS,
+    settingsIndex,
+    shownTabs,
+    shownUsageTab,
+    tabKeys,
+    tabLabel,
+    usageTabs,
+} from "./settingsMenu";
+import { wordsFor } from "./wording";
+
+const colony = wordsFor("colony");
+const plain = wordsFor("plain");
+
+describe("shownTabs", () => {
+    it("leaves the swarm dictionary out of the plain style only", () => {
+        expect(shownTabs("plain")).not.toContain("dictionary");
+        expect(shownTabs("colony")).toContain("dictionary");
+        expect(shownTabs("swarm")).toHaveLength(SETTINGS_TABS.length);
+    });
+});
+
+describe("tabKeys", () => {
+    it("lists the keys that move between the tabs, as the shortcuts list writes them", () => {
+        expect(tabKeys()).toEqual([{ keys: ["↑↓"], does: "move between tabs" }]);
+    });
+});
+
+describe("tabLabel", () => {
+    it("names the tabs in the style's words", () => {
+        expect(tabLabel("sessions", colony)).toBe("Spawns");
+        expect(tabLabel("agents", colony)).toBe("Species");
+        expect(tabLabel("rules", colony)).toBe("Hive law");
+        expect(tabLabel("mcp", colony)).toBe("Symbionts");
+        expect(tabLabel("shortcuts", colony)).toBe("Reflexes");
+        expect(tabLabel("about", colony)).toBe("About the hive");
+    });
+
+    it("keeps the plain names where a style has no word of its own", () => {
+        expect(tabLabel("sessions", plain)).toBe("Sessions");
+        expect(tabLabel("usage", colony)).toBe("Storage and activity");
+        expect(tabLabel("about", plain)).toBe("About Swarmed");
+    });
+});
+
+describe("menuGroups", () => {
+    it("lists every shown tab once, in groups with the style's headings, About apart", () => {
+        const groups = menuGroups("colony", colony);
+        expect(groups.map((group) => group.heading)).toEqual([
+            "Look",
+            "The swarm",
+            "This machine",
+            null,
+        ]);
+        const tabs = groups.flatMap((group) => group.tabs.map((tab) => tab.id));
+        expect(tabs).toEqual(shownTabs("colony"));
+        expect(groups.at(-1)?.tabs.map((tab) => tab.id)).toEqual(["about"]);
+    });
+
+    it("drops the dictionary from the first group in the plain style", () => {
+        const look = menuGroups("plain", plain)[0];
+        expect(look?.tabs.map((tab) => tab.label)).toEqual([
+            "Appearance",
+            "Status line",
+            "Keyboard shortcuts",
+        ]);
+    });
+});
+
+describe("usageTabs", () => {
+    it("shows Cost and the activity only once there are figures for them", () => {
+        const none = usageTabs(colony, { cost: false, activity: false });
+        expect(none.map(([id]) => id)).toEqual(["warnings", "disk", "cleanup"]);
+        const all = usageTabs(colony, { cost: true, activity: true });
+        expect(all.map(([, label]) => label)).toEqual([
+            "Hunger",
+            "Cost",
+            "Hive activity",
+            "On disk",
+            "Clean up",
+        ]);
+    });
+
+    it("falls back to the first part when the chosen one is not there", () => {
+        const tabs = usageTabs(plain, { cost: false, activity: true });
+        expect(shownUsageTab("cost", tabs)).toBe("warnings");
+        expect(shownUsageTab("activity", tabs)).toBe("activity");
+    });
+});
+
+describe("findSettings", () => {
+    const entries = settingsIndex(colony, "colony");
+
+    it("finds nothing for nothing typed", () => {
+        expect(findSettings(entries, "  ", colony)).toEqual([]);
+    });
+
+    it("puts settings named so first, then those whose tab is, then by what they do", () => {
+        const found = findSettings(entries, "size", colony);
+        expect(found[0]?.label).toBe("Text size");
+        expect(found.map((entry) => entry.label)).toContain("On disk");
+    });
+
+    it("finds a setting by its tab's name in the style's words", () => {
+        const found = findSettings(entries, "spawns", colony);
+        expect(found.every((entry) => entry.tab === "sessions")).toBe(true);
+        expect(found.length).toBeGreaterThan(5);
+    });
+
+    it("says which part of Storage and activity a setting is in", () => {
+        const [found] = findSettings(entries, "continue after", colony);
+        expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });
+    });
+
+    it("leaves out the dictionary where its tab is not shown", () => {
+        const plainEntries = settingsIndex(plain, "plain");
+        expect(findSettings(plainEntries, "dictionary", plain)).toEqual([]);
+        expect(findSettings(entries, "dictionary", colony)).toHaveLength(1);
+    });
+});

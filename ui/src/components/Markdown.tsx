@@ -1,4 +1,12 @@
-import { type ComponentProps, isValidElement, memo, type ReactNode, useState } from "react";
+import {
+    Children,
+    type ComponentProps,
+    type CSSProperties,
+    isValidElement,
+    memo,
+    type ReactNode,
+    useState,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -7,12 +15,13 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import type { MathShown } from "../api/types";
-import { copiedText, textOf } from "../codeText";
+import { codeLanguage, copiedText, textOf } from "../codeText";
 import { HTML_LANGUAGE, splitPendingView, VIEW_LANGUAGE } from "../htmlview";
 import { ISSUE_SCHEMA } from "../issueHtml";
+import { markerDigits } from "../lists";
 import { KATEX_OPTIONS, mathText, REMARK_MATH_OPTIONS, remarkMathAlone } from "../math";
 import { useStore } from "../store";
-import { Copyable } from "./Copyable";
+import { CopyButton } from "./Copyable";
 import { HtmlView, ViewPending } from "./HtmlView";
 import { Link } from "./Link";
 
@@ -90,24 +99,31 @@ export function AgentMarkdown({ text, math, views }: AgentProps) {
 type PreProps = ComponentProps<"pre"> & { node?: unknown };
 
 /**
- * A code block, with a button that copies its code as written (`copiedText`). Every block in
- * text drawn here goes through it, whatever the settings say of views. A long line scrolls it
- * sideways, so it is a stop for the keyboard, which scrolls it, just before its button.
+ * A code block under a caption naming its language, if it names one, with a button that copies
+ * its code as written (`copiedText`), always in view. Every block in text drawn here goes
+ * through it, whatever the settings say of views. A long line scrolls it sideways, so it is a
+ * stop for the keyboard, which scrolls it, just after its button.
  */
 function CodeBlock({ children, node: _node, ...rest }: PreProps) {
+    const language = codeLanguage(children);
     return (
-        <Copyable text={copiedText(children)}>
+        <figure className="code-block">
+            <figcaption className="code-caption">
+                <span className="code-language">{language}</span>
+                <CopyButton text={copiedText(children)} label="Copy code" inline={true} />
+            </figcaption>
             {/* biome-ignore lint/a11y/useSemanticElements: the box that scrolls is the pre, which keeps the code's spaces */}
             <pre
                 {...rest}
+                className="code-pre"
                 role="region"
-                aria-label="Code"
+                aria-label={language ? `Code, ${language}` : "Code"}
                 // biome-ignore lint/a11y/noNoninteractiveTabindex: WebKit gives a box that scrolls no stop of its own
                 tabIndex={0}
             >
                 {children}
             </pre>
-        </Copyable>
+        </figure>
     );
 }
 
@@ -182,7 +198,22 @@ function Table({ node: _node, ...rest }: ComponentProps<"table"> & { node?: unkn
     );
 }
 
-const COMPONENTS = { a: Link, table: Table, pre: CodeBlock };
+/**
+ * A numbered list, with room on its left for its widest number (`markerDigits`), which stands
+ * outside its items: "19." is not cut at the reply's edge.
+ */
+function OrderedList(props: ComponentProps<"ol"> & { node?: unknown }) {
+    const { node: _node, start, style, children, ...rest } = props;
+    const items = Children.toArray(children).filter((child) => isValidElement(child)).length;
+    const room = { ...style, "--marker-digits": markerDigits(start ?? 1, items) } as CSSProperties;
+    return (
+        <ol {...rest} start={start} style={room}>
+            {children}
+        </ol>
+    );
+}
+
+const COMPONENTS = { a: Link, table: Table, pre: CodeBlock, ol: OrderedList };
 const VIEW_COMPONENTS = { ...COMPONENTS, pre: Pre };
 const UNTRUSTED_COMPONENTS = { ...COMPONENTS, img: ImageLink };
 

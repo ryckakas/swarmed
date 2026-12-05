@@ -94,7 +94,7 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [Sub-agents and work left running](coding-agents.md#sub-agents-and-work-left-running).
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
   marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
-  everything that waits.
+  everything that waits, says what each asks, and allows a plain tool request from the list (⌘↩).
 - **Pin what you keep.** The pin on a row, or ⌘D, keeps a repository, a task or a session
   above the rest of its list. A pinned session is not closed or deleted, and a pinned task, or
   one with a pinned session, is not put away or removed: not by you, an agent, a rule or
@@ -154,11 +154,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 ## From issue to pull request
 
-- **Start a task from a GitHub issue,** read with its comments, and the pull request Swarmed
-  writes closes it. See [Issues](configuration.md#issues).
+- **Start a task from a GitHub issue,** read with its comments, or from the latest ones New task
+  lists under its box, and the pull request Swarmed writes closes it. See
+  [Issues](configuration.md#issues).
 - **The task panel.** The task's diff, comments on lines sent back to the agent, its files, a
   commit whose message the agent writes, push, and a pull request whose title and description
-  are written for you, with its checks.
+  are written for you, with its checks by workflow, a build matrix as tiles.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
   as a line in the conversation and a notification, and a failure goes to the agent with one
   press. See [Pull requests](configuration.md#pull-requests).
@@ -205,8 +206,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [The custom layout](configuration.md#the-custom-layout) and
   [Your own stylesheet](configuration.md#your-own-stylesheet).
 - **Your own setup.** The terminal and the status line, buttons that send a prompt or run a
-  command, saved prompts, rules for every agent, notes on a repository and a task, and keyboard
-  shortcuts. See [Settings](configuration.md#settings).
+  command, saved prompts (after a `/`, and as chips under New task's box), rules for every agent,
+  notes on a repository and a task, and keyboard shortcuts. See
+  [Settings](configuration.md#settings).
 - **By hand, in files, or by an agent.** Change them in the app, in their files or with
   `swarmed`, or ask an agent: it changes the looks at once, apart from your stylesheet, which
   only you change, and proposes rules, environments and commands for your yes.

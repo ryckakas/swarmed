@@ -76,12 +76,42 @@ export function lookingForSaid(looksFor: WatchFor): string {
         }
         case "issues": {
             const label = given(looksFor.label);
-            return label === null ? "New issues" : `New issues labelled ${label}`;
+            return label === null ? "New issues" : `${ISSUES_LABELLED} ${label}`;
         }
         case "pulls":
             return looksFor.not_mine === true
                 ? "New pull requests, not yours"
                 : "New pull requests";
+    }
+}
+
+/** What a watch on issues with a label says before the label it looks for. */
+export const ISSUES_LABELLED = "New issues labelled";
+
+/** The label a watch on issues looks for, if it looks for one. */
+export function labelLookedFor(looksFor: WatchFor): string | null {
+    return looksFor.kind === "issues" ? given(looksFor.label) : null;
+}
+
+/**
+ * A prompt cut where its places are, in order, to draw each place apart: read as the core reads
+ * them (`placesIn`), from each `{{` to the first `}}` after it, each part as written.
+ */
+export function promptParts(prompt: string): { text: string; place: boolean }[] {
+    const parts: { text: string; place: boolean }[] = [];
+    let from = 0;
+    for (;;) {
+        const open = prompt.indexOf("{{", from);
+        const close = open === -1 ? -1 : prompt.indexOf("}}", open + 2);
+        if (close === -1) {
+            const rest = prompt.slice(from);
+            return rest === "" ? parts : [...parts, { text: rest, place: false }];
+        }
+        if (open > from) {
+            parts.push({ text: prompt.slice(from, open), place: false });
+        }
+        parts.push({ text: prompt.slice(open, close + 2), place: true });
+        from = close + 2;
     }
 }
 
@@ -118,12 +148,45 @@ export function lookSaid(watch: Watch, now: Date): string {
     return watch.look === null ? when : `${when}: ${watch.look}`;
 }
 
-/** One run a watch started, in words: "issue #12, today 10:05: Started task issue-12". */
+/**
+ * One run a watch started, in words, with the title GitHub gives its item: "issue #12, Crash on
+ * load, today 10:05: Started task issue-12".
+ */
 export function runSaid(run: WatchRun, now: Date): string {
-    const when = whenSaid(run.at, now);
-    // A note of what a look passed over names no item: number 0.
-    const said = run.number === 0 ? when : `${itemSaid(run.kind, run.number)}, ${when}`;
+    const { item, title } = startedParts(run, now);
+    const named = [item === null ? null : itemSaid(run.kind, run.number), title];
+    const said = [...named.filter((part) => part !== null), whenSaid(run.at, now)].join(", ");
     return `${said}: ${run.went}`;
+}
+
+/** An item a watch saw, by its number as its row shows it: "#12", "run 9876543". */
+function itemNumber(kind: WatchedKind, number: number): string {
+    switch (kind) {
+        case "issue":
+        case "pull":
+            return `#${number}`;
+        case "run":
+            return `run ${number}`;
+        case "other":
+            return `item ${number}`;
+    }
+}
+
+/**
+ * What a watch's row shows of a run it started: the item by its number and its title as GitHub
+ * has it (plain text only), each `null` where there is none, as for a note of what a look passed
+ * over (number 0); and when, with how it went: "yesterday 18:01 · Started task issue-57".
+ */
+export function startedParts(
+    run: WatchRun,
+    now: Date,
+): { item: string | null; title: string | null; said: string } {
+    const title = run.title.trim();
+    return {
+        item: run.number === 0 ? null : itemNumber(run.kind, run.number),
+        title: title === "" ? null : title,
+        said: `${whenSaid(run.at, now)} · ${run.went}`,
+    };
 }
 
 /**

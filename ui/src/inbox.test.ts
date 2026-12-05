@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Project, Session, Task } from "./api/types";
-import { inbox } from "./inbox";
+import type { AgentEvent, Project, Session, Task } from "./api/types";
+import { errorSaid, inbox, inboxKeys, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
+import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 
@@ -10,8 +11,12 @@ const session = (
     unread = false,
     snoozedUntil = null as number | null,
 ) => ({ id, status, unread, title: `s${id}`, snoozed_until: snoozedUntil }) as Session;
-const task = (name: string, sessions: Session[], archived = false) =>
-    ({ name, sessions, archived }) as Task;
+const task = (
+    name: string,
+    sessions: Session[],
+    archived = false,
+    doneAt = null as number | null,
+) => ({ name, sessions, archived, done_at: doneAt }) as Task;
 const project = (name: string, tasks: Task[]) => ({ name, tasks }) as Project;
 
 describe("inbox", () => {
@@ -64,5 +69,137 @@ describe("inbox", () => {
 
     it("is empty when nothing waits", () => {
         expect(inbox([], NOW)).toEqual([]);
+    });
+});
+
+describe("pickUpSessions", () => {
+    const later = NOW / 1000 + 3600;
+    const projects = [
+        project("storefront", [
+            task("one", [session(1, "idle"), session(2, "working"), session(3, "waiting")]),
+            task("old", [session(4, "idle")], true),
+        ]),
+        project("fsum", [
+            task("two", [session(5, "idle", false, later), session(6, "idle", true)]),
+            task("done", [session(7, "idle")], false, NOW / 1000 - 3600),
+        ]),
+    ];
+    const ids = (limit: number) =>
+        pickUpSessions(projects, NOW, limit).map((item) => item.session.id);
+
+    it("lists what waits first, then the rest in the sidebar's order", () => {
+        expect(ids(10)).toEqual([3, 6, 1, 2]);
+        expect(pickUpSessions(projects, NOW, 1)[0]).toMatchObject({
+            project: "storefront",
+            task: "one",
+        });
+    });
+
+    it("leaves out snoozed sessions, and removed tasks and those put away, and stops at the limit", () => {
+        expect(ids(10)).not.toContain(4);
+        expect(ids(10)).not.toContain(5);
+        expect(ids(10)).not.toContain(7);
+        expect(ids(3)).toEqual([3, 6, 1]);
+    });
+});
+
+describe("waitingOn", () => {
+    const asking = { id: 1, status: "waiting", interactive: false } as Session;
+    const request = (id: string, tool: string, input: unknown): AgentEvent => ({
+        type: "permission_request",
+        request_id: id,
+        tool_name: tool,
+        input,
+        description: null,
+    });
+
+    it("offers Allow for a plain tool request, with what it runs", () => {
+        const waiting = waitingOn(asking, [request("r1", "Bash", { command: "git push" })]);
+        expect(waiting).toEqual({
+            ask: "Allow Bash?",
+            detail: "git push",
+            allow: "r1",
+            count: 1,
+        });
+    });
+
+    it("never offers Allow for a question, a plan, a proposal or a command's choices", () => {
+        const question = request("q", "AskUserQuestion", {
+            questions: [{ question: "Which?", header: "", options: [{ label: "A" }] }],
+        });
+        expect(waitingOn(asking, [question])).toMatchObject({
+            ask: "Asks a question",
+            allow: null,
+        });
+        const plan = request("p", PLAN_TOOL, { plan: "Do it" });
+        expect(waitingOn(asking, [plan])).toMatchObject({ ask: "Approve this plan?", allow: null });
+        const proposal: AgentEvent = {
+            type: "config_proposed",
+            request_id: "c",
+            title: "Add a rule",
+            detail: "",
+        };
+        expect(waitingOn(asking, [proposal])).toMatchObject({ allow: null, detail: "Add a rule" });
+        const choices: AgentEvent = {
+            type: "command_asked",
+            request_id: "m",
+            command: "model",
+            questions: [
+                {
+                    question: "Which model?",
+                    header: "Model",
+                    options: [{ label: "opus", description: "" }],
+                    multiSelect: false,
+                },
+            ],
+        };
+        expect(waitingOn(asking, [choices])).toMatchObject({
+            ask: "Choices of /model",
+            allow: null,
+        });
+    });
+
+    it("says a helper waits in its terminal, and nothing before events are read", () => {
+        const helper = { ...asking, interactive: true };
+        expect(waitingOn(helper, [])).toMatchObject({
+            ask: "Waits for you in its terminal",
+            allow: null,
+        });
+        expect(waitingOn(asking, [])).toBeNull();
+    });
+
+    it("counts every request that waits, answering the latest", () => {
+        const events = [
+            request("r1", "Bash", { command: "ls" }),
+            request("r2", "Edit", { file_path: "a.ts" }),
+            request("r3", "Bash", { command: "rm x" }),
+            { type: "permission_answered", request_id: "r2", allowed: true } as AgentEvent,
+        ];
+        const waiting = waitingOn(asking, events);
+        expect(waiting).toMatchObject({ allow: "r3", detail: "rm x", count: 2 });
+        expect(waiting && requestsSaid(waiting)).toBe("2 requests");
+        expect(requestsSaid({ ask: "", detail: null, allow: null, count: 1 })).toBe("1 request");
+    });
+});
+
+describe("errorSaid", () => {
+    it("says how the agent stopped, its first line apart", () => {
+        const events: AgentEvent[] = [{ type: "exited", code: 1, stderr: "boom\nat line 3" }];
+        expect(errorSaid(events)).toEqual({
+            line: "The agent stopped with exit code 1.",
+            all: "The agent stopped with exit code 1.\nboom\nat line 3",
+        });
+        expect(errorSaid([{ type: "exited", code: 0, stderr: "" }])).toBeNull();
+        expect(errorSaid([])).toBeNull();
+    });
+});
+
+describe("inboxKeys", () => {
+    it("lists moving and opening, and allowing with the app's own shortcut where a row offers it", () => {
+        expect(inboxKeys(false)).toEqual([
+            { keys: ["↑↓"], does: "move" },
+            { keys: ["↩"], does: "open" },
+        ]);
+        expect(inboxKeys(true).at(-1)).toEqual({ keys: ["⌘↩"], does: "allow a tool request" });
     });
 });

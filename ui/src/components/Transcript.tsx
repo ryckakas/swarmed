@@ -42,11 +42,13 @@ import { useScrollSpot } from "../useScrollSpot";
 import { useWords } from "../useWords";
 import { watchedSaid } from "../watches";
 import type { Words } from "../wording";
-import { activityWords, pickWord, wordsFor } from "../wording";
+import { activityWords, pickWord, uncapitalized, wordsFor } from "../wording";
 import { SentContexts } from "./AppContexts";
 import { ConfigProposal } from "./ConfigProposal";
+import { CopyButton } from "./Copyable";
 import { FileChips } from "./FileChips";
 import { HtmlView } from "./HtmlView";
+import { ForkIcon } from "./IconButton";
 import { Markdown } from "./Markdown";
 import { McpAppView } from "./McpAppView";
 import { MentionList, WithMentions } from "./MentionChips";
@@ -447,20 +449,28 @@ function UserSaid(props: {
                 <div className="said-actions">
                     <button
                         type="button"
-                        className="said-fork"
-                        title={words.editHereHint}
+                        className="said-action"
+                        aria-label={words.editHere}
+                        title={`${words.editHere}: ${uncapitalized(words.editHereHint)}`}
                         onClick={() => editFromMessage(sessionId, item.key)}
                     >
-                        {words.editHere}
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M2.5 3v3.5H6" />
+                            <path d="M2.8 6.5A5.5 5.5 0 1 1 3 10" />
+                        </svg>
                     </button>
                     <button
                         type="button"
-                        className="said-fork"
-                        title={words.forkHereHint}
+                        className="said-action"
+                        aria-label={words.forkHere}
+                        title={`${words.forkHere}: ${uncapitalized(words.forkHereHint)}`}
                         onClick={() => void forkFromMessage(sessionId, item.key)}
                     >
-                        {words.forkHere}
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <ForkIcon />
+                        </svg>
                     </button>
+                    <CopyButton text={item.text} label="Copy the message" inline={true} />
                 </div>
             )}
         </div>
@@ -498,6 +508,7 @@ function RewoundLine(props: {
     putBackKey: number | null;
 }) {
     const { sessionId, place, item, putBackKey } = props;
+    const words = useWords();
     const toolCalls = useStore((state) => state.settings?.tool_calls ?? "folded");
     const turnEnds = useStore((state) => state.settings?.turn_end_lines ?? true);
     const report = useStore((state) => state.report);
@@ -507,7 +518,7 @@ function RewoundLine(props: {
         [item.dropped, turnEnds, toolCalls],
     );
     const messages = item.dropped.filter((one) => one.kind === "user" || one.kind === "peer");
-    const commits = item.putBack ? null : commitsSaid(item.commitsSince);
+    const commits = item.putBack ? null : commitsSaid(item.commitsSince, words.terms);
     const putBack = () => {
         setPutting(true);
         api.sessionFilesPutBack(sessionId)

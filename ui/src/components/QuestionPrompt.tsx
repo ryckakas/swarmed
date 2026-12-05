@@ -1,28 +1,36 @@
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { commandJustSent } from "../commandSent";
 import { focusIsFree, focusIsIdle } from "../focus";
+import { keyCaps } from "../hotkeys";
 import {
     type Asking,
     allAnswered,
     allSkipped,
     answersOf,
+    askedSaid,
+    cardTakesKey,
     choose,
     commandAnswersOf,
+    enterSends,
     goTo,
-    isAnswered,
     isSkipped,
     keyed,
+    keyHints,
     type Question,
-    SKIP_KEY,
+    questionName,
     SKIPPED,
     sendsAtOnce,
+    settledOthers,
     skip as skipOne,
+    stepState,
     typeOwn,
     unanswered,
 } from "../questions";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { KeyLine } from "./KeyLine";
+import { Pill } from "./Pill";
 
 interface Props {
     sessionId: number;
@@ -97,7 +105,9 @@ function useKeysOnArrival(byCommand: boolean) {
 }
 
 /**
- * What the agent asks the user, to be answered where it stands: a number chooses an option,
+ * What the agent asks the user, to be answered where it stands: a card in three bands, its
+ * head saying who asks with the questions as steps, the question on screen with its options
+ * under the ones settled already, and the buttons with the keys. A number chooses an option,
  * the arrows move, Enter confirms, and so does a click.
  */
 export function QuestionPrompt(props: Props) {
@@ -105,11 +115,22 @@ export function QuestionPrompt(props: Props) {
     const { questions, command, sessionId } = props;
     const answering = useAnswering(props);
     const { asking, sent, send, take } = answering;
+    // Whether the user's own answer is being typed in, where Enter sends once all is settled.
+    const [typing, setTyping] = useState(false);
     const own = useRef<HTMLInputElement>(null);
     const card = useKeysOnArrival(command !== undefined && commandJustSent(sessionId));
     const onKey = (event: KeyboardEvent<HTMLElement>) => {
-        // What is typed into the user's own answer is text, not a choice.
-        if (sent || event.target === own.current || event.metaKey || event.ctrlKey) {
+        // What is typed into the user's own answer is text, not a choice; Enter on a button
+        // presses that button.
+        const onButton =
+            event.target !== event.currentTarget && event.target instanceof HTMLButtonElement;
+        if (
+            sent ||
+            event.target === own.current ||
+            event.metaKey ||
+            event.ctrlKey ||
+            !cardTakesKey(event.key, onButton)
+        ) {
             return;
         }
         const done = keyed(questions, asking, event.key);
@@ -129,24 +150,44 @@ export function QuestionPrompt(props: Props) {
     if (!question) {
         return null;
     }
+    const from =
+        command === undefined
+            ? askedSaid(questions.length, words.session)
+            : `Choices of /${command}`;
     return (
         <section
             ref={card}
-            className="permission question"
-            aria-label={
-                command === undefined
-                    ? `Question from the ${words.terms.agent}`
-                    : `Choices of /${command}`
-            }
+            className="question"
+            aria-label={from}
             aria-busy={sent}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the card takes the keys that choose an answer
             tabIndex={0}
             onKeyDown={onKey}
         >
-            {questions.length > 1 && <Steps questions={questions} answering={answering} />}
-            <p className="permission-ask">{question.question}</p>
-            <Options questions={questions} answering={answering} own={own} card={card} />
-            <Foot questions={questions} answering={answering} />
+            <div className="question-head">
+                <Pill tone="pollen" dot={true}>
+                    {words.status.waiting[0]}
+                </Pill>
+                <span className="question-from">{from}</span>
+                {questions.length > 1 && <Steps questions={questions} answering={answering} />}
+            </div>
+            <div className="question-body">
+                <SettledLines questions={questions} answering={answering} />
+                <div className="question-title">
+                    <p className="question-ask">{question.question}</p>
+                    <span className="question-pick">
+                        {question.multi ? "Pick any" : "Pick one"}
+                    </span>
+                </div>
+                <Options
+                    questions={questions}
+                    answering={answering}
+                    own={own}
+                    card={card}
+                    onTyping={setTyping}
+                />
+            </div>
+            <Foot questions={questions} answering={answering} typing={typing} />
         </section>
     );
 }
@@ -156,36 +197,87 @@ interface Part {
     answering: Answering;
 }
 
-/** The questions by their headers, to move among them; the answered ones are ticked. */
+/** A tick: on a step whose question is answered, and in a chosen option's box. */
+function Tick({ className = "question-step-tick" }: { className?: string }) {
+    return (
+        <svg className={className} viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M2 5.2l2 2 4-4.4" />
+        </svg>
+    );
+}
+
+/**
+ * The questions as steps, joined by a line, to move among them: an answered one ticked, a
+ * skipped one struck through, the one on screen raised.
+ */
 function Steps({ questions, answering }: Part) {
     const { asking, setAsking, sent } = answering;
     return (
-        <div className="question-steps">
-            {questions.map((one, at) => (
-                <button
-                    key={one.question}
-                    type="button"
-                    className="question-step"
-                    aria-current={at === asking.at}
-                    data-answered={isAnswered(questions, asking, at)}
-                    data-skipped={isSkipped(asking, at)}
-                    onClick={() => setAsking(goTo(questions, asking, at))}
-                    disabled={sent}
-                >
-                    {one.header || `Question ${at + 1}`}
-                </button>
-            ))}
-        </div>
+        <ol className="question-steps" aria-label="Questions">
+            {questions.map((one, at) => {
+                const state = stepState(questions, asking, at);
+                return (
+                    <Fragment key={one.question}>
+                        {at > 0 && <li className="question-step-line" aria-hidden="true" />}
+                        <li>
+                            <button
+                                type="button"
+                                className="question-step"
+                                aria-current={at === asking.at ? "step" : undefined}
+                                data-state={state}
+                                onClick={() => setAsking(goTo(questions, asking, at))}
+                                disabled={sent}
+                            >
+                                {state === "answered" ? (
+                                    <Tick />
+                                ) : (
+                                    <span className="question-step-number">{at + 1}</span>
+                                )}
+                                {questionName(questions, at)}
+                            </button>
+                        </li>
+                    </Fragment>
+                );
+            })}
+        </ol>
     );
+}
+
+/** The questions settled already, each with its answer and a way back to it. */
+function SettledLines({ questions, answering }: Part) {
+    const { asking, setAsking, sent } = answering;
+    return settledOthers(questions, asking).map((line) => (
+        <div key={line.at} className="question-settled">
+            <span className="question-settled-name">{line.name}</span>
+            <span aria-hidden="true">›</span>
+            <span className="question-settled-answer" data-skipped={line.answer === null}>
+                {line.answer ?? "Skipped"}
+            </span>
+            <button
+                type="button"
+                className="question-change"
+                aria-label={`Change the answer to ${line.name}`}
+                onClick={() => setAsking(goTo(questions, asking, line.at))}
+                disabled={sent}
+            >
+                Change
+            </button>
+        </div>
+    ));
 }
 
 interface OptionsProps extends Part {
     own: RefObject<HTMLInputElement | null>;
     card: RefObject<HTMLElement | null>;
+    onTyping(typing: boolean): void;
 }
 
-/** The options of the question on screen, then a line for an answer of the user's own. */
-function Options({ questions, answering, own, card }: OptionsProps) {
+/**
+ * The options of the question on screen, each with a tick box or a round mark drawn inside its
+ * button (a real input would take the space bar a second time), then a line for an answer of
+ * the user's own.
+ */
+function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
     const { asking, setAsking, sent, send, take } = answering;
     const question = questions[asking.at];
     const picked = asking.picked[asking.at];
@@ -201,57 +293,73 @@ function Options({ questions, answering, own, card }: OptionsProps) {
         }
     };
     return (
-        <div className="question-options">
+        <>
             {picked.skipped && (
                 <p className="question-skipped">
                     Skipped. Choosing an answer takes the place of the skip.
                 </p>
             )}
-            {question.options.map((option, place) => (
-                <button
-                    key={option.label}
-                    type="button"
-                    className="question-option"
-                    aria-pressed={picked.chosen.includes(place)}
-                    data-on={asking.row === place}
-                    onClick={() => take(choose(questions, asking, place))}
-                    disabled={sent}
-                    tabIndex={-1}
-                >
-                    <kbd>{place + 1}</kbd>
-                    <span className="question-label">{option.label}</span>
-                    {option.description && (
-                        <span className="question-about">{option.description}</span>
-                    )}
-                </button>
-            ))}
-            <label className="question-option question-own" data-on={asking.row === rows}>
-                <kbd>…</kbd>
-                <input
-                    ref={own}
-                    value={picked.other}
-                    placeholder="Something else"
-                    aria-label="An answer of your own"
-                    onChange={(event) => setAsking(typeOwn(questions, asking, event.target.value))}
-                    onFocus={() => setAsking({ ...asking, row: rows })}
-                    onKeyDown={onOwnKey}
-                    disabled={sent}
-                />
-            </label>
-        </div>
+            <div className="question-options">
+                {question.options.map((option, place) => (
+                    <button
+                        key={option.label}
+                        type="button"
+                        className="question-option"
+                        aria-pressed={picked.chosen.includes(place)}
+                        data-on={asking.row === place}
+                        onClick={() => take(choose(questions, asking, place))}
+                        disabled={sent}
+                        tabIndex={-1}
+                    >
+                        <span
+                            className="question-mark"
+                            data-multi={question.multi}
+                            aria-hidden="true"
+                        >
+                            {question.multi && <Tick className="question-mark-tick" />}
+                        </span>
+                        <span className="question-text">
+                            <span className="question-label">{option.label}</span>
+                            {option.description && (
+                                <span className="question-about">{option.description}</span>
+                            )}
+                        </span>
+                        <kbd>{place + 1}</kbd>
+                    </button>
+                ))}
+                <label className="question-option question-own" data-on={asking.row === rows}>
+                    <svg className="question-own-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M3 13l2.5-.5L13 5l-2-2-7.5 7.5z" />
+                    </svg>
+                    <input
+                        ref={own}
+                        value={picked.other}
+                        placeholder="Something else…"
+                        aria-label="An answer of your own"
+                        onChange={(event) =>
+                            setAsking(typeOwn(questions, asking, event.target.value))
+                        }
+                        onFocus={() => {
+                            onTyping(true);
+                            setAsking({ ...asking, row: rows });
+                        }}
+                        onBlur={() => onTyping(false)}
+                        onKeyDown={onOwnKey}
+                        disabled={sent}
+                    />
+                </label>
+            </div>
+        </>
     );
 }
 
-/** Sending, skipping, and which keys do what. */
-function Foot({ questions, answering }: Part) {
+/** Sending, skipping, and which keys do what. The send button shows Enter only when it sends. */
+function Foot({ questions, answering, typing }: Part & { typing: boolean }) {
     const { asking, sent, send, skip, take } = answering;
     const several = questions.length > 1;
-    const keys = questions[asking.at]?.multi
-        ? "Space chooses, Enter is done"
-        : "A number or Enter chooses";
-    const skipKey = SKIP_KEY.toUpperCase();
+    const keyed = !sent && enterSends(questions, asking, typing);
     return (
-        <div className="permission-actions">
+        <div className="question-foot">
             <button
                 type="button"
                 className="button button-primary"
@@ -259,6 +367,7 @@ function Foot({ questions, answering }: Part) {
                 disabled={sent || !allAnswered(questions, asking)}
             >
                 {sent ? "Sending…" : several ? "Send answers" : "Send answer"}
+                {keyed && <kbd className="question-key">{keyCaps("enter")}</kbd>}
             </button>
             {several && (
                 <button
@@ -270,13 +379,15 @@ function Foot({ questions, answering }: Part) {
                     Skip this question
                 </button>
             )}
-            <button type="button" className="button" onClick={skip} disabled={sent}>
+            <button
+                type="button"
+                className="button question-skip-all"
+                onClick={skip}
+                disabled={sent}
+            >
                 {several ? "Skip all" : "Skip"}
             </button>
-            <span className="question-keys">
-                {keys}, {skipKey} skips{several ? " this one" : ""}
-                {several && ", ← → change question"}
-            </span>
+            <KeyLine hints={keyHints(questions, asking)} />
         </div>
     );
 }

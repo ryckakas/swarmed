@@ -1,28 +1,28 @@
 // What the merge dialog offers and says, for a task's pull request. Pure, so it can be tested.
 
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull } from "./api/types";
-import { failedChecks } from "./pulls";
+import { checksSummary, failedChecks, pullTone, reviewSaid } from "./pulls";
+import { capitalized } from "./wording";
 
-/** A way to merge now, as the split button's menu offers them. */
-export type MergeWay = Exclude<MergeWhen, "auto">;
-
-/** What each way is called in the split button's menu. */
-export const WAY_NAMES: Record<MergeWay, string> = {
-    now: "Merge",
-    force: "Force merge",
-    bypass: "Bypass requirements",
+/** When to merge, as the dialog's choices name them. */
+export const WHEN_NAMES: Record<MergeWhen, string> = {
+    auto: "When ready",
+    now: "Now",
+    force: "Now, although checks failed",
+    bypass: "Now, past the rules, as admin",
 };
 
-/** What the main button says for each way: what it does. */
-const WAY_BUTTONS: Record<MergeWay, string> = {
+/** What the main button says for each choice: what it does. */
+const WHEN_BUTTONS: Record<MergeWhen, string> = {
+    auto: "Merge when ready",
     now: "Merge",
     force: "Force merge",
-    bypass: "Bypass requirements and merge",
+    bypass: "Merge as admin",
 };
 
-/** What each method is called in the dialog's menu of them. */
+/** What each method is called on the dialog's row of them. */
 export const METHOD_NAMES: Record<MergeMethod, string> = {
-    merge: "Merge commit",
+    merge: "Merge",
     squash: "Squash",
     rebase: "Rebase",
 };
@@ -39,14 +39,9 @@ export function mergeable(pull: Pull): boolean {
     return pull.state === "open" && !pull.draft && pull.head !== "";
 }
 
-/** The ways offered: past the requirements only to the repository's admins. */
-export function mergeWays(rules: MergeRules): MergeWay[] {
-    return rules.admin ? ["now", "force", "bypass"] : ["now", "force"];
-}
-
 /** What the main button says. */
-export function mergeButton(way: MergeWay): string {
-    return WAY_BUTTONS[way];
+export function mergeButton(when: MergeWhen): string {
+    return WHEN_BUTTONS[when];
 }
 
 /** The first characters of a commit's id, as one names it. */
@@ -55,29 +50,32 @@ export function shortHead(head: string): string {
 }
 
 /** What pressing the main button does, in one sentence: "Merges #412 into main as one…". */
-export function mergeSaid(pull: Pull, way: MergeWay, method: MergeMethod): string {
+export function mergeSaid(pull: Pull, when: MergeWhen, method: MergeMethod): string {
     const how = `Merges #${pull.number} into ${pull.base || "its base"} ${METHOD_SAID[method]}, at ${shortHead(pull.head)}`;
-    switch (way) {
+    switch (when) {
         case "now":
             return `${how}.`;
         case "force":
             return `${how}, although checks failed. GitHub still refuses where a rule requires them.`;
         case "bypass":
             return `${how}, past the repository's requirements, as its admin.`;
+        case "auto":
+            return `${how}, once its requirements are met: GitHub's auto-merge does it.`;
     }
 }
 
 /**
  * Why the main button is held back, if it is: a plain merge while checks failed points to a
- * forced one instead of asking again.
+ * forced one instead of asking again. `repository` is the style's word for one.
  */
-export function heldBack(pull: Pull, way: MergeWay): string | null {
+export function heldBack(pull: Pull, when: MergeWhen, repository = "repository"): string | null {
     const failed = failedChecks(pull);
-    if (way !== "now" || failed.length === 0) {
+    if (when !== "now" || failed.length === 0) {
         return null;
     }
     const which = failed.length === 1 ? "A check failed" : `${failed.length} checks failed`;
-    return `${which}. Choose ${WAY_NAMES.force} to merge anyway, where no rule of the repository requires ${failed.length === 1 ? "it" : "them"}.`;
+    const them = failed.length === 1 ? "it" : "them";
+    return `${which}. Choose “${WHEN_NAMES.force}” to merge anyway, where no rule of the ${repository} requires ${them}.`;
 }
 
 /** Whether GitHub would merge it now, so that auto-merge would merge it at once. */
@@ -85,8 +83,8 @@ export function mergeableNow(pull: Pull): boolean {
     return ["clean", "unstable", "has_hooks"].includes(pull.merge_state ?? "");
 }
 
-/** How GitHub's requirements stand, in words, if GitHub has said. */
-export function requirementsSaid(pull: Pull): string | null {
+/** How GitHub's requirements stand, in words, if GitHub has said; `repository` in the style's word. */
+export function requirementsSaid(pull: Pull, repository = "repository"): string | null {
     switch (pull.merge_state) {
         case "clean":
         case "has_hooks":
@@ -94,9 +92,9 @@ export function requirementsSaid(pull: Pull): string | null {
         case "unstable":
             return "Its requirements are met; checks no rule requires did not pass.";
         case "blocked":
-            return "A requirement of the repository is not met yet.";
+            return `A requirement of the ${repository} is not met yet.`;
         case "behind":
-            return "Its base moved on, and the repository wants it up to date first.";
+            return `Its base moved on, and the ${repository} wants it up to date first.`;
         case "dirty":
             return "It conflicts with its base.";
         default:
@@ -110,13 +108,18 @@ export type AutoMergeChoice =
     | { kind: "available" }
     | { kind: "unavailable"; why: string };
 
-/** Whether auto-merge can be turned on, is on, or why it cannot be. */
-export function autoMergeChoice(pull: Pull, rules: MergeRules): AutoMergeChoice {
+/** Whether auto-merge can be turned on, is on, or why it cannot be; `repository` in the style's word. */
+export function autoMergeChoice(
+    pull: Pull,
+    rules: MergeRules,
+    repository = "repository",
+): AutoMergeChoice {
     if (pull.auto_merge !== null) {
         return { kind: "on", method: pull.auto_merge };
     }
     if (!rules.auto_merge) {
-        return { kind: "unavailable", why: "This repository does not allow auto-merge." };
+        const why = `This ${repository} does not allow auto-merge.`;
+        return { kind: "unavailable", why };
     }
     if (mergeableNow(pull)) {
         return {
@@ -127,12 +130,20 @@ export function autoMergeChoice(pull: Pull, rules: MergeRules): AutoMergeChoice 
     return { kind: "available" };
 }
 
+/**
+ * How a merge put the commits in, as a sentence after "Merged #412 into main": "As one
+ * squashed commit." The merge's own commit is not named: the window is not told its id.
+ */
+export function methodSaid(method: MergeMethod): string {
+    return `${capitalized(METHOD_SAID[method])}.`;
+}
+
 /** What came of a merge, in one sentence. */
 export function outcomeSaid(outcome: MergeOutcome, pull: Pull, method: MergeMethod): string {
     const base = pull.base || "its base";
     switch (outcome) {
         case "merged":
-            return `#${pull.number} is merged into ${base}.`;
+            return `Merged #${pull.number} into ${base}.`;
         case "queued":
             return `#${pull.number} is in the merge queue of ${base}, which merges it once the queue's checks pass.`;
         case "auto_merge":
@@ -150,6 +161,213 @@ export function outcomeSaid(outcome: MergeOutcome, pull: Pull, method: MergeMeth
  */
 export function mergeProblem(said: string): string {
     return said
-        .replace(/add the `--auto` flag/g, "turn auto-merge on")
-        .replace(/add the `--admin` flag/g, `choose ${WAY_NAMES.bypass}`);
+        .replace(/add the `--auto` flag/g, `choose “${WHEN_NAMES.auto}”`)
+        .replace(/add the `--admin` flag/g, `choose “${WHEN_NAMES.bypass}”`);
+}
+
+/**
+ * GitHub's own words where GitHub refused the merge: the core says "#412 was not merged: " and
+ * what `gh` said. Nothing where the refusal is the core's own, such as a head that moved on.
+ */
+export function githubRefused(problem: string, number: number): string | null {
+    const said = `#${number} was not merged: `;
+    return problem.startsWith(said) ? problem.slice(said.length) : null;
+}
+
+/** One of the dialog's choices of when to merge, and whether it can be chosen now. */
+export interface WhenChoice {
+    when: MergeWhen;
+    name: string;
+    /** What it does, or why it cannot be chosen. */
+    said: string;
+    /** `on` for auto-merge that is on already, which can be turned off instead. */
+    state: "open" | "on" | "unavailable";
+}
+
+/**
+ * When the pull request can be merged: by GitHub's auto-merge once it is ready (where the
+ * repository allows it and it would not merge at once; turned off where it is on), now, now
+ * although checks failed, and, for the repository's admins, now past its rules. "Now" is never
+ * held back by what GitHub last said: GitHub's own answer is shown if it refuses.
+ */
+export function whenChoices(pull: Pull, rules: MergeRules, repository: string): WhenChoice[] {
+    const auto = autoMergeChoice(pull, rules, repository);
+    const choices: WhenChoice[] = [
+        { when: "auto", name: WHEN_NAMES.auto, ...autoSaid(auto, pull) },
+        {
+            when: "now",
+            name: WHEN_NAMES.now,
+            said:
+                failedChecks(pull).length > 0
+                    ? "Not while a check failed: choose the next one for that"
+                    : "Merges it at once, or says why GitHub would not",
+            state: "open",
+        },
+        {
+            when: "force",
+            name: WHEN_NAMES.force,
+            said: `Only checks no rule of the ${repository} requires may have failed`,
+            state: "open",
+        },
+    ];
+    if (rules.admin) {
+        const said = `Skips every requirement of the ${repository}`;
+        choices.push({ when: "bypass", name: WHEN_NAMES.bypass, said, state: "open" });
+    }
+    return choices;
+}
+
+function autoSaid(auto: AutoMergeChoice, pull: Pull): Pick<WhenChoice, "said" | "state"> {
+    switch (auto.kind) {
+        case "available":
+            return {
+                said: "Turns on auto-merge: GitHub merges it once checks and review pass",
+                state: "open",
+            };
+        case "on":
+            return {
+                said: `GitHub merges #${pull.number} into ${pull.base || "its base"} ${METHOD_SAID[auto.method]} once its requirements are met.`,
+                state: "on",
+            };
+        case "unavailable":
+            return { said: auto.why, state: "unavailable" };
+    }
+}
+
+/**
+ * Why the choice made can no longer be acted on, as GitHub's state moved on since it was made:
+ * auto-merge turned on meanwhile, or no longer allowed. Nothing where it can be.
+ */
+export function choiceGone(choice: WhenChoice | undefined): string | null {
+    if (choice === undefined || choice.state === "open") {
+        return null;
+    }
+    return choice.state === "on"
+        ? "Auto-merge is on already: turn it off, or choose to merge now."
+        : choice.said;
+}
+
+/** How one fact about the pull request stands, as its row's mark shows it. */
+export type FactTone = "passed" | "failed" | "running" | "waiting" | "none";
+
+/** One row of what stands between the pull request and a merge. */
+export interface MergeFact {
+    key: "checks" | "review" | "conflicts" | "behind" | "unstable" | "requirements";
+    tone: FactTone;
+    title: string;
+    said: string;
+}
+
+const CHECK_TONES: Record<ReturnType<typeof pullTone>, FactTone> = {
+    failed: "failed",
+    running: "running",
+    passed: "passed",
+    none: "none",
+};
+
+/** The review as its row says it, and whether to offer asking for one. */
+function reviewFact(review: string | null): MergeFact {
+    switch (review?.toLowerCase()) {
+        case "approved":
+            return {
+                key: "review",
+                tone: "passed",
+                title: "Approved",
+                said: "A reviewer approved it",
+            };
+        case "changes_requested":
+            return {
+                key: "review",
+                tone: "failed",
+                title: "Changes requested",
+                said: "A reviewer asked for changes",
+            };
+        case "review_required":
+            return {
+                key: "review",
+                tone: "waiting",
+                title: "Review",
+                said: "An approving review is required",
+            };
+        case undefined:
+            return { key: "review", tone: "none", title: "Review", said: "None asked for" };
+        default:
+            return {
+                key: "review",
+                tone: "waiting",
+                title: "Review",
+                said: reviewSaid(review ?? ""),
+            };
+    }
+}
+
+/** Whether to offer asking for a review: while none approved and none asked for changes. */
+export function asksForReview(review: string | null): boolean {
+    return reviewFact(review).tone === "waiting" || review === null;
+}
+
+const REQUIREMENT_TONES: Partial<Record<string, FactTone>> = {
+    clean: "passed",
+    has_hooks: "passed",
+    blocked: "waiting",
+};
+
+/**
+ * The row for how GitHub's requirements stand, where GitHub has said: a base that moved on and
+ * checks no rule requires that did not pass each name themselves, and the rest is said under
+ * Requirements. A conflict the conflicts row says already is not said again.
+ */
+function requirementFact(pull: Pull, repository: string): MergeFact | null {
+    const said = requirementsSaid(pull, repository);
+    if (said === null || (pull.conflicts && pull.merge_state === "dirty")) {
+        return null;
+    }
+    switch (pull.merge_state) {
+        case "behind":
+            return {
+                key: "behind",
+                tone: "waiting",
+                title: `Behind ${pull.base || "its base"}`,
+                said,
+            };
+        case "unstable":
+            return { key: "unstable", tone: "waiting", title: "Unstable", said };
+        default: {
+            const tone = REQUIREMENT_TONES[pull.merge_state ?? ""] ?? "failed";
+            return { key: "requirements", tone, title: "Requirements", said };
+        }
+    }
+}
+
+/**
+ * What stands between the pull request and a merge, a row each: its checks, its review, its
+ * conflicts, and how GitHub's requirements stand (`requirementFact`). `repository` is the
+ * style's word for one.
+ */
+export function mergeFacts(pull: Pull, repository = "repository"): MergeFact[] {
+    const base = pull.base || "its base";
+    const facts: MergeFact[] = [
+        {
+            key: "checks",
+            tone: CHECK_TONES[pullTone(pull)],
+            title: "Checks",
+            said: capitalized(checksSummary(pull)),
+        },
+        reviewFact(pull.review),
+        pull.conflicts
+            ? {
+                  key: "conflicts",
+                  tone: "failed",
+                  title: "Conflicts",
+                  said: `It conflicts with ${base}`,
+              }
+            : {
+                  key: "conflicts",
+                  tone: "passed",
+                  title: "No conflicts",
+                  said: `Merges cleanly into ${base}`,
+              },
+    ];
+    const requirement = requirementFact(pull, repository);
+    return requirement ? [...facts, requirement] : facts;
 }

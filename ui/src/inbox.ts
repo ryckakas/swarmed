@@ -1,8 +1,11 @@
 // Everything that waits for the user, across all repositories, in the order to deal with it.
 // Pure, so it can be tested.
 
-import type { Project, Session } from "./api/types";
+import type { AgentEvent, Project, Session } from "./api/types";
+import { type KeyHint, keyCaps, writtenHotkey } from "./hotkeys";
+import { questionsOf } from "./questions";
 import { snoozed } from "./snooze";
+import { type Item, PLAN_TOOL, summarize, toItems } from "./transcript";
 
 /** Why a session is in the inbox. */
 export type InboxKind = "waiting" | "errored" | "unread";
@@ -43,4 +46,131 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
             ),
     );
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
+}
+
+/**
+ * The keys the inbox's footer lists, from the tables of shortcuts: moving and opening, and
+ * allowing only where a row offers it.
+ */
+export function inboxKeys(allows: boolean): KeyHint[] {
+    const moving = {
+        keys: [[...keyCaps("arrowup"), ...keyCaps("arrowdown")].join("")],
+        does: "move",
+    };
+    const opening = { keys: keyCaps("enter"), does: "open" };
+    const allowing = { keys: [writtenHotkey("allow")], does: "allow a tool request" };
+    return allows ? [moving, opening, allowing] : [moving, opening];
+}
+
+/** A session, with the repository and task it belongs to. */
+export type PlacedSession = Omit<InboxItem, "kind">;
+
+/**
+ * The sessions the new-task screen offers to go back to, `limit` at most: those that wait for
+ * the user first, as the inbox lists them, then every other open one in the sidebar's order,
+ * of tasks neither removed nor put away. One snoozed at `now` is left out. When each was last
+ * active is not known yet (#639), so the sidebar's order stands in for it.
+ */
+export function pickUpSessions(projects: Project[], now: number, limit: number): PlacedSession[] {
+    const waiting = inbox(projects, now);
+    const listed = new Set(waiting.map((item) => item.session.id));
+    const others = projects.flatMap((project): PlacedSession[] =>
+        project.tasks
+            .filter((task) => !task.archived && task.done_at === null)
+            .flatMap((task) =>
+                task.sessions
+                    .filter((session) => !(listed.has(session.id) || snoozed(session, now)))
+                    .map((session) => ({ session, project: project.name, task: task.name })),
+            ),
+    );
+    return [...waiting, ...others].slice(0, limit);
+}
+
+/** What a session that needs the user waits on, as its row in the inbox says it. */
+export interface WaitingOn {
+    /** What the latest open request asks, in a few words: "Allow Bash?", "Approve this plan?". */
+    ask: string;
+    /** What a tool request is about, on one line: its command, file or arguments. */
+    detail: string | null;
+    /**
+     * The request Allow answers, where the latest is a plain tool request: never a question,
+     * a plan, a proposed change or a command's choices, which only their own card answers.
+     */
+    allow: string | null;
+    /** How many requests wait in all, the latest among them. */
+    count: number;
+}
+
+type Open = Extract<Item, { kind: "permission" | "proposal" | "asked" }>;
+
+/** Whether an item is a request still waiting for the user. */
+function isOpen(item: Item): item is Open {
+    switch (item.kind) {
+        case "permission":
+            return true;
+        case "proposal":
+            return item.accepted === null;
+        case "asked":
+            return item.said === null;
+        default:
+            return false;
+    }
+}
+
+/** What one open request asks, and whether Allow may answer it. */
+function asked(item: Open): Omit<WaitingOn, "count"> {
+    if (item.kind === "proposal") {
+        return { ask: "Proposes a change to the settings", detail: item.title, allow: null };
+    }
+    if (item.kind === "asked") {
+        return { ask: `Choices of /${item.command}`, detail: null, allow: null };
+    }
+    const questions = questionsOf(item.toolName, item.input);
+    if (questions) {
+        const ask =
+            questions.length === 1 ? "Asks a question" : `Asks ${questions.length} questions`;
+        return { ask, detail: questions[0]?.question ?? null, allow: null };
+    }
+    if (item.toolName === PLAN_TOOL) {
+        return { ask: "Approve this plan?", detail: null, allow: null };
+    }
+    const detail = summarize(item.input);
+    return { ask: `Allow ${item.toolName}?`, detail, allow: item.requestId };
+}
+
+/**
+ * What session `session` waits on after `events`: the latest request still open, and how many
+ * wait. An interactive helper waits on a prompt in its own terminal, which only that answers.
+ * Nothing where no open request is found, as before its events are read.
+ */
+export function waitingOn(session: Session, events: AgentEvent[]): WaitingOn | null {
+    if (session.interactive) {
+        return { ask: "Waits for you in its terminal", detail: null, allow: null, count: 1 };
+    }
+    const open = toItems(events).filter(isOpen);
+    const latest = open.at(-1);
+    return latest ? { ...asked(latest), count: open.length } : null;
+}
+
+/** How many requests wait, as a row says before the latest: "1 request", "3 requests". */
+export function requestsSaid(waiting: WaitingOn): string {
+    return waiting.count === 1 ? "1 request" : `${waiting.count} requests`;
+}
+
+/**
+ * How the agent stopped, as the conversation says it (`exitNotice`): its first line for a row,
+ * and all of it. Nothing where it ended with no error code.
+ */
+export function errorSaid(events: AgentEvent[]): { line: string; all: string } | null {
+    const at = events.findLastIndex((event) => event.type === "exited");
+    if (at === -1) {
+        return null;
+    }
+    const notice = toItems(events.slice(0, at + 1)).find(
+        (item) => item.key === at && item.kind === "notice",
+    );
+    if (notice?.kind !== "notice") {
+        return null;
+    }
+    return { line: notice.text.split("\n")[0] ?? notice.text, all: notice.text };
 }

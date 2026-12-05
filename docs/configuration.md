@@ -141,10 +141,10 @@ or could not be; the branches Swarmed made for removed tasks and kept; stale wor
 are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
 folder is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short
 can leave; and the browsers of tasks that are gone, each with its cache, or the cache alone
-that earlier versions left on macOS. Storage and activity shows what the worktrees of tasks put
-away take up together, in a line apart from the others, under **Storage by worktree**: like the
-cost of each model under **By model**, that list is folded when the settings open, its line
-showing how many there are and their total.
+that earlier versions left on macOS. **On disk**, beside it, lists the worktrees under
+**Worktrees**, the largest of tasks at work first, then those of tasks put away together in a
+line apart, with how much they take: like the cost of each model under **By model**, that list
+is folded when the settings open, its line showing how many there are and their total.
 Each kind's button lists exactly what it deletes and asks first. A branch with commits on
 neither its base nor a remote, or a folder or a task put away with changes never committed, is
 listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
@@ -159,9 +159,10 @@ a folder made there again is never deleted. What became at risk after the list w
 branch that gained commits say, is kept and named with why.
 
 A clean-up goes on when you close its dialog or the settings. **Clean up** shows how far it has
-come and what it deletes now, the dialog marks each item as it goes, and once it ends both say
-how: everything deleted, or what was not, each with why. One clean-up runs at a time: while one
-does, the others' buttons wait for it. Sizes are measured a few folders at a time, so a long
+come and what it deletes now in the card of the kind being cleaned up, whose button, saying
+Deleting… or Removing…, opens the dialog again; the dialog marks each item as it goes, and once
+it ends both say how: everything deleted, or what was not, each with why. One clean-up runs at
+a time: while one does, the others' dialogs wait for it. Sizes are measured a few folders at a time, so a long
 list of large worktrees takes a while to measure; one that still could not be measured in time
 is marked as not measured and left out of its kind's total, which says how many were.
 
@@ -299,8 +300,8 @@ the app runs, it follows the pull requests of your tasks and says what changed: 
 failed, all checks passing, a review or a comment from someone else (who, never what they
 wrote), a branch that conflicts with its base, a merge and a close. Each is one line in the
 conversation of the task you wrote to last, and a notification while you look elsewhere.
-Your own reviews and comments are not news to you. Where checks failed, **Send the failure to
-the agent** puts their names and the last 150 lines of each failed job's log
+Your own reviews and comments are not news to you. Where checks failed, **Send to this
+session** puts their names and the last 150 lines of each failed job's log
 (`gh run view --log-failed`) into the message box, for you to read and send. Anyone's pull
 requests, yours included, are reviewed in a view of their own, which follows none of them:
 [Reviewing pull requests](#reviewing-pull-requests).
@@ -324,14 +325,17 @@ worktree is on; following stops once it is merged or closed, when its task is re
 when the worktree leaves the branch.
 
 **Merge…** in a task's panel merges its open pull request, as you, through the same `gh`. The
-dialog shows where it goes, the commit it is at, its checks and its review, and offers the
-methods the repository allows, starting on the one you used there last. Its button merges the
-way its menu chose: **Merge**, which waits while a check failed; **Force merge**, which merges
-anyway where no rule requires that check; and, if you administer the repository, **Bypass
-requirements**. **Enable auto-merge** turns on GitHub's own auto-merge, which merges once the
-requirements are met, where the repository allows it. Only the commit you saw is merged: if
-someone pushed since, the merge is refused and the pull request read again. No branch is
-deleted; a merge queue is named as one.
+dialog shows the branch it goes from and into, the commit it is at, a row each for its checks, its
+review and its conflicts, and how GitHub's requirements stand (a branch behind its base, and checks
+no rule requires that did not pass, each on a row of its own), and offers the methods the
+repository allows, starting on the one you used there last. **Ask on GitHub** on the review's row
+opens the pull request on GitHub, to ask a reviewer there. You choose when: **When ready** turns on
+GitHub's own auto-merge, which merges once the requirements are met, where the repository allows it
+(while it is on, a card says so and turns it off); **Now**, which waits while a check failed;
+**Now, although checks failed**, which merges anyway where no rule requires that check; and, if you
+administer the repository, **Now, past the rules, as admin**. If GitHub refuses, its own words are
+shown. Only the commit you saw is merged: if someone pushed since, the merge is refused and the
+pull request read again. No branch is deleted; a merge queue is named as one.
 
 | | |
 | --- | --- |
@@ -340,17 +344,21 @@ deleted; a merge queue is named as one.
 
 ## Issues
 
-A repository's GitHub issues are read through the same `gh`, only when you ask: the issue
-button on the repository's row, or ⌘⇧I, lists them; picking one reads it whole, with its
-comments. Anyone can write an issue, so it is drawn as GitHub draws it and no further: Markdown,
-and of its HTML only what formats text, such as a folded `<details>` or `<kbd>` keys, with no
-styles, scripts, frames or forms. An image in it is a link, never loaded, and nothing in it is
-run or shown as a view. **Show source** shows the issue as written, which is what the agent
-reads; when the drawing leaves anything out, such as an HTML comment (which GitHub hides too) or
-HTML it does not draw, the issue says so above its text. A comment GitHub hides, as spam say,
-is left out. **Start a task** opens
-New task with a prompt naming the issue and asking the agent to read it with `gh`; nothing of
-what the issue says is pasted in, and nothing is sent until you send it.
+A repository's GitHub issues are read through the same `gh`, never on a timer: the issue
+button on the repository's row, or ⌘⇧I, lists them, and New task lists a repository's latest
+open ones under its box each time it shows that repository; picking one in the list reads it
+whole, with its comments. Anyone can write an issue, so it is drawn as GitHub draws it and no
+further: Markdown, and of its HTML only what formats text, such as a folded `<details>` or
+`<kbd>` keys, with no styles, scripts, frames or forms. Its labels are coloured by what they
+mean (a bug, an enhancement, a good first issue), never by GitHub's colours; a comment's author
+is a letter, since no picture is loaded from GitHub. An image in it is a link, never loaded, and
+nothing in it is run or shown as a view. **Show source** shows the issue as written, which is
+what the agent reads; when the drawing leaves anything out, such as an HTML comment (which
+GitHub hides too) or HTML it does not draw, the issue says so above its text. A comment GitHub
+hides, as spam say, keeps its place, with who wrote it, when, and why GitHub hides it, but not
+its words. **Start a task on #N…**, or the issue in New task's list, opens New task with a prompt
+naming the issue and asking the agent to read it with `gh`; nothing of what the issue says is
+pasted in, and nothing is sent until you send it.
 
 The task records the issue. Its number shows beside the task in the sidebar, and its panel says
 whether it is still open; the pull request title and description Swarmed writes for it end with
@@ -360,6 +368,7 @@ learns that its issue was closed elsewhere when its panel next opens.
 | | |
 | --- | --- |
 | The list, when it opens, a filter changes or you refresh | `gh issue list --json number,title,state,labels,assignees,author,updatedAt,url --state open\|closed --limit 50`, with `--assignee @me`, `--author @me` or `--mention @me`, and `--search=<words>` |
+| New task's list, each time it shows a repository | the same, for open issues, with no filter |
 | An issue you pick | `gh issue view <number> --json` with its body and comments as well |
 | A task's issue, when its panel opens | `gh issue view <number> --json` with the fields of the list |
 
@@ -819,7 +828,10 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
 
 ## Settings
 
-Set in the app's Settings, kept in `settings.toml`.
+Set in the app's Settings, kept in `settings.toml`. Its tabs are grouped by how the app looks,
+the work and this machine; **Find a setting**, above them, finds one by its name, its tab's name
+or what it is for, and takes you to it. A choice applies at once; typed text, such as a key, the
+rules or a layout as JSON, once it is kept.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -904,9 +916,9 @@ For what the custom layout has no field for, such as a wider conversation, round
 look of your own for code, `style.css` in the data directory is a stylesheet of your own. Turned
 on in Settings, under Appearance, as Your stylesheet, the window applies it after every
 stylesheet of its own, the custom layout's included, so that it wins where they disagree. Settings
-shows what is applied and saves your edits to it, and Open in editor opens the file in your
-editor: if there is none, it is made first with what you last applied, or with a comment that
-names what you can use. An agent can write it for you too: ask one, and it writes the file,
+shows what is applied and saves your edits to it, and Open, beside its switch whether it is on
+or not, opens the file in your editor: if there is none, it is made first with what you last
+applied, or with a comment that names what you can use. An agent can write it for you too: ask one, and it writes the file,
 which you then apply as below. There is one stylesheet for every layout: a rule meant for
 one says so, as `:root[data-layout="senior"] { … }` does. It is applied to the window only, not
 to the HTML views agents answer with.

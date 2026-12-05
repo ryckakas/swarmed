@@ -178,7 +178,8 @@ export function BringBackButton({ project, task }: Target) {
 
 /**
  * In the task panel: when the task was put away and why, with the way back; the offer to put it
- * away once its pull request merged; or else a quiet way to put it away.
+ * away once its pull request merged; or else a quiet way to put it away, which an open pull
+ * request holds in its own row of buttons (`PullSection`).
  */
 export function PutAwayPart({ project, task }: Target) {
     const words = useWords();
@@ -201,6 +202,10 @@ export function PutAwayPart({ project, task }: Target) {
                 <PutAwayButton project={project} task={task} primary={true} />
             </div>
         );
+    }
+    // Beside an open pull request's own buttons, it stands in their row.
+    if (pull) {
+        return null;
     }
     return (
         <div className="panel-actions">

@@ -43,6 +43,7 @@ function ToolPrompt(props: Props) {
     // show the click was taken, and cannot be pressed twice.
     const [sent, setSent] = useState<"allow" | "deny" | null>(null);
     const words = usePromptWords(toolName, sessionId);
+    const needYou = useWords().status.waiting[0] ?? "Needs you";
     const details = permissionDetails(input);
     const allow = useRef<HTMLButtonElement>(null);
     // Focused as it appears, so Enter allows and Tab then Enter denies: but only while nothing
@@ -64,7 +65,11 @@ function ToolPrompt(props: Props) {
         });
     };
     return (
-        <section className="permission" aria-label="Permission request" aria-busy={sent !== null}>
+        <section
+            className="permission"
+            aria-label={`${needYou}: permission`}
+            aria-busy={sent !== null}
+        >
             <div className="permission-head">
                 <svg className="permission-icon" viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M8 1.5l5.5 2v4c0 3.5-2.4 6-5.5 7-3.1-1-5.5-3.5-5.5-7v-4z" />

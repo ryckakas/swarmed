@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "./api/types";
+import { expandTokens } from "./pastes";
 import {
     commitsSaid,
     draftOf,
     droppedRanges,
+    filesSaid,
+    linesChanged,
     messageNamed,
     messageSent,
+    messageTyped,
     messageWords,
+    resumesSaid,
     rewindChoices,
     rewoundSaid,
+    toolsSaid,
+    turnsCounted,
+    turnsGoing,
     withEdited,
 } from "./rewind";
 import { NO_DRAFT } from "./sending";
@@ -68,5 +76,86 @@ describe("taking a session back", () => {
             "1 commit made since stays on the branch: only the files went back.",
         );
         expect(commitsSaid(3)).toContain("3 commits made since stay");
+        const colony = { commit: "seal", commits: "seals", branch: "strain" };
+        expect(commitsSaid(2, colony)).toBe(
+            "2 seals made since stay on the strain: only the files went back.",
+        );
+    });
+});
+
+describe("what a rewind takes back", () => {
+    const tool = (id: string): AgentEvent => ({ type: "tool_use", id, name: "Bash", input: {} });
+
+    it("lists the turns from the message on, each with its tool calls", () => {
+        const events = [user("one"), tool("a"), user("two"), tool("b"), tool("c"), user("three")];
+        expect(turnsGoing(events, 1, false)).toEqual([
+            { message: 1, tools: 2, running: false },
+            { message: 2, tools: 0, running: false },
+        ]);
+        // The last is under way while the session works.
+        expect(turnsGoing(events, 2, true)).toEqual([{ message: 2, tools: 0, running: true }]);
+    });
+
+    it("leaves out what an earlier rewind dropped already", () => {
+        const events = [user("one"), user("two"), tool("x"), rewound(1), user("three"), tool("y")];
+        expect(turnsGoing(events, 0, false)).toEqual([
+            { message: 0, tools: 0, running: false },
+            { message: 2, tools: 1, running: false },
+        ]);
+    });
+
+    it("counts tool calls and lines in words and sums", () => {
+        expect(toolsSaid(0)).toBe("No tool calls");
+        expect(toolsSaid(1)).toBe("1 tool call");
+        expect(toolsSaid(4)).toBe("4 tool calls");
+        const changes = {
+            files: [
+                { path: "a", kind: "modified" as const, added: 3, removed: 40 },
+                { path: "b.png", kind: "added" as const, added: null, removed: null },
+                { path: "c", kind: "deleted" as const, added: 0, removed: 3 },
+            ],
+            skipped: [],
+            ended: true,
+        };
+        expect(linesChanged(changes)).toEqual({ added: 3, removed: 43 });
+    });
+
+    it("quotes the whole message as typed, its files apart", () => {
+        const long =
+            "First line\nsecond line, which is long enough to be cut where it is only named";
+        expect(messageTyped([user(long)], 0)).toBe(long);
+        expect(messageTyped([], 0)).toBe("");
+    });
+
+    it("shows a message's pastes as tokens without keeping them for the box", () => {
+        const sent = "Read this:\n<pasted_text_4>\none\ntwo\nthree\n</pasted_text_4>\nthanks";
+        const shown = "Read this:\n[Pasted text #4 +3 lines]\nthanks";
+        // Drawn again and again, as each event redraws the dialog, it says the same.
+        expect(messageTyped([user(sent)], 0)).toBe(shown);
+        expect(messageTyped([user(sent)], 0)).toBe(shown);
+        // The window's own store of pastes knows nothing of it.
+        expect(expandTokens(shown)).toBe(shown);
+    });
+
+    it("says what taking the files back does, and when nothing differs", () => {
+        expect(filesSaid(0)).toBe("No file differs from how it was before this message.");
+        expect(filesSaid(1)).toBe("With the files: 1 file goes back.");
+        expect(filesSaid(4)).toBe("With the files: 4 files go back.");
+    });
+});
+
+describe("what a rewind says", () => {
+    it("counts the turns that no longer count in the style's words", () => {
+        expect(turnsCounted(3, "molt", "Molts")).toBe("3 molts");
+        expect(turnsCounted(1, "turn", "Turns")).toBe("1 turn");
+    });
+
+    it("says whether the agent resumes its own conversation or starts a new one", () => {
+        expect(resumesSaid(true, "species")).toBe(
+            "The species resumes its own conversation just before it.",
+        );
+        expect(resumesSaid(false, "agent")).toBe(
+            "The agent starts a new conversation and is told what was said up to it.",
+        );
     });
 });

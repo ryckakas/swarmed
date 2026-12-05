@@ -10,6 +10,8 @@ import {
     fliesSize,
     flights,
     NOTHING_IN_BACKGROUND,
+    statusParts,
+    statusPartsSaid,
 } from "./inBackground";
 
 describe("backgroundShown", () => {
@@ -120,5 +122,34 @@ describe("flights", () => {
 
     it("spreads the flies round the mark", () => {
         expect(flights(2).map((flight) => flight.across)).toEqual([0, -2.1]);
+    });
+});
+
+describe("statusParts", () => {
+    it("keeps the status's word alone while nothing runs in the background", () => {
+        expect(statusParts("waiting", "Needs you", null)).toEqual({
+            word: "Needs you",
+            running: null,
+        });
+        expect(statusParts("idle", "Idle", null)).toEqual({ word: "Idle", running: null });
+    });
+
+    it("says what runs after any status but idle, which it stands in for", () => {
+        const running = "1 command left running";
+        expect(statusParts("waiting", "Needs you", running)).toEqual({
+            word: "Needs you",
+            running,
+        });
+        expect(statusParts("idle", "Idle", running)).toEqual({ word: null, running });
+    });
+
+    it("joins the parts as one line", () => {
+        expect(statusPartsSaid({ word: "Needs you", running: "1 command left running" })).toBe(
+            "Needs you, 1 command left running",
+        );
+        expect(statusPartsSaid({ word: null, running: "2 sub-agents at work" })).toBe(
+            "2 sub-agents at work",
+        );
+        expect(statusPartsSaid({ word: "Idle", running: null })).toBe("Idle");
     });
 });

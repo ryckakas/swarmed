@@ -40,7 +40,7 @@ import {
 import { newVersion, updateLine } from "../updates";
 import { useNow } from "../useNow";
 import { useWords } from "../useWords";
-import { type Words, withArticle, wordsFor } from "../wording";
+import { capitalized, type Words, withArticle, wordsFor } from "../wording";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
 import {
@@ -85,7 +85,7 @@ export function Sidebar() {
     return (
         <nav
             className="sidebar"
-            aria-label={`Projects, ${words.terms.tasks} and sessions`}
+            aria-label={`${capitalized(words.terms.repositories)}, ${words.terms.tasks} and ${words.session}s`}
             onKeyDown={moveFocus}
             onPointerDown={startDrag}
         >

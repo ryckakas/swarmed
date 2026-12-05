@@ -80,9 +80,16 @@ function write(text: string): Promise<void> {
 /**
  * The button itself. It writes the clipboard when pressed and never reads it, then says for a
  * moment whether that worked. A press takes no focus and starts no selection, so it neither
- * lets go of words selected nor brings up the Quote button.
+ * lets go of words selected nor brings up the Quote button. Where it stands among other
+ * buttons, as on a message, those decide when it shows.
  */
-function CopyButton({ text }: { text: string }) {
+export function CopyButton(props: {
+    text: string;
+    label?: string;
+    /** Standing in a row of buttons rather than floating over a block's corner. */
+    inline?: boolean;
+}) {
+    const { text, label = "Copy", inline = false } = props;
     const [said, setSaid] = useState<Said | null>(null);
     const timer = useRef<number | undefined>(undefined);
     useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -99,13 +106,16 @@ function CopyButton({ text }: { text: string }) {
         );
     };
     return (
-        <div className="copy-corner" data-said={said ?? undefined}>
+        <div
+            className={inline ? "copy-corner copy-inline" : "copy-corner"}
+            data-said={said ?? undefined}
+        >
             <output className="copy-said">{said && SAID[said]}</output>
             <button
                 type="button"
                 className="copy-button"
-                aria-label="Copy"
-                title="Copy"
+                aria-label={label}
+                title={label}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={copy}
             >

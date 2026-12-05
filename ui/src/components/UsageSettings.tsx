@@ -1,84 +1,242 @@
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { api } from "../api";
-import type { Costs, Coverage, Usage } from "../api/types";
+import type { Costs, Coverage, LimitWarnings, Settings, TurnStats } from "../api/types";
 import { placeName } from "../chats";
+import { steppedChoice } from "../choices";
+import { shownUsageTab, type UsageTab, usageTabs } from "../settingsMenu";
 import { useStore } from "../store";
 import {
-    coverageNote,
-    formatBytes,
+    coverageSaid,
+    coverageShare,
     formatCost,
-    formatCpu,
     formatUsd,
-    putAwayDetail,
-    totalBytes,
-    worktreeBytes,
-    worktreeCount,
-    worktreeGroups,
+    taskCostsSaid,
+    warningMarks,
+    warningScaleSaid,
 } from "../usage";
 import { useWords } from "../useWords";
 import { ActivityCharts } from "./ActivityCharts";
-import { CleanupSettings } from "./CleanupSettings";
-import { UsageFold } from "./UsageFold";
+import { CleanupSettings, useWhenEnded } from "./CleanupSettings";
+import { DiskSettings, useDisk } from "./DiskSettings";
+import { LIMIT_WARNINGS } from "./options";
+import { Segmented } from "./Segmented";
+import { Switch } from "./Switch";
+import { PartHead, UsageFold } from "./UsageFold";
 
 /**
- * How many worktrees of tasks not put away are listed before the rest are summed up in one
- * line. Those of tasks put away are summed up in a line of their own.
+ * Storage and activity, in five parts each a tab of its own: the usage warnings, the cost, the
+ * activity, what is on disk and the clean-up. Cost and the activity show once there are figures
+ * for them. The part on screen is kept in the store, beside the settings' tab. What is on disk
+ * is measured each time its part shows, and again when a clean-up ends, whichever part is on
+ * screen then.
  */
-const LISTED = 8;
-
-/** What Swarmed takes up on disk, and what it and its agents are using right now. */
-export function UsageSettings() {
+export function UsageSettings({ settings }: { settings: Settings }) {
     const words = useWords();
-    const report = useStore((state) => state.report);
-    const [usage, setUsage] = useState<Usage | null>(null);
-    const [measuring, setMeasuring] = useState(false);
-    const measure = () => {
-        setMeasuring(true);
-        api.usage()
-            .then(setUsage)
-            .catch(report)
-            .finally(() => setMeasuring(false));
-    };
-    // biome-ignore lint/correctness/useExhaustiveDependencies: measured once, when the settings open
-    useEffect(measure, []);
-
+    const chosen = useStore((state) => state.usageTab);
+    const run = useStore((state) => state.cleaning);
+    const costs = useCosts();
+    const stats = useStats();
+    const disk = useDisk();
+    useWhenEnded(run, disk.measure);
+    const tabs = usageTabs(words, { cost: costs !== null, activity: (stats?.length ?? 0) > 0 });
+    const tab = shownUsageTab(chosen, tabs);
     return (
-        <>
-            <CostFigures />
-            <ActivityCharts />
-            <section className="settings-group" aria-label="Storage and activity">
-                <h3>Storage and activity</h3>
-                <div className="settings-row">
-                    <p className="settings-hint">
-                        {usage
-                            ? `${formatBytes(totalBytes(usage))} on disk in all. Worktrees are your tasks' checkouts, with whatever was built in them.`
-                            : `Measuring the ${words.terms.worktrees}…`}
-                    </p>
-                    <button type="button" className="button" disabled={measuring} onClick={measure}>
-                        {measuring ? "Measuring…" : "Measure again"}
-                    </button>
-                </div>
-                {usage && <Figures usage={usage} />}
-            </section>
-            <CleanupSettings onCleaned={measure} />
-        </>
+        <div className="usage-settings">
+            <UsageTabs tabs={tabs} tab={tab} />
+            <div
+                className="usage-panel"
+                role="tabpanel"
+                id="usage-panel"
+                aria-labelledby={`usage-tab-${tab}`}
+            >
+                {tab === "warnings" && <UsageWarnings settings={settings} />}
+                {tab === "cost" && costs && <CostFigures costs={costs} />}
+                {tab === "activity" && stats && <ActivityCharts stats={stats} />}
+                {tab === "disk" && <DiskSettings disk={disk} />}
+                {tab === "cleanup" && <CleanupSettings />}
+            </div>
+        </div>
     );
 }
 
-/**
- * What the agents say their work has cost: today, this week, in all, and by task. A figure
- * some turns said no cost for says how many it covers.
- */
-function CostFigures() {
-    const words = useWords();
+/** What the agents say their work cost; `null` until read, or where it cannot be. */
+function useCosts(): Costs | null {
     const [costs, setCosts] = useState<Costs | null>(null);
     useEffect(() => {
         // Not being able to read them is no reason to interrupt the settings.
         api.costs().then(setCosts, () => undefined);
     }, []);
-    if (!costs) {
-        return null;
-    }
+    return costs;
+}
+
+/** What the sessions did, day by day; `null` until read, or where it cannot be. */
+function useStats(): TurnStats[] | null {
+    const [stats, setStats] = useState<TurnStats[] | null>(null);
+    useEffect(() => {
+        api.analytics().then(setStats, () => undefined);
+    }, []);
+    return stats;
+}
+
+/**
+ * The parts' tabs across the top, under the part's title: left and right move between them,
+ * Home and End to the ends, and only the chosen one is a Tab stop. It stays put while the part
+ * under it scrolls.
+ */
+function UsageTabs({ tabs, tab }: { tabs: [UsageTab, string][]; tab: UsageTab }) {
+    const showUsageTab = useStore((state) => state.showUsageTab);
+    const ids = tabs.map(([id]) => id);
+    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        // Up and down belong to the settings' own tabs; only these move along the row.
+        const key = event.key === "ArrowUp" || event.key === "ArrowDown" ? "" : event.key;
+        const next = ids.find((id) => id === steppedChoice(ids, tab, key));
+        if (next === undefined) {
+            return;
+        }
+        event.preventDefault();
+        showUsageTab(next);
+        document.getElementById(`usage-tab-${next}`)?.focus();
+    };
+    return (
+        <div className="usage-tabs">
+            <span className="usage-tabs-title">Storage and activity</span>
+            <div
+                className="usage-tab-list"
+                role="tablist"
+                aria-label="Storage and activity"
+                onKeyDown={onKeyDown}
+            >
+                {tabs.map(([id, label]) => (
+                    <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        id={`usage-tab-${id}`}
+                        className="usage-tab"
+                        aria-selected={id === tab}
+                        aria-controls="usage-panel"
+                        tabIndex={id === tab ? 0 : -1}
+                        onClick={() => showUsageTab(id)}
+                    >
+                        {label}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Which levels of the account's usage the notice at the top of the window says, with a scale
+ * of where they are on the way to a limit, and whether a session a limit stopped goes on by
+ * itself when it resets. With the usage figures, where someone looking for less of them would
+ * look.
+ */
+function UsageWarnings({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const extra = words.extraUsage.toLowerCase();
+    const sessions = words.sessions;
+    const session = words.session;
+    const title = `Claude Code's ${words.usageLimits.toLowerCase()}`;
+    const warnings = `${words.usage} warnings`;
+    return (
+        <section className="usage-part" aria-label={title}>
+            <PartHead title={title} />
+            <div className="usage-card">
+                <div className="usage-card-part">
+                    <div className="settings-row">
+                        <div className="usage-said">
+                            <p className="settings-label">{warnings}</p>
+                            <p className="settings-hint">
+                                Which levels of your 5-hour and weekly limits the notice at the top
+                                of the window says, in Claude Code {sessions}.
+                            </p>
+                        </div>
+                        <Segmented
+                            label={warnings}
+                            value={settings.limit_warnings}
+                            onChange={(value) =>
+                                void change(api, { limit_warnings: value as LimitWarnings })
+                            }
+                            options={LIMIT_WARNINGS}
+                        />
+                    </div>
+                    <WarningScale level={settings.limit_warnings} extra={extra} />
+                    <p className="settings-hint">
+                        Frequent: 50%, 75% and 90% used, a limit reached with {extra} paying, and a
+                        limit that stops requests. Rare: only from 90% used. None: only requests
+                        stopped. Dismissed, it stays away in every {session} until a higher level,
+                        until its window resets, or until a limit first reported since reaches a
+                        level. The coins at the top of a {session} always show how much is used.
+                    </p>
+                </div>
+                <div className="usage-card-part">
+                    <div className="settings-row">
+                        <ContinueAfterLimit settings={settings} />
+                    </div>
+                </div>
+            </div>
+        </section>
+    );
+}
+
+/** Whether a session a usage limit stopped goes on by itself once the limit resets. */
+function ContinueAfterLimit({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const session = words.session;
+    return (
+        <>
+            <div className="usage-said">
+                <p className="settings-label">Continue after a limit</p>
+                <p className="settings-hint">
+                    A {session} a {words.usage.toLowerCase()} limit stopped goes on by itself when
+                    the limit resets: Swarmed sends it “Continue where you stopped.” then, as if you
+                    had typed it. Without this, the line where the limit stopped it offers that each
+                    time. Writing to the {session}, Stop, or the clock beside it cancels it. Swarmed
+                    has to be open at the reset; one that was not sends it when it next opens.
+                    Nothing asks Claude Code for its {words.usage.toLowerCase()} to do this.
+                </p>
+            </div>
+            <Switch
+                label={`Continue a ${session} by itself when the ${words.usage.toLowerCase()} limit that stopped it resets`}
+                checked={settings.continue_after_limit}
+                onChange={(on) => void change(api, { continue_after_limit: on })}
+            />
+        </>
+    );
+}
+
+/** Where the warnings chosen speak up on the way to a limit, and the stop at its end. */
+function WarningScale({ level, extra }: { level: LimitWarnings; extra: string }) {
+    const marks = warningMarks(level);
+    return (
+        <div className="warning-scale" role="img" aria-label={warningScaleSaid(level, extra)}>
+            <div className="warning-scale-track">
+                {marks.map((at) => (
+                    <i key={at} className="warning-scale-mark" style={{ left: `${at}%` }} />
+                ))}
+                <i className="warning-scale-mark warning-scale-stop" />
+            </div>
+            <div className="warning-scale-labels" aria-hidden="true">
+                {marks.map((at) => (
+                    <span key={at} style={{ left: `${at}%` }}>
+                        {at}%
+                    </span>
+                ))}
+                <span className="warning-scale-stop">stopped</span>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * What the agents say their work has cost: today, this week and in all, each with how many of
+ * its turns said a cost; and by task, folded, the most expensive first.
+ */
+function CostFigures({ costs }: { costs: Costs }) {
+    const words = useWords();
     const turns = words.turns.toLowerCase();
     const spans: [name: string, usd: number, coverage: Coverage][] = [
         ["Today", costs.today, costs.coverage.today],
@@ -86,164 +244,64 @@ function CostFigures() {
         ["In all", costs.total, costs.coverage.total],
     ];
     return (
-        <section className="settings-group" aria-label="Cost">
-            <h3>Cost</h3>
-            <p className="settings-hint">
-                As the agents report it, at API prices. On a subscription this is what the work
-                would have cost, not what you paid. Codex, Cursor and Antigravity report no cost,
-                and Grok Build none on some sign-ins: their {turns} are left out, and a figure says
-                how many it covers.
-            </p>
-            <dl className="usage">
+        <section className="usage-part" aria-label="Cost">
+            <PartHead
+                title="Cost"
+                hint={`At API prices, as the ${words.terms.agents} report it. On a subscription, what the work would have cost, not what you paid.`}
+            />
+            <div className="cost-cards">
                 {spans.map(([name, usd, coverage]) => (
-                    <Figure key={name} name={name} detail={coverageNote(coverage, turns)}>
-                        {formatCost(usd, coverage)}
-                    </Figure>
+                    <div key={name} className="usage-card cost-card">
+                        <span className="cost-card-name">{name}</span>
+                        <span className="cost-card-figure">{formatCost(usd, coverage)}</span>
+                        <span className="share-bar" aria-hidden="true">
+                            <span
+                                className="share-bar-fill"
+                                style={{ width: `${coverageShare(coverage) * 100}%` }}
+                            />
+                        </span>
+                        <span className="settings-hint">{coverageSaid(coverage, turns)}</span>
+                    </div>
                 ))}
-                {costs.tasks.map((task) => (
-                    <Figure
-                        key={`${task.project}/${task.task}`}
-                        name={`${placeName(task.project, words)} / ${task.task}`}
-                        detail={words.terms.task}
-                    >
-                        {formatUsd(task.usd)}
-                    </Figure>
-                ))}
-            </dl>
+            </div>
+            {costs.tasks.length > 0 && <TaskCosts tasks={costs.tasks} />}
+            <p className="settings-hint">
+                Codex, Cursor and Antigravity report no cost, and Grok Build none on some sign-ins:
+                their {turns} are left out, and a figure says how many it covers.
+            </p>
         </section>
     );
 }
 
-/**
- * The figures measured: what Swarmed keeps, then the worktrees folded under one line with
- * their total, then what removals left and what runs now. Folded, the worktrees' line still
- * says how many there are and what they take up together.
- */
-function Figures({ usage }: { usage: Usage }) {
+/** The cost by task, each beside a bar of it, its repository named, folded under their sum. */
+function TaskCosts({ tasks }: { tasks: Costs["tasks"] }) {
     const words = useWords();
+    const most = Math.max(...tasks.map((task) => task.usd));
     return (
-        <>
-            <KeptFigures usage={usage} />
-            {usage.worktrees.length > 0 && (
-                <UsageFold
-                    name={`Storage by ${words.terms.worktree}`}
-                    detail={worktreeCount(usage.worktrees, words.terms)}
-                    figure={formatBytes(worktreeBytes(usage.worktrees))}
-                >
-                    <WorktreeFigures worktrees={usage.worktrees} />
-                </UsageFold>
-            )}
-            <RemovedAndRunning usage={usage} />
-        </>
-    );
-}
-
-/** What Swarmed keeps in its data directory. */
-function KeptFigures({ usage }: { usage: Usage }) {
-    const words = useWords();
-    return (
-        <dl className="usage">
-            <Figure name="Conversations" detail={`${usage.events.toLocaleString()} events`}>
-                {formatBytes(usage.database_bytes)}
-            </Figure>
-            <Figure name="Notes">{formatBytes(usage.notes_bytes)}</Figure>
-            <Figure name="Images" detail="pasted, and returned by tools">
-                {formatBytes(usage.images_bytes)}
-            </Figure>
-            <Figure name="Checkpoints" detail="what each turn changed">
-                {formatBytes(usage.checkpoints_bytes)}
-            </Figure>
-            <Figure name="Browsers" detail={`each ${words.terms.task}'s own Chrome`}>
-                {formatBytes(usage.browsers_bytes)}
-            </Figure>
-            {usage.repolore_bytes > 0 && (
-                <Figure name="repolore" detail="the built-in's settings and index">
-                    {formatBytes(usage.repolore_bytes)}
-                </Figure>
-            )}
-        </dl>
-    );
-}
-
-/** The worktrees one by one, then the rest summed up, then those of tasks put away. */
-function WorktreeFigures({ worktrees }: { worktrees: Usage["worktrees"] }) {
-    const words = useWords();
-    const { listed, rest, putAway } = worktreeGroups(worktrees, LISTED);
-    return (
-        <dl className="usage">
-            {listed.map((worktree) => (
-                <Figure
-                    key={worktree.path}
-                    name={`${placeName(worktree.project, words)} / ${worktree.task}`}
-                    detail={words.terms.worktree}
-                >
-                    {worktree.bytes === null ? "not measured" : formatBytes(worktree.bytes)}
-                </Figure>
-            ))}
-            {rest.length > 0 && (
-                <Figure name={`${rest.length} more ${words.terms.worktrees}`}>
-                    {formatBytes(worktreeBytes(rest))}
-                </Figure>
-            )}
-            {putAway.length > 0 && (
-                <Figure
-                    name={`Put away ${words.terms.tasks}`}
-                    detail={putAwayDetail(putAway, words.terms)}
-                >
-                    {formatBytes(worktreeBytes(putAway))}
-                </Figure>
-            )}
-        </dl>
-    );
-}
-
-/** What removals left behind, and what Swarmed and its agents use right now. */
-function RemovedAndRunning({ usage }: { usage: Usage }) {
-    const words = useWords();
-    return (
-        <dl className="usage">
-            {usage.removed_bytes > 0 && (
-                <Figure
-                    name={`Removed ${words.terms.tasks}`}
-                    detail={`${words.terms.worktrees} not deleted yet, or that could not be`}
-                >
-                    {formatBytes(usage.removed_bytes)}
-                </Figure>
-            )}
-            <Figure
-                name="Running now"
-                detail={`Swarmed and what it started, ${usage.running.processes} processes`}
+        <div className="usage-card">
+            <UsageFold
+                name={`Cost per ${words.terms.task}`}
+                detail={taskCostsSaid(tasks, words.terms)}
             >
-                {formatBytes(usage.running.memory_bytes)}, {formatCpu(usage.running.cpu_percent)} of
-                a core
-            </Figure>
-            {usage.sessions.map((session) => (
-                <Figure
-                    key={session.session_id}
-                    name={session.title || words.untitled}
-                    detail={words.terms.agent}
-                >
-                    {formatBytes(session.memory_bytes)}, {formatCpu(session.cpu_percent)}
-                </Figure>
-            ))}
-        </dl>
-    );
-}
-
-interface FigureProps {
-    name: string;
-    detail?: string | null;
-    children: React.ReactNode;
-}
-
-function Figure({ name, detail, children }: FigureProps) {
-    return (
-        <div className="usage-row">
-            <dt>
-                <span className="usage-name">{name}</span>
-                {detail && <span className="usage-detail">{detail}</span>}
-            </dt>
-            <dd>{children}</dd>
+                <ul className="bar-list">
+                    {tasks.map((task) => (
+                        <li key={`${task.project}/${task.task}`} className="bar-row">
+                            <span className="bar-name">
+                                {placeName(task.project, words)} / {task.task}
+                                <span className="bar-kind">{words.terms.task}</span>
+                            </span>
+                            <span className="share-bar" aria-hidden="true">
+                                <span
+                                    className="share-bar-fill"
+                                    data-tone="lilac"
+                                    style={{ width: `${most > 0 ? (task.usd / most) * 100 : 0}%` }}
+                                />
+                            </span>
+                            <span className="bar-figure">{formatUsd(task.usd)}</span>
+                        </li>
+                    ))}
+                </ul>
+            </UsageFold>
         </div>
     );
 }

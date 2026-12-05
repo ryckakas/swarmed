@@ -66,6 +66,7 @@ import {
 import type { ScheduleAsk } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
+import type { SettingsTab, UsageTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
@@ -89,28 +90,6 @@ import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
 import type { WatchAsk } from "./watches";
-
-/** The parts the settings are divided into, in the order their tabs are listed. */
-export const SETTINGS_TABS = [
-    ["appearance", "Appearance"],
-    ["sessions", "Sessions"],
-    ["rules", "Rules"],
-    ["status", "Status line"],
-    ["agents", "Agents"],
-    ["skills", "Skills"],
-    ["prompts", "Prompts"],
-    ["actions", "Actions"],
-    ["terminal", "Terminal"],
-    ["mcp", "MCP servers"],
-    ["keys", "API keys"],
-    ["usage", "Storage and activity"],
-    ["shortcuts", "Keyboard shortcuts"],
-    // Only in the swarm's styles: the plain words need no dictionary.
-    ["dictionary", "Swarm dictionary"],
-    ["about", "About"],
-] as const;
-
-export type SettingsTab = (typeof SETTINGS_TABS)[number][0];
 
 /** What can be shown over the window, from the menu bar or a shortcut, and closed again. */
 export type Banner = "about" | "shortcuts";
@@ -536,6 +515,9 @@ interface State {
     settingsTab: SettingsTab;
     /** Shows or hides the settings; opening can name the part to show. */
     showSettings(open: boolean, tab?: SettingsTab): void;
+    /** The part of Storage and activity on screen, or shown last. */
+    usageTab: UsageTab;
+    showUsageTab(tab: UsageTab): void;
     /** Gives a session a new title. The tree follows when the app confirms it. */
     rename(api: Api, sessionId: number, title: string): Promise<void>;
     /** The repository or task the user asked to remove, until they confirm or think again. */
@@ -1770,6 +1752,8 @@ export const useStore = create<State>((set, get) => ({
     settingsTab: "appearance",
     showSettings: (open, tab) =>
         set((state) => ({ settingsOpen: open, settingsTab: tab ?? state.settingsTab })),
+    usageTab: "warnings",
+    showUsageTab: (usageTab) => set({ usageTab }),
     rename: (api, sessionId, title) =>
         reporting(async () => {
             await api.sessionRename(sessionId, title);

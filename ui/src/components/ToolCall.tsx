@@ -1,7 +1,8 @@
-import { type MouseEvent, memo, useState } from "react";
+import { type MouseEvent, memo, type ReactNode, useState } from "react";
 import { api } from "../api";
 import { shownHtml } from "../htmlview";
 import { useStore } from "../store";
+import { type ToolIconKind, toolIcon } from "../toolIcons";
 import {
     imagesOf,
     mayGoToBackground,
@@ -17,12 +18,42 @@ import {
 import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
 import { HtmlView } from "./HtmlView";
+import { GlobeIcon, SearchIcon, TerminalIcon } from "./IconButton";
 import { Markdown } from "./Markdown";
 import { Thought } from "./Thought";
 import { ToolImages } from "./ToolImages";
 
 /** What a call's line says once the work it waited on was moved to the background. */
 const MOVED = "moved to the background";
+
+/** Each kind of tool's icon (`toolIcon`): a terminal, a page, a pencil, a magnifier and so on. */
+const TOOL_ICONS: Record<ToolIconKind, ReactNode> = {
+    terminal: <TerminalIcon />,
+    read: <path d="M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13" />,
+    edit: <path d="M10.5 2.5l3 3-8 8H2.5v-3zM9 4l3 3" />,
+    search: <SearchIcon />,
+    web: <GlobeIcon />,
+    agent: (
+        <>
+            <circle cx="8" cy="5.5" r="3" />
+            <path d="M2.5 14c0-3 2.5-4.5 5.5-4.5s5.5 1.5 5.5 4.5" />
+        </>
+    ),
+    list: <path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.5 4h.5M2.5 8h.5M2.5 12h.5" />,
+    server: <path d="M6 1.5v3M10 1.5v3M4.5 4.5h7v3a3.5 3.5 0 0 1-7 0zM8 11v3.5" />,
+    tool: (
+        <path d="M10.2 2.2a3.2 3.2 0 0 0-3 4.3L2.5 11.2l2.3 2.3 4.7-4.7a3.2 3.2 0 0 0 4.3-3l-2 2-2-.6-.6-2z" />
+    ),
+};
+
+/** The icon of what a tool does, by its name, before its line's words. */
+function ToolIcon({ name }: { name: string }) {
+    return (
+        <svg className="tool-icon" viewBox="0 0 16 16" aria-hidden="true">
+            {TOOL_ICONS[toolIcon(name)]}
+        </svg>
+    );
+}
 
 interface CallProps extends ToolShown {
     /** The session the call was made in, whose images it returned are read from it. */
@@ -65,6 +96,7 @@ export const ToolCall = memo(function ToolCall(call: CallProps) {
                 onToggle={(event) => event.currentTarget.open && setOpened(true)}
             >
                 <summary>
+                    <ToolIcon name={name} />
                     <ToolLabel name={name} input={input} />
                     {offered && <SendToBackground sessionId={sendsFrom} callId={id} />}
                     {state !== "done" && <span className="tool-state">{state}</span>}
@@ -205,6 +237,7 @@ export const ToolRun = memo(function ToolRun({ calls, steps, sessionId, sendsFro
                 onToggle={(event) => toggled(event.currentTarget.open)}
             >
                 <summary>
+                    <ToolIcon name={last.name} />
                     <span className="tool-run-count">
                         {count === 1 ? "1 tool call" : `${count} tool calls`}
                     </span>
@@ -215,6 +248,14 @@ export const ToolRun = memo(function ToolRun({ calls, steps, sessionId, sendsFro
                     )}
                     {running && <span className="tool-state">running</span>}
                     {!running && last.moved && <span className="tool-state">{MOVED}</span>}
+                    {state === "done" && !last.moved && (
+                        <span className="tool-state tool-done-chip">
+                            <svg viewBox="0 0 10 10" aria-hidden="true">
+                                <path d="M2 5.2l2 2 4-4.4" />
+                            </svg>
+                            Done
+                        </span>
+                    )}
                 </summary>
                 {opened && (
                     <RunSteps

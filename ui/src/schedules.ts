@@ -109,7 +109,15 @@ export function daysSaid(days: Weekday[]): string {
         .join(", ");
 }
 
-/** When a schedule runs, in words: "Once, Tue 1 Dec 09:00", "Every 6 hours", "Daily at 09:00". */
+/** Whether days are exactly Monday to Friday, which alone are called weekdays. */
+function workweek(days: Weekday[]): boolean {
+    return days.length === WORKDAYS.length && WORKDAYS.every((day) => days.includes(day));
+}
+
+/**
+ * When a schedule runs, in words: "Once, Tue 1 Dec 09:00", "Every 6 hours", "Daily at 09:00",
+ * "Weekdays at 09:00" for Monday to Friday and the days otherwise, "Mon, Wed at 09:00".
+ */
 export function ruleSaid(rule: ScheduleRule, now: Date): string {
     switch (rule.kind) {
         case "once":
@@ -119,7 +127,7 @@ export function ruleSaid(rule: ScheduleRule, now: Date): string {
         case "daily":
             return `Daily at ${rule.time}`;
         case "weekdays":
-            return `Weekdays ${daysSaid(rule.days)} at ${rule.time}`;
+            return `${workweek(rule.days) ? "Weekdays" : daysSaid(rule.days)} at ${rule.time}`;
     }
 }
 
@@ -132,6 +140,11 @@ export function nextSaid(schedule: Schedule, now: Date): string {
         return `Next ${whenSaid(schedule.next_at, now)}`;
     }
     return schedule.rule.kind === "once" ? "Not again: it ran once" : "No next run";
+}
+
+/** When a schedule runs and when next, on one line: "Weekdays at 09:00 · Next Mon 7 Dec 09:00". */
+export function timesSaid(schedule: Schedule, now: Date): string {
+    return `${ruleSaid(schedule.rule, now)} · ${nextSaid(schedule, now)}`;
 }
 
 /** How a schedule's last run went, in words: "Last today 09:00: Sent"; `null` before any. */

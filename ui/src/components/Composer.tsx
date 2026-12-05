@@ -465,6 +465,7 @@ function SessionPickers({ session }: { session: Session }) {
                 value={model ?? ""}
                 onChange={(value) => void configure(api, id, { ...current, model: value || null })}
                 options={modelChoices(agent, model, words)}
+                className="model-picker"
             />
             {/* Changing it restarts the agent between turns. */}
             {takesEffort(session.agent) && (

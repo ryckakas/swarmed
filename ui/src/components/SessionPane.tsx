@@ -6,6 +6,7 @@ import { isSwarm } from "../appearance";
 import { artifactName, artifactsOf } from "../artifacts";
 import { placeName } from "../chats";
 import { writtenHotkey } from "../hotkeys";
+import { statusPartsSaid } from "../inBackground";
 import { sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { scrollKey } from "../scrollSpot";
@@ -37,7 +38,7 @@ import { SessionRole } from "./Role";
 import { SessionTitle } from "./SessionTitle";
 import { SetupPanel } from "./SetupPanel";
 import { StatusLine } from "./StatusLine";
-import { Egg, StatusMark, useStatusLabel } from "./StatusMark";
+import { Egg, StatusMark, useStatusParts } from "./StatusMark";
 import { SubAgentPane } from "./SubAgentPane";
 import { Transcript } from "./Transcript";
 import { UsageButton } from "./UsageButton";
@@ -419,18 +420,39 @@ function SnoozedUntil({ session }: { session: Session }) {
     );
 }
 
-/** The session's status in a mark and in words, which always say the same. */
+/**
+ * The session's status in a mark and in words, which always say the same, as two chips: the
+ * status, then what it left running in the background with a dot that pulses while it runs.
+ * Idle with something running says only what runs, beside the mark that shows it.
+ */
 function StatusWords({ session }: { session: Session }) {
-    const status = useStatusLabel(session.status, session.unread, session.background);
+    const parts = useStatusParts(session.status, session.unread, session.background);
+    const mark = (
+        <StatusMark
+            status={session.status}
+            unread={session.unread}
+            background={session.background}
+            label={statusPartsSaid(parts)}
+        />
+    );
     return (
-        <p className={`session-status status-${session.status}`}>
-            <StatusMark
-                status={session.status}
-                unread={session.unread}
-                background={session.background}
-                label={status}
-            />
-            {status}
+        <p className="session-statuses">
+            {parts.word !== null && (
+                <span className={`session-status status-${session.status}`}>
+                    {mark}
+                    {parts.word}
+                </span>
+            )}
+            {parts.running !== null && (
+                <span className="session-status session-running">
+                    {parts.word === null ? (
+                        mark
+                    ) : (
+                        <span className="session-running-dot" aria-hidden="true" />
+                    )}
+                    {parts.running}
+                </span>
+            )}
         </p>
     );
 }

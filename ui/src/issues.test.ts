@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, Project, Session, Task } from "./api/types";
+import type { Issue, IssueDetail, Project, Session, Task } from "./api/types";
 import { CHATS } from "./chats";
 import {
     ageOf,
+    authorLetter,
     FIRST_FILTER,
-    issueLine,
+    issueCount,
     issueLink,
+    issueOpened,
     issuePrompt,
     issueSaid,
     issuesCloseBeside,
     issuesRepository,
+    issueTasks,
+    issueWhoAndWhen,
+    labelTone,
     shownIssues,
     withIssuePrompt,
 } from "./issues";
@@ -119,20 +124,83 @@ describe("issuesRepository", () => {
     });
 });
 
-describe("issueLine", () => {
-    it("says the number, state, author, labels and age", () => {
+describe("issueWhoAndWhen", () => {
+    it("says the author and when it changed, leaving number, labels and state to the row", () => {
         const closed = issue(9, "Old", {
             state: "closed",
-            labels: ["bug", "ui"],
+            labels: ["bug"],
             updated_at: new Date((NOW - 3 * DAY) * 1000).toISOString(),
         });
-        expect(issueLine(closed, NOW)).toBe("#9 · closed · by sam · bug, ui · changed 3 days ago");
+        expect(issueWhoAndWhen(closed, NOW)).toBe("sam · changed 3 days ago");
     });
 
     it("leaves out what it does not know", () => {
-        const bare = issue(9, "Bare", { author: "", updated_at: "" });
-        expect(issueLine(bare, NOW)).toBe("#9");
+        expect(issueWhoAndWhen(issue(9, "Gone", { author: "" }), NOW)).toBe("changed yesterday");
+        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toBeNull();
         expect(ageOf("not a time", NOW)).toBeNull();
+    });
+});
+
+describe("issueOpened", () => {
+    const detail = (more: Partial<IssueDetail>): IssueDetail => ({
+        ...issue(9, "Old"),
+        created_at: new Date((NOW - 2 * DAY) * 1000).toISOString(),
+        body: "",
+        comments: [],
+        ...more,
+    });
+
+    it("says who opened it and when", () => {
+        expect(issueOpened(detail({}), NOW)).toBe("opened by sam 2 days ago");
+    });
+
+    it("names an account that is gone, and leaves out a time it was not given", () => {
+        expect(issueOpened(detail({ author: "", created_at: "" }), NOW)).toBe(
+            "opened by a deleted account",
+        );
+    });
+});
+
+describe("labelTone", () => {
+    it("colours a label by what it means, whatever its case", () => {
+        expect(labelTone("bug")).toBe("clay");
+        expect(labelTone("Enhancement")).toBe("sky");
+        expect(labelTone("good first issue")).toBe("moss");
+    });
+
+    it("only outlines any other label", () => {
+        expect(labelTone("invoices")).toBe("outline");
+        expect(labelTone("bugfix")).toBe("outline");
+    });
+});
+
+describe("issueCount", () => {
+    it("says a count under the limit as it is, and one at it as possibly more", () => {
+        expect(issueCount(6, 50)).toBe("6");
+        expect(issueCount(0, 50)).toBe("0");
+        expect(issueCount(50, 50)).toBe("50+");
+    });
+});
+
+describe("authorLetter", () => {
+    it("draws an author as the first letter of their login", () => {
+        expect(authorLetter("mira")).toBe("M");
+        expect(authorLetter("")).toBe("?");
+    });
+});
+
+describe("issueTasks", () => {
+    const task = (name: string, issueOf: number | null, archived = false) =>
+        ({ name, issue: issueOf, archived, sessions: [] }) as unknown as Task;
+    const project = {
+        name: "storefront",
+        tasks: [task("shop-142", 142), task("old-142", 142, true), task("other", 7)],
+    } as Project;
+
+    it("finds the tasks started for an issue, leaving out removed ones", () => {
+        expect(issueTasks(project, 142).map((one) => one.name)).toEqual(["shop-142"]);
+        expect(issueTasks(project, 1)).toEqual([]);
+        expect(issueTasks(undefined, 142)).toEqual([]);
     });
 });
 

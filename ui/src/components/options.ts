@@ -266,7 +266,7 @@ export const MATH_SHOWN: [MathShown, string][] = [
 /** Which levels of the account's usage the notice at the top of the window says. */
 export const LIMIT_WARNINGS: [LimitWarnings, string][] = [
     ["frequent", "Frequent"],
-    ["rare", "Rare, from 90% used"],
+    ["rare", "Rare"],
     ["none", "None"],
 ];
 

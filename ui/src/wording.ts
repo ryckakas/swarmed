@@ -85,6 +85,8 @@ export interface Words {
     /** One way of setting a task up, and several of them. */
     environment: string;
     environments: string;
+    /** The short word before the environment chosen on the new-task screen's chip. */
+    environmentShort: string;
     /** How a turn's end reads: one that finished, and one that was stopped or failed. */
     turnDone: string;
     turnStopped: string;
@@ -153,12 +155,16 @@ export interface Words {
     /** The user's preferences: the button and window, and a pointer to it. */
     settings: string;
     installInSettings: string;
+    /** The headings the settings' tabs are grouped under: how it looks, the work, this machine. */
+    settingsGroups: { look: string; work: string; machine: string };
     /** The list of keyboard shortcuts. */
     shortcuts: string;
     /** The button that adds one of the user's own buttons. */
     addAction: string;
     /** A session, in the middle of a sentence: "a new session", "in any session". */
     session: string;
+    /** Several sessions, in the middle of a sentence: "in Claude Code sessions". */
+    sessions: string;
     /** A session by its number, at the start of a line or alone. */
     sessionNumbered: (id: number) => string;
     /** What a session that has no title yet is called. */
@@ -228,6 +234,11 @@ export interface Words {
     /** What a chat is, and starting a task in a repository that carries on from one. */
     chat: string;
     carryOn: string;
+    /**
+     * The heading of the sessions the new-task screen offers to go back to: not "Carry on",
+     * which is moving a chat into a repository.
+     */
+    pickUp: string;
     /** The picker that runs a new task's prompt on another agent too. */
     alsoRunOn: string;
     /** A task set up with no environment: the repository's own setup. */
@@ -268,8 +279,10 @@ export interface Words {
     nothingWaits: string;
     /** The search box's placeholder. */
     searchPlaceholder: string;
-    /** What the activity charts count a turn as. */
+    /** What the activity charts count a turn as, and one of them. */
     turns: string;
+    /** A turn, in the middle of a sentence: "Stop the turn". */
+    turn: string;
     /** A stack's button while it starts. */
     stackStarting: string;
     /**
@@ -367,6 +380,7 @@ const PLAIN: Words = {
     closeAsk: "Close this session?",
     environment: "Environment",
     environments: "Environments",
+    environmentShort: "Environment",
     turnDone: "Turn finished",
     turnStopped: "Turn stopped",
     stack: { stopped: "Stack stopped", starting: "Stack starting", running: "Stack running" },
@@ -413,9 +427,11 @@ const PLAIN: Words = {
     },
     settings: "Settings",
     installInSettings: "Install it in Settings",
+    settingsGroups: { look: "Look", work: "Sessions and agents", machine: "This machine" },
     shortcuts: "Keyboard shortcuts",
     addAction: "Add an action",
     session: "session",
+    sessions: "sessions",
     sessionNumbered: (id) => `Session ${id}`,
     untitled: "New session",
     startedBy: (id) => `Started by session ${id}`,
@@ -461,6 +477,7 @@ const PLAIN: Words = {
     chats: "General",
     chat: "chat",
     carryOn: "Carry on in a repository",
+    pickUp: "Pick up where you left off",
     alsoRunOn: "Also run on…",
     ownSetup: "Repository's own setup",
     readingChanges: "Reading the changes…",
@@ -488,6 +505,7 @@ const PLAIN: Words = {
     nothingWaits: "Nothing waits for you.",
     searchPlaceholder: "Search what was said, in any session",
     turns: "Turns",
+    turn: "turn",
     stackStarting: "Starting…",
     terms: {
         repository: "repository",
@@ -551,6 +569,7 @@ const SWARM: Words = {
     closeAsk: "Terminate this spawn?",
     environment: "Spawning pool",
     environments: "Spawning pools",
+    environmentShort: "Pool",
     turnDone: "Molt complete",
     turnStopped: "Molt cut short",
     stack: { stopped: "Pool dormant", starting: "Pool gestating", running: "Pool thriving" },
@@ -599,9 +618,11 @@ const SWARM: Words = {
     },
     settings: "Evolution Chamber",
     installInSettings: "Install it in the Evolution Chamber",
+    settingsGroups: { look: "Look", work: "The swarm", machine: "This machine" },
     shortcuts: "Reflexes",
     addAction: "Add an instinct",
     session: "spawn",
+    sessions: "spawns",
     sessionNumbered: (id) => `Spawn ${id}`,
     untitled: "New spawn",
     startedBy: (id) => `Sent out by spawn ${id}`,
@@ -660,6 +681,7 @@ const SWARM: Words = {
     showSessions: "Show this task's spawns",
     hideSessions: "Hide its spawns",
     turns: "Molts",
+    turn: "molt",
     stackStarting: "Waking…",
 };
 
@@ -743,6 +765,17 @@ export function wordsFor(style: Style | undefined): Words {
 /** A word as a label starts: "worktree" as "Worktree". Names such as "MCP servers" stay as they are. */
 export function capitalized(word: string): string {
     return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * A sentence as it goes on after a colon: "Takes this…" as "takes this…". A word written in
+ * capitals throughout, such as "MCP", stays as it is.
+ */
+export function uncapitalized(sentence: string): string {
+    const first = sentence.split(" ")[0] ?? "";
+    return first.length > 1 && first === first.toUpperCase()
+        ? sentence
+        : sentence.charAt(0).toLowerCase() + sentence.slice(1);
 }
 
 /** One of the swarm's words, the plain word it stands for, and what that is, in plain words. */

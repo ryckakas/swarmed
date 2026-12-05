@@ -1,6 +1,7 @@
 import {
     type CSSProperties,
     type KeyboardEvent,
+    type ReactNode,
     type RefObject,
     useId,
     useLayoutEffect,
@@ -46,6 +47,8 @@ export interface AutocompleteProps {
     /** What the empty search box says. */
     placeholder?: string;
     says?: AutocompleteSays;
+    /** What the closed chip shows in place of the choice's label, such as `PickerFace`. */
+    face?: ReactNode;
 }
 
 /**
@@ -93,7 +96,7 @@ export function Autocomplete(props: AutocompleteProps) {
                     }
                 }}
             >
-                {shown}
+                {props.face ?? shown}
             </button>
             {open && <ChoiceList {...props} chip={chip} onChoose={choose} onClose={close} />}
         </span>

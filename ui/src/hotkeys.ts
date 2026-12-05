@@ -253,8 +253,23 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
         label: "Open a menu you can search by typing, such as New task's branch, or go down in it",
     },
     { keys: "enter", label: "Choose the highlighted entry of a menu you search by typing" },
+    { keys: "arrowright", label: "Next choice in a row of choices, such as the text size" },
+    { keys: "arrowdown", label: "Next choice in a row of choices, as → does" },
+    { keys: "arrowleft", label: "Previous choice in a row of choices" },
+    { keys: "arrowup", label: "Previous choice in a row of choices, as ← does" },
+    { keys: "home", label: "First choice in a row of choices" },
+    { keys: "end", label: "Last choice in a row of choices" },
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
 ];
+
+/**
+ * One part of a line of keys under something: the keys, each as it is written ("⌘↩"), any one
+ * of which does it, then what they do; words alone where `keys` is empty.
+ */
+export interface KeyHint {
+    keys: string[];
+    does: string;
+}
 
 /** What of a key press decides which shortcut it is. */
 export interface KeyPress {

@@ -1,4 +1,4 @@
-import type { AgentEvent } from "./api/types";
+import type { AgentEvent, TurnChanges } from "./api/types";
 import { typedAgain } from "./githubMentions";
 import { nothingWritten, tokensAgain } from "./pastes";
 import { type Draft, isEmpty } from "./sending";
@@ -109,11 +109,125 @@ export function rewoundSaid(named: string, files: boolean, putBack: boolean): st
     return `${what} to before ${before}.${back}`;
 }
 
-/** What a rewind's line says of commits made since, which stay on the branch. */
-export function commitsSaid(commits: number | null | undefined): string | null {
+/** How a commit and a branch are called, in the style's words. */
+export interface CommitTerms {
+    commit: string;
+    commits: string;
+    branch: string;
+}
+
+const PLAIN_TERMS: CommitTerms = { commit: "commit", commits: "commits", branch: "branch" };
+
+/**
+ * What a rewind's line says of commits made since, which stay on the branch, in the style's
+ * words (`terms`): "1 seal made since stays on the strain".
+ */
+export function commitsSaid(
+    commits: number | null | undefined,
+    terms: CommitTerms = PLAIN_TERMS,
+): string | null {
     if (!commits) {
         return null;
     }
-    const made = commits === 1 ? "1 commit made since stays" : `${commits} commits made since stay`;
-    return `${made} on the branch: only the files went back.`;
+    const made =
+        commits === 1
+            ? `1 ${terms.commit} made since stays`
+            : `${commits} ${terms.commits} made since stay`;
+    return `${made} on the ${terms.branch}: only the files went back.`;
+}
+
+/** A turn that taking the session back would drop, as "What goes" lists it. */
+export interface TurnGoing {
+    /** The number of the message that began it, counting from 0 every message sent. */
+    message: number;
+    /** How many tools the agent called in it. */
+    tools: number;
+    /** Whether it is still under way. */
+    running: boolean;
+}
+
+/**
+ * The turns taking the session back to before message `message` drops: that message's and each
+ * one's after it that still counts, with how many tools the agent called in it. The last is under
+ * way while the session works or waits (`busy`).
+ */
+export function turnsGoing(events: AgentEvent[], message: number, busy: boolean): TurnGoing[] {
+    const dropped = droppedRanges(events);
+    const turns: TurnGoing[] = [];
+    let number = -1;
+    events.forEach((event, at) => {
+        if (event.type === "user_message") {
+            number += 1;
+            const counts = !dropped.some(([start, end]) => at >= start && at < end);
+            if (counts && number >= message) {
+                turns.push({ message: number, tools: 0, running: false });
+            }
+            return;
+        }
+        const current = turns.at(-1);
+        if (event.type === "tool_use" && current?.message === number) {
+            current.tools += 1;
+        }
+    });
+    const last = turns.at(-1);
+    return busy && last ? [...turns.slice(0, -1), { ...last, running: true }] : turns;
+}
+
+/** How many tools were called, in words: "4 tool calls". */
+export function toolsSaid(tools: number): string {
+    if (tools === 0) {
+        return "No tool calls";
+    }
+    return tools === 1 ? "1 tool call" : `${tools} tool calls`;
+}
+
+/** Lines added and removed in all. */
+export interface Lines {
+    added: number;
+    removed: number;
+}
+
+/** The lines a turn added and removed, its binary and very large files aside. */
+export function linesChanged(changes: TurnChanges): Lines {
+    return changes.files.reduce(
+        (sum, file) => ({
+            added: sum.added + (file.added ?? 0),
+            removed: sum.removed + (file.removed ?? 0),
+        }),
+        { added: 0, removed: 0 },
+    );
+}
+
+/**
+ * The whole of message number `number` as the user typed it, its files apart; empty if none.
+ * Only shown, never put back in the box: its pastes are read into a store of its own, so that
+ * drawing it again leaves the box's pastes and their numbers alone.
+ */
+export function messageTyped(events: AgentEvent[], number: number): string {
+    const sent = messageSent(events, number);
+    if (sent === null) {
+        return "";
+    }
+    const { text } = splitFiles(sent);
+    return tokensAgain(typedAgain(text), nothingWritten());
+}
+
+/** What taking the files back too would do, over the files it names: "With the files: 4 files go back." */
+export function filesSaid(count: number): string {
+    if (count === 0) {
+        return "No file differs from how it was before this message.";
+    }
+    return `With the files: ${count === 1 ? "1 file goes" : `${count} files go`} back.`;
+}
+
+/** A number of turns in the style's words for one and several: "1 molt", "3 molts". */
+export function turnsCounted(count: number, turn: string, turns: string): string {
+    return `${count} ${count === 1 ? turn : turns.toLowerCase()}`;
+}
+
+/** Whether the agent goes on in its own conversation after a rewind, in a sentence. */
+export function resumesSaid(resumes: boolean, agent: string): string {
+    return resumes
+        ? `The ${agent} resumes its own conversation just before it.`
+        : `The ${agent} starts a new conversation and is told what was said up to it.`;
 }

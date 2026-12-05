@@ -42,7 +42,7 @@
 }
 
 /* The settings show each palette in its own colours: quiet ones included. */
-:root[data-layout="senior"] .palette {
+:root[data-layout="senior"] .palette-preview {
     --line: color-mix(in srgb, var(--text) 26%, var(--dusk));
 }
 
@@ -85,10 +85,41 @@
     .pull-mark,
     .pull-failure-mark,
     .permission-icon,
+    .question-step-tick,
+    .question-mark,
+    .question-own-icon,
+    .merge-fact-mark,
+    .merge-branch-icon,
+    .merge-into,
+    .merge-auto-on-dot,
+    .merge-refused-icon,
+    .rewind-refused-icon,
+    .rewind-stop-icon,
     .copy-button svg,
     .schedules-button svg,
     .new-task-button svg,
-    .sidebar-bottom-button svg
+    .sidebar-bottom-button svg,
+    .dialog-icon,
+    .check-icon,
+    .pull-number-mark,
+    .find-box-icon,
+    .issue-link svg,
+    .pill-dot,
+    .session-running-dot,
+    .tool-icon,
+    .tool-done-chip svg,
+    .picker-icon,
+    .picker-face-icon,
+    .new-task-section-icon,
+    .issue-state-icon,
+    .box-chip > svg,
+    .settings-tab-icon,
+    .button-icon,
+    .disk-swatch,
+    .running-dot,
+    .measuring-dot,
+    .schedule-dot,
+    .watch-started-icon
 ) {
     zoom: var(--icon-zoom, 1);
 }
@@ -106,13 +137,18 @@
     .icon-button,
     .icon-picker,
     .round-button,
+    .title-rename,
+    .said-action,
+    .pull-github,
     .status-toggle,
     .status-piece-move,
     .publish-write,
     .queue-send,
     .queue-remove,
     .file-chip button,
-    .model-remove
+    .box-chip-remove,
+    .model-remove,
+    .switch
 ) {
     zoom: var(--button-zoom, 1);
 }
@@ -236,60 +272,6 @@
 :root[data-layout="senior"] .status-text {
     flex-wrap: wrap;
     row-gap: var(--space-1);
-}
-
-/* The choice of layout itself, in the settings: each card set in what it stands for. */
-
-.layouts {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
-}
-
-.layout-choice {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    column-gap: var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--dusk);
-    color: var(--text);
-    font: inherit;
-    text-align: left;
-}
-
-.layout-choice[aria-checked="true"] {
-    border-color: var(--focus);
-    box-shadow: 0 0 0 1px var(--focus);
-}
-
-.layout-sample {
-    grid-row: span 2;
-    width: 2.2em;
-    color: var(--bright);
-    font-size: 0.8125rem;
-    font-weight: 700;
-    text-align: center;
-}
-
-.layout-choice[data-layout="senior"] .layout-sample {
-    font-size: 1.25rem;
-}
-
-.layout-name {
-    font-weight: 600;
-}
-
-.layout-what {
-    color: var(--muted);
-    font-size: var(--text-xs);
-}
-
-.layout-choice[data-layout="custom"] .layout-sample {
-    font-family: var(--font-mono);
-    font-size: 1rem;
 }
 
 /* The custom layout, as the JSON it is: written here, checked by the core when saved. */

@@ -37,13 +37,6 @@ export function isSwarm(style: Style | undefined): boolean {
     return (style ?? DEFAULT_STYLE) !== "plain";
 }
 
-/** The layouts on offer, with the names to show and what each is for. */
-export const LAYOUTS: [Layout, string, string][] = [
-    ["classic", "Classic", "Dense, with small text: the most sessions in view."],
-    ["senior", "Senior", "Larger text, taller rows, larger buttons, stronger contrast."],
-    ["custom", "Custom", "Your own sizes, spacing, fonts and colours, as JSON."],
-];
-
 /** The layout the app is drawn in until the user chooses another. */
 export const DEFAULT_LAYOUT: Layout = "classic";
 

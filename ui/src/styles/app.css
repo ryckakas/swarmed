@@ -331,6 +331,14 @@ code {
     margin-top: var(--space-3);
 }
 
+/* Where a stack's address goes, after the words, in a quieter face: ":3100". */
+.panel-open-where {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
 /*
  * The panel's parts in cards on the ground, each holding what belongs together: the stack with
  * the user's own buttons, publishing with comparing, the pull request with putting away. A card
@@ -392,10 +400,26 @@ code {
     gap: var(--space-2);
 }
 
+/* What is left to publish, with a way to compare the task at the end of its line. */
+.publish-head {
+    align-self: stretch;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
 .publish-summary {
+    flex: 1 1 auto;
+    min-width: 0;
     color: var(--text);
     font-size: var(--text-md);
     font-weight: 650;
+}
+
+.publish-compare {
+    flex: none;
+    margin-left: auto;
 }
 
 .publish-form {
@@ -582,12 +606,53 @@ code {
     text-decoration: underline;
 }
 
-/* Where it stands, as a chip in the colour of its sidebar badge: open in moss, merged in lilac. */
+/* Where it stands, as a chip in the colour of its sidebar badge: open in moss, merged in lilac;
+   what the reviewers decided; and the way to GitHub at the far end. */
 .pull-head {
+    align-self: stretch;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+}
+
+.pull-number-mark {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+}
+
+.pull-github {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+}
+
+.pull-github:hover,
+.pull-github:focus-visible {
+    background: var(--raised);
+    color: var(--text);
+}
+
+.pull-github svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .pull-number {
@@ -621,6 +686,7 @@ code {
 .pull-review {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-1);
     min-height: 20px;
     padding: 0 var(--space-2);
     border-radius: 999px;
@@ -706,7 +772,8 @@ code {
     gap: var(--space-2);
 }
 
-/* The checks: a line of counts, pressed to fold the list, over a bar cut by outcome. */
+/* The checks: a line saying how they stand, pressed to fold the list, the counts as chips, over a
+   bar cut by outcome. */
 .pull-checks-part {
     align-self: stretch;
     display: flex;
@@ -728,19 +795,26 @@ code {
     text-align: left;
 }
 
-.pull-checks-label {
-    margin-right: auto;
+.pull-checks-said {
+    flex: 1;
+    min-width: 0;
     font-size: var(--text-xs);
-    font-weight: 600;
 }
 
-.pull-checks-head:hover .pull-checks-label {
+.pull-checks-head:hover .pull-checks-said {
     color: var(--text);
+}
+
+.pull-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
 }
 
 .pull-count {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-1);
     min-height: 20px;
     padding: 0 var(--space-2);
     border-radius: 999px;
@@ -841,9 +915,11 @@ code {
 /* A long list of checks scrolls in a space of its own: about eight of them show at once. */
 .pull-checks {
     align-self: stretch;
-    max-height: 13lh;
+    max-height: 18lh;
     overflow-y: auto;
     overscroll-behavior: contain;
+    border: 1px solid var(--line);
+    border-radius: 6px;
 }
 
 /* Over the list: a pill per outcome that narrows it, and a line to find a check by name. */
@@ -853,9 +929,16 @@ code {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
 }
 
 .pull-check-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
     min-height: 24px;
     padding: 0 var(--space-2);
     border: 1px solid transparent;
@@ -891,29 +974,238 @@ code {
     border-color: currentcolor;
 }
 
-/* Onto a line of its own rather than squeezed beside the pills. */
-.pull-check-search {
-    flex: 1 1 12ch;
-    min-width: 12ch;
-    padding-block: 2px;
+/* Every check, chosen: filled, as the one chip that is not an outcome. */
+.pull-check-filter[data-all] {
+    background: var(--raised);
+}
+
+.pull-check-filter[data-all][aria-pressed="true"] {
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--dusk);
+}
+
+/*
+ * A box to find something by typing, with a magnifier in it (`FindBox.tsx`): the checks', the
+ * issues' and the settings'. Its input draws no ring of its own; the box's border turns the
+ * focus colour where the keyboard is.
+ */
+.find-box {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: max(32px, var(--control-min, 0px));
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raised);
+}
+
+.find-box:focus-within {
+    border-color: var(--focus);
+}
+
+/* Inside a card, as the checks' list: a step smaller. */
+.find-box[data-small] {
+    min-height: max(28px, var(--control-min, 0px));
     font-size: var(--text-xs);
 }
 
-.pull-check-none {
-    padding: 3px var(--space-2);
+.find-box-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+.find-box-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+}
+
+.find-box-input::placeholder {
     color: var(--faint);
 }
 
-/* A check: a dot in its outcome's colour, its name, and the outcome in a word. */
+.pull-check-none {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    color: var(--faint);
+}
+
+/* A check's outcome as a shape in its colour; a running one turns while it runs. */
+.check-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.check-icon[data-outcome="passed"] {
+    color: var(--moss);
+}
+
+.check-icon[data-outcome="failed"] {
+    color: var(--clay);
+}
+
+.check-icon[data-outcome="running"] {
+    color: var(--busy);
+    stroke-width: 1.8;
+    animation: pull-mark-turning 1.2s linear infinite;
+}
+
+.check-icon[data-outcome="skipped"] {
+    color: var(--faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .check-icon[data-outcome="running"] {
+        animation: none;
+    }
+}
+
+/* In a chip, the icon takes the chip's colour, and is a size smaller. */
+:is(.pull-count, .pull-check-filter, .pull-review) .check-icon {
+    width: 12px;
+    height: 12px;
+    color: inherit;
+}
+
+/* The checks by workflow, each under its name and how it stands, in one box. */
+.pull-check-group + .pull-check-group {
+    border-top: 1px solid var(--line);
+}
+
+.pull-check-group ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.pull-check-item + .pull-check-item {
+    border-top: 1px solid var(--line);
+}
+
+.pull-check-group-head,
+.pull-matrix-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 28px;
+    margin: 0;
+    padding: 0 var(--space-3);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.pull-check-group-head {
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.pull-check-group-head > :first-child,
+.pull-matrix-head > :first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pull-check-group-said[data-tone="failed"] {
+    color: var(--clay);
+}
+
+.pull-check-group-said[data-tone="running"] {
+    color: var(--busy);
+}
+
+.pull-check-group-said[data-tone="passed"] {
+    color: var(--moss);
+}
+
+/* A build matrix: its jobs as tiles, as many to a row as fit their names, each named by its
+   values. */
+.pull-tiles {
+    display: grid;
+    /* Measured in the tiles' own face, so a larger layout's text gets wider tiles. */
+    grid-template-columns: repeat(auto-fill, minmax(17ch, 1fr));
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    gap: var(--space-1);
+    padding: 0 var(--space-2) var(--space-2);
+}
+
+.pull-tile {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 24px;
+    padding: 0 var(--space-2);
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--tile, var(--faint)) 12%, transparent);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.pull-tile:hover,
+.pull-tile:focus-visible {
+    border-color: color-mix(in srgb, var(--tile, var(--faint)) 45%, transparent);
+}
+
+.pull-tile[data-outcome="passed"] {
+    --tile: var(--moss);
+}
+
+.pull-tile[data-outcome="failed"] {
+    --tile: var(--clay);
+}
+
+.pull-tile[data-outcome="running"] {
+    --tile: var(--busy);
+}
+
+.pull-tile .check-icon {
+    width: 10px;
+    height: 10px;
+}
+
+.pull-tile-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A check: its outcome's icon, its name, the outcome in a word where the icon is not enough,
+   and Log where GitHub gave its details. A failed one is washed in clay. */
 .pull-check {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    min-height: 28px;
-    padding: 0 var(--space-2);
+    min-height: max(32px, var(--row-min, 0px));
+    padding: 0 var(--space-3);
     border: 0;
-    border-radius: 6px;
     background: none;
     color: var(--text);
     font: inherit;
@@ -921,36 +1213,23 @@ code {
     text-align: left;
 }
 
-.pull-check::before {
-    content: "";
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--faint);
+.pull-check[data-outcome="failed"] {
+    background: color-mix(in srgb, var(--clay) 8%, transparent);
+    font-weight: 600;
 }
 
-.pull-check[data-outcome="passed"]::before {
-    background: var(--moss);
-}
-
-.pull-check[data-outcome="failed"]::before {
-    background: var(--clay);
-}
-
-.pull-check[data-outcome="running"]::before {
-    background: var(--busy);
-    animation: pull-bar-running 1.6s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .pull-check[data-outcome="running"]::before {
-        animation: none;
-    }
+.pull-check[data-outcome="skipped"] {
+    color: var(--muted);
 }
 
 .pull-check:hover {
     background: var(--raised);
+}
+
+.pull-check-log {
+    flex: none;
+    color: var(--sky);
+    font-size: var(--text-xs);
 }
 
 .pull-check-name {
@@ -961,49 +1240,405 @@ code {
     white-space: nowrap;
 }
 
-.pull-check-workflow {
-    color: var(--muted);
-}
-
 .pull-check-outcome {
     flex: none;
     color: var(--muted);
     font-size: var(--text-xs);
+    font-weight: 400;
 }
 
-.pull-check[data-outcome="passed"] .pull-check-outcome {
-    color: var(--moss);
-}
-
-.pull-check[data-outcome="failed"] .pull-check-outcome {
-    color: var(--clay);
-}
-
-.pull-check[data-outcome="running"] .pull-check-outcome {
-    color: var(--busy);
-}
-
-/* Merging a pull request: what it is, how it would go, and how GitHub's requirements stand. */
-.merge-title {
-    font-weight: 600;
-}
-
-.merge-facts {
+/*
+ * Merging a pull request (MergeDialog.tsx): where it goes, a card of rows for what stands
+ * between it and a merge, then when and how to merge.
+ */
+.merge-head {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: var(--space-3) 0;
-    font-size: var(--text-sm);
+    gap: var(--space-2);
 }
 
-.merge-facts dt {
+.merge-title {
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+.dialog .merge-title {
+    margin: 0;
+    color: var(--text);
+}
+
+.merge-branches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.merge-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 24px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raised);
+    overflow-wrap: anywhere;
+}
+
+.merge-branch-icon,
+.merge-into {
+    flex: none;
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+}
+
+.merge-branch-icon {
+    width: 10px;
+    height: 10px;
+    stroke-width: 1.8;
+}
+
+.merge-into {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+    stroke-width: 1.6;
+}
+
+.merge-at {
     color: var(--muted);
 }
 
-.merge-facts dd {
+/* What stands between it and a merge: a row each, on a card a step down from the dialog. */
+.merge-facts {
+    display: flex;
+    flex-direction: column;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.merge-fact {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+}
+
+.merge-fact + .merge-fact {
+    border-top: 1px solid var(--line);
+}
+
+.merge-fact-mark {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.merge-fact-mark[data-tone="passed"] {
+    color: var(--moss);
+}
+
+.merge-fact-mark[data-tone="failed"] {
+    color: var(--clay);
+}
+
+.merge-fact-mark[data-tone="running"] {
+    color: var(--busy);
+}
+
+.merge-fact-mark[data-tone="waiting"] {
+    color: var(--sand);
+}
+
+/* Checks still running: the arc turns while they do. */
+.merge-fact-turning {
+    transform-origin: 8px 8px;
+    animation: merge-fact-turning 1.2s linear infinite;
+}
+
+@keyframes merge-fact-turning {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .merge-fact-turning {
+        animation-duration: 4s;
+    }
+}
+
+.merge-fact-text {
+    flex: 1;
     min-width: 0;
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.merge-fact-title {
+    font-weight: 600;
+}
+
+.merge-fact-said {
+    color: var(--muted);
+    font-size: var(--text-xs);
     overflow-wrap: anywhere;
+}
+
+/* The checks' bar, cut as the task panel's is: what passed, failed, runs and was skipped. */
+.merge-bar {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    width: 96px;
+    height: 4px;
+}
+
+.merge-bar span {
+    flex-basis: 0;
+    min-width: 4px;
+    background: var(--line);
+}
+
+.merge-bar span:first-child {
+    border-radius: 999px 0 0 999px;
+}
+
+.merge-bar span:last-child {
+    border-radius: 0 999px 999px 0;
+}
+
+.merge-bar span:only-child {
+    border-radius: 999px;
+}
+
+.merge-bar [data-outcome="passed"] {
+    background: var(--moss);
+}
+
+.merge-bar [data-outcome="failed"] {
+    background: var(--clay);
+}
+
+/* Checks still running: their part of the bar breathes while they do. */
+.merge-bar [data-outcome="running"] {
+    background: var(--busy);
+    animation: merge-bar-running 1.6s ease-in-out infinite;
+}
+
+@keyframes merge-bar-running {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.merge-ask {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.merge-ask:hover {
+    text-decoration: underline;
+}
+
+.merge-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* Auto-merge that is on: GitHub merges once ready, work under way, so its dot breathes. */
+.merge-auto-on {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.merge-auto-on-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 650;
+}
+
+.merge-auto-on-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: merge-auto-on 1.2s ease-in-out infinite;
+}
+
+@keyframes merge-auto-on {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+/* Slower, and only fading: still moving, as work under way always is. */
+@media (prefers-reduced-motion: reduce) {
+    .merge-auto-on-dot {
+        animation-duration: 3s;
+    }
+}
+
+.merge-auto-on-said {
+    color: var(--muted);
+}
+
+/* When to merge: radio buttons on rows, the chosen one raised and outlined. */
+.merge-when {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.merge-when > legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+}
+
+.merge-when-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.merge-when-choice:has(.merge-when-input:checked) {
+    border-color: var(--focus);
+    background: var(--raised);
+}
+
+.merge-when-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    cursor: pointer;
+}
+
+.merge-when-input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--focus);
+}
+
+.merge-when-choice:has(.merge-when-input:disabled) .merge-when-label {
+    cursor: default;
+}
+
+.merge-when-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.merge-when-name {
+    font-weight: 600;
+}
+
+.merge-when-choice[data-state="unavailable"] .merge-when-name {
+    color: var(--muted);
+}
+
+/* Past the rules: said in clay, as what skips every safeguard. */
+.merge-when-choice[data-when="bypass"] .merge-when-name {
+    color: var(--clay);
+}
+
+.merge-when-choice[data-when="bypass"] .merge-when-input {
+    accent-color: var(--clay);
+}
+
+.merge-when-said {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.merge-how {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+}
+
+/* GitHub's refusal, in its own words, on a card of clay. */
+.merge-refused {
+    display: flex;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding: var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--clay) 45%, var(--line));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--clay) 10%, var(--dusk));
+}
+
+.merge-refused-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    fill: none;
+    stroke: var(--clay);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+.merge-refused-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.merge-refused-title {
+    font-weight: 650;
+}
+
+.merge-refused-said {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    user-select: text;
 }
 
 .merge-note,
@@ -1012,95 +1647,37 @@ code {
     font-size: var(--text-sm);
 }
 
-.merge-choices {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    margin-top: var(--space-3);
-}
-
-.merge-choices .merge-note {
-    flex-basis: 100%;
-}
-
 .merge-auto {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
 }
 
-.merge-said {
-    margin-top: var(--space-3);
+/* What the main button does, at the footer's start: on a line of its own over the buttons
+   where it is long. */
+.dialog .merge-said {
+    margin: 0;
+    font-size: var(--text-xs);
 }
 
-.merge-done[data-outcome="merged"] {
-    color: var(--lilac);
-}
-
-/* A button that does what its menu chose, as GitHub's merge button does. */
-.split-button {
-    display: inline-flex;
-}
-
-.split-button > .button:first-child {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-/* The menu's half: a native menu lying unseen over its chevron. */
-.split-button-menu {
-    position: relative;
+/* Merged: a card edged in the lilac merged pull requests are drawn in, offering to put the task
+   away. */
+.merge-merged {
     display: grid;
-    place-items: center;
-    width: 28px;
-    margin-left: -1px;
-    padding: 0;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--lilac) 45%, var(--line));
+    border-radius: 8px;
+    background: var(--dusk);
 }
 
-.split-button-menu svg {
-    width: 9px;
-    height: 9px;
-    fill: none;
-    stroke: currentcolor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+.merge-merged-head {
+    color: var(--text);
+    font-weight: 650;
 }
 
-.split-button-menu select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-    opacity: 0;
-    appearance: none;
-    cursor: pointer;
-}
-
-.split-button-menu:hover {
-    border-color: var(--faint);
-}
-
-/* The menu itself is unseen, so its half shows where the keyboard is. */
-.split-button-menu:has(select:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
-}
-
-/* Beside a main button that can be pressed, the menu's half looks as it does. */
-.button-primary:not(:disabled) + .split-button-menu {
-    border-color: var(--text);
-    border-left-color: color-mix(in srgb, var(--dusk) 45%, var(--text));
-    background: var(--text);
-    color: var(--dusk);
-}
-
-.split-button-menu:has(select:disabled) {
-    color: var(--faint);
+.dialog .merge-merged-said {
+    margin: 0;
 }
 
 /* What a task keeps running: its state, the button that starts or stops it, and its log. */
@@ -1190,6 +1767,12 @@ code {
 
 .panel-tab:hover {
     color: var(--text);
+}
+
+/* How many still run, in the tab's name: a count in the figures' face. */
+.panel-tab-count {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
 }
 
 .panel-tab[aria-selected="true"] {
@@ -1358,11 +1941,12 @@ code {
     font-weight: 650;
 }
 
+/* How many files the task changed, in the text's colour, and by how many lines each way. */
 .changes-totals {
     display: flex;
     gap: var(--space-2);
     margin-right: auto;
-    color: var(--muted);
+    color: var(--text);
     font-size: var(--text-xs);
 }
 
@@ -1582,6 +2166,11 @@ code {
     color: var(--clay);
 }
 
+.count-added[data-none],
+.count-removed[data-none] {
+    color: var(--muted);
+}
+
 /* Changed, neither good nor bad: sand, never the pollen of what needs you. */
 .change-modified {
     color: var(--sand);
@@ -1743,6 +2332,11 @@ code {
     padding: 2px var(--space-4);
     background: var(--panel);
     color: var(--faint);
+}
+
+/* In a dialog, on the panel colour itself, a step down. */
+.dialog :is(.diff-hunk, .diff-note) {
+    background: var(--dusk);
 }
 
 .main {
@@ -2561,7 +3155,7 @@ code {
 }
 
 .cloud-line:hover {
-    background: color-mix(in srgb, var(--raised) 55%, transparent);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
     border-radius: 5px;
 }
 
@@ -2616,8 +3210,9 @@ code {
 /* A background the layout gives sessions was checked against their colour alone, so a row
    that is pointed at, open or waiting keeps to that pair (customLayout.ts) and does not go
    over to the palette's own, on which the layout's colour might not be readable. */
+/* Pointed at, a row is lifted by a wash of the text's own colour, which every palette reads. */
 .session-line:hover {
-    background: var(--sidebar-session-pointed, color-mix(in srgb, var(--raised) 55%, transparent));
+    background: var(--sidebar-session-pointed, color-mix(in srgb, var(--text) 6%, transparent));
 }
 
 .session-line[data-current="true"] {
@@ -2915,26 +3510,22 @@ code {
 }
 
 /*
- * A highlighted task or session: a bar of its colour at the row's right edge. Not a tint, and not
- * the left edge, where a session that needs you has its bar: what a row is open, unread or
- * waiting for keeps its own look. Drawn on its own, since the styles and layouts draw the open
- * row's edge with a shadow; the rows are placed already, for their grips.
+ * A highlighted task or session: a bar of its colour at the row's right edge, set in from its top
+ * and bottom with its ends rounded. Not a tint, and not the left edge, where a session that needs
+ * you has its bar: what a row is open, unread or waiting for keeps its own look. Drawn on its
+ * own, since the styles and layouts draw the open row's edge with a shadow; the rows are placed
+ * already, for their grips.
  */
 .task > .row-head[data-highlight]::after,
 .session-line[data-highlight]::after {
     content: "";
     position: absolute;
-    inset-block: 0;
+    inset-block: 4px;
     inset-inline-end: 0;
     width: 3px;
+    border-radius: 2px;
     background: var(--highlight);
     pointer-events: none;
-}
-
-/* A task's band is rounded; its bar ends it square, as a session's does. */
-.task > .row-head[data-highlight] {
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
 }
 
 /* The colour a session is highlighted in, beside its title in its header and in the inbox. */
@@ -4111,14 +4702,26 @@ code {
 
 .title-rename {
     flex: none;
-    padding: 2px var(--space-2);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: none;
     color: var(--muted);
-    font: inherit;
-    font-size: var(--text-xs);
     opacity: 0;
+}
+
+.title-rename svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .session-title-row:hover .title-rename,
@@ -4482,6 +5085,11 @@ code {
 }
 
 /* How the session is doing, as a pill: washed in pollen when it needs you, in clay when it stopped. */
+/* The status and what runs in the background, as chips of the line they stand in. */
+.session-statuses {
+    display: contents;
+}
+
 .session-status {
     display: inline-flex;
     align-items: center;
@@ -4506,6 +5114,28 @@ code {
     border-color: transparent;
     background: color-mix(in srgb, var(--clay) 14%, transparent);
     color: var(--clay);
+}
+
+/* What runs in the background: quiet, after a dot in the blue of work going on that pulses while
+   it runs. */
+.session-running {
+    gap: var(--space-1);
+    font-weight: 400;
+}
+
+.session-running-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .session-running-dot {
+        animation: none;
+    }
 }
 
 .loading,
@@ -4967,10 +5597,10 @@ code {
 }
 
 .said {
-    padding: var(--space-2) var(--space-3);
-    /* A sky edge marks what you said, apart from everything the agent wrote. */
-    border-left: 3px solid var(--sky);
-    border-radius: 6px;
+    padding: var(--space-3);
+    /* Raised and bordered, what you said stands apart from everything the agent wrote. */
+    border: 1px solid var(--line);
+    border-radius: 8px;
     background: var(--raised);
     color: var(--bright);
     font-size: var(--text-md);
@@ -4983,33 +5613,48 @@ code {
     position: relative;
 }
 
-/* A message's ways to go on from it: shown while it is pointed at, or has the keyboard. */
+/* A message's ways to go on from it, and copying it: icons laid over its top right corner,
+   shown while it is pointed at, has the keyboard, or says what a copy came to. */
 .said-actions {
     position: absolute;
-    top: 4px;
-    right: 6px;
+    top: var(--space-1);
+    right: var(--space-1);
     display: flex;
+    align-items: center;
     gap: var(--space-1);
+    opacity: 0;
 }
 
-.said-fork {
-    padding: 1px var(--space-2);
+.said:hover > .said-actions,
+.said-actions:focus-within,
+.said-actions:has(.copy-corner[data-said]) {
+    opacity: 1;
+}
+
+.said-action {
+    display: grid;
+    place-items: center;
+    padding: var(--space-1);
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--panel);
     color: var(--muted);
-    font: inherit;
-    font-size: var(--text-xs);
-    opacity: 0;
 }
 
-.said:hover .said-fork,
-.said-actions:focus-within .said-fork {
-    opacity: 1;
-}
-
-.said-fork:hover {
+.said-action:hover,
+.said-action:focus-visible {
+    background: var(--raised);
     color: var(--text);
+}
+
+.said-action svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* Where a session was taken back to before a message, with what that dropped folded under it. */
@@ -5040,11 +5685,14 @@ code {
     opacity: 0.75;
 }
 
-.rewind-messages,
-.rewind-ways {
+/*
+ * Taking a session back to before a message (RewindDialog.tsx): the message in full, the turns
+ * that go with it, one tick box for the files with each named, and what never comes back.
+ */
+.rewind-messages {
     display: grid;
     gap: var(--space-2);
-    margin: var(--space-3) 0;
+    margin: 0 0 var(--space-4);
     padding: 0;
     border: 0;
 }
@@ -5060,10 +5708,258 @@ code {
     gap: var(--space-2);
 }
 
-.rewind-files ul {
-    margin: var(--space-1) 0 0;
-    padding-left: var(--space-4);
+.dialog .rewind-intro {
+    margin: var(--space-4) 0 0;
+}
+
+.rewind-quote {
+    max-height: 12lh;
+    margin: 0;
+    padding: var(--space-3);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--text);
+    font-size: var(--text-md);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.rewind-going {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.rewind-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* The turns that go, on a line down their left with a dot each; one under way breathes. */
+.rewind-turns {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 0 var(--space-2);
+    padding: 0;
+    list-style: none;
+    border-left: 1px solid var(--line);
+}
+
+.rewind-turn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) 0 var(--space-1) var(--space-3);
+}
+
+.rewind-turn::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.rewind-turn[data-running="true"]::before {
+    background: var(--busy);
+    animation: rewind-turn-running 1.6s ease-in-out infinite;
+}
+
+@keyframes rewind-turn-running {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.rewind-turn-more::before {
+    display: none;
+}
+
+.rewind-turn-more {
+    color: var(--muted);
     font-size: var(--text-sm);
+}
+
+.rewind-turn-name {
+    flex: none;
+    min-width: 4.5em;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.rewind-turn-said {
+    flex: 1;
+    min-width: 0;
+}
+
+.rewind-turn-lines {
+    display: flex;
+    gap: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.rewind-added {
+    color: var(--moss);
+}
+
+.rewind-removed {
+    color: var(--clay);
+}
+
+.rewind-turn-running {
+    color: var(--busy);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* Why it cannot be taken back now, with a way to stop the turn that holds it. */
+.rewind-refused {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--clay) 45%, var(--line));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--clay) 10%, var(--panel));
+}
+
+.rewind-refused-icon,
+.rewind-stop-icon {
+    flex: none;
+}
+
+.rewind-refused-icon {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--clay);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.rewind-refused-said {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+}
+
+.rewind-stop-icon {
+    width: 12px;
+    height: 12px;
+    fill: currentcolor;
+}
+
+/* What goes back: the conversation only, or the files too, as radio buttons on rows. */
+.rewind-ways {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.rewind-ways > legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+}
+
+.rewind-way {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.rewind-way:has(.rewind-way-input:checked) {
+    border-color: var(--focus);
+    background: var(--raised);
+}
+
+.rewind-way:has(.rewind-way-input:disabled) {
+    color: var(--muted);
+    cursor: default;
+}
+
+.rewind-way-input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--focus);
+}
+
+/* The files that would go back with them, each with what becomes of it. */
+.rewind-files-box {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.rewind-files-said {
+    color: var(--muted);
+}
+
+.dialog .rewind-files-out {
+    margin-top: var(--space-2);
+}
+
+.rewind-files {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-sm);
+}
+
+.rewind-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+}
+
+.rewind-file-path {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+}
+
+.rewind-file-going {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.rewind-file-going[data-kind="deleted"] {
+    color: var(--clay);
+}
+
+.rewind-file-more {
+    color: var(--muted);
+}
+
+.dialog .rewind-aside {
+    margin-top: var(--space-3);
 }
 
 /* Where a fork's copy of an earlier conversation ends. */
@@ -5167,8 +6063,9 @@ code {
 }
 
 /* What another session left here: set like a message, but not in the user's own colour. */
+/* Another session's message: a lilac edge marks who it came from. */
 .said-peer {
-    border-left-color: var(--lilac);
+    border-left: 3px solid var(--lilac);
     white-space: normal;
 }
 
@@ -5287,8 +6184,14 @@ code {
     margin-top: 0.7em;
 }
 
-.prose :is(ul, ol) {
+.prose ul {
     padding-left: 1.4em;
+}
+
+/* A numbered list has room for its widest number (`Markdown.tsx`): "9." as a bullet's, and a
+   digit's more for each digit more. */
+.prose ol {
+    padding-left: calc(var(--marker-digits, 1) * 0.6em + 0.8em);
 }
 
 .prose ul {
@@ -5470,6 +6373,45 @@ code {
     overflow-x: auto;
 }
 
+/* A code block under a caption naming its language, with its Copy always in view. */
+.code-block {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    overflow: hidden;
+}
+
+.dialog .code-block {
+    background: var(--dusk);
+}
+
+.code-caption {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 32px;
+    padding: 0 var(--space-1) 0 var(--space-3);
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.code-language {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.code-block > .code-pre {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
 /*
  * A code block, or a tool call's body, with the button that copies it in its top right corner.
  * The button floats over the block, outside the part that scrolls, so it stays in the corner of
@@ -5542,6 +6484,12 @@ code {
     color: var(--clay);
 }
 
+/* Among other buttons, as a message's, which decide when it shows (`inline`). */
+.copy-inline {
+    position: static;
+    opacity: 1;
+}
+
 /*
  * A table's column is as wide as its longest word, so a long path can make the table wider
  * than the reply: then it scrolls sideways in a box of its own (`Table` in `Markdown.tsx`),
@@ -5574,8 +6522,9 @@ code {
 
 .tool summary {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
+    min-height: 32px;
     padding: 5px var(--space-3);
     color: var(--muted);
     font-family: var(--font-mono);
@@ -5587,14 +6536,38 @@ code {
     display: none;
 }
 
+/* A chevron, turned down once opened: drawn as a mask, so it takes the line's own colour. */
 .tool summary::before {
-    content: "▸";
-    color: var(--faint);
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 10px;
+    background: var(--faint);
+    mask:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 1.5 7 5 3.5 8.5'/%3E%3C/svg%3E")
+        center / contain no-repeat;
 }
 
 /* Only the element's own summary: an open run of folded calls holds calls that are closed. */
 .tool[open] > summary::before {
-    content: "▾";
+    transform: rotate(90deg);
+}
+
+/* What the tool does, as an icon before its line's words. */
+.tool-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* A run of calls, as one line of its own height. */
+.tool-run > summary {
+    min-height: max(36px, var(--row-min, 0px));
 }
 
 /* What the model thought: one folded line, as a run of calls is, opened to read the rest. */
@@ -5668,6 +6641,29 @@ code {
     margin-left: auto;
     font-family: var(--font-ui);
     font-size: var(--text-xs);
+}
+
+/* A run whose calls all came back well: Done, on a moss chip with a tick. */
+.tool-done-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 20px;
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
+    font-weight: 600;
+}
+
+.tool-done-chip svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /*
@@ -5871,11 +6867,6 @@ code {
     gap: var(--space-2);
 }
 
-.permission-actions .permission-deny:hover:not(:disabled) {
-    border-color: transparent;
-    color: var(--text);
-}
-
 .permission-key {
     padding: 0 var(--space-1);
     border: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
@@ -5886,42 +6877,177 @@ code {
     opacity: 0.8;
 }
 
-/* Questions from the agent: options to choose by number, arrows or a click. */
+/*
+ * Questions from the agent (QuestionPrompt.tsx): a card washed in pollen, in three bands. Its
+ * head says who asks, with the questions as steps; its body the question on screen, under the
+ * ones settled already; its foot the buttons and the keys. Options are chosen by number, arrows
+ * or a click.
+ */
+.question {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid color-mix(in srgb, var(--pollen) 50%, var(--line));
+    border-radius: 8px;
+    background: var(--pollen-wash);
+}
 
 .question:focus-visible {
     outline: none;
 }
 
+.question-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid color-mix(in srgb, var(--pollen) 25%, var(--line));
+}
+
+.question-from {
+    color: var(--muted);
+}
+
+/* The questions as steps joined by short lines, at the head's far end. */
 .question-steps {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-1);
+    margin: 0 0 0 auto;
+    padding: 0;
+    list-style: none;
+}
+
+.question-step-line {
+    width: 12px;
+    height: 1px;
+    background: var(--line);
 }
 
 .question-step {
-    padding: 2px var(--space-2);
-    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: max(24px, var(--control-min, 0px));
+    padding: 0 var(--space-2);
+    border: 1px solid transparent;
     border-radius: 999px;
     background: none;
     color: var(--muted);
     font: inherit;
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
+    font-weight: 600;
     cursor: pointer;
 }
 
-.question-step[aria-current="true"] {
-    border-color: var(--pollen);
+.question-step:hover:not(:disabled) {
     color: var(--text);
 }
 
-.question-step[data-answered="true"]::after {
-    content: " ✓";
-    color: var(--pollen);
+.question-step[data-state="answered"] {
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
 }
 
-.question-step[data-skipped="true"] {
+.question-step[aria-current="step"] {
+    border-color: var(--line);
+    background: var(--raised);
+    color: var(--text);
+}
+
+.question-step[data-state="skipped"] {
     text-decoration: line-through;
+}
+
+.question-step-number {
     color: var(--muted);
+    font-family: var(--font-mono);
+}
+
+.question-step-tick,
+.question-mark-tick {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.question-step[aria-current="step"] .question-step-tick {
+    color: var(--moss);
+}
+
+.question-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+}
+
+/* A question settled already: its answer, and Change, which goes back to it. */
+.question-settled {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--muted);
+}
+
+.question-settled-name {
+    flex: none;
+}
+
+.question-settled-answer {
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.question-settled-answer[data-skipped="true"] {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.question-change {
+    flex: none;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.question-change:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.question-title {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.question-ask {
+    margin: 0;
+    color: var(--bright);
+    font-size: var(--text-md);
+    font-weight: 650;
+    line-height: 1.55;
+}
+
+.question-pick {
+    color: var(--muted);
+    font-size: var(--text-xs);
 }
 
 .question-skipped {
@@ -5932,18 +7058,17 @@ code {
 
 .question-options {
     display: grid;
-    gap: var(--space-1);
+    gap: var(--space-2);
 }
 
 .question-option {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: baseline;
-    column-gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3);
     border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--dusk);
+    border-radius: 8px;
+    background: var(--raised);
     color: var(--text);
     font: inherit;
     text-align: left;
@@ -5955,14 +7080,57 @@ code {
     border-color: var(--faint);
 }
 
-.question:focus .question-option[data-on="true"],
-.question-own:focus-within {
-    border-color: var(--pollen);
+.question-option[aria-pressed="true"] {
+    border-color: var(--focus);
 }
 
-.question-option[aria-pressed="true"] {
-    border-color: var(--pollen);
-    background: var(--pollen-wash);
+/* The row the keys are on, apart from the chosen ones: a ring round it while the card has them. */
+.question:focus .question-option[data-on="true"],
+.question-own:focus-within {
+    outline: 2px solid var(--pollen);
+    outline-offset: 1px;
+}
+
+/* A tick box where several may be chosen, a round mark where one is: drawn, not inputs. */
+.question-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--faint);
+    border-radius: 50%;
+    color: var(--dusk);
+}
+
+.question-mark[data-multi="true"] {
+    border-radius: 4px;
+}
+
+.question-mark-tick {
+    visibility: hidden;
+}
+
+.question-option[aria-pressed="true"] .question-mark {
+    border-color: var(--focus);
+    background: var(--focus);
+}
+
+.question-option[aria-pressed="true"] .question-mark:not([data-multi="true"]) {
+    box-shadow: inset 0 0 0 3px var(--raised);
+}
+
+.question-option[aria-pressed="true"] .question-mark-tick {
+    visibility: visible;
+}
+
+.question-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .question-label {
@@ -5970,16 +7138,32 @@ code {
 }
 
 .question-about {
-    grid-column: 2;
     color: var(--muted);
     font-size: var(--text-sm);
 }
 
+/* The user's own answer: a dashed line to write in, a pencil before it. */
 .question-own {
+    align-items: center;
+    min-height: max(40px, var(--control-min, 0px));
+    padding-block: 0;
+    border-style: dashed;
+    background: none;
     cursor: text;
 }
 
+.question-own-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
 .question-own input {
+    flex: 1;
     min-width: 0;
     border: 0;
     background: none;
@@ -5988,11 +7172,41 @@ code {
     outline: none;
 }
 
-.question-keys {
-    align-self: center;
-    margin-left: auto;
+.question-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid color-mix(in srgb, var(--pollen) 25%, var(--line));
+}
+
+.question-key {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-family: var(--font-mono);
+    font-weight: 400;
+    opacity: 0.75;
+}
+
+/* Which keys do what, on one quiet line (`KeyLine.tsx`): the inbox's footer, a question card's,
+   New task's and the settings' menu. */
+.key-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
     color: var(--muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
+}
+
+/* A question card's keys at the far end of its footer. */
+.question-foot .key-line {
+    margin-left: auto;
 }
 
 /* Composer: one rounded box holding the text, the options and a single round button. */
@@ -6028,6 +7242,85 @@ code {
 
 .composer-box .file-chips {
     padding: var(--space-2) var(--space-3) 0;
+}
+
+/* Over the text, under the files: what the message is for, each chip with a × of its own. */
+.composer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3) 0;
+}
+
+.composer-chips:empty {
+    display: none;
+}
+
+.box-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-1) 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.box-chip[data-tone="moss"] {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
+}
+
+.box-chip > svg {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.box-chip .issue-dot {
+    fill: currentcolor;
+}
+
+.box-chip > .provider-mark {
+    fill: currentcolor;
+    stroke: none;
+}
+
+.box-chip-remove {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+}
+
+.box-chip-remove:hover,
+.box-chip-remove:focus-visible {
+    background: var(--line);
+    color: var(--text);
+}
+
+.box-chip-remove svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
 }
 
 .file-chip {
@@ -6348,9 +7641,10 @@ code {
 
 .composer-row {
     display: flex;
-    align-items: center;
+    /* With the options on two lines, Send stays at the end of the last, by what it ends. */
+    align-items: flex-end;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
 }
 
 /* The terminal that takes the message box's place. */
@@ -6540,7 +7834,7 @@ code {
     gap: 2px;
 }
 
-.html-code > .copyable {
+.html-code > .code-block {
     justify-self: stretch;
 }
 
@@ -7158,7 +8452,8 @@ code {
 
 .remote-line .link-button,
 .limit-continues .link-button,
-.watch-started .link-button {
+.watch-started .link-button,
+.schedule-went .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -7335,7 +8630,50 @@ code {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1);
+}
+
+/* The menus under the box: chips as tall as its icons, their words a size up from the rest. */
+.composer-options :is(.picker, .fast-toggle) {
+    min-height: max(28px, calc(var(--control-min, 0px) * 0.9));
+    padding-block: 0;
+    /* As wide as what is chosen, not as the longest choice. */
+    field-sizing: content;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+/* Where the work goes stands on the panel's colour, with its icon. */
+.composer-options .place-picker {
+    background-color: var(--panel);
+}
+
+/* The mind is the session's own setting, drawn square like the icons beside it. */
+.composer-options .model-picker {
+    border-radius: 8px;
+    color: var(--muted);
+}
+
+/* No choice made yet, such as no role: dashed and quieter than a choice. */
+.picker[data-unset="true"] {
+    border-style: dashed;
+    color: var(--muted);
+}
+
+/* What stands apart at the end of the row, beside Send: on the new-task screen the mind,
+   unframed until pointed at, which changes only its colour, and its effort, framed as the other
+   controls are. */
+.composer-end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+}
+
+.composer-end .picker:not(:hover, :focus-visible) {
+    border-color: transparent;
 }
 
 .option-label {
@@ -7389,6 +8727,157 @@ code {
     color: var(--text);
 }
 
+/* A short state, count or tag (`Pill.tsx`), coloured by what it says. */
+.pill {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 20px;
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.pill[data-tone="outline"] {
+    border: 1px solid var(--line);
+    background: none;
+}
+
+.pill[data-tone="pollen"] {
+    background: var(--pollen-wash);
+    color: var(--pollen);
+}
+
+.pill[data-tone="moss"] {
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
+}
+
+.pill[data-tone="busy"] {
+    background: color-mix(in srgb, var(--busy) 16%, transparent);
+    color: var(--busy);
+}
+
+.pill[data-tone="clay"] {
+    background: color-mix(in srgb, var(--clay) 16%, transparent);
+    color: var(--clay);
+}
+
+.pill[data-tone="sand"] {
+    background: color-mix(in srgb, var(--sand) 14%, transparent);
+    color: var(--sand);
+}
+
+.pill[data-tone="sky"] {
+    background: color-mix(in srgb, var(--sky) 16%, transparent);
+    color: var(--sky);
+}
+
+.pill[data-tone="lilac"] {
+    background: color-mix(in srgb, var(--lilac) 16%, transparent);
+    color: var(--lilac);
+}
+
+.pill-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentcolor;
+}
+
+/*
+ * A choice among a few, all in view (`Segmented.tsx`): buttons on one rounded track, the chosen
+ * one raised from it. Choosing changes colours only, so nothing moves.
+ */
+.segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--dusk);
+}
+
+.segmented-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.segmented-option:hover:not(:disabled) {
+    color: var(--text);
+}
+
+.segmented-option[aria-checked="true"] {
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+
+.segmented-option:disabled {
+    color: var(--faint);
+}
+
+/* On or off, at once (`Switch.tsx`): a track with its knob at the end of the state it is in. */
+.switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.15s ease;
+}
+
+.switch[aria-checked="true"] {
+    background: var(--focus);
+}
+
+.switch[aria-checked="true"] .switch-knob {
+    background: var(--raised);
+    transform: translateX(16px);
+}
+
+.switch:disabled {
+    opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .switch-knob {
+        transition: none;
+    }
+}
+
 .fast-toggle[aria-pressed="true"] {
     border-color: var(--pollen);
     background: var(--pollen-wash);
@@ -7424,10 +8913,109 @@ code {
     color: var(--text);
 }
 
+/* A menu with an icon at its start (`Picker`'s `icon`), laid over the room the menu leaves it. */
+.picker-icon-holder {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.picker-icon {
+    position: absolute;
+    top: 50%;
+    left: var(--space-2);
+    width: 14px;
+    height: 14px;
+    translate: 0 -50%;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.picker-icon-holder .picker {
+    padding-left: calc(var(--space-2) + 14px * var(--icon-zoom, 1) + var(--space-1));
+}
+
+/*
+ * A menu with a face of its own (`PickerFace`): an icon, a quiet word for what is chosen, and
+ * what is. The native menu lies unseen over it, so a click anywhere on it opens the menu.
+ */
+.picker-faced {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: none;
+}
+
+.picker-faced select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    appearance: none;
+    cursor: pointer;
+}
+
+/* The menu itself has the keyboard, unseen: its face shows where it is. */
+.picker-faced:has(select:focus-visible) {
+    border-color: var(--faint);
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+
+.picker-face {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.picker-face-icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.picker-prefix {
+    flex: none;
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.picker-shown {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.picker-shown[data-mono="true"] {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
 /* A button that sits among the menus and looks like them, without a menu's chevron. */
 .picker-plain {
     padding-right: var(--space-2);
     background-image: none;
+}
+
+/* Comparing the task, beside what is left to publish: dashed, as a choice not yet made. */
+.publish-compare .picker {
+    max-width: 16ch;
+    border-style: dashed;
+    font-weight: 600;
 }
 
 /* The Changes tab's choice of a turn, whose names are long: as wide as the tab. */
@@ -7579,11 +9167,11 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 8px;
     background: none;
     color: var(--muted);
 }
@@ -7639,6 +9227,20 @@ code {
     color: var(--text);
 }
 
+/* Held by a role: the mode and a lock beside it, wider than a lone icon. */
+.icon-picker[data-held="true"] {
+    display: inline-flex;
+    gap: 2px;
+    width: auto;
+    padding: 0 var(--space-2);
+}
+
+.icon-picker .icon-picker-lock {
+    width: 12px;
+    height: 12px;
+    color: var(--muted);
+}
+
 /* The mode says how far the agent is trusted, so each has a colour of its own. */
 .icon-picker[data-mode="auto"] {
     color: var(--moss);
@@ -7660,8 +9262,8 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border: 1px solid var(--line);
     border-radius: 50%;
     background: var(--raised);
@@ -7723,25 +9325,279 @@ code {
     stroke-linejoin: round;
 }
 
-/* New task: the same box, in the middle of an otherwise empty window. */
+/*
+ * New task: the same box, near the top of an otherwise empty window, with ways to start under
+ * it. At the top, what arrives later below it (the issues, the sessions) moves nothing above.
+ */
 
 .new-task {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.new-task-column {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: var(--space-4);
-    /* Wide enough for every picker under the box to sit in one row. */
-    width: min(112ch, 100% - 2 * var(--space-8));
+    gap: var(--space-6);
+    /* Wide enough for most pickers under the box to sit in one row; the rest wrap. */
+    width: min(112ch, 100% - 2 * var(--space-6));
     margin: 0 auto;
-    /* Sits a little above the middle, where the eye rests. */
-    padding-bottom: 12vh;
+    padding: calc(2 * var(--space-8)) 0 var(--space-8);
 }
 
 .new-task h1 {
+    color: var(--bright);
     font-size: var(--text-xl);
     font-weight: 650;
     letter-spacing: -0.01em;
+}
+
+/* The box, the line under it, and the saved prompts, close together. */
+.new-task-compose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-compose textarea {
+    min-height: calc(3 * 1.55em);
+    padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+/* Near the top of the window, the lists a sign opens go down from the box, over what is under it. */
+.new-task .slash-menu {
+    top: calc(100% + var(--space-1));
+    bottom: auto;
+}
+
+/* The user's saved prompts, by name, under the line that says what sending does. */
+.prompt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-4);
+}
+
+.prompt-chips-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip,
+.prompt-chips-more {
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip {
+    font-family: var(--font-mono);
+}
+
+.prompt-chip:hover,
+.prompt-chip:focus-visible {
+    border-color: var(--faint);
+}
+
+.prompt-chips-more {
+    border-color: transparent;
+    color: var(--muted);
+}
+
+.prompt-chips-more:hover,
+.prompt-chips-more:focus-visible {
+    color: var(--text);
+}
+
+/* The repository's issues and the sessions to go back to, side by side where there is room. */
+.new-task-more {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34ch), 1fr));
+    gap: var(--space-4);
+}
+
+.new-task-section {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-section-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-section-head h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.new-task-section-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.new-task-section-icon[data-tone="moss"] {
+    color: var(--moss);
+}
+
+.new-task-section-icon .issue-dot {
+    fill: currentcolor;
+}
+
+.new-task-section-all {
+    flex: none;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-section-all:hover,
+.new-task-section-all:focus-visible {
+    text-decoration: underline;
+}
+
+.new-task-section-note {
+    margin: 0;
+    color: var(--faint);
+    font-size: var(--text-sm);
+}
+
+.new-task-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.new-task-item {
+    min-height: var(--row-min, 0);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+}
+
+.new-task-item:first-child {
+    border-top: 0;
+}
+
+.new-task-item:hover,
+.new-task-item:focus-visible {
+    background: var(--raised);
+}
+
+.new-task-item-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.new-task-item-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* A session to go back to: its mark, its title over where it is, its status in words. */
+.new-task-item-session {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-item-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.new-task-item-session .new-task-item-title,
+.new-task-item-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.new-task-item-place {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.new-task-item-status {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-item-session[data-kind="waiting"] {
+    background: var(--pollen-wash);
+}
+
+.new-task-item-session[data-kind="waiting"]:hover,
+.new-task-item-session[data-kind="waiting"]:focus-visible {
+    background: color-mix(in srgb, var(--pollen) 22%, transparent);
+}
+
+.new-task-item-session[data-kind="waiting"] .new-task-item-status {
+    color: var(--pollen);
+}
+
+.new-task-item-session[data-kind="unread"] .new-task-item-status {
+    color: var(--fresh);
+}
+
+.new-task-item-session[data-kind="working"] .new-task-item-status {
+    color: var(--busy);
+}
+
+.new-task-item-session[data-kind="errored"] .new-task-item-status {
+    color: var(--clay);
+}
+
+/* The keys that matter here, at the screen's foot. */
+/* New task's keys, centred under all else. */
+.new-task-keys .key-line {
+    justify-content: center;
 }
 
 .agent-notice {
@@ -7900,7 +9756,7 @@ code {
     padding: 0;
     border: 1px solid var(--line);
     border-radius: var(--space-3);
-    background: var(--raised);
+    background: var(--panel);
     color: var(--text);
     box-shadow: 0 16px 48px rgb(0 0 0 / 0.35);
     overflow: hidden;
@@ -7934,28 +9790,91 @@ code {
     height: min(720px, 100% - 2 * var(--space-6));
 }
 
+/* The head: an icon, the heading, a badge and a quieter line, then the dialog's own buttons and
+   the × at the far end. */
 .dialog-head {
     flex: none;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
+    gap: var(--space-2);
+    min-height: max(52px, calc(var(--control-min, 0px) + 2 * var(--space-2)));
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--line);
+}
+
+.dialog-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.dialog-icon[data-tone="moss"] {
+    color: var(--moss);
+}
+
+.dialog-icon[data-tone="lilac"] {
+    color: var(--lilac);
+}
+
+.dialog-icon[data-tone="clay"] {
+    color: var(--clay);
+}
+
+.dialog-icon[data-tone="pollen"] {
+    color: var(--pollen);
+}
+
+.dialog-icon[data-tone="sky"] {
+    color: var(--sky);
 }
 
 .dialog-title {
     min-width: 0;
+    color: var(--bright);
     font-size: var(--text-md);
     font-weight: 650;
     overflow-wrap: anywhere;
+}
+
+.dialog-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.dialog-subtitle {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dialog-head-end {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+}
+
+.dialog-head .icon-button {
+    width: 28px;
+    height: 28px;
 }
 
 .dialog-body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--space-4) var(--space-6);
+    padding: var(--space-4);
 }
 
 /* Panes that scroll on their own, as the settings' tabs and panel do, fill it edge to edge. */
@@ -8026,13 +9945,14 @@ code {
     flex: none;
     max-height: 25vh;
     margin: 0;
-    padding: var(--space-2) var(--space-6);
+    padding: var(--space-2) var(--space-4);
     overflow-y: auto;
     border-top: 1px solid var(--line);
     color: var(--clay);
     user-select: text;
 }
 
+/* The footer, a step down from the body, with buttons a size up from the inline ones. */
 .dialog-foot {
     flex: none;
     display: flex;
@@ -8040,8 +9960,9 @@ code {
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-6);
+    padding: var(--space-3) var(--space-4);
     border-top: 1px solid var(--line);
+    background: var(--dusk);
 }
 
 /* A disabled fieldset disables the buttons in it; drawn, it is only the row they stand in. */
@@ -8069,16 +9990,96 @@ code {
     margin-top: var(--space-4);
 }
 
-/* Everything that waits for the user: a list to choose from, by what each waits for. */
+/*
+ * Everything that waits for the user (InboxDialog.tsx), by what each waits for: a card each for
+ * those that need them (washed in pollen) and those that failed, then a bordered list of the
+ * answers nobody has read.
+ */
+.inbox-group {
+    display: grid;
+    gap: var(--space-2);
+}
+
 .inbox-group + .inbox-group {
     margin-top: var(--space-4);
 }
 
 .inbox-group h3 {
-    margin: 0 0 var(--space-1);
-    color: var(--faint);
+    margin: 0;
+    color: var(--muted);
     font-size: var(--text-xs);
     font-weight: 600;
+}
+
+.inbox-card {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.inbox-card[data-kind="waiting"] {
+    border-color: color-mix(in srgb, var(--pollen) 50%, var(--line));
+    background: var(--pollen-wash);
+}
+
+.inbox-card-head,
+.inbox-card-line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.inbox-card-line {
+    padding-left: var(--space-4);
+}
+
+.inbox-ask {
+    flex: none;
+    color: var(--muted);
+}
+
+.inbox-detail,
+.inbox-error {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.inbox-error {
+    color: var(--clay);
+}
+
+/* How many requests wait, in the pollen of what needs the user. */
+.inbox-requests {
+    flex: none;
+    color: var(--pollen);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.dialog .inbox-problem {
+    margin: 0;
+    padding-left: var(--space-4);
+    color: var(--clay);
+    font-size: var(--text-sm);
+}
+
+/* The answers nobody has read: rows of a bordered list, each opening its session. */
+.inbox-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
 }
 
 .inbox-row {
@@ -8086,33 +10087,47 @@ code {
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    padding: 6px var(--space-2);
+    min-height: max(36px, var(--control-min, 0px));
+    padding: 0 var(--space-3);
     border: 0;
-    border-radius: 6px;
     background: none;
     color: var(--text);
     font: inherit;
     text-align: left;
+    cursor: pointer;
+}
+
+.inbox-row + .inbox-row {
+    border-top: 1px solid var(--line);
 }
 
 .inbox-row:hover,
 .inbox-row:focus-visible {
-    background: var(--panel);
+    background: var(--raised);
 }
 
 .inbox-title {
     flex: 1;
     min-width: 0;
     overflow: hidden;
+    color: var(--bright);
+    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 .inbox-place {
     flex: none;
-    color: var(--faint);
+    max-width: 45%;
+    overflow: hidden;
+    color: var(--muted);
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
+
+/* Which keys do what, at the footer's start. */
 
 /* Search across conversations: a box over what it found. */
 .search-box {
@@ -8142,7 +10157,7 @@ code {
 
 .search-hit:hover,
 .search-hit:focus-visible {
-    background: var(--panel);
+    background: var(--raised);
 }
 
 .search-hit-head {
@@ -8169,74 +10184,155 @@ code {
     display: flex;
     flex-direction: column;
     border-right: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--dusk);
+}
+
+/* What the footer's Start does, said beside it. */
+.dialog .issues-start-said {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* How many the list holds, beside the heading. */
+.issues-count {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
 }
 
 .issues-filters {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
-    border-bottom: 1px solid var(--line);
 }
 
-.issues-search {
-    flex: 1 1 18ch;
-    min-width: 0;
-    padding: 4px var(--space-2);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--dusk);
-    color: var(--text);
-    font: inherit;
+/* Whose issues, and open or closed ones: apart at either end, on two lines if need be. */
+.issues-choices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
 }
 
+/* The list is never dimmed while GitHub is asked again: the dialog's head says so instead. */
 .issues-list {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     margin: 0;
-    padding: var(--space-2);
+    padding: 0 var(--space-2) var(--space-2);
     overflow-y: auto;
     list-style: none;
 }
 
-.issues-list[aria-busy="true"] {
-    opacity: 0.7;
+/* An issue of the list, and the tasks started for it beside it. */
+.issue-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    border-radius: 8px;
+}
+
+.issue-item:hover,
+.issue-item:focus-within {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+}
+
+.issue-item[data-current="true"] {
+    background: var(--raised);
+    box-shadow: inset 2px 0 0 var(--focus);
 }
 
 .issue-row {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    padding: 6px var(--space-2);
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2);
     border: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     background: none;
     color: var(--text);
     font: inherit;
     text-align: left;
 }
 
-.issue-row:hover,
-.issue-row:focus-visible {
-    background: color-mix(in srgb, var(--line) 60%, transparent);
+.issue-state-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--moss);
 }
 
-.issue-row[aria-current="true"] {
-    background: var(--line);
+.issue-state-icon .issue-dot {
+    fill: currentcolor;
+}
+
+.issue-state-icon[data-state="closed"] {
+    color: var(--faint);
+}
+
+.issue-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
 }
 
 .issue-row-title {
+    font-weight: 600;
     overflow-wrap: anywhere;
 }
 
+.issue-row[aria-current="true"] .issue-row-title {
+    color: var(--bright);
+}
+
 .issue-row-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
     color: var(--muted);
     font-size: var(--text-xs);
+}
+
+/* A task started for the issue, by its name: a press opens it. */
+.issue-task {
+    flex: none;
+    max-width: 16ch;
+    margin: var(--space-2) var(--space-2) 0 0;
+    padding: 1px var(--space-2);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+button.issue-task:hover,
+button.issue-task:focus-visible {
+    border-color: var(--faint);
+    color: var(--text);
 }
 
 .dialog .issues-note {
@@ -8248,39 +10344,105 @@ code {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
-    padding: var(--space-3) var(--space-6) var(--space-4);
 }
 
-.issues-detail .issues-note {
-    padding: 0;
+.issues-detail > .issues-note {
+    padding: var(--space-6);
 }
 
+/* The issue picked: its head over a line, then what it says, then its comments. */
 .issue-detail-head {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-6) var(--space-4);
+    border-bottom: 1px solid var(--line);
 }
 
 .issue-detail-title {
-    flex: 1;
-    min-width: 0;
     margin: 0;
-    font-size: var(--text-md);
+    color: var(--bright);
+    font-size: var(--text-lg);
     font-weight: 650;
+    line-height: 1.25;
     overflow-wrap: anywhere;
 }
 
-.issue-detail-head .changes-refresh {
-    flex: none;
+.issue-detail-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* An issue not read yet, or that could not be, with the way to it on GitHub under what it says. */
+.issue-unread {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+.issue-detail-links {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-left: auto;
+}
+
+.issue-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-weight: 600;
+}
+
+.issue-link:hover,
+.issue-link:focus-visible {
+    text-decoration: underline;
+}
+
+.issue-link svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Formatted or as written: a choice over the issue's text, at its right. */
+.issue-text-choice {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--space-3) var(--space-6) 0;
 }
 
 /* Said above an issue that drawing it leaves something out of. */
 .dialog .issue-left-out {
-    margin: var(--space-3) 0;
+    margin: var(--space-2) var(--space-6) 0;
     padding: var(--space-1) var(--space-2);
     border-left: 2px solid var(--sand);
     background: color-mix(in srgb, var(--sand) 12%, transparent);
     font-size: var(--text-sm);
+}
+
+.issue-body {
+    padding: var(--space-2) var(--space-6) var(--space-4);
+    font-size: var(--text-md);
+    line-height: 1.55;
+}
+
+.issue-body > .issues-note {
+    padding: 0;
 }
 
 /* An issue's text as written, which an agent reads: kept whole, wrapped, and selectable. */
@@ -8289,7 +10451,7 @@ code {
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--panel);
+    background: var(--dusk);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     line-height: 1.5;
@@ -8298,20 +10460,81 @@ code {
     user-select: text;
 }
 
-.issue-detail .issue-row-line {
-    margin-top: var(--space-1);
+.issue-comments {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0 var(--space-6) var(--space-6);
 }
 
+.dialog .issue-comments-said {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* A comment: its author's letter, then what it says in a box of its own. */
 .issue-comment {
-    margin-top: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--line);
+    display: flex;
+    gap: var(--space-3);
+}
+
+.issue-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    /* Sized by its letter, so it grows with the text in every layout. */
+    width: 2.2em;
+    height: 2.2em;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--lilac);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.issue-comment-said {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
 }
 
 .dialog .issue-comment-head {
     margin: 0;
     color: var(--muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
+}
+
+.issue-comment-head b {
+    color: var(--lilac);
+    font-weight: 600;
+}
+
+/* A comment GitHub hides: in its place, one quiet dashed line saying who, when and why. */
+.dialog .issue-comment-hidden {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.issue-comment-hidden b {
+    font-weight: 600;
+}
+
+.issue-avatar[data-hidden="true"] {
+    color: var(--muted);
 }
 
 /* With too little room for both, the list goes above the issue. */
@@ -8935,7 +11158,7 @@ code {
 
 .compare-file:hover,
 .compare-file[aria-expanded="true"] {
-    background: var(--panel);
+    background: var(--raised);
 }
 
 .compare-cell {
@@ -8964,22 +11187,6 @@ code {
     min-width: 0;
     max-height: 50vh;
     overflow: auto;
-}
-
-/* One more agent the same prompt goes to, under the new task's options. */
-.variant-chip {
-    padding: 2px var(--space-2);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--raised);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--text-xs);
-}
-
-.variant-chip:hover {
-    border-color: var(--clay);
-    color: var(--clay);
 }
 
 .environment-list {
@@ -9050,60 +11257,85 @@ code {
     margin-right: auto;
 }
 
-/* The schedules and the watches: two sections, each headed by its name and its Add. */
+/* The schedules and the watches (`SchedulesDialog.tsx`): two sections, each headed by its name,
+   how many it holds and its Add, its rows in one framed list. */
 .schedules-section + .schedules-section {
-    margin-top: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--line);
+    margin-top: var(--space-6);
 }
 
 .schedules-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2);
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
 }
 
 .schedules-head h3 {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-2);
     margin: 0;
     font-size: var(--text-md);
+    font-weight: 650;
 }
 
-/* The schedules: each a row with what it sends, where and when, and its buttons. */
+.schedules-count {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
 .schedules-empty,
 .schedules-hint {
     margin: 0 0 var(--space-3);
     color: var(--muted);
-}
-
-.schedules-hint {
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
 }
 
 .schedule-list {
-    display: grid;
-    gap: var(--space-2);
     margin: 0;
     padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
     list-style: none;
 }
 
+/* A row: a dot for whether it runs, what it says, and its buttons two by two. */
 .schedule-row {
     display: flex;
-    flex-wrap: wrap;
     align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: 8px;
+    gap: var(--space-3);
+    padding: var(--space-3);
+}
+
+.schedule-row + .schedule-row {
+    border-top: 1px solid var(--line);
+}
+
+.schedule-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-top: 0.45em;
+    border-radius: 50%;
+    background: var(--moss);
+}
+
+.schedule-dot[data-paused="true"] {
+    box-sizing: border-box;
+    border: 1.5px solid var(--muted);
+    background: none;
 }
 
 .schedule-said {
-    display: grid;
-    flex: 1 1 28ch;
-    gap: 2px;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
     min-width: 0;
 }
 
@@ -9119,51 +11351,105 @@ code {
     white-space: nowrap;
 }
 
+.schedule-row[data-paused] .schedule-prompt {
+    color: var(--muted);
+}
+
 .schedule-where,
-.schedule-when,
 .schedule-went {
     color: var(--muted);
     font-size: var(--text-xs);
 }
 
-.schedule-when,
 .schedule-went {
     font-variant-numeric: tabular-nums;
 }
 
-.schedule-paused {
-    color: var(--pollen);
+/* Why it is paused, in the core's words, which say nothing of how bad it is (#641). */
+.schedule-notice {
+    padding: var(--space-2);
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--text);
     font-size: var(--text-xs);
-    font-weight: 600;
 }
 
 .schedule-buttons {
-    flex-wrap: wrap;
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: var(--space-1);
 }
 
-/* What a watch started: one line each, the latest first, with a way to its session. */
+/* The places in a watch's prompt, drawn apart from its words. */
+.watch-prompt-place {
+    color: var(--teal);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
+/* What a watch started, the latest first, each with a way to its session. */
 .watch-started {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
     margin: var(--space-1) 0 0;
     padding: 0;
-    color: var(--muted);
-    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     list-style: none;
 }
 
 .watch-started-run {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
     min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border-radius: 6px;
+    background: var(--panel);
+    font-size: var(--text-xs);
 }
 
-.watch-run {
+.watch-started-icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.watch-started-item {
+    flex: none;
+    font-family: var(--font-mono);
+}
+
+.watch-started-title,
+.watch-started-said {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* The title gives way first: how the run went says more. */
+.watch-started-title {
+    flex: 1 1 0;
+    min-width: 3em;
+}
+
+.watch-started-said {
+    flex: 0 0 auto;
+    max-width: 60%;
+    color: var(--muted);
+}
+
+.watch-started-run .link-button {
+    flex: none;
 }
 
 /* The watch editor: a branch, a workflow or a label, and the places to write in. */
@@ -9323,7 +11609,7 @@ code {
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
     color: var(--text);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
@@ -9331,45 +11617,163 @@ code {
     resize: vertical;
 }
 
-/* Settings: tabs down the left and the panel of the one chosen, each scrolling on its own. */
+/* Settings: the menu down the left and the panel of the tab chosen, each scrolling on its own. */
 .settings-main {
     flex: 1;
     min-height: 0;
     display: flex;
 }
 
-/* The tabs, down the left side. */
-.settings-tabs {
+/* The menu (`SettingsMenu.tsx`): Find a setting, the tabs in their groups, About at the bottom.
+   As wide as its longest name at the layout's text size. */
+.settings-menu {
     flex: none;
-    width: 24ch;
+    width: calc(var(--text-sm) * 17.5);
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: var(--space-3) var(--space-2);
+    gap: var(--space-3);
+    padding: var(--space-3);
     border-right: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--dusk);
     overflow-y: auto;
 }
 
+.settings-tabs {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.settings-menu-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.settings-menu-group[data-group="end"] {
+    margin-top: auto;
+}
+
+.settings-menu-heading {
+    padding: 0 var(--space-2) var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
 .settings-tab {
-    padding: 6px var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: max(28px, calc(var(--row-min, 0px) * 0.75));
+    padding: 0 var(--space-2);
     border: 0;
     border-radius: 6px;
     background: none;
-    color: var(--muted);
+    color: var(--text);
     font: inherit;
     text-align: left;
 }
 
 .settings-tab:hover {
-    background: color-mix(in srgb, var(--line) 60%, transparent);
-    color: var(--text);
+    background: color-mix(in srgb, var(--line) 50%, transparent);
 }
 
 .settings-tab[aria-selected="true"] {
-    background: var(--line);
+    background: var(--raised);
     color: var(--bright);
     font-weight: 600;
+    box-shadow: inset 2px 0 0 var(--focus);
+}
+
+.settings-menu-group[data-group="end"] .settings-tab:not([aria-selected="true"]) {
+    color: var(--muted);
+}
+
+.settings-tab-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.settings-tab[aria-selected="true"] .settings-tab-icon {
+    stroke: currentcolor;
+}
+
+.settings-tab-icon .settings-tab-icon-fill {
+    fill: currentcolor;
+}
+
+.settings-tab-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-tab-version {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
+.settings-menu-keys {
+    padding: 0 var(--space-2);
+}
+
+/* Find a setting, and under it while something is typed, what it found. */
+.settings-find {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.settings-found {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    list-style: none;
+}
+
+.settings-found-entry {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+}
+
+.settings-found-entry:hover,
+.settings-found-entry:focus-visible {
+    background: var(--raised);
+}
+
+.settings-found-tab,
+.settings-found-none {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.settings-found-none {
+    padding: var(--space-1) var(--space-2);
 }
 
 .settings-body {
@@ -9385,12 +11789,26 @@ code {
         flex-direction: column;
     }
 
-    .settings-tabs {
+    .settings-menu {
         width: auto;
-        flex-direction: row;
         border-right: 0;
         border-bottom: 1px solid var(--line);
+        overflow: visible;
+    }
+
+    .settings-tabs {
+        flex-direction: row;
+        gap: 2px;
         overflow-x: auto;
+    }
+
+    .settings-menu-group {
+        display: contents;
+    }
+
+    .settings-menu-heading,
+    .settings-menu-keys {
+        display: none;
     }
 
     .settings-tab {
@@ -9427,6 +11845,231 @@ code {
     margin: 0;
     color: var(--faint);
     font-size: var(--text-xs);
+}
+
+/* Appearance (`AppearanceSettings.tsx`): each setting with its name above what it does, the
+   cards of a choice under them, everything spaced alike. */
+.appearance {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-6) 0 var(--space-2);
+}
+
+.appearance .settings-row,
+.usage-part .settings-row {
+    padding: 0;
+}
+
+.appearance-said,
+.usage-said {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.appearance .settings-label,
+.usage-part .settings-label {
+    font-weight: 600;
+}
+
+.appearance .settings-hint,
+.usage-part .settings-hint {
+    color: var(--muted);
+}
+
+.appearance-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+/* A choice drawn as cards: the chosen one's border takes the focus colour, and nothing moves. */
+.choice-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+
+.choice-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+}
+
+.choice-card:hover {
+    border-color: var(--faint);
+}
+
+.choice-card[aria-checked="true"] {
+    border-color: var(--focus);
+    box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.choice-card-name {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-weight: 600;
+}
+
+.choice-card-default,
+.choice-card-what,
+.choice-card-sample {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
+.choice-card-sample {
+    font-family: var(--font-mono);
+}
+
+.choice-card-said {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* A palette's card: a small window in the palette's own colours, the sidebar on its panel. */
+.choice-card:has(.palette-preview) {
+    gap: var(--space-2);
+    padding: var(--space-2);
+}
+
+.palette-preview {
+    display: flex;
+    height: 56px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.palette-preview-side {
+    width: 28%;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.palette-preview-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    background: var(--dusk);
+}
+
+.palette-preview-text,
+.palette-preview-quiet {
+    display: block;
+    height: 4px;
+    border-radius: 2px;
+}
+
+.palette-preview-text {
+    width: 70%;
+    background: var(--text);
+}
+
+.palette-preview-quiet {
+    width: 45%;
+    background: var(--muted);
+}
+
+.palette-preview-dots {
+    display: flex;
+    gap: 4px;
+    margin-top: auto;
+}
+
+.palette-preview-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.palette-preview-focus {
+    background: var(--focus);
+}
+
+.palette-preview-pollen {
+    background: var(--pollen);
+}
+
+.palette-preview-moss {
+    background: var(--moss);
+}
+
+/* A layout's card: a drawing of its rows beside its name. */
+.choice-card:has(.layout-drawing) {
+    flex-direction: row;
+    gap: var(--space-3);
+}
+
+.layout-drawing {
+    flex: none;
+    width: 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-top: 2px;
+}
+
+.layout-drawing-row {
+    display: block;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--muted);
+}
+
+.layout-drawing[data-layout="senior"] {
+    gap: 6px;
+}
+
+.layout-drawing[data-layout="senior"] .layout-drawing-row {
+    height: 5px;
+}
+
+.layout-drawing[data-layout="custom"] {
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px dashed var(--muted);
+    border-radius: 6px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+/* The user's stylesheet, in a box of its own: Open and the switch beside what it is, and while
+   it is used the CSS under them. */
+.stylesheet-box {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.stylesheet-file {
+    color: var(--teal);
+}
+
+.stylesheet-box .layout-json {
+    background: var(--panel);
 }
 
 .settings-checks {
@@ -9573,6 +12216,27 @@ kbd {
     text-align: center;
 }
 
+/*
+ * Dialogs stand on the panel colour, which kbd, code and diffs take elsewhere: there they take a
+ * step of their own, so that they do not vanish into the dialog.
+ */
+.dialog kbd {
+    background: var(--raised);
+}
+
+/* Keys said quietly: in a line of keys, and beside a question's option. */
+.key-line kbd,
+.question-option kbd {
+    flex: none;
+    min-width: 0;
+    padding: 0 var(--space-1);
+    border-bottom-width: 1px;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+}
+
 .key-row {
     display: flex;
     align-items: center;
@@ -9591,7 +12255,7 @@ kbd {
     padding: 5px var(--space-2);
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--panel);
+    background: var(--dusk);
     color: var(--text);
     font: inherit;
     user-select: text;
@@ -9604,59 +12268,6 @@ kbd {
 /* A schedule's fields keep their own width on a line of several. */
 .schedule-line .key-input {
     flex: none;
-}
-
-/* The palettes to choose from, each drawn in its own colours. */
-.palettes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-}
-
-.palette {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 5px var(--space-3) 5px var(--space-2);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--dusk);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--text-xs);
-}
-
-.palette[aria-checked="true"] {
-    border-color: var(--focus);
-    box-shadow: 0 0 0 1px var(--focus);
-}
-
-.palette-dots {
-    display: flex;
-}
-
-.palette-dots i {
-    width: 12px;
-    height: 12px;
-    margin-left: -3px;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-}
-
-.palette-dots i:first-child {
-    margin-left: 0;
-}
-
-.palette-raised {
-    background: var(--raised);
-}
-
-.palette-accent {
-    background: var(--focus);
-}
-
-.palette-ink {
-    background: var(--text);
 }
 
 .rules-input {
@@ -9716,7 +12327,7 @@ kbd {
     padding: var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
 }
 
 .mcp-form .key-row {
@@ -9861,7 +12472,7 @@ kbd {
     padding: var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
 }
 
 .builtin-mcp-body {
@@ -10060,12 +12671,6 @@ kbd {
     white-space: nowrap;
 }
 
-.usage-detail {
-    margin-left: var(--space-2);
-    color: var(--faint);
-    font-size: var(--text-xs);
-}
-
 .usage-row dd {
     flex: none;
     margin: 0;
@@ -10073,16 +12678,13 @@ kbd {
     font-variant-numeric: tabular-nums;
 }
 
-/* A detailed list folded under a line that reads as one of the figures: the chevron, the list's
-   name, how many it holds and, where it has one, a figure for all of them at the end. Open, a
-   list of figures is set in under the name, so the figures after it are seen to be apart; the
-   model table is not, to keep its full width, and nothing follows it. */
+/* A detailed list folded under a line (`UsageFold.tsx`): the chevron, a swatch where it stands
+   for a part of the bar on disk, the list's name, how many it holds and, where it has one, a
+   figure for all of them at the end. Open, the list is set in under the name. */
 .usage-fold > summary {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
-    padding: 3px 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
     cursor: default;
     list-style: none;
 }
@@ -10091,33 +12693,498 @@ kbd {
     display: none;
 }
 
+.usage-fold[open] > summary .usage-fold-chevron {
+    transform: rotate(90deg);
+}
+
+.usage-fold-name {
+    font-weight: 600;
+}
+
 .usage-fold-detail {
     min-width: 0;
-    color: var(--faint);
+    color: var(--muted);
     font-size: var(--text-xs);
+    font-weight: 400;
 }
 
 .usage-fold-figure {
     flex: none;
     margin-left: auto;
     padding-left: var(--space-4);
-    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
 }
 
-.usage-fold > .usage {
-    margin-left: calc(1ch + var(--space-2));
+.usage-fold-body {
+    margin-top: var(--space-2);
 }
 
-/* Clean up: each kind's figures with the button that asks to delete them. */
-.cleanup-row {
-    align-items: center;
+.disk-parts .usage-fold-body {
+    padding-left: var(--space-6);
 }
 
-.cleanup-row dd {
+/* Storage and activity (`UsageSettings.tsx`): its parts' tabs across the top, under the part's
+   title, staying put while the part under them scrolls. */
+.usage-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    margin: 0 calc(var(--space-6) * -1);
+    padding: 0 var(--space-6);
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.usage-tabs-title {
+    flex: none;
+    align-self: center;
+    margin-right: var(--space-3);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+.usage-tab-list {
+    display: flex;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow-x: auto;
+}
+
+.usage-tab {
+    flex: none;
+    min-height: max(40px, var(--row-min, 0px));
+    padding: 0 var(--space-2);
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.usage-tab:hover {
+    color: var(--text);
+}
+
+.usage-tab[aria-selected="true"] {
+    color: var(--bright);
+    box-shadow: inset 0 -2px 0 var(--focus);
+}
+
+.usage-panel {
+    padding: var(--space-6) 0 var(--space-2);
+}
+
+.usage-part {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.usage-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.usage-head h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+.usage-head-hint {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.usage-head-hint b {
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-weight: 600;
+}
+
+.usage-head-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.usage-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.usage-card:has(> .usage-card-part) {
+    gap: 0;
+    padding: 0;
+}
+
+.usage-card-part {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+}
+
+.usage-card-part + .usage-card-part {
+    border-top: 1px solid var(--line);
+}
+
+.usage-card .segmented {
+    background: var(--panel);
+}
+
+/* Where the usage warnings speak up on the way to a limit, and the stop at its end. */
+.warning-scale {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.warning-scale-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.warning-scale-mark {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--text);
+}
+
+.warning-scale-mark.warning-scale-stop {
+    right: 0;
+    margin: 0;
+    background: var(--clay);
+}
+
+.warning-scale-labels {
+    position: relative;
+    height: 1.5em;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.warning-scale-labels span {
+    position: absolute;
+    transform: translateX(-50%);
+}
+
+.warning-scale-labels .warning-scale-stop {
+    right: 0;
+    color: var(--clay);
+    transform: none;
+}
+
+/* Cost: a card for each span, with a bar of how many turns its figure covers. */
+.cost-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--space-3);
+}
+
+.cost-card {
+    gap: var(--space-1);
+    padding: var(--space-3);
+}
+
+.cost-card-name {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.cost-card-figure {
+    color: var(--bright);
+    font-family: var(--font-mono);
+    font-size: var(--text-xl);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.share-bar {
+    display: block;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--line);
+}
+
+.share-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--muted);
+}
+
+.share-bar-fill[data-tone="lilac"] {
+    min-width: 3px;
+    background: var(--lilac);
+}
+
+/* A list of figures each beside a bar of it: the cost by task, the worktrees by size. */
+.bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: 6px;
+    background: var(--panel);
+    font-size: var(--text-xs);
+    list-style: none;
+}
+
+.bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, 10rem) 6.5rem;
     align-items: center;
     gap: var(--space-3);
+}
+
+.bar-name {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bar-kind {
+    margin-left: var(--space-2);
+    color: var(--muted);
+    font-family: var(--font-ui);
+}
+
+.bar-figure {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.bar-row[data-unmeasured="true"] {
+    color: var(--muted);
+}
+
+/* On disk: everything added up, one bar of its parts, and each part under it. */
+.disk-card {
+    gap: var(--space-3);
+    padding: var(--space-4);
+}
+
+.disk-total {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+}
+
+.disk-total-figure {
+    color: var(--bright);
+    font-family: var(--font-mono);
+    font-size: var(--text-xl);
+    font-weight: 600;
+}
+
+.disk-bar {
+    display: flex;
+    gap: 2px;
+    height: 12px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--line);
+}
+
+.disk-swatch {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.disk-bar .disk-swatch {
+    flex-basis: 0;
+    width: auto;
+    height: 100%;
+    border-radius: 0;
+}
+
+.disk-swatch[data-part="worktrees"] {
+    background: var(--lilac);
+}
+
+.disk-swatch[data-part="removed"] {
+    background: var(--sand);
+}
+
+.disk-swatch[data-part="own"] {
+    background: var(--teal);
+}
+
+.disk-parts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* A part with nothing to unfold, set in by a chevron's width to line up with the others. */
+.disk-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: calc(9px * var(--icon-zoom, 1) + var(--space-2));
+}
+
+.kept-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: 6px;
+    background: var(--panel);
+    font-size: var(--text-xs);
+}
+
+.kept-figure {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+
+.kept-figure dt {
+    flex: 1;
+    min-width: 0;
+}
+
+.kept-figure dt .usage-fold-detail {
+    margin-left: var(--space-2);
+}
+
+.kept-figure dd {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Measuring what is on disk: a dot that moves beside the words while it runs. */
+.measure-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.measuring-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .measuring-dot {
+        animation: none;
+    }
+}
+
+/* What runs now, drawn moving: still would mean nothing runs. */
+.running-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.running-session {
+    padding-left: var(--space-4);
+    font-size: var(--text-xs);
+}
+
+.running-session .usage-fold-name {
+    min-width: 0;
+    font-weight: 400;
+}
+
+.running-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .running-dot {
+        animation: none;
+    }
+}
+
+/* Clean up: each kind on a card, its figures and the button that asks to delete them. */
+.cleanup-kinds {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: var(--space-2);
+}
+
+.cleanup-kind {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+}
+
+.cleanup-figures {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-align: right;
+}
+
+.cleanup-figures b {
+    font-weight: 600;
+}
+
+/* How many a clean-up's dialog lists and their size, in its head. */
+.cleanup-badge {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.cleanup-ask:not(:disabled) {
+    color: var(--clay);
+}
+
+/* Its button while its clean-up runs: it says so, quieter, and still opens the dialog. */
+.cleanup-ask[data-running="true"] {
+    color: var(--muted);
 }
 
 /* The question before a clean-up: the list of what goes, and apart, what would lose work. */
@@ -10137,8 +13204,17 @@ kbd {
 
 .cleanup-what {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
+}
+
+/* An item's size, at its row's end. */
+.cleanup-size {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .cleanup-name {
@@ -10171,6 +13247,12 @@ kbd {
     flex-direction: column;
     gap: var(--space-1);
     margin: 0 0 var(--space-3);
+}
+
+/* A kind's own clean-up, under its card's figures: how far it is, or how it ended. */
+.cleanup-kind .cleanup-status {
+    flex-basis: 100%;
+    margin: 0;
 }
 
 .cleanup-status-line,
@@ -10252,16 +13334,22 @@ kbd {
     background: var(--series-4);
 }
 
-.activity-controls {
+.activity-card {
+    gap: var(--space-4);
+    padding: var(--space-4);
+}
+
+.activity-top {
     display: flex;
-    gap: var(--space-2);
-    padding: var(--space-2) 0;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-4);
 }
 
 .activity-totals {
     display: flex;
-    gap: var(--space-6);
-    margin: 0 0 var(--space-2);
+    gap: var(--space-8);
+    margin: 0;
 }
 
 .activity-totals dt {
@@ -10272,14 +13360,10 @@ kbd {
 .activity-totals dd {
     margin: 0;
     color: var(--bright);
+    font-family: var(--font-mono);
     font-size: var(--text-lg);
-    font-weight: 650;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-}
-
-/* Beside the settings' own hints, which have no margin. */
-.activity-charts .activity-note {
-    margin: 0 0 var(--space-2);
 }
 
 .activity-chart {
@@ -10364,15 +13448,28 @@ kbd {
     border-radius: 2px;
 }
 
+/* The chart's key, beside its totals: the models that reported no cost together, last. */
 .activity-legend {
     display: flex;
-    flex-wrap: wrap;
-    gap: 2px var(--space-4);
-    margin: var(--space-1) 0 var(--space-3);
-    padding: 0 0 0 46px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-1);
+    margin: 0 0 0 auto;
+    padding: 0;
     color: var(--muted);
     font-size: var(--text-xs);
     list-style: none;
+}
+
+.activity-swatch-silent {
+    box-sizing: border-box;
+    border: 1px dashed var(--muted);
+    background: none;
+}
+
+.activity-card .usage-fold {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
 }
 
 .activity-key {
@@ -10407,6 +13504,16 @@ kbd {
 .activity-table th:first-child,
 .activity-table td:nth-child(2) {
     text-align: left;
+}
+
+/* A table in a dialog, as an issue's, stands on the panel colour: its head and stripes a step
+   down from it. */
+.dialog .prose th {
+    background: var(--dusk);
+}
+
+.dialog .prose tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--dusk) 55%, transparent);
 }
 
 /* An agent in the settings: what it is, its state, and the models it offers. */
@@ -10573,37 +13680,66 @@ kbd {
     color: var(--dusk);
 }
 
-/* Merging first and across the card, as the one step left; the rest share a row under it. */
-.pull-actions {
-    align-self: stretch;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+/* A dialog's footer buttons, a size up from the inline ones (Dialog.tsx). */
+.dialog-foot .button {
+    display: inline-flex;
+    align-items: center;
     gap: var(--space-2);
-}
-
-.pull-actions .button {
     min-height: max(32px, var(--control-min, 0px));
     border-radius: 8px;
 }
 
-.pull-actions .pull-merge {
-    grid-column: 1 / -1;
-    min-height: max(36px, var(--control-min, 0px));
-    font-size: var(--text-md);
+/* What to do next, in one row of equal buttons: the guide, merging as the main step, putting
+   the task away; on a narrow panel they wrap rather than shrink their words. */
+.pull-actions {
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+    gap: var(--space-2);
 }
 
-/* Its buttons quiet beside it, as the stack's own and not the task's way forward. */
+/* Buttons with an icon beside their words: handing the failure on, its log, merging. */
+:is(.pull-failure-actions, .pull-actions) .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: max(32px, var(--control-min, 0px));
+    border-radius: 8px;
+}
+
+/* An icon beside a button's words (`button-icon`), in its colour; the button lines them up. */
+.button:has(> .button-icon) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+}
+
+/* An icon beside a button's words (`button-icon`), in its colour. */
+.button-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* A shape drawn solid, as Stop's square. */
+.button-icon-filled {
+    fill: currentcolor;
+    stroke: none;
+}
+
+/* Its buttons a size down from the task's own, each with its icon. */
 .stack > .button {
-    min-height: max(24px, var(--control-min, 0px));
+    gap: var(--space-1);
+    min-height: max(28px, var(--control-min, 0px));
     padding: 0 var(--space-2);
-    border-color: transparent;
-    background: none;
-    color: var(--muted);
-}
-
-.stack > .button:hover:not(:disabled) {
-    border-color: transparent;
-    color: var(--text);
+    border-radius: 8px;
 }
 
 .permission-actions .button {
@@ -10614,15 +13750,50 @@ kbd {
     border-radius: 8px;
 }
 
-/* Denying is a quiet button, set apart at the far end when it is the last one. */
-.permission-actions .permission-deny {
+/* Denying is a bordered button a step down from Allow, set apart at the far end when it is the
+   last one. */
+.permission-actions .permission-deny:last-child {
+    margin-left: auto;
+}
+
+/* Stopping the turn that holds a rewind back: its square before its words. */
+.rewind-refused .button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: 8px;
+}
+
+/* A card's buttons in the inbox: small, beside the line they answer. */
+.inbox-card .button {
+    flex: none;
+    min-height: max(24px, var(--control-min, 0px));
+    padding: 0 var(--space-2);
+    border-radius: 8px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* A question card's buttons, as the permission card's; skipping them all is a quiet one. */
+.question-foot .button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: max(32px, var(--control-min, 0px));
+    border-radius: 8px;
+}
+
+/* Skipping them all is a quiet button. */
+.question-foot .question-skip-all {
     border-color: transparent;
     background: none;
     color: var(--muted);
 }
 
-.permission-actions .permission-deny:last-child {
-    margin-left: auto;
+.question-foot .question-skip-all:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--text);
 }
 
 .notice .button {
@@ -11254,6 +14425,7 @@ kbd {
     display: inline-grid;
 }
 
+/* Its browser runs: a dot in the blue of work going on, which pulses while it does. */
 .browser-button[data-running="true"]::after {
     content: "";
     position: absolute;
@@ -11264,6 +14436,13 @@ kbd {
     border-radius: 50%;
     background: var(--busy);
     pointer-events: none;
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .browser-button[data-running="true"]::after {
+        animation: none;
+    }
 }
 
 .browser-button[data-open="true"] .icon-button {
