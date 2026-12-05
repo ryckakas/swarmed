@@ -1935,3 +1935,22 @@ describe("a clean-up", () => {
         expect(useStore.getState().cleaning).toEqual(underWay);
     });
 });
+
+describe("the game on New brood", () => {
+    it("starts folded, and stays as it is set until set again", () => {
+        expect(useStore.getInitialState().gameOpen).toBe(false);
+        useStore.getState().setGameOpen(true);
+        expect(useStore.getState().gameOpen).toBe(true);
+        useStore.getState().setGameOpen(false);
+        expect(useStore.getState().gameOpen).toBe(false);
+    });
+
+    it("is kept in memory only", () => {
+        const setItem = vi.fn();
+        vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+        useStore.getState().setGameOpen(true);
+        useStore.getState().setGameOpen(false);
+        expect(setItem).not.toHaveBeenCalled();
+        vi.unstubAllGlobals();
+    });
+});

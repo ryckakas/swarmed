@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { actionFor, isHeld, type KeyLike } from "./input";
+
+const key = (code: string, more: Partial<KeyLike> = {}): KeyLike => ({
+    code,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    ...more,
+});
+
+describe("input", () => {
+    it("maps the arrows and WASD to moving", () => {
+        expect(["ArrowUp", "KeyW"].map((code) => actionFor(key(code)))).toEqual(["up", "up"]);
+        expect(["ArrowDown", "KeyS"].map((code) => actionFor(key(code)))).toEqual(["down", "down"]);
+        expect(["ArrowLeft", "KeyA"].map((code) => actionFor(key(code)))).toEqual(["left", "left"]);
+        expect(["ArrowRight", "KeyD"].map((code) => actionFor(key(code)))).toEqual([
+            "right",
+            "right",
+        ]);
+    });
+
+    it("maps Space and J to fire, P to pause, Escape to halt and Enter to confirm", () => {
+        expect(actionFor(key("Space"))).toBe("fire");
+        expect(actionFor(key("KeyJ"))).toBe("fire");
+        expect(actionFor(key("KeyP"))).toBe("pause");
+        expect(actionFor(key("Escape"))).toBe("halt");
+        expect(actionFor(key("Enter"))).toBe("confirm");
+    });
+
+    it("takes no other key, and none held with ⌘, Ctrl or Alt", () => {
+        for (const code of ["KeyQ", "Tab", "Backspace", "Digit1", "KeyZ", "toString", ""]) {
+            expect(actionFor(key(code))).toBeNull();
+        }
+        expect(actionFor(key("KeyW", { metaKey: true }))).toBeNull();
+        expect(actionFor(key("Enter", { ctrlKey: true }))).toBeNull();
+        expect(actionFor(key("Space", { altKey: true }))).toBeNull();
+    });
+
+    it("holds moving and firing, and presses the rest once", () => {
+        expect(isHeld("fire")).toBe(true);
+        expect(isHeld("left")).toBe(true);
+        expect(isHeld("pause")).toBe(false);
+        expect(isHeld("confirm")).toBe(false);
+        expect(isHeld("halt")).toBe(false);
+    });
+});

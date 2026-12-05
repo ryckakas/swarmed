@@ -1,0 +1,204 @@
+/**
+ * The game as the launcher holds it: a world, drawn into whichever canvas it is attached to.
+ *
+ * The world outlives its canvas: when the panel folds or New brood goes, the game is detached,
+ * paused, and found as it was on the next attach. It pauses by itself whenever the player could
+ * not be playing: the canvas loses focus (a click into the box, another window), the document is
+ * hidden, or it is detached; P and Escape pause from the keyboard. It never resumes by itself,
+ * not on attach and not on focus: only P, Enter, Space or a click on the canvas does, so the
+ * player is never killed by a game that started without them.
+ *
+ * The frame loop runs only while the game is attached, its canvas has focus, the document is
+ * shown and the world is running (a banner or play, not paused): an idle game costs nothing.
+ * Every other change (a key on the title, a pause) draws one frame and stops. Focus and
+ * visibility are read as they are whenever that is decided, never waited for as events, so
+ * attaching again to a canvas that already has focus (React's StrictMode attaches twice) changes
+ * nothing; attaching never starts the loop anyway, since a detached world is never running.
+ */
+
+import { saveBest } from "./best";
+import { drawWorld } from "./draw";
+import type { Game } from "./index";
+import { actionFor, isHeld, noInput } from "./input";
+import { startLoop } from "./loop";
+import { art } from "./sprites";
+import { SCREEN } from "./tuning";
+import { isRunning, pause, press, resume, step, type World } from "./world";
+
+/** A game playing `world`, which keeps `world.best` once it beats what was kept. */
+export function createGame(world: World): Game {
+    return new Play(world);
+}
+
+/**
+ * The game and its listeners. It is its own listener (`handleEvent`), so attaching adds no
+ * closures, and one abort drops every listener at once.
+ */
+class Play implements Game, EventListenerObject {
+    private readonly world: World;
+    private readonly input = noInput();
+    private canvas: HTMLCanvasElement | null = null;
+    private context: CanvasRenderingContext2D | null = null;
+    private listening: AbortController | null = null;
+    private stopLoop: (() => void) | null = null;
+    private kept: number;
+
+    constructor(world: World) {
+        this.world = world;
+        this.kept = world.best;
+    }
+
+    attach(canvas: HTMLCanvasElement): void {
+        if (canvas === this.canvas) {
+            return;
+        }
+        this.detach();
+        this.canvas = canvas;
+        if (canvas.width !== SCREEN.width || canvas.height !== SCREEN.height) {
+            canvas.width = SCREEN.width;
+            canvas.height = SCREEN.height;
+        }
+        if (!canvas.hasAttribute("tabindex")) {
+            canvas.tabIndex = 0;
+        }
+        this.context = canvas.getContext("2d");
+        if (this.context) {
+            this.context.imageSmoothingEnabled = false;
+        }
+        this.listening = new AbortController();
+        const options = { signal: this.listening.signal };
+        for (const type of ["keydown", "keyup", "blur", "click"]) {
+            canvas.addEventListener(type, this, options);
+        }
+        canvas.ownerDocument.addEventListener("visibilitychange", this, options);
+        this.render();
+    }
+
+    detach(): void {
+        pause(this.world);
+        this.release();
+        this.stopLoop?.();
+        this.stopLoop = null;
+        this.listening?.abort();
+        this.listening = null;
+        this.keepBest();
+        this.canvas = null;
+        this.context = null;
+    }
+
+    pause(): void {
+        pause(this.world);
+        this.changed();
+    }
+
+    handleEvent(event: Event): void {
+        if (isKey(event)) {
+            this.onKey(event);
+            return;
+        }
+        if (event.type === "click") {
+            this.canvas?.focus();
+            resume(this.world);
+        } else if (event.type === "blur" || this.canvas?.ownerDocument.hidden) {
+            this.release();
+            pause(this.world);
+        }
+        this.changed();
+    }
+
+    private onKey(event: KeyboardEvent): void {
+        if (event.type === "keyup") {
+            this.onKeyUp(event);
+            return;
+        }
+        if (event.metaKey) {
+            this.release();
+        }
+        const action = actionFor(event);
+        if (!action) {
+            return;
+        }
+        event.preventDefault();
+        if (isHeld(action)) {
+            this.input[action] = true;
+        }
+        if (!event.repeat) {
+            press(this.world, action);
+            this.changed();
+        }
+    }
+
+    /** Lets go of a held key, whatever modifier is down by now. */
+    private onKeyUp(event: KeyboardEvent): void {
+        const action = actionFor({
+            code: event.code,
+            metaKey: false,
+            ctrlKey: false,
+            altKey: false,
+        });
+        if (action && isHeld(action)) {
+            event.preventDefault();
+            this.input[action] = false;
+        }
+    }
+
+    private release(): void {
+        Object.assign(this.input, noInput());
+    }
+
+    /** Starts or stops the frame loop as the game should, then draws the world as it is. */
+    private changed(): void {
+        this.sync();
+        this.render();
+    }
+
+    private shouldRun(): boolean {
+        const canvas = this.canvas;
+        return (
+            canvas !== null &&
+            isRunning(this.world) &&
+            !canvas.ownerDocument.hidden &&
+            canvas.ownerDocument.activeElement === canvas
+        );
+    }
+
+    private sync(): void {
+        const run = this.shouldRun();
+        if (run && !this.stopLoop) {
+            this.stopLoop = startLoop(this);
+        } else if (!run && this.stopLoop) {
+            this.stopLoop();
+            this.stopLoop = null;
+        }
+    }
+
+    /** One fixed step, for the loop. */
+    update(dt: number): void {
+        step(this.world, this.input, dt);
+    }
+
+    /** One frame, for the loop: drawn, then the loop stopped if the world stopped. */
+    render(): void {
+        if (this.context) {
+            drawWorld(this.context, this.world, art());
+        }
+        this.keepBest();
+        if (this.stopLoop && !this.shouldRun()) {
+            this.stopLoop();
+            this.stopLoop = null;
+        }
+    }
+
+    /** Keeps a beaten best, once the world is not running (paused or over), not on every kill. */
+    private keepBest(): void {
+        if (this.world.best > this.kept && !isRunning(this.world)) {
+            this.kept = this.world.best;
+            saveBest(this.kept);
+        }
+    }
+}
+
+/** Whether `event` is a key's, told by its type: `KeyboardEvent` is not defined outside a page. */
+function isKey(event: Event): event is KeyboardEvent {
+    return event.type === "keydown" || event.type === "keyup";
+}

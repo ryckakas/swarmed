@@ -23,6 +23,12 @@ notice adds its line under Unreleased.
   dark and in light; `tinted` washes each badge in its own colour. The docs give the colours the
   badges had before 0.4.20. Each colour has to be readable on its badge, as a sidebar level's
   has to be on its row. See [The custom layout](docs/configuration.md#the-custom-layout).
+- **Swarmed, the game, on New task.** With swarm words (True swarm or Weak swarm in Settings →
+  Appearance), a pixel trooper over New task's heading fights off a few swarmers each time it
+  opens. Click it to unfold a sideways shooter: waves of swarmers, power-ups for health, a better
+  weapon and a shield, and a boss at the end of each level. Arrows or WASD move, Space fires, P
+  pauses. It pauses by itself when you fold it, click into the box, switch windows or start a
+  task, and goes on only when you say so. Your best score is kept on this machine.
 
 ## [0.4.20] - 2026-12-05
 

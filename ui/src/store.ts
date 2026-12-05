@@ -639,6 +639,12 @@ interface State {
     /** Whether the list of everything that waits for the user is open. */
     inboxOpen: boolean;
     showInbox(open: boolean): void;
+    /**
+     * Whether the game is unfolded on New brood, kept while New brood is away so it comes back
+     * as it was left; in memory only, so each run of the app starts with it folded.
+     */
+    gameOpen: boolean;
+    setGameOpen(open: boolean): void;
     /** The About view or the keyboard shortcuts, over the window; `null` when neither is. */
     banner: Banner | null;
     showBanner(banner: Banner | null): void;
@@ -1842,6 +1848,8 @@ export const useStore = create<State>((set, get) => ({
     showSearch: (open) => set({ searchOpen: open }),
     inboxOpen: false,
     showInbox: (open) => set({ inboxOpen: open }),
+    gameOpen: false,
+    setGameOpen: (open) => set({ gameOpen: open }),
     banner: null,
     showBanner: (banner) => set({ banner }),
     version: null,
