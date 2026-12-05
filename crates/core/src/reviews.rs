@@ -6,6 +6,9 @@
 //!   nothing is checked out to read a pull request. Without `gh`, in a repository not on
 //!   GitHub or with `gh` signed out, a list is empty and says why ([`ReviewList::unavailable`]),
 //!   as a repository's issues are (`issues.rs`); anything else is refused in `gh`'s words.
+//! - **The pull request's own repository**: every `gh api` call names the repository the pull
+//!   request's address names, and its host, never `gh`'s `{owner}` and `{repo}`, which may be
+//!   another remote's (`repository.rs`).
 //! - **What a pull request says is anyone's to write**: its title, description, conversation
 //!   and threads are handed on as text, never as HTML, as an issue's are.
 //! - **One head throughout.** A pull request is read with `gh pr view`, one GraphQL query for
@@ -25,6 +28,7 @@
 
 mod checkout;
 mod parse;
+mod repository;
 
 use std::path::PathBuf;
 
@@ -32,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use checkout::{PullHead, fork_branch_fetched};
 use parse::THREADS_QUERY;
+pub(crate) use repository::GitHubRepo;
 
 use crate::agent_setup::find_program;
 use crate::error::Error;
@@ -341,29 +346,35 @@ impl Asking {
         self.ask(&["pr", "view", &number, "--json", fields]).await
     }
 
-    /// The commit pull request `number`'s branch is on now.
-    async fn head(&self, number: u64) -> Result<String> {
-        Ok(parse::head(&self.view(number, "headRefOid").await?)?.head_ref_oid)
+    /// What `gh api` printed when asked `args`, on the host of `repo`, with `input` on its
+    /// standard input if there is any.
+    async fn api(&self, repo: &GitHubRepo, args: &[&str], input: Option<&str>) -> Result<String> {
+        let host = repo.hostname_args();
+        let mut all = vec!["api"];
+        all.extend(host.iter().map(String::as_str));
+        all.extend(args);
+        match input {
+            Some(input) => self.ask_with(&all, input).await,
+            None => self.ask(&all).await,
+        }
+    }
+
+    /// The commit pull request `number`'s branch is on now, and the repository it is in.
+    async fn head(&self, number: u64) -> Result<(String, GitHubRepo)> {
+        let head = parse::head(&self.view(number, "headRefOid,url").await?)?;
+        Ok((head.head_ref_oid, pinned(&head.url)?))
     }
 
     /// Pull request `number` read whole, and whether its head stayed where it was throughout.
     async fn read(&self, number: u64) -> Result<(PullUnderReview, bool)> {
         let view = parse::view(&self.view(number, parse::VIEW_FIELDS).await?)?;
+        let repo = pinned(&view.url)?;
+        let owner = format!("owner={}", repo.owner);
+        let name = format!("name={}", repo.name);
         let n = format!("number={number}");
         let query = format!("query={THREADS_QUERY}");
-        let graphql = [
-            "api",
-            "graphql",
-            "-F",
-            "owner={owner}",
-            "-F",
-            "name={repo}",
-            "-F",
-            &n,
-            "-f",
-            &query,
-        ];
-        let threads = parse::threads(&self.ask(&graphql).await?)?;
+        let graphql = ["graphql", "-f", &owner, "-f", &name, "-F", &n, "-f", &query];
+        let threads = parse::threads(&self.api(&repo, &graphql, None).await?)?;
         let number_arg = number.to_string();
         let (diff, diff_refused) = match self
             .ask(&["pr", "diff", &number_arg, "--color=never"])
@@ -373,7 +384,7 @@ impl Asking {
             Err(Error::Review(why)) => (String::new(), Some(why)),
             Err(other) => return Err(other),
         };
-        let now = self.head(number).await?;
+        let (now, _) = self.head(number).await?;
         let steady = view.head_ref_oid == threads.head && threads.head == now;
         let beside = parse::Beside {
             threads,
@@ -381,6 +392,26 @@ impl Asking {
             diff_refused,
         };
         Ok((parse::under_review(view, beside), steady))
+    }
+}
+
+/// The repository a pull request's address names, or a refusal saying `gh` gave none.
+fn pinned(url: &str) -> Result<GitHubRepo> {
+    GitHubRepo::of_pull_url(url).ok_or_else(|| {
+        refused(format!(
+            "`gh` named no repository for the pull request, only the address `{url}`"
+        ))
+    })
+}
+
+/// Whether a worktree on `branch` is on pull request `number`'s branch `head`: for one from a
+/// fork, on a branch a task fetched it into, `pr-<n>` or `pr-<n>-<k>`, which no other
+/// repository's branch of the same name is.
+fn on_pulls_branch(branch: &str, number: u64, head: &str, fork: bool) -> bool {
+    if fork {
+        checkout::is_fork_branch(branch, number)
+    } else {
+        branch == head
     }
 }
 
@@ -485,7 +516,7 @@ impl Core {
 
     /// The commit pull request `number`'s branch is on now.
     pub async fn project_review_head(&self, project: &str, number: u64) -> Result<String> {
-        self.review_asking(project)?.head(number).await
+        Ok(self.review_asking(project)?.head(number).await?.0)
     }
 
     /// Sends a review of pull request `number` in one call: its verdict, its summary and its
@@ -505,13 +536,14 @@ impl Core {
             return Err(refused(why));
         }
         let asking = self.review_asking(project)?;
-        let now = asking.head(number).await?;
+        let (now, repo) = asking.head(number).await?;
         if now != review.head_oid {
             return Ok(ReviewSent::HeadMoved { now });
         }
-        let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{number}/reviews");
-        let args = ["api", "--method", "POST", &endpoint, "--input", "-"];
-        let printed = asking.ask_with(&args, &parse::review_body(review)?).await?;
+        let endpoint = format!("repos/{}/{}/pulls/{number}/reviews", repo.owner, repo.name);
+        let args = ["--method", "POST", &endpoint, "--input", "-"];
+        let body = parse::review_body(review)?;
+        let printed = asking.api(&repo, &args, Some(&body)).await?;
         Ok(ReviewSent::Sent {
             url: parse::sent_url(&printed)?,
         })
@@ -529,10 +561,15 @@ impl Core {
             return Err(refused("a reply needs something to say"));
         }
         let asking = self.review_asking(project)?;
-        let endpoint =
-            format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments/{comment_id}/replies");
-        let args = ["api", "--method", "POST", &endpoint, "--input", "-"];
-        asking.ask_with(&args, &parse::reply_body(body)?).await?;
+        let repo = pinned(&parse::head(&asking.view(number, "url").await?)?.url)?;
+        let endpoint = format!(
+            "repos/{}/{}/pulls/{number}/comments/{comment_id}/replies",
+            repo.owner, repo.name
+        );
+        let args = ["--method", "POST", &endpoint, "--input", "-"];
+        asking
+            .api(&repo, &args, Some(&parse::reply_body(body)?))
+            .await?;
         Ok(())
     }
 
@@ -546,18 +583,19 @@ impl Core {
         viewed: bool,
     ) -> Result<()> {
         let asking = self.review_asking(project)?;
-        let id = parse::head(&asking.view(number, "id").await?)?.id;
+        let head = parse::head(&asking.view(number, "id,url").await?)?;
+        let repo = pinned(&head.url)?;
         let mutation = if viewed {
             parse::MARK_VIEWED
         } else {
             parse::UNMARK_VIEWED
         };
         let query = format!("query={mutation}");
-        let id = format!("id={id}");
+        let id = format!("id={}", head.id);
         let path = format!("path={path}");
         // `-f`, never `-F`: a path that starts with `@` is a path, not a file to read.
-        let args = ["api", "graphql", "-f", &query, "-f", &id, "-f", &path];
-        asking.ask(&args).await?;
+        let args = ["graphql", "-f", &query, "-f", &id, "-f", &path];
+        asking.api(&repo, &args, None).await?;
         Ok(())
     }
 
@@ -567,18 +605,16 @@ impl Core {
     pub async fn project_review_work(&self, project: &str, number: u64) -> Result<ReviewWork> {
         let asking = self.review_asking(project)?;
         let head = parse::head(&asking.view(number, "headRefName,isCrossRepository").await?)?;
-        // A fork's branch is here as the one a task for it fetched it into, which no other
-        // repository's branch of the same name is.
-        let here = if head.is_cross_repository {
-            checkout::fork_branch(number)
-        } else {
-            head.head_ref_name.clone()
-        };
+        // A fork's branch is here as the one a task for it fetched it into, `pr-<n>` or
+        // `pr-<n>-<k>`, which no other repository's branch of the same name is.
+        let fork = head.is_cross_repository;
         let task = self
             .tasks_branches(asking.project_id)
             .await
             .into_iter()
-            .find_map(|(task, branch)| (branch == here).then_some(task));
+            .find_map(|(task, branch)| {
+                on_pulls_branch(&branch, number, &head.head_ref_name, fork).then_some(task)
+            });
         Ok(ReviewWork {
             head: head.head_ref_name,
             fork: head.is_cross_repository,
@@ -586,17 +622,21 @@ impl Core {
         })
     }
 
-    /// The head and base of pull request `number`, and whether it is from a fork, for a task
-    /// to be made on it: refused, in `gh`'s words, when it cannot be read.
+    /// The head and base of pull request `number`, whether it is from a fork, and the git
+    /// remote of the repository it is in, for a task to be made on it: refused, in `gh`'s
+    /// words, when it cannot be read.
     pub(crate) async fn pull_head(&self, project: &str, number: u64) -> Result<PullHead> {
         let asking = self.review_asking(project)?;
-        let fields = "headRefName,baseRefName,isCrossRepository";
+        let fields = "headRefName,baseRefName,isCrossRepository,url";
         let head = parse::head(&asking.view(number, fields).await?)?;
+        let remotes = crate::git::remotes(&asking.repo).await?;
+        let repo = GitHubRepo::of_pull_url(&head.url);
         Ok(PullHead {
             number,
             head: head.head_ref_name,
             base: head.base_ref_name,
             fork: head.is_cross_repository,
+            remote: checkout::remote_for(&remotes, repo.as_ref()),
         })
     }
 }

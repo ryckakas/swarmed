@@ -110,6 +110,10 @@ pub struct Task {
     pub issue: Option<u64>,
     /// The colour the user highlighted it in, if any (`highlights.rs`).
     pub highlight: Option<MarkColour>,
+    /// For a task on a pull request from a fork, the commit fetched into its branch, which has
+    /// no upstream: only the commits after it are the task's own (`reviews/checkout.rs`).
+    #[serde(skip)]
+    pub(crate) fetched_head: Option<String>,
 }
 
 pub(crate) struct NewTask<'a> {
@@ -124,6 +128,8 @@ pub(crate) struct NewTask<'a> {
     pub(crate) branch_made: bool,
     /// The repository's issue the task is for, if any.
     pub(crate) issue: Option<u64>,
+    /// The commit fetched into the branch of a task on a fork's pull request.
+    pub(crate) fetched_head: Option<&'a str>,
 }
 
 /// A removed task's branch, as the task left it.
@@ -137,6 +143,8 @@ pub(crate) struct RemovedBranch {
     pub(crate) made: Option<bool>,
     /// When the task was removed, in seconds since 1970.
     pub(crate) removed_at: Option<u64>,
+    /// The commit fetched into it, for a task on a fork's pull request.
+    pub(crate) fetched_head: Option<String>,
 }
 
 /// One entry per schema change, applied in order and never edited afterwards.
@@ -507,6 +515,12 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE sessions ADD COLUMN interactive INTEGER NOT NULL DEFAULT 0;
 ",
+    // The commit a task for a pull request from a fork fetched into its branch
+    // (`reviews/checkout.rs`): its branch has no upstream, so only the commits after this one
+    // are the task's own when it is removed. None for every other task.
+    "
+    ALTER TABLE tasks ADD COLUMN fetched_head TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -526,7 +540,7 @@ pub(crate) const TASK_ORDER: &str = "pinned DESC, position, created_at, id";
 
 const TASK_SELECT: &str = "SELECT id, project_id, name, branch, base_ref, worktree_path, slot, \
                            setup_status, archived_at IS NOT NULL, environment, setup_reason, \
-                           pinned, done_at, done_why, issue, highlight FROM tasks";
+                           pinned, done_at, done_why, issue, highlight, fetched_head FROM tasks";
 
 #[derive(Debug)]
 pub(crate) struct Store {
@@ -623,8 +637,8 @@ impl Store {
         self.conn.execute(
             // At the end of its repository's tasks.
             "INSERT INTO tasks (project_id, name, branch, base_ref, worktree_path, slot, environment,
-                                branch_made, issue, position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                                branch_made, issue, fetched_head, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
                      (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1))",
             params![
                 new.project_id,
@@ -635,7 +649,8 @@ impl Store {
                 new.slot,
                 new.environment,
                 new.branch_made,
-                new.issue.and_then(|number| i64::try_from(number).ok())
+                new.issue.and_then(|number| i64::try_from(number).ok()),
+                new.fetched_head
             ],
         )?;
         Ok(Task {
@@ -655,6 +670,7 @@ impl Store {
             done_why: None,
             issue: new.issue,
             highlight: None,
+            fetched_head: new.fetched_head.map(String::from),
         })
     }
 
@@ -761,7 +777,8 @@ impl Store {
     /// The branches of the project's removed tasks, the latest removed first.
     pub(crate) fn removed_branches(&self, project_id: i64) -> Result<Vec<RemovedBranch>> {
         let mut stmt = self.conn.prepare(
-            "SELECT name, branch, base_ref, branch_made, CAST(strftime('%s', archived_at) AS INTEGER)
+            "SELECT name, branch, base_ref, branch_made, CAST(strftime('%s', archived_at) AS INTEGER),
+                    fetched_head
              FROM tasks WHERE project_id = ?1 AND archived_at IS NOT NULL
              ORDER BY archived_at DESC, id DESC",
         )?;
@@ -774,6 +791,7 @@ impl Store {
                 removed_at: row
                     .get::<_, Option<i64>>(4)?
                     .and_then(|seconds| u64::try_from(seconds).ok()),
+                fetched_head: row.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -825,6 +843,7 @@ fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
             .get::<_, Option<String>>(15)?
             .as_deref()
             .and_then(MarkColour::parse),
+        fetched_head: row.get(16)?,
     })
 }
 

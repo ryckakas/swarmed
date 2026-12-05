@@ -764,6 +764,7 @@ mod tests {
             done_why: None,
             issue: None,
             highlight: None,
+            fetched_head: None,
         }
     }
 

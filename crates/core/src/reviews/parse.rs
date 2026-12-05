@@ -144,7 +144,7 @@ pub(super) struct RawView {
     #[serde(default)]
     author: Option<RawLogin>,
     #[serde(default, deserialize_with = "nullable")]
-    url: String,
+    pub(super) url: String,
     #[serde(default, deserialize_with = "nullable")]
     state: String,
     #[serde(default, deserialize_with = "nullable")]
@@ -188,6 +188,8 @@ pub(super) struct RawHead {
     pub(super) is_cross_repository: bool,
     #[serde(default, deserialize_with = "nullable")]
     pub(super) id: String,
+    #[serde(default, deserialize_with = "nullable")]
+    pub(super) url: String,
 }
 
 /// Reads what `gh pr view --json` printed when asked for some of a pull request's heads.

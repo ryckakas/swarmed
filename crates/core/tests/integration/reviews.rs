@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    CHATS, Core, DiffSide, Error, FileViewed, LineComment, NewTaskOptions, PullListKind,
-    ReviewSent, ReviewToSend, Verdict, hooks,
+    CHATS, CleanupKind, Core, DiffSide, Error, FileViewed, LineComment, NewTaskOptions,
+    PullListKind, RemoveOptions, ReviewSent, ReviewToSend, Verdict, hooks,
 };
 
 use crate::common::{self, fixture, git};
@@ -27,8 +27,9 @@ esac
 if [ -f "$here/refusal" ]; then cat "$here/refusal" >&2; exit 1; fi
 case "$*" in
   "pr list "*) cat "$here/list.json" ;;
-  "pr view "*" --json headRefOid") cat "$here/head.json" ;;
-  "pr view "*" --json id") echo '{"id": "PR_kw1"}' ;;
+  "pr view "*" --json headRefOid,url") cat "$here/head.json" ;;
+  "pr view "*" --json id,url") echo '{"id": "PR_kw1", "url": "https://github.com/acme/shop/pull/12"}' ;;
+  "pr view "*" --json url") echo '{"url": "https://github.com/acme/shop/pull/12"}' ;;
   "pr view "*" --json headRefName,"*) cat "$here/pull-$3.json" ;;
   "pr view "*) cat "$here/view.json" ;;
   "api graphql "*"markFileAsViewed"*) echo '{"data": {}}' ;;
@@ -36,9 +37,9 @@ case "$*" in
   "pr diff "*)
     if [ -f "$here/diff-refusal" ]; then cat "$here/diff-refusal" >&2; exit 1; fi
     cat "$here/diff.txt" ;;
-  "api --method POST repos/{owner}/{repo}/pulls/12/reviews --input -")
-    echo '{"id": 1, "html_url": "https://github.com/o/r/pull/12#pullrequestreview-1"}' ;;
-  "api --method POST repos/{owner}/{repo}/pulls/12/comments/"*"/replies --input -")
+  "api --method POST repos/acme/shop/pulls/12/reviews --input -"|"api --hostname ghe.example --method POST repos/team/api/pulls/12/reviews --input -")
+    echo '{"id": 1, "html_url": "https://github.com/acme/shop/pull/12#pullrequestreview-1"}' ;;
+  "api --method POST repos/acme/shop/pulls/12/comments/"*"/replies --input -")
     echo '{"id": 9}' ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
@@ -55,7 +56,7 @@ const LIST: &str = r#"[
 ]"#;
 
 const VIEW: &str = r#"{"number": 12, "title": "feat: export", "body": "Adds export.",
-    "author": {"login": "ada"}, "url": "https://github.com/o/r/pull/12", "state": "OPEN",
+    "author": {"login": "ada"}, "url": "https://github.com/acme/shop/pull/12", "state": "OPEN",
     "isDraft": false, "isCrossRepository": false, "id": "PR_kw1", "headRefName": "export",
     "headRefOid": "abc123", "baseRefName": "main", "reviewDecision": "REVIEW_REQUIRED",
     "commits": [{"oid": "abc123", "messageHeadline": "feat: export",
@@ -93,7 +94,13 @@ impl Gh {
 
     /// The head it reports for pull request 12 from now on.
     fn head(&self, oid: &str) {
-        self.says("head.json", &format!(r#"{{"headRefOid": "{oid}"}}"#));
+        self.head_at(oid, "https://github.com/acme/shop/pull/12");
+    }
+
+    /// The head it reports for pull request 12 from now on, with the address it gives it.
+    fn head_at(&self, oid: &str, url: &str) {
+        let said = format!(r#"{{"headRefOid": "{oid}", "url": "{url}"}}"#);
+        self.says("head.json", &said);
     }
 
     /// What it was asked since the last time, one call to a line.
@@ -176,9 +183,13 @@ async fn a_pull_request_is_read_whole_on_one_head() {
     assert_eq!((pull.diff_refused, pull.cut), (None, None));
     let asked = gh.asked();
     assert_eq!(asked.len(), 4, "view, threads, diff, head: {asked:?}");
-    assert!(asked[1].starts_with("api graphql -F owner={owner} -F name={repo} -F number=12"));
+    // The repository the pull request's address names, never `gh`'s placeholders.
+    assert!(
+        asked[1].starts_with("api graphql -f owner=acme -f name=shop -F number=12 "),
+        "{asked:?}"
+    );
     assert_eq!(asked[2], "pr diff 12 --color=never");
-    assert_eq!(asked[3], "pr view 12 --json headRefOid");
+    assert_eq!(asked[3], "pr view 12 --json headRefOid,url");
 
     // The head moved while it was read: read once more.
     gh.head("def456");
@@ -228,7 +239,7 @@ async fn a_review_goes_in_one_call_on_the_head_read_and_not_once_it_moved() {
             now: "def456".to_string()
         }
     );
-    assert_eq!(gh.asked(), ["pr view 12 --json headRefOid"]);
+    assert_eq!(gh.asked(), ["pr view 12 --json headRefOid,url"]);
     assert_eq!(gh.inputs(), Vec::<serde_json::Value>::new());
 
     gh.head("abc123");
@@ -239,14 +250,15 @@ async fn a_review_goes_in_one_call_on_the_head_read_and_not_once_it_moved() {
     assert_eq!(
         sent,
         ReviewSent::Sent {
-            url: "https://github.com/o/r/pull/12#pullrequestreview-1".to_string()
+            url: "https://github.com/acme/shop/pull/12#pullrequestreview-1".to_string()
         }
     );
     let asked = gh.asked();
     let posts: Vec<&String> = asked.iter().filter(|line| line.contains("POST")).collect();
+    // To the repository the pull request's address names.
     assert_eq!(
         posts,
-        ["api --method POST repos/{owner}/{repo}/pulls/12/reviews --input -"]
+        ["api --method POST repos/acme/shop/pulls/12/reviews --input -"]
     );
     assert_eq!(
         gh.inputs(),
@@ -262,6 +274,24 @@ async fn a_review_goes_in_one_call_on_the_head_read_and_not_once_it_moved() {
     let refused = core.project_review_send("demo", 12, &bare).await;
     assert!(matches!(refused, Err(Error::Review(_))), "{refused:?}");
     assert_eq!(gh.asked(), Vec::<String>::new());
+
+    // On GitHub Enterprise, `gh api` is told the host.
+    gh.head_at("abc123", "https://ghe.example/team/api/pull/12");
+    core.project_review_send("demo", 12, &review(Verdict::Approve, ""))
+        .await
+        .expect("sends");
+    let asked = gh.asked();
+    assert_eq!(
+        asked[1],
+        "api --hostname ghe.example --method POST repos/team/api/pulls/12/reviews --input -"
+    );
+    // An address that names no repository is refused, and nothing is sent.
+    gh.head_at("abc123", "https://example.com/somewhere");
+    let unnamed = core
+        .project_review_send("demo", 12, &review(Verdict::Approve, ""))
+        .await;
+    assert!(matches!(unnamed, Err(Error::Review(_))), "{unnamed:?}");
+    assert_eq!(gh.asked(), ["pr view 12 --json headRefOid,url"]);
 }
 
 #[tokio::test]
@@ -272,7 +302,10 @@ async fn a_reply_and_viewed_marks_go_to_github() {
         .expect("replies");
     assert_eq!(
         gh.asked(),
-        ["api --method POST repos/{owner}/{repo}/pulls/12/comments/501/replies --input -"]
+        [
+            "pr view 12 --json url",
+            "api --method POST repos/acme/shop/pulls/12/comments/501/replies --input -"
+        ]
     );
     assert_eq!(
         gh.inputs(),
@@ -285,7 +318,7 @@ async fn a_reply_and_viewed_marks_go_to_github() {
         .await
         .expect("marks");
     let asked = gh.asked();
-    assert_eq!(asked[0], "pr view 12 --json id");
+    assert_eq!(asked[0], "pr view 12 --json id,url");
     assert!(
         asked[1].starts_with("api graphql -f query=mutation"),
         "{asked:?}"
@@ -394,24 +427,46 @@ fn origin_with_pulls(fx: &common::Fixture) -> String {
     commit
 }
 
-#[tokio::test]
-async fn a_task_for_a_pull_request_is_made_on_its_branch_and_a_forks_on_a_copy() {
+/// The scene with an `origin` holding pull requests 7, from a fork, and 12, from this
+/// repository on its branch `export`, as `gh` reports them. Returns the fork's head commit too.
+async fn pulls_scene() -> (Gh, Core, common::Fixture, String) {
     let (gh, core, fx) = scene().await;
     let contributors = origin_with_pulls(&fx);
     gh.says(
         "pull-7.json",
-        r#"{"headRefName": "patch-1", "baseRefName": "main", "isCrossRepository": true}"#,
+        r#"{"headRefName": "patch-1", "baseRefName": "main", "isCrossRepository": true,
+            "url": "https://github.com/acme/shop/pull/7"}"#,
     );
     gh.says(
         "pull-12.json",
-        r#"{"headRefName": "export", "baseRefName": "main", "isCrossRepository": false}"#,
+        r#"{"headRefName": "export", "baseRefName": "main", "isCrossRepository": false,
+            "url": "https://github.com/acme/shop/pull/12"}"#,
     );
-    let config = fx.repo.join(".git/config");
-    let config_before = std::fs::read(&config).expect("reads");
-    let for_pull = |number| NewTaskOptions {
+    (gh, core, fx, contributors)
+}
+
+fn for_pull(number: u64) -> NewTaskOptions<'static> {
+    NewTaskOptions {
         pull: Some(number),
         ..NewTaskOptions::default()
-    };
+    }
+}
+
+/// The local branches whose names start with `prefix`.
+fn branches(fx: &common::Fixture, prefix: &str) -> Vec<String> {
+    let pattern = format!("{prefix}*");
+    let listed = git_says(
+        &fx.repo,
+        &["branch", "--list", "--format=%(refname:short)", &pattern],
+    );
+    listed.lines().map(str::to_string).collect()
+}
+
+#[tokio::test]
+async fn a_task_for_a_pull_request_is_made_on_its_branch_and_a_forks_on_a_copy() {
+    let (gh, core, fx, contributors) = pulls_scene().await;
+    let config = fx.repo.join(".git/config");
+    let config_before = std::fs::read(&config).expect("reads");
 
     // From a fork: its head in a branch of the task's own, and nothing added to the config.
     let fork = core
@@ -429,19 +484,29 @@ async fn a_task_for_a_pull_request_is_made_on_its_branch_and_a_forks_on_a_copy()
     let asked = gh.asked();
     assert_eq!(
         asked,
-        ["pr view 7 --json headRefName,baseRefName,isCrossRepository"]
+        ["pr view 7 --json headRefName,baseRefName,isCrossRepository,url"]
     );
     let work = core.project_review_work("demo", 7).await.expect("reads");
     assert_eq!(
         (work.head.as_str(), work.fork, work.task.as_deref()),
         ("patch-1", true, Some("review-7"))
     );
-    // Another task for it gets a branch of its own.
+    // Another task for it gets a branch of its own, and is found by it too.
     let again = core
         .task_new("demo", "review-7-again", for_pull(7), &hooks::discard)
         .await
         .expect("makes the task");
     assert_eq!(again.branch, "pr-7-2");
+    core.task_remove(
+        "demo",
+        "review-7",
+        RemoveOptions::default(),
+        &hooks::discard,
+    )
+    .await
+    .expect("removes");
+    let work = core.project_review_work("demo", 7).await.expect("reads");
+    assert_eq!(work.task.as_deref(), Some("review-7-again"));
 
     // From this repository: its own branch, which the task did not make.
     let work = core.project_review_work("demo", 12).await.expect("reads");
@@ -451,6 +516,10 @@ async fn a_task_for_a_pull_request_is_made_on_its_branch_and_a_forks_on_a_copy()
         .await
         .expect("makes the task");
     assert_eq!(own.branch, "export");
+    assert_eq!(
+        git_says(&own.worktree_path, &["rev-parse", "HEAD"]),
+        git_says(&fx.repo, &["rev-parse", "origin/export"])
+    );
     let work = core.project_review_work("demo", 12).await.expect("reads");
     assert_eq!(work.task.as_deref(), Some("review-12"));
 
@@ -462,4 +531,147 @@ async fn a_task_for_a_pull_request_is_made_on_its_branch_and_a_forks_on_a_copy()
     };
     let refused = core.task_new("demo", "mixed", mixed, &hooks::discard).await;
     assert!(matches!(refused, Err(Error::Review(_))), "{refused:?}");
+}
+
+#[tokio::test]
+async fn an_untouched_forks_task_is_removed_cleanly_and_one_with_work_keeps_it() {
+    let (_gh, core, fx, _) = pulls_scene().await;
+    let with_branch = RemoveOptions {
+        force: false,
+        delete_branch: true,
+    };
+
+    // Untouched: nothing of its own to lose, so no force is needed and its branch goes.
+    core.task_new("demo", "untouched", for_pull(7), &hooks::discard)
+        .await
+        .expect("makes the task");
+    let unpublished = core
+        .task_unpublished("demo", "untouched")
+        .await
+        .expect("reads");
+    assert_eq!(unpublished.unpushed, 0, "the pull request's own commits");
+    let notes = core
+        .task_remove("demo", "untouched", with_branch, &hooks::discard)
+        .await
+        .expect("removes without force");
+    assert!(notes.iter().all(|note| !note.contains("kept")), "{notes:?}");
+    assert_eq!(branches(&fx, "pr-7"), Vec::<String>::new());
+
+    // A commit of its own: refused without force, and kept on the branch with it.
+    let worked = core
+        .task_new("demo", "worked", for_pull(7), &hooks::discard)
+        .await
+        .expect("makes the task");
+    assert_eq!(worked.branch, "pr-7");
+    std::fs::write(worked.worktree_path.join("mine.txt"), "mine\n").expect("writes");
+    git(&worked.worktree_path, &["add", "."]);
+    git(&worked.worktree_path, &["commit", "--quiet", "-m", "mine"]);
+    let unpublished = core
+        .task_unpublished("demo", "worked")
+        .await
+        .expect("reads");
+    assert_eq!(unpublished.unpushed, 1);
+    let refused = core
+        .task_remove("demo", "worked", with_branch, &hooks::discard)
+        .await;
+    assert!(
+        matches!(refused, Err(Error::TaskNotClean { .. })),
+        "{refused:?}"
+    );
+    let forced = RemoveOptions {
+        force: true,
+        delete_branch: true,
+    };
+    let notes = core
+        .task_remove("demo", "worked", forced, &hooks::discard)
+        .await
+        .expect("removes by force");
+    assert!(notes.iter().any(|note| note.contains("kept")), "{notes:?}");
+    assert_eq!(branches(&fx, "pr-7"), ["pr-7"]);
+
+    // Clean up agrees: the kept branch is at risk; an untouched one left behind is not.
+    core.task_new("demo", "left", for_pull(7), &hooks::discard)
+        .await
+        .expect("makes the task");
+    core.task_remove("demo", "left", RemoveOptions::default(), &hooks::discard)
+        .await
+        .expect("removes without force");
+    let listed = core
+        .cleanup_items(CleanupKind::Branches)
+        .await
+        .expect("lists");
+    let at_risk = |branch: &str| {
+        let item = listed.iter().find(|item| item.name == branch);
+        item.map(|item| item.at_risk)
+    };
+    assert_eq!(at_risk("pr-7"), Some(true), "{listed:?}");
+    assert_eq!(at_risk("pr-7-2"), Some(false), "{listed:?}");
+}
+
+#[tokio::test]
+async fn a_stale_local_branch_is_moved_up_and_one_with_commits_of_its_own_is_kept() {
+    let (_gh, core, fx, _) = pulls_scene().await;
+    let pulls_head = git_says(&fx.repo, &["rev-parse", "origin/export"]);
+    let said = std::sync::Mutex::new(Vec::<String>::new());
+    let sink = |line: &str| said.lock().expect("lock").push(line.to_string());
+    let heard = |words: &str| {
+        let lines = std::mem::take(&mut *said.lock().expect("lock"));
+        lines.iter().any(|line| line.contains(words))
+    };
+
+    // Only behind the pull request's head: moved up to it.
+    git(&fx.repo, &["branch", "export", "main"]);
+    let behind = core
+        .task_new("demo", "behind", for_pull(12), &sink)
+        .await
+        .expect("makes the task");
+    assert_eq!(
+        git_says(&behind.worktree_path, &["rev-parse", "HEAD"]),
+        pulls_head
+    );
+    assert!(heard("moving the local branch export up"));
+    let forced = RemoveOptions {
+        force: true,
+        delete_branch: false,
+    };
+    core.task_remove("demo", "behind", forced, &hooks::discard)
+        .await
+        .expect("removes");
+
+    // Commits of its own: kept, and said.
+    git(&fx.repo, &["branch", "--quiet", "-D", "export"]);
+    git(&fx.repo, &["switch", "--quiet", "-c", "export", "main"]);
+    std::fs::write(fx.repo.join("local.txt"), "local\n").expect("writes");
+    git(&fx.repo, &["add", "."]);
+    git(&fx.repo, &["commit", "--quiet", "-m", "local"]);
+    let local = git_says(&fx.repo, &["rev-parse", "HEAD"]);
+    git(&fx.repo, &["switch", "--quiet", "main"]);
+    let diverged = core
+        .task_new("demo", "diverged", for_pull(12), &sink)
+        .await
+        .expect("makes the task");
+    assert_eq!(
+        git_says(&diverged.worktree_path, &["rev-parse", "HEAD"]),
+        local
+    );
+    assert!(heard(
+        "the local branch export differs from the pull request's head: the task uses the local one"
+    ));
+}
+
+#[tokio::test]
+async fn a_forks_branch_goes_with_a_task_that_could_not_be_made() {
+    let (_gh, core, fx, _) = pulls_scene().await;
+    // A hook that fails makes `git worktree add` fail, after it made the worktree.
+    let hook = fx.repo.join(".git/hooks/post-checkout");
+    common::executable(&hook, "#!/bin/sh\nexit 1\n");
+    let failed = core
+        .task_new("demo", "review-7", for_pull(7), &hooks::discard)
+        .await;
+    assert!(failed.is_err(), "{failed:?}");
+    assert_eq!(branches(&fx, "pr-7"), Vec::<String>::new());
+    let worktrees = git_says(&fx.repo, &["worktree", "list", "--porcelain"]);
+    assert_eq!(worktrees.matches("worktree ").count(), 1, "{worktrees}");
+    assert!(!fx.paths.worktree("demo", "review-7").exists());
+    assert_eq!(core.tasks("demo", false).expect("lists"), Vec::new());
 }

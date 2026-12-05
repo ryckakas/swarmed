@@ -173,10 +173,7 @@ impl Core {
         git::fetch(repo).await?;
         // A brand new repository has nothing to branch from until it has a commit.
         git::ensure_first_commit(repo).await?;
-        let pull = match options.pull {
-            Some(number) => Some(self.pull_head(&project.name, number).await?),
-            None => None,
-        };
+        let pull = self.pull_to_check_out(&project, options.pull).await?;
         let base = task_base(repo, &config, options, pull.as_ref()).await?;
         let pattern = BranchPattern {
             project: &project,
@@ -193,12 +190,20 @@ impl Core {
         if let Some(parent) = worktree.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let checkout = checkout_for(repo, options, pull.as_ref(), &pattern, name).await?;
+        let wanted = Wanted {
+            options,
+            pull: pull.as_ref(),
+            pattern: &pattern,
+            name,
+        };
+        let checkout = checkout_for(repo, wanted, sink).await?;
         let branch = checkout.branch.as_str();
         sink(&format!("making the worktree, on {branch}"));
-        let added = add_worktree(repo, &worktree, branch, (&base, checkout.new)).await;
-        if let Err(error) = added {
-            checkout.forget(repo).await;
+        if let Err(error) = add_worktree(repo, &worktree, &checkout, &base).await {
+            // A branch fetched for the task goes with it, and the worktree a failing hook
+            // left: the task was never written down.
+            let fetched = checkout.fetched.is_some().then_some(branch);
+            discard_worktree(&project, &worktree, fetched).await;
             return Err(error);
         }
 
@@ -212,6 +217,7 @@ impl Core {
             environment: environment.as_deref(),
             branch_made: checkout.made,
             issue: options.issue,
+            fetched_head: checkout.fetched.as_deref(),
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,
@@ -1077,6 +1083,23 @@ pub(crate) async fn base_of(repo: &Path, config: &ProjectConfig) -> Result<Strin
     }
 }
 
+impl Core {
+    /// The pull request a new task is for, read, with the remote of its repository fetched:
+    /// a plain fetch takes the default remote only.
+    async fn pull_to_check_out(
+        &self,
+        project: &Project,
+        number: Option<u64>,
+    ) -> Result<Option<PullHead>> {
+        let Some(number) = number else {
+            return Ok(None);
+        };
+        let pull = self.pull_head(&project.name, number).await?;
+        git::fetch_remote(project.repo()?, &pull.remote).await;
+        Ok(Some(pull))
+    }
+}
+
 /// Refuses a task for a pull request that is also asked to check out or start from a branch:
 /// it is made on the pull request's.
 fn refuse_pull_with_branch(options: &NewTaskOptions<'_>) -> Result<()> {
@@ -1112,43 +1135,70 @@ async fn task_base(
     }
 }
 
+/// How a new task's worktree goes on its branch.
+enum Way {
+    /// A new branch made from the base as the worktree is added (`-b`).
+    New,
+    /// A branch that is there, here or as git finds it on a remote.
+    Existing,
+    /// A new local branch that tracks this remote branch.
+    Tracking(String),
+}
+
 /// The branch a new task's worktree goes on.
 struct Checkout {
     branch: String,
-    /// Whether it is made from the base as the worktree is added (`-b`).
-    new: bool,
+    way: Way,
     /// Whether the task made it, so that removing the task may delete it.
     made: bool,
+    /// The commit fetched into it, for a task on a fork's pull request.
+    fetched: Option<String>,
 }
 
-impl Checkout {
-    /// Deletes the branch if it was fetched for a task that could not be made: one that
-    /// `-b` would have made is not there, and one that was there already stays.
-    async fn forget(&self, repo: &Path) {
-        if self.made && !self.new {
-            git::branch_delete(repo, &self.branch).await.ok();
-        }
-    }
+/// What a new task's branch is asked to be.
+struct Wanted<'a> {
+    options: &'a NewTaskOptions<'a>,
+    pull: Option<&'a PullHead>,
+    pattern: &'a BranchPattern<'a>,
+    name: &'a str,
 }
 
 /// The branch a new task's worktree goes on: the existing one asked for, its pull request's,
-/// a fork's head fetched into one of its own, or one made from its name.
-async fn checkout_for(
-    repo: &Path,
-    options: &NewTaskOptions<'_>,
-    pull: Option<&PullHead>,
-    pattern: &BranchPattern<'_>,
-    name: &str,
-) -> Result<Checkout> {
-    let (branch, new, made) = match (options.existing_branch, pull) {
-        (Some(branch), _) => (branch.to_string(), false, false),
-        (None, Some(pull)) if pull.fork => {
-            (fork_branch_fetched(repo, pull.number).await?, false, true)
-        }
-        (None, Some(pull)) => (pull.head.clone(), false, false),
-        (None, None) => (pattern.branch(name)?, true, true),
+/// readied (`reviews/checkout.rs`), a fork's head fetched into one of its own, or one made from
+/// its name.
+async fn checkout_for(repo: &Path, wanted: Wanted<'_>, sink: OutputSink<'_>) -> Result<Checkout> {
+    let existing = |branch: String, way: Way| Checkout {
+        branch,
+        way,
+        made: false,
+        fetched: None,
     };
-    Ok(Checkout { branch, new, made })
+    let checkout = match (wanted.options.existing_branch, wanted.pull) {
+        (Some(branch), _) => existing(branch.to_string(), Way::Existing),
+        (None, Some(pull)) if pull.fork => {
+            let (branch, fetched) = fork_branch_fetched(repo, pull).await?;
+            Checkout {
+                branch,
+                way: Way::Existing,
+                made: true,
+                fetched: Some(fetched),
+            }
+        }
+        (None, Some(pull)) => {
+            let way = match pull.ready_branch(repo, sink).await? {
+                Some(upstream) => Way::Tracking(upstream),
+                None => Way::Existing,
+            };
+            existing(pull.head.clone(), way)
+        }
+        (None, None) => Checkout {
+            branch: wanted.pattern.branch(wanted.name)?,
+            way: Way::New,
+            made: true,
+            fetched: None,
+        },
+    };
+    Ok(checkout)
 }
 
 /// The branch a new task's branch starts from when it is asked for one: `from` itself, once it
@@ -1173,18 +1223,15 @@ async fn start_point(repo: &Path, from: &str, existing: Option<&str>) -> Result<
     Err(Error::NoBranchToStartFrom(from.to_string()))
 }
 
-/// Adds the worktree at `worktree` on `branch`: a new branch from `base` if `new`, the
-/// existing one otherwise.
-async fn add_worktree(
-    repo: &Path,
-    worktree: &Path,
-    branch: &str,
-    (base, new): (&str, bool),
-) -> Result<()> {
-    if new {
-        git::worktree_add_new(repo, worktree, branch, base).await
-    } else {
-        git::worktree_add_existing(repo, worktree, branch).await
+/// Adds the worktree at `worktree` on the branch `checkout` says, made from `base` if it is new.
+async fn add_worktree(repo: &Path, worktree: &Path, checkout: &Checkout, base: &str) -> Result<()> {
+    let branch = &checkout.branch;
+    match &checkout.way {
+        Way::New => git::worktree_add_new(repo, worktree, branch, base).await,
+        Way::Existing => git::worktree_add_existing(repo, worktree, branch).await,
+        Way::Tracking(upstream) => {
+            git::worktree_add_tracking(repo, worktree, branch, upstream).await
+        }
     }
 }
 
@@ -1207,7 +1254,8 @@ async fn delete_safe_branch(repo: &Path, task: &Task) -> Result<Option<String>> 
             task.branch
         )));
     }
-    match git::commits_only_on(repo, &task.branch, &task.base_ref).await? {
+    let fetched = task.fetched_head.as_deref();
+    match git::commits_only_on(repo, &task.branch, &task.base_ref, fetched).await? {
         0 => {
             git::branch_delete(repo, &task.branch).await?;
             Ok(None)
@@ -1284,7 +1332,8 @@ async fn ensure_clean(task: &Task) -> Result<()> {
     let reason = if git::is_dirty(&task.worktree_path).await? {
         "uncommitted changes".to_string()
     } else {
-        match git::unpushed_commits(&task.worktree_path, &task.base_ref).await? {
+        let fetched = task.fetched_head.as_deref();
+        match git::unpushed_commits(&task.worktree_path, &task.base_ref, fetched).await? {
             0 => return Ok(()),
             count => format!("{count} unpushed commit(s)"),
         }

@@ -88,6 +88,7 @@ impl Core {
             branch_made: false,
             // A chat has no repository to have issues.
             issue: None,
+            fetched_head: None,
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,

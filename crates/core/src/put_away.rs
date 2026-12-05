@@ -730,6 +730,7 @@ mod tests {
             done_why: done_at.map(|_| DoneWhy::Hand),
             issue: None,
             highlight: None,
+            fetched_head: None,
         }
     }
 

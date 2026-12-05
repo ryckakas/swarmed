@@ -267,7 +267,7 @@ fn show(pull: &PullUnderReview) {
         state_word(pull.state),
         pull.title
     )));
-    say(&pull.url);
+    say(&printable(&pull.url));
     let mut about = vec![
         format!("by {}", or_gone(&pull.author)),
         format!("{} into {}", pull.head, pull.base),
@@ -401,7 +401,7 @@ async fn review(core: &Core, args: ReviewArgs) -> Result<()> {
         .await?
     {
         ReviewSent::Sent { url } => {
-            say(&format!("sent: {url}"));
+            say(&printable(&format!("sent: {url}")));
             Ok(())
         }
         ReviewSent::HeadMoved { now } => bail!(

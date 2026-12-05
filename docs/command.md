@@ -69,10 +69,13 @@ asking for changes and commenting need: on the pull request's head as it is now,
 `--head` names, and not at all if the branch moved since. Comments on lines are sent from the
 app. `pr reply <repo> <number> <comment-id> -m "…"` replies to a thread, and
 `pr viewed <repo> <number> <path>` marks a file as viewed on GitHub, `--not` takes the mark off.
-`task new --pr 142` makes the task on pull request #142's branch, with the branch it goes into
-as its base; one from a fork is fetched into a branch of the task's own, `pr-142`, which cannot
-be pushed back to it, since no remote is added. See
-[Reviewing pull requests](configuration.md#reviewing-pull-requests).
+`task new --pr 142` makes the task on pull request #142's branch, fetched from the remote whose
+address is its repository (`origin` when none is), with the branch it goes into as its base. A
+local branch of that name only behind its head is moved up to it, and one with commits of its own
+is kept, which is said. One from a fork is fetched into a branch of the task's own, `pr-142`,
+which cannot be pushed back to it, since no remote is added; untouched, its task is removed
+without `--force`. `pr review` and `pr reply` go to the repository the pull request's address
+names. See [Reviewing pull requests](configuration.md#reviewing-pull-requests).
 
 `task merge` merges the pull request at the commit it just read: one pushed since is refused.
 Without a method it takes the one last used for the repository. It refuses while a check failed;
