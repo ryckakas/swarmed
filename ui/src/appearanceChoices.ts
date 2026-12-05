@@ -30,8 +30,11 @@ export function layoutChoices(words: Words): [Layout, string, string][] {
     ];
 }
 
-/** The options, with the current value added if a hand-edited settings file holds another. */
+/**
+ * The text sizes, with the current one added if a hand-edited settings file holds another, said
+ * as edited by hand: "112%, by hand". It is offered only while it is in use.
+ */
 export function withCurrent(options: [string, string][], current: string): [string, string][] {
     const known = options.some(([value]) => value === current);
-    return known ? options : [...options, [current, `${current}%`]];
+    return known ? options : [...options, [current, `${current}%, by hand`]];
 }

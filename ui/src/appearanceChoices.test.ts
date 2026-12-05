@@ -35,7 +35,7 @@ describe("withCurrent", () => {
         expect(withCurrent(sizes, "110")).toBe(sizes);
     });
 
-    it("adds a hand-edited value as a choice of its own", () => {
-        expect(withCurrent(sizes, "115")).toEqual([...sizes, ["115", "115%"]]);
+    it("adds a hand-edited value as a choice of its own, said as edited by hand", () => {
+        expect(withCurrent(sizes, "112")).toEqual([...sizes, ["112", "112%, by hand"]]);
     });
 });
