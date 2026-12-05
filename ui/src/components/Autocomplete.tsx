@@ -84,7 +84,8 @@ export function Autocomplete(props: AutocompleteProps) {
                 // Pressed while open, the list closes here: it must not close on losing the
                 // keyboard first, and open again with the click.
                 onMouseDown={(event) => open && event.preventDefault()}
-                onClick={() => setOpen(!open)}
+                // Closed from here, it hands the keyboard back as Esc does: the box that had it goes.
+                onClick={() => (open ? close(true) : setOpen(true))}
                 onKeyDown={(event) => {
                     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                         event.preventDefault();
