@@ -281,7 +281,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                     <ForkNote pull={pull} />
                     <p className="new-task-note" aria-live="polite">
                         {creating !== null && <Incubating />}
-                        {note(creating, prompt, hookLine, says.hint, words)}
+                        {note(creating, hookLine, says.hint, words)}
                     </p>
                     <PromptChips templates={prompts.templates} onChoose={prompts.choose} />
                 </div>
@@ -564,16 +564,13 @@ function useCreating(home: string): { creating: string | null; hookLine: string 
 /** Stands for the task's name while it is still being thought of. */
 const NAMING = "";
 
-/** The line under the box: what sending will do, `hint`, or what is being done. */
-function note(
-    creating: string | null,
-    prompt: string,
-    hookLine: string | null,
-    hint: string,
-    words: Words,
-) {
+/**
+ * The line under the box: what sending will do, `hint`, said from the start, before anything is
+ * typed; or what is being done.
+ */
+function note(creating: string | null, hookLine: string | null, hint: string, words: Words) {
     if (creating === null) {
-        return prompt.trim() !== "" && hint;
+        return hint;
     }
     return creating === NAMING
         ? words.namingTask
