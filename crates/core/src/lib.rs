@@ -171,7 +171,7 @@ pub use issues::{
 };
 pub use layouts::{
     Colour, Colours, CustomLayout, LayoutBase, LevelColours, SidebarLevel, SidebarLevels,
-    TextSizes, layout_schema,
+    StatusColours, StatusLine, TextSizes, layout_schema,
 };
 pub use marks::{MAX_MARK_LABEL_CHARS, Mark, MarkColour};
 pub use mcp_own::{McpServerInput, McpServerView};

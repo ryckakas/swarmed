@@ -154,6 +154,36 @@ describe("layoutCss", () => {
         } as unknown as CustomLayout;
         expect(layoutCss(hostile)).toBe("");
     });
+
+    it("colours the status line's badges by form, and tints them when asked", () => {
+        expect(layoutCss({ base: "classic", status_line: { tinted: false, dark: {} } })).toBe("");
+        const css = layoutCss({
+            base: "classic",
+            status_line: {
+                tinted: true,
+                dark: { colour: "#a0a6b4", background: "#20242e", branch: "#c4a7e7" },
+                light: { script_3: "#1f5fd1" },
+            },
+        });
+        expect(css).toContain(":root[data-custom] body { --status-tint: 13%; }");
+        expect(css).toContain(
+            ':root[data-custom][data-theme="dark"] body { --status-colour: #a0a6b4; --status-background: #20242e; --status-branch: #c4a7e7; }',
+        );
+        expect(css).toContain(
+            ':root[data-custom][data-theme="light"] body { --status-script-3: #1f5fd1; }',
+        );
+    });
+
+    it("leaves out a badge's values that are not of the form it knows", () => {
+        const hostile = {
+            base: "classic",
+            status_line: {
+                tinted: "yes; } * { display: none",
+                dark: { branch: "red; } body { display: none", "x; } *": "#ffffff", model: 12 },
+            },
+        } as unknown as CustomLayout;
+        expect(layoutCss(hostile)).toBe("");
+    });
 });
 
 describe("customCss", () => {

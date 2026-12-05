@@ -1032,6 +1032,35 @@ export interface SidebarLevel {
 }
 
 /**
+ * What a custom layout can colour on the status line, by the core's names: every badge's text,
+ * what they are drawn on, each built-in piece, and a script's values in turn.
+ */
+export type StatusColourName =
+    | "colour"
+    | "background"
+    | "branch"
+    | "changes"
+    | "model"
+    | "context"
+    | "cost"
+    | "agent"
+    | "worktree"
+    | "duration"
+    | "tokens"
+    | "script_1"
+    | "script_2"
+    | "script_3"
+    | "script_4"
+    | "script_5";
+
+/** How the status line's badges are drawn: tinted with their own colour, and colours by form. */
+export interface StatusLineLayout {
+    tinted?: boolean;
+    dark?: Partial<Record<StatusColourName, string>>;
+    light?: Partial<Record<StatusColourName, string>>;
+}
+
+/**
  * The user's own stylesheet, `style.css` in the data directory, as the core reads it. The window
  * applies only what the user saved in Settings or accepted when told the file changed.
  */
@@ -1069,6 +1098,7 @@ export interface CustomLayout {
     font?: string;
     mono_font?: string;
     sidebar?: Partial<Record<SidebarLevelName, SidebarLevel>>;
+    status_line?: StatusLineLayout;
     dark?: LayoutColours;
     light?: LayoutColours;
 }

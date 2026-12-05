@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **The status line's badges can have colours again, from the custom layout.** Its new
+  `status_line` gives every badge a colour, each piece one of its own (the branch, the model,
+  the cost and the rest), a script's values theirs in turn, and what the badges are drawn on, in
+  dark and in light; `tinted` washes each badge in its own colour. The docs give the colours the
+  badges had before 0.4.20. Each colour has to be readable on its badge, as a sidebar level's
+  has to be on its row. See [The custom layout](docs/configuration.md#the-custom-layout).
+
 ## [0.4.20] - 2026-12-05
 
 ### Changed
