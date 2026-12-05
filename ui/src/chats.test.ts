@@ -3,6 +3,8 @@ import { sampleProjects } from "./api/mock";
 import type { Project } from "./api/types";
 import {
     branchAsked,
+    branchChoiceList,
+    branchesRead,
     CHATS,
     chatsOf,
     inSidebarOrder,
@@ -69,6 +71,34 @@ describe("the chats and the repositories", () => {
         expect(branchAsked(repository, "new", "new")).toBeNull();
         // One picked for a repository before is not sent for a chat.
         expect(branchAsked(null, "main", "new")).toBeNull();
+    });
+
+    it("offer a repository's branches only once read for it, never another's", () => {
+        const storefront = { base: "origin/main", existing: ["feature/vat-export"] };
+        const read = { project: "storefront", choices: storefront };
+        expect(branchesRead(read, "storefront")).toEqual({ choices: storefront, loading: false });
+        // Another repository picked: the list read for storefront is not its own.
+        expect(branchesRead(read, "fsum")).toEqual({ choices: null, loading: true });
+        // Nothing read yet, as just after a repository is picked.
+        expect(branchesRead(null, "fsum")).toEqual({ choices: null, loading: true });
+        // A read that failed is done: only a new branch is left to start on.
+        const failed = { project: "fsum", choices: null };
+        expect(branchesRead(failed, "fsum")).toEqual({ choices: null, loading: false });
+        // A chat has no branches to read.
+        expect(branchesRead(null, undefined)).toEqual({ choices: null, loading: false });
+        expect(branchesRead(read, undefined)).toEqual({ choices: null, loading: false });
+    });
+
+    it("offer a new branch whatever is typed, then each existing one by its exact name", () => {
+        const offered = branchChoiceList(["feature/vat-export", "Main"], "", "New branch");
+        expect(offered).toEqual([
+            { value: "", label: "New branch", always: true },
+            { value: "feature/vat-export", label: "feature/vat-export" },
+            { value: "Main", label: "Main" },
+        ]);
+        // The one chosen goes to the core as it is, case and all.
+        const chosen = offered[2]?.value ?? "";
+        expect(branchAsked(noChats[0] ?? null, chosen, "")).toBe("Main");
     });
 
     it("show the chats under the style's heading, and a repository by its name", () => {
