@@ -153,6 +153,7 @@ impl SessionStatus {
             | AgentEvent::View { .. }
             | AgentEvent::App { .. }
             | AgentEvent::AppCalled { .. }
+            | AgentEvent::Artifact { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ContextUsage { .. }
             | AgentEvent::TerminalShared { .. }

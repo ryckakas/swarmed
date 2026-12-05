@@ -3253,6 +3253,19 @@ code {
     opacity: 0.5;
 }
 
+/*
+ * The session's claude.ai artifacts in its header (#614): an icon button with a native menu
+ * lying unseen over it, as `.icon-picker` has, which takes the keyboard in the button's place.
+ */
+.artifacts-button {
+    position: relative;
+}
+
+.artifacts-button:has(select:focus-visible) {
+    background: var(--raised);
+    color: var(--text);
+}
+
 /* Status marks: a shape per status, so colour is never the only signal. */
 
 .mark {
@@ -6802,7 +6815,8 @@ code {
     stroke-linejoin: round;
 }
 
-.icon-picker select {
+.icon-picker select,
+.artifacts-button select {
     position: absolute;
     inset: 0;
     width: 100%;

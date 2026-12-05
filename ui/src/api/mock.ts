@@ -9,6 +9,7 @@ import { PLAN_TOOL } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
+import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
 import { browserApi, MockBrowsers } from "./mockBrowser";
 import { builtinMcpApi } from "./mockBuiltinMcp";
 import { MOCK_COMMANDS, mockQuestions, mockSaid, mockScreen, mockScreenOnly } from "./mockCommands";
@@ -137,8 +138,10 @@ import type {
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
 // returns an image, `app` calls an MCP tool whose server attached an app to it
-// (`mockApps.ts`), and `browse` opens the task's browser with `show_browser` and acts in its
-// own tab there, which the pane goes to. In plan mode it
+// (`mockApps.ts`), `artifact` publishes a page as a claude.ai artifact (again: the same one,
+// at its link) and `artifact read` reads another, which the header offers to open
+// (`mockArtifacts.ts`), and `browse` opens the task's browser with `show_browser` and acts in
+// its own tab there, which the pane goes to. In plan mode it
 // presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
@@ -147,7 +150,8 @@ import type {
 //
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
-// - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`).
+// - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`), after
+//   publishing it as a claude.ai artifact, which its header offers to open.
 // - What a model thought: a thought between two of "Fix the redirect loop after login"'s tool
 //   calls, inside their folded run, and in the "What is a monad" chat a reply whose reasoning
 //   the model wrote into it in `<contemplator>` tags, folded above the reply.
@@ -2058,6 +2062,7 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
         return [
             { type: "user_message", text: "How does the rule engine split into tasks?" },
             INIT,
+            ...samplePlanPublished(),
             { type: "text", text: ENGINE_PLAN },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.03, duration_ms: 7400 },
         ];
@@ -3265,6 +3270,8 @@ class MockAgent {
             delegate: () => this.delegate(id, done),
             screenshot: () => this.checkInBrowser(id, done),
             app: () => this.showApp(id, done),
+            artifact: () => this.useArtifact(id, "publish", done),
+            "artifact read": () => this.useArtifact(id, "read", done),
             browse: () => this.browse(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
@@ -3509,6 +3516,18 @@ class MockAgent {
         const said = "Here are the invoices of the last six months, in the server's own chart.";
         this.later(id, { type: "text", text: said }, "working", events.length + 1);
         this.later(id, done, "idle", events.length + 2);
+    }
+
+    /**
+     * Publishes the sample page as a claude.ai artifact, or reads another, as Claude Code's
+     * Artifact tool does, with the `artifact` event the core adds after (`mockArtifacts.ts`).
+     */
+    private useArtifact(id: number, use: ArtifactUse, done: AgentEvent) {
+        const events = mockArtifactTurn(use, this.history(id), `artifact-${this.nextId++}`);
+        events.forEach((event, at) => {
+            this.later(id, event, "working", at + 1);
+        });
+        this.later(id, done, "idle", events.length + 1);
     }
 
     private checkInBrowser(id: number, done: AgentEvent) {

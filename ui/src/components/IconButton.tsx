@@ -115,6 +115,16 @@ export function RemoteIcon() {
     );
 }
 
+/** A page with its corner folded and an arrow out of it: a claude.ai artifact, to open. */
+export function ArtifactIcon() {
+    return (
+        <>
+            <path d="M8.5 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V8" />
+            <path d="M10.5 2H14v3.5M14 2 8.5 7.5" />
+        </>
+    );
+}
+
 /** A cloud: work handed to an agent that runs in one. */
 export function CloudIcon() {
     return <path d="M4.5 12.5a3 3 0 0 1-.4-5.97 4 4 0 0 1 7.7-.9A3.4 3.4 0 0 1 11.5 12.5z" />;

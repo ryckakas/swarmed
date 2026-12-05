@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Open a session's claude.ai artifacts from its header.** Once a Claude Code session has read,
+  published or opened an artifact, an artifact button appears first among the buttons above
+  its conversation: a menu of every artifact the session worked with, the latest first and by
+  title, that opens the one you choose in your browser. It is still there when you come back to
+  the session later, with no need to find the link in the conversation.
+
 ### Fixed
 
 - **A clean-up shows how it goes, and cannot be started twice.** Clean up in Settings now says
