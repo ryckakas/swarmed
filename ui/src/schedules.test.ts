@@ -23,6 +23,7 @@ import {
     scheduleOf,
     sessionChoices,
     taskChoices,
+    timesSaid,
     whenSaid,
     withDay,
     withWhen,
@@ -114,6 +115,11 @@ describe("a schedule's row", () => {
         expect(nextSaid(schedule({ paused: "Its session is closed" }), NOW)).toBe("Paused");
         const once = schedule({ rule: { kind: "once", at: at(2026, 10, 27, 9, 0) } });
         expect(nextSaid(once, NOW)).toBe("Not again: it ran once");
+    });
+
+    it("says when it runs and when next on one line", () => {
+        const daily = schedule({ rule: { kind: "daily", time: "18:00" }, paused: "Paused by you" });
+        expect(timesSaid(daily, NOW)).toBe("Daily at 18:00 · Paused");
     });
 
     it("says how the last run went, and nothing before the first", () => {

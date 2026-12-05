@@ -8419,7 +8419,7 @@ code {
 .remote-line .link-button,
 .limit-continues .link-button,
 .watch-started .link-button,
-.schedule-pills .link-button {
+.schedule-went .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -11376,14 +11376,6 @@ button.issue-task:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
-.schedule-pills {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1);
-    margin-top: var(--space-1);
-}
-
 /* Why it is paused, in the core's words, which say nothing of how bad it is (#641). */
 .schedule-notice {
     padding: var(--space-2);
@@ -11401,18 +11393,12 @@ button.issue-task:focus-visible {
     gap: var(--space-1);
 }
 
-/* A watch's prompt on one line, its places drawn apart. */
-.watch-prompt {
-    overflow: hidden;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
+/* The places in a watch's prompt, drawn apart from its words. */
 .watch-prompt-place {
     color: var(--teal);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
 }
 
 /* What a watch started, the latest first, each with a way to its session. */
@@ -11431,14 +11417,50 @@ button.issue-task:focus-visible {
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border-radius: 6px;
+    background: var(--panel);
     font-size: var(--text-xs);
 }
 
-.watch-started-run .pill {
-    flex: 0 1 auto;
+.watch-started-icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.watch-started-item {
+    flex: none;
+    font-family: var(--font-mono);
+}
+
+.watch-started-title,
+.watch-started-said {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The title gives way first: how the run went says more. */
+.watch-started-title {
+    flex: 1 1 0;
+    min-width: 3em;
+}
+
+.watch-started-said {
+    flex: 0 0 auto;
+    max-width: 60%;
+    color: var(--muted);
+}
+
+.watch-started-run .link-button {
+    flex: none;
 }
 
 /* The watch editor: a branch, a workflow or a label, and the places to write in. */
@@ -11714,6 +11736,13 @@ button.issue-task:focus-visible {
     font-weight: 400;
 }
 
+.settings-menu-keys {
+    margin: 0;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
 /* Find a setting, and under it while something is typed, what it found. */
 .settings-find {
     display: flex;
@@ -11818,7 +11847,8 @@ button.issue-task:focus-visible {
         display: contents;
     }
 
-    .settings-menu-heading {
+    .settings-menu-heading,
+    .settings-menu-keys {
         display: none;
     }
 
@@ -13119,6 +13149,28 @@ kbd {
     font-variant-numeric: tabular-nums;
 }
 
+/* Measuring what is on disk: a dot that moves beside the words while it runs. */
+.measure-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.measuring-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .measuring-dot {
+        animation: none;
+    }
+}
+
 /* What runs now, drawn moving: still would mean nothing runs. */
 .running-row {
     display: flex;
@@ -13160,6 +13212,8 @@ kbd {
 
 .cleanup-kind {
     flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3);
@@ -13176,8 +13230,20 @@ kbd {
     font-weight: 600;
 }
 
+/* How many a clean-up's dialog lists and their size, in its head. */
+.cleanup-badge {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
 .cleanup-ask:not(:disabled) {
     color: var(--clay);
+}
+
+/* Its button while its clean-up runs: it says so, quieter, and still opens the dialog. */
+.cleanup-ask[data-running="true"] {
+    color: var(--muted);
 }
 
 /* The question before a clean-up: the list of what goes, and apart, what would lose work. */
@@ -13197,8 +13263,17 @@ kbd {
 
 .cleanup-what {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
+}
+
+/* An item's size, at its row's end. */
+.cleanup-size {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .cleanup-name {
@@ -13231,6 +13306,12 @@ kbd {
     flex-direction: column;
     gap: var(--space-1);
     margin: 0 0 var(--space-3);
+}
+
+/* A kind's own clean-up, under its card's figures: how far it is, or how it ended. */
+.cleanup-kind .cleanup-status {
+    flex-basis: 100%;
+    margin: 0;
 }
 
 .cleanup-status-line,

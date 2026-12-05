@@ -114,7 +114,9 @@
     .button-icon,
     .disk-swatch,
     .running-dot,
-    .schedule-dot
+    .measuring-dot,
+    .schedule-dot,
+    .watch-started-icon
 ) {
     zoom: var(--icon-zoom, 1);
 }

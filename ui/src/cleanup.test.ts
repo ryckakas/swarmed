@@ -8,13 +8,17 @@ import {
     initialTicks,
     itemDetail,
     itemProgress,
+    itemSize,
     itemTitle,
     keptNote,
+    kindButton,
     kindFigures,
+    kindFiguresSaid,
     kindWording,
     laterRun,
     refusedRun,
     removedTasks,
+    runOfKind,
     runProblem,
     runSaid,
     shownAtRisk,
@@ -58,6 +62,14 @@ describe("kindFigures", () => {
             size: "1.2 MB",
             unmeasured: "1 not measured",
         });
+    });
+});
+
+describe("kindFiguresSaid", () => {
+    it("says a kind's count and size on one line, the size only where there is one", () => {
+        const sized = [item("a", { bytes: 1_200_000_000 }), item("b", { bytes: 200_000_000 })];
+        expect(kindFiguresSaid(sized)).toBe("2 · 1.4 GB");
+        expect(kindFiguresSaid([item("a"), item("b"), item("c")])).toBe("3");
     });
 });
 
@@ -173,7 +185,7 @@ describe("items", () => {
         expect(itemTitle("put_away", done)).toBe("shop / dark-mode");
     });
 
-    it("says whose it was, why it is there, since when and its size", () => {
+    it("says whose it was, why it is there and since when, and its size apart", () => {
         const branch = item("shop:ada/x", {
             task: "x",
             reason: "1 commit on it is on neither main nor a remote",
@@ -189,21 +201,19 @@ describe("items", () => {
             bytes: 640_000_000,
         });
         expect(itemDetail("snapshots", snapshot, NOW)).toBe(
-            "from one · new tasks start from it · taken 2 weeks ago · 640 MB",
+            "from one · new tasks start from it · taken 2 weeks ago",
         );
+        expect(itemSize(snapshot)).toBe("640 MB");
+        expect(itemSize(branch)).toBeNull();
         const done = item("shop:dark-mode", {
             task: "dark-mode",
             reason: "you put it away",
             since: NOW - 5 * DAY,
             bytes: 23_700_000_000,
         });
-        expect(itemDetail("put_away", done, NOW)).toBe(
-            "you put it away · done 5 days ago · 23.7 GB",
-        );
+        expect(itemDetail("put_away", done, NOW)).toBe("you put it away · done 5 days ago");
         const unmeasured = item("shop:big", { task: "big", reason: "you put it away" });
-        expect(itemDetail("put_away", { ...unmeasured, unmeasured: true }, NOW)).toBe(
-            "you put it away · not measured",
-        );
+        expect(itemSize({ ...unmeasured, unmeasured: true })).toBe("not measured");
     });
 });
 
@@ -217,6 +227,37 @@ const run = (extra: Partial<CleanupRun> = {}): CleanupRun => ({
     ended: false,
     failed: null,
     ...extra,
+});
+
+describe("kindButton", () => {
+    it("asks to clean up, waiting while there is nothing", () => {
+        expect(kindButton("removed", 2, null)).toEqual({
+            text: "Clean up…",
+            verb: "Clean up",
+            disabled: false,
+            running: false,
+        });
+        expect(kindButton("removed", 0, null).disabled).toBe(true);
+    });
+
+    it("says its own clean-up is under way, and still opens its dialog", () => {
+        expect(kindButton("put_away", 1, run())).toEqual({
+            text: "Removing…",
+            verb: "Removing",
+            disabled: false,
+            running: true,
+        });
+        expect(kindButton("removed", 1, run({ kind: "removed" })).text).toBe("Deleting…");
+        // Another kind's clean-up, or one that ended, leaves it as it is.
+        expect(kindButton("removed", 1, run()).text).toBe("Clean up…");
+        expect(kindButton("put_away", 1, run({ ended: true })).text).toBe("Clean up…");
+    });
+
+    it("finds the clean-up a kind's row tells of", () => {
+        expect(runOfKind(run(), "put_away")).toEqual(run());
+        expect(runOfKind(run(), "removed")).toBeNull();
+        expect(runOfKind(null, "removed")).toBeNull();
+    });
 });
 
 describe("laterRun", () => {

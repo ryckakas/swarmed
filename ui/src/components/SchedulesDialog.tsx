@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Schedule, Watch } from "../api/types";
-import { inListOrder, lastSaid, missedSaid, nextSaid, pausable, ruleSaid } from "../schedules";
+import { inListOrder, lastSaid, missedSaid, pausable, timesSaid } from "../schedules";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Dialog } from "./Dialog";
 import { ClockIcon, PlusIcon } from "./IconButton";
-import { Pill } from "./Pill";
 import { type Removal, RemoveAutomationDialog } from "./RemoveAutomationDialog";
 import { OpenSession, WatchRow } from "./WatchRows";
 
@@ -19,11 +18,11 @@ const CLOCK_MS = 60_000;
 /**
  * The schedules and the watches, opened from the button beside New task: the one place they are
  * listed, in two sections, each with how many it holds and its own Add. A schedule says its
- * prompt, where it goes, when, when next, how its last run went (with a way to the session it
- * went to) and what it missed or why it is paused, with Run now (a paused one too: the core
- * runs it while paused), Pause or Resume, Edit and Remove. A watch says what it looks for and
- * where, its prompt, its limit, its last look, what it started and why it is paused, with Pause
- * or Resume, Edit and Remove (`WatchRows`). Add opens the editor (`ScheduleDialog`,
+ * prompt, where it goes, when and when next, why it is paused, how its last run went (with a
+ * way to the session it went to) and what it missed, as plain lines, with Pause or Resume, Run
+ * now (a paused one too: the core runs it while paused), Edit and Remove. A watch says its
+ * prompt, what it looks for and where it goes with its limit, why it is paused, its last look
+ * and what it started, with Pause or Resume, Edit and Remove (`WatchRows`). Add opens the editor (`ScheduleDialog`,
  * `WatchDialog`) and Remove asks for confirmation over this list.
  *
  * Why a schedule is paused, how its last run went and where it goes come from the core as
@@ -243,9 +242,8 @@ interface RowProps {
 }
 
 /**
- * One schedule: a dot for whether it runs, what it sends and where, when as a row of pills (its
- * rule, when next, how its last run went, what it missed), why it is paused, and what can be
- * done with it.
+ * One schedule: a dot for whether it runs, what it sends and where, when it runs and when next,
+ * why it is paused, how its last run went and what it missed, and what can be done with it.
  */
 function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
     const { prompt, paused } = schedule;
@@ -261,8 +259,9 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
                     {prompt}
                 </p>
                 <p className="schedule-where">{schedule.where}</p>
-                <SchedulePills schedule={schedule} now={now} />
+                <p className="schedule-went">{timesSaid(schedule, now)}</p>
                 {paused !== null && <p className="schedule-notice">{paused}</p>}
+                <LastRun schedule={schedule} now={now} />
                 {ranNow && (
                     <p className="schedule-went" aria-live="polite">
                         {RUN_NOW_SAID}
@@ -275,26 +274,32 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
 }
 
 /**
- * When a schedule runs and how it went, as pills: its rule outlined, when next, its last run
- * (quiet whatever it says: #641) with a way to the session it went to, and what it missed.
+ * How a schedule's last run went, with a way to the session it went to, and what it missed, on
+ * one line; nothing before its first run with none missed. Plain words whatever they say: the
+ * core says them as sentences only (#641).
  */
-function SchedulePills({ schedule, now }: { schedule: Schedule; now: Date }) {
+function LastRun({ schedule, now }: { schedule: Schedule; now: Date }) {
     const last = lastSaid(schedule, now);
     const missed = missedSaid(schedule.missed);
     const lastSession = schedule.last_session;
+    if (last === null && missed === null) {
+        return null;
+    }
     return (
-        <div className="schedule-pills">
-            <Pill tone="outline">{ruleSaid(schedule.rule, now)}</Pill>
-            <Pill>{nextSaid(schedule, now)}</Pill>
-            {last !== null && <Pill>{last}</Pill>}
-            {lastSession !== null && (
-                <OpenSession
-                    sessionId={lastSession}
-                    label={`Open the session schedule ${schedule.id} last went to`}
-                />
+        <p className="schedule-went">
+            {last}
+            {last !== null && lastSession !== null && (
+                <>
+                    {" "}
+                    <OpenSession
+                        sessionId={lastSession}
+                        label={`Open the session schedule ${schedule.id} last went to`}
+                    />
+                </>
             )}
-            {missed !== null && <Pill tone="sand">{missed}</Pill>}
-        </div>
+            {last !== null && missed !== null && " · "}
+            {missed}
+        </p>
     );
 }
 
@@ -303,7 +308,10 @@ function PlayIcon() {
     return <path d="M5 3.5v9l7-4.5z" />;
 }
 
-/** Run now, which goes while paused too; Pause or Resume where there is a next run; Edit, Remove. */
+/**
+ * Pause or Resume where there is a next run; Run now, which goes while paused too; Edit and
+ * Remove.
+ */
 function ScheduleButtons({
     schedule,
     onPause,
@@ -314,6 +322,16 @@ function ScheduleButtons({
     const { id, paused } = schedule;
     return (
         <span className="schedule-buttons">
+            {pausable(schedule) && (
+                <button
+                    type="button"
+                    className="button"
+                    aria-label={`${paused === null ? "Pause" : "Resume"} schedule ${id}`}
+                    onClick={onPause}
+                >
+                    {paused === null ? "Pause" : "Resume"}
+                </button>
+            )}
             <button
                 type="button"
                 className="button"
@@ -326,16 +344,6 @@ function ScheduleButtons({
                 </svg>
                 Run now
             </button>
-            {pausable(schedule) && (
-                <button
-                    type="button"
-                    className="button"
-                    aria-label={`${paused === null ? "Pause" : "Resume"} schedule ${id}`}
-                    onClick={onPause}
-                >
-                    {paused === null ? "Pause" : "Resume"}
-                </button>
-            )}
             <button
                 type="button"
                 className="button"

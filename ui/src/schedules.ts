@@ -142,6 +142,11 @@ export function nextSaid(schedule: Schedule, now: Date): string {
     return schedule.rule.kind === "once" ? "Not again: it ran once" : "No next run";
 }
 
+/** When a schedule runs and when next, on one line: "Weekdays at 09:00 · Next Mon 7 Dec 09:00". */
+export function timesSaid(schedule: Schedule, now: Date): string {
+    return `${ruleSaid(schedule.rule, now)} · ${nextSaid(schedule, now)}`;
+}
+
 /** How a schedule's last run went, in words: "Last today 09:00: Sent"; `null` before any. */
 export function lastSaid(schedule: Schedule, now: Date): string | null {
     if (schedule.last_at === null && schedule.last === null) {

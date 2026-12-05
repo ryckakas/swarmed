@@ -6,6 +6,7 @@ import {
     settingsIndex,
     shownTabs,
     shownUsageTab,
+    tabKeysSaid,
     tabLabel,
     usageTabs,
 } from "./settingsMenu";
@@ -19,6 +20,12 @@ describe("shownTabs", () => {
         expect(shownTabs("plain")).not.toContain("dictionary");
         expect(shownTabs("colony")).toContain("dictionary");
         expect(shownTabs("swarm")).toHaveLength(SETTINGS_TABS.length);
+    });
+});
+
+describe("tabKeysSaid", () => {
+    it("says which keys move between the tabs, as the shortcuts list writes them", () => {
+        expect(tabKeysSaid()).toBe("↑ ↓ move between tabs");
     });
 });
 

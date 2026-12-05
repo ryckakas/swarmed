@@ -109,6 +109,12 @@ export function kindFigures(items: CleanupItem[]): {
     };
 }
 
+/** A kind's figures on one line, as its dialog's head says them: "2 · 1.4 GB", or "3". */
+export function kindFiguresSaid(items: CleanupItem[]): string {
+    const { count, size } = kindFigures(items);
+    return size === null ? count : `${count} · ${size}`;
+}
+
 /**
  * How much a clean-up of every kind could free at most: the measured items' sizes added up.
  * Snapshots may share some of it with worktrees, so it is an upper bound.
@@ -142,6 +148,28 @@ function verbs(kind: CleanupKind): { verb: string; doing: string; done: string }
     return kind === "put_away"
         ? { verb: "Remove", doing: "Removing", done: "removed" }
         : { verb: "Delete", doing: "Deleting", done: "deleted" };
+}
+
+/**
+ * A kind's button in the settings: "Clean up…", waiting while there is nothing to clean up; or
+ * while that kind's clean-up runs, "Deleting…" ("Removing…" for tasks put away), which still
+ * opens the dialog that follows it item by item. `verb` starts its name for a screen reader.
+ */
+export function kindButton(
+    kind: CleanupKind,
+    count: number,
+    run: CleanupRun | null,
+): { text: string; verb: string; disabled: boolean; running: boolean } {
+    if (run !== null && run.kind === kind && !run.ended) {
+        const text = deleteLabel(kind, count, true);
+        return { text, verb: verbs(kind).doing, disabled: false, running: true };
+    }
+    return { text: "Clean up…", verb: "Clean up", disabled: count === 0, running: false };
+}
+
+/** The clean-up a kind's row says how it goes or went: its own, the last one, if any. */
+export function runOfKind(run: CleanupRun | null, kind: CleanupKind): CleanupRun | null {
+    return run !== null && run.kind === kind ? run : null;
 }
 
 /** What the dialog's button says. */
@@ -365,16 +393,21 @@ export function itemTitle(kind: CleanupKind, item: CleanupItem): string {
     }
 }
 
-/** What is said under an item: why it is there, since when, and its size. */
+/** What is said under an item: whose it was, why it is there and since when. */
 export function itemDetail(kind: CleanupKind, item: CleanupItem, now: number): string {
     const since = item.since === null ? null : `${SINCE[kind]} ${age(item.since, now)}`;
-    const size = item.unmeasured ? "not measured" : sizeOf(item);
-    const parts = [origin(kind, item), item.reason, since, size];
+    const parts = [origin(kind, item), item.reason, since];
     return parts.filter((part) => part !== null).join(" · ");
 }
 
-/** An item's size, where it is on disk. */
-function sizeOf(item: CleanupItem): string | null {
+/**
+ * An item's size, at the end of its row: "640 MB", "not measured" where it could not be in
+ * time, and `null` for what is not on disk, such as a branch.
+ */
+export function itemSize(item: CleanupItem): string | null {
+    if (item.unmeasured) {
+        return "not measured";
+    }
     return item.bytes === null ? null : formatBytes(item.bytes);
 }
 
