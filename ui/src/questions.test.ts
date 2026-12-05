@@ -3,16 +3,21 @@ import {
     allAnswered,
     allSkipped,
     answersOf,
+    askedSaid,
     choose,
     commandAnswersOf,
+    enterSends,
     isSkipped,
     keyed,
+    keyHints,
     QUESTION_TOOL,
     questionsOf,
     SKIP_KEY,
     SKIPPED_ONE,
     sendsAtOnce,
+    settledOthers,
     skip,
+    stepState,
     typeOwn,
     unanswered,
 } from "./questions";
@@ -187,5 +192,67 @@ describe("skipping one question", () => {
         const skipped = skip(one, unanswered(one));
         expect(sendsAtOnce(one, skipped)).toBe(true);
         expect(allSkipped(skipped)).toBe(true);
+    });
+});
+
+describe("the card's parts", () => {
+    it("tells each step's state and the settled questions apart from the one on screen", () => {
+        const questions = asked();
+        const first = choose(questions, unanswered(questions), 1);
+        expect(stepState(questions, first, 0)).toBe("answered");
+        expect(stepState(questions, first, 1)).toBe("open");
+        expect(settledOthers(questions, first)).toEqual([
+            { at: 0, name: "Format", answer: "Long" },
+        ]);
+        // The one on screen is not listed above itself, answered or not.
+        const back = { ...first, at: 0 };
+        expect(settledOthers(questions, back)).toEqual([]);
+        const skipped = skip(questions, unanswered(questions));
+        expect(stepState(questions, skipped, 0)).toBe("skipped");
+        expect(settledOthers(questions, skipped)).toEqual([
+            { at: 0, name: "Format", answer: null },
+        ]);
+    });
+
+    it("names a question without a header by its place", () => {
+        const [one] = asked();
+        const nameless = one ? [{ ...one, header: "" }, one] : [];
+        const answered = choose(nameless, unanswered(nameless), 0);
+        expect(settledOthers(nameless, answered)[0]?.name).toBe("Question 1");
+    });
+
+    it("says how many questions come from whom", () => {
+        expect(askedSaid(2, "spawn")).toBe("2 questions from the spawn");
+        expect(askedSaid(1, "session")).toBe("A question from the session");
+    });
+
+    it("shows Enter on the send button only when Enter sends", () => {
+        const questions = asked();
+        const none = unanswered(questions);
+        expect(enterSends(questions, none, false)).toBe(false);
+        const both = choose(questions, choose(questions, none, 0), 1);
+        expect(enterSends(questions, both, false)).toBe(true);
+        // On the user's own answer, Enter sends only while it is typed in.
+        const own = { ...both, row: 3 };
+        expect(enterSends(questions, own, false)).toBe(false);
+        expect(enterSends(questions, own, true)).toBe(true);
+        expect(enterSends(questions, none, true)).toBe(false);
+    });
+
+    it("hints the keys of one answer, of several, and of moving among questions", () => {
+        const questions = asked();
+        const [one] = questions;
+        const single = one ? [one] : [];
+        expect(keyHints(single, unanswered(single))).toEqual([
+            { keys: ["1–2", "Enter"], does: "picks" },
+            { keys: ["S"], does: "skips" },
+        ]);
+        const onSeveral = { ...unanswered(questions), at: 1 };
+        expect(keyHints(questions, onSeveral)).toEqual([
+            { keys: ["Space"], does: "chooses" },
+            { keys: ["Enter"], does: "is done" },
+            { keys: ["S"], does: "skips this one" },
+            { keys: ["← →"], does: "question" },
+        ]);
     });
 });

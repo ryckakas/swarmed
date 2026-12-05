@@ -1,29 +1,29 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { MergeMethod, MergeOutcome, MergeRules, Pull, Task } from "../api/types";
+import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull, Task } from "../api/types";
 import {
-    type AutoMergeChoice,
-    autoMergeChoice,
+    asksForReview,
+    type FactTone,
     heldBack,
     METHOD_NAMES,
-    type MergeWay,
+    type MergeFact,
     mergeButton,
+    mergeFacts,
     mergeProblem,
     mergeSaid,
-    mergeWays,
     outcomeSaid,
-    requirementsSaid,
     shortHead,
-    WAY_NAMES,
+    type WhenChoice,
+    whenChoices,
 } from "../merging";
-import { checksSummary, pullTone } from "../pulls";
+import { checksBar } from "../pulls";
 import { putAwayDoes } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
-import { Picker } from "./Picker";
 import { PutAwayButton } from "./PutAway";
+import { Segmented } from "./Segmented";
 
 interface Props {
     project: string;
@@ -71,6 +71,25 @@ function useMergeRules(project: string, task: Task, onProblem: (problem: string)
     return { rules, method, setMethod };
 }
 
+/**
+ * The branch the worktree is on, which the pull request goes from: never `task.branch`, which
+ * something may have switched away from. Nothing while it is read, or if it cannot be.
+ */
+function useHeadBranch(project: string, name: string): string | null {
+    const [branch, setBranch] = useState<string | null>(null);
+    useEffect(() => {
+        let current = true;
+        api.taskUnpublished(project, name)
+            .then((read) => current && setBranch(read.branch))
+            // Only its chip is left out: where the pull request goes is said all the same.
+            .catch(() => undefined);
+        return () => {
+            current = false;
+        };
+    }, [project, name]);
+    return branch;
+}
+
 /** Asks one thing at a time: busy meanwhile, and what went wrong kept to be said. */
 function useAsking() {
     const [busy, setBusy] = useState(false);
@@ -89,31 +108,44 @@ function useAsking() {
     return { busy, problem, setProblem, run };
 }
 
+/** A merge, drawn as its branches: one leaving the line and coming back into it. */
+const MERGE_ICON = (
+    <>
+        <circle cx="4.5" cy="3.5" r="1.5" />
+        <circle cx="4.5" cy="12.5" r="1.5" />
+        <circle cx="11.5" cy="8" r="1.5" />
+        <path d="M4.5 5v6M4.5 5c0 2 2 3 5.5 3" />
+    </>
+);
+
 /**
- * Merges a task's pull request: the method, where it goes and from which commit, how its
- * checks and review stand, and a split button whose menu chooses how to merge now. Beside
- * it, GitHub's own auto-merge, on or off at once. A merge cannot be taken back, so a click
- * beside the dialog never closes it, and the main button says what it does.
+ * Merges a task's pull request: where it goes from and to and at which commit, a row each for
+ * its checks, review and conflicts, then when to merge (once ready by GitHub's auto-merge, now,
+ * now although checks failed, or past the rules as admin) and how. Auto-merge that is on is
+ * turned off from its row, at once. A merge cannot be taken back, so a click beside the dialog
+ * never closes it, and the main button says what it does.
  */
 export function MergeDialog({ project, task, opened, onClose }: Props) {
     const words = useWords();
+    const report = useStore((state) => state.report);
     const pull = usePull(task) ?? opened;
     const { busy, problem, setProblem, run } = useAsking();
     const { rules, method, setMethod } = useMergeRules(project, task, setProblem);
-    const [way, setWay] = useState<MergeWay>("now");
+    const branch = useHeadBranch(project, task.name);
+    const [when, setWhen] = useState<MergeWhen>("now");
     const [done, setDone] = useState<Done | null>(null);
 
     const merge = (chosen: MergeMethod) =>
         run(async () => {
-            const report = await api.taskPullMerge(project, task.name, chosen, way, pull.head);
-            setDone({ outcome: report.outcome, pull: report.pull ?? pull, method: chosen });
+            const asked = await api.taskPullMerge(project, task.name, chosen, when, pull.head);
+            setDone({ outcome: asked.outcome, pull: asked.pull ?? pull, method: chosen });
         });
-    const setAuto = (on: boolean, chosen: MergeMethod) =>
+    const autoOff = () =>
         run(async () => {
-            await (on
-                ? api.taskPullMerge(project, task.name, chosen, "auto", pull.head)
-                : api.taskPullAutoMergeOff(project, task.name));
+            await api.taskPullAutoMergeOff(project, task.name);
         });
+    // Until a reviewer can be asked for from here (#642), the pull request opens on GitHub.
+    const askForReview = () => void api.taskPullOpen(project, task.name, null).catch(report);
 
     const title = `Merge ${words.terms.pullRequest} #${pull.number}`;
     if (done) {
@@ -121,43 +153,57 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             <MergeDone project={project} task={task} done={done} title={title} onClose={onClose} />
         );
     }
-    const held = heldBack(pull, way);
+    const repository = words.terms.repository;
+    const choices = rules ? whenChoices(pull, rules, repository) : [];
+    const chosen = choices.find((choice) => choice.when === when);
+    // A choice that cannot be made any more, such as auto-merge GitHub turned on meanwhile.
+    const gone = chosen !== undefined && chosen.state !== "open" ? chosen.said : null;
+    const held = heldBack(pull, when, repository) ?? gone;
     return (
         <Dialog
             title={title}
-            size="small"
+            icon={MERGE_ICON}
+            iconTone="moss"
+            size="medium"
             onClose={onClose}
             dismiss="Cancel"
             busy={busy}
             problem={problem}
+            // What the main button does, or why it is held back, where scrolling cannot hide it.
+            aside={
+                method && (
+                    <p className="merge-said">
+                        {held ?? (busy ? "Merging…" : mergeSaid(pull, when, method))}
+                    </p>
+                )
+            }
             actions={
-                <SplitButton
-                    way={way}
-                    ways={rules ? mergeWays(rules) : ["now"]}
+                <button
+                    type="button"
+                    className="button button-primary"
                     disabled={method === null || held !== null}
-                    onWay={setWay}
-                    onPress={() => method && void merge(method)}
-                />
+                    onClick={() => method && void merge(method)}
+                >
+                    {mergeButton(when)}
+                </button>
             }
         >
-            <Facts pull={pull} />
+            <Branches pull={pull} branch={branch} />
+            <Facts pull={pull} onAsk={askForReview} />
             {rules !== null && (
                 <MergeChoices
-                    pull={pull}
                     rules={rules}
+                    choices={choices}
+                    when={when}
                     method={method}
                     busy={busy}
+                    onWhen={setWhen}
                     onMethod={setMethod}
-                    onAuto={(on) => method && void setAuto(on, method)}
+                    onAutoOff={() => void autoOff()}
                 />
             )}
             {rules === null && problem === null && (
-                <p className="merge-note">Reading what the repository allows…</p>
-            )}
-            {method && (
-                <p className="merge-said">
-                    {held ?? (busy ? "Merging…" : mergeSaid(pull, way, method))}
-                </p>
+                <p className="merge-note">Reading what the {repository} allows…</p>
             )}
         </Dialog>
     );
@@ -181,7 +227,9 @@ function MergeDone(props: {
     return (
         <Dialog
             title={title}
-            size="small"
+            icon={MERGE_ICON}
+            iconTone={done.outcome === "merged" ? "lilac" : "moss"}
+            size="medium"
             onClose={onClose}
             dismiss={offered ? "Not now" : "Close"}
             actions={
@@ -208,129 +256,217 @@ function MergeDone(props: {
     );
 }
 
-/** Where the pull request goes and from which commit, and how its checks and review stand. */
-function Facts({ pull }: { pull: Pull }) {
-    const requirements = requirementsSaid(pull);
+/**
+ * The title, and where the pull request goes: from the branch the worktree is on into its base,
+ * at the commit that is merged, named in full when pointed at.
+ */
+function Branches({ pull, branch }: { pull: Pull; branch: string | null }) {
     return (
-        <>
+        <div className="merge-head">
             <p className="merge-title">{pull.title}</p>
-            <dl className="merge-facts">
-                <dt>Into</dt>
-                <dd className="mono">{pull.base || "its base"}</dd>
-                <dt>At</dt>
-                <dd className="mono" title={pull.head}>
-                    {shortHead(pull.head)}
-                </dd>
-                <dt>Checks</dt>
-                <dd className="pull-summary" data-tone={pullTone(pull)}>
-                    {checksSummary(pull)}
-                </dd>
-                <dt>Review</dt>
-                <dd>{pull.review ? pull.review.replaceAll("_", " ") : "none asked for"}</dd>
-            </dl>
-            {requirements && <p className="merge-note">{requirements}</p>}
+            <div className="merge-branches">
+                {branch ? (
+                    <>
+                        <span className="merge-branch">
+                            <svg
+                                className="merge-branch-icon"
+                                viewBox="0 0 16 16"
+                                aria-hidden="true"
+                            >
+                                <circle cx="5" cy="3.5" r="1.5" />
+                                <circle cx="5" cy="12.5" r="1.5" />
+                                <circle cx="11" cy="5.5" r="1.5" />
+                                <path d="M5 5v6M11 7c0 2.5-2 3-6 4" />
+                            </svg>
+                            {branch}
+                        </span>
+                        <svg
+                            className="merge-into"
+                            viewBox="0 0 16 16"
+                            role="img"
+                            aria-label="into"
+                        >
+                            <path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5" />
+                        </svg>
+                    </>
+                ) : (
+                    <span className="merge-at">into</span>
+                )}
+                <span className="merge-branch">{pull.base || "its base"}</span>
+                <span className="merge-at" title={pull.head}>
+                    at {shortHead(pull.head)}
+                </span>
+            </div>
+        </div>
+    );
+}
+
+/** The mark of a fact's row, its shape as well as its colour saying how it stands. */
+function FactMark({ fact }: { fact: MergeFact }) {
+    return (
+        <svg
+            className="merge-fact-mark"
+            data-tone={fact.tone}
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+        >
+            {fact.key === "review" ? (
+                <ReviewShape tone={fact.tone} />
+            ) : (
+                <ToneShape tone={fact.tone} />
+            )}
+        </svg>
+    );
+}
+
+/** A reviewer, ticked once they approved. */
+function ReviewShape({ tone }: { tone: FactTone }) {
+    return tone === "passed" ? (
+        <ToneShape tone={tone} />
+    ) : (
+        <>
+            <circle cx="8" cy="5.5" r="2.5" />
+            <path d="M3 14c.5-3 2.5-4.5 5-4.5s4.5 1.5 5 4.5" />
         </>
+    );
+}
+
+/** A tick, a cross, an arc that turns, a bang, or an empty ring. */
+function ToneShape({ tone }: { tone: FactTone }) {
+    switch (tone) {
+        case "passed":
+            return (
+                <>
+                    <circle cx="8" cy="8" r="6.5" />
+                    <path d="M5.3 8.2l1.8 1.8 3.6-3.8" />
+                </>
+            );
+        case "failed":
+            return (
+                <>
+                    <circle cx="8" cy="8" r="6.5" />
+                    <path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" />
+                </>
+            );
+        case "running":
+            return <path className="merge-fact-turning" d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" />;
+        case "waiting":
+            return (
+                <>
+                    <circle cx="8" cy="8" r="6.5" />
+                    <path d="M8 4.5v4M8 11v.01" />
+                </>
+            );
+        case "none":
+            return <circle cx="8" cy="8" r="6.5" />;
+    }
+}
+
+/**
+ * What stands between the pull request and a merge, a row each: checks with their bar, the
+ * review with a way to ask for one, conflicts, and GitHub's requirements where it said.
+ */
+function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
+    const words = useWords();
+    return (
+        <ul className="merge-facts">
+            {mergeFacts(pull, words.terms.repository).map((fact) => (
+                <li key={fact.key} className="merge-fact">
+                    <FactMark fact={fact} />
+                    <span className="merge-fact-text">
+                        <span className="merge-fact-title">{fact.title}</span>
+                        <span className="merge-fact-said">{fact.said}</span>
+                    </span>
+                    {fact.key === "checks" && (
+                        <span className="merge-bar" aria-hidden="true">
+                            {checksBar(pull.checks).map(([outcome, count]) => (
+                                <span
+                                    key={outcome}
+                                    data-outcome={outcome}
+                                    style={{ flexGrow: count }}
+                                />
+                            ))}
+                        </span>
+                    )}
+                    {fact.key === "review" && asksForReview(pull.review) && (
+                        <button
+                            type="button"
+                            className="merge-ask"
+                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask for a review there`}
+                            onClick={onAsk}
+                        >
+                            Ask for one
+                        </button>
+                    )}
+                </li>
+            ))}
+        </ul>
     );
 }
 
 interface ChoicesProps {
-    pull: Pull;
     rules: MergeRules;
+    choices: WhenChoice[];
+    when: MergeWhen;
     method: MergeMethod | null;
     busy: boolean;
+    onWhen(when: MergeWhen): void;
     onMethod(method: MergeMethod): void;
-    onAuto(on: boolean): void;
+    onAutoOff(): void;
 }
 
-/** The method, from those the repository allows, and GitHub's auto-merge. */
-function MergeChoices({ pull, rules, method, busy, onMethod, onAuto }: ChoicesProps) {
+/** When to merge, as a group of radio buttons, and how, from the methods the repository allows. */
+function MergeChoices(props: ChoicesProps) {
+    const { rules, choices, when, method, busy, onWhen, onMethod, onAutoOff } = props;
+    const words = useWords();
     if (method === null) {
-        return <p className="merge-note">This repository allows no way to merge.</p>;
+        return <p className="merge-note">This {words.terms.repository} allows no way to merge.</p>;
     }
-    const choice = autoMergeChoice(pull, rules);
-    return (
-        <div className="merge-choices">
-            <Picker
-                label="How the commits go in"
-                value={method}
-                onChange={(chosen) => onMethod(chosen as MergeMethod)}
-                options={rules.methods.map((known) => [known, METHOD_NAMES[known]])}
-            />
-            <AutoMerge choice={choice} busy={busy} onAuto={onAuto} />
-        </div>
-    );
-}
-
-/** GitHub's auto-merge: a box that turns it on or off at once, or why it cannot be. */
-function AutoMerge(props: { choice: AutoMergeChoice; busy: boolean; onAuto(on: boolean): void }) {
-    const { choice, busy, onAuto } = props;
-    if (choice.kind === "unavailable") {
-        return <p className="merge-note">{choice.why}</p>;
-    }
-    const on = choice.kind === "on";
     return (
         <>
-            <label
-                className="merge-auto"
-                title="GitHub's own auto-merge: GitHub merges it once its requirements are met"
-            >
-                <input
-                    type="checkbox"
-                    checked={on}
+            <fieldset className="merge-when" disabled={busy}>
+                <legend className="merge-label">When</legend>
+                {choices.map((choice) => (
+                    <div
+                        key={choice.when}
+                        className="merge-when-choice"
+                        data-when={choice.when}
+                        data-state={choice.state}
+                    >
+                        <label className="merge-when-label">
+                            <input
+                                type="radio"
+                                className="merge-when-input"
+                                name="merge-when"
+                                checked={when === choice.when}
+                                disabled={choice.state !== "open"}
+                                onChange={() => onWhen(choice.when)}
+                            />
+                            <span className="merge-when-text">
+                                <span className="merge-when-name">{choice.name}</span>
+                                <span className="merge-when-said">{choice.said}</span>
+                            </span>
+                        </label>
+                        {choice.state === "on" && (
+                            <button type="button" className="button" onClick={onAutoOff}>
+                                Turn off
+                            </button>
+                        )}
+                    </div>
+                ))}
+            </fieldset>
+            <div className="merge-how">
+                <span className="merge-label" aria-hidden="true">
+                    How
+                </span>
+                <Segmented
+                    label="How the commits go in"
+                    value={method}
+                    onChange={(chosen) => onMethod(chosen as MergeMethod)}
+                    options={rules.methods.map((known) => [known, METHOD_NAMES[known]])}
                     disabled={busy}
-                    onChange={(event) => onAuto(event.target.checked)}
                 />
-                Enable auto-merge
-            </label>
-            {on && (
-                <p className="merge-note">
-                    GitHub merges it with {METHOD_NAMES[choice.method].toLowerCase()} once its
-                    requirements are met. Untick to stop that.
-                </p>
-            )}
+            </div>
         </>
-    );
-}
-
-interface SplitProps {
-    way: MergeWay;
-    ways: MergeWay[];
-    disabled: boolean;
-    onWay(way: MergeWay): void;
-    onPress(): void;
-}
-
-/**
- * The main button, which merges the way chosen, and beside it a menu that only chooses: a
- * native one lying unseen over its chevron, so it behaves as every other menu does.
- */
-function SplitButton({ way, ways, disabled, onWay, onPress }: SplitProps) {
-    return (
-        <div className="split-button">
-            <button
-                type="button"
-                className="button button-primary"
-                disabled={disabled}
-                onClick={onPress}
-            >
-                {mergeButton(way)}
-            </button>
-            <span className="button split-button-menu" title="Chooses how to merge">
-                <svg viewBox="0 0 10 6" aria-hidden="true">
-                    <path d="M1 1l4 4 4-4" />
-                </svg>
-                <select
-                    aria-label="How to merge"
-                    value={way}
-                    onChange={(event) => onWay(event.target.value as MergeWay)}
-                >
-                    {ways.map((known) => (
-                        <option key={known} value={known}>
-                            {WAY_NAMES[known]}
-                        </option>
-                    ))}
-                </select>
-            </span>
-        </div>
     );
 }

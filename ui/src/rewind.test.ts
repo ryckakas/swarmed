@@ -4,11 +4,16 @@ import {
     commitsSaid,
     draftOf,
     droppedRanges,
+    filesSaid,
+    linesChanged,
     messageNamed,
     messageSent,
+    messageTyped,
     messageWords,
     rewindChoices,
     rewoundSaid,
+    toolsSaid,
+    turnsGoing,
     withEdited,
 } from "./rewind";
 import { NO_DRAFT } from "./sending";
@@ -68,5 +73,58 @@ describe("taking a session back", () => {
             "1 commit made since stays on the branch: only the files went back.",
         );
         expect(commitsSaid(3)).toContain("3 commits made since stay");
+    });
+});
+
+describe("what a rewind takes back", () => {
+    const tool = (id: string): AgentEvent => ({ type: "tool_use", id, name: "Bash", input: {} });
+
+    it("lists the turns from the message on, each with its tool calls", () => {
+        const events = [user("one"), tool("a"), user("two"), tool("b"), tool("c"), user("three")];
+        expect(turnsGoing(events, 1, false)).toEqual([
+            { message: 1, tools: 2, running: false },
+            { message: 2, tools: 0, running: false },
+        ]);
+        // The last is under way while the session works.
+        expect(turnsGoing(events, 2, true)).toEqual([{ message: 2, tools: 0, running: true }]);
+    });
+
+    it("leaves out what an earlier rewind dropped already", () => {
+        const events = [user("one"), user("two"), tool("x"), rewound(1), user("three"), tool("y")];
+        expect(turnsGoing(events, 0, false)).toEqual([
+            { message: 0, tools: 0, running: false },
+            { message: 2, tools: 1, running: false },
+        ]);
+    });
+
+    it("counts tool calls and lines in words and sums", () => {
+        expect(toolsSaid(0)).toBe("No tool calls");
+        expect(toolsSaid(1)).toBe("1 tool call");
+        expect(toolsSaid(4)).toBe("4 tool calls");
+        const changes = {
+            files: [
+                { path: "a", kind: "modified" as const, added: 3, removed: 40 },
+                { path: "b.png", kind: "added" as const, added: null, removed: null },
+                { path: "c", kind: "deleted" as const, added: 0, removed: 3 },
+            ],
+            skipped: [],
+            ended: true,
+        };
+        expect(linesChanged(changes)).toEqual({ added: 3, removed: 43 });
+    });
+
+    it("quotes the whole message as typed, its files apart", () => {
+        const long =
+            "First line\nsecond line, which is long enough to be cut where it is only named";
+        expect(messageTyped([user(long)], 0)).toBe(long);
+        expect(messageTyped([], 0)).toBe("");
+    });
+
+    it("says what taking the files back does, and when nothing differs", () => {
+        expect(filesSaid(0)).toBe("No file differs from how it was before this message.");
+        expect(filesSaid(1)).toBe(
+            "1 file goes back to how it was before this message, and can be put back afterwards.",
+        );
+        expect(filesSaid(4)).toContain("4 files go back to how they were");
     });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Project, Session, Task } from "./api/types";
-import { inbox, pickUpSessions } from "./inbox";
+import type { AgentEvent, Project, Session, Task } from "./api/types";
+import { errorSaid, inbox, moreSaid, pickUpSessions, waitingOn } from "./inbox";
+import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 
@@ -93,5 +94,99 @@ describe("pickUpSessions", () => {
         expect(ids(10)).not.toContain(4);
         expect(ids(10)).not.toContain(5);
         expect(ids(3)).toEqual([3, 6, 1]);
+    });
+});
+
+describe("waitingOn", () => {
+    const asking = { id: 1, status: "waiting", interactive: false } as Session;
+    const request = (id: string, tool: string, input: unknown): AgentEvent => ({
+        type: "permission_request",
+        request_id: id,
+        tool_name: tool,
+        input,
+        description: null,
+    });
+
+    it("offers Allow for a plain tool request, with what it runs", () => {
+        const waiting = waitingOn(asking, [request("r1", "Bash", { command: "git push" })]);
+        expect(waiting).toEqual({
+            ask: "Allow Bash?",
+            detail: "git push",
+            allow: "r1",
+            count: 1,
+        });
+    });
+
+    it("never offers Allow for a question, a plan, a proposal or a command's choices", () => {
+        const question = request("q", "AskUserQuestion", {
+            questions: [{ question: "Which?", header: "", options: [{ label: "A" }] }],
+        });
+        expect(waitingOn(asking, [question])).toMatchObject({
+            ask: "Asks a question",
+            allow: null,
+        });
+        const plan = request("p", PLAN_TOOL, { plan: "Do it" });
+        expect(waitingOn(asking, [plan])).toMatchObject({ ask: "Approve this plan?", allow: null });
+        const proposal: AgentEvent = {
+            type: "config_proposed",
+            request_id: "c",
+            title: "Add a rule",
+            detail: "",
+        };
+        expect(waitingOn(asking, [proposal])).toMatchObject({ allow: null, detail: "Add a rule" });
+        const choices: AgentEvent = {
+            type: "command_asked",
+            request_id: "m",
+            command: "model",
+            questions: [
+                {
+                    question: "Which model?",
+                    header: "Model",
+                    options: [{ label: "opus", description: "" }],
+                    multiSelect: false,
+                },
+            ],
+        };
+        expect(waitingOn(asking, [choices])).toMatchObject({
+            ask: "Choices of /model",
+            allow: null,
+        });
+    });
+
+    it("says a helper waits in its terminal, and nothing before events are read", () => {
+        const helper = { ...asking, interactive: true };
+        expect(waitingOn(helper, [])).toMatchObject({
+            ask: "Waits for you in its terminal",
+            allow: null,
+        });
+        expect(waitingOn(asking, [])).toBeNull();
+    });
+
+    it("counts every request that waits, answering the latest", () => {
+        const events = [
+            request("r1", "Bash", { command: "ls" }),
+            request("r2", "Edit", { file_path: "a.ts" }),
+            request("r3", "Bash", { command: "rm x" }),
+            { type: "permission_answered", request_id: "r2", allowed: true } as AgentEvent,
+        ];
+        const waiting = waitingOn(asking, events);
+        expect(waiting).toMatchObject({ allow: "r3", detail: "rm x", count: 2 });
+        expect(waiting && moreSaid(waiting)).toBe("and 1 more request");
+        expect(moreSaid({ ask: "", detail: null, allow: null, count: 3 })).toBe(
+            "and 2 more requests",
+        );
+        expect(moreSaid({ ask: "", detail: null, allow: null, count: 1 })).toBeNull();
+    });
+});
+
+describe("errorSaid", () => {
+    it("says how the agent stopped, its first line apart", () => {
+        const events: AgentEvent[] = [{ type: "exited", code: 1, stderr: "boom\nat line 3" }];
+        expect(errorSaid(events)).toEqual({
+            line: "The agent stopped with exit code 1.",
+            all: "The agent stopped with exit code 1.\nboom\nat line 3",
+        });
+        expect(errorSaid([{ type: "exited", code: 0, stderr: "" }])).toBeNull();
+        expect(errorSaid([])).toBeNull();
     });
 });

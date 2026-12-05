@@ -275,6 +275,8 @@ export interface Words {
     searchPlaceholder: string;
     /** What the activity charts count a turn as. */
     turns: string;
+    /** A turn, in the middle of a sentence: "Stop the turn". */
+    turn: string;
     /** A stack's button while it starts. */
     stackStarting: string;
     /**
@@ -494,6 +496,7 @@ const PLAIN: Words = {
     nothingWaits: "Nothing waits for you.",
     searchPlaceholder: "Search what was said, in any session",
     turns: "Turns",
+    turn: "turn",
     stackStarting: "Starting…",
     terms: {
         repository: "repository",
@@ -666,6 +669,7 @@ const SWARM: Words = {
     showSessions: "Show this task's spawns",
     hideSessions: "Hide its spawns",
     turns: "Molts",
+    turn: "molt",
     stackStarting: "Waking…",
 };
 

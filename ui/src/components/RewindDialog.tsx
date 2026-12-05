@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { rewindSession } from "../actions";
 import { api } from "../api";
-import type { FileChange, RewindCheck } from "../api/types";
-import { commitsSaid, rewindChoices } from "../rewind";
+import type { AgentEvent, FileChange, RewindCheck, SessionStatus } from "../api/types";
+import {
+    commitsSaid,
+    filesSaid,
+    type Lines,
+    linesChanged,
+    messageTyped,
+    rewindChoices,
+    toolsSaid,
+    turnsGoing,
+} from "../rewind";
 import { type Rewinding, useStore } from "../store";
+import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Dialog } from "./Dialog";
@@ -11,12 +21,28 @@ import { Dialog } from "./Dialog";
 /** How many of the files that would go back are named; the rest are counted. */
 const FILES_NAMED = 8;
 
+/** How many of the turns that would go are listed; the rest are counted. */
+const TURNS_NAMED = 8;
+
 /** What becomes of a file as the files go back, by how it differs from then to now. */
 const GOING: Record<FileChange["kind"], string> = {
     added: "comes back",
     deleted: "is deleted",
     modified: "changes back",
 };
+
+/** An arrow going round backwards, to before. */
+const REWIND_ICON = (
+    <>
+        <path d="M2.5 3v3.5H6" />
+        <path d="M2.8 6.5A5.5 5.5 0 1 1 3 10" />
+    </>
+);
+
+/** Whether a session's agent is in a turn: at work, or waiting for the user within it. */
+function inTurn(status: SessionStatus | null): boolean {
+    return status === "working" || status === "waiting";
+}
 
 /** A reason as the start of a line, the core's words otherwise as they are. */
 function capitalizedOrNull(reason: string | null): string | null {
@@ -29,10 +55,11 @@ function said(error: unknown): string {
 }
 
 /**
- * Asks how to take a session back to before one of its messages: the conversation alone, or
- * its files too. Opened from a message's Edit from here, which names the message, or by
- * `/rewind`, which leaves it to be chosen here. Says what cannot be undone, and what the core
- * refuses before anything is tried.
+ * Asks how to take a session back to before one of its messages: the message in full, the turns
+ * that go with it, and whether its files go back too. Opened from a message's Edit from here,
+ * which names the message, or by `/rewind`, which leaves it to be chosen here. Says what cannot
+ * be undone, and what the core refuses before anything is tried: a turn under way can be
+ * stopped from here.
  */
 export function RewindDialog() {
     const rewinding = useStore((state) => state.rewinding);
@@ -45,14 +72,16 @@ export function RewindDialog() {
 
 function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
     const { sessionId } = rewinding;
+    const words = useWords();
     const askToRewind = useStore((state) => state.askToRewind);
     const events = useStore((state) => state.events[sessionId]);
+    const status = useStore((state) => findSession(state.projects, sessionId)?.status ?? null);
     const choices = useMemo(() => rewindChoices(events ?? []), [events]);
     const [message, setMessage] = useState(rewinding.message ?? choices[0]?.number ?? null);
     const [files, setFiles] = useState(false);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const check = useCheck(sessionId, message, setProblem);
+    const check = useCheck(sessionId, message, status, setProblem);
     // Files a message cannot take back are not taken back, whatever was ticked before it.
     const withFiles = files && check?.files_refused === null;
     const close = () => askToRewind(null);
@@ -79,14 +108,15 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
         <Dialog
             title={
                 rewinding.message === null
-                    ? "Take the session back to before which message?"
-                    : "Take the session back to before this message?"
+                    ? `Take the ${words.session} back to before which message?`
+                    : `${words.editHere}?`
             }
+            icon={REWIND_ICON}
             size="medium"
             onClose={close}
             dismiss="Keep it as it is"
             busy={busy}
-            problem={capitalizedOrNull(problem ?? refused)}
+            problem={capitalizedOrNull(problem)}
             actions={
                 <button
                     type="button"
@@ -101,12 +131,27 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
             {rewinding.message === null && (
                 <MessagePicker choices={choices} message={message} onMessage={choose} />
             )}
-            {rewinding.message !== null && (
-                <p className="dialog-subject">
-                    {choices.find((one) => one.number === message)?.text ?? ""}
-                </p>
+            {message === null && <p>Nothing has been sent to this {words.session} yet.</p>}
+            {message !== null && (
+                <>
+                    <p className="rewind-intro">
+                        The {words.session} goes back to just before this message, which goes back
+                        into the box for you to edit and send again.
+                    </p>
+                    <blockquote className="rewind-quote">
+                        {messageTyped(events ?? [], message) || "(a message with files only)"}
+                    </blockquote>
+                    <WhatGoes
+                        sessionId={sessionId}
+                        events={events ?? []}
+                        message={message}
+                        busy={inTurn(status)}
+                    />
+                </>
             )}
-            {message === null && <p>Nothing has been sent to this session yet.</p>}
+            {refused !== null && (
+                <Refused sessionId={sessionId} refused={refused} stoppable={inTurn(status)} />
+            )}
             {check !== null && refused === null && (
                 <RewindChoices check={check} files={withFiles} onFiles={setFiles} />
             )}
@@ -114,27 +159,154 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
     );
 }
 
-/** What taking the session back to before `message` would do, read again as it changes. */
+/**
+ * What taking the session back to before `message` would do, read again as it changes and as
+ * the session's status does: a turn that ends, or is stopped, lifts the refusal it caused.
+ */
 function useCheck(
     sessionId: number,
     message: number | null,
+    status: SessionStatus | null,
     onProblem: (problem: string | null) => void,
 ): RewindCheck | null {
-    const [check, setCheck] = useState<RewindCheck | null>(null);
+    // Kept with the message it was read for: another message's is never shown meanwhile, and
+    // the same one's stays on screen while it is read again.
+    const [read, setRead] = useState<{ message: number; check: RewindCheck } | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: `status` asks for it again
     useEffect(() => {
-        setCheck(null);
         if (message === null) {
             return;
         }
         let current = true;
         api.sessionRewindCheck(sessionId, message)
-            .then((read) => current && setCheck(read))
+            .then((check) => current && setRead({ message, check }))
             .catch((error: unknown) => current && onProblem(said(error)));
         return () => {
             current = false;
         };
-    }, [sessionId, message, onProblem]);
-    return check;
+    }, [sessionId, message, status, onProblem]);
+    return read !== null && read.message === message ? read.check : null;
+}
+
+/**
+ * The lines each of `messages`' turns added and removed, where the session keeps their
+ * checkpoints; none for a turn whose are not kept, or cannot be read.
+ */
+function useTurnLines(sessionId: number, messages: number[]): Record<number, Lines> {
+    const wanted = messages.join(" ");
+    const [lines, setLines] = useState<Record<number, Lines>>({});
+    useEffect(() => {
+        let current = true;
+        const asked = wanted.split(" ").filter(Boolean).map(Number);
+        api.sessionTurns(sessionId)
+            .then((turns) => {
+                const kept = new Set(turns.map((turn) => turn.message));
+                for (const message of asked.filter((one) => kept.has(one))) {
+                    api.sessionTurnChanges(sessionId, message)
+                        .then((changes) => {
+                            if (current) {
+                                setLines((was) => ({ ...was, [message]: linesChanged(changes) }));
+                            }
+                        })
+                        .catch(() => undefined);
+                }
+            })
+            // Only the counts of lines are left out: the turns are listed all the same.
+            .catch(() => undefined);
+        return () => {
+            current = false;
+        };
+    }, [sessionId, wanted]);
+    return lines;
+}
+
+/** The lines a turn added and removed, in their colours. */
+function LinesSaid({ lines }: { lines: Lines | undefined }) {
+    if (!lines || (lines.added === 0 && lines.removed === 0)) {
+        return null;
+    }
+    return (
+        <span className="rewind-turn-lines">
+            {lines.added > 0 && <span className="rewind-added">+{lines.added}</span>}
+            {lines.removed > 0 && <span className="rewind-removed">−{lines.removed}</span>}
+        </span>
+    );
+}
+
+/**
+ * The turns that go with the message: each by its number, with how many tools its agent called
+ * and the lines it changed; one under way is drawn moving.
+ */
+function WhatGoes(props: {
+    sessionId: number;
+    events: AgentEvent[];
+    message: number;
+    busy: boolean;
+}) {
+    const { sessionId, events, message, busy } = props;
+    const words = useWords();
+    const turns = useMemo(() => turnsGoing(events, message, busy), [events, message, busy]);
+    const named = turns.slice(0, TURNS_NAMED);
+    const lines = useTurnLines(
+        sessionId,
+        named.filter((turn) => !turn.running).map((turn) => turn.message),
+    );
+    if (turns.length === 0) {
+        return null;
+    }
+    const more = turns.length - named.length;
+    return (
+        <div className="rewind-going">
+            <span className="rewind-label">What goes</span>
+            <ol className="rewind-turns">
+                {named.map((turn) => (
+                    <li key={turn.message} className="rewind-turn" data-running={turn.running}>
+                        <span className="rewind-turn-name">
+                            {capitalized(words.turn)} {turn.message + 1}
+                        </span>
+                        <span className="rewind-turn-said">{toolsSaid(turn.tools)}</span>
+                        {turn.running ? (
+                            <span className="rewind-turn-running">{words.status.working[0]}…</span>
+                        ) : (
+                            <LinesSaid lines={lines[turn.message]} />
+                        )}
+                    </li>
+                ))}
+                {more > 0 && <li className="rewind-turn rewind-turn-more">and {more} more</li>}
+            </ol>
+        </div>
+    );
+}
+
+/** Why the session cannot be taken back now, and a way to stop the turn that holds it. */
+function Refused(props: { sessionId: number; refused: string; stoppable: boolean }) {
+    const { sessionId, refused, stoppable } = props;
+    const words = useWords();
+    const report = useStore((state) => state.report);
+    const [stopping, setStopping] = useState(false);
+    const stop = () => {
+        setStopping(true);
+        api.sessionInterrupt(sessionId)
+            .catch(report)
+            .finally(() => setStopping(false));
+    };
+    return (
+        <div className="rewind-refused" role="alert">
+            <svg className="rewind-refused-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2l6.5 11.5h-13z" />
+                <path d="M8 6.5v3M8 11.5v.01" />
+            </svg>
+            <span className="rewind-refused-said">{capitalized(refused)}</span>
+            {stoppable && (
+                <button type="button" className="button" disabled={stopping} onClick={stop}>
+                    <svg className="rewind-stop-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
+                    </svg>
+                    Stop the {words.turn}
+                </button>
+            )}
+        </div>
+    );
 }
 
 /** The messages `/rewind` can take the session back to before, the latest first. */
@@ -162,7 +334,10 @@ function MessagePicker(props: {
     );
 }
 
-/** The two ways to go back, with what each does and what cannot be undone. */
+/**
+ * What else goes back and what does not: the conversation, folded; the files, if ticked, named
+ * with what becomes of each; and what never comes back.
+ */
 function RewindChoices(props: {
     check: RewindCheck;
     files: boolean;
@@ -175,71 +350,63 @@ function RewindChoices(props: {
     const commits = commitsSaid(check.commits_since);
     return (
         <>
-            <p>
-                The message and what followed it no longer count: they stay in the transcript,
-                folded, and the message goes back into the box to edit and send again.{" "}
+            <p className="rewind-note">
+                The message and what followed it no longer count: they stay in the conversation,
+                folded.{" "}
                 {check.resumes
                     ? `The ${agent} resumes its own conversation just before it.`
                     : `The ${agent} starts a new conversation and is told what was said up to it.`}
             </p>
-            <fieldset className="rewind-ways">
-                <label className="rewind-choice">
+            <div className="rewind-files-box" data-refused={filesOut !== null}>
+                <label className="rewind-files-choice">
                     <input
-                        type="radio"
-                        name="rewind-files"
-                        checked={!files}
-                        onChange={() => onFiles(false)}
-                    />
-                    <span>
-                        <strong>Conversation only</strong>: the files stay as they are now.
-                    </span>
-                </label>
-                <label className="rewind-choice">
-                    <input
-                        type="radio"
-                        name="rewind-files"
+                        type="checkbox"
+                        className="rewind-files-tick"
                         checked={files}
                         disabled={filesOut !== null}
-                        onChange={() => onFiles(true)}
+                        onChange={(event) => onFiles(event.target.checked)}
                     />
-                    <span>
-                        <strong>Conversation and files</strong>: the {worktree} goes back to how it
-                        was before this message, and can be put back afterwards.
+                    <span className="rewind-files-text">
+                        <span className="rewind-files-title">
+                            Also take back their {words.changes.toLowerCase()}
+                        </span>
+                        <span className="rewind-files-said">
+                            {filesOut === null
+                                ? filesSaid(check.files.length)
+                                : `The files cannot go back: ${filesOut}.`}
+                        </span>
                     </span>
                 </label>
-            </fieldset>
-            {filesOut !== null && <p className="aside">The files cannot go back: {filesOut}.</p>}
-            {filesOut === null && <FilesGoingBack check={check} />}
-            <p className="aside">
-                {commits ?? `Any ${commit} stays on the branch: only the files go back.`} Nothing
-                outside the {worktree} comes back: a {push}, a {pullRequest}, a database, a package
-                installed elsewhere. Files git ignores are left as they are.
+                {filesOut === null && <FilesGoingBack check={check} />}
+            </div>
+            <p className="aside rewind-aside">
+                {commits ??
+                    `Any ${commit} stays on the ${words.terms.branch}: only the files go back.`}{" "}
+                Nothing outside the {worktree} comes back: a {push}, a {pullRequest}, a database, a
+                package installed elsewhere. Files git ignores are left as they are.
             </p>
         </>
     );
 }
 
-/** The files that would go back, named up to a few. */
+/** The files that would go back, each by its path with what becomes of it, named up to a few. */
 function FilesGoingBack({ check }: { check: RewindCheck }) {
     if (check.files.length === 0) {
-        return <p className="aside">No file differs from how it was before this message.</p>;
+        return null;
     }
     const named = check.files.slice(0, FILES_NAMED);
     const more = check.files.length - named.length;
     return (
-        <div className="rewind-files">
-            <p className="aside">
-                With the files: {check.files.length}{" "}
-                {check.files.length === 1 ? "file goes" : "files go"} back.
-            </p>
-            <ul>
-                {named.map((file) => (
-                    <li key={file.path}>
-                        <span className="mono">{file.path}</span>: {GOING[file.kind]}
-                    </li>
-                ))}
-                {more > 0 && <li>and {more} more</li>}
-            </ul>
-        </div>
+        <ul className="rewind-files">
+            {named.map((file) => (
+                <li key={file.path} className="rewind-file">
+                    <span className="rewind-file-path">{file.path}</span>
+                    <span className="rewind-file-going" data-kind={file.kind}>
+                        {GOING[file.kind]}
+                    </span>
+                </li>
+            ))}
+            {more > 0 && <li className="rewind-file rewind-file-more">and {more} more</li>}
+        </ul>
     );
 }

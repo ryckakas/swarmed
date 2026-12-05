@@ -294,3 +294,90 @@ export function sendsAtOnce(questions: Question[], asking: Asking): boolean {
         allAnswered(questions, asking)
     );
 }
+
+/** A question by its header, or by its place where it has none: "Database", "Question 2". */
+export function questionName(questions: Question[], at: number): string {
+    return questions[at]?.header || `Question ${at + 1}`;
+}
+
+/** Where a question stands, as its step over the card shows it. */
+export type StepState = "answered" | "skipped" | "open";
+
+/** Where question `at` stands: answered, skipped, or still open. */
+export function stepState(questions: Question[], asking: Asking, at: number): StepState {
+    if (isSkipped(asking, at)) {
+        return "skipped";
+    }
+    return isAnswered(questions, asking, at) ? "answered" : "open";
+}
+
+/** A question settled already, as a line over the one on screen says it. */
+export interface Settled {
+    at: number;
+    name: string;
+    /** The answer as the agent is given it; `null` where the question was skipped. */
+    answer: string | null;
+}
+
+/**
+ * The questions other than the one on screen that are answered or skipped, in their order:
+ * each a line with its answer, from which Change goes back to it.
+ */
+export function settledOthers(questions: Question[], asking: Asking): Settled[] {
+    return questions.flatMap((question, at): Settled[] => {
+        const picked = asking.picked[at];
+        if (at === asking.at || !picked || !isSettled(questions, asking, at)) {
+            return [];
+        }
+        const answer = picked.skipped ? null : answerOf(question, picked);
+        return [{ at, name: questionName(questions, at), answer }];
+    });
+}
+
+/** What the card's head says of who asks: "2 questions from the spawn". */
+export function askedSaid(count: number, session: string): string {
+    return count === 1
+        ? `A question from the ${session}`
+        : `${count} questions from the ${session}`;
+}
+
+/**
+ * Whether Enter sends the answers now: from the user's own answer while it is typed in
+ * (`typing`) once every question is settled, and anywhere else when `keyed` says so. Only then
+ * does the send button show the key.
+ */
+export function enterSends(questions: Question[], asking: Asking, typing: boolean): boolean {
+    return typing
+        ? allAnswered(questions, asking)
+        : keyed(questions, asking, "Enter").kind === "send";
+}
+
+/** One part of the line of keys under a card: the keys, then what they do. */
+export interface KeyHint {
+    keys: string[];
+    does: string;
+}
+
+/**
+ * Which keys do what on the question on screen: where several answers may be chosen, the space
+ * bar chooses and Enter is done; where one is, a number or Enter picks. Then the key that skips,
+ * and with several questions the arrows that move among them.
+ */
+export function keyHints(questions: Question[], asking: Asking): KeyHint[] {
+    const question = questions[asking.at];
+    if (!question) {
+        return [];
+    }
+    const options = Math.min(question.options.length, 9);
+    const numbers = options === 1 ? "1" : `1–${options}`;
+    const several = questions.length > 1;
+    const choosing: KeyHint[] = question.multi
+        ? [
+              { keys: ["Space"], does: "chooses" },
+              { keys: ["Enter"], does: "is done" },
+          ]
+        : [{ keys: [numbers, "Enter"], does: "picks" }];
+    const skipping = { keys: [SKIP_KEY.toUpperCase()], does: several ? "skips this one" : "skips" };
+    const moving: KeyHint[] = several ? [{ keys: ["← →"], does: "question" }] : [];
+    return [...choosing, skipping, ...moving];
+}
