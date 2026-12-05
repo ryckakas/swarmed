@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pull request lists load in repositories with many checks.** With dozens of checks on each
+  pull request, GitHub gave up on a list after ten seconds and it came back empty with a 502 or
+  504. A list now asks GitHub for counts of each pull request's checks separately, which it
+  answers in a second or two, and if only that fails, the pull requests are listed with a line
+  saying why their checks are missing. A list's counts leave out cancelled runs; a pull request
+  you open still shows each check.
+
 ## [0.4.19] - 2026-12-05
 
 ### Added

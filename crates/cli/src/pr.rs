@@ -661,7 +661,7 @@ mod tests {
             draft: false,
             review: Some("changes_requested".to_string()),
             updated_at: String::new(),
-            checks: vec![],
+            checks: None,
         };
         assert_eq!(
             review_row(&pull),

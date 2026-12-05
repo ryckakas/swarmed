@@ -311,7 +311,9 @@ export interface ReviewListEntry {
     review: string | null;
     /** When it last changed, as GitHub writes it. */
     updated_at: string;
-    checks: Check[];
+    /** How many of its checks came out each way, cancelled runs left out; `null` when they
+     * could not be counted (`ReviewList.checks_unread`). */
+    checks: CheckCounts | null;
 }
 
 /** A repository's pull requests for one list, or why none could be listed. */
@@ -319,6 +321,16 @@ export interface ReviewList {
     pulls: ReviewListEntry[];
     /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
     unavailable: string | null;
+    /** Why the pull requests' checks could not be counted though they were listed, in `gh`'s words. */
+    checks_unread: string | null;
+}
+
+/** How many of a pull request's checks came out each way, as GitHub counts them for a list. */
+export interface CheckCounts {
+    passed: number;
+    failed: number;
+    running: number;
+    skipped: number;
 }
 
 /** The side of a diff a line is on: as the file was (`left`), or as it is (`right`). */

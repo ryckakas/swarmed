@@ -1,7 +1,7 @@
 // What a task's pull request and its checks come to, for the sidebar and the task panel.
 // Pure, so it can be tested.
 
-import type { Check, Project, Pull, PullChange } from "./api/types";
+import type { Check, CheckCounts, Project, Pull, PullChange } from "./api/types";
 import { capitalized, type Words, wordsFor } from "./wording";
 
 /** How a pull request's checks stand as a whole. */
@@ -26,24 +26,39 @@ export function pullState(pull: Pick<Pull, "draft" | "state">): string {
     return pull.draft && pull.state === "open" ? "draft" : STATES[pull.state];
 }
 
-/** How the checks stand, in words: "3 of 5 checks passed, 1 failed, 1 running". */
-export function checksSummary(pull: Pick<Pull, "checks">): string {
+/** How many of `checks` came out each way, as a list's pull request has its checks counted. */
+export function checksCounted(checks: Check[]): CheckCounts {
+    const count = (outcome: Check["outcome"]) =>
+        checks.filter((check) => check.outcome === outcome).length;
+    return {
+        passed: count("passed"),
+        failed: count("failed"),
+        running: count("running"),
+        skipped: count("skipped"),
+    };
+}
+
+/** How counted checks stand, in words: "3 of 5 checks passed, 1 failed, 1 running". */
+export function countsSaid(counts: CheckCounts): string {
     // Skipped checks are neither good nor bad, and say nothing about the change.
-    const counted = pull.checks.filter((check) => check.outcome !== "skipped");
-    if (counted.length === 0) {
+    const counted = counts.passed + counts.failed + counts.running;
+    if (counted === 0) {
         return "no checks";
     }
-    const count = (outcome: Check["outcome"]) =>
-        counted.filter((check) => check.outcome === outcome).length;
-    const noun = counted.length === 1 ? "check" : "checks";
-    const parts = [`${count("passed")} of ${counted.length} ${noun} passed`];
-    if (count("failed") > 0) {
-        parts.push(`${count("failed")} failed`);
+    const noun = counted === 1 ? "check" : "checks";
+    const parts = [`${counts.passed} of ${counted} ${noun} passed`];
+    if (counts.failed > 0) {
+        parts.push(`${counts.failed} failed`);
     }
-    if (count("running") > 0) {
-        parts.push(`${count("running")} running`);
+    if (counts.running > 0) {
+        parts.push(`${counts.running} running`);
     }
     return parts.join(", ");
+}
+
+/** How the checks stand, in words: "3 of 5 checks passed, 1 failed, 1 running". */
+export function checksSummary(pull: Pick<Pull, "checks">): string {
+    return countsSaid(checksCounted(pull.checks));
 }
 
 /** What pointing at the pull request's badge says, in the style's words. */

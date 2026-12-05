@@ -19,6 +19,7 @@
 // one written after it, while the window still shows the head before, has the pull request
 // read again. #93's cannot be written, since GitHub would not give its diff, and says so.
 
+import { checksCounted } from "../pulls";
 import type { Api } from "./client";
 import type {
     Check,
@@ -640,7 +641,17 @@ function wait(): Promise<void> {
 
 function listed(pull: SamplePull): ReviewListEntry {
     const { number, title, author, head, base, draft, review, updated_at, checks } = pull;
-    return { number, title, author, head, base, draft, review, updated_at, checks };
+    return {
+        number,
+        title,
+        author,
+        head,
+        base,
+        draft,
+        review,
+        updated_at,
+        checks: checksCounted(checks),
+    };
 }
 
 function whole(pull: SamplePull): PullUnderReview {
@@ -749,10 +760,10 @@ class SampleReviews {
     list(project: string, kind: ReviewListKind): ReviewList {
         const pulls = this.of(project);
         if (!pulls) {
-            return { pulls: [], unavailable: NOT_ON_GITHUB };
+            return { pulls: [], unavailable: NOT_ON_GITHUB, checks_unread: null };
         }
         const chosen = pulls.filter((pull) => pull.state === "open" && listedIn(pull, kind));
-        return { pulls: chosen.map(listed), unavailable: null };
+        return { pulls: chosen.map(listed), unavailable: null, checks_unread: null };
     }
 
     /** Sends a review as GitHub would take it: not on a head that moved, nor one it refuses. */
