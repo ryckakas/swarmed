@@ -5,7 +5,7 @@ import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import type { AccountUsage, AgentEvent, CleanupRun, Project, SessionEvent } from "./api/types";
 import { inbox } from "./inbox";
-import { draftKey, emptyDraft, withDraftComment, withReply } from "./reviewing";
+import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
 import { NO_DRAFT } from "./sending";
 import {
     appendEvent,
@@ -857,6 +857,11 @@ describe("a repository's pull requests in the centre", () => {
         expect(useStore.getState().reviewDrafts).toEqual({});
         editReviewDraft(key, "head1", (draft) => withReply(draft, "T1", "Thanks"));
         clearReviewDraft(key);
+        expect(useStore.getState().reviewDrafts).toEqual({});
+        // A verdict chosen before anything is typed stays, so an approval alone can be sent.
+        editReviewDraft(key, "head1", (draft) => ({ ...draft, verdict: "approve" }));
+        expect(useStore.getState().reviewDrafts[key]?.verdict).toBe("approve");
+        editReviewDraft(key, "head1", (draft) => withoutReview(draft, "head1"));
         expect(useStore.getState().reviewDrafts).toEqual({});
     });
 

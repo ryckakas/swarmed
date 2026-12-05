@@ -1,7 +1,8 @@
 // Reviewing a repository's pull requests in the window: the lists, the threads by line, the
 // review draft, what a review sends and the first message of a task that works on a pull
 // request. Pure, so it can be tested; the Pull requests view and the store only call these.
-// Anyone can write a pull request: its words are only ever put into messages quoted, by whom.
+// Anyone can write a pull request: what its reviewers wrote goes into a message quoted, under
+// their logins, and the user reads the message before it is sent.
 
 import type {
     DiffSide,
@@ -15,7 +16,7 @@ import type {
     Session,
     Verdict,
 } from "./api/types";
-import { type FileInDiff, parseDiff, placeOf } from "./diff";
+import { type FileInDiff, parseDiff, placesOf } from "./diff";
 import { ageOf } from "./issues";
 import { checksSummary } from "./pulls";
 import { commentKey, madeOn, type ReviewComment, reviewMessage, withComment } from "./review";
@@ -120,8 +121,7 @@ export interface FileThreads {
 export function lineKeys(path: string, text: string): Set<string> {
     const keys = new Set<string>();
     for (const line of parseDiff(text)) {
-        const place = placeOf(line);
-        if (place) {
+        for (const place of placesOf(line)) {
             keys.add(commentKey({ path, ...place }));
         }
     }
@@ -146,6 +146,22 @@ export function threadsAt(
         }
     }
     return placed;
+}
+
+/**
+ * What a thread shown above its file's diff, not under a line, says of where it is: made on an
+ * earlier version, on the whole file, or on a line the diff does not show.
+ */
+export function aboveSaid(thread: ReviewThread): string {
+    if (thread.outdated) {
+        const at = thread.original_line === null ? "" : ` (line ${thread.original_line} then)`;
+        return `Outdated: made on an earlier version${at}`;
+    }
+    if (thread.line === null) {
+        return "On the whole file";
+    }
+    const before = thread.side === "left" ? " of the file as it was" : "";
+    return `On line ${thread.line}${before}, not in the diff shown`;
 }
 
 /** The user's review of a pull request, until it is sent: kept in memory, never on disk. */
@@ -185,6 +201,8 @@ export function draftEmpty(draft: ReviewDraft): boolean {
     return (
         draft.comments.length === 0 &&
         draft.summary.trim() === "" &&
+        // A verdict alone is a review: an approval needs nothing more.
+        draft.verdict === "comment" &&
         Object.values(draft.replies).every((reply) => reply.trim() === "") &&
         Object.keys(draft.picks).length === 0
     );
@@ -203,6 +221,11 @@ export function withDraftComment(
 export function withReply(draft: ReviewDraft, id: string, text: string): ReviewDraft {
     const { [id]: _gone, ...others } = draft.replies;
     return { ...draft, replies: text === "" ? others : { ...others, [id]: text } };
+}
+
+/** Whether a draft holds a review not sent: comments on lines, a summary, or a verdict. */
+export function reviewUnsent(draft: ReviewDraft): boolean {
+    return draft.comments.length > 0 || draft.summary.trim() !== "" || draft.verdict !== "comment";
 }
 
 /**
@@ -237,8 +260,7 @@ export function codeAt(diffs: FileInDiff[]): Map<string, string> {
     const code = new Map<string, string>();
     for (const file of diffs) {
         for (const line of parseDiff(file.text)) {
-            const place = placeOf(line);
-            if (place) {
+            for (const place of placesOf(line)) {
                 code.set(commentKey({ path: file.path, ...place }), line.text);
             }
         }
@@ -305,7 +327,7 @@ export const VERDICT_CHOICES: [Verdict, string][] = [
 function quoted(text: string): string {
     return text
         .trim()
-        .split("\n")
+        .split(/\r?\n/)
         .map((line) => (line === "" ? ">" : `> ${line}`))
         .join("\n");
 }
@@ -313,8 +335,8 @@ function quoted(text: string): string {
 /** Where a thread is, said as the message says it. */
 function threadWhere(thread: ReviewThread): string {
     if (thread.line !== null && !thread.outdated) {
-        const removed = thread.side === "left" ? " (a line the pull request removes)" : "";
-        return `${thread.path}:${thread.line}${removed}`;
+        const before = thread.side === "left" ? " (in the file as it was)" : "";
+        return `${thread.path}:${thread.line}${before}`;
     }
     if (thread.original_line !== null) {
         return `${thread.path}, at line ${thread.original_line} of an earlier version`;

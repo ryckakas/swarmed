@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDiff, placeOf, splitDiff, splitPath, unquoted } from "./diff";
+import { parseDiff, placeOf, placesOf, splitDiff, splitPath, unquoted } from "./diff";
 
 const DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
 index 1a2b3c4..5d6e7f8 100644
@@ -88,10 +88,10 @@ diff --git a/logo with space.png b/logo with space.png
 new file mode 100644
 index 0000000..7777777
 Binary files /dev/null and b/logo with space.png differ
-diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
+diff --git "a/Z\\303\\274rich.txt" "b/Z\\303\\274rich.txt"
 index 8888888..9999999 100644
---- "a/caf\\303\\251.txt"
-+++ "b/caf\\303\\251.txt"
+--- "a/Z\\303\\274rich.txt"
++++ "b/Z\\303\\274rich.txt"
 @@ -1 +1 @@
 -a
 +b
@@ -107,7 +107,7 @@ describe("splitDiff", () => {
             "docs/new.md",
             "gone.txt",
             "logo with space.png",
-            "café.txt",
+            "Zürich.txt",
         ]);
         expect(files[0]?.text.split("\n")[0]).toBe("diff --git a/src/cart.ts b/src/cart.ts");
         expect(files[0]?.text.endsWith(" const b = 3;")).toBe(true);
@@ -141,7 +141,7 @@ describe("splitDiff", () => {
     });
 
     it("reads a quoted name's bytes", () => {
-        expect(files[5]?.path).toBe("café.txt");
+        expect(files[5]?.path).toBe("Zürich.txt");
         expect(unquoted('"tab\\there"')).toBe("tab\there");
         expect(unquoted("plain.txt")).toBe("plain.txt");
     });
@@ -164,5 +164,18 @@ describe("placeOf", () => {
             side: "new",
         });
         expect(placeOf({ kind: "hunk", text: "" })).toBeNull();
+    });
+});
+
+describe("placesOf", () => {
+    it("places a line that did not change in both files, any other line in one", () => {
+        expect(placesOf({ kind: "context", text: "x", oldLine: 3, newLine: 6 })).toEqual([
+            { line: 6, side: "new" },
+            { line: 3, side: "old" },
+        ]);
+        expect(placesOf({ kind: "removed", text: "x", oldLine: 4 })).toEqual([
+            { line: 4, side: "old" },
+        ]);
+        expect(placesOf({ kind: "note", text: "Binary files differ" })).toEqual([]);
     });
 });

@@ -4,10 +4,11 @@ import type { PullUnderReview, ReviewFile, ReviewThread } from "../api/types";
 import { type FileInDiff, splitPath } from "../diff";
 import type { ReviewComment } from "../review";
 import {
+    aboveSaid,
     ageSaid,
     draftKey,
-    isPicked,
     lineKeys,
+    pickedFirst,
     threadsAt,
     withDraftComment,
     withPick,
@@ -53,10 +54,13 @@ export function PullFiles({ project, pull, diffs, onChanged }: Props) {
         [project, pull.number, pull.head_oid, onChanged],
     );
     const mark = (path: string, viewed: boolean) => {
+        // Put back as it was, folds included, if GitHub refuses the mark.
+        const wasFolded = folded.has(path);
         setMarks(path, viewed);
         setFolded((now) => withPath(now, path, viewed));
         api.projectReviewViewed(project, pull.number, path, viewed).catch((error: unknown) => {
             setMarks(path, null);
+            setFolded((now) => withPath(now, path, wasFolded));
             report(error);
         });
     };
@@ -231,7 +235,7 @@ function FileDiff({ path, diff, threads, place }: FileDiffProps) {
         <>
             {above.length > 0 && (
                 <div className="review-above">
-                    <Threads threads={above} place={place} />
+                    <Threads threads={above} place={place} above />
                 </div>
             )}
             {diff === undefined ? (
@@ -249,39 +253,44 @@ function FileDiff({ path, diff, threads, place }: FileDiffProps) {
     );
 }
 
-function Threads({ threads, place }: { threads: ReviewThread[]; place: ThreadPlace }) {
+interface ThreadsProps {
+    threads: ReviewThread[];
+    place: ThreadPlace;
+    /** Whether they are shown above the diff, not under their lines, which they then say. */
+    above?: boolean;
+}
+
+function Threads({ threads, place, above = false }: ThreadsProps) {
     return (
         <>
             {threads.map((thread) => (
-                <ThreadBox key={thread.id} thread={thread} place={place} />
+                <ThreadBox key={thread.id} thread={thread} place={place} above={above} />
             ))}
         </>
     );
-}
-
-/** What is said of where a thread is, when it is not under the line it is on. */
-function whereSaid(thread: ReviewThread): string | null {
-    if (thread.outdated) {
-        const at = thread.original_line === null ? "" : ` (line ${thread.original_line} then)`;
-        return `Outdated: made on an earlier version${at}`;
-    }
-    return thread.line === null ? "On the whole file" : null;
 }
 
 /**
  * A thread: its comments, drawn as GitHub draws them, a way to answer it, and whether it is
  * handed to a task that works on the pull request. A resolved one is folded to one line.
  */
-function ThreadBox({ thread, place }: { thread: ReviewThread; place: ThreadPlace }) {
+function ThreadBox({
+    thread,
+    place,
+    above,
+}: Required<Omit<ThreadsProps, "threads">> & {
+    thread: ReviewThread;
+}) {
     const words = useWords();
     const [open, setOpen] = useState(!thread.resolved);
     const key = draftKey(place.project, place.number);
-    const draft = useStore((state) => state.reviewDrafts[key]);
+    // Only this thread's pick: what else the draft holds draws it again for nothing.
+    const pick = useStore((state) => state.reviewDrafts[key]?.picks[thread.id]);
     const editReviewDraft = useStore((state) => state.editReviewDraft);
     const now = Date.now() / 1000;
     const first = thread.comments[0];
     const who = first?.author || "a deleted account";
-    const where = whereSaid(thread);
+    const where = above ? aboveSaid(thread) : null;
     if (!open) {
         return (
             <button
@@ -307,7 +316,7 @@ function ThreadBox({ thread, place }: { thread: ReviewThread; place: ThreadPlace
             >
                 <input
                     type="checkbox"
-                    checked={isPicked(thread, draft)}
+                    checked={pick ?? pickedFirst(thread)}
                     onChange={(event) =>
                         editReviewDraft(key, place.head, (before) =>
                             withPick(before, thread, event.target.checked),

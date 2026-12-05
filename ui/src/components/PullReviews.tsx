@@ -17,6 +17,7 @@ import {
     REVIEW_LISTS,
     type ReviewDraft,
     type ReviewTab,
+    reviewUnsent,
     verdictSaid,
     withoutReview,
 } from "../reviewing";
@@ -221,6 +222,10 @@ interface ReadProps {
 function PullRead({ project, pull, problem, tab, onTab, onChanged }: ReadProps) {
     const diffs = useMemo(() => splitDiff(pull.diff), [pull.diff]);
     const [sending, setSending] = useState(false);
+    const [filesShown, setFilesShown] = useState(tab === "files");
+    if (tab === "files" && !filesShown) {
+        setFilesShown(true);
+    }
     const tabs: [ReviewTab, string][] = [
         ["conversation", `Conversation (${pull.conversation.length})`],
         // #369's Guide goes beside it.
@@ -246,10 +251,16 @@ function PullRead({ project, pull, problem, tab, onTab, onChanged }: ReadProps) 
                     </button>
                 ))}
             </div>
-            <div className="review-scroll">
-                {tab === "conversation" ? (
-                    <Conversation pull={pull} />
-                ) : (
+            {/*
+             * Both stay mounted, the one not shown hidden, so that going to the other tab and
+             * back loses nothing: what is folded, a comment or a reply being written, where
+             * each was scrolled to. The files are drawn once they are first shown.
+             */}
+            <div className="review-scroll" role="tabpanel" hidden={tab !== "conversation"}>
+                <Conversation pull={pull} />
+            </div>
+            <div className="review-scroll" role="tabpanel" hidden={tab !== "files"}>
+                {filesShown && (
                     <PullFiles project={project} pull={pull} diffs={diffs} onChanged={onChanged} />
                 )}
             </div>
@@ -395,7 +406,7 @@ function ReviewBottom({ project, pull, diffs, onSend }: BottomProps) {
     const report = useStore((state) => state.report);
     const [working, setWorking] = useState(false);
     const count = draft?.comments.length ?? 0;
-    const unsent = count > 0 || (draft?.summary.trim() ?? "") !== "";
+    const unsent = draft !== undefined && reviewUnsent(draft);
     const work = () => {
         setWorking(true);
         workOn(project, pull, diffs, draft)
@@ -413,7 +424,7 @@ function ReviewBottom({ project, pull, diffs, onSend }: BottomProps) {
                 type="button"
                 className="changes-refresh"
                 disabled={!unsent}
-                title="Drops the summary and the comments on lines; replies being written stay"
+                title="Drops the summary, the verdict and the comments on lines; replies being written stay"
                 onClick={() =>
                     editReviewDraft(key, pull.head_oid, (now) => withoutReview(now, pull.head_oid))
                 }

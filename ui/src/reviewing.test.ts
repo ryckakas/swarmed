@@ -4,6 +4,7 @@ import type { ReviewListEntry, ReviewThread } from "./api/types";
 import { splitDiff } from "./diff";
 import type { ReviewComment } from "./review";
 import {
+    aboveSaid,
     codeAt,
     decisionSaid,
     draftEmpty,
@@ -16,6 +17,7 @@ import {
     lineKeys,
     pullTaskBase,
     pullWorkMessage,
+    reviewUnsent,
     sendRefusal,
     threadsAt,
     toSend,
@@ -111,13 +113,39 @@ describe("the lists", () => {
 describe("threadsAt", () => {
     const drawn = lineKeys("src/cart.ts", DIFFS[0]?.text ?? "");
 
-    it("keys every line that can be commented on, as a comment is keyed", () => {
+    it("keys every line that can be commented on, as a comment is keyed, on both sides of one that did not change", () => {
         expect([...drawn]).toEqual([
             "src/cart.ts:new:10",
+            "src/cart.ts:old:10",
             "src/cart.ts:old:11",
             "src/cart.ts:new:11",
             "src/cart.ts:new:12",
+            "src/cart.ts:old:12",
         ]);
+    });
+
+    it("puts a thread on the old side of a line that did not change at that line", () => {
+        const placed = threadsAt(
+            [thread("left", { side: "left", line: 10 })],
+            "src/cart.ts",
+            drawn,
+        );
+        expect([...placed.atLines.keys()]).toEqual(["src/cart.ts:old:10"]);
+        expect(placed.outdated).toEqual([]);
+    });
+
+    it("says where a thread shown above its diff is", () => {
+        expect(aboveSaid(thread("c", { outdated: true, line: null, original_line: 9 }))).toBe(
+            "Outdated: made on an earlier version (line 9 then)",
+        );
+        expect(aboveSaid(thread("c", { outdated: true, line: null, original_line: null }))).toBe(
+            "Outdated: made on an earlier version",
+        );
+        expect(aboveSaid(thread("d", { line: null }))).toBe("On the whole file");
+        expect(aboveSaid(thread("e", { line: 400 }))).toBe("On line 400, not in the diff shown");
+        expect(aboveSaid(thread("e", { line: 400, side: "left" }))).toBe(
+            "On line 400 of the file as it was, not in the diff shown",
+        );
     });
 
     it("puts threads at their lines, and the outdated, lost and whole-file ones apart", () => {
@@ -171,6 +199,12 @@ describe("the review draft", () => {
 
     it("is empty with nothing worth keeping", () => {
         expect(draftEmpty(emptyDraft("aaa"))).toBe(true);
+        // A verdict alone is kept: approving needs nothing else.
+        expect(draftEmpty({ ...emptyDraft("aaa"), verdict: "approve" })).toBe(false);
+        expect(draftEmpty({ ...emptyDraft("aaa"), verdict: "request_changes" })).toBe(false);
+        expect(draftEmpty(withoutReview({ ...emptyDraft("aaa"), verdict: "approve" }, "b"))).toBe(
+            true,
+        );
         expect(draftEmpty({ ...emptyDraft("aaa"), replies: { t: " " } })).toBe(true);
         expect(draftEmpty({ ...emptyDraft("aaa"), summary: "Fine" })).toBe(false);
         expect(draftEmpty({ ...emptyDraft("aaa"), picks: { t: true } })).toBe(false);
@@ -191,6 +225,16 @@ describe("the review draft", () => {
             replies: { t: "Hi" },
             picks: { t: false },
         });
+    });
+
+    it("holds a review not sent while it has comments, a summary or a verdict", () => {
+        const draft = emptyDraft("aaa");
+        expect(reviewUnsent(draft)).toBe(false);
+        expect(reviewUnsent({ ...draft, replies: { t: "Hi" }, picks: { t: true } })).toBe(false);
+        expect(reviewUnsent({ ...draft, verdict: "approve" })).toBe(true);
+        expect(reviewUnsent({ ...draft, summary: "Fine" })).toBe(true);
+        expect(reviewUnsent(withDraftComment(draft, comment(), "aaa"))).toBe(true);
+        expect(reviewUnsent(withoutReview({ ...draft, verdict: "approve" }, "aaa"))).toBe(false);
     });
 
     it("is kept by repository and number", () => {
@@ -234,6 +278,10 @@ describe("toSend", () => {
             /should change/,
         );
         expect(sendRefusal({ ...review, verdict: "approve" })).toBeNull();
+        // An approval alone, as a draft with nothing but its verdict sends it.
+        const approval = toSend({ ...emptyDraft("h"), verdict: "approve" }, DIFFS, "h").review;
+        expect(approval).toEqual({ head_oid: "h", verdict: "approve", summary: "", comments: [] });
+        expect(sendRefusal(approval)).toBeNull();
         expect(
             sendRefusal({ ...review, verdict: "request_changes", summary: "Fix it" }),
         ).toBeNull();
@@ -311,7 +359,16 @@ describe("pullWorkMessage", () => {
         expect(message).not.toContain("I reviewed");
     });
 
-    it("says a thread on a removed line is on one", () => {
+    it("quotes text written with CRLF line ends without their carriage returns", () => {
+        const crlf = thread("a", {
+            comments: [{ id: 1, author: "kim", body: "One\r\n\r\nTwo\r\n", created_at: "" }],
+        });
+        const message = pullWorkMessage(pull, false, [crlf], undefined, DIFFS);
+        expect(message).toContain("@kim wrote:\n> One\n>\n> Two\n");
+        expect(message).not.toContain("\r");
+    });
+
+    it("says a thread on the old side is on the file as it was", () => {
         const message = pullWorkMessage(
             pull,
             false,
@@ -320,7 +377,7 @@ describe("pullWorkMessage", () => {
             DIFFS,
         );
         expect(message).toContain(
-            "src/cart.ts:11 (a line the pull request removes)\n    const sum = items.length;",
+            "src/cart.ts:11 (in the file as it was)\n    const sum = items.length;",
         );
     });
 });
@@ -328,6 +385,9 @@ describe("pullWorkMessage", () => {
 describe("helpers", () => {
     it("reads the code at every line", () => {
         expect(codeAt(DIFFS).get("README.md:old:1")).toBe("Shop");
+        // A line that did not change reads the same on both sides.
+        expect(codeAt(DIFFS).get("src/cart.ts:old:10")).toBe("const items = read();");
+        expect(codeAt(DIFFS).get("src/cart.ts:new:10")).toBe("const items = read();");
     });
 
     it("names a task for a pull request after its branch, or its number for a fork", () => {

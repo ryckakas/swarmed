@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { type DiffLine, parseDiff, placeOf } from "../diff";
+import { type DiffLine, parseDiff, placeOf, placesOf } from "../diff";
 import { commentKey, madeOn, type ReviewComment } from "../review";
 
 const SIGN = { added: "+", removed: "−", context: " " } as const;
@@ -58,7 +58,7 @@ export const DiffLines = memo(function DiffLines({
                                     onComment({ path, ...place, code: line.text, text: said });
                                 }
                             }}
-                            under={key === null ? undefined : under.get(key)}
+                            under={underLine(under, path, line)}
                         />
                     );
                 })}
@@ -66,6 +66,19 @@ export const DiffLines = memo(function DiffLines({
         </div>
     );
 });
+
+/**
+ * What is drawn under a line: what belongs at each place it stands at, so a thread on the old
+ * side of a line that did not change is under it as well as one on its new side.
+ */
+function underLine(under: ReadonlyMap<string, ReactNode>, path: string, line: DiffLine) {
+    if (under.size === 0) {
+        return undefined;
+    }
+    const nodes = placesOf(line).map((place) => under.get(commentKey({ path, ...place })));
+    // Each is keyed by its place, so they can stand side by side.
+    return nodes.some((node) => node !== undefined) ? nodes : undefined;
+}
 
 interface DiffRowProps {
     line: DiffLine;

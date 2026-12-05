@@ -73,6 +73,19 @@ export function placeOf(line: DiffLine): { line: number; side: "new" | "old" } |
         : null;
 }
 
+/**
+ * Every place a line of a diff stands at: a line that did not change stands in both the old
+ * file and the new one, so a thread on either side of it is at it. Nothing for lines that are
+ * not code.
+ */
+export function placesOf(line: DiffLine): { line: number; side: "new" | "old" }[] {
+    const place = placeOf(line);
+    if (place === null) {
+        return [];
+    }
+    return line.kind === "context" ? [place, { line: line.oldLine, side: "old" }] : [place];
+}
+
 /** One file's part of a diff of many, as `gh pr diff` prints them one after the other. */
 export interface FileInDiff {
     /** Where the file is now, or where it was for one that was deleted. */
@@ -241,7 +254,7 @@ const ESCAPES: Record<string, string> = { n: "\n", t: "\t", '"': '"', "\\": "\\"
 
 /**
  * A path as git writes it, in double quotes with C escapes when it holds anything unusual: its
- * bytes in octal, so that `"caf\303\251"` reads `café`. Anything else is as it was.
+ * bytes in octal, so that `"Z\303\274rich"` reads `Zürich`. Anything else is as it was.
  */
 export function unquoted(path: string): string {
     if (!(path.length >= 2 && path.startsWith('"') && path.endsWith('"'))) {

@@ -179,7 +179,9 @@ import type {
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,
-//   resolved, on a removed line, outdated and on a whole file; #434 from a fork; and your own
+//   resolved, on a removed line, on the old side of a line that did not change, on a line the
+//   diff does not show, outdated and on a whole file; #434 from a fork, whose Viewed marks
+//   GitHub refuses, so the box and the fold are put back; and your own
 //   #412, `fix-login-redirect`'s, with a thread, whose Work on this pull request opens that
 //   task. bonsai-lint has #92 and a draft, #93, whose diff GitHub refuses as too large, and
 //   none of yours; fsum is not on GitHub and says why. A review whose summary holds `moved`

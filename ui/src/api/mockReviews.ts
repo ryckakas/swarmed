@@ -2,7 +2,9 @@
 // (`reviews.rs`). storefront has someone else's (#433, whose review is asked of you: a
 // description with HTML GitHub draws, HTML it does not and an image; a conversation of reviews
 // and comments; three files, one already Viewed; threads open, resolved, on a removed line,
-// outdated and on a whole file), a fork's (#434) and one of yours (#412, the pull request of
+// on the old side of a line that did not change, on a line the diff does not show, outdated
+// and on a whole file), a fork's (#434, whose Viewed mark GitHub refuses) and one of yours
+// (#412, the pull request of
 // the task `fix-login-redirect`, with a thread). bonsai-lint has two of others', none of
 // yours, and fsum is not on GitHub, so every list is empty and says why. A review whose
 // summary holds `moved` finds the head moved, once per pull request, as if its author pushed
@@ -112,16 +114,16 @@ index 0000000..56bfa32
 `;
 
 const README_DIFF = `diff --git a/README.md b/README.md
-index f2a71a2..c287260 100644
+index 07f9cbf..fdfd960 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,5 +1,5 @@
  # Storefront
  
--The shop's web front, writen in TypeScript.
-+The shop's web front, written in TypeScript.
+-The shop's web front, made with TypeScript.
++The shop's web front end, in TypeScript.
  
--Run it with \`npm run dev\`, then open the adress it prints.
+-Run it with \`npm run dev\`, then open the page it prints.
 +Run it with \`npm run dev\`, then open the address it prints.
 `;
 
@@ -274,6 +276,12 @@ function storefront(): SamplePull[] {
                         comment("mira", "The form trims it before it gets here.", 25),
                     ],
                 ),
+                thread("T_early", { path: "src/cart/discount.ts", line: 6, side: "left" }, [
+                    comment("kim", "This early return was here before. Is it still reached?", 19),
+                ]),
+                thread("T_import", { path: "src/cart/quantity.ts", line: 2, side: "right" }, [
+                    comment("sam", "Is `applyDiscount` imported twice now?", 18),
+                ]),
                 thread("T_find", { path: "src/cart/discount.ts", line: 13, side: "left" }, [
                     comment(
                         "kim",
@@ -308,7 +316,7 @@ function storefront(): SamplePull[] {
         },
         {
             number: 434,
-            title: "Fix two typos in the README",
+            title: "Reword the README's first lines",
             body: "Found while reading it. Thanks for the shop!",
             author: "passer-by",
             url: "https://github.com/example/storefront/pull/434",
@@ -320,7 +328,7 @@ function storefront(): SamplePull[] {
             head_oid: "f0f0f0f434000000000000000000000000000001",
             base: "main",
             review: "review_required",
-            commits: [{ oid: "f0f0f0f", headline: "Fix typos in README.md", author: "passer-by" }],
+            commits: [{ oid: "f0f0f0f", headline: "Reword README.md", author: "passer-by" }],
             conversation: [],
             files: [{ path: "README.md", additions: 2, deletions: 2, viewed: "unviewed" }],
             threads: [],
@@ -577,7 +585,11 @@ class SampleReviews {
     }
 
     viewed(project: string, number: number, path: string, viewed: boolean) {
-        const file = this.one(project, number).files.find((one) => one.path === path);
+        const pull = this.one(project, number);
+        if (pull.fork) {
+            throw new Error("GraphQL: Resource not accessible by integration (markFileAsViewed)");
+        }
+        const file = pull.files.find((one) => one.path === path);
         if (!file) {
             throw new Error(`GraphQL: no file ${path} in pull request #${number}`);
         }
