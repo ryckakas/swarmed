@@ -4,6 +4,7 @@ import type { Project } from "./api/types";
 import {
     branchAsked,
     branchChoiceList,
+    branchesRead,
     CHATS,
     chatsOf,
     inSidebarOrder,
@@ -70,6 +71,22 @@ describe("the chats and the repositories", () => {
         expect(branchAsked(repository, "new", "new")).toBeNull();
         // One picked for a repository before is not sent for a chat.
         expect(branchAsked(null, "main", "new")).toBeNull();
+    });
+
+    it("offer a repository's branches only once read for it, never another's", () => {
+        const storefront = { base: "origin/main", existing: ["feature/vat-export"] };
+        const read = { project: "storefront", choices: storefront };
+        expect(branchesRead(read, "storefront")).toEqual({ choices: storefront, loading: false });
+        // Another repository picked: the list read for storefront is not its own.
+        expect(branchesRead(read, "fsum")).toEqual({ choices: null, loading: true });
+        // Nothing read yet, as just after a repository is picked.
+        expect(branchesRead(null, "fsum")).toEqual({ choices: null, loading: true });
+        // A read that failed is done: only a new branch is left to start on.
+        const failed = { project: "fsum", choices: null };
+        expect(branchesRead(failed, "fsum")).toEqual({ choices: null, loading: false });
+        // A chat has no branches to read.
+        expect(branchesRead(null, undefined)).toEqual({ choices: null, loading: false });
+        expect(branchesRead(read, undefined)).toEqual({ choices: null, loading: false });
     });
 
     it("offer a new branch whatever is typed, then each existing one by its exact name", () => {

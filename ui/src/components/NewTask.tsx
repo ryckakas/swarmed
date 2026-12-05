@@ -19,8 +19,10 @@ import {
     variantNames,
 } from "../broadcast";
 import {
+    type BranchesRead,
     branchAsked,
     branchChoiceList,
+    branchesRead,
     newTaskPlace,
     newTaskSays,
     repositoryChoices,
@@ -600,16 +602,9 @@ function useEnvironments(project: string | undefined): Environments {
     return environments;
 }
 
-/** The branches a task can start from, once read, and whether they are still being read. */
-interface BranchesRead {
-    choices: BranchChoices | null;
-    loading: boolean;
-}
-
 /**
- * The branches a task in `project` can start from. Those read for another repository are never
- * given, not even while this one's are being read: they are of the repository they were read
- * for. Ones that could not be read are said, and leave only a new branch to start on.
+ * The branches a task in `project` can start from (`branchesRead`). Ones that could not be read
+ * are said, and leave only a new branch to start on.
  */
 function useBranchChoices(project: string | undefined): BranchesRead {
     const [read, setRead] = useState<{ project: string; choices: BranchChoices | null } | null>(
@@ -633,6 +628,5 @@ function useBranchChoices(project: string | undefined): BranchesRead {
             current = false;
         };
     }, [project]);
-    const mine = read?.project === project ? read : null;
-    return { choices: mine?.choices ?? null, loading: project !== undefined && mine === null };
+    return branchesRead(read, project);
 }

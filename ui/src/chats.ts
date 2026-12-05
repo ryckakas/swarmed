@@ -1,7 +1,7 @@
 // The chats: sessions with no repository. The core keeps them as the tasks of a project of
 // their own, under a name no repository can have, and the window lists them apart.
 
-import type { Project } from "./api/types";
+import type { BranchChoices, Project } from "./api/types";
 import type { Choice } from "./autocomplete";
 import type { Words } from "./wording";
 
@@ -51,6 +51,26 @@ export function branchChoiceList(
 ): Choice[] {
     const named = existing.map((branch): Choice => ({ value: branch, label: branch }));
     return [{ value: newBranch, label: newLabel, always: true }, ...named];
+}
+
+/** The branches a new task can start from, once read, and whether they are still being read. */
+export interface BranchesRead {
+    choices: BranchChoices | null;
+    loading: boolean;
+}
+
+/**
+ * What a new task in `project` is offered of the branches `read` for a repository, `null`
+ * before any were: never another repository's, not even while this one's are read, as they are
+ * read again for each; still loading until this one's are; no longer loading, with no
+ * branches, where they could not be read (`choices` null); and nothing to load for no project.
+ */
+export function branchesRead(
+    read: { project: string; choices: BranchChoices | null } | null,
+    project: string | undefined,
+): BranchesRead {
+    const mine = read !== null && read.project === project ? read : null;
+    return { choices: mine?.choices ?? null, loading: project !== undefined && mine === null };
 }
 
 /** Whether `project`, by name, is where the chats are kept. */
