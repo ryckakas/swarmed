@@ -124,7 +124,7 @@ function Inbox() {
     );
     const allows = [...asked.values()].some((one) => one?.allow);
     // A card answered from here leaves, and would take the keyboard with it: it goes to the
-    // first that is left, so the arrows and A go on working.
+    // first that is left, so the arrows and ⌘↩ go on working.
     useEffect(() => {
         if (document.activeElement === document.body) {
             document.querySelector<HTMLElement>(`.dialog[open] ${TARGET}`)?.focus();
