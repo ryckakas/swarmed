@@ -185,6 +185,19 @@ describe("world", () => {
         expect(world.score).toBe(0);
     });
 
+    it("lets power-ups drift and be taken during a level's banner", () => {
+        const world = newWorld(1, 0);
+        press(world, "confirm");
+        expect(world.phase).toBe("banner");
+        const { x, y } = world.hero;
+        world.pickups.push({ kind: "weapon", x, y }, { kind: "heal", x: 200, y: 40 });
+        step(world, noInput(), DT);
+        expect(world.phase).toBe("banner");
+        expect(world.hero.tier).toBe(2);
+        expect(world.pickups).toHaveLength(1);
+        expect(world.pickups[0]?.x).toBeLessThan(200);
+    });
+
     it("does not change while paused, and resumes only by the player", () => {
         const world = playing();
         run(world, held({ fire: true }), 3);

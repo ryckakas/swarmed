@@ -141,6 +141,8 @@ function stepBanner(world: World, input: Input, dt: number): void {
     world.time += dt;
     moveHero(world, input, dt);
     moveShots(world, dt);
+    movePickups(world, dt);
+    takePickups(world);
     ageBursts(world, dt);
     world.banner -= dt;
     if (world.banner <= 0) {
