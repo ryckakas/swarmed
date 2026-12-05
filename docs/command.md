@@ -85,6 +85,12 @@ first. If another Swarmed runs any of them, nothing is closed. See
 no longer knows; `--force` removes it anyway. A failing `teardown` does not stop it: what it had
 to pass over is printed.
 
+A pin keeps what it is on, whatever the command line asks. `task rm`, with `--force` too, and
+`task done` refuse a pinned task or one with a pinned session; `project rm` refuses a repository
+with such a task; `session close` and `session delete` refuse a pinned session, and
+`--with-workers` and `--close-workers` refuse to take one along. Nothing is stopped: unpin it
+first (`task unpin`, `session unpin`). See [Finished tasks](configuration.md#finished-tasks).
+
 `task new --branch <branch>` checks out an existing branch, here or on a remote, instead of
 making one. `task new --from <branch>` makes the new branch from that branch instead of the
 base, which it then is for the task: its changes and its pull request are against it, for work
