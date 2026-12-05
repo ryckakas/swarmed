@@ -5846,29 +5846,42 @@ code {
     margin-top: var(--space-4);
 }
 
-/* The files: one tick box with what it does, then each file with what becomes of it. */
-.rewind-files-box {
+/* What goes back: the conversation only, or the files too, as radio buttons on rows. */
+.rewind-ways {
     display: grid;
     gap: var(--space-2);
-    margin-top: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--dusk);
+    min-width: 0;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    border: 0;
 }
 
-.rewind-files-choice {
+.rewind-ways > legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+}
+
+.rewind-way {
     display: flex;
     align-items: flex-start;
     gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
     cursor: pointer;
 }
 
-.rewind-files-box[data-refused="true"] .rewind-files-choice {
+.rewind-way:has(.rewind-way-input:checked) {
+    border-color: var(--focus);
+    background: var(--raised);
+}
+
+.rewind-way:has(.rewind-way-input:disabled) {
+    color: var(--muted);
     cursor: default;
 }
 
-.rewind-files-tick {
+.rewind-way-input {
     flex: none;
     width: 16px;
     height: 16px;
@@ -5876,29 +5889,30 @@ code {
     accent-color: var(--focus);
 }
 
-.rewind-files-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-}
-
-.rewind-files-title {
-    font-weight: 600;
-}
-
-.rewind-files-box[data-refused="true"] .rewind-files-title {
-    color: var(--muted);
+/* The files that would go back with them, each with what becomes of it. */
+.rewind-files-box {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
 }
 
 .rewind-files-said {
     color: var(--muted);
 }
 
+.dialog .rewind-files-out {
+    margin-top: var(--space-2);
+}
+
 .rewind-files {
     display: grid;
     gap: 2px;
     margin: 0;
-    padding: 0 0 0 calc(16px + var(--space-3));
+    padding: 0;
     list-style: none;
     font-size: var(--text-sm);
 }

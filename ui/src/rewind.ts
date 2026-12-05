@@ -186,12 +186,10 @@ export function messageTyped(events: AgentEvent[], number: number): string {
     return sent === null ? "" : draftOf(sent).text;
 }
 
-/** What taking the files back does to how many, as the tick box's line says it. */
+/** What taking the files back too would do, over the files it names: "With the files: 4 files go back." */
 export function filesSaid(count: number): string {
     if (count === 0) {
         return "No file differs from how it was before this message.";
     }
-    const go =
-        count === 1 ? "1 file goes back to how it was" : `${count} files go back to how they were`;
-    return `${go} before this message, and can be put back afterwards.`;
+    return `With the files: ${count === 1 ? "1 file goes" : `${count} files go`} back.`;
 }

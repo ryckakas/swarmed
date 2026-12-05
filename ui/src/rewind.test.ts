@@ -122,9 +122,7 @@ describe("what a rewind takes back", () => {
 
     it("says what taking the files back does, and when nothing differs", () => {
         expect(filesSaid(0)).toBe("No file differs from how it was before this message.");
-        expect(filesSaid(1)).toBe(
-            "1 file goes back to how it was before this message, and can be put back afterwards.",
-        );
-        expect(filesSaid(4)).toContain("4 files go back to how they were");
+        expect(filesSaid(1)).toBe("With the files: 1 file goes back.");
+        expect(filesSaid(4)).toBe("With the files: 4 files go back.");
     });
 });

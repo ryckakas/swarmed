@@ -335,8 +335,8 @@ function MessagePicker(props: {
 }
 
 /**
- * What else goes back and what does not: the conversation, folded; the files, if ticked, named
- * with what becomes of each; and what never comes back.
+ * What else goes back and what does not: the conversation, folded; the conversation only, or
+ * the files too, which are named with what becomes of each; and what never comes back.
  */
 function RewindChoices(props: {
     check: RewindCheck;
@@ -357,28 +357,43 @@ function RewindChoices(props: {
                     ? `The ${agent} resumes its own conversation just before it.`
                     : `The ${agent} starts a new conversation and is told what was said up to it.`}
             </p>
-            <div className="rewind-files-box" data-refused={filesOut !== null}>
-                <label className="rewind-files-choice">
+            <fieldset className="rewind-ways">
+                <legend className="rewind-label">What goes back</legend>
+                <label className="rewind-way">
                     <input
-                        type="checkbox"
-                        className="rewind-files-tick"
-                        checked={files}
-                        disabled={filesOut !== null}
-                        onChange={(event) => onFiles(event.target.checked)}
+                        type="radio"
+                        className="rewind-way-input"
+                        name="rewind-files"
+                        checked={!files}
+                        onChange={() => onFiles(false)}
                     />
-                    <span className="rewind-files-text">
-                        <span className="rewind-files-title">
-                            Also take back their {words.changes.toLowerCase()}
-                        </span>
-                        <span className="rewind-files-said">
-                            {filesOut === null
-                                ? filesSaid(check.files.length)
-                                : `The files cannot go back: ${filesOut}.`}
-                        </span>
+                    <span>
+                        <strong>Conversation only</strong>: the files stay as they are now.
                     </span>
                 </label>
-                {filesOut === null && <FilesGoingBack check={check} />}
-            </div>
+                <label className="rewind-way">
+                    <input
+                        type="radio"
+                        className="rewind-way-input"
+                        name="rewind-files"
+                        checked={files}
+                        disabled={filesOut !== null}
+                        onChange={() => onFiles(true)}
+                    />
+                    <span>
+                        <strong>Conversation and files</strong>: the {worktree} goes back to how it
+                        was before this message, and the files can be put back afterwards.
+                    </span>
+                </label>
+            </fieldset>
+            {filesOut === null ? (
+                <div className="rewind-files-box">
+                    <span className="rewind-files-said">{filesSaid(check.files.length)}</span>
+                    <FilesGoingBack check={check} />
+                </div>
+            ) : (
+                <p className="aside rewind-files-out">The files cannot go back: {filesOut}.</p>
+            )}
             <p className="aside rewind-aside">
                 {commits ??
                     `Any ${commit} stays on the ${words.terms.branch}: only the files go back.`}{" "}
