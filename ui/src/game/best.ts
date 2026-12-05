@@ -18,10 +18,14 @@ export function loadBest(): number {
     }
 }
 
-/** Keeps `score` as the best. A refusal is let go: the score is only lost. */
+/**
+ * Keeps `score` as the best, unless a higher one is kept already: another window may have beaten
+ * this one's best since it last read it. A refusal is let go: the score is only lost.
+ */
 export function saveBest(score: number): void {
     try {
-        globalThis.localStorage.setItem(KEY, String(Math.floor(score)));
+        const best = Math.max(loadBest(), Math.floor(score));
+        globalThis.localStorage.setItem(KEY, String(best));
     } catch {
         // No storage: the best lives on only in this run.
     }
