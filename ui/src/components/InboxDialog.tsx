@@ -131,7 +131,9 @@ function Inbox() {
             closeOnBackdrop={true}
             onClose={() => showInbox(false)}
             onKeyDown={onInboxKey}
-            dismiss={null}
+            // With something to deal with, the × and Esc close it; with nothing, its footer
+            // would be an empty band, so it holds the way out.
+            dismiss={items.length === 0 ? "Close" : null}
             aside={items.length > 0 && <KeyHints allows={allows} />}
             actions={
                 unread.length > 0 && (
