@@ -39,8 +39,8 @@ pub struct TurnStats {
     pub failed: u32,
     /// What they cost, in US dollars at API prices: the sum over the `priced` turns.
     pub usd: f64,
-    /// How many of the turns said what they cost, nothing included. The others' agents said
-    /// no cost, as Codex, Cursor and Antigravity never do.
+    /// How many of the turns said what they cost, nothing included. The others said none:
+    /// Codex, Cursor and Antigravity never say one.
     pub priced: u32,
     /// How long they took in all, in milliseconds, as far as that was measured.
     pub duration_ms: u64,

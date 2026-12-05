@@ -29,8 +29,8 @@ notice adds its line under Unreleased.
   that. Folders are now measured a few at a time, each measured once when both lists ask for it,
   and one that still is not measured in time is said as not measured instead of counted as
   nothing.
-- **Analytics no longer shows an agent's unreported cost as free.** Turns whose agent says no
-  cost, as Codex, Cursor and Antigravity never do, used to add $0.00 to the cost figures and the
+- **Analytics no longer shows an agent's unreported cost as free.** Turns that report no cost
+  (Codex, Cursor and Antigravity never report one) used to add $0.00 to the cost figures and the
   activity charts. They are now left out and counted apart: a model whose agent said none reads
   "not reported", and a figure that covers only some turns says how many, and whose are missing.
   A turn of an agent that said nothing new of its cost no longer counts as costing nothing either.
