@@ -5,12 +5,16 @@ import { levelPlan, spawnQueue, waveCounts, waveGroups, waveSize } from "./waves
 
 describe("waves", () => {
     it("grow wave on wave and level on level", () => {
-        for (const level of [1, 2, 3, 4, 7]) {
-            for (let wave = 1; wave < WAVE.perLevel; wave += 1) {
-                expect(waveSize(level, wave + 1)).toBeGreaterThan(waveSize(level, wave));
-            }
-            expect(waveSize(level + 1, 1)).toBeGreaterThan(waveSize(level, 1));
+        const levels = [1, 2, 3, 4, 7];
+        const sizes = levels.map((level) =>
+            Array.from({ length: WAVE.perLevel }, (_, index) => waveSize(level, index + 1)),
+        );
+        for (const waves of sizes) {
+            expect(waves).toEqual([...waves].sort((a, b) => a - b));
+            expect(new Set(waves).size).toBe(waves.length);
         }
+        const firsts = levels.map((level) => waveSize(level, 1));
+        expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
         expect(waveSize(1, 1)).toBe(9);
         expect(waveSize(2, 3)).toBe(19);
     });

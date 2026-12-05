@@ -7,12 +7,18 @@
  * this file, and only by a dynamic `import()` or an `import type`, so the game is a lazy chunk
  * that loads when New brood first shows it and costs the rest of the app nothing. Keeping it so
  * means the game can be changed, or taken out, without touching anything else.
+ *
+ * Inside, the rules are pure and DOM-free (`world.ts` and what it uses), so Vitest plays them
+ * through; drawing (`draw.ts`), the frame loop (`loop.ts`) and listening to keys (`game.ts`) are
+ * the thin layer that touches the page.
  */
 
-/** The one game of this app run: it keeps its state when its canvas goes, paused. */
-export function theGame(): Game {
-    return stub;
-}
+import { loadBest } from "./best";
+import { createGame } from "./game";
+import { MASCOT as MASCOT_SIZE, SCREEN as SCREEN_SIZE } from "./tuning";
+import { newWorld } from "./world";
+
+export { playIntro } from "./intro";
 
 /** A game drawn into a canvas the launcher hands it. */
 export interface Game {
@@ -25,19 +31,15 @@ export interface Game {
     pause(): void;
 }
 
-const stub: Game = {
-    attach: () => undefined,
-    detach: () => undefined,
-    pause: () => undefined,
-};
+let one: Game | null = null;
 
-/** Plays the mascot intro into `canvas` (160×24 backing store) and leaves the last frame still;
- *  `still` draws the last frame at once (reduced motion). Returns a stop that cancels it. */
-export function playIntro(_canvas: HTMLCanvasElement, _options: { still: boolean }): () => void {
-    return () => undefined;
+/** The one game of this app run: it keeps its state when its canvas goes, paused. */
+export function theGame(): Game {
+    one ??= createGame(newWorld(Math.floor(Math.random() * 2 ** 32), loadBest()));
+    return one;
 }
 
 /** Logical sizes, for the launcher's CSS sizing. */
-export const SCREEN: { width: 320; height: 180 } = { width: 320, height: 180 };
+export const SCREEN: { width: 320; height: 180 } = { ...SCREEN_SIZE };
 /** The mascot strip's logical size. */
-export const MASCOT: { width: 160; height: 24 } = { width: 160, height: 24 };
+export const MASCOT: { width: 160; height: 24 } = { ...MASCOT_SIZE };

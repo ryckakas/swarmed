@@ -15,7 +15,46 @@ export const MASCOT = { width: 160, height: 24 } as const;
 export const LOOP = { step: 1 / 60, maxFrame: 0.25, maxSteps: 8 } as const;
 
 /** The band at the top holding the score, pips and best. Nothing plays under it. */
-export const HUD = { height: 10, pipGap: 6, pipsX: 92, tierX: 132, barWidth: 120 } as const;
+export const HUD = {
+    height: 10,
+    top: 2,
+    side: 2,
+    digits: 6,
+    pipsX: 54,
+    pipGap: 6,
+    tierX: 88,
+    tierBar: 2,
+    tierGap: 1,
+    tierLow: 3,
+    barWidth: 120,
+    barHeight: 3,
+    barTop: 12,
+} as const;
+
+/** Where the screens put their words and pictures, and how big their titles are. */
+export const LAYOUT = {
+    titleY: 28,
+    titleScale: 4,
+    taglineY: 52,
+    parade: { heroX: 96, heroY: 76, swarmX: 180, swarmY: 80, swarmGap: 18 },
+    startY: 106,
+    keysY: 124,
+    lineGap: 9,
+    bestY: 164,
+    headingY: 62,
+    headingScale: 3,
+    subheadingY: 92,
+    victoryScale: 2,
+    flameX: 2,
+    flameY: 11,
+    flameWidth: 3,
+    flameLength: 2,
+    shieldPad: 3,
+    burstSize: 2,
+} as const;
+
+/** How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs. */
+export const ANIMATION = { blink: 10, flicker: 20, legs: 8, starTwinkle: 2 } as const;
 
 /** The hero: size, speed, health pips and how long a hit leaves it untouchable. */
 export const HERO = {
@@ -192,10 +231,10 @@ export const MIX = {
 export const LEVEL = { banner: 2.2, heal: 2, victoryAfter: 3 } as const;
 
 /** A kill's burst of pixels. */
-export const BURST = { life: 0.35, bossLife: 0.8, pieces: 8, reach: 10 } as const;
+export const BURST = { life: 0.35, bossLife: 0.8, pieces: 8, reach: 10, bossReach: 30 } as const;
 
 /** The scrolling stars behind the play. */
-export const STARS = { count: 48, slowest: 6, fastest: 30 } as const;
+export const STARS = { count: 48, slowest: 6, fastest: 30, seed: 635, bright: 0.25 } as const;
 
 /** The mascot intro: its length and timeline. */
 export const INTRO = {
