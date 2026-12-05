@@ -367,8 +367,8 @@ is what the agents themselves say their work cost, at API prices. Not every agen
 
 A turn that says no cost, or only part of it, is left out of the sums and counted apart, never
 as costing nothing: a model whose agent said none reads "not reported", a figure that covers only
-some turns says how many it covers, and the charts name the agents that said none. `swarmed
-costs` and `swarmed analytics` say the same. A turn that says it cost nothing, as one a
+some turns says how many it covers, and the charts name the agents whose turns have none.
+`swarmed costs` and `swarmed analytics` say the same. A turn that says it cost nothing, as one a
 subscription paid for can, counts as $0.00. Swarmed estimates no dollars from tokens, and
 converts no currency: an agent that says its cost in another counts as saying none.
 

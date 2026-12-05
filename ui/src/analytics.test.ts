@@ -131,10 +131,10 @@ describe("what a cost leaves out", () => {
         const rows = [row("claude", 30, 30, 9), row("codex", 12, 0, 0), row("grok", 10, 8, 1)];
         expect(rowsCoverage(rows)).toEqual({ turns: 52, priced: 38 });
         expect(costNote(rows, "turns")).toBe(
-            "The cost covers 38 of 52 turns: codex, grok said none for the rest.",
+            "The cost covers 38 of 52 turns: none was reported for the rest (codex, grok).",
         );
         expect(costNote([row("codex", 12, 0, 0)], "turns")).toBe(
-            "No cost was reported for these turns: codex said none.",
+            "No cost was reported for these turns (codex).",
         );
         expect(costNote([row("claude", 30, 30, 9)], "turns")).toBeNull();
         expect(costNote([], "turns")).toBeNull();

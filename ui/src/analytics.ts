@@ -147,9 +147,10 @@ export function rowCost(row: ModelRow): string {
 }
 
 /**
- * What the cost of the days shown leaves out, where some turns said no cost, and whose: the
- * agents that said none for some. `null` where every turn said one. `turns` is what a turn is
- * called, in lower case.
+ * What the cost of the days shown leaves out, where some turns have no cost, and whose: the
+ * agents with turns that have none. That need not be the agent's doing: Swarmed ends a turn
+ * without a cost itself, as when the agent no longer ran. `null` where every turn has one.
+ * `turns` is what a turn is called, in lower case.
  */
 export function costNote(rows: ModelRow[], turns: string): string | null {
     const { turns: count, priced } = rowsCoverage(rows);
@@ -161,9 +162,9 @@ export function costNote(rows: ModelRow[], turns: string): string | null {
     ];
     const who = silent.join(", ");
     if (priced === 0) {
-        return `No cost was reported for these ${turns}: ${who} said none.`;
+        return `No cost was reported for these ${turns} (${who}).`;
     }
-    return `The cost covers ${counted(priced)} of ${counted(count)} ${turns}: ${who} said none for the rest.`;
+    return `The cost covers ${counted(priced)} of ${counted(count)} ${turns}: none was reported for the rest (${who}).`;
 }
 
 /** A round number at or above `max` for the top of the axis, so its ticks read easily. */

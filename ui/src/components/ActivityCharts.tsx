@@ -83,7 +83,7 @@ export function ActivityCharts() {
 
 /**
  * The days shown, added up: three numbers to read before the chart, and what the cost leaves
- * out, where some turns' agents said none.
+ * out, where some turns have no cost.
  */
 function Totals({ rows }: { rows: ModelRow[] }) {
     const words = useWords();
