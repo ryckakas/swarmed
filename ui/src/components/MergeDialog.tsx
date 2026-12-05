@@ -392,10 +392,10 @@ function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
                         <button
                             type="button"
                             className="merge-ask"
-                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask for a review there`}
+                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask a reviewer there`}
                             onClick={onAsk}
                         >
-                            Ask for one
+                            Ask on GitHub <span aria-hidden="true">↗</span>
                         </button>
                     )}
                 </li>
