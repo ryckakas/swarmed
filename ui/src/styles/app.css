@@ -10199,8 +10199,9 @@ code {
     background: var(--raised);
 }
 
+/* Its input draws no ring of its own: the box shows where the keyboard is, in focus blue. */
 .issues-search:focus-within {
-    border-color: var(--faint);
+    border-color: var(--focus);
 }
 
 .issues-search svg {
