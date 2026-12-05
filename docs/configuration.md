@@ -32,7 +32,7 @@ In the data directory:
 | `checkpoints/<task id>/` | what each turn changed in a task's worktree, below; deleted with the task |
 | `spool/` | HTML views agents hand over through Swarmed's `show_html` tool |
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
-| `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task |
+| `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
 | `run/` | stacks' logs and what Swarmed is running |
 
@@ -138,9 +138,12 @@ activity, in **Clean up**: [tasks put away](#finished-tasks), which are removed 
 **Remove…** with the branch removes them; worktrees of removed tasks that were not deleted yet,
 or could not be; the branches Swarmed made for removed tasks and kept; stale worktrees, which
 are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
-folder is gone; snapshots; and the checkpoints of tasks that are gone, which a removal cut short
-can leave. Storage and activity shows what the worktrees of tasks put away take up together, in
-a line apart from the others.
+folder is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short
+can leave; and the browsers of tasks that are gone, each with its cache, or the cache alone
+that earlier versions left on macOS. Storage and activity shows what the worktrees of tasks put
+away take up together, in a line apart from the others, under **Storage by worktree**: like the
+cost of each model under **By model**, that list is folded when the settings open, its line
+showing how many there are and their total.
 Each kind's button lists exactly what it deletes and asks first. A branch with commits on
 neither its base nor a remote, or a folder or a task put away with changes never committed, is
 listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
@@ -430,6 +433,13 @@ set to go on when a usage limit resets, a snoozed session, a [schedule](#schedul
 or a [watch](#watches) that looks and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
 first Swarmed to arrive on the data directory applies the rules, while the app runs.
 
+A pin keeps what it is on. A pinned task, or one with a pinned session, is put away and removed
+neither by hand nor by a rule, **Clean up** does not list it, and its repository is not removed;
+a pinned session is not closed or deleted, nor closed along with the session it works for or a
+task put away. Each is refused until you unpin it, with nothing stopped: the buttons say to
+unpin first, and so does `swarmed`. A session closed, or a task put away, before pins kept
+anything keeps its pin for when it comes back, but the pin keeps nothing until then.
+
 With `put_away_remove_days` above 0, a task put away that many days ago is removed by itself.
 The days are counted from when it was put away, by hand or by a rule; a task brought back
 starts again from 0 the next time it is put away. The removal is the forced **Remove…**, as
@@ -627,6 +637,11 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
   a login on `localhost:3000` in one task is not sent to another's `localhost:3100`. They
   outlast restarts and are deleted with the task; the clean-up lists the folder of a task that
   is gone. What its pages download goes to `browsers/<task id>/downloads`, which the pane names.
+  Chrome keeps the profile's cache where it keeps any profile's: inside it, except for a
+  profile under `~/Library/Application Support` on macOS (the default data directory), whose
+  cache is in `~/Library/Caches`, and one under the XDG config home on Linux, whose cache is in
+  the XDG cache home. Swarmed follows the same rule: the cache goes with its task, counts in
+  Storage and activity, and the clean-up lists it with its profile.
 - **Without a window.** Chrome runs headless; the pane draws pictures of the page it shows,
   asked for only while the pane is on screen, at most 30 a second, and never kept. Chrome
   draws pages at two pixels to a point, so the pictures are as sharp as your screen on a

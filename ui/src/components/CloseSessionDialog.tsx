@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Session } from "../api/types";
 import { alsoCloseSaid, workerRows } from "../closing";
+import { sessionKept, workersKept } from "../pinned";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
@@ -38,12 +39,18 @@ function useWithdraw() {
     };
 }
 
-/** The button that deletes the session for good, open or closed. */
-function DeleteButton({ id }: { id: number }) {
+/** The button that deletes the session for good, open or closed: off while a pin keeps it. */
+function DeleteButton({ id, kept = null }: { id: number; kept?: string | null }) {
     const words = useWords();
     const remove = useStore((state) => state.deleteSession);
     return (
-        <button type="button" className="button button-danger" onClick={() => void remove(api, id)}>
+        <button
+            type="button"
+            className="button button-danger"
+            disabled={kept !== null}
+            title={kept ?? undefined}
+            onClick={() => void remove(api, id)}
+        >
             {words.deleteSession}
         </button>
     );
@@ -64,7 +71,9 @@ function DeleteSaid() {
 /**
  * Closing an open session. When others work for it, however far down and in whichever task,
  * they are listed, read again while the dialog is open whenever who works for whom changes,
- * and a tick box, unticked to begin with, closes them too.
+ * and a tick box, unticked to begin with, closes them too. A pinned session can be neither
+ * closed nor deleted, nor can workers be taken along while one of them is pinned (`pinned.ts`):
+ * the buttons, or the tick box, are off, and the dialog says to unpin first.
  */
 function CloseAsk({ session }: { session: Session }) {
     const words = useWords();
@@ -78,7 +87,9 @@ function CloseAsk({ session }: { session: Session }) {
     const rows = workerRows(under, projects, session.task_id);
     const [ticked, setTicked] = useState(false);
     const busy = session.status === "working" || session.status === "waiting";
-    const withWorkers = ticked && rows.length > 0;
+    const kept = sessionKept(session);
+    const held = workersKept(under, words);
+    const withWorkers = ticked && rows.length > 0 && held === null;
     // Putting away is the main button, since it loses nothing.
     return (
         <Dialog
@@ -89,10 +100,12 @@ function CloseAsk({ session }: { session: Session }) {
             dismiss="Keep it"
             actions={
                 <>
-                    <DeleteButton id={session.id} />
+                    <DeleteButton id={session.id} kept={kept} />
                     <button
                         type="button"
                         className="button button-primary"
+                        disabled={kept !== null}
+                        title={kept ?? undefined}
                         onClick={() => void close(api, session.id, withWorkers)}
                     >
                         {words.archiveSession}
@@ -101,6 +114,7 @@ function CloseAsk({ session }: { session: Session }) {
             }
         >
             <p className="dialog-subject">{session.title || words.untitled}</p>
+            {kept !== null && <p className="put-away-said">{kept}.</p>}
             {rows.length > 0 && (
                 <WorkersToClose
                     heading={`${words.workingFor}:`}
@@ -108,6 +122,7 @@ function CloseAsk({ session }: { session: Session }) {
                     label={alsoCloseSaid(rows.length, words)}
                     ticked={ticked}
                     disabled={false}
+                    held={held === null ? null : `${held}.`}
                     onTick={setTicked}
                 />
             )}

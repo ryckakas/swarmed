@@ -95,6 +95,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
   marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
   everything that waits.
+- **Pin what you keep.** The pin on a row, or ⌘D, keeps a repository, a task or a session
+  above the rest of its list. A pinned session is not closed or deleted, and a pinned task, or
+  one with a pinned session, is not put away or removed: not by you, an agent, a rule or
+  **Clean up**, nor along with the repository or the session it belongs to. Its buttons say to
+  unpin it first. See [Finished tasks](configuration.md#finished-tasks).
 - **Snooze a session until a time.** ⌘⇧D, the clock on a session's row or in its header: in an
   hour, this evening, tomorrow morning, next Monday or a time of your own. Until then it waits
   in its task's Snoozed fold, out of the list, the inbox and the Dock's count, and its agent is

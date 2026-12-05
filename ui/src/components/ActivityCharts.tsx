@@ -11,6 +11,7 @@ import {
     METRICS,
     type Metric,
     type ModelRow,
+    modelsDetail,
     rowCost,
     rowsCoverage,
     seriesOf,
@@ -22,6 +23,7 @@ import { formatCost } from "../usage";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Picker } from "./Picker";
+import { UsageFold } from "./UsageFold";
 
 /** How far back the chart can look, in days. */
 const RANGES = [14, 30, 90];
@@ -33,7 +35,10 @@ const VIEW = { width: 640, height: 190, left: 46, bottom: 20, top: 8 };
 const MAX_BAR = 26;
 const GAP = 2;
 
-/** What the sessions did, day by day and model by model, drawn and listed. */
+/**
+ * What the sessions did, day by day and model by model: added up, drawn, and listed under a
+ * fold, closed at first, so that the totals and the chart read before the list.
+ */
 export function ActivityCharts() {
     const words = useWords();
     const [stats, setStats] = useState<TurnStats[] | null>(null);
@@ -292,7 +297,7 @@ function Told({ column, series, metric, at }: ToldProps) {
     );
 }
 
-/** Which colour is which model. One model needs no key: the table names it. */
+/** Which colour is which model. One model needs no key: the line folding the table names it. */
 function Legend({ series }: { series: string[] }) {
     if (series.length < 2) {
         return null;
@@ -309,12 +314,22 @@ function Legend({ series }: { series: string[] }) {
     );
 }
 
-/** The same days as figures, model by model. */
+/** The same days as figures, model by model, folded under how many models there are. */
 function ModelTable({ rows }: { rows: ModelRow[] }) {
     const words = useWords();
     if (rows.length === 0) {
         return <p className="settings-hint">Nothing was done in these days.</p>;
     }
+    return (
+        <UsageFold name={`By ${words.terms.model}`} detail={modelsDetail(rows, words.terms)}>
+            <ModelRows rows={rows} />
+        </UsageFold>
+    );
+}
+
+/** The table itself: one row for each model of each agent. */
+function ModelRows({ rows }: { rows: ModelRow[] }) {
+    const words = useWords();
     return (
         <table className="activity-table">
             <thead>

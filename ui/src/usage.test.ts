@@ -9,6 +9,7 @@ import {
     putAwayDetail,
     totalBytes,
     worktreeBytes,
+    worktreeCount,
     worktreeGroups,
 } from "./usage";
 
@@ -83,6 +84,13 @@ describe("worktreeGroups", () => {
         expect(putAwayDetail(some, terms)).toBe(
             "2 worktrees (1 not measured, so not counted), removed under Clean up below",
         );
+    });
+
+    it("counts every worktree for the line folding them, put away or not", () => {
+        const terms = { worktree: "worktree", worktrees: "worktrees" };
+        const all = [worktree("one", 500), worktree("slow", null), worktree("big", 9000, true)];
+        expect(worktreeCount(all, terms)).toBe("3 worktrees (1 not measured, so not counted)");
+        expect(worktreeCount([worktree("one", 500)], terms)).toBe("1 worktree");
     });
 });
 

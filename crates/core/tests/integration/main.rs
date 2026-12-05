@@ -40,6 +40,7 @@ mod pasted;
 mod peer_tasks;
 mod peers;
 mod pick;
+mod pinned;
 mod put_away;
 mod remote;
 mod returned;

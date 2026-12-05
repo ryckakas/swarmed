@@ -30,6 +30,10 @@
 //!   of it: `snooze.rs`), a setup under way, or a schedule that runs or a watch that looks and
 //!   points at the task or one of its sessions (`schedules.rs`, `watches.rs`). The next look
 //!   tries again.
+//! - **Never what a pin keeps** (`pinned.rs`): a pinned task, or one with a pinned open session,
+//!   is put away and removed neither by hand nor by a rule, nor taken by the clean-up, and
+//!   putting a task away with the sessions that work for its own is refused while one of those
+//!   is pinned. A rule passes over it, as over a task at work.
 //! - **One Swarmed looks**, the one that keeps house ([`follow_put_away`]), once a minute.
 //! - **Every front end follows:** a change is published as [`AgentEvent::TreeChanged`], and
 //!   another Swarmed sees the row change (`elsewhere.rs`).
@@ -282,13 +286,15 @@ impl Core {
     /// say to, and lists it with the done ones. Nothing is deleted, and it comes back with
     /// [`Core::task_undone`] or once something works on it again. Returns what went wrong on
     /// the way, to be said, and the sessions it closed ([`TaskDone`]). Refused for a chat,
-    /// while another Swarmed runs one of its agents ([`Error::RunsElsewhere`]) and while it is
-    /// being set up. A task done already is left as it is, and nothing is closed for it.
+    /// while it or one of its open sessions is pinned ([`Error::TaskPinned`],
+    /// [`Error::SessionPinned`]), while another Swarmed runs one of its agents
+    /// ([`Error::RunsElsewhere`]) and while it is being set up. A task done already is left as
+    /// it is, and nothing is closed for it.
     ///
     /// With `close_workers`, the open sessions of other tasks that work for its sessions,
     /// however far down ([`Core::task_descendants_elsewhere`]), are closed first, the deepest
-    /// first; their tasks stay as they are. Refused, with nothing closed or stopped, while
-    /// another Swarmed runs one of those too.
+    /// first; their tasks stay as they are. Refused, with nothing closed or stopped, while one
+    /// of those is pinned, or another Swarmed runs one of those too.
     pub async fn task_done(
         &self,
         project: &str,
@@ -341,6 +347,8 @@ impl Core {
         } else {
             Vec::new()
         };
+        self.task_unpinned(project, task)?;
+        self.none_pinned(&workers)?;
         let mut ids = self.store().session_ids(task.id)?;
         ids.extend(&workers);
         self.none_run_elsewhere(&ids)?;
@@ -445,10 +453,10 @@ impl Core {
         Ok(put)
     }
 
-    /// Puts `task` away if a rule says it is due and no work goes on in it, and says why if
-    /// it went. One that could not go is not an error: the next look tries again. The days
-    /// are looked at first: whether work goes on reads the sessions' histories, and nearly
-    /// every task of a look is not due.
+    /// Puts `task` away if a rule says it is due, no work goes on in it and no pin keeps it
+    /// (`pinned.rs`), and says why if it went. One that could not go is not an error: the next
+    /// look tries again. The days are looked at first: whether work goes on reads the sessions'
+    /// histories, and nearly every task of a look is not due.
     async fn put_away_if_due(
         &self,
         rules: Rules,
@@ -459,7 +467,7 @@ impl Core {
         let Some(why) = due(rules, &self.standing(task)?, seconds_now()) else {
             return Ok(None);
         };
-        if self.works_on(task, elsewhere)? {
+        if self.works_on(task, elsewhere)? || self.pin_keeps(task)? {
             return Ok(None);
         }
         // A rule closes nothing outside the task: only the user can ask for that.
@@ -495,9 +503,9 @@ impl Core {
         Ok(removed)
     }
 
-    /// Removes `listed`, put away, if it has been for `days` and no work goes on in it, and
-    /// says what the removal passed over if it went. One that could not go is not an error:
-    /// the next look tries again.
+    /// Removes `listed`, put away, if it has been for `days`, no work goes on in it and no pin
+    /// keeps it, and says what the removal passed over if it went. One that could not go is not
+    /// an error: the next look tries again.
     async fn remove_if_due(
         &self,
         days: u32,
@@ -508,7 +516,7 @@ impl Core {
         let due = listed
             .done_at
             .is_some_and(|done_at| removal_due(days, done_at, seconds_now()));
-        if !due || self.works_on(listed, elsewhere)? {
+        if !due || self.works_on(listed, elsewhere)? || self.pin_keeps(listed)? {
             return Ok(None);
         }
         let Some((task, days)) = self.removal_still_due(project, listed)? else {

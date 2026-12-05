@@ -12,11 +12,13 @@ import {
     putAwayDetail,
     totalBytes,
     worktreeBytes,
+    worktreeCount,
     worktreeGroups,
 } from "../usage";
 import { useWords } from "../useWords";
 import { ActivityCharts } from "./ActivityCharts";
 import { CleanupSettings } from "./CleanupSettings";
+import { UsageFold } from "./UsageFold";
 
 /**
  * How many worktrees of tasks not put away are listed before the rest are summed up in one
@@ -112,9 +114,33 @@ function CostFigures() {
     );
 }
 
+/**
+ * The figures measured: what Swarmed keeps, then the worktrees folded under one line with
+ * their total, then what removals left and what runs now. Folded, the worktrees' line still
+ * says how many there are and what they take up together.
+ */
 function Figures({ usage }: { usage: Usage }) {
     const words = useWords();
-    const { listed, rest, putAway } = worktreeGroups(usage.worktrees, LISTED);
+    return (
+        <>
+            <KeptFigures usage={usage} />
+            {usage.worktrees.length > 0 && (
+                <UsageFold
+                    name={`Storage by ${words.terms.worktree}`}
+                    detail={worktreeCount(usage.worktrees, words.terms)}
+                    figure={formatBytes(worktreeBytes(usage.worktrees))}
+                >
+                    <WorktreeFigures worktrees={usage.worktrees} />
+                </UsageFold>
+            )}
+            <RemovedAndRunning usage={usage} />
+        </>
+    );
+}
+
+/** What Swarmed keeps in its data directory. */
+function KeptFigures({ usage }: { usage: Usage }) {
+    const words = useWords();
     return (
         <dl className="usage">
             <Figure name="Conversations" detail={`${usage.events.toLocaleString()} events`}>
@@ -135,6 +161,16 @@ function Figures({ usage }: { usage: Usage }) {
                     {formatBytes(usage.repolore_bytes)}
                 </Figure>
             )}
+        </dl>
+    );
+}
+
+/** The worktrees one by one, then the rest summed up, then those of tasks put away. */
+function WorktreeFigures({ worktrees }: { worktrees: Usage["worktrees"] }) {
+    const words = useWords();
+    const { listed, rest, putAway } = worktreeGroups(worktrees, LISTED);
+    return (
+        <dl className="usage">
             {listed.map((worktree) => (
                 <Figure
                     key={worktree.path}
@@ -157,6 +193,15 @@ function Figures({ usage }: { usage: Usage }) {
                     {formatBytes(worktreeBytes(putAway))}
                 </Figure>
             )}
+        </dl>
+    );
+}
+
+/** What removals left behind, and what Swarmed and its agents use right now. */
+function RemovedAndRunning({ usage }: { usage: Usage }) {
+    const words = useWords();
+    return (
+        <dl className="usage">
             {usage.removed_bytes > 0 && (
                 <Figure
                     name={`Removed ${words.terms.tasks}`}

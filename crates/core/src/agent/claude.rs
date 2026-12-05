@@ -2,9 +2,10 @@
 //!
 //! The protocol has no published specification, so this is the only module that knows its
 //! shapes. A headless run is started with Claude Code's `Artifact` tools turned on
-//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen. Parsing is
-//! deliberately loose: unknown message types become [`AgentEvent::Other`] and missing fields
-//! fall back to defaults, because the CLI changes often.
+//! ([`ARTIFACT_ENV`]), which it otherwise offers only with its own screen; the artifacts a
+//! session works with are reported for its header (`artifacts.rs`). Parsing is deliberately
+//! loose: unknown message types become [`AgentEvent::Other`] and missing fields fall back to
+//! defaults, because the CLI changes often.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -33,6 +34,7 @@ use crate::mcp::{McpServer, McpTransport};
 use crate::returned::Taking;
 
 mod apps;
+mod artifacts;
 mod screens;
 mod tokens;
 
@@ -622,6 +624,7 @@ async fn read_events(
     let mut lines = BufReader::new(stdout).lines();
     let mut point = None;
     let mut counts = tokens::Counts::default();
+    let mut artifacts = artifacts::Calls::default();
     while let Ok(Some(line)) = lines.next_line().await {
         let parsed = serde_json::from_str::<Value>(&line).ok();
         for question in parsed.as_ref().map_or_else(Vec::new, questions_after) {
@@ -630,6 +633,7 @@ async fn read_events(
         let mut new_events = parsed.as_ref().map_or_else(Vec::new, |message| {
             let mut said: Vec<AgentEvent> = resume_point(message, &mut point).into_iter().collect();
             said.extend(parse_message(message, &pending));
+            artifacts.read(message, &mut said);
             counts.read(message, &mut said);
             said
         });
@@ -2375,6 +2379,58 @@ mod tests {
         assert_eq!(given(), flag, "wanted");
         let flag = flag_given(&backend, dir.path(), false).await;
         assert_eq!(given(), flag, "not wanted");
+    }
+
+    #[tokio::test]
+    async fn an_artifact_a_call_published_is_reported_after_its_result() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("temp dir");
+        let url = "https://claude.ai/artifact/SamplePricingTable";
+        let call = json!({ "type": "assistant", "message": { "content": [{
+            "type": "tool_use", "id": "t1", "name": "Artifact",
+            "input": { "file_path": "/tmp/pricing.html" },
+        }]}});
+        let result = json!({
+            "type": "user",
+            "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1",
+                "content": format!("Published /tmp/pricing.html at {url} (Version 1)") }]},
+            "tool_use_result": { "url": url, "title": "Pricing table", "owned": true },
+        });
+        std::fs::write(dir.path().join("said"), format!("{call}\n{result}\n")).expect("written");
+        let program = dir.path().join("claude");
+        std::fs::write(&program, "#!/bin/sh\ncat \"$(dirname \"$0\")/said\"\n").expect("written");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("made runnable");
+        let spec = SessionSpec {
+            cwd: dir.path().to_path_buf(),
+            ..SessionSpec::default()
+        };
+        let mut handle = start_noting(&ClaudeBackend { program }, &spec).await;
+        let events = tokio::time::timeout(Duration::from_secs(10), until_exit(&mut handle))
+            .await
+            .expect("the child exits");
+        let at = events
+            .iter()
+            .position(|event| matches!(event, AgentEvent::ToolResult { .. }))
+            .expect("the result");
+        assert_eq!(
+            events.get(at + 1),
+            Some(&AgentEvent::Artifact {
+                url: url.to_string(),
+                title: Some("Pricing table".to_string()),
+            })
+        );
+    }
+
+    /// What `handle` reports until its agent exits, the exit left out.
+    async fn until_exit(handle: &mut AgentHandle) -> Vec<AgentEvent> {
+        let mut events = Vec::new();
+        while let Some(event) = handle.events.recv().await
+            && !matches!(event, AgentEvent::Exited { .. })
+        {
+            events.push(event);
+        }
+        events
     }
 
     /// Starts `backend` in `cwd` with the artifact tools `wanted` or not, waits for its end, and

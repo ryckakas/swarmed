@@ -286,6 +286,18 @@ away, nor a connector. To turn them off, untick **claude.ai artifacts** in Setti
 of them. A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed itself was started from, such as
 `0` for a command run from a shell, wins over the setting. Agents cannot change it.
 
+Once a session has read, published or opened an artifact, its header shows an artifact button,
+first among its buttons. It is a menu of every artifact the session worked with, the latest
+first, by title where Claude Code gave one and by link where it did not; choosing one opens it
+in your browser. An artifact published again is listed once, under its newest title, and a link
+with a share key, as a read is given one, is kept over the same link without it. The list comes
+from the conversation as it was recorded, so it is there again when you come back to the
+session, but not for artifacts used before this version. A deleted artifact stays listed, and
+an artifact the agent only named in its words, or only listed among your others, is not. One
+artifact reached by both of claude.ai's link forms, `claude.ai/artifact/…` and
+`claude.ai/code/artifact/…`, is listed once for each. `swarmed session show` prints those its
+own agent used, each under its call.
+
 ### Interactive helpers: tools Claude Code has only on its own screen
 
 Swarmed runs Claude Code headless (`claude -p`), which is what gives it a conversation to show,
@@ -917,7 +929,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `list_sessions`, `read_session` | see and read the other open sessions of the same project; from a chat, every open session. Both say which session each works for and its role, `list_sessions` the model and effort each runs on, and `read_session` which work for the one it reads. It reads the latest messages, or from one it is given (`from`), so a long conversation can be read from its start. It also returns what that session wrote to the agent that still waits in the agent's queue, up to five messages, which then count as received. `list_sessions` also lists the closed sessions the agent could reopen, marked closed, with who closed each: the agent, you, along with the session it works for, or when its task was put away |
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen |
-| `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, and while that session's task is being set up or its first prompt still waits for the setup |
+| `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, for one you pinned, and while that session's task is being set up or its first prompt still waits for the setup |
 | `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
 | `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session |
 | `use_skill` | read a skill Swarmed offers |

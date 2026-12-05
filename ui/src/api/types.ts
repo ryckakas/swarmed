@@ -1275,7 +1275,7 @@ export interface Usage {
     images_bytes: number;
     /** The checkpoints of every task's turns. */
     checkpoints_bytes: number;
-    /** The tasks' browsers: their profiles and what their pages downloaded. */
+    /** The tasks' browsers: their profiles, what their pages downloaded, and their caches, also where Chrome keeps those apart. */
     browsers_bytes: number;
     /** The built-in repolore's folder: its configuration and its index. */
     repolore_bytes: number;
@@ -1731,6 +1731,12 @@ export type AgentEvent =
           /** The call's result as an app is handed it (MCP's `CallToolResult`), if kept. */
           result: unknown;
       }
+    /**
+     * The agent read, published or opened a claude.ai artifact in a call that succeeded, after
+     * that call's result: where it opens, a `https://claude.ai/artifact/…` link, and its title
+     * where the agent said it. The header offers the session's artifacts (`artifacts.ts`).
+     */
+    | { type: "artifact"; url: string; title: string | null }
     /** What the agent says it actually runs with, defaults resolved. */
     | { type: "applied"; model: string; effort: string | null }
     /**

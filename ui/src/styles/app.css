@@ -2335,6 +2335,20 @@ code {
     color: var(--text);
 }
 
+/*
+ * One a pin turns off (`pinned.ts`) shows with its row as the others do, faint and not lit
+ * under the pointer, as `.icon-button:disabled` is; its tooltip says to unpin first.
+ */
+.row-close:disabled {
+    background: none;
+    color: var(--faint);
+}
+
+:is(.closed-row, .cloud-line, .row-head, .session-line):is(:hover, :focus-within)
+    .row-close:disabled {
+    opacity: 0.5;
+}
+
 .session-title {
     flex: 1;
     min-width: 0;
@@ -3251,6 +3265,19 @@ code {
     background: none;
     color: var(--faint);
     opacity: 0.5;
+}
+
+/*
+ * The session's claude.ai artifacts in its header (#614): an icon button with a native menu
+ * lying unseen over it, as `.icon-picker` has, which takes the keyboard in the button's place.
+ */
+.artifacts-button {
+    position: relative;
+}
+
+.artifacts-button:has(select:focus-visible) {
+    background: var(--raised);
+    color: var(--text);
 }
 
 /* Status marks: a shape per status, so colour is never the only signal. */
@@ -6802,7 +6829,8 @@ code {
     stroke-linejoin: round;
 }
 
-.icon-picker select {
+.icon-picker select,
+.artifacts-button select {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -8375,7 +8403,8 @@ kbd {
 
 .mcp-group[open] .mcp-group-fold,
 .builtin-mcp[open] .mcp-group-fold,
-.model-fold[open] .mcp-group-fold {
+.model-fold[open] .mcp-group-fold,
+.usage-fold[open] .mcp-group-fold {
     transform: rotate(90deg);
 }
 
@@ -8693,6 +8722,42 @@ kbd {
     margin: 0;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+}
+
+/* A detailed list folded under a line that reads as one of the figures: the chevron, the list's
+   name, how many it holds and, where it has one, a figure for all of them at the end. Open, a
+   list of figures is set in under the name, so the figures after it are seen to be apart; the
+   model table is not, to keep its full width, and nothing follows it. */
+.usage-fold > summary {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: 3px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+    cursor: default;
+    list-style: none;
+}
+
+.usage-fold > summary::-webkit-details-marker {
+    display: none;
+}
+
+.usage-fold-detail {
+    min-width: 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
+.usage-fold-figure {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--space-4);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.usage-fold > .usage {
+    margin-left: calc(1ch + var(--space-2));
 }
 
 /* Clean up: each kind's figures with the button that asks to delete them. */

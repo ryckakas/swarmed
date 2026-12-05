@@ -8,6 +8,7 @@ import {
     formatMetric,
     lastDays,
     type ModelRow,
+    modelsDetail,
     OTHER,
     rowCost,
     rowsCoverage,
@@ -138,6 +139,26 @@ describe("what a cost leaves out", () => {
         );
         expect(costNote([row("claude", 30, 30, 9)], "turns")).toBeNull();
         expect(costNote([], "turns")).toBeNull();
+    });
+});
+
+describe("modelsDetail", () => {
+    const terms = { models: "models" };
+
+    it("counts each model once, however many agents ran it", () => {
+        const stats = [
+            entry("d1", "opus"),
+            entry("d1", "opus", { agent: "opencode" }),
+            entry("d1", "haiku"),
+        ];
+        const rows = byModel(stats, ["d1"]);
+        expect(rows).toHaveLength(3);
+        expect(modelsDetail(rows, terms)).toBe("2 models");
+    });
+
+    it("names the one model, which the chart has no key for", () => {
+        const rows = byModel([entry("d1", "opus"), entry("d2", "opus")], ["d1", "d2"]);
+        expect(modelsDetail(rows, terms)).toBe("opus");
     });
 });
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use swarmed_core::agent::{AgentEvent, FakeBackend, Namer, Naming};
-use swarmed_core::{Core, Paths, SessionEvent};
+use swarmed_core::{ChromeCaches, Core, Paths, SessionEvent};
 use tempfile::TempDir;
 use tokio::sync::broadcast::Receiver;
 
@@ -69,6 +69,11 @@ pub fn fixture() -> Fixture {
         opencode_config_dir: root.join("opencode"),
         grok_config: root.join("grok/config.toml"),
         cursor_mcp: root.join("cursor/mcp.json"),
+        // As on macOS: Chrome keeps the caches of profiles in the data directory apart.
+        chrome_caches: Some(ChromeCaches {
+            profiles: root.clone(),
+            caches: root.join("caches"),
+        }),
     };
     Fixture {
         _dir: dir,

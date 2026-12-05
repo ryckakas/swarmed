@@ -5,6 +5,12 @@
 //!   the task's, never the user's own browser's nor another task's, and they outlast restarts.
 //!   One process per task rather than one Chrome with a context per task, whose cookies would
 //!   go with every restart. Deleted with its task; the clean-up lists one whose task is gone.
+//! - **Its cache may be elsewhere** (#597). Chrome keeps a profile's cache apart from it when
+//!   the profile is in the platform's place for application data: with the default data
+//!   directory on macOS, in `~/Library/Caches/swarmed/browsers/<task>`. Swarmed passes no
+//!   `--disk-cache-dir`, which caches left by earlier versions would not follow, and lets the
+//!   system purge it there; it follows Chrome's rule instead (`paths::ChromeCaches`), so the
+//!   cache goes with its task, is counted with the browsers and is listed with its profile.
 //! - **Without a window.** Its DevTools endpoint listens on a port Chrome picks, on
 //!   `127.0.0.1`, and Swarmed connects to that port with a WebSocket of its own (`ws.rs`). The
 //!   port and not a pipe: it is how agents' own browser tools reach it (#384), and the only
@@ -1021,19 +1027,18 @@ impl Core {
         self.browsers.get(task).is_some() || process::kept(&self.browser_record(task)).is_some()
     }
 
-    /// Stops the task's Chrome and deletes its profile, for a task that goes. Returns what did
-    /// not work, to be said.
+    /// Stops the task's Chrome and deletes its profile, and its cache where Chrome keeps that
+    /// apart, for a task that goes. Returns what did not work, to be said.
     pub(crate) async fn browser_forget(&self, task: i64) -> Vec<String> {
         lock(&self.browsers.addresses).retain(|_, address| address.task != task);
         let mut notes: Vec<String> = self.stop_browser(task).await.into_iter().collect();
-        let folder = self.paths.browser(task);
-        if let Err(error) = std::fs::remove_dir_all(&folder)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            notes.push(format!(
-                "its browser's profile could not be deleted: {error}"
-            ));
-        }
+        let profile = ("profile", self.paths.browser(task));
+        let cache = self
+            .paths
+            .browser_cache(task)
+            .map(|folder| ("cache", folder));
+        let parts = std::iter::once(profile).chain(cache);
+        notes.extend(parts.filter_map(|(what, folder)| delete_part(what, &folder)));
         notes
     }
 
@@ -1416,6 +1421,17 @@ fn holds(file: &File) -> std::io::Result<bool> {
 /// than any page takes to load, and only loading counts as use.
 fn stopped_unused(windowed: bool, shown: bool, idle: Duration, limit: Duration) -> bool {
     !windowed && !shown && idle >= limit
+}
+
+/// Deletes the folder of a browser's `what`, its profile or its cache, if it is there; why not,
+/// if it could not be.
+fn delete_part(what: &str, folder: &Path) -> Option<String> {
+    match std::fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(format!(
+            "its browser's {what} could not be deleted: {error}"
+        )),
+        _ => None,
+    }
 }
 
 /// Where the record of each running browser is, in the data directory.

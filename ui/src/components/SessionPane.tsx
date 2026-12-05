@@ -1,19 +1,24 @@
+import { useMemo } from "react";
 import { forkSession, snoozeSession } from "../actions";
+import { api } from "../api";
 import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { isSwarm } from "../appearance";
+import { artifactName, artifactsOf } from "../artifacts";
 import { placeName } from "../chats";
 import { writtenHotkey } from "../hotkeys";
+import { sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { scrollKey } from "../scrollSpot";
 import { snoozed, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
-import { capitalized } from "../wording";
+import { capitalized, type Words } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
 import { HelperView } from "./HelperView";
 import {
+    ArtifactIcon,
     CloudIcon,
     EndIcon,
     ForkIcon,
@@ -84,6 +89,8 @@ export function SessionPane() {
         <article className="session">
             <header className="session-head">
                 <div className="session-actions">
+                    {/* First, so that the buttons after it stay where they are when it comes. */}
+                    <ArtifactsButton events={events ?? NO_EVENTS} />
                     {/* An interactive helper has no conversation to carry on or hand on. */}
                     {!session.interactive && (
                         <ConversationActions
@@ -110,8 +117,9 @@ export function SessionPane() {
                     </IconButton>
                     {/* Last, at the far right: it ends the session, apart from what carries it on. */}
                     <IconButton
-                        label={`${words.closeSession}: ${words.archiveSession.toLowerCase()} it, or ${words.deleteSession.toLowerCase()} it for good`}
+                        label={closeLabel(session, words)}
                         danger
+                        disabled={sessionKept(session) !== null}
                         onClick={() => askToClose(session.id)}
                     >
                         <EndIcon />
@@ -233,6 +241,16 @@ function ConversationActions({
     );
 }
 
+/** What the close button says: what it asks, or why it is off while a pin keeps the session. */
+function closeLabel(session: Session, words: Words): string {
+    const kept = sessionKept(session);
+    if (kept !== null) {
+        return `${words.closeSession}. ${kept}`;
+    }
+    const archive = words.archiveSession.toLowerCase();
+    return `${words.closeSession}: ${archive} it, or ${words.deleteSession.toLowerCase()} it for good`;
+}
+
 /** Shows or hides the task's own browser beside the conversation; marked while it runs. */
 function BrowserButton({ task, running }: { task: number; running: boolean }) {
     const words = useWords();
@@ -291,6 +309,51 @@ function CloneTo({ session }: { session: Session }) {
                 ...others.map((agent): [string, string] => [agent.id, agent.name]),
             ]}
         />
+    );
+}
+
+/**
+ * The claude.ai artifacts the session worked with (#614), as an icon among the header's buttons
+ * with the same native menu as the other pickers lying unseen over it, so it is opened and
+ * operated like them. The menu lists them the latest first, by title where the agent said one;
+ * choosing one opens it in the browser, as a link in the conversation opens. Nothing for a
+ * session that used none (`artifacts.ts`).
+ */
+function ArtifactsButton({ events }: { events: AgentEvent[] }) {
+    const words = useWords();
+    const report = useStore((state) => state.report);
+    const artifacts = useMemo(() => artifactsOf(events), [events]);
+    if (artifacts.length === 0) {
+        return null;
+    }
+    const which =
+        artifacts.length === 1
+            ? "The claude.ai artifact"
+            : `${artifacts.length} claude.ai artifacts`;
+    const label = `${which} this ${words.session} worked with: choose one to open it in your browser`;
+    return (
+        <span className="icon-button artifacts-button" title={label}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <ArtifactIcon />
+            </svg>
+            <select
+                aria-label={label}
+                value=""
+                onChange={(event) => {
+                    const url = event.target.value;
+                    if (url) {
+                        api.openLink(url).catch(report);
+                    }
+                }}
+            >
+                <option value="">Open in your browser:</option>
+                {artifacts.map((artifact) => (
+                    <option key={artifact.url} value={artifact.url}>
+                        {artifactName(artifact)}
+                    </option>
+                ))}
+            </select>
+        </span>
     );
 }
 

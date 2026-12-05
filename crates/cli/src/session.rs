@@ -1289,6 +1289,11 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
         AgentEvent::App { server, .. } => Some(format!(
             "— the {server} server showed an app, which the Swarmed window draws"
         )),
+        // Where the claude.ai artifact a call worked with opens, under that call.
+        AgentEvent::Artifact { url, title } => Some(title.as_ref().map_or_else(
+            || format!("  ↗ {url}"),
+            |title| format!("  ↗ {title}: {url}"),
+        )),
         _ => None,
     }
 }
@@ -1542,6 +1547,27 @@ mod tests {
         // Anything else is the turn still going.
         let text = AgentEvent::Text { text: "hi".into() };
         assert!(ending(&text).is_none());
+    }
+
+    #[test]
+    fn an_artifact_says_where_it_opens_by_its_title_where_known() {
+        let url = "https://claude.ai/artifact/SamplePricingTable";
+        let titled = AgentEvent::Artifact {
+            url: url.into(),
+            title: Some("Pricing table".into()),
+        };
+        assert_eq!(
+            describe(&titled).as_deref(),
+            Some("  ↗ Pricing table: https://claude.ai/artifact/SamplePricingTable")
+        );
+        let untitled = AgentEvent::Artifact {
+            url: url.into(),
+            title: None,
+        };
+        assert_eq!(
+            describe(&untitled).as_deref(),
+            Some("  ↗ https://claude.ai/artifact/SamplePricingTable")
+        );
     }
 
     #[test]

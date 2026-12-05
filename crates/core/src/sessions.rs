@@ -153,6 +153,7 @@ impl SessionStatus {
             | AgentEvent::View { .. }
             | AgentEvent::App { .. }
             | AgentEvent::AppCalled { .. }
+            | AgentEvent::Artifact { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ContextUsage { .. }
             | AgentEvent::TerminalShared { .. }
@@ -1928,7 +1929,8 @@ impl Core {
     /// whichever task ([`Core::session_descendants`]), are closed with it, the deepest first;
     /// without, they stay open and keep working for it. Returns the sessions closed, `id` last.
     ///
-    /// Refused, with nothing closed, while another Swarmed runs the agent of any of them
+    /// Refused, with nothing closed, while any of them is pinned ([`Error::SessionPinned`],
+    /// `pinned.rs`), or while another Swarmed runs the agent of any of them
     /// ([`Error::RunsElsewhere`], which names it): that agent would work on where no list shows
     /// it, and a branch of the tree is never left half closed.
     ///
@@ -1947,6 +1949,7 @@ impl Core {
             Vec::new()
         };
         let closing: Vec<i64> = workers.iter().copied().chain([id]).collect();
+        self.none_pinned(&closing)?;
         self.none_run_elsewhere(&closing)?;
         let with = ClosedBy::With { session: id };
         for worker in workers {
@@ -1979,10 +1982,12 @@ impl Core {
 
     /// Deletes a session for good, open or closed: its agent is stopped, and its conversation
     /// and what Swarmed kept for it are gone. The task's files and branch are not touched, and
-    /// neither is what the agent keeps of the conversation in its own folders. Refused while
-    /// another Swarmed runs its agent ([`Error::RunsElsewhere`]), which only it can stop.
+    /// neither is what the agent keeps of the conversation in its own folders. Refused while it
+    /// is open and pinned ([`Error::SessionPinned`]), and while another Swarmed runs its agent
+    /// ([`Error::RunsElsewhere`]), which only it can stop.
     pub fn session_delete(&self, id: i64) -> Result<()> {
         self.session(id)?;
+        self.none_pinned(&[id])?;
         self.none_run_elsewhere(&[id])?;
         self.session_stop(id);
         // Its conversation is going, so the agent is not given time to finish anything: it

@@ -288,6 +288,7 @@ mod tests {
             opencode_config_dir: at.join("opencode"),
             grok_config: at.join("grok/config.toml"),
             cursor_mcp: at.join("cursor/mcp.json"),
+            chrome_caches: None,
         };
         let backend = std::sync::Arc::new(crate::agent::FakeBackend::default());
         let core = Core::with_backend(paths, backend).expect("opens");
