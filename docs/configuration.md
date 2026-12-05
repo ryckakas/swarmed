@@ -325,7 +325,8 @@ when the worktree leaves the branch.
 
 **Merge…** in a task's panel merges its open pull request, as you, through the same `gh`. The
 dialog shows the branch it goes from and into, the commit it is at, a row each for its checks, its
-review and its conflicts, and how GitHub's requirements stand, and offers the methods the
+review and its conflicts, and how GitHub's requirements stand (a branch behind its base, and checks
+no rule requires that did not pass, each on a row of its own), and offers the methods the
 repository allows, starting on the one you used there last. **Ask on GitHub** on the review's row
 opens the pull request on GitHub, to ask a reviewer there. You choose when: **When ready** turns on
 GitHub's own auto-merge, which merges once the requirements are met, where the repository allows it

@@ -213,12 +213,34 @@ describe("mergeFacts", () => {
         expect(asksForReview("changes_requested")).toBe(false);
     });
 
-    it("keeps the lines for a branch behind its base and for unstable checks", () => {
-        const behind = mergeFacts(pull({ merge_state: "behind" })).at(-1);
-        expect(behind).toMatchObject({ key: "requirements", tone: "waiting" });
-        expect(behind?.said).toContain("up to date first");
+    it("gives a branch behind its base and unstable checks rows of their own, keeping their lines", () => {
+        const behind = mergeFacts(pull({ merge_state: "behind" }), "colony").at(-1);
+        expect(behind).toEqual({
+            key: "behind",
+            tone: "waiting",
+            title: "Behind main",
+            said: "Its base moved on, and the colony wants it up to date first.",
+        });
         const unstable = mergeFacts(pull({ merge_state: "unstable" })).at(-1);
-        expect(unstable?.said).toContain("checks no rule requires did not pass");
+        expect(unstable).toEqual({
+            key: "unstable",
+            tone: "waiting",
+            title: "Unstable",
+            said: "Its requirements are met; checks no rule requires did not pass.",
+        });
+    });
+
+    it("says under Requirements whether they are met or one is not", () => {
+        const blocked = mergeFacts(pull({ merge_state: "blocked" })).at(-1);
+        expect(blocked).toMatchObject({ key: "requirements", tone: "waiting" });
+        expect(blocked?.said).toBe("A requirement of the repository is not met yet.");
+        const clean = mergeFacts(pull({ merge_state: "clean" })).at(-1);
+        expect(clean).toMatchObject({ key: "requirements", tone: "passed" });
+        expect(mergeFacts(pull({ merge_state: null })).map((fact) => fact.key)).toEqual([
+            "checks",
+            "review",
+            "conflicts",
+        ]);
     });
 
     it("says a conflict once, in its own row", () => {

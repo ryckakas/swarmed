@@ -235,7 +235,7 @@ export type FactTone = "passed" | "failed" | "running" | "waiting" | "none";
 
 /** One row of what stands between the pull request and a merge. */
 export interface MergeFact {
-    key: "checks" | "review" | "conflicts" | "requirements";
+    key: "checks" | "review" | "conflicts" | "behind" | "unstable" | "requirements";
     tone: FactTone;
     title: string;
     said: string;
@@ -292,15 +292,40 @@ export function asksForReview(review: string | null): boolean {
 const REQUIREMENT_TONES: Partial<Record<string, FactTone>> = {
     clean: "passed",
     has_hooks: "passed",
-    unstable: "waiting",
     blocked: "waiting",
-    behind: "waiting",
 };
 
 /**
+ * The row for how GitHub's requirements stand, where GitHub has said: a base that moved on and
+ * checks no rule requires that did not pass each name themselves, and the rest is said under
+ * Requirements. A conflict the conflicts row says already is not said again.
+ */
+function requirementFact(pull: Pull, repository: string): MergeFact | null {
+    const said = requirementsSaid(pull, repository);
+    if (said === null || (pull.conflicts && pull.merge_state === "dirty")) {
+        return null;
+    }
+    switch (pull.merge_state) {
+        case "behind":
+            return {
+                key: "behind",
+                tone: "waiting",
+                title: `Behind ${pull.base || "its base"}`,
+                said,
+            };
+        case "unstable":
+            return { key: "unstable", tone: "waiting", title: "Unstable", said };
+        default: {
+            const tone = REQUIREMENT_TONES[pull.merge_state ?? ""] ?? "failed";
+            return { key: "requirements", tone, title: "Requirements", said };
+        }
+    }
+}
+
+/**
  * What stands between the pull request and a merge, a row each: its checks, its review, its
- * conflicts, and how GitHub's requirements stand, where GitHub has said and the conflicts row
- * does not say it already. `repository` is the style's word for one.
+ * conflicts, and how GitHub's requirements stand (`requirementFact`). `repository` is the
+ * style's word for one.
  */
 export function mergeFacts(pull: Pull, repository = "repository"): MergeFact[] {
     const base = pull.base || "its base";
@@ -326,11 +351,6 @@ export function mergeFacts(pull: Pull, repository = "repository"): MergeFact[] {
                   said: `Merges cleanly into ${base}`,
               },
     ];
-    const requirements = requirementsSaid(pull, repository);
-    const shown = requirements !== null && !(pull.conflicts && pull.merge_state === "dirty");
-    if (shown) {
-        const tone = REQUIREMENT_TONES[pull.merge_state ?? ""] ?? "failed";
-        facts.push({ key: "requirements", tone, title: "Requirements", said: requirements });
-    }
-    return facts;
+    const requirement = requirementFact(pull, repository);
+    return requirement ? [...facts, requirement] : facts;
 }

@@ -309,13 +309,28 @@ function FactMark({ fact }: { fact: MergeFact }) {
             viewBox="0 0 16 16"
             aria-hidden="true"
         >
-            {fact.key === "review" ? (
-                <ReviewShape tone={fact.tone} />
-            ) : (
-                <ToneShape tone={fact.tone} />
-            )}
+            <FactShape fact={fact} />
         </svg>
     );
+}
+
+/** A row's shape: a reviewer, a base that moved on, a warning, or how the row stands. */
+function FactShape({ fact }: { fact: MergeFact }) {
+    switch (fact.key) {
+        case "review":
+            return <ReviewShape tone={fact.tone} />;
+        case "behind":
+            return <path d="M8 13V3M4 7l4-4 4 4" />;
+        case "unstable":
+            return (
+                <>
+                    <path d="M8 2l6.5 11.5h-13z" />
+                    <path d="M8 6.5v3M8 11.5v.01" />
+                </>
+            );
+        default:
+            return <ToneShape tone={fact.tone} />;
+    }
 }
 
 /** A reviewer, ticked once they approved. */
