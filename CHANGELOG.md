@@ -17,6 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Review pull requests in the window, other people's included.** The pull request button on a
+  repository's row, or ⌘⇧U, lists its open pull requests: those awaiting your review, yours, and
+  all of them. Pick one to read its description, conversation and files, with the threads
+  already on its lines, and mark files viewed as on GitHub. Comment on lines as on a task's diff,
+  then send the comments as one review with a summary and Comment, Approve or Request changes; if
+  someone pushed since you read it, Swarmed says so instead of sending. Reply to threads, and
+  start a task on a pull request's branch with the comments you pick as its first message, which
+  you read before sending; one from a fork gets a copy of its branch, with no remote added.
+  Everything goes through your own `gh`, and the command line has it too: `swarmed pr list
+  --requested`, `pr show`, `pr review`, `pr reply`, `pr viewed` and `task new --pr`.
 - **A pin keeps what it is on.** A pinned session can no longer be closed or deleted, and a
   pinned task, or one with a pinned session, can no longer be put away or removed, until you
   unpin it. That holds for you, for an agent closing a session it started, for the rules that

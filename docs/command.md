@@ -32,6 +32,10 @@ swarmed session snooze 12 --until 09:00               # out of sight until then 
 swarmed schedule add "Run the flaky tests" --session 12 --weekdays mon,thu --time 09:00   # the app sends it then
 swarmed watch add shop "Fix {{run.name}}: {{run.url}}" --failed-runs --branch main --new-task   # the app starts it per failed run
 swarmed pr list shop login                            # the pull requests and issues # offers
+swarmed pr list shop --requested                      # open pull requests awaiting your review (or --mine, --open)
+swarmed pr show shop 142                              # one whole: conversation, files, threads
+swarmed pr review shop 142 --approve -m "Looks good"  # or --request-changes, --comment
+swarmed task new shop review-142 --pr 142             # a task on its branch, to work on it
 swarmed session turns 12                              # each turn with the files it changed
 swarmed session turn-diff 12 1                        # what the second message's turn changed
 swarmed task commit shop fix-login -m "Fix the login form's error message"
@@ -54,6 +58,21 @@ you, `--closed` closed ones, `--search` words in GitHub's search syntax (`label:
 says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
 `task new --issue 12` records that the task is for issue #12: the pull request text `task pr`
 and `task pr-message` write ends with `Closes #12`, so merging it closes the issue.
+
+`pr list` with `--requested`, `--mine` or `--open` lists open pull requests to review instead
+of what `#` offers: those whose review is asked of you, those you opened, or all of them, the
+latest changed first. `pr show` prints one whole, with nothing checked out: its description,
+conversation and commits, its files with your Viewed marks, and the threads on its lines by file
+and line, each comment with the id `pr reply` takes; a resolved thread is one line. `pr review`
+sends a review, `--approve`, `--request-changes` or `--comment`, with `-m` as its summary, which
+asking for changes and commenting need: on the pull request's head as it is now, or on the commit
+`--head` names, and not at all if the branch moved since. Comments on lines are sent from the
+app. `pr reply <repo> <number> <comment-id> -m "…"` replies to a thread, and
+`pr viewed <repo> <number> <path>` marks a file as viewed on GitHub, `--not` takes the mark off.
+`task new --pr 142` makes the task on pull request #142's branch, with the branch it goes into
+as its base; one from a fork is fetched into a branch of the task's own, `pr-142`, which cannot
+be pushed back to it, since no remote is added. See
+[Reviewing pull requests](configuration.md#reviewing-pull-requests).
 
 `task merge` merges the pull request at the commit it just read: one pushed since is refused.
 Without a method it takes the one last used for the repository. It refuses while a check failed;
@@ -147,6 +166,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
 | `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`) and merge it (`task merge`) |
 | `issue` | list a repository's GitHub issues with filters, or print one with its comments, through your own `gh` |
+| `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |
 | `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends) |
 | `environment` | list a project's environments; choose the default one new tasks are set up in |
 | `snapshot` | keep the files git ignores in a set-up task, for new tasks to start from; list them, saying which are behind the base branch |
