@@ -1261,7 +1261,7 @@ export interface Usage {
     images_bytes: number;
     /** The checkpoints of every task's turns. */
     checkpoints_bytes: number;
-    /** The tasks' browsers: their profiles and what their pages downloaded. */
+    /** The tasks' browsers: their profiles, what their pages downloaded, and their caches, also where Chrome keeps those apart. */
     browsers_bytes: number;
     /** The built-in repolore's folder: its configuration and its index. */
     repolore_bytes: number;

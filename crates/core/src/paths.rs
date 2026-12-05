@@ -23,6 +23,62 @@ pub struct Paths {
     /// Cursor's own `mcp.json`, which is only ever read, to show the MCP servers it lists; its
     /// skills are in `skills` beside it.
     pub cursor_mcp: PathBuf,
+    /// Where Chrome keeps a profile's cache apart from the profile, on this platform; `None`
+    /// where it keeps it inside.
+    pub chrome_caches: Option<ChromeCaches>,
+}
+
+/// Chrome's rule for where a profile's cache goes.
+///
+/// A profile under `profiles` has it at the same path under `caches`, any other profile inside
+/// itself. On macOS that is from
+/// `~/Library/Application Support` to `~/Library/Caches`, on Linux from the XDG config home to
+/// the XDG cache home, and on Windows never
+/// (<https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md#user-cache-directory>).
+/// Chromium, Edge and Brave follow the same rule.
+///
+/// The paths are compared by their parts, as Chrome compares them: a link is not followed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChromeCaches {
+    /// What a profile has to be under for its cache to be kept apart.
+    pub profiles: PathBuf,
+    /// Where those caches are kept instead.
+    pub caches: PathBuf,
+}
+
+impl ChromeCaches {
+    /// The rule on this platform, for the user whose home is `home`.
+    fn for_platform(home: &Path) -> Option<Self> {
+        if cfg!(windows) {
+            return None;
+        }
+        if cfg!(target_os = "macos") {
+            let library = home.join("Library");
+            return Some(Self {
+                profiles: library.join("Application Support"),
+                caches: library.join("Caches"),
+            });
+        }
+        // Chrome reads these as Swarmed does, from the environment it was started with.
+        let xdg = |name: &str, otherwise: &str| {
+            std::env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| home.join(otherwise), PathBuf::from)
+        };
+        Some(Self {
+            profiles: xdg("XDG_CONFIG_HOME", ".config"),
+            caches: xdg("XDG_CACHE_HOME", ".cache"),
+        })
+    }
+
+    /// Where the caches of profiles in `folder` are, if Chrome keeps them apart: never within
+    /// `folder`, nor around it, so that nothing is counted or deleted twice.
+    fn of(&self, folder: &Path) -> Option<PathBuf> {
+        let within = folder.strip_prefix(&self.profiles).ok()?;
+        let caches = self.caches.join(within);
+        let apart = !caches.starts_with(folder) && !folder.starts_with(&caches);
+        apart.then_some(caches)
+    }
 }
 
 impl Paths {
@@ -53,6 +109,7 @@ impl Paths {
             opencode_config_dir,
             grok_config,
             cursor_mcp,
+            chrome_caches: ChromeCaches::for_platform(&home),
         })
     }
 
@@ -192,6 +249,30 @@ impl Paths {
         self.browsers_root().join(task.to_string())
     }
 
+    /// The folder that holds the cache of every task's browser, one each, where Chrome keeps
+    /// them apart from the profiles: under `~/Library/Caches` on macOS, with the default data
+    /// directory. `None` where it keeps each inside its profile, in [`Paths::browser`].
+    #[must_use]
+    pub fn browser_caches_root(&self) -> Option<PathBuf> {
+        self.chrome_caches.as_ref()?.of(&self.browsers_root())
+    }
+
+    /// The folder of the cache of the task with id `task`'s browser, where Chrome keeps it apart
+    /// from the profile ([`Paths::browser_caches_root`]).
+    #[must_use]
+    pub fn browser_cache(&self, task: i64) -> Option<PathBuf> {
+        Some(self.browser_caches_root()?.join(task.to_string()))
+    }
+
+    /// Every folder of the task with id `task`'s browser: its own, then its cache's if Chrome
+    /// keeps that apart. What goes with the task.
+    #[must_use]
+    pub fn browser_folders(&self, task: i64) -> Vec<PathBuf> {
+        let mut folders = vec![self.browser(task)];
+        folders.extend(self.browser_cache(task));
+        folders
+    }
+
     /// The worktree directory of `task` in `project`.
     #[must_use]
     pub fn worktree(&self, project: &str, task: &str) -> PathBuf {
@@ -297,6 +378,71 @@ mod tests {
             validate_project_name("Has Space"),
             Err(Error::InvalidName(_))
         ));
+    }
+
+    /// Paths with the data directory at `data_dir`, and Chrome's caches kept apart by `rule`:
+    /// from the folder it names first to the one it names second.
+    fn paths_in(data_dir: &str, rule: Option<(&str, &str)>) -> Paths {
+        let elsewhere = PathBuf::from("/elsewhere");
+        Paths {
+            data_dir: PathBuf::from(data_dir),
+            worktrees_root: elsewhere.join("worktrees"),
+            claude_config: elsewhere.join("claude.json"),
+            codex_config: elsewhere.join("codex.toml"),
+            opencode_config_dir: elsewhere.join("opencode"),
+            grok_config: elsewhere.join("grok.toml"),
+            cursor_mcp: elsewhere.join("cursor.json"),
+            chrome_caches: rule.map(|(profiles, caches)| ChromeCaches {
+                profiles: PathBuf::from(profiles),
+                caches: PathBuf::from(caches),
+            }),
+        }
+    }
+
+    const LINUX: (&str, &str) = ("/home/a/.config", "/home/a/.cache");
+
+    const MAC: (&str, &str) = (
+        "/Users/a/Library/Application Support",
+        "/Users/a/Library/Caches",
+    );
+
+    #[test]
+    fn a_browsers_cache_is_where_chrome_keeps_it_apart_from_the_profile() {
+        let paths = paths_in("/Users/a/Library/Application Support/swarmed", Some(MAC));
+        let root = PathBuf::from("/Users/a/Library/Caches/swarmed/browsers");
+        assert_eq!(paths.browser_caches_root(), Some(root.clone()));
+        assert_eq!(paths.browser_cache(7), Some(root.join("7")));
+        assert_eq!(paths.browser_folders(7), [paths.browser(7), root.join("7")]);
+        // Chrome on Linux, with the data directory in the XDG config home.
+        let paths = paths_in("/home/a/.config/swarmed", Some(LINUX));
+        let root = PathBuf::from("/home/a/.cache/swarmed/browsers");
+        assert_eq!(paths.browser_caches_root(), Some(root));
+    }
+
+    #[test]
+    fn a_browser_elsewhere_keeps_its_cache_in_its_profile() {
+        // The default data directory on Linux, a data directory of the user's own, one whose
+        // name only begins like the folder Chrome looks for, and no rule at all.
+        for (data_dir, rule) in [
+            ("/home/a/.local/share/swarmed", Some(LINUX)),
+            ("/data/swarmed", Some(MAC)),
+            ("/Users/a/Library/Application Supportive/swarmed", Some(MAC)),
+            ("/Users/a/Library/Application Support/swarmed", None),
+        ] {
+            let paths = paths_in(data_dir, rule);
+            assert_eq!(paths.browser_caches_root(), None, "{data_dir}");
+            assert_eq!(paths.browser_folders(7), [paths.browser(7)], "{data_dir}");
+        }
+    }
+
+    #[test]
+    fn a_cache_that_would_be_the_profiles_own_folder_is_not_apart() {
+        // XDG_CACHE_HOME set to the XDG config home: Chrome's cache is the profile's folder.
+        let paths = paths_in(
+            "/home/a/.config/swarmed",
+            Some(("/home/a/.config", "/home/a/.config")),
+        );
+        assert_eq!(paths.browser_caches_root(), None);
     }
 
     #[test]

@@ -279,6 +279,7 @@ mod tests {
             opencode_config_dir: dir.join("opencode"),
             grok_config: dir.join("grok/config.toml"),
             cursor_mcp: dir.join("cursor/mcp.json"),
+            chrome_caches: None,
         }
     }
 

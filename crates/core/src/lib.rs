@@ -177,7 +177,7 @@ pub use open::open_link;
 pub use overview::{ProjectOverview, TaskOverview};
 pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;
-pub use paths::Paths;
+pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use prefix::{EXAMPLE_TASK, branch_example};
 pub use publish::{PullDraft, Unpublished};

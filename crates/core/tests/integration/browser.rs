@@ -811,13 +811,16 @@ async fn putting_the_task_away_stops_its_chrome_and_keeps_what_was_signed_in_to(
 }
 
 #[tokio::test]
-async fn removing_the_task_stops_its_chrome_and_deletes_its_profile() {
+async fn removing_the_task_stops_its_chrome_and_deletes_its_profile_and_cache() {
     let fx = fixture();
     let _ends = ends_browsers(&fx);
     let core = core_with_task(&fx).await;
     let task = task_id(&core);
     core.browser_open(task).await.expect("starts");
     let process = pid(&fx, task);
+    // What Chrome writes beside the profile, as it does on macOS.
+    let cache = cache_of(&fx, task);
+    fill(&cache.join("profile/Default/Cache/data"), 1000);
 
     let options = RemoveOptions {
         force: true,
@@ -830,7 +833,22 @@ async fn removing_the_task_stops_its_chrome_and_deletes_its_profile() {
     assert!(notes.is_empty(), "{notes:?}");
     assert!(!alive(process));
     assert!(!fx.paths.browser(task).exists());
+    assert!(!cache.exists());
     assert!(!record(&fx, task).exists());
+}
+
+#[tokio::test]
+async fn storage_counts_the_browsers_caches_chrome_keeps_apart() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let before = core.usage().await.expect("measures").browsers_bytes;
+    fill(
+        &cache_of(&fx, 7).join("profile/Default/Cache/data"),
+        300_000,
+    );
+
+    let after = core.usage().await.expect("measures").browsers_bytes;
+    assert!(after >= before + 300_000, "{before} then {after}");
 }
 
 #[tokio::test]
@@ -852,26 +870,57 @@ async fn the_cleanup_lists_the_browser_of_a_task_that_is_gone_and_no_other() {
     let fx = fixture();
     let _ends = ends_browsers(&fx);
     let core = core_with_task(&fx).await;
-    let current = fx.paths.browser(task_id(&core));
-    std::fs::create_dir_all(current.join("profile")).expect("test setup");
-    let orphan = fx.paths.browser(999);
-    std::fs::create_dir_all(orphan.join("profile")).expect("test setup");
-    std::fs::write(orphan.join("profile/Cookies"), "signed in").expect("test setup");
+    let task = task_id(&core);
+    let current = [fx.paths.browser(task), cache_of(&fx, task)];
+    for folder in &current {
+        std::fs::create_dir_all(folder.join("profile")).expect("test setup");
+    }
+    // A task that is gone left both its profile and its cache; one removed by an earlier
+    // Swarmed left only its cache.
+    let orphan = [fx.paths.browser(999), cache_of(&fx, 999)];
+    fill(&orphan[0].join("profile/Cookies"), 100_000);
+    fill(&orphan[1].join("profile/Default/Cache/data"), 100_000);
+    let earlier = cache_of(&fx, 998);
+    fill(&earlier.join("profile/Default/Cache/data"), 100_000);
 
     let items = core
         .cleanup_items(CleanupKind::Browsers)
         .await
         .expect("lists");
     let names: Vec<&str> = items.iter().map(|item| item.name.as_str()).collect();
-    assert_eq!(names, [orphan.to_string_lossy()]);
-    assert!(!items[0].at_risk);
+    assert_eq!(
+        names,
+        [earlier.to_string_lossy(), orphan[0].to_string_lossy()]
+    );
+    assert!(items.iter().all(|item| !item.at_risk));
+    // The profile and its cache are one item, with the size of both.
+    let both = items[1].bytes.expect("measured");
+    assert!(both >= 200_000, "{both}");
+    assert!(
+        items[1].reason.contains(&*orphan[1].to_string_lossy()),
+        "{}",
+        items[1].reason
+    );
     let cleaned = core
         .cleanup_clean(CleanupKind::Browsers, None, None)
         .await
         .expect("cleans");
-    assert_eq!(cleaned.deleted.len(), 1);
-    assert!(!orphan.exists());
-    assert!(current.exists());
+    assert_eq!(cleaned.deleted.len(), 2, "{cleaned:?}");
+    assert!(orphan.iter().all(|folder| !folder.exists()));
+    assert!(!earlier.exists());
+    assert!(current.iter().all(|folder| folder.exists()));
+}
+
+/// Where Chrome keeps the cache of the task with id `task`'s browser, apart from its profile,
+/// as the fixture's data directory has it.
+fn cache_of(fx: &common::Fixture, task: i64) -> PathBuf {
+    fx.paths.browser_cache(task).expect("kept apart")
+}
+
+/// Writes a file of `bytes` bytes at `path`, and the folders it is in.
+fn fill(path: &Path, bytes: usize) {
+    std::fs::create_dir_all(path.parent().expect("test setup")).expect("test setup");
+    std::fs::write(path, vec![0_u8; bytes]).expect("test setup");
 }
 
 /// The same against the Chrome, Chromium, Edge or Brave installed on this machine, which CI
