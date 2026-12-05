@@ -23,6 +23,19 @@ export function copiedText(block: ReactNode): string {
 }
 
 /**
+ * The language a code block names after its fence, from its code's classes as Markdown and the
+ * highlighter leave them (`hljs language-ts`): "ts"; `null` for a block that names none.
+ */
+export function codeLanguage(block: ReactNode): string | null {
+    if (!isValidElement<{ className?: string }>(block)) {
+        return null;
+    }
+    const classes = block.props.className?.split(" ") ?? [];
+    const named = classes.find((name) => name.startsWith("language-"));
+    return named ? named.slice("language-".length) || null : null;
+}
+
+/**
  * How wide the scroll bar beside a block is, from its box's width (`offsetWidth`), the width
  * that shows its text (`clientWidth`) and its borders: what the copy button stands clear of. 0
  * where the block does not scroll, and where scroll bars take no room and float over it.

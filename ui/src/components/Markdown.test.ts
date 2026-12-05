@@ -47,15 +47,18 @@ describe("a table", () => {
 });
 
 /** The copy button, as each code block has it. */
-const COPY = 'aria-label="Copy"';
+const COPY = 'aria-label="Copy code"';
 
 /** How many times `part` stands in `drawn`. */
 function count(drawn: string, part: string): number {
     return drawn.split(part).length - 1;
 }
 
-/** Where a code block starts: before its button, named, and a stop for the keyboard. */
-const BLOCK = '<div class="copyable"><pre role="region" aria-label="Code" tabindex="0">';
+/** Where a code block starts: under its caption, with the button, then named and a stop. */
+const BLOCK = '<figure class="code-block"><figcaption class="code-caption">';
+
+/** A block's code, named by its language where it names one, and a stop for the keyboard. */
+const CODE_REGION = '<pre class="code-pre" role="region" aria-label="Code, sh" tabindex="0">';
 
 describe("a code block", () => {
     const CODE = "Run:\n\n```sh\ncargo test\n```\n\nThen:\n\n    cargo fmt\n";
@@ -73,7 +76,16 @@ describe("a code block", () => {
             );
             expect(count(drawn, COPY)).toBe(2);
             expect(drawn).toContain(BLOCK);
+            expect(drawn).toContain(CODE_REGION);
         }
+    });
+
+    it("names its language in its caption, and none where it names none", () => {
+        const drawn = renderToStaticMarkup(
+            createElement(AgentMarkdown, { text: CODE, math: "off", views: false }),
+        );
+        expect(drawn).toContain('<span class="code-language">sh</span>');
+        expect(drawn).toContain('<span class="code-language"></span>');
     });
 
     it("has a copy button in an issue", () => {
