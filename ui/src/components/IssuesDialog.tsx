@@ -82,23 +82,13 @@ function Issues({ target }: { target: IssuesTarget }) {
             panes={true}
             closeOnBackdrop={issuesCloseBeside(filter, typed)}
             onClose={() => showIssues(null)}
-            actions={
-                <button
-                    type="button"
-                    className="button button-primary"
-                    disabled={chosen === null}
-                    title={
-                        chosen
-                            ? `Opens ${words.newTask.toLowerCase()} with a prompt about #${chosen.number}, for you to read and send`
-                            : "Pick an issue first"
-                    }
-                    onClick={start}
-                >
-                    {chosen
-                        ? `Start a ${words.terms.task} on #${chosen.number}`
-                        : `Start a ${words.terms.task}`}
-                </button>
+            aside={
+                <p className="issues-start-said">
+                    Opens {words.startTask} with the issue's prompt filled in, to read before
+                    sending
+                </p>
             }
+            actions={<StartButton chosen={chosen} onStart={start} />}
         >
             <div className="issues-main">
                 <section className="issues-side" aria-label="Issues">
@@ -137,6 +127,33 @@ function ListedCount({ list, filter }: { list: IssueList | null; filter: IssueFi
         <span className="issues-count">
             {issueCount(list.issues.length, filter.limit)} {filter.state}
         </span>
+    );
+}
+
+/**
+ * What starts a task on the issue picked: it opens the new-task view with the issue's prompt
+ * filled in, for the user to read and send, so it ends with an ellipsis. Enter does not press
+ * it, so it shows no key.
+ */
+function StartButton(props: { chosen: Pick<Issue, "number"> | null; onStart(): void }) {
+    const words = useWords();
+    const { chosen } = props;
+    return (
+        <button
+            type="button"
+            className="button button-primary"
+            disabled={chosen === null}
+            title={
+                chosen
+                    ? `Opens ${words.startTask} with a prompt about #${chosen.number}, for you to read and send`
+                    : "Pick an issue first"
+            }
+            onClick={props.onStart}
+        >
+            {chosen
+                ? `Start a ${words.terms.task} on #${chosen.number}…`
+                : `Start a ${words.terms.task}…`}
+        </button>
     );
 }
 

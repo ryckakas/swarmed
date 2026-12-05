@@ -354,7 +354,7 @@ nothing in it is run or shown as a view. **Show source** shows the issue as writ
 what the agent reads; when the drawing leaves anything out, such as an HTML comment (which
 GitHub hides too) or HTML it does not draw, the issue says so above its text. A comment GitHub
 hides, as spam say, keeps its place, with who wrote it, when, and why GitHub hides it, but not
-its words. **Start a task on #N**, or the issue in New task's list, opens New task with a prompt
+its words. **Start a task on #N…**, or the issue in New task's list, opens New task with a prompt
 naming the issue and asking the agent to read it with `gh`; nothing of what the issue says is
 pasted in, and nothing is sent until you send it.
 
