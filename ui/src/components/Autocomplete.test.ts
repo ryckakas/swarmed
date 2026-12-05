@@ -1,0 +1,39 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { Choice } from "../autocomplete";
+import { Autocomplete } from "./Autocomplete";
+
+/** Choices that are no branches: the component is handed them as it is handed branches. */
+const SIZES: Choice[] = [
+    { value: "", label: "As the theme has it", always: true },
+    { value: "s", label: "Small" },
+    { value: "m", label: "Medium" },
+    { value: "l", label: "Large" },
+];
+
+const drawn = (value: string) =>
+    renderToStaticMarkup(
+        createElement(Autocomplete, { label: "Size", value, onChange: () => {}, choices: SIZES }),
+    );
+
+describe("Autocomplete", () => {
+    it("shows the chosen choice's label on a chip that says it opens a list, closed", () => {
+        const chip = drawn("m");
+        expect(chip).toContain('aria-haspopup="listbox"');
+        expect(chip).toContain('aria-expanded="false"');
+        expect(chip).toContain('aria-label="Size: Medium"');
+        expect(chip).toContain(">Medium</button>");
+        // Closed, there is no list to read or choose from.
+        expect(chip).not.toContain('role="listbox"');
+    });
+
+    it("never presents a value as another choice's label", () => {
+        expect(drawn("xl")).toContain('aria-label="Size: xl"');
+        expect(drawn("")).toContain(">As the theme has it</button>");
+    });
+
+    it("is a button, which sends no form it is in", () => {
+        expect(drawn("s")).toContain('type="button"');
+    });
+});

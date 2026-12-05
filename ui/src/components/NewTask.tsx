@@ -18,7 +18,13 @@ import {
     variantLabel,
     variantNames,
 } from "../broadcast";
-import { branchAsked, newTaskPlace, newTaskSays, repositoryChoices } from "../chats";
+import {
+    branchAsked,
+    branchChoiceList,
+    newTaskPlace,
+    newTaskSays,
+    repositoryChoices,
+} from "../chats";
 import {
     environmentChoice,
     environmentOptions,
@@ -38,6 +44,7 @@ import { useWords } from "../useWords";
 import type { Words } from "../wording";
 import { capitalized, wordsFor } from "../wording";
 import { AgentNotice } from "./AgentNotice";
+import { Autocomplete } from "./Autocomplete";
 import { ComposerBox } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
@@ -56,7 +63,7 @@ import {
 import { Picker } from "./Picker";
 import { RoleMenu } from "./Role";
 
-/** The value of the branch picker that means "create a new branch". */
+/** The value of the branch choice that means "create a new branch". */
 const NEW_BRANCH = "";
 
 /**
@@ -106,7 +113,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // The issue the task is started for, if it was started from one: the task records it.
     const issue = useStore((state) => state.newTaskIssues[home] ?? null);
     const linkIssue = useStore((state) => state.linkIssue);
-    const choices = useBranchChoices(repository?.name);
+    const branches = useBranchChoices(repository?.name);
     const environments = useEnvironments(repository?.name);
     // What was picked, by repository: one where nothing was picked starts on its default.
     const [picked, setPicked] = useState<Record<string, string>>({});
@@ -208,7 +215,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                     <RepositoryPickers
                         branch={branch}
                         onBranch={setBranch}
-                        choices={choices}
+                        branches={branches}
                         environments={environments}
                         environment={environment}
                         onEnvironment={(name) => setPicked({ ...picked, [repository.name]: name })}
@@ -255,32 +262,35 @@ export function NewTask({ projects }: { projects: Project[] }) {
 interface RepositoryPickersProps {
     branch: string;
     onBranch(branch: string): void;
-    choices: BranchChoices | null;
+    branches: BranchesRead;
     environments: Environments;
     environment: string | undefined;
     onEnvironment(name: string): void;
 }
 
-/** What only a task in a repository is asked: the branch it starts from, and its environment. */
+/**
+ * What only a task in a repository is asked: the branch it starts from, found by typing part of
+ * its name, and its environment.
+ */
 function RepositoryPickers(props: RepositoryPickersProps) {
     const words = useWords();
-    const { choices } = props;
+    const { choices, loading } = props.branches;
+    const { branch, branches } = words.terms;
+    const base = choices?.base ?? `the default ${branch}`;
     return (
         <>
-            <Picker
-                label={capitalized(words.terms.branch)}
+            <Autocomplete
+                label={capitalized(branch)}
                 value={props.branch}
                 onChange={props.onBranch}
-                options={[
-                    [
-                        NEW_BRANCH,
-                        `New ${words.terms.branch} from ${choices?.base ?? `the default ${words.terms.branch}`}`,
-                    ],
-                    ...(choices?.existing ?? []).map((existing): [string, string] => [
-                        existing,
-                        existing,
-                    ]),
-                ]}
+                choices={branchChoiceList(
+                    choices?.existing ?? [],
+                    NEW_BRANCH,
+                    `New ${branch} from ${base}`,
+                )}
+                loading={loading}
+                placeholder={`Find a ${branch}`}
+                says={{ loading: `Reading the ${branches}…`, none: `No ${branch} matches` }}
             />
             <EnvironmentPicker
                 environments={props.environments}
@@ -530,7 +540,6 @@ export function AgentPickers(props: AgentPickersProps) {
     );
 }
 
-/** The branches a task in `project` can start from; `null` until they are read. */
 /** A project's environments by name, and the one new tasks are set up in unless told otherwise. */
 interface Environments {
     names: string[];
@@ -591,20 +600,39 @@ function useEnvironments(project: string | undefined): Environments {
     return environments;
 }
 
-function useBranchChoices(project: string | undefined): BranchChoices | null {
-    const [choices, setChoices] = useState<BranchChoices | null>(null);
+/** The branches a task can start from, once read, and whether they are still being read. */
+interface BranchesRead {
+    choices: BranchChoices | null;
+    loading: boolean;
+}
+
+/**
+ * The branches a task in `project` can start from. Those read for another repository are never
+ * given, not even while this one's are being read: they are of the repository they were read
+ * for. Ones that could not be read are said, and leave only a new branch to start on.
+ */
+function useBranchChoices(project: string | undefined): BranchesRead {
+    const [read, setRead] = useState<{ project: string; choices: BranchChoices | null } | null>(
+        null,
+    );
     useEffect(() => {
-        setChoices(null);
+        setRead(null);
         if (project === undefined) {
             return;
         }
         let current = true;
         api.branchChoices(project)
-            .then((read) => current && setChoices(read))
-            .catch(useStore.getState().report);
+            .then((choices) => current && setRead({ project, choices }))
+            .catch((error: unknown) => {
+                if (current) {
+                    setRead({ project, choices: null });
+                }
+                useStore.getState().report(error);
+            });
         return () => {
             current = false;
         };
     }, [project]);
-    return choices;
+    const mine = read?.project === project ? read : null;
+    return { choices: mine?.choices ?? null, loading: project !== undefined && mine === null };
 }

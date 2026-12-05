@@ -201,12 +201,31 @@ import type {
 //   `CLEANUP_STEP`, so it can be followed with its dialog closed and reopened, and a second is
 //   refused meanwhile. Deleting `ada/stuck` is refused, and the stale `huge-cache` was not
 //   measured in time.
+// - New task in storefront offers its many existing branches to start on, read only after
+//   `BRANCHES_READ`, to search among (`STOREFRONT_BRANCHES`); the other repositories have none.
 // - Watches (`mockWatches.ts`), listed with the schedules: one on bonsai-lint's issues labelled
 //   `bug`, which started the task `issue-57` from issue #57 (its first message is marked
 //   "Started by a watch", the prompt as written with its places), and one on storefront's
 //   failed runs on main, paused by you. There is no GitHub here: they never look. A place the
 //   kind lacks, a limit outside 1 to 20, a place outside the repository and an empty prompt are
 //   refused, as the core refuses them.
+
+/** How long the sample's branches take to read, so that the list shows it is reading them. */
+const BRANCHES_READ = 600;
+
+/** storefront's branches a new task can start on: many, under prefixes, in mixed case. */
+const STOREFRONT_BRANCHES = [
+    "feature/vat-export",
+    "shop-118-invoices",
+    ...["ada", "bo", "chen", "dara"].flatMap((who) =>
+        ["checkout", "Cart-Badge", "search-facets", "refund-flow", "promo-codes", "i18n"].map(
+            (what) => `${who}/${what}`,
+        ),
+    ),
+    ...Array.from({ length: 30 }, (_, at) => `release/2026.${Math.floor(at / 3) + 1}.${at % 3}`),
+    "hotfix/PAYMENT-timeout",
+    "dependabot/npm_and_yarn/vite-8.3.8",
+];
 
 // `show` answers with this view: a chart in the app's colours, with buttons that redraw it.
 const SAMPLE_VIEW = `<style>
@@ -4775,11 +4794,13 @@ export function createMockApi(): Api {
             close: (id) => agent.close(id),
             kept: () => agent.keptSessions(),
         }),
-        branchChoices: async (projectName) => ({
-            base: "origin/main",
-            existing:
-                projectName === "storefront" ? ["feature/vat-export", "shop-118-invoices"] : [],
-        }),
+        branchChoices: async (projectName) => {
+            await new Promise((done) => setTimeout(done, BRANCHES_READ));
+            return {
+                base: "origin/main",
+                existing: projectName === "storefront" ? STOREFRONT_BRANCHES : [],
+            };
+        },
         // The sample data has no model to ask, so tasks are named after their prompts.
         taskNameFor: async () => null,
         ...environments,

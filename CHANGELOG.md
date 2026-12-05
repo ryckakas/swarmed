@@ -17,6 +17,13 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Find the branch to start a task on by typing.** New task's branch menu now opens a box to
+  type in: any part of a branch's name finds it, in any case, such as `vat` for
+  `feature/vat-export`. ↑ and ↓ move through what matches, Enter or a click chooses, and Esc or
+  clicking elsewhere closes the menu with the branch as it was. Starting on a new branch from the
+  base is always offered, and the menu says while it is still reading the branches and when none
+  matches.
+
 - **A pin keeps what it is on.** A pinned session can no longer be closed or deleted, and a
   pinned task, or one with a pinned session, can no longer be put away or removed, until you
   unpin it. That holds for you, for an agent closing a session it started, for the rules that

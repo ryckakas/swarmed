@@ -2,6 +2,7 @@
 // their own, under a name no repository can have, and the window lists them apart.
 
 import type { Project } from "./api/types";
+import type { Choice } from "./autocomplete";
 import type { Words } from "./wording";
 
 /**
@@ -37,6 +38,19 @@ export function branchAsked(
     newBranch: string,
 ): string | null {
     return repository && branch !== newBranch ? branch : null;
+}
+
+/**
+ * The choices of branch a new task in a repository is offered: a new branch, `newBranch`, said
+ * as `newLabel` and offered whatever is typed, then each of the `existing` ones by its name.
+ */
+export function branchChoiceList(
+    existing: string[],
+    newBranch: string,
+    newLabel: string,
+): Choice[] {
+    const named = existing.map((branch): Choice => ({ value: branch, label: branch }));
+    return [{ value: newBranch, label: newLabel, always: true }, ...named];
 }
 
 /** Whether `project`, by name, is where the chats are kept. */

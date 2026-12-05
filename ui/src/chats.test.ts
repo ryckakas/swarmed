@@ -3,6 +3,7 @@ import { sampleProjects } from "./api/mock";
 import type { Project } from "./api/types";
 import {
     branchAsked,
+    branchChoiceList,
     CHATS,
     chatsOf,
     inSidebarOrder,
@@ -69,6 +70,18 @@ describe("the chats and the repositories", () => {
         expect(branchAsked(repository, "new", "new")).toBeNull();
         // One picked for a repository before is not sent for a chat.
         expect(branchAsked(null, "main", "new")).toBeNull();
+    });
+
+    it("offer a new branch whatever is typed, then each existing one by its exact name", () => {
+        const offered = branchChoiceList(["feature/vat-export", "Main"], "", "New branch");
+        expect(offered).toEqual([
+            { value: "", label: "New branch", always: true },
+            { value: "feature/vat-export", label: "feature/vat-export" },
+            { value: "Main", label: "Main" },
+        ]);
+        // The one chosen goes to the core as it is, case and all.
+        const chosen = offered[2]?.value ?? "";
+        expect(branchAsked(noChats[0] ?? null, chosen, "")).toBe("Main");
     });
 
     it("show the chats under the style's heading, and a repository by its name", () => {
