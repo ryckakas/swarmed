@@ -10,7 +10,10 @@
  *
  * The frame loop runs only while the game is attached, its canvas has focus, the document is
  * shown and the world is running (a banner or play, not paused): an idle game costs nothing.
- * Every other change (a key on the title, a pause) draws one frame and stops.
+ * Every other change (a key on the title, a pause) draws one frame and stops. Focus and
+ * visibility are read as they are whenever that is decided, never waited for as events, so
+ * attaching again to a canvas that already has focus (React's StrictMode attaches twice) changes
+ * nothing; attaching never starts the loop anyway, since a detached world is never running.
  */
 
 import { saveBest } from "./best";

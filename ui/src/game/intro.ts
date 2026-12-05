@@ -128,9 +128,15 @@ export function playIntro(canvas: HTMLCanvasElement, options: { still: boolean }
     if (start >= INTRO.length) {
         return () => undefined;
     }
+    // A stopped run draws nothing more, even from a frame already under way, so a second run on
+    // the same canvas (React's StrictMode starts every effect twice) starts on a clean strip.
+    let stopped = false;
     let began: number | null = null;
     let handle = 0;
     const tick = (now: number) => {
+        if (stopped) {
+            return;
+        }
         began ??= now;
         const t = Math.min(INTRO.length, (now - began) / MILLISECONDS);
         show(t);
@@ -139,5 +145,8 @@ export function playIntro(canvas: HTMLCanvasElement, options: { still: boolean }
         }
     };
     handle = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(handle);
+    return () => {
+        stopped = true;
+        cancelAnimationFrame(handle);
+    };
 }
