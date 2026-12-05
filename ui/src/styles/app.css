@@ -4371,14 +4371,26 @@ code {
 
 .title-rename {
     flex: none;
-    padding: 2px var(--space-2);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: none;
     color: var(--muted);
-    font: inherit;
-    font-size: var(--text-xs);
     opacity: 0;
+}
+
+.title-rename svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .session-title-row:hover .title-rename,
@@ -4742,6 +4754,11 @@ code {
 }
 
 /* How the session is doing, as a pill: washed in pollen when it needs you, in clay when it stopped. */
+/* The status and what runs in the background, as chips of the line they stand in. */
+.session-statuses {
+    display: contents;
+}
+
 .session-status {
     display: inline-flex;
     align-items: center;
@@ -4766,6 +4783,28 @@ code {
     border-color: transparent;
     background: color-mix(in srgb, var(--clay) 14%, transparent);
     color: var(--clay);
+}
+
+/* What runs in the background: quiet, after a dot in the blue of work going on that pulses while
+   it runs. */
+.session-running {
+    gap: var(--space-1);
+    font-weight: 400;
+}
+
+.session-running-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .session-running-dot {
+        animation: none;
+    }
 }
 
 .loading,
@@ -5227,10 +5266,10 @@ code {
 }
 
 .said {
-    padding: var(--space-2) var(--space-3);
-    /* A sky edge marks what you said, apart from everything the agent wrote. */
-    border-left: 3px solid var(--sky);
-    border-radius: 6px;
+    padding: var(--space-3);
+    /* Raised and bordered, what you said stands apart from everything the agent wrote. */
+    border: 1px solid var(--line);
+    border-radius: 8px;
     background: var(--raised);
     color: var(--bright);
     font-size: var(--text-md);
@@ -5243,33 +5282,48 @@ code {
     position: relative;
 }
 
-/* A message's ways to go on from it: shown while it is pointed at, or has the keyboard. */
+/* A message's ways to go on from it, and copying it: icons laid over its top right corner,
+   shown while it is pointed at, has the keyboard, or says what a copy came to. */
 .said-actions {
     position: absolute;
-    top: 4px;
-    right: 6px;
+    top: var(--space-1);
+    right: var(--space-1);
     display: flex;
+    align-items: center;
     gap: var(--space-1);
+    opacity: 0;
 }
 
-.said-fork {
-    padding: 1px var(--space-2);
+.said:hover > .said-actions,
+.said-actions:focus-within,
+.said-actions:has(.copy-corner[data-said]) {
+    opacity: 1;
+}
+
+.said-action {
+    display: grid;
+    place-items: center;
+    padding: var(--space-1);
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--panel);
     color: var(--muted);
-    font: inherit;
-    font-size: var(--text-xs);
-    opacity: 0;
 }
 
-.said:hover .said-fork,
-.said-actions:focus-within .said-fork {
-    opacity: 1;
-}
-
-.said-fork:hover {
+.said-action:hover,
+.said-action:focus-visible {
+    background: var(--raised);
     color: var(--text);
+}
+
+.said-action svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* Where a session was taken back to before a message, with what that dropped folded under it. */
@@ -5427,8 +5481,9 @@ code {
 }
 
 /* What another session left here: set like a message, but not in the user's own colour. */
+/* Another session's message: a lilac edge marks who it came from. */
 .said-peer {
-    border-left-color: var(--lilac);
+    border-left: 3px solid var(--lilac);
     white-space: normal;
 }
 
@@ -5730,6 +5785,41 @@ code {
     overflow-x: auto;
 }
 
+/* A code block under a caption naming its language, with its Copy always in view. */
+.code-block {
+    margin: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    overflow: hidden;
+}
+
+.code-caption {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 32px;
+    padding: 0 var(--space-1) 0 var(--space-3);
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.code-language {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.code-block > .code-pre {
+    border: 0;
+    border-radius: 0;
+    background: none;
+}
+
 /*
  * A code block, or a tool call's body, with the button that copies it in its top right corner.
  * The button floats over the block, outside the part that scrolls, so it stays in the corner of
@@ -5802,6 +5892,12 @@ code {
     color: var(--clay);
 }
 
+/* Among other buttons, as a message's, which decide when it shows (`inline`). */
+.copy-inline {
+    position: static;
+    opacity: 1;
+}
+
 /*
  * A table's column is as wide as its longest word, so a long path can make the table wider
  * than the reply: then it scrolls sideways in a box of its own (`Table` in `Markdown.tsx`),
@@ -5834,8 +5930,9 @@ code {
 
 .tool summary {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
+    min-height: 32px;
     padding: 5px var(--space-3);
     color: var(--muted);
     font-family: var(--font-mono);
@@ -5847,14 +5944,38 @@ code {
     display: none;
 }
 
+/* A chevron, turned down once opened: drawn as a mask, so it takes the line's own colour. */
 .tool summary::before {
-    content: "▸";
-    color: var(--faint);
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 10px;
+    background: var(--faint);
+    mask:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 1.5 7 5 3.5 8.5'/%3E%3C/svg%3E")
+        center / contain no-repeat;
 }
 
 /* Only the element's own summary: an open run of folded calls holds calls that are closed. */
 .tool[open] > summary::before {
-    content: "▾";
+    transform: rotate(90deg);
+}
+
+/* What the tool does, as an icon before its line's words. */
+.tool-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* A run of calls, as one line of its own height. */
+.tool-run > summary {
+    min-height: max(36px, var(--row-min, 0px));
 }
 
 /* What the model thought: one folded line, as a run of calls is, opened to read the rest. */
@@ -5928,6 +6049,29 @@ code {
     margin-left: auto;
     font-family: var(--font-ui);
     font-size: var(--text-xs);
+}
+
+/* A run whose calls all came back well: Done, on a moss chip with a tick. */
+.tool-done-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 20px;
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--moss) 16%, transparent);
+    color: var(--moss);
+    font-weight: 600;
+}
+
+.tool-done-chip svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /*
@@ -6800,7 +6944,7 @@ code {
     gap: 2px;
 }
 
-.html-code > .copyable {
+.html-code > .code-block {
     justify-self: stretch;
 }
 
@@ -11126,13 +11270,8 @@ kbd {
     border-radius: 8px;
 }
 
-/* Denying is a quiet button, set apart at the far end when it is the last one. */
-.permission-actions .permission-deny {
-    border-color: transparent;
-    background: none;
-    color: var(--muted);
-}
-
+/* Denying is a bordered button a step down from Allow, set apart at the far end when it is the
+   last one. */
 .permission-actions .permission-deny:last-child {
     margin-left: auto;
 }
@@ -11766,6 +11905,7 @@ kbd {
     display: inline-grid;
 }
 
+/* Its browser runs: a dot in the blue of work going on, which pulses while it does. */
 .browser-button[data-running="true"]::after {
     content: "";
     position: absolute;
@@ -11776,6 +11916,13 @@ kbd {
     border-radius: 50%;
     background: var(--busy);
     pointer-events: none;
+    animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .browser-button[data-running="true"]::after {
+        animation: none;
+    }
 }
 
 .browser-button[data-open="true"] .icon-button {
