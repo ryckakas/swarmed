@@ -276,7 +276,11 @@ code {
 .panel-head {
     flex: 0 1 auto;
     min-height: 0;
-    padding: 0 var(--space-4);
+    /* The tools reach 4px above the name, and a scrolling box cuts off what is above its
+       padding: the head starts 4px higher with that much room at its top, so they stay whole
+       where they were. */
+    margin-top: -4px;
+    padding: 4px var(--space-4) 0;
     overflow-y: auto;
     overscroll-behavior: contain;
 }
