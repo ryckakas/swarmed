@@ -12665,12 +12665,6 @@ kbd {
     white-space: nowrap;
 }
 
-.usage-detail {
-    margin-left: var(--space-2);
-    color: var(--faint);
-    font-size: var(--text-xs);
-}
-
 .usage-row dd {
     flex: none;
     margin: 0;
