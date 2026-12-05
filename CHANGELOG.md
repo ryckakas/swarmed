@@ -17,6 +17,17 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **A second round of polish across the window.** Every dialog has a quieter head with an icon
+  where it helps and a footer a step down. A pull request's checks come by workflow, a build
+  matrix as tiles, with filters and a find box once unfolded, and its Guide, Merge… and Put away
+  share one row. A session's head says what it left running apart from its status, your messages
+  have Copy, a tool run says Done, and code blocks name their language. New task lists your saved
+  prompts, the repository's open issues and the sessions to pick up. The issues dialog filters
+  with one press and colours labels by meaning. Questions show their steps and your answers so
+  far, and the merge dialog asks when and how to merge in one place. Awaiting you lets you allow a
+  plain request without opening the session. Rewind shows the whole message and the turns that
+  go with it. The settings have their menu in groups with Find a setting. Storage and activity is
+  in five parts, and schedules and watches are easier to scan.
 - **The session view and the task panel, polished.** Under a session's title, how it is doing,
   its agent and the menus for its role, whom it works for and cloning it sit in one row of chips.
   A permission request is a card, with the question beside a shield, Allow first and each
