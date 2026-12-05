@@ -1290,23 +1290,28 @@ mod tests {
         assert!(why(&loud).contains("at least 4.5 to 1"));
     }
 
-    /// The status line's colours close to those before 0.4.20, in the dusk palette, as the docs
-    /// give them.
-    const OLD_STATUS_LINE: &str = r##"{
-      "status_line": {
-        "tinted": true,
-        "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
-          "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a",
-          "script_1": "#c4a7e7", "script_3": "#8fb4ff", "script_4": "#e3c08a", "script_5": "#7fc8c2" },
-        "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
-          "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00",
-          "script_1": "#7a3fb5", "script_3": "#1f5fd1", "script_4": "#8a5a10", "script_5": "#0e6f69" }
-      }
-    }"##;
+    /// The status line's colours close to those before 0.4.20, in the dusk palette: the example
+    /// `docs/configuration.md` gives right after saying so, read from there so the two cannot
+    /// drift apart.
+    fn old_status_line() -> String {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let written = std::fs::read_to_string(docs.join("configuration.md"))
+            .expect("the documentation is there");
+        let (_, after) = written
+            .split_once("before 0.4.20")
+            .expect("the example's sentence");
+        let (sentence, block) = after.split_once("```json\n").expect("its example");
+        assert!(
+            !sentence.trim_end().contains("\n\n"),
+            "the example follows its sentence"
+        );
+        let (example, _) = block.split_once("\n```").expect("the example's end");
+        example.to_owned()
+    }
 
     #[test]
     fn the_status_line_is_read_and_written_without_what_it_leaves_out() {
-        let layout = CustomLayout::parse(OLD_STATUS_LINE).expect("reads");
+        let layout = CustomLayout::parse(&old_status_line()).expect("reads");
         assert!(layout.status_line.tinted);
         assert_eq!(layout.status_line.light.model.as_deref(), Some("#1f5fd1"));
         let text = r##"{ "status_line": { "tinted": false, "light": {},
