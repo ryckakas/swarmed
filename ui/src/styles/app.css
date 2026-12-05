@@ -1647,8 +1647,24 @@ code {
     font-size: var(--text-xs);
 }
 
-.merge-done[data-outcome="merged"] {
-    color: var(--lilac);
+/* Merged: a card edged in the lilac merged pull requests are drawn in, offering to put the task
+   away. */
+.merge-merged {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--lilac) 45%, var(--line));
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.merge-merged-head {
+    color: var(--text);
+    font-weight: 650;
+}
+
+.dialog .merge-merged-said {
+    margin: 0;
 }
 
 /* What a task keeps running: its state, the button that starts or stops it, and its log. */

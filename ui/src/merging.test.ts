@@ -11,6 +11,7 @@ import {
     mergeFacts,
     mergeProblem,
     mergeSaid,
+    methodSaid,
     outcomeSaid,
     requirementsSaid,
     whenChoices,
@@ -168,7 +169,9 @@ describe("requirementsSaid", () => {
 
 describe("outcomeSaid", () => {
     it("names a merge queue as one, and a merge as a merge", () => {
-        expect(outcomeSaid("merged", pull(), "squash")).toBe("#412 is merged into main.");
+        expect(outcomeSaid("merged", pull(), "squash")).toBe("Merged #412 into main.");
+        expect(methodSaid("squash")).toBe("As one squashed commit.");
+        expect(methodSaid("merge")).toBe("With a merge commit.");
         expect(outcomeSaid("queued", pull(), "squash")).toContain("merge queue of main");
         expect(outcomeSaid("auto_merge", pull(), "squash")).toBe(
             "Auto-merge is on: GitHub merges #412 as one squashed commit once its requirements are met.",

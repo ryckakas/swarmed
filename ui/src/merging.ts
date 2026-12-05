@@ -130,12 +130,20 @@ export function autoMergeChoice(
     return { kind: "available" };
 }
 
+/**
+ * How a merge put the commits in, as a sentence after "Merged #412 into main": "As one
+ * squashed commit." The merge's own commit is not named: the window is not told its id.
+ */
+export function methodSaid(method: MergeMethod): string {
+    return `${capitalized(METHOD_SAID[method])}.`;
+}
+
 /** What came of a merge, in one sentence. */
 export function outcomeSaid(outcome: MergeOutcome, pull: Pull, method: MergeMethod): string {
     const base = pull.base || "its base";
     switch (outcome) {
         case "merged":
-            return `#${pull.number} is merged into ${base}.`;
+            return `Merged #${pull.number} into ${base}.`;
         case "queued":
             return `#${pull.number} is in the merge queue of ${base}, which merges it once the queue's checks pass.`;
         case "auto_merge":

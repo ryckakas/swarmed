@@ -13,6 +13,7 @@ import {
     mergeFacts,
     mergeProblem,
     mergeSaid,
+    methodSaid,
     outcomeSaid,
     shortHead,
     type WhenChoice,
@@ -256,25 +257,33 @@ function MergeDone(props: {
             iconTone={done.outcome === "merged" ? "lilac" : "moss"}
             size="medium"
             onClose={onClose}
-            dismiss={offered ? "Not now" : "Close"}
+            dismiss={offered ? "Keep it" : "Close"}
             actions={
                 offered && (
                     <PutAwayButton
                         project={project}
                         task={task}
                         primary={true}
-                        label={`Put the ${words.terms.task} away`}
+                        label="Put away"
                         onDone={onClose}
                     />
                 )
             }
         >
-            <p className="merge-done" data-outcome={done.outcome}>
-                {outcomeSaid(done.outcome, done.pull, done.method)}
-            </p>
-            {offered && (
-                <p className="merge-note">
-                    Put the {words.terms.task} away? {putAwayDoes(settings)}
+            {done.outcome === "merged" ? (
+                <div className="merge-merged">
+                    <span className="merge-merged-head">
+                        Merged <span className="mono">#{done.pull.number}</span> into{" "}
+                        <span className="mono">{done.pull.base || "its base"}</span>
+                    </span>
+                    <p className="merge-merged-said">
+                        {methodSaid(done.method)}
+                        {offered && ` Put the ${words.terms.task} away? ${putAwayDoes(settings)}`}
+                    </p>
+                </div>
+            ) : (
+                <p className="merge-done" data-outcome={done.outcome}>
+                    {outcomeSaid(done.outcome, done.pull, done.method)}
                 </p>
             )}
         </Dialog>
