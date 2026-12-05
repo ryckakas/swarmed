@@ -9,6 +9,7 @@ import {
     allSkipped,
     answersOf,
     askedSaid,
+    cardTakesKey,
     choose,
     commandAnswersOf,
     enterSends,
@@ -119,8 +120,17 @@ export function QuestionPrompt(props: Props) {
     const own = useRef<HTMLInputElement>(null);
     const card = useKeysOnArrival(command !== undefined && commandJustSent(sessionId));
     const onKey = (event: KeyboardEvent<HTMLElement>) => {
-        // What is typed into the user's own answer is text, not a choice.
-        if (sent || event.target === own.current || event.metaKey || event.ctrlKey) {
+        // What is typed into the user's own answer is text, not a choice; Enter on a button
+        // presses that button.
+        const onButton =
+            event.target !== event.currentTarget && event.target instanceof HTMLButtonElement;
+        if (
+            sent ||
+            event.target === own.current ||
+            event.metaKey ||
+            event.ctrlKey ||
+            !cardTakesKey(event.key, onButton)
+        ) {
             return;
         }
         const done = keyed(questions, asking, event.key);

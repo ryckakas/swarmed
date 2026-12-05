@@ -282,6 +282,15 @@ export function keyed(questions: Question[], asking: Asking, key: string): Keyed
 }
 
 /**
+ * Whether a key pressed inside a question's card is the card's to act on. Enter and the space
+ * bar on one of its buttons (Change, a step, Skip) press that button, as they do anywhere else,
+ * and never send or choose; every other key, and any on the card itself, moves or chooses.
+ */
+export function cardTakesKey(key: string, onButton: boolean): boolean {
+    return !(onButton && (key === "Enter" || key === " "));
+}
+
+/**
  * Whether choosing just now answered everything there is to answer by itself: one question
  * that takes one answer is sent the moment it is chosen, like a menu.
  */

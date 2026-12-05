@@ -4,6 +4,7 @@ import {
     allSkipped,
     answersOf,
     askedSaid,
+    cardTakesKey,
     choose,
     commandAnswersOf,
     enterSends,
@@ -257,5 +258,20 @@ describe("the card's parts", () => {
             { keys: ["S"], does: "skips this one" },
             { keys: ["← →"], does: "change question" },
         ]);
+    });
+});
+
+describe("cardTakesKey", () => {
+    it("leaves Enter and the space bar on a button to that button", () => {
+        expect(cardTakesKey("Enter", true)).toBe(false);
+        expect(cardTakesKey(" ", true)).toBe(false);
+    });
+
+    it("takes every other key, on a button or on the card itself", () => {
+        expect(cardTakesKey("2", true)).toBe(true);
+        expect(cardTakesKey("ArrowDown", true)).toBe(true);
+        expect(cardTakesKey("s", true)).toBe(true);
+        expect(cardTakesKey("Enter", false)).toBe(true);
+        expect(cardTakesKey(" ", false)).toBe(true);
     });
 });
