@@ -135,3 +135,18 @@ describe("a code block", () => {
         expect(drawn).not.toContain(COPY);
     });
 });
+
+describe("a numbered list", () => {
+    const listed = (text: string) =>
+        renderToStaticMarkup(createElement(AgentMarkdown, { text, math: "off", views: false }));
+
+    it("has room for its widest number, however far it counts", () => {
+        expect(listed("1. one\n2. two")).toContain("--marker-digits:1");
+        expect(listed("19. a\n20. b\n21. c")).toContain("--marker-digits:2");
+        expect(listed("99. a\n100. b")).toContain("--marker-digits:3");
+    });
+
+    it("keeps the number it starts from", () => {
+        expect(listed("19. a\n20. b")).toContain('start="19"');
+    });
+});

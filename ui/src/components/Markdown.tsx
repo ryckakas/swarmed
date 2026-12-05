@@ -1,4 +1,12 @@
-import { type ComponentProps, isValidElement, memo, type ReactNode, useState } from "react";
+import {
+    Children,
+    type ComponentProps,
+    type CSSProperties,
+    isValidElement,
+    memo,
+    type ReactNode,
+    useState,
+} from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -10,6 +18,7 @@ import type { MathShown } from "../api/types";
 import { codeLanguage, copiedText, textOf } from "../codeText";
 import { HTML_LANGUAGE, splitPendingView, VIEW_LANGUAGE } from "../htmlview";
 import { ISSUE_SCHEMA } from "../issueHtml";
+import { markerDigits } from "../lists";
 import { KATEX_OPTIONS, mathText, REMARK_MATH_OPTIONS, remarkMathAlone } from "../math";
 import { useStore } from "../store";
 import { CopyButton } from "./Copyable";
@@ -189,7 +198,22 @@ function Table({ node: _node, ...rest }: ComponentProps<"table"> & { node?: unkn
     );
 }
 
-const COMPONENTS = { a: Link, table: Table, pre: CodeBlock };
+/**
+ * A numbered list, with room on its left for its widest number (`markerDigits`), which stands
+ * outside its items: "19." is not cut at the reply's edge.
+ */
+function OrderedList(props: ComponentProps<"ol"> & { node?: unknown }) {
+    const { node: _node, start, style, children, ...rest } = props;
+    const items = Children.toArray(children).filter((child) => isValidElement(child)).length;
+    const room = { ...style, "--marker-digits": markerDigits(start ?? 1, items) } as CSSProperties;
+    return (
+        <ol {...rest} start={start} style={room}>
+            {children}
+        </ol>
+    );
+}
+
+const COMPONENTS = { a: Link, table: Table, pre: CodeBlock, ol: OrderedList };
 const VIEW_COMPONENTS = { ...COMPONENTS, pre: Pre };
 const UNTRUSTED_COMPONENTS = { ...COMPONENTS, img: ImageLink };
 

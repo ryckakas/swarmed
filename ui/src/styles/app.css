@@ -6184,8 +6184,14 @@ code {
     margin-top: 0.7em;
 }
 
-.prose :is(ul, ol) {
+.prose ul {
     padding-left: 1.4em;
+}
+
+/* A numbered list has room for its widest number (`Markdown.tsx`): "9." as a bullet's, and a
+   digit's more for each digit more. */
+.prose ol {
+    padding-left: calc(var(--marker-digits, 1) * 0.6em + 0.8em);
 }
 
 .prose ul {
