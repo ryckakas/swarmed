@@ -4,8 +4,8 @@ import type { Check, Pull, Task } from "../api/types";
 import { mergeable } from "../merging";
 import {
     CHECKS_SEARCHED_FROM,
-    checkCounts,
     checksSummary,
+    countsInOrder,
     failedChecks,
     listedChecks,
     pullState,
@@ -228,7 +228,7 @@ const OUTCOME_NAMES: Record<Check["outcome"], string> = {
 function CheckList({ pull, onOpen }: { pull: Pull; onOpen(name: string): void }) {
     const [outcome, setOutcome] = useState<Check["outcome"] | null>(null);
     const [typed, setTyped] = useState("");
-    const counts = checkCounts(pull.checks);
+    const counts = countsInOrder(pull.checks);
     // An outcome no check has any more, after a re-run, narrows to nothing: it is let go.
     const narrowed = counts.some(([known]) => known === outcome) ? outcome : null;
     const listed = listedChecks(pull.checks, narrowed, typed);

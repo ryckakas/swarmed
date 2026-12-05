@@ -130,10 +130,11 @@ export function withMessage(typed: string, message: string): string {
 export const OUTCOME_ORDER: Check["outcome"][] = ["failed", "running", "passed", "skipped"];
 
 /** How many checks there are of each outcome, for those that have any, in the order they are listed. */
-export function checkCounts(checks: Check[]): [Check["outcome"], number][] {
+export function countsInOrder(checks: Check[]): [Check["outcome"], number][] {
+    const counted = checksCounted(checks);
     return OUTCOME_ORDER.map((outcome): [Check["outcome"], number] => [
         outcome,
-        checks.filter((check) => check.outcome === outcome).length,
+        counted[outcome],
     ]).filter(([, count]) => count > 0);
 }
 
