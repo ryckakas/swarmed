@@ -27,14 +27,17 @@ interface Taken {
 const STATEMENT =
     /(?:^|[;}/])\s*(?:import|export)\s+(type\s+)?(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm;
 
-/** A dynamic import of a written-out path, after any comments, on one line or several. */
-const DYNAMIC = /\bimport\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*["'`]([^"'`]+)["'`]/g;
+// A dynamic import of a written-out path, after any comments, on one line or several. Each
+// comment ends at the first star and slash after it opens, so a run of comments can be read only
+// one way and takes linear time; a lazy any-character match inside the repeated group backtracked
+// exponentially on runs of empty comments (CodeQL's js/redos).
+const DYNAMIC = /\bimport\s*\(\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["'`]([^"'`]+)["'`]/g;
 
 /** A file named for the bundle by its address relative to the module. */
 const ADDRESS = /\bnew\s+URL\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*import\.meta\.url\s*\)/g;
 
 /** An `import.meta.glob` call and its first argument: one pattern or a list of them. */
-const GLOB = /import\.meta\.glob\s*(?:<[^>]*>)?\s*\(\s*(\[[^\]]*\]|["'`][^"'`]*["'`])/g;
+const GLOB = /import\.meta\.glob\s*(?:<[^>]*>\s*)?\(\s*(\[[^\]]*\]|["'`][^"'`]*["'`])/g;
 
 /** A written-out string. */
 const LITERAL = /["'`]([^"'`]*)["'`]/g;
@@ -189,6 +192,7 @@ describe("the game's boundary", () => {
                 "./ignored.ts": 'const m = import(/* @vite-ignore */ "../store");',
                 "./options.ts": 'const m = import("../store", { with: {} });',
                 "./long.ts": 'const m = import(\n    "../store",\n);',
+                "./comments.ts": 'const m = import(/* a *//* b */ "../store");',
                 "./address.ts": 'const w = new URL("../worker.ts", import.meta.url);',
                 "./fine.test.ts": 'import { it } from "vitest";\nimport { step } from "./world";',
                 "./fine.ts": 'const art = new URL("./art.png", import.meta.url);',
@@ -203,8 +207,19 @@ describe("the game's boundary", () => {
             "./ignored.ts takes ../store",
             "./options.ts takes ../store",
             "./long.ts takes ../store",
+            "./comments.ts takes ../store",
             "./address.ts takes ../worker.ts",
         ]);
+    });
+
+    it("reads a long run of comments, and an unclosed one, in linear time", () => {
+        const run = "/**/".repeat(20_000);
+        expect(takes(`import(${run}"../store")`)).toEqual([
+            { specifier: "../store", how: "dynamic" },
+        ]);
+        expect(takes(`import(${"/**//**/".repeat(10_000)}`)).toEqual([]);
+        expect(takes(`import(/* ${"*".repeat(20_000)}`)).toEqual([]);
+        expect(globPatterns(`import.meta.glob${" ".repeat(20_000)}`)).toEqual([]);
     });
 
     it("catches the app taking a game file other than lazily through the index", () => {
