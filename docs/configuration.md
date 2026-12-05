@@ -140,7 +140,9 @@ or could not be; the branches Swarmed made for removed tasks and kept; stale wor
 are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
 folder is gone; snapshots; and the checkpoints of tasks that are gone, which a removal cut short
 can leave. Storage and activity shows what the worktrees of tasks put away take up together, in
-a line apart from the others.
+a line apart from the others, under **Storage by worktree**: like the cost of each model under
+**By model**, that list is folded when the settings open, its line showing how many there are
+and their total.
 Each kind's button lists exactly what it deletes and asks first. A branch with commits on
 neither its base nor a remote, or a folder or a task put away with changes never committed, is
 listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
