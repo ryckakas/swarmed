@@ -97,6 +97,8 @@ into one feature's details has them moved to that module.
   `Error::NoRepository`.
 - **What a task keeps on disk** goes with its removal, counts in `usage.rs`, and is listed by
   `cleanup.rs` once its task is gone, as browser profiles and checkpoints are.
+- **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
+  it only through its `index.ts`, loaded lazily (`game/boundary.test.ts`).
 
 ### Data and compatibility
 
