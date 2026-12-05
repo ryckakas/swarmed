@@ -62,12 +62,10 @@ struct RawListed {
 
 /// Reads what `gh pr list --json` printed, the latest changed first, and of two changed at
 /// the same moment the newer, their checks not yet counted; and the repository their
-/// addresses name, if they name one.
+/// addresses name, from the first that names one.
 pub(super) fn listed(json: &str) -> Result<(Vec<ReviewListEntry>, Option<GitHubRepo>)> {
     let raw: Vec<RawListed> = serde_json::from_str(json)?;
-    let repo = raw
-        .first()
-        .and_then(|raw| GitHubRepo::of_pull_url(&raw.url));
+    let repo = raw.iter().find_map(|raw| GitHubRepo::of_pull_url(&raw.url));
     let mut pulls: Vec<ReviewListEntry> = raw
         .into_iter()
         .map(|raw| ReviewListEntry {
@@ -576,16 +574,16 @@ mod tests {
     #[test]
     fn a_list_is_read_and_put_in_order() {
         let printed = r#"[
+            {"number": 15, "title": "wip", "author": null, "headRefName": "wip",
+             "baseRefName": "main", "isDraft": true, "reviewDecision": "",
+             "updatedAt": "2026-12-03T10:00:00Z", "url": null},
             {"number": 12, "title": "feat: export", "author": {"login": "ada", "is_bot": false},
              "headRefName": "export", "baseRefName": "main", "isDraft": false,
              "reviewDecision": "REVIEW_REQUIRED", "updatedAt": "2026-12-01T10:00:00Z",
-             "url": "https://ghe.example/team/api/pull/12"},
-            {"number": 15, "title": "wip", "author": null, "headRefName": "wip",
-             "baseRefName": "main", "isDraft": true, "reviewDecision": "",
-             "updatedAt": "2026-12-03T10:00:00Z", "url": null}
+             "url": "https://ghe.example/team/api/pull/12"}
         ]"#;
         let (pulls, repo) = listed(printed).expect("parses");
-        let repo = repo.expect("named by the first one's address");
+        let repo = repo.expect("named by an address, though the first gives none");
         assert_eq!(
             (repo.host.as_str(), repo.owner.as_str(), repo.name.as_str()),
             ("ghe.example", "team", "api")
