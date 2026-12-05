@@ -699,7 +699,8 @@ async fn snapshot(core: &Core, command: SnapshotCommand) -> Result<()> {
 
 /// Prints the sessions' turns added up, one day, task, agent and model to a line.
 fn analytics(core: &Core) -> Result<()> {
-    say("day\tproject\ttask\tagent\tmodel\tturns\tfailed\tusd\tpriced\tseconds");
+    // `priced` comes last, so that what reads the columns by place still finds the others.
+    say("day\tproject\ttask\tagent\tmodel\tturns\tfailed\tusd\tseconds\tpriced");
     for stats in core.analytics()? {
         say(&format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\t{}",
@@ -711,8 +712,8 @@ fn analytics(core: &Core) -> Result<()> {
             stats.turns,
             stats.failed,
             stats.usd,
-            stats.priced,
-            stats.duration_ms / 1000
+            stats.duration_ms / 1000,
+            stats.priced
         ));
     }
     Ok(())
