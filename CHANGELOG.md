@@ -15,28 +15,31 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.20] - 2026-12-05
+
 ### Changed
 
-- **A second round of polish across the window.** Every dialog has a quieter head with an icon
-  where it helps and a footer a step down. A pull request's checks come by workflow, a build
-  matrix as tiles, with filters and a find box once unfolded, and its Guide, Merge… and Put away
-  share one row. A session's head says what it left running apart from its status, your messages
-  have Copy, a tool run says Done, and code blocks name their language. New task lists your saved
-  prompts, the repository's open issues and the sessions to pick up. The issues dialog filters
-  with one press and colours labels by meaning. Questions show their steps and your answers so
-  far, and the merge dialog asks when and how to merge in one place. Awaiting you lets you allow a
-  plain request without opening the session. Rewind shows the whole message and the turns that
-  go with it. The settings have their menu in groups with Find a setting. Storage and activity is
-  in five parts, and schedules and watches are easier to scan.
-- **The session view and the task panel, polished.** Under a session's title, how it is doing,
-  its agent and the menus for its role, whom it works for and cloning it sit in one row of chips.
-  A permission request is a card, with the question beside a shield, Allow first and each
-  button's shortcut on it. The task panel holds its parts in cards: the stack with your actions,
-  committing with comparing, and the pull request with putting the task away. A pull request
-  shows its review as a chip and its checks as counts over a bar, and a failed check is set apart
-  with a way to send it to the agent and one to open its log. Checks still running are drawn in
-  blue, the colour of work going on, in the sidebar's badge too, which also shows a mark for how
-  its checks stand. The sidebar's New task button shows its shortcut, and its foot has icons.
+- **The session view, the sidebar and the task panel, redesigned.** Under a session's title, how
+  it is doing, what it left running, its agent and the menus for its role, whom it works for and
+  cloning it sit in one row of chips. A permission request is a card, with the question beside a
+  shield, Allow first, and the shortcuts on Allow and Deny. Your messages have Copy, a finished
+  tool run says Done, and code blocks name their language. The task panel holds its parts in
+  cards: your actions with the stack, committing with comparing, and the pull request with
+  putting the task away. A pull request shows its review as a chip and its checks as counts over
+  a bar; unfolded, they come by workflow, a build matrix as tiles, with filters, and a find box
+  when there are many. A failed check is set apart, with a way to send it to the session and one
+  to open its log, and Guide, Merge… and Put away share one row. Checks still running are drawn
+  in blue, the colour of work going on, in the sidebar's badge too, which also shows a mark for
+  how its checks stand. The sidebar's New task button shows its shortcut, and its foot has icons.
+- **Dialogs and the settings, redesigned.** Every dialog has a roomier head, with an icon where it
+  helps, and its buttons in a footer set apart. New task lists your saved prompts, the
+  repository's open issues and the sessions to pick up where you left off. The issues dialog
+  filters with one press and colours labels by meaning. A question shows its steps and your
+  answers so far, and the merge dialog asks when and how to merge in one place. The inbox (⌘I)
+  says what each session asks, and allows a plain tool request from its card, with Allow or ⌘↩,
+  without opening the session. Rewind shows the whole message and the turns that go with it. The
+  settings have their menu in groups, with Find a setting, Storage and activity is in five parts,
+  and schedules and watches are easier to scan.
 - **The task panel's top scrolls when it is taller than the window**, with a pull request's
   checks unfolded in a short one, so that putting the task away and the tabs below stay in reach.
 
@@ -48,11 +51,15 @@ notice adds its line under Unreleased.
   answers in a second or two, and if only that fails, the pull requests are listed with a line
   saying why their checks are missing. A list's counts leave out cancelled runs and count every
   attempt of the others, so a check run again after failing still shows its failure there; a
-  pull request you open shows each check as it stands.
+  pull request you open shows each check as it stands. `swarmed pr list` prints the same counts
+  in a last column, and says why when they could not be counted.
 - **Pull request lists hold the 50 latest changed.** A list asked GitHub for the 50 newest
   opened and only then put the latest changed first, so in a repository with more than 50 open
   pull requests, an older one that changed today could be missing. Review requested, Mine and
   All open, in the window and in `swarmed pr list`, now each hold the 50 that changed last.
+- **Numbered lists show numbers past 9 whole.** A numbered list in an agent's reply, or in other
+  text Swarmed formats, left room for one digit, so numbers of two digits or more were cut at its
+  edge: "19." showed as "l9.". A list now has room for its widest number, past 99 too.
 
 ## [0.4.19] - 2026-12-05
 
@@ -1544,7 +1551,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.19...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.20...HEAD
+[0.4.20]: https://github.com/ryckakas/swarmed/compare/v0.4.19...v0.4.20
 [0.4.19]: https://github.com/ryckakas/swarmed/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/ryckakas/swarmed/compare/v0.4.17...v0.4.18
 [0.4.17]: https://github.com/ryckakas/swarmed/compare/v0.4.16...v0.4.17
