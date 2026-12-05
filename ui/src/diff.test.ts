@@ -196,6 +196,10 @@ describe("splitDiff on the diff the core's guides are tested with", () => {
         ]);
     });
 
+    it("is read as it is written, its context lines of a single space kept", () => {
+        expect(sharedFixture.split("\n").filter((line) => line === " ")).toHaveLength(4);
+    });
+
     it("gives each file its own part, which joined are the whole diff", () => {
         const files = splitDiff(sharedFixture);
         expect(files.map((file) => file.text).join("\n")).toBe(sharedFixture.replace(/\n+$/, ""));

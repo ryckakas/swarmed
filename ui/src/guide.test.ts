@@ -295,6 +295,26 @@ describe("stopMessage", () => {
         );
     });
 
+    it("is the stop's own words alone when the core dropped every place it named", () => {
+        const message = stopMessage(pull, 0, stop({ title: "Nothing else", places: [] }), diffs);
+        expect(message.split("\n").slice(-3)).toEqual([
+            "> Nothing else",
+            ">",
+            "> Read this first.",
+        ]);
+        expect(stopFiles(stop({ places: [] }))).toEqual([]);
+    });
+
+    it("names a place of one line by that line", () => {
+        const message = stopMessage(
+            pull,
+            0,
+            stop({ places: [{ path: "src/a.ts", lines: { from: 16, to: 16 } }] }),
+            diffs,
+        );
+        expect(message.split("\n").slice(-3)).toEqual(["src/a.ts:16", "    -old15", "    +new16"]);
+    });
+
     it("gives a whole file's lines, and says where its diff is not there", () => {
         const message = stopMessage(
             pull,

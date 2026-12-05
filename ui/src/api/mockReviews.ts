@@ -14,7 +14,7 @@
 // limit and the cut said. #433, #434 and #412 have none until Write a guide, which takes
 // `WRITES_IN` and writes it on the head as it is then, by the agent and model of the settings:
 // #433's has a stop to look closely at, a lockfile among the mechanical changes and a file not
-// covered. A guide written before a `moved` review is out of date once the pull request is read
+// covered; #412's a stop whose every place the core dropped, drawn with its words alone. A guide written before a `moved` review is out of date once the pull request is read
 // again. #93's cannot be written, since GitHub would not give its diff, and says so.
 
 import type { Api } from "./client";
@@ -573,6 +573,13 @@ const GUIDE_TEXTS: Record<string, GuideText> = {
                 "`afterLogin` sends the user home when `next` starts with `/login`. Only that prefix is checked: `/LOGIN` still loops, as the thread on line 3 says.",
                 [{ path: "src/auth/login.ts", lines: { from: 1, to: 4 } }],
                 true,
+            ),
+            // Its only place named a file the pull request does not change, which the core
+            // dropped: the stop is drawn with its words alone.
+            stopAt(
+                "Nothing else reads it",
+                "`afterLogin` is called from the login form alone, so no other page changes with it.",
+                [],
             ),
             stopAt("A test for the loop", "One case: a `next` that is the login page itself.", [
                 { path: "test/redirect.test.ts", lines: null },
