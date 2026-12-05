@@ -192,7 +192,7 @@ function broodPixel(x: number, y: number): string {
         return "y";
     }
     if (head) {
-        return x < 8 && Math.abs(y - 19.5) < 2 ? "k" : headShade(x, y);
+        return x < 4 && Math.abs(y - 19.5) < 1 ? "k" : headShade(x, y);
     }
     if (sac) {
         return sacShade(x, y);

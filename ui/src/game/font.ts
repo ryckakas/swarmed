@@ -2,12 +2,14 @@
  * The game's 3×5 bitmap font, as rows of `#`, and drawing text with it.
  *
  * Only capitals, digits and the few signs the screens use are drawn; `text.ts` holds every word
- * the screens write, and a test holds the two together. Each colour used is baked once into a
- * strip of glyphs, then text is copied from the strip, scaled up without smoothing.
+ * the screens write, and a test holds the two together. Glyphs are 3 wide, but for M and W: in
+ * three columns they read as H, which made the title say "SHARMED", so they take five. Each
+ * colour used is baked once into a strip of glyphs, one cell each, then text is copied from the
+ * strip, scaled up without smoothing.
  */
 
-/** A glyph's size and the gap after it, in font pixels. */
-export const GLYPH = { width: 3, height: 5, gap: 1 } as const;
+/** A glyph's height, the widest one's width (a strip's cell) and the gap after each. */
+export const GLYPH = { height: 5, cell: 5, gap: 1 } as const;
 
 /** Every glyph, by its character. */
 export const FONT: Readonly<Record<string, readonly string[]>> = {
@@ -23,7 +25,7 @@ export const FONT: Readonly<Record<string, readonly string[]>> = {
     J: ["..#", "..#", "..#", "#.#", ".#."],
     K: ["#.#", "#.#", "##.", "#.#", "#.#"],
     L: ["#..", "#..", "#..", "#..", "###"],
-    M: ["#.#", "###", "###", "#.#", "#.#"],
+    M: ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
     N: ["##.", "#.#", "#.#", "#.#", "#.#"],
     O: [".#.", "#.#", "#.#", "#.#", ".#."],
     P: ["##.", "#.#", "##.", "#..", "#.."],
@@ -33,7 +35,7 @@ export const FONT: Readonly<Record<string, readonly string[]>> = {
     T: ["###", ".#.", ".#.", ".#.", ".#."],
     U: ["#.#", "#.#", "#.#", "#.#", "###"],
     V: ["#.#", "#.#", "#.#", "#.#", ".#."],
-    W: ["#.#", "#.#", "###", "###", "#.#"],
+    W: ["#...#", "#...#", "#.#.#", "#.#.#", ".#.#."],
     X: ["#.#", "#.#", ".#.", "#.#", "#.#"],
     Y: ["#.#", "#.#", ".#.", ".#.", ".#."],
     Z: ["###", "..#", ".#.", "#..", "###"],
@@ -64,9 +66,16 @@ export function hasGlyph(character: string): boolean {
     return Object.hasOwn(FONT, character);
 }
 
+/** How wide `character`'s glyph is, in font pixels; 0 for one the font does not draw. */
+export function glyphWidth(character: string): number {
+    return hasGlyph(character) ? (FONT[character]?.[0]?.length ?? 0) : 0;
+}
+
 /** How wide `text` is at `scale`, without the gap after its last glyph. */
 export function textWidth(text: string, scale: number): number {
-    return Math.max(0, text.length * (GLYPH.width + GLYPH.gap) - GLYPH.gap) * scale;
+    const widths = Array.from(text, (character) => glyphWidth(character) + GLYPH.gap);
+    const total = widths.reduce((sum, width) => sum + width, 0);
+    return Math.max(0, total - GLYPH.gap) * scale;
 }
 
 const strips = new Map<string, HTMLCanvasElement>();
@@ -78,13 +87,13 @@ function stripIn(colour: string): HTMLCanvasElement {
         return kept;
     }
     const canvas = document.createElement("canvas");
-    canvas.width = CHARACTERS.length * GLYPH.width;
+    canvas.width = CHARACTERS.length * GLYPH.cell;
     canvas.height = GLYPH.height;
     const context = canvas.getContext("2d");
     if (context) {
         context.fillStyle = colour;
         for (const [index, character] of CHARACTERS.entries()) {
-            paintGlyph(context, FONT[character] ?? [], index * GLYPH.width);
+            paintGlyph(context, FONT[character] ?? [], index * GLYPH.cell);
         }
     }
     strips.set(colour, canvas);
@@ -114,21 +123,23 @@ export function writeText(
     const width = textWidth(text, scale);
     const offset = { left: 0, centre: width / 2, right: width }[place.align ?? "left"];
     const strip = stripIn(place.colour);
-    const left = Math.round(place.x - offset);
-    for (const [index, character] of Array.from(text).entries()) {
+    let left = Math.round(place.x - offset);
+    for (const character of text) {
         const glyph = CHARACTERS.indexOf(character);
+        const width = glyphWidth(character);
         if (glyph >= 0) {
             context.drawImage(
                 strip,
-                glyph * GLYPH.width,
+                glyph * GLYPH.cell,
                 0,
-                GLYPH.width,
+                width,
                 GLYPH.height,
-                left + index * (GLYPH.width + GLYPH.gap) * scale,
+                left,
                 Math.round(place.y),
-                GLYPH.width * scale,
+                width * scale,
                 GLYPH.height * scale,
             );
         }
+        left += (width + GLYPH.gap) * scale;
     }
 }

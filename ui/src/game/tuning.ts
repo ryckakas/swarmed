@@ -54,7 +54,7 @@ export const LAYOUT = {
 } as const;
 
 /** How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs. */
-export const ANIMATION = { blink: 10, flicker: 20, legs: 8, starTwinkle: 2 } as const;
+export const ANIMATION = { blink: 10, flicker: 20, legs: 8 } as const;
 
 /** The hero: size, speed, health pips and how long a hit leaves it untouchable. */
 export const HERO = {

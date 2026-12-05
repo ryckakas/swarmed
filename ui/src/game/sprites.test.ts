@@ -53,13 +53,17 @@ describe("sprites", () => {
 });
 
 describe("font", () => {
-    it("has glyphs of 3×5 in # and . only", () => {
+    it("has glyphs 5 high, 3 wide or a cell wide, in # and . only", () => {
         for (const [character, rows] of Object.entries(FONT)) {
             expect(rows, character).toHaveLength(GLYPH.height);
+            const width = rows[0]?.length ?? 0;
+            expect([3, GLYPH.cell], character).toContain(width);
             for (const row of rows) {
-                expect(row, character).toMatch(/^[#.]{3}$/);
+                expect(row, character).toMatch(new RegExp(`^[#.]{${width}}$`));
             }
         }
+        expect(textWidth("MW", 1)).toBe(GLYPH.cell * 2 + GLYPH.gap);
+        expect(textWidth("AB", 2)).toBe((3 * 2 + GLYPH.gap) * 2);
     });
 
     it("has every glyph the screens write", () => {

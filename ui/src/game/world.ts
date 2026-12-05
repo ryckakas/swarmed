@@ -12,10 +12,11 @@
  * Enter carries on into bigger levels. No pips left is game over.
  *
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
- * change at all, and only the player resumes it (P, Enter, Space or a click), never anything else.
+ * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
+ * else.
  */
 
-import { angerOf, moveBoss, newBoss } from "./boss";
+import { moveBoss, newBoss } from "./boss";
 import { enemyFrom, escaped, moveEnemy, pointsFor, sizeOf } from "./enemies";
 import type { Action, Input } from "./input";
 import { applyPickup, dropKind, drops } from "./pickups";
@@ -416,9 +417,4 @@ export function overlaps(
 
 function clamp(value: number, low: number, high: number): number {
     return Math.max(low, Math.min(high, value));
-}
-
-/** How angry the boss on screen is, from 0 to 2, or null with none. */
-export function bossAnger(world: World): number | null {
-    return world.boss ? angerOf(world.boss) : null;
 }
