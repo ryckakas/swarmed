@@ -254,7 +254,11 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     },
     { keys: "enter", label: "Choose the highlighted entry of a menu you search by typing" },
     { keys: "arrowright", label: "Next choice in a row of choices, such as the text size" },
+    { keys: "arrowdown", label: "Next choice in a row of choices, as → does" },
     { keys: "arrowleft", label: "Previous choice in a row of choices" },
+    { keys: "arrowup", label: "Previous choice in a row of choices, as ← does" },
+    { keys: "home", label: "First choice in a row of choices" },
+    { keys: "end", label: "Last choice in a row of choices" },
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
 ];
 
