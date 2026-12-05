@@ -92,7 +92,7 @@ class Play implements Game, EventListenerObject {
     }
 
     handleEvent(event: Event): void {
-        if (event instanceof KeyboardEvent) {
+        if (isKey(event)) {
             this.onKey(event);
             return;
         }
@@ -196,4 +196,9 @@ class Play implements Game, EventListenerObject {
             saveBest(this.kept);
         }
     }
+}
+
+/** Whether `event` is a key's, told by its type: `KeyboardEvent` is not defined outside a page. */
+function isKey(event: Event): event is KeyboardEvent {
+    return event.type === "keydown" || event.type === "keyup";
 }
