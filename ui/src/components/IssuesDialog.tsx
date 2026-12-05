@@ -108,7 +108,7 @@ function Issues({ target }: { target: IssuesTarget }) {
                     />
                 </section>
                 <section className="issues-detail" aria-live="polite">
-                    <IssueShown picked={picked} detail={detail} />
+                    <IssueShown picked={picked} chosen={chosen} detail={detail} />
                 </section>
             </div>
         </Dialog>
@@ -313,18 +313,26 @@ function IssueTask({ task }: { task: Task }) {
 }
 
 /** The issue picked, read whole, or why it is not shown yet. */
-function IssueShown({ picked, detail }: { picked: number | null; detail: IssueRead }) {
+function IssueShown(props: {
+    picked: number | null;
+    chosen: Pick<Issue, "url"> | null;
+    detail: IssueRead;
+}) {
+    const { picked, chosen, detail } = props;
     if (picked === null) {
         return <p className="issues-note">Pick an issue to read it here.</p>;
     }
-    if (detail === null) {
-        return <p className="issues-note">Reading #{picked}…</p>;
-    }
-    if (typeof detail === "string") {
+    // Until it is read, or where it cannot be, the list's address still opens it on GitHub.
+    if (detail === null || typeof detail === "string") {
         return (
-            <p className="issues-note">
-                #{picked} could not be read: {detail}
-            </p>
+            <div className="issue-unread">
+                <p className="issues-note">
+                    {detail === null
+                        ? `Reading #${picked}…`
+                        : `#${picked} could not be read: ${detail}`}
+                </p>
+                {chosen && <GitHubLink url={chosen.url} />}
+            </div>
         );
     }
     // A key per issue, so each one opens formatted, whatever the one before was shown as.
@@ -406,7 +414,6 @@ function TextChoice({ source, onSource }: { source: boolean; onSource(source: bo
  * and whom it is assigned to, with a way to open it on GitHub.
  */
 function IssueHead({ detail }: { detail: IssueDetail }) {
-    const report = useStore((state) => state.report);
     const now = Date.now() / 1000;
     const changed = ageOf(detail.updated_at, now);
     const open = detail.state === "open";
@@ -429,20 +436,28 @@ function IssueHead({ detail }: { detail: IssueDetail }) {
                     <span>· assigned to {detail.assignees.join(", ")}</span>
                 )}
                 <span className="issue-detail-links">
-                    <button
-                        type="button"
-                        className="issue-link"
-                        title={`Opens ${detail.url}`}
-                        onClick={() => api.openLink(detail.url).catch(report)}
-                    >
-                        On GitHub
-                        <svg viewBox="0 0 16 16" aria-hidden="true">
-                            <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5" />
-                        </svg>
-                    </button>
+                    <GitHubLink url={detail.url} />
                 </span>
             </div>
         </header>
+    );
+}
+
+/** Opens an issue on GitHub, in the browser. */
+function GitHubLink({ url }: { url: string }) {
+    const report = useStore((state) => state.report);
+    return (
+        <button
+            type="button"
+            className="issue-link"
+            title={`Opens ${url}`}
+            onClick={() => api.openLink(url).catch(report)}
+        >
+            On GitHub
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5" />
+            </svg>
+        </button>
     );
 }
 
