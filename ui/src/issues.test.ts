@@ -197,7 +197,7 @@ describe("issueTasks", () => {
         tasks: [task("shop-142", 142), task("old-142", 142, true), task("other", 7)],
     } as Project;
 
-    it("finds the tasks started for an issue, leaving out those put away", () => {
+    it("finds the tasks started for an issue, leaving out removed ones", () => {
         expect(issueTasks(project, 142).map((one) => one.name)).toEqual(["shop-142"]);
         expect(issueTasks(project, 1)).toEqual([]);
         expect(issueTasks(undefined, 142)).toEqual([]);

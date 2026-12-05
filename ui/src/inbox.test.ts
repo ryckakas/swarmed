@@ -11,8 +11,12 @@ const session = (
     unread = false,
     snoozedUntil = null as number | null,
 ) => ({ id, status, unread, title: `s${id}`, snoozed_until: snoozedUntil }) as Session;
-const task = (name: string, sessions: Session[], archived = false) =>
-    ({ name, sessions, archived }) as Task;
+const task = (
+    name: string,
+    sessions: Session[],
+    archived = false,
+    doneAt = null as number | null,
+) => ({ name, sessions, archived, done_at: doneAt }) as Task;
 const project = (name: string, tasks: Task[]) => ({ name, tasks }) as Project;
 
 describe("inbox", () => {
@@ -77,6 +81,7 @@ describe("pickUpSessions", () => {
         ]),
         project("fsum", [
             task("two", [session(5, "idle", false, later), session(6, "idle", true)]),
+            task("done", [session(7, "idle")], false, NOW / 1000 - 3600),
         ]),
     ];
     const ids = (limit: number) =>
@@ -90,9 +95,10 @@ describe("pickUpSessions", () => {
         });
     });
 
-    it("leaves out snoozed sessions and tasks put away, and stops at the limit", () => {
+    it("leaves out snoozed sessions, and removed tasks and those put away, and stops at the limit", () => {
         expect(ids(10)).not.toContain(4);
         expect(ids(10)).not.toContain(5);
+        expect(ids(10)).not.toContain(7);
         expect(ids(3)).toEqual([3, 6, 1]);
     });
 });

@@ -184,8 +184,8 @@ export function authorLetter(author: string): string {
 }
 
 /**
- * The tasks of `project` started for issue `number`, which the issue's row names: those put
- * away left out.
+ * The tasks of `project` started for issue `number`, which the issue's row names: removed ones
+ * left out, and those put away kept, as the work done for it.
  */
 export function issueTasks(project: Project | undefined, number: number): Task[] {
     return project?.tasks.filter((task) => task.issue === number && !task.archived) ?? [];
