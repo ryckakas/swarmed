@@ -2334,6 +2334,11 @@ code {
     color: var(--faint);
 }
 
+/* In a dialog, on the panel colour itself, a step down. */
+.dialog :is(.diff-hunk, .diff-note) {
+    background: var(--dusk);
+}
+
 .main {
     display: flex;
     flex-direction: column;
@@ -6371,6 +6376,10 @@ code {
     overflow: hidden;
 }
 
+.dialog .code-block {
+    background: var(--dusk);
+}
+
 .code-caption {
     display: flex;
     align-items: center;
@@ -10143,7 +10152,7 @@ code {
 
 .search-hit:hover,
 .search-hit:focus-visible {
-    background: var(--panel);
+    background: var(--raised);
 }
 
 .search-hit-head {
@@ -11144,7 +11153,7 @@ button.issue-task:focus-visible {
 
 .compare-file:hover,
 .compare-file[aria-expanded="true"] {
-    background: var(--panel);
+    background: var(--raised);
 }
 
 .compare-cell {
@@ -11595,7 +11604,7 @@ button.issue-task:focus-visible {
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
     color: var(--text);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
@@ -12205,6 +12214,14 @@ kbd {
     text-align: center;
 }
 
+/*
+ * Dialogs stand on the panel colour, which kbd, code and diffs take elsewhere: there they take a
+ * step of their own, so that they do not vanish into the dialog.
+ */
+.dialog kbd {
+    background: var(--raised);
+}
+
 /* Keys said quietly: the inbox's and a question card's line of keys, and beside an option. */
 .inbox-keys kbd,
 .question-option kbd,
@@ -12237,7 +12254,7 @@ kbd {
     padding: 5px var(--space-2);
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--panel);
+    background: var(--dusk);
     color: var(--text);
     font: inherit;
     user-select: text;
@@ -12309,7 +12326,7 @@ kbd {
     padding: var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
 }
 
 .mcp-form .key-row {
@@ -12454,7 +12471,7 @@ kbd {
     padding: var(--space-3);
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--panel);
+    background: var(--dusk);
 }
 
 .builtin-mcp-body {
@@ -13492,6 +13509,16 @@ kbd {
 .activity-table th:first-child,
 .activity-table td:nth-child(2) {
     text-align: left;
+}
+
+/* A table in a dialog, as an issue's, stands on the panel colour: its head and stripes a step
+   down from it. */
+.dialog .prose th {
+    background: var(--dusk);
+}
+
+.dialog .prose tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--dusk) 55%, transparent);
 }
 
 /* An agent in the settings: what it is, its state, and the models it offers. */
