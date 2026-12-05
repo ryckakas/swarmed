@@ -26,6 +26,14 @@ notice adds its line under Unreleased.
   that work for its own, while one of those is pinned. The buttons that would do it are off and
   say to unpin first, and a refusal leaves every agent and stack running as it was.
 
+### Changed
+
+- **Storage and activity lists models and worktrees folded.** In Settings, the cost of each
+  model and the size of each worktree are each folded under one line, closed whenever the
+  settings open, so the totals, the chart and the other figures read first. The worktrees' line
+  still says how many there are and what they take up together. Click a line, or press Enter or
+  Space on it, to open its list.
+
 ### Fixed
 
 - **A clean-up shows how it goes, and cannot be started twice.** Clean up in Settings now says

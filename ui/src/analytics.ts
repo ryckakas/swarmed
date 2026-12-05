@@ -117,6 +117,17 @@ export function byModel(stats: TurnStats[], days: string[]): ModelRow[] {
     return [...rows.values()].sort((a, b) => b.usd - a.usd || b.turns - a.turns);
 }
 
+/**
+ * What the line folding the model table says of it: how many models the rows name, each once
+ * however many agents ran it ("3 models"), or the one model's name, which the chart has no key
+ * for.
+ */
+export function modelsDetail(rows: ModelRow[], terms: { models: string }): string {
+    const models = [...new Set(rows.map((row) => row.model))];
+    const [only] = models;
+    return models.length === 1 && only !== undefined ? only : `${models.length} ${terms.models}`;
+}
+
 /** A round number at or above `max` for the top of the axis, so its ticks read easily. */
 export function axisTop(max: number): number {
     if (max <= 0) {
