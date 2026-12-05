@@ -197,20 +197,6 @@ export function checksMatching(
 
 const rank = (outcome: Check["outcome"]) => OUTCOME_ORDER.indexOf(outcome);
 
-/**
- * The checks to list: those `checksMatching` keeps, failed ones first, then running ones, each
- * outcome in GitHub's order.
- */
-export function listedChecks(
-    checks: Check[],
-    outcome: Check["outcome"] | null,
-    typed: string,
-): Check[] {
-    const kept = checksMatching(checks, outcome, typed);
-    // Sorting keeps the order of what ranks the same.
-    return [...kept].sort((one, other) => rank(one.outcome) - rank(other.outcome));
-}
-
 /** The worst outcome among `checks`: failed over running over passed over skipped. */
 function worstOf(checks: Check[]): Check["outcome"] {
     return OUTCOME_ORDER.find((outcome) => checks.some((c) => c.outcome === outcome)) ?? "skipped";

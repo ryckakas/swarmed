@@ -8,7 +8,7 @@ import {
     failureSaid,
     groupedChecks,
     groupSaid,
-    listedChecks,
+    itemChecks,
     matrixJob,
     matrixLabels,
     pullChangeSaid,
@@ -188,8 +188,9 @@ describe("the list of checks", () => {
     ];
     const names = (listed: Check[]) => listed.map((one) => one.name);
 
-    it("puts what failed first, then what runs, each as GitHub ordered them", () => {
-        expect(names(listedChecks(checks, null, ""))).toEqual([
+    it("lists what failed first, then what runs, each as GitHub ordered them", () => {
+        const [group] = groupedChecks(checks);
+        expect(names(group?.items.flatMap(itemChecks) ?? [])).toEqual([
             "Unit tests",
             "E2E tests",
             "Browser tests",
@@ -198,15 +199,15 @@ describe("the list of checks", () => {
         ]);
     });
 
-    it("narrows to one outcome, and to names that hold what was typed", () => {
-        expect(names(listedChecks(checks, "failed", ""))).toEqual(["Unit tests", "E2E tests"]);
-        expect(names(listedChecks(checks, null, " TESTS "))).toEqual([
+    it("narrows to one outcome, and to names that hold what was typed, in GitHub's order", () => {
+        expect(names(checksMatching(checks, "failed", ""))).toEqual(["Unit tests", "E2E tests"]);
+        expect(names(checksMatching(checks, null, " TESTS "))).toEqual([
             "Unit tests",
-            "E2E tests",
             "Browser tests",
+            "E2E tests",
         ]);
-        expect(names(listedChecks(checks, "failed", "e2e"))).toEqual(["E2E tests"]);
-        expect(listedChecks(checks, "passed", "deploy")).toEqual([]);
+        expect(names(checksMatching(checks, "failed", "e2e"))).toEqual(["E2E tests"]);
+        expect(checksMatching(checks, "passed", "deploy")).toEqual([]);
     });
 
     it("counts each outcome there is, in the order they are listed", () => {
@@ -226,13 +227,13 @@ describe("the list of checks", () => {
             check("chromium", "passed", "Visual tests"),
             check("Lint", "passed", "CI"),
         ];
-        expect(names(listedChecks(jobs, null, "e2e"))).toEqual([
-            "chromium (2/2)",
+        expect(names(checksMatching(jobs, null, "e2e"))).toEqual([
             "chromium (1/2)",
+            "chromium (2/2)",
         ]);
-        expect(names(listedChecks(jobs, null, "chromium e2e 1/2"))).toEqual(["chromium (1/2)"]);
-        expect(names(listedChecks(jobs, null, "visual"))).toEqual(["chromium"]);
-        expect(listedChecks(jobs, null, "e2e lint")).toEqual([]);
+        expect(names(checksMatching(jobs, null, "chromium e2e 1/2"))).toEqual(["chromium (1/2)"]);
+        expect(names(checksMatching(jobs, null, "visual"))).toEqual(["chromium"]);
+        expect(checksMatching(jobs, null, "e2e lint")).toEqual([]);
     });
 });
 
