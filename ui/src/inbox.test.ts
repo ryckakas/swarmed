@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, Project, Session, Task } from "./api/types";
-import { errorSaid, inbox, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
+import { errorSaid, inbox, inboxKeys, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
 import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
@@ -191,5 +191,15 @@ describe("errorSaid", () => {
         });
         expect(errorSaid([{ type: "exited", code: 0, stderr: "" }])).toBeNull();
         expect(errorSaid([])).toBeNull();
+    });
+});
+
+describe("inboxKeys", () => {
+    it("lists moving and opening, and allowing with the app's own shortcut where a row offers it", () => {
+        expect(inboxKeys(false)).toEqual([
+            { keys: ["↑↓"], does: "move" },
+            { keys: ["↩"], does: "open" },
+        ]);
+        expect(inboxKeys(true).at(-1)).toEqual({ keys: ["⌘↩"], does: "allow a tool request" });
     });
 });

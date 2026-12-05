@@ -2,7 +2,7 @@
 // and what "Find a setting" looks through. Pure, so it can be tested.
 
 import type { Style } from "./api/types";
-import { keyCaps } from "./hotkeys";
+import { type KeyHint, keyCaps } from "./hotkeys";
 import { capitalized, type Words } from "./wording";
 
 /**
@@ -42,9 +42,14 @@ export function shownTabs(style: Style | undefined): SettingsTab[] {
     return SETTINGS_TABS.map(([id]) => id).filter((id) => id !== "dictionary" || style !== "plain");
 }
 
-/** What the line under the menu says of its keys, written as the shortcuts list writes keys. */
-export function tabKeysSaid(): string {
-    return `${[...keyCaps("arrowup"), ...keyCaps("arrowdown")].join(" ")} move between tabs`;
+/** The keys the line under the menu lists, written as the shortcuts list writes keys. */
+export function tabKeys(): KeyHint[] {
+    return [
+        {
+            keys: [[...keyCaps("arrowup"), ...keyCaps("arrowdown")].join("")],
+            does: "move between tabs",
+        },
+    ];
 }
 
 /** A tab's name: the style's own where it has one. */

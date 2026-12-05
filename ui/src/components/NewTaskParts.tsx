@@ -10,6 +10,7 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
 import { IssuePaths, IssueRowLine } from "./IssueLabels";
+import { KeyLine } from "./KeyLine";
 import { StatusMark, useStatusLabel } from "./StatusMark";
 
 /** How many issues, and how many sessions to go back to, the screen lists under the box. */
@@ -223,12 +224,8 @@ function PickUpRow({ item }: { item: PlacedSession }) {
 export function NewTaskKeys({ chat }: { chat: boolean }) {
     const words = useWords();
     return (
-        <p className="new-task-keys">
-            {newTaskKeys(words, chat).map(({ caps, label }) => (
-                <span key={label}>
-                    <kbd>{caps.join("")}</kbd> {label}
-                </span>
-            ))}
-        </p>
+        <div className="new-task-keys">
+            <KeyLine hints={newTaskKeys(words, chat)} />
+        </div>
     );
 }

@@ -6,7 +6,7 @@ import {
     settingsIndex,
     shownTabs,
     shownUsageTab,
-    tabKeysSaid,
+    tabKeys,
     tabLabel,
     usageTabs,
 } from "./settingsMenu";
@@ -23,9 +23,9 @@ describe("shownTabs", () => {
     });
 });
 
-describe("tabKeysSaid", () => {
-    it("says which keys move between the tabs, as the shortcuts list writes them", () => {
-        expect(tabKeysSaid()).toBe("↑ ↓ move between tabs");
+describe("tabKeys", () => {
+    it("lists the keys that move between the tabs, as the shortcuts list writes them", () => {
+        expect(tabKeys()).toEqual([{ keys: ["↑↓"], does: "move between tabs" }]);
     });
 });
 

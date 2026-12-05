@@ -2,8 +2,8 @@
 // does to the text already typed, and the keys listed at its foot. Pure, so it can be tested.
 
 import type { Template } from "./api/types";
-import { HOTKEYS, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
-import type { Words } from "./wording";
+import { HOTKEYS, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
+import { uncapitalized, type Words } from "./wording";
 
 /** How many saved prompts stand under the box before "More…" shows the rest. */
 export const PROMPTS_SHOWN = 4;
@@ -42,12 +42,6 @@ function withoutChosen(typed: string, templates: Template[]): string {
     return typed;
 }
 
-/** A key the screen's foot lists, as its caps, and what it does there. */
-export interface KeyHint {
-    caps: string[];
-    label: string;
-}
-
 /** The keys of a shortcut handled where it happens, by what the shortcuts list says it does. */
 function localKeys(label: string): string | null {
     return LOCAL_HOTKEYS.find((hotkey) => hotkey.label === label)?.keys ?? null;
@@ -61,15 +55,14 @@ function localKeys(label: string): string | null {
 export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
     const search = HOTKEYS.find((hotkey) => hotkey.id === "search")?.keys ?? null;
     const listed: [string | null, string][] = [
-        [localKeys("Send the message"), chat ? `new ${words.chat}` : lowerFirst(words.startTask)],
+        [
+            localKeys("Send the message"),
+            chat ? `new ${words.chat}` : uncapitalized(words.startTask),
+        ],
         [localKeys("New line in the message"), "new line"],
-        [search, lowerFirst(words.searchPlaceholder)],
+        [search, uncapitalized(words.searchPlaceholder)],
     ];
-    return listed.flatMap(([keys, label]) =>
-        keys === null ? [] : [{ caps: keyCaps(keys), label }],
+    return listed.flatMap(([keys, does]) =>
+        keys === null ? [] : [{ keys: [keyCaps(keys).join("")], does }],
     );
-}
-
-function lowerFirst(text: string): string {
-    return text.charAt(0).toLowerCase() + text.slice(1);
 }

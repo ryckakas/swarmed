@@ -2,6 +2,7 @@
 // Pure, so it can be tested.
 
 import type { AgentEvent, Project, Session } from "./api/types";
+import { type KeyHint, keyCaps, writtenHotkey } from "./hotkeys";
 import { questionsOf } from "./questions";
 import { snoozed } from "./snooze";
 import { type Item, PLAN_TOOL, summarize, toItems } from "./transcript";
@@ -45,6 +46,20 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
             ),
     );
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
+}
+
+/**
+ * The keys the inbox's footer lists, from the tables of shortcuts: moving and opening, and
+ * allowing only where a row offers it.
+ */
+export function inboxKeys(allows: boolean): KeyHint[] {
+    const moving = {
+        keys: [[...keyCaps("arrowup"), ...keyCaps("arrowdown")].join("")],
+        does: "move",
+    };
+    const opening = { keys: keyCaps("enter"), does: "open" };
+    const allowing = { keys: [writtenHotkey("allow")], does: "allow a tool request" };
+    return allows ? [moving, opening, allowing] : [moving, opening];
 }
 
 /** A session, with the repository and task it belongs to. */

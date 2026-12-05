@@ -258,6 +258,15 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
 ];
 
+/**
+ * One part of a line of keys under something: the keys, each as it is written ("⌘↩"), any one
+ * of which does it, then what they do; words alone where `keys` is empty.
+ */
+export interface KeyHint {
+    keys: string[];
+    does: string;
+}
+
 /** What of a key press decides which shortcut it is. */
 export interface KeyPress {
     key: string;

@@ -6,13 +6,14 @@ import {
     type SettingsTab,
     settingsIndex,
     shownTabs,
-    tabKeysSaid,
+    tabKeys,
     tabLabel,
 } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { FindBox } from "./FindBox";
 import { TerminalIcon } from "./IconButton";
+import { KeyLine } from "./KeyLine";
 
 /** How many settings "Find a setting" lists at most. */
 const MOST_FOUND = 8;
@@ -94,7 +95,9 @@ export function SettingsMenu({ tab }: { tab: SettingsTab }) {
                     </div>
                 ))}
             </div>
-            <p className="settings-menu-keys">{tabKeysSaid()}</p>
+            <div className="settings-menu-keys">
+                <KeyLine hints={tabKeys()} />
+            </div>
         </nav>
     );
 }

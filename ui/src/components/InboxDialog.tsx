@@ -3,11 +3,12 @@ import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
 import type { AgentEvent } from "../api/types";
 import { placeName } from "../chats";
-import { keyCaps, matchHotkey, writtenHotkey } from "../hotkeys";
+import { matchHotkey } from "../hotkeys";
 import {
     errorSaid,
     type InboxItem,
     inbox,
+    inboxKeys,
     requestsSaid,
     type WaitingOn,
     waitingOn,
@@ -17,6 +18,7 @@ import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
 import { Dialog } from "./Dialog";
 import { HighlightDot } from "./Highlight";
+import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
 import { StatusMark } from "./StatusMark";
 
@@ -147,7 +149,7 @@ function Inbox() {
             // With something to deal with, the × and Esc close it; with nothing, its footer
             // would be an empty band, so it holds the way out.
             dismiss={items.length === 0 ? "Close" : null}
-            aside={items.length > 0 && <KeyHints allows={allows} />}
+            aside={items.length > 0 && <KeyLine hints={inboxKeys(allows)} />}
             actions={
                 unread.length > 0 && (
                     <button
@@ -179,26 +181,6 @@ function Inbox() {
             </Group>
             <UnreadGroup items={unread} />
         </Dialog>
-    );
-}
-
-/** Which keys do what, from the tables of shortcuts; allowing only where a row offers it. */
-function KeyHints({ allows }: { allows: boolean }) {
-    const [up, down] = [keyCaps("arrowup"), keyCaps("arrowdown")];
-    return (
-        <span className="inbox-keys">
-            <span>
-                <kbd>{[...up, ...down].join("")}</kbd> move
-            </span>
-            <span>
-                <kbd>{keyCaps("enter")}</kbd> open
-            </span>
-            {allows && (
-                <span>
-                    <kbd>{writtenHotkey("allow")}</kbd> allow a tool request
-                </span>
-            )}
-        </span>
     );
 }
 

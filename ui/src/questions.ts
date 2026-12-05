@@ -1,6 +1,8 @@
 // What an agent asks the user through Claude Code's question tool, and how the answers are
 // chosen with keys. Pure, so it can be tested.
 
+import type { KeyHint } from "./hotkeys";
+
 /** The tool an agent puts questions to the user with. */
 export const QUESTION_TOOL = "AskUserQuestion";
 
@@ -359,12 +361,6 @@ export function enterSends(questions: Question[], asking: Asking, typing: boolea
     return typing
         ? allAnswered(questions, asking)
         : keyed(questions, asking, "Enter").kind === "send";
-}
-
-/** One part of the line of keys under a card: the keys, then what they do; words alone without keys. */
-export interface KeyHint {
-    keys: string[];
-    does: string;
 }
 
 /**

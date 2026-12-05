@@ -7186,10 +7186,21 @@ code {
     opacity: 0.75;
 }
 
-.question-keys {
-    margin-left: auto;
+/* Which keys do what, on one quiet line (`KeyLine.tsx`): the inbox's footer, a question card's,
+   New task's and the settings' menu. */
+.key-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
     color: var(--muted);
     font-size: var(--text-xs);
+}
+
+/* A question card's keys at the far end of its footer. */
+.question-foot .key-line {
+    margin-left: auto;
 }
 
 /* Composer: one rounded box holding the text, the options and a single round button. */
@@ -9578,14 +9589,9 @@ code {
 }
 
 /* The keys that matter here, at the screen's foot. */
-.new-task-keys {
-    display: flex;
-    flex-wrap: wrap;
+/* New task's keys, centred under all else. */
+.new-task-keys .key-line {
     justify-content: center;
-    gap: var(--space-2) var(--space-4);
-    margin: 0;
-    color: var(--muted);
-    font-size: var(--text-xs);
 }
 
 .agent-notice {
@@ -10116,13 +10122,6 @@ code {
 }
 
 /* Which keys do what, at the footer's start. */
-.inbox-keys {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    color: var(--muted);
-    font-size: var(--text-xs);
-}
 
 /* Search across conversations: a box over what it found. */
 .search-box {
@@ -11720,10 +11719,7 @@ button.issue-task:focus-visible {
 }
 
 .settings-menu-keys {
-    margin: 0;
     padding: 0 var(--space-2);
-    color: var(--muted);
-    font-size: var(--text-xs);
 }
 
 /* Find a setting, and under it while something is typed, what it found. */
@@ -12222,10 +12218,9 @@ kbd {
     background: var(--raised);
 }
 
-/* Keys said quietly: the inbox's and a question card's line of keys, and beside an option. */
-.inbox-keys kbd,
-.question-option kbd,
-.question-keys kbd {
+/* Keys said quietly: in a line of keys, and beside a question's option. */
+.key-line kbd,
+.question-option kbd {
     flex: none;
     min-width: 0;
     padding: 0 var(--space-1);
