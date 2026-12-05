@@ -142,6 +142,8 @@ export function SessionPane() {
                         <ProviderMark icon={iconForAgent(session.agent)} />
                         {agentName(session.agent)}
                     </p>
+                    {/* What the session is, apart from what can be changed about it. */}
+                    <span className="session-meta-rule" aria-hidden="true" />
                     <SessionRole session={session} />
                     <WorksForPicker session={session} />
                     {!session.interactive && <CloneTo session={session} />}

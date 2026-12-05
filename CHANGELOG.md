@@ -15,6 +15,20 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **The session view and the task panel, polished.** Under a session's title, how it is doing,
+  its agent and the menus for its role, whom it works for and cloning it sit in one row of chips.
+  A permission request is a card, with the question beside a shield, Allow first and each
+  button's shortcut on it. The task panel holds its parts in cards: the stack with your actions,
+  committing with comparing, and the pull request with putting the task away. A pull request
+  shows its review as a chip and its checks as counts over a bar, and a failed check is set apart
+  with a way to send it to the agent and one to open its log. Checks still running are drawn in
+  blue, the colour of work going on, in the sidebar's badge too, which also shows a mark for how
+  its checks stand. The sidebar's New task button shows its shortcut, and its foot has icons.
+- **The task panel's top scrolls when it is taller than the window**, with a pull request's
+  checks unfolded in a short one, so that putting the task away and the tabs below stay in reach.
+
 ### Fixed
 
 - **Pull request lists load in repositories with many checks.** With dozens of checks on each

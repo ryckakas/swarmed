@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Check, Project, Pull } from "./api/types";
 import {
+    checksBar,
     checksSummary,
     countsInOrder,
+    failureSaid,
     listedChecks,
     pullChangeSaid,
+    pullMark,
     pullState,
     pullsOf,
     pullTone,
     pullTooltip,
+    reviewSaid,
     withMessage,
 } from "./pulls";
 
@@ -45,6 +49,54 @@ describe("pullTone", () => {
         expect(pullTone(pull([passed, check("b", "skipped")]))).toBe("passed");
         expect(pullTone(pull([]))).toBe("none");
         expect(pullTone(pull([check("b", "skipped")]))).toBe("none");
+    });
+});
+
+describe("reviewSaid", () => {
+    it("says what the reviewers decided as a chip does, whatever GitHub's case", () => {
+        expect(reviewSaid("review_required")).toBe("Review required");
+        expect(reviewSaid("CHANGES_REQUESTED")).toBe("Changes requested");
+        expect(reviewSaid("approved")).toBe("Approved");
+    });
+});
+
+describe("failureSaid", () => {
+    it("names the one check that failed, and counts them when more did", () => {
+        expect(failureSaid([check("Unit tests", "failed")])).toBe("Unit tests failed");
+        expect(failureSaid([check("a", "failed"), check("b", "failed")])).toBe("2 checks failed");
+    });
+});
+
+describe("checksBar", () => {
+    it("cuts the bar from what passed to what was skipped, leaving out what none came to", () => {
+        const checks = [
+            check("a", "running"),
+            check("b", "passed"),
+            check("c", "skipped"),
+            check("d", "passed"),
+        ];
+        expect(checksBar(checks)).toEqual([
+            ["passed", 2],
+            ["running", 1],
+            ["skipped", 1],
+        ]);
+        expect(checksBar([])).toEqual([]);
+    });
+});
+
+describe("pullMark", () => {
+    it("marks a merged one merged whatever its checks, and an open one by its checks", () => {
+        const failed = check("a", "failed");
+        expect(pullMark(pull([failed], { state: "merged" }))).toBe("merged");
+        expect(pullMark(pull([failed]))).toBe("failed");
+        expect(pullMark(pull([check("a", "running")]))).toBe("running");
+        expect(pullMark(pull([check("a", "passed")]))).toBe("passed");
+    });
+
+    it("marks nothing on a closed one, or on an open one with no checks that count", () => {
+        expect(pullMark(pull([check("a", "passed")], { state: "closed" }))).toBeNull();
+        expect(pullMark(pull([]))).toBeNull();
+        expect(pullMark(pull([check("a", "skipped")]))).toBeNull();
     });
 });
 

@@ -1,16 +1,21 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api } from "../api";
 import type { Check, Pull, Task } from "../api/types";
 import { mergeable } from "../merging";
 import {
     CHECKS_SEARCHED_FROM,
+    checksBar,
     checksSummary,
     countsInOrder,
     failedChecks,
+    failureSaid,
     listedChecks,
+    type PullMark,
+    pullMark,
     pullState,
     pullTone,
     pullTooltip,
+    reviewSaid,
 } from "../pulls";
 import { useStore } from "../store";
 import { usePull, useReadPullOnce } from "../usePull";
@@ -39,12 +44,39 @@ export function PullBadge({ project, task }: { project: string; task: Task }) {
             aria-label={pullTooltip(pull, words)}
             onClick={() => api.taskPullOpen(project, task.name, null).catch(report)}
         >
+            <PullMarkIcon mark={pullMark(pull)} />
             {/* Left out in a narrow sidebar, where the number alone stands for it (#500). */}
             <span className="pull-hash">#</span>
             {pull.number}
         </button>
     );
 }
+
+/** The shape beside a pull request's number: a merge, a cross, a turning arc or a tick. */
+function PullMarkIcon({ mark }: { mark: PullMark | null }) {
+    if (mark === null) {
+        return null;
+    }
+    return (
+        <svg className="pull-mark" data-mark={mark} viewBox="0 0 16 16" aria-hidden="true">
+            {PULL_MARKS[mark]}
+        </svg>
+    );
+}
+
+const PULL_MARKS: Record<PullMark, ReactNode> = {
+    merged: (
+        <>
+            <circle cx="4.5" cy="3.5" r="1.5" />
+            <circle cx="4.5" cy="12.5" r="1.5" />
+            <circle cx="11.5" cy="8" r="1.5" />
+            <path d="M4.5 5v6M4.5 5c0 2 2 3 5.5 3" />
+        </>
+    ),
+    failed: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
+    running: <path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" />,
+    passed: <path d="M3.5 8.5l3 3 6-7" />,
+};
 
 const OUTCOMES: Record<Check["outcome"], string> = {
     passed: "passed",
@@ -77,24 +109,53 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     };
     const open = (check: string | null) =>
         api.taskPullOpen(project, task.name, check).catch(report);
-    const review = pull.review ? `, ${pull.review.replaceAll("_", " ")}` : "";
-    const conflicts = pull.conflicts ? ", conflicts with its base" : "";
+    const conflicts = pull.conflicts ? "Conflicts with its base. " : "";
     const auto =
         pull.auto_merge && pull.state === "open"
-            ? ", merges itself once its requirements are met"
+            ? "Merges itself once its requirements are met."
             : "";
-    const summary = `${checksSummary(pull)}${review}${conflicts}${auto}`;
-    const sendFailure = failedChecks(pull).length > 0 && sessionId !== null;
+    const notes = `${conflicts}${auto}`.trim();
+    const failed = failedChecks(pull);
     return (
         <section className="pull" aria-label={capitalized(words.terms.pullRequest)}>
-            <button type="button" className="pull-title" onClick={() => void open(null)}>
+            <div className="pull-head">
                 <span className="pull-number" data-state={pull.state}>
                     <span className="pull-numeral">#{pull.number}</span> {pullState(pull)}
                 </span>
+                {pull.review && (
+                    <span className="pull-review" data-review={pull.review.toLowerCase()}>
+                        {reviewSaid(pull.review)}
+                    </span>
+                )}
+            </div>
+            <button
+                type="button"
+                className="pull-title"
+                title={`Opens #${pull.number} on GitHub`}
+                onClick={() => void open(null)}
+            >
                 {pull.title}
             </button>
-            <Checks pull={pull} summary={summary} onOpen={(name) => void open(name)} />
+            {failed.length > 0 && (
+                <PullFailure failed={failed} onLog={(name) => void open(name)}>
+                    {sessionId !== null && (
+                        <SendFailure project={project} task={task.name} sessionId={sessionId} />
+                    )}
+                </PullFailure>
+            )}
+            <Checks pull={pull} summary={checksSummary(pull)} onOpen={(name) => void open(name)} />
+            {notes && <p className="pull-notes">{notes}</p>}
             <div className="pull-actions">
+                {mergeable(pull) && (
+                    <button
+                        type="button"
+                        className="button button-primary pull-merge"
+                        title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
+                        onClick={() => setMerging(pull)}
+                    >
+                        Merge…
+                    </button>
+                )}
                 <button
                     type="button"
                     className="button"
@@ -103,19 +164,6 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                 >
                     Guide
                 </button>
-                {mergeable(pull) && (
-                    <button
-                        type="button"
-                        className="button"
-                        title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
-                        onClick={() => setMerging(pull)}
-                    >
-                        Merge…
-                    </button>
-                )}
-                {sendFailure && (
-                    <SendFailure project={project} task={task.name} sessionId={sessionId} />
-                )}
             </div>
             {merging && (
                 <MergeDialog
@@ -165,20 +213,63 @@ export function SendFailure(props: { project: string; task: string; sessionId: n
     );
 }
 
+interface FailureProps {
+    failed: Check[];
+    onLog(name: string): void;
+    /** The way to hand the failure to the session on screen, where there is one. */
+    children: ReactNode;
+}
+
+/**
+ * What failed, set apart in clay above the checks, with the two things to do about it: hand it to
+ * the agent, or read the log of the first that failed.
+ */
+function PullFailure({ failed, onLog, children }: FailureProps) {
+    const [first] = failed;
+    if (!first) {
+        return null;
+    }
+    const more = failed.length > 1 ? failed.map((check) => check.name).join(", ") : first.workflow;
+    return (
+        <div className="pull-failure">
+            <p className="pull-failure-said">
+                <svg className="pull-failure-mark" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                </svg>
+                <span className="pull-failure-words">
+                    <strong>{failureSaid(failed)}</strong>
+                    {more && <span className="pull-failure-names">{more}</span>}
+                </span>
+            </p>
+            <div className="pull-failure-actions">
+                {children}
+                <button
+                    type="button"
+                    className="button"
+                    title={`Opens the details of ${first.name}`}
+                    onClick={() => onLog(first.name)}
+                >
+                    Log
+                </button>
+            </div>
+        </div>
+    );
+}
+
 interface ChecksProps {
     pull: Pull;
-    /** How the checks stand, in a line: what is left of them while they are folded away. */
+    /** How the checks stand, in a line: what is said for them while they are folded away. */
     summary: string;
     onOpen(name: string): void;
 }
 
 /**
- * The checks of a pull request under the line that sums them up. Pressing that line folds the
- * list away or brings it back; a long list scrolls in a space of its own, so a repository
- * with dozens of checks does not push the rest of the panel out of sight.
+ * The checks of a pull request: a line of counts over a bar cut by outcome, the counts pressed
+ * to fold the list away or bring it back. A long list scrolls in a space of its own, so a
+ * repository with dozens of checks does not push the rest of the panel out of sight.
  */
 function Checks({ pull, summary, onOpen }: ChecksProps) {
-    // Folded until the user says: the line that sums them up already tells what failed or runs.
+    // Folded until the user says: the counts and the bar already tell what failed or runs.
     const [shown, setShown] = useState(false);
     const tone = pullTone(pull);
     if (pull.checks.length === 0) {
@@ -189,12 +280,12 @@ function Checks({ pull, summary, onOpen }: ChecksProps) {
         );
     }
     return (
-        <>
+        <div className="pull-checks-part">
             <button
                 type="button"
-                className="pull-summary pull-summary-fold"
-                data-tone={tone}
+                className="pull-checks-head"
                 aria-expanded={shown}
+                aria-label={`Checks: ${summary}`}
                 title={shown ? "Folds the checks away" : "Shows each check"}
                 onClick={() => setShown(!shown)}
             >
@@ -206,10 +297,20 @@ function Checks({ pull, summary, onOpen }: ChecksProps) {
                 >
                     <path d="M3.5 1.5 7 5 3.5 8.5" />
                 </svg>
-                {summary}
+                <span className="pull-checks-label">Checks</span>
+                {countsInOrder(pull.checks).map(([outcome, count]) => (
+                    <span key={outcome} className="pull-count" data-outcome={outcome}>
+                        {count} {OUTCOMES[outcome]}
+                    </span>
+                ))}
             </button>
+            <div className="pull-bar" aria-hidden="true">
+                {checksBar(pull.checks).map(([outcome, count]) => (
+                    <span key={outcome} data-outcome={outcome} style={{ flexGrow: count }} />
+                ))}
+            </div>
             {shown && <CheckList pull={pull} onOpen={onOpen} />}
-        </>
+        </div>
     );
 }
 

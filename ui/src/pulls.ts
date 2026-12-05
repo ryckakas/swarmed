@@ -19,6 +19,21 @@ export function pullTone(pull: Pick<Pull, "checks">): PullTone {
     return has("passed") ? "passed" : "none";
 }
 
+/** The shape drawn beside a pull request's number, so its state is not told by colour alone. */
+export type PullMark = "merged" | "failed" | "running" | "passed";
+
+/**
+ * Merged outweighs its checks, since it is done with; closed shows none, as it is struck through
+ * instead; an open one shows how its checks stand, and none while it has none.
+ */
+export function pullMark(pull: Pick<Pull, "checks" | "state">): PullMark | null {
+    if (pull.state === "merged") {
+        return "merged";
+    }
+    const tone = pullTone(pull);
+    return pull.state === "closed" || tone === "none" ? null : tone;
+}
+
 const STATES: Record<Pull["state"], string> = { open: "open", merged: "merged", closed: "closed" };
 
 /** Where the pull request stands, in a word or two. */
@@ -70,6 +85,29 @@ export function pullTooltip(pull: Pull, words: Words = wordsFor("plain")): strin
 /** The checks that failed. */
 export function failedChecks(pull: Pull): Check[] {
     return pull.checks.filter((check) => check.outcome === "failed");
+}
+
+/** What the reviewers decided, as a chip says it: `review_required` is "Review required". */
+export function reviewSaid(review: string): string {
+    return capitalized(review.replaceAll("_", " ").toLowerCase());
+}
+
+/** The line over the checks that failed: the one by name, or how many. */
+export function failureSaid(failed: Check[]): string {
+    const [only] = failed;
+    return failed.length === 1 && only ? `${only.name} failed` : `${failed.length} checks failed`;
+}
+
+/** How the bar over the checks is cut: what passed from the left, then failed, running, skipped. */
+const BAR_ORDER: Check["outcome"][] = ["passed", "failed", "running", "skipped"];
+
+/** The bar's parts, each as long as the checks of its outcome, leaving out the outcomes none have. */
+export function checksBar(checks: Check[]): [Check["outcome"], number][] {
+    const counted = checksCounted(checks);
+    return BAR_ORDER.map((outcome): [Check["outcome"], number] => [
+        outcome,
+        counted[outcome],
+    ]).filter(([, count]) => count > 0);
 }
 
 /**

@@ -82,8 +82,13 @@
     .activity-swatch,
     .image-chip,
     .issue-badge svg,
+    .pull-mark,
+    .pull-failure-mark,
+    .permission-icon,
     .copy-button svg,
-    .schedules-button svg
+    .schedules-button svg,
+    .new-task-button svg,
+    .sidebar-bottom-button svg
 ) {
     zoom: var(--icon-zoom, 1);
 }
