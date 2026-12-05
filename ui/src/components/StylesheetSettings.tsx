@@ -1,41 +1,62 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { api } from "../api";
 import type { Stylesheet } from "../api/types";
 import { useStore } from "../store";
 import { changedAt, mayKeep, stylesheetBox } from "../stylesheet";
-import { Row } from "./SettingsRow";
 import { ChangedOnDisk, useChangedAgain } from "./StylesheetNotice";
-
-/** What the stylesheet is for, and what it can rely on, as the hint beside its switch. */
-const STYLESHEET_HINT =
-    "style.css in Swarmed's data folder, applied after the app's own styles. A change made to the file elsewhere " +
-    "waits for your yes, and agents cannot change it. The variables (--text, --sky, --space-2…) stay from version " +
-    "to version; class names may not. Hold ⌥ as Swarmed starts to leave it out.";
+import { Switch } from "./Switch";
 
 /**
- * The user's own stylesheet in Settings: on or off, when its file changed, and the CSS itself,
- * which applies at once when saved here: what the user writes here is theirs. The file opens
- * in their editor too, where a change waits for their yes in the window (`stylesheet.rs`).
+ * The user's own stylesheet in Settings: Open, which puts the file in their editor whether it
+ * is used or not (the core writes a starter file first), the switch that uses it, when its file
+ * changed, and while it is used the CSS itself, which applies at once when saved here: what the
+ * user writes here is theirs. A change made in their editor waits for their yes in the window
+ * (`stylesheet.rs`).
  */
 export function StylesheetSettings({ on }: { on: boolean }) {
     const sheet = useStore((state) => state.stylesheet);
     const use = useStore((state) => state.useStylesheet);
+    const [problem, setProblem] = useState<string | null>(null);
     const when = sheet === null ? "" : changedAt(sheet);
+    const open = async () => {
+        try {
+            await api.stylesheetOpen();
+            setProblem(null);
+        } catch (error) {
+            setProblem(String(error));
+        }
+    };
     return (
-        <>
-            <Row
-                label="Your stylesheet"
-                hint={when === "" ? STYLESHEET_HINT : `${STYLESHEET_HINT} Changed ${when}.`}
-            >
-                <input
-                    type="checkbox"
-                    aria-label="Use my stylesheet"
+        <div className="stylesheet-box">
+            <div className="settings-row">
+                <div className="appearance-said">
+                    <p className="settings-label">Your stylesheet</p>
+                    <p className="settings-hint">
+                        <code className="stylesheet-file">style.css</code> in Swarmed's data folder,
+                        applied after the app's own styles. A change made to the file elsewhere
+                        waits for your yes, and agents cannot change it. The variables (
+                        <code>--text</code>, <code>--sky</code>, <code>--space-2</code>…) stay from
+                        version to version; class names may not. Hold ⌥ as Swarmed starts to leave
+                        it out.
+                        {when !== "" && ` Changed ${when}.`}
+                    </p>
+                </div>
+                <button type="button" className="button" onClick={open}>
+                    Open
+                </button>
+                <Switch
+                    label="Use your stylesheet"
                     checked={on}
-                    onChange={(event) => void use(api, event.target.checked)}
+                    onChange={(checked) => void use(api, checked)}
                 />
-            </Row>
+            </div>
+            {problem && (
+                <p className="layout-problem" role="alert">
+                    {problem}
+                </p>
+            )}
             {on && sheet !== null && <StylesheetEditor sheet={sheet} />}
-        </>
+        </div>
     );
 }
 
@@ -47,20 +68,6 @@ export function StylesheetSettings({ on }: { on: boolean }) {
 function StylesheetEditor({ sheet }: { sheet: Stylesheet }) {
     const again = useChangedAgain(sheet.waiting ? sheet.file : null);
     const box = stylesheetBox(sheet);
-    const [problem, setProblem] = useState<string | null>(null);
-    const open = async () => {
-        try {
-            await api.stylesheetOpen();
-            setProblem(null);
-        } catch (error) {
-            setProblem(String(error));
-        }
-    };
-    const openButton = (
-        <button type="button" className="button" onClick={open}>
-            Open in editor
-        </button>
-    );
     return (
         <div className="layout-editor">
             {sheet.waiting && sheet.file !== null && (
@@ -72,26 +79,12 @@ function StylesheetEditor({ sheet }: { sheet: Stylesheet }) {
                 />
             )}
             {box.kind === "too_large" ? (
-                <>
-                    <p className="settings-hint">
-                        style.css is larger than {MAX_KB} kB, so it is not read and nothing of it is
-                        applied. Open it in your editor to make it shorter.
-                    </p>
-                    <div className="layout-foot">
-                        <p className="layout-problem" role="alert">
-                            {problem}
-                        </p>
-                        {openButton}
-                    </div>
-                </>
+                <p className="settings-hint">
+                    style.css is larger than {MAX_KB} kB, so it is not read and nothing of it is
+                    applied. Open it in your editor to make it shorter.
+                </p>
             ) : (
-                <CssBox
-                    started={box.text}
-                    waiting={sheet.waiting}
-                    problem={problem}
-                    onProblem={setProblem}
-                    openButton={openButton}
-                />
+                <CssBox started={box.text} waiting={sheet.waiting} />
             )}
         </div>
     );
@@ -105,21 +98,17 @@ interface CssBoxProps {
     started: string;
     /** Whether the file holds a change not accepted, which saving here writes over. */
     waiting: boolean;
-    /** What went wrong last, said beside the buttons. */
-    problem: string | null;
-    onProblem(problem: string | null): void;
-    /** Opens the file in the user's editor, beside Revert and Save. */
-    openButton: ReactNode;
 }
 
 /** The CSS as the user edits it, with Revert and Save for an edit of their own. */
-function CssBox({ started, waiting, problem, onProblem, openButton }: CssBoxProps) {
+function CssBox({ started, waiting }: CssBoxProps) {
     const save = useStore((state) => state.saveStylesheet);
     const [typed, setTyped] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
     const shown = typed ?? started;
     const keep = async () => {
         const wrong = await save(api, shown);
-        onProblem(wrong);
+        setProblem(wrong);
         setTyped(wrong === null ? null : shown);
     };
     return (
@@ -142,14 +131,13 @@ function CssBox({ started, waiting, problem, onProblem, openButton }: CssBoxProp
                 <p className="layout-problem" role="alert">
                     {problem}
                 </p>
-                {openButton}
                 <button
                     type="button"
                     className="button"
                     disabled={!mayKeep(started, typed)}
                     onClick={() => {
                         setTyped(null);
-                        onProblem(null);
+                        setProblem(null);
                     }}
                 >
                     Revert

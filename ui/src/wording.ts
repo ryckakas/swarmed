@@ -153,12 +153,16 @@ export interface Words {
     /** The user's preferences: the button and window, and a pointer to it. */
     settings: string;
     installInSettings: string;
+    /** The headings the settings' tabs are grouped under: how it looks, the work, this machine. */
+    settingsGroups: { look: string; work: string; machine: string };
     /** The list of keyboard shortcuts. */
     shortcuts: string;
     /** The button that adds one of the user's own buttons. */
     addAction: string;
     /** A session, in the middle of a sentence: "a new session", "in any session". */
     session: string;
+    /** Several sessions, in the middle of a sentence: "in Claude Code sessions". */
+    sessions: string;
     /** A session by its number, at the start of a line or alone. */
     sessionNumbered: (id: number) => string;
     /** What a session that has no title yet is called. */
@@ -268,8 +272,9 @@ export interface Words {
     nothingWaits: string;
     /** The search box's placeholder. */
     searchPlaceholder: string;
-    /** What the activity charts count a turn as. */
+    /** What the activity charts count a turn as, and one of them. */
     turns: string;
+    turn: string;
     /** A stack's button while it starts. */
     stackStarting: string;
     /**
@@ -413,9 +418,11 @@ const PLAIN: Words = {
     },
     settings: "Settings",
     installInSettings: "Install it in Settings",
+    settingsGroups: { look: "Look", work: "Sessions and agents", machine: "This machine" },
     shortcuts: "Keyboard shortcuts",
     addAction: "Add an action",
     session: "session",
+    sessions: "sessions",
     sessionNumbered: (id) => `Session ${id}`,
     untitled: "New session",
     startedBy: (id) => `Started by session ${id}`,
@@ -488,6 +495,7 @@ const PLAIN: Words = {
     nothingWaits: "Nothing waits for you.",
     searchPlaceholder: "Search what was said, in any session",
     turns: "Turns",
+    turn: "Turn",
     stackStarting: "Starting…",
     terms: {
         repository: "repository",
@@ -599,9 +607,11 @@ const SWARM: Words = {
     },
     settings: "Evolution Chamber",
     installInSettings: "Install it in the Evolution Chamber",
+    settingsGroups: { look: "Look", work: "The swarm", machine: "This machine" },
     shortcuts: "Reflexes",
     addAction: "Add an instinct",
     session: "spawn",
+    sessions: "spawns",
     sessionNumbered: (id) => `Spawn ${id}`,
     untitled: "New spawn",
     startedBy: (id) => `Sent out by spawn ${id}`,
@@ -660,6 +670,7 @@ const SWARM: Words = {
     showSessions: "Show this task's spawns",
     hideSessions: "Hide its spawns",
     turns: "Molts",
+    turn: "Molt",
     stackStarting: "Waking…",
 };
 
