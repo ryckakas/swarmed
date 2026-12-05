@@ -255,8 +255,10 @@ impl StatusColours {
     }
 }
 
-/// How the status line under the message box draws its badges. What it leaves out is drawn as
-/// the app draws it: each badge in the muted text on the panel, the context left in moss.
+/// How the status line under the message box draws its badges.
+///
+/// What it leaves out is drawn as the app draws it: each badge in the muted text on the panel,
+/// the context left in moss.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StatusLine {
@@ -1288,20 +1290,28 @@ mod tests {
         assert!(why(&loud).contains("at least 4.5 to 1"));
     }
 
-    /// The status line's colours before 0.4.20, in the dusk palette, as the docs give them.
-    const OLD_STATUS_LINE: &str = r##"{
-      "status_line": {
-        "tinted": true,
-        "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
-          "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a" },
-        "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
-          "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00" }
-      }
-    }"##;
+    /// The status line's colours close to those before 0.4.20, in the dusk palette: the example
+    /// `docs/configuration.md` gives right after saying so, read from there so the two cannot
+    /// drift apart.
+    fn old_status_line() -> String {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let written = std::fs::read_to_string(docs.join("configuration.md"))
+            .expect("the documentation is there");
+        let (_, after) = written
+            .split_once("before 0.4.20")
+            .expect("the example's sentence");
+        let (sentence, block) = after.split_once("```json\n").expect("its example");
+        assert!(
+            !sentence.trim_end().contains("\n\n"),
+            "the example follows its sentence"
+        );
+        let (example, _) = block.split_once("\n```").expect("the example's end");
+        example.to_owned()
+    }
 
     #[test]
     fn the_status_line_is_read_and_written_without_what_it_leaves_out() {
-        let layout = CustomLayout::parse(OLD_STATUS_LINE).expect("reads");
+        let layout = CustomLayout::parse(&old_status_line()).expect("reads");
         assert!(layout.status_line.tinted);
         assert_eq!(layout.status_line.light.model.as_deref(), Some("#1f5fd1"));
         let text = r##"{ "status_line": { "tinted": false, "light": {},
@@ -1392,6 +1402,41 @@ mod tests {
         let panel = r##"{ "light": { "dusk": "#ffffff", "text": "#000000", "panel": "#ffffff",
             "moss": "#a0d0a0" }, "status_line": { "light": { "branch": "#000000" } } }"##;
         assert!(CustomLayout::parse(panel).is_ok());
+    }
+
+    #[test]
+    fn moss_and_clay_are_read_on_the_tint_of_their_own_badge() {
+        // Just readable on white, and no longer on white tinted with black: the changes' badge,
+        // with no colour of its own, takes the line's.
+        let clay = r##"{ "light": { "clay": "#767676" }, "status_line": { "tinted": true,
+            "light": { "colour": "#000000", "background": "#ffffff" } } }"##;
+        assert_eq!(
+            why(clay),
+            "`light.clay` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.colour`: their contrast has to be at least 4.5 to 1"
+        );
+        // Readable on white tinted with #595959, and not on white tinted with black: so clay is
+        // read on the context's badge, and moss on the changes' rather than the context's.
+        let tinted = |palette: &str, line: &str| {
+            why(&format!(
+                "{{ \"light\": {{ {palette} }}, \"status_line\": {{ \"tinted\": true, \
+                 \"light\": {{ \"colour\": \"#595959\", \"background\": \"#ffffff\", {line} }} \
+                 }} }}"
+            ))
+        };
+        assert_eq!(
+            tinted(r##""clay": "#656565""##, r##""context": "#000000""##),
+            "`light.clay` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.context`: their contrast has to be at least 4.5 to 1"
+        );
+        assert_eq!(
+            tinted(
+                r##""moss": "#656565""##,
+                r##""context": "#595959", "changes": "#000000""##
+            ),
+            "`light.moss` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.changes`: their contrast has to be at least 4.5 to 1"
+        );
     }
 
     #[test]
