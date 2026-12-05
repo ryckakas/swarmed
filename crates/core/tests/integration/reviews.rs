@@ -1,23 +1,24 @@
 //! Reviewing a repository's pull requests, with a stand-in for the user's `gh`: the three
-//! lists, one read whole on one head, a review sent in one call on the head read and not at
-//! all once it moved, a reply, Viewed marks, what is said without `gh`, and a task for a pull
-//! request, from this repository or from a fork, that leaves the repository's configuration
-//! as it was.
+//! lists with their checks counted, or listed without them, one read whole on one head, a
+//! review sent in one call on the head read and not at all once it moved, a reply, Viewed
+//! marks, what is said without `gh`, and a task for a pull request, from this repository or
+//! from a fork, that leaves the repository's configuration as it was.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    CHATS, CleanupKind, Core, DiffSide, Error, FileViewed, LineComment, NewTaskOptions,
-    PullListKind, RemoveOptions, ReviewSent, ReviewToSend, Verdict, hooks,
+    CHATS, CheckCounts, CleanupKind, Core, DiffSide, Error, FileViewed, LineComment,
+    NewTaskOptions, PullListKind, RemoveOptions, ReviewSent, ReviewToSend, Verdict, hooks,
 };
 
 use crate::common::{self, fixture, git};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`; what it is given
 /// on its standard input for `--input -` goes into `input-<k>`, one file a call. A file called
-/// `refusal` holds what it says instead, failing; `diff-refusal` the same for `pr diff` alone.
+/// `refusal` holds what it says instead, failing; `diff-refusal` the same for `pr diff` alone,
+/// and `counts-refusal` for the query that counts a list's checks.
 pub(super) const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 echo "$*" >> "$here/asked"
@@ -33,6 +34,9 @@ case "$*" in
   "pr view "*" --json headRefName,"*) cat "$here/pull-$3.json" ;;
   "pr view "*) cat "$here/view.json" ;;
   "api graphql "*"markFileAsViewed"*) echo '{"data": {}}' ;;
+  "api graphql "*"checkRunCountsByState"*)
+    if [ -f "$here/counts-refusal" ]; then cat "$here/counts-refusal" >&2; exit 1; fi
+    cat "$here/counts.json" ;;
   "api graphql "*) cat "$here/threads.json" ;;
   "pr diff "*)
     if [ -f "$here/diff-refusal" ]; then cat "$here/diff-refusal" >&2; exit 1; fi
@@ -49,11 +53,22 @@ pub(super) const LIST: &str = r#"[
     {"number": 12, "title": "feat: export", "author": {"login": "ada"},
      "headRefName": "export", "baseRefName": "main", "isDraft": false,
      "reviewDecision": "REVIEW_REQUIRED", "updatedAt": "2026-12-01T10:00:00Z",
-     "statusCheckRollup": []},
+     "url": "https://github.com/acme/shop/pull/12"},
     {"number": 14, "title": "fix: typo", "author": {"login": "bob"},
      "headRefName": "patch-1", "baseRefName": "main", "isDraft": true,
-     "reviewDecision": "", "updatedAt": "2026-12-03T10:00:00Z", "statusCheckRollup": []}
+     "reviewDecision": "", "updatedAt": "2026-12-03T10:00:00Z",
+     "url": "https://github.com/acme/shop/pull/14"}
 ]"#;
+
+/// GitHub's counts of the listed pull requests' checks: two runs of 12 a later one cancelled,
+/// and none at all on 14.
+pub(super) const COUNTS: &str = r#"{"data": {"repository": {
+    "p12": {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {
+        "checkRunCountsByState": [{"state": "SUCCESS", "count": 3},
+            {"state": "CANCELLED", "count": 2}, {"state": "FAILURE", "count": 1}],
+        "statusContextCountsByState": [{"state": "PENDING", "count": 1}]}}}}]}},
+    "p14": {"commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]}}
+}}}"#;
 
 pub(super) const VIEW: &str = r#"{"number": 12, "title": "feat: export", "body": "Adds export.",
     "author": {"login": "ada"}, "url": "https://github.com/acme/shop/pull/12", "state": "OPEN",
@@ -131,6 +146,7 @@ pub(super) fn stand_in_gh(fx: &common::Fixture) -> Gh {
     common::executable(&tools.join("gh"), GH);
     let gh = Gh { tools };
     gh.says("list.json", LIST);
+    gh.says("counts.json", COUNTS);
     gh.says("view.json", VIEW);
     gh.says("threads.json", THREADS);
     gh.says("diff.txt", DIFF);
@@ -166,17 +182,82 @@ async fn each_list_is_asked_of_gh_its_own_way() {
         "{asked:?}"
     );
     assert!(
-        asked[0].ends_with(" --limit 50 --search=review-requested:@me"),
+        asked[0].ends_with(" --limit 50 --search=review-requested:@me sort:updated-desc"),
         "{asked:?}"
     );
+    assert!(!asked[0].contains("statusCheckRollup"), "{asked:?}");
     core.project_review_list("demo", PullListKind::Mine)
         .await
         .expect("lists");
-    assert!(gh.asked()[0].ends_with(" --limit 50 --author @me"));
+    assert!(gh.asked()[0].ends_with(" --limit 50 --search=author:@me sort:updated-desc"));
     core.project_review_list("demo", PullListKind::Open)
         .await
         .expect("lists");
-    assert!(gh.asked()[0].ends_with(" --limit 50"));
+    assert!(gh.asked()[0].ends_with(" --limit 50 --search=sort:updated-desc"));
+}
+
+#[tokio::test]
+async fn a_lists_checks_are_counted_in_one_query_and_it_is_listed_without_them() {
+    let (gh, core, _fx) = scene().await;
+    let listed = core
+        .project_review_list("demo", PullListKind::Open)
+        .await
+        .expect("lists");
+    assert_eq!(listed.checks_unread, None);
+    let checks: Vec<(u64, Option<CheckCounts>)> = listed
+        .pulls
+        .iter()
+        .map(|pull| (pull.number, pull.checks))
+        .collect();
+    let twelve = CheckCounts {
+        passed: 3,
+        failed: 1,
+        running: 1,
+        skipped: 0,
+    };
+    assert_eq!(
+        checks,
+        [(14, Some(CheckCounts::default())), (12, Some(twelve))],
+        "cancelled runs left out, and none on 14"
+    );
+    let asked = gh.asked();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(
+        asked[1].starts_with("api graphql -f owner=acme -f name=shop -f query=query("),
+        "{asked:?}"
+    );
+    assert!(
+        asked[1].contains("p14: pullRequest(number: 14)")
+            && asked[1].contains("p12: pullRequest(number: 12)"),
+        "{asked:?}"
+    );
+
+    // GitHub giving up on the counts costs the list only its checks.
+    gh.says(
+        "counts-refusal",
+        "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n",
+    );
+    let listed = core
+        .project_review_list("demo", PullListKind::Open)
+        .await
+        .expect("lists");
+    assert_eq!(listed.unavailable, None);
+    assert_eq!(listed.pulls.len(), 2);
+    assert!(listed.pulls.iter().all(|pull| pull.checks.is_none()));
+    assert_eq!(
+        listed.checks_unread.as_deref(),
+        Some("HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)")
+    );
+
+    // Nothing listed, nothing to count.
+    gh.asked();
+    gh.says("list.json", "[]");
+    let listed = core
+        .project_review_list("demo", PullListKind::Open)
+        .await
+        .expect("lists");
+    assert_eq!((listed.pulls.len(), listed.checks_unread), (0, None));
+    assert_eq!(gh.asked().len(), 1);
 }
 
 #[tokio::test]

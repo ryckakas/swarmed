@@ -192,9 +192,9 @@ pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
 pub use reviews::{
-    ConversationItem, DiffSide, FileViewed, LineComment, PullCommit, PullListKind, PullUnderReview,
-    REVIEWS_LISTED, ReviewFile, ReviewList, ReviewListEntry, ReviewSent, ReviewThread,
-    ReviewToSend, ReviewWork, ThreadComment, Verdict,
+    CheckCounts, ConversationItem, DiffSide, FileViewed, LineComment, PullCommit, PullListKind,
+    PullUnderReview, REVIEWS_LISTED, ReviewFile, ReviewList, ReviewListEntry, ReviewSent,
+    ReviewThread, ReviewToSend, ReviewWork, ThreadComment, Verdict,
 };
 pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};

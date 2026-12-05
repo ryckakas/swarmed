@@ -370,9 +370,14 @@ empty and says why, in `gh`'s words.
 
 A repository's pull requests, other people's included, can be reviewed in the window: the pull
 request button on its row, or ⌘⇧U, opens its Pull requests view in the centre, in place of the
-session on screen, which **Back** returns to. Three tabs list its open pull requests, the latest
-changed first, with their checks: **Review requested** (those whose review is asked of you),
-**Mine** and **All open**.
+session on screen, which **Back** returns to. Three tabs each list the 50 of its open pull
+requests that changed last, the latest first, with how many of their checks passed: **Review
+requested** (those whose review is asked of you), **Mine** and **All open**. A list counts
+checks as GitHub does, leaving out cancelled runs, which are mostly runs a newer one replaced,
+and counting every attempt of the rest, so a check that failed and passed when run again still
+shows its failure there; a pull request you pick shows each check as it stands. Should GitHub
+not count them, the pull requests are listed all the same, with a line that says why their
+checks are missing.
 
 Picking one reads it whole through your own `gh`, with nothing checked out: its description,
 conversation, commits, files and the threads on its lines, all of one commit, since it is read
@@ -429,7 +434,7 @@ refresh it, after a review or a reply is sent, and when you have a guide written
 
 | | |
 | --- | --- |
-| A list | `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,updatedAt,statusCheckRollup --limit 50`, with `--search=review-requested:@me` or `--author @me` |
+| A list | `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,updatedAt,url --limit 50 --search=sort:updated-desc`, the search beginning `review-requested:@me` or `author:@me` for those asked of you or yours, so that it holds the 50 latest changed; then one `gh api graphql` for GitHub's counts of their checks |
 | A pull request you pick | `gh pr view <number> --json` with its description, conversation, commits, branches and address; one `gh api graphql` for its threads, files and Viewed marks; `gh pr diff <number>`; then `gh pr view <number> --json headRefOid,url`, and all of it once more if the head moved |
 | Send review | `gh pr view <number> --json headRefOid,url` when the dialog opens and again as it sends, then one `gh api --method POST repos/<owner>/<name>/pulls/<number>/reviews` with the commit, the verdict, the summary and the comments |
 | A reply | `gh pr view <number> --json url`, then `gh api --method POST repos/<owner>/<name>/pulls/<number>/comments/<id>/replies` |

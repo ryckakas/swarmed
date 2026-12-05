@@ -7,11 +7,11 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    ConversationItem, DiffSide, FileViewed, PullCommit, PullUnderReview, ReviewFile,
+    ConversationItem, DiffSide, FileViewed, GitHubRepo, PullCommit, PullUnderReview, ReviewFile,
     ReviewListEntry, ReviewThread, ReviewToSend, ThreadComment, Verdict,
 };
 use crate::Result;
-use crate::pulls::{PullState, RawCheck, checks_of};
+use crate::pulls::PullState;
 
 /// A value GitHub may print as `null`, read as its default.
 fn nullable<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
@@ -57,13 +57,15 @@ struct RawListed {
     #[serde(default, deserialize_with = "nullable")]
     updated_at: String,
     #[serde(default, deserialize_with = "nullable")]
-    status_check_rollup: Vec<RawCheck>,
+    url: String,
 }
 
 /// Reads what `gh pr list --json` printed, the latest changed first, and of two changed at
-/// the same moment the newer.
-pub(super) fn listed(json: &str) -> Result<Vec<ReviewListEntry>> {
+/// the same moment the newer, their checks not yet counted; and the repository their
+/// addresses name, from the first that names one.
+pub(super) fn listed(json: &str) -> Result<(Vec<ReviewListEntry>, Option<GitHubRepo>)> {
     let raw: Vec<RawListed> = serde_json::from_str(json)?;
+    let repo = raw.iter().find_map(|raw| GitHubRepo::of_pull_url(&raw.url));
     let mut pulls: Vec<ReviewListEntry> = raw
         .into_iter()
         .map(|raw| ReviewListEntry {
@@ -75,11 +77,11 @@ pub(super) fn listed(json: &str) -> Result<Vec<ReviewListEntry>> {
             draft: raw.is_draft,
             review: decision(&raw.review_decision),
             updated_at: raw.updated_at,
-            checks: checks_of(raw.status_check_rollup),
+            checks: None,
         })
         .collect();
     pulls.sort_by(|a, b| (&b.updated_at, b.number).cmp(&(&a.updated_at, a.number)));
-    Ok(pulls)
+    Ok((pulls, repo))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -567,35 +569,38 @@ pub(super) fn sent_url(json: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pulls::CheckOutcome;
     use crate::reviews::LineComment;
 
     #[test]
     fn a_list_is_read_and_put_in_order() {
         let printed = r#"[
+            {"number": 15, "title": "wip", "author": null, "headRefName": "wip",
+             "baseRefName": "main", "isDraft": true, "reviewDecision": "",
+             "updatedAt": "2026-12-03T10:00:00Z", "url": null},
             {"number": 12, "title": "feat: export", "author": {"login": "ada", "is_bot": false},
              "headRefName": "export", "baseRefName": "main", "isDraft": false,
              "reviewDecision": "REVIEW_REQUIRED", "updatedAt": "2026-12-01T10:00:00Z",
-             "statusCheckRollup": [{"__typename": "CheckRun", "name": "Test",
-                "status": "COMPLETED", "conclusion": "FAILURE"}]},
-            {"number": 15, "title": "wip", "author": null, "headRefName": "wip",
-             "baseRefName": "main", "isDraft": true, "reviewDecision": "",
-             "updatedAt": "2026-12-03T10:00:00Z", "statusCheckRollup": null}
+             "url": "https://ghe.example/team/api/pull/12"}
         ]"#;
-        let pulls = listed(printed).expect("parses");
+        let (pulls, repo) = listed(printed).expect("parses");
+        let repo = repo.expect("named by an address, though the first gives none");
+        assert_eq!(
+            (repo.host.as_str(), repo.owner.as_str(), repo.name.as_str()),
+            ("ghe.example", "team", "api")
+        );
         let numbers: Vec<u64> = pulls.iter().map(|pull| pull.number).collect();
         assert_eq!(numbers, [15, 12], "the latest changed first");
         assert_eq!(pulls[0].author, "", "an account that is gone");
         assert!(pulls[0].draft);
         assert_eq!(pulls[0].review, None);
-        assert_eq!(pulls[0].checks, []);
+        assert_eq!(pulls[0].checks, None, "counted later");
         assert_eq!(pulls[1].review.as_deref(), Some("review_required"));
         assert_eq!(
             (pulls[1].head.as_str(), pulls[1].base.as_str()),
             ("export", "main")
         );
-        assert_eq!(pulls[1].checks[0].outcome, CheckOutcome::Failed);
         assert!(listed("no pull requests match your search").is_err());
+        assert_eq!(listed("[]").expect("parses"), (Vec::new(), None));
     }
 
     const VIEWED: &str = r#"{

@@ -5,6 +5,7 @@
 // their logins, and the user reads the message before it is sent.
 
 import type {
+    CheckCounts,
     DiffSide,
     LineComment,
     Project,
@@ -18,7 +19,7 @@ import type {
 } from "./api/types";
 import { type FileInDiff, parseDiff, placesOf } from "./diff";
 import { ageOf } from "./issues";
-import { checksSummary } from "./pulls";
+import { countsSaid } from "./pulls";
 import { commentKey, madeOn, type ReviewComment, reviewMessage, withComment } from "./review";
 
 /** The lists, as the view's tabs offer them. */
@@ -76,6 +77,15 @@ export function ageSaid(at: string, now: number): string {
     return ageOf(at, now) ?? at;
 }
 
+/** A list's pull request's checks in words, or nothing when it has none or they were not counted. */
+function countedSaid(counts: CheckCounts | null): string | null {
+    if (counts === null) {
+        return null;
+    }
+    const { passed, failed, running, skipped } = counts;
+    return passed + failed + running + skipped > 0 ? countsSaid(counts) : null;
+}
+
 /** A list's pull request on one line under its title: number, author, branches, state, checks. */
 export function entryLine(entry: ReviewListEntry, now: number): string {
     return [
@@ -83,7 +93,7 @@ export function entryLine(entry: ReviewListEntry, now: number): string {
         entry.author === "" ? null : `by ${entry.author}`,
         entry.draft ? "draft" : null,
         decisionSaid(entry.review),
-        entry.checks.length > 0 ? checksSummary(entry) : null,
+        countedSaid(entry.checks),
         `changed ${ageSaid(entry.updated_at, now)}`,
     ]
         .filter((part) => part !== null)

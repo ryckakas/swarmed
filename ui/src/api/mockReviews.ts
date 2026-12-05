@@ -6,7 +6,8 @@
 // and on a whole file), a fork's (#434, whose Viewed mark GitHub refuses) and one of yours
 // (#412, the pull request of
 // the task `fix-login-redirect`, with a thread). bonsai-lint has two of others', none of
-// yours, and fsum is not on GitHub, so every list is empty and says why. A review whose
+// yours, listed without their checks, which GitHub gave up counting, and says why; fsum is not
+// on GitHub, so every list is empty and says why. A review whose
 // summary holds `moved` finds the head moved, once per pull request, as if its author pushed
 // meanwhile. Sending, replying and Viewed change the sample as GitHub would.
 //
@@ -19,6 +20,7 @@
 // one written after it, while the window still shows the head before, has the pull request
 // read again. #93's cannot be written, since GitHub would not give its diff, and says so.
 
+import { checksCounted } from "../pulls";
 import type { Api } from "./client";
 import type {
     Check,
@@ -630,6 +632,10 @@ function guideOf(pull: SamplePull, text: GuideText, writer: GuideWriter, at: num
     };
 }
 
+/** The sample repository whose lists' checks GitHub gives up counting, and what `gh` says. */
+const UNCOUNTED = "bonsai-lint";
+const COUNTS_TIMED_OUT = "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)";
+
 /** What `gh` says in a repository that is not on GitHub, as fsum is in the sample. */
 const NOT_ON_GITHUB =
     "none of the git remotes configured for this repository point to a known GitHub host";
@@ -640,7 +646,17 @@ function wait(): Promise<void> {
 
 function listed(pull: SamplePull): ReviewListEntry {
     const { number, title, author, head, base, draft, review, updated_at, checks } = pull;
-    return { number, title, author, head, base, draft, review, updated_at, checks };
+    return {
+        number,
+        title,
+        author,
+        head,
+        base,
+        draft,
+        review,
+        updated_at,
+        checks: checksCounted(checks),
+    };
 }
 
 function whole(pull: SamplePull): PullUnderReview {
@@ -749,10 +765,14 @@ class SampleReviews {
     list(project: string, kind: ReviewListKind): ReviewList {
         const pulls = this.of(project);
         if (!pulls) {
-            return { pulls: [], unavailable: NOT_ON_GITHUB };
+            return { pulls: [], unavailable: NOT_ON_GITHUB, checks_unread: null };
         }
         const chosen = pulls.filter((pull) => pull.state === "open" && listedIn(pull, kind));
-        return { pulls: chosen.map(listed), unavailable: null };
+        if (project === UNCOUNTED) {
+            const uncounted = chosen.map((pull) => ({ ...listed(pull), checks: null }));
+            return { pulls: uncounted, unavailable: null, checks_unread: COUNTS_TIMED_OUT };
+        }
+        return { pulls: chosen.map(listed), unavailable: null, checks_unread: null };
     }
 
     /** Sends a review as GitHub would take it: not on a head that moved, nor one it refuses. */

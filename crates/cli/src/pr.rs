@@ -1,12 +1,14 @@
 //! `swarmed pr`: a repository's pull requests and issues, as the `#` menu of the message box
 //! offers them, and reviewing pull requests, other people's included, through your own `gh`.
 
+use std::fmt::Write as _;
+
 use anyhow::{Result, bail};
 use clap::{ArgGroup, Args, Subcommand};
 use swarmed_core::{
-    Core, DiffSide, FileViewed, GitHubItem, GitHubKind, Guide, GuidePlace, MechanicalKind,
-    PullListKind, PullState, PullUnderReview, ReviewListEntry, ReviewSent, ReviewThread,
-    ReviewToSend, Verdict,
+    CheckCounts, Core, DiffSide, FileViewed, GitHubItem, GitHubKind, Guide, GuidePlace,
+    MechanicalKind, PullListKind, PullState, PullUnderReview, ReviewListEntry, ReviewSent,
+    ReviewThread, ReviewToSend, Verdict,
 };
 
 use crate::{aside, printable, say};
@@ -224,6 +226,9 @@ async fn list_to_review(core: &Core, project: &str, kind: PullListKind) -> Resul
     if listed.pulls.is_empty() {
         aside("no pull requests");
     }
+    if let Some(why) = listed.checks_unread {
+        aside(&format!("checks could not be counted: {}", printable(&why)));
+    }
     for pull in &listed.pulls {
         say(&review_row(pull));
     }
@@ -241,8 +246,34 @@ fn decided(review: Option<&str>) -> &str {
     }
 }
 
+/// A list's counts of a pull request's checks in words, as the window says them: "3 of 4
+/// checks passed, 1 failed". Nothing when it has no checks or they were not counted.
+fn counted(checks: Option<CheckCounts>) -> String {
+    let Some(checks) = checks else {
+        return String::new();
+    };
+    // Skipped checks are neither good nor bad, and say nothing about the change.
+    let counted = checks
+        .passed
+        .saturating_add(checks.failed)
+        .saturating_add(checks.running);
+    if counted == 0 {
+        let any = checks.skipped > 0;
+        return if any { "no checks" } else { "" }.to_string();
+    }
+    let noun = if counted == 1 { "check" } else { "checks" };
+    let mut said = format!("{} of {counted} {noun} passed", checks.passed);
+    if checks.failed > 0 {
+        write!(said, ", {} failed", checks.failed).ok();
+    }
+    if checks.running > 0 {
+        write!(said, ", {} running", checks.running).ok();
+    }
+    said
+}
+
 /// One line for a pull request to review, its fields apart by tabs: number, author, title,
-/// branches, and whether it is a draft or what its reviewers decided.
+/// branches, whether it is a draft or what its reviewers decided, and how its checks stand.
 fn review_row(pull: &ReviewListEntry) -> String {
     let standing = if pull.draft {
         "draft"
@@ -250,12 +281,13 @@ fn review_row(pull: &ReviewListEntry) -> String {
         decided(pull.review.as_deref())
     };
     let line = format!(
-        "#{}\t{}\t{}\t{} into {}\t{standing}",
+        "#{}\t{}\t{}\t{} into {}\t{standing}\t{}",
         pull.number,
         or_gone(&pull.author),
         pull.title.replace('\t', " "),
         pull.head,
-        pull.base
+        pull.base,
+        counted(pull.checks)
     );
     printable(line.trim_end())
 }
@@ -661,11 +693,46 @@ mod tests {
             draft: false,
             review: Some("changes_requested".to_string()),
             updated_at: String::new(),
-            checks: vec![],
+            checks: None,
         };
         assert_eq!(
             review_row(&pull),
             "#12\ta deleted account\tfeat: export\texport into main\tchanges requested"
+        );
+        let undecided = ReviewListEntry {
+            review: None,
+            checks: Some(CheckCounts {
+                passed: 3,
+                failed: 1,
+                running: 0,
+                skipped: 2,
+            }),
+            ..pull
+        };
+        assert_eq!(
+            review_row(&undecided),
+            "#12\ta deleted account\tfeat: export\texport into main\t\t3 of 4 checks passed, 1 failed"
+        );
+    }
+
+    #[test]
+    fn checks_are_said_as_the_window_says_them() {
+        let none = CheckCounts::default();
+        assert_eq!(counted(None), "", "not counted");
+        assert_eq!(counted(Some(none)), "", "no checks at all");
+        let skipped = CheckCounts { skipped: 2, ..none };
+        assert_eq!(counted(Some(skipped)), "no checks");
+        let one = CheckCounts { passed: 1, ..none };
+        assert_eq!(counted(Some(one)), "1 of 1 check passed");
+        let all = CheckCounts {
+            passed: 2,
+            failed: 1,
+            running: 1,
+            skipped: 5,
+        };
+        assert_eq!(
+            counted(Some(all)),
+            "2 of 4 checks passed, 1 failed, 1 running"
         );
     }
 }

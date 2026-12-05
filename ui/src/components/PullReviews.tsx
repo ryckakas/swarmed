@@ -155,21 +155,26 @@ function ListRows({ kind, list, picked, onPick }: RowsProps) {
         return <p className="reviews-note">{EMPTY_LISTS[kind]}</p>;
     }
     return (
-        <ul className="issues-list reviews-list">
-            {list.pulls.map((entry) => (
-                <li key={entry.number}>
-                    <button
-                        type="button"
-                        className="issue-row"
-                        aria-current={entry.number === picked}
-                        onClick={() => onPick(entry.number)}
-                    >
-                        <span className="issue-row-title">{entry.title}</span>
-                        <span className="issue-row-line">{entryLine(entry, now)}</span>
-                    </button>
-                </li>
-            ))}
-        </ul>
+        <>
+            {list.checks_unread !== null && (
+                <p className="reviews-note">Checks could not be counted: {list.checks_unread}</p>
+            )}
+            <ul className="issues-list reviews-list">
+                {list.pulls.map((entry) => (
+                    <li key={entry.number}>
+                        <button
+                            type="button"
+                            className="issue-row"
+                            aria-current={entry.number === picked}
+                            onClick={() => onPick(entry.number)}
+                        >
+                            <span className="issue-row-title">{entry.title}</span>
+                            <span className="issue-row-line">{entryLine(entry, now)}</span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </>
     );
 }
 

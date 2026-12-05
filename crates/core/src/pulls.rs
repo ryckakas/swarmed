@@ -114,7 +114,7 @@ pub struct Pull {
 /// state, and their names sit in different fields.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RawCheck {
+struct RawCheck {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -268,7 +268,7 @@ fn latest(checks: Vec<RawCheck>) -> Vec<RawCheck> {
 
 /// The checks of a `statusCheckRollup` as `gh` printed it, each check run only as its latest
 /// run, in the order GitHub lists them.
-pub(crate) fn checks_of(rollup: Vec<RawCheck>) -> Vec<Check> {
+fn checks_of(rollup: Vec<RawCheck>) -> Vec<Check> {
     latest(rollup).into_iter().map(check).collect()
 }
 

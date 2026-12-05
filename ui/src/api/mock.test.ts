@@ -1047,6 +1047,14 @@ describe("the mock's pull requests to review", () => {
         expect(await numbers("storefront", "mine")).toEqual([412]);
         expect(await numbers("storefront", "open")).toEqual([433, 434, 412]);
         expect(await numbers("bonsai-lint", "mine")).toEqual([]);
+        const uncounted = api.projectReviewList("bonsai-lint", "open");
+        await vi.advanceTimersByTimeAsync(1000);
+        const bonsai = await uncounted;
+        expect(bonsai.pulls.map((pull) => [pull.number, pull.checks])).toEqual([
+            [92, null],
+            [93, null],
+        ]);
+        expect(bonsai.checks_unread).toMatch(/504/);
         const fsum = api.projectReviewList("fsum", "open");
         await vi.advanceTimersByTimeAsync(1000);
         expect((await fsum).unavailable).toMatch(/GitHub host/);

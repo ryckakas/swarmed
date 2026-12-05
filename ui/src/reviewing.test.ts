@@ -91,13 +91,20 @@ describe("the lists", () => {
             draft: true,
             review: "changes_requested",
             updated_at: "not a date",
-            checks: [{ name: "Lint", workflow: null, outcome: "passed", url: null }],
+            checks: { passed: 1, failed: 0, running: 0, skipped: 0 },
         };
         expect(entryLine(entry, 0)).toBe(
             "#7 · by mira · draft · changes requested · 1 of 1 check passed · changed not a date",
         );
-        expect(entryLine({ ...entry, author: "", draft: false, review: null, checks: [] }, 0)).toBe(
-            "#7 · changed not a date",
+        const plain = { ...entry, author: "", draft: false, review: null };
+        expect(entryLine({ ...plain, checks: null }, 0)).toBe("#7 · changed not a date");
+        const none = { passed: 0, failed: 0, running: 0, skipped: 0 };
+        expect(entryLine({ ...plain, checks: none }, 0)).toBe("#7 · changed not a date");
+        expect(entryLine({ ...plain, checks: { ...none, skipped: 2 } }, 0)).toBe(
+            "#7 · no checks · changed not a date",
+        );
+        expect(entryLine({ ...plain, checks: { ...none, passed: 3, failed: 1 } }, 0)).toBe(
+            "#7 · 3 of 4 checks passed, 1 failed · changed not a date",
         );
     });
 

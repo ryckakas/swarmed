@@ -17,6 +17,15 @@
 //!   if it moved meanwhile everything is read once more. A review names the head it was
 //!   written on (`commit_id`), and is not sent when the head moved since: GitHub would pin its
 //!   comments to the old commit ([`ReviewSent::HeadMoved`]).
+//! - **A list is the fifty latest changed**: each is asked of GitHub's search, sorted by when
+//!   each pull request changed (`sort:updated-desc`). Without a search, `gh` lists the newest
+//!   opened, and a list left out older pull requests that changed since. What comes back is
+//!   sorted by `updatedAt` here all the same: search orders by its own record of when each
+//!   changed, which can trail `updatedAt` a little.
+//! - **A list counts its checks** (`counts.rs`): read check by check for fifty pull requests,
+//!   GitHub stops the query before it answers, so a list is asked for without checks, then
+//!   for GitHub's counts of each head's checks, cancelled runs left out. When only the counts
+//!   fail, the pull requests are listed all the same ([`ReviewList::checks_unread`]).
 //! - **A hundred at a time**: only the first hundred threads and files are read, and
 //!   [`PullUnderReview::cut`] says when there are more. A diff GitHub refuses as too large is
 //!   said in `gh`'s words ([`PullUnderReview::diff_refused`]); nothing is fetched instead.
@@ -27,6 +36,7 @@
 //!   on that branch already is named instead ([`ReviewWork::task`]).
 
 mod checkout;
+mod counts;
 mod parse;
 mod repository;
 
@@ -41,15 +51,18 @@ pub(crate) use repository::GitHubRepo;
 use crate::agent_setup::find_program;
 use crate::error::Error;
 use crate::merging::gh_words;
-use crate::pulls::{Check, GhFailed, PullState, ask_gh, ask_gh_with_input};
+use crate::pulls::{GhFailed, PullState, ask_gh, ask_gh_with_input};
 use crate::{Core, Result};
 
 /// How many pull requests a list holds.
 pub const REVIEWS_LISTED: u32 = 50;
 
 /// What `gh pr list` is asked for.
+///
+/// Never `statusCheckRollup`, which GitHub cannot answer for a list in time (`counts.rs`); the
+/// address names the repository the checks are counted in.
 const LIST_FIELDS: &str = "number,title,author,headRefName,baseRefName,isDraft,reviewDecision,\
-                           updatedAt,statusCheckRollup";
+                           updatedAt,url";
 
 /// Why there is no `gh` to ask.
 const NO_GH: &str = "the GitHub CLI `gh` is not installed: https://cli.github.com";
@@ -86,8 +99,22 @@ pub struct ReviewListEntry {
     pub review: Option<String>,
     /// When it last changed, as GitHub writes it (`2026-11-20T10:00:00Z`).
     pub updated_at: String,
-    /// Its checks, each check run only as its latest run.
-    pub checks: Vec<Check>,
+    /// How many of its checks came out each way, cancelled runs left out; `None` when they
+    /// could not be counted ([`ReviewList::checks_unread`]).
+    pub checks: Option<CheckCounts>,
+}
+
+/// How many of a pull request's checks came out each way, as GitHub counts them for a list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckCounts {
+    /// Finished well.
+    pub passed: u32,
+    /// Finished badly: failed, timed out, or needs someone to act.
+    pub failed: u32,
+    /// Queued or still going.
+    pub running: u32,
+    /// Left out on purpose, which is neither good nor bad.
+    pub skipped: u32,
 }
 
 /// A list of a repository's pull requests, or why none could be listed.
@@ -98,6 +125,9 @@ pub struct ReviewList {
     /// Why there are none to show, when they could not be asked for: no `gh`, a repository
     /// that is not on GitHub, no sign-in, in `gh`'s words.
     pub unavailable: Option<String>,
+    /// Why the pull requests' checks could not be counted, when the pull requests themselves
+    /// were listed, in `gh`'s words.
+    pub checks_unread: Option<String>,
 }
 
 /// Which side of a diff a line is on.
@@ -359,6 +389,31 @@ impl Asking {
         }
     }
 
+    /// Counts the checks of `pulls`, all of them in `repo`, in one query; why they could not
+    /// be counted, if they could not.
+    async fn count_checks(
+        &self,
+        repo: Option<GitHubRepo>,
+        pulls: &mut [ReviewListEntry],
+    ) -> std::result::Result<(), String> {
+        if pulls.is_empty() {
+            return Ok(());
+        }
+        let repo = repo.ok_or("`gh` named no repository for the pull requests")?;
+        let numbers: Vec<u64> = pulls.iter().map(|pull| pull.number).collect();
+        let owner = format!("owner={}", repo.owner);
+        let name = format!("name={}", repo.name);
+        let query = format!("query={}", counts::query(&numbers));
+        let graphql = ["graphql", "-f", &owner, "-f", &name, "-f", &query];
+        let answer = self.api(&repo, &graphql, None).await;
+        let counted = counts::counted(&answer.map_err(|why| why.to_string())?)
+            .map_err(|why| format!("GitHub's counts could not be read: {why}"))?;
+        for pull in pulls {
+            pull.checks = counted.get(&pull.number).copied();
+        }
+        Ok(())
+    }
+
     /// The commit pull request `number`'s branch is on now, and the repository it is in.
     async fn head(&self, number: u64) -> Result<(String, GitHubRepo)> {
         let head = parse::head(&self.view(number, "headRefOid,url").await?)?;
@@ -415,18 +470,21 @@ fn on_pulls_branch(branch: &str, number: u64, head: &str, fork: bool) -> bool {
     }
 }
 
-/// What `gh` is asked to list the pull requests of `kind`.
+/// What `gh` is asked to list the pull requests of `kind`: the latest changed, through
+/// GitHub's search sorted by when each changed. Without a search, `gh` would list the newest
+/// opened instead.
 fn list_args(kind: PullListKind) -> Vec<String> {
     let limit = REVIEWS_LISTED.to_string();
     let mut args: Vec<String> = ["pr", "list", "--json", LIST_FIELDS, "--limit", &limit]
         .map(String::from)
         .into();
-    match kind {
-        // In one piece, so that it is never taken for more than one argument.
-        PullListKind::Requested => args.push("--search=review-requested:@me".to_string()),
-        PullListKind::Mine => args.extend(["--author".to_string(), "@me".to_string()]),
-        PullListKind::Open => {}
-    }
+    let who = match kind {
+        PullListKind::Requested => "review-requested:@me ",
+        PullListKind::Mine => "author:@me ",
+        PullListKind::Open => "",
+    };
+    // In one piece, so that it is never taken for more than one argument.
+    args.push(format!("--search={who}sort:updated-desc"));
     args
 }
 
@@ -485,19 +543,29 @@ impl Core {
         let none = |why: String| ReviewList {
             pulls: Vec::new(),
             unavailable: Some(why),
+            checks_unread: None,
         };
         let Some(gh) = find_program("gh", &self.tool_dirs) else {
             return Ok(none(NO_GH.to_string()));
         };
         let args = list_args(kind);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        match ask_gh(&gh, repo, &args).await {
-            Ok(printed) => Ok(ReviewList {
-                pulls: parse::listed(&printed)?,
-                unavailable: None,
-            }),
-            Err(GhFailed(said)) => Ok(none(gh_words(&said))),
-        }
+        let printed = match ask_gh(&gh, repo, &args).await {
+            Ok(printed) => printed,
+            Err(GhFailed(said)) => return Ok(none(gh_words(&said))),
+        };
+        let (mut pulls, pinned) = parse::listed(&printed)?;
+        let asking = Asking {
+            gh,
+            repo: repo.to_path_buf(),
+            project_id: project.id,
+        };
+        let checks_unread = asking.count_checks(pinned, &mut pulls).await.err();
+        Ok(ReviewList {
+            pulls,
+            unavailable: None,
+            checks_unread,
+        })
     }
 
     /// Pull request `number` of a repository read whole for review: what it says, its
@@ -648,14 +716,21 @@ mod tests {
     #[test]
     fn each_list_asks_gh_its_own_way() {
         let tail = |kind| list_args(kind)[4..].to_vec();
-        assert_eq!(tail(PullListKind::Open), ["--limit", "50"]);
+        assert_eq!(
+            tail(PullListKind::Open),
+            ["--limit", "50", "--search=sort:updated-desc"]
+        );
         assert_eq!(
             tail(PullListKind::Requested),
-            ["--limit", "50", "--search=review-requested:@me"]
+            [
+                "--limit",
+                "50",
+                "--search=review-requested:@me sort:updated-desc"
+            ]
         );
         assert_eq!(
             tail(PullListKind::Mine),
-            ["--limit", "50", "--author", "@me"]
+            ["--limit", "50", "--search=author:@me sort:updated-desc"]
         );
         assert_eq!(
             list_args(PullListKind::Open)[..4],

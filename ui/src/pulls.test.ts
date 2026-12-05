@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Check, Project, Pull } from "./api/types";
 import {
-    checkCounts,
     checksSummary,
+    countsInOrder,
     listedChecks,
     pullChangeSaid,
     pullState,
@@ -153,13 +153,13 @@ describe("the list of checks", () => {
     });
 
     it("counts each outcome there is, in the order they are listed", () => {
-        expect(checkCounts(checks)).toEqual([
+        expect(countsInOrder(checks)).toEqual([
             ["failed", 2],
             ["running", 1],
             ["passed", 1],
             ["skipped", 1],
         ]);
-        expect(checkCounts([check("Lint", "passed")])).toEqual([["passed", 1]]);
+        expect(countsInOrder([check("Lint", "passed")])).toEqual([["passed", 1]]);
     });
 
     it("finds a job by the name of its workflow, and by several words in any order", () => {
