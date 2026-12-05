@@ -55,6 +55,7 @@ import { Autocomplete } from "./Autocomplete";
 import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
+import { GameLauncher } from "./GameLauncher";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
 import { ModePicker } from "./ModePicker";
@@ -195,6 +196,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
     return (
         <div className="new-task">
             <div className="new-task-column">
+                <GameLauncher />
                 <h1>{words.newTask}</h1>
                 <div className="new-task-compose">
                     <ComposerBox
