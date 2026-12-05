@@ -41,7 +41,9 @@ function usedIn(event: AgentEvent): ArtifactLink | null {
 
 /**
  * What tells one artifact from another: its link without a query or a fragment, since a read
- * gives the link with the share key it was handed and a publish gives it without.
+ * gives the link with the share key it was handed and a publish gives it without. The same
+ * artifact under claude.ai's other form of link (`/code/artifact/` and its uuid) is another:
+ * nothing in the events maps one onto the other.
  */
 function artifactKey(url: string): string {
     return url.split(/[?#]/, 1)[0] ?? url;

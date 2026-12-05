@@ -293,8 +293,10 @@ in your browser. An artifact published again is listed once, under its newest ti
 with a share key, as a read is given one, is kept over the same link without it. The list comes
 from the conversation as it was recorded, so it is there again when you come back to the
 session, but not for artifacts used before this version. A deleted artifact stays listed, and
-an artifact the agent only named in its words, or only listed among your others, is not.
-`swarmed session show` prints those its own agent used, each under its call.
+an artifact the agent only named in its words, or only listed among your others, is not. One
+artifact reached by both of claude.ai's link forms, `claude.ai/artifact/…` and
+`claude.ai/code/artifact/…`, is listed once for each. `swarmed session show` prints those its
+own agent used, each under its call.
 
 ### Interactive helpers: tools Claude Code has only on its own screen
 
