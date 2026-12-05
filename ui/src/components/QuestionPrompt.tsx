@@ -343,7 +343,7 @@ function Options({ questions, answering, own, card, onTyping }: OptionsProps) {
     );
 }
 
-/** The keys that do what, on one line: "Space chooses · Enter is done · S skips this one". */
+/** The keys that do what, on one line: "Space chooses, Enter is done · S skips this one". */
 function KeyLine({ hints }: { hints: KeyHint[] }) {
     return (
         <span className="question-keys">
@@ -353,9 +353,9 @@ function KeyLine({ hints }: { hints: KeyHint[] }) {
                     {hint.keys.map((key, place) => (
                         <Fragment key={key}>
                             {place > 0 && " or "}
-                            <kbd>{key}</kbd>
+                            <kbd>{key}</kbd>{" "}
                         </Fragment>
-                    ))}{" "}
+                    ))}
                     {hint.does}
                 </Fragment>
             ))}
