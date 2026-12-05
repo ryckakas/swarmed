@@ -198,10 +198,18 @@ export function linesChanged(changes: TurnChanges): Lines {
     );
 }
 
-/** The whole of message number `number` as the user typed it, its files apart; empty if none. */
+/**
+ * The whole of message number `number` as the user typed it, its files apart; empty if none.
+ * Only shown, never put back in the box: its pastes are read into a store of its own, so that
+ * drawing it again leaves the box's pastes and their numbers alone.
+ */
 export function messageTyped(events: AgentEvent[], number: number): string {
     const sent = messageSent(events, number);
-    return sent === null ? "" : draftOf(sent).text;
+    if (sent === null) {
+        return "";
+    }
+    const { text } = splitFiles(sent);
+    return tokensAgain(typedAgain(text), nothingWritten());
 }
 
 /** What taking the files back too would do, over the files it names: "With the files: 4 files go back." */

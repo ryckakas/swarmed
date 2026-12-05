@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "./api/types";
+import { expandTokens } from "./pastes";
 import {
     commitsSaid,
     draftOf,
@@ -124,6 +125,16 @@ describe("what a rewind takes back", () => {
             "First line\nsecond line, which is long enough to be cut where it is only named";
         expect(messageTyped([user(long)], 0)).toBe(long);
         expect(messageTyped([], 0)).toBe("");
+    });
+
+    it("shows a message's pastes as tokens without keeping them for the box", () => {
+        const sent = "Read this:\n<pasted_text_4>\none\ntwo\nthree\n</pasted_text_4>\nthanks";
+        const shown = "Read this:\n[Pasted text #4 +3 lines]\nthanks";
+        // Drawn again and again, as each event redraws the dialog, it says the same.
+        expect(messageTyped([user(sent)], 0)).toBe(shown);
+        expect(messageTyped([user(sent)], 0)).toBe(shown);
+        // The window's own store of pastes knows nothing of it.
+        expect(expandTokens(shown)).toBe(shown);
     });
 
     it("says what taking the files back does, and when nothing differs", () => {
