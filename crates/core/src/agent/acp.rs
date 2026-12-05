@@ -440,6 +440,7 @@ impl Conversation {
         events: mpsc::UnboundedSender<AgentEvent>,
     ) -> Self {
         spec.model = spec.model.or_else(|| default_model.clone());
+        let spend = Spend::after(spec.cost_before);
         Self {
             spec,
             stdin: Some(stdin),
@@ -452,7 +453,7 @@ impl Conversation {
             children: Children::default(),
             printed: Printed::default(),
             shells: Shells::default(),
-            spend: Spend::default(),
+            spend,
             context: None,
             permissions: HashMap::new(),
             passed: Vec::new(),

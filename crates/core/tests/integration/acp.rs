@@ -286,6 +286,29 @@ async fn grok_s_cost_is_added_up_turn_by_turn_and_a_turn_it_could_not_price_has_
     assert_eq!(counted_costs(&core), (counted, counted));
 }
 
+#[tokio::test]
+async fn grok_s_cost_goes_on_from_the_total_stored_when_its_session_starts_again() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    // $0.125, then, from a new run of the agent, $0.25: neither is lost to the restart.
+    core.session_send(id, "grok cost 1250000000")
+        .expect("sends");
+    turn(&mut bus, id).await;
+    core.session_stop(id);
+    while !matches!(next(&mut bus).await.event, AgentEvent::Exited { .. }) {}
+    core.session_start(id, Auth::Subscription)
+        .expect("restarts");
+    core.session_send(id, "grok cost 2500000000")
+        .expect("sends");
+    turn(&mut bus, id).await;
+    assert_eq!(stored_costs(&core, id), [Some(0.125), Some(0.375)]);
+    let counted = (2, 2, 0.375);
+    assert_eq!(counted_costs(&core), (counted, counted));
+}
+
 /// The pieces of the reply published until the turn ends, joined.
 async fn streamed_pieces(bus: &mut Receiver<SessionEvent>) -> String {
     let mut pieces = String::new();

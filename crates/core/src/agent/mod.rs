@@ -180,6 +180,10 @@ pub struct SessionSpec {
     /// Whether the agent is started with its tools for claude.ai artifacts on, where it has
     /// such tools (Claude Code's `Artifact`): `Settings::claude_artifacts`.
     pub artifacts: bool,
+    /// The running total of what the session has cost, as its last turn with a cost stored
+    /// it. An agent that says what each turn cost has its amounts added to it, so that they go
+    /// on from it after a restart (`acp/spend.rs`).
+    pub cost_before: Option<f64>,
 }
 
 /// One of the plan's usage limits, as Claude Code reports it.

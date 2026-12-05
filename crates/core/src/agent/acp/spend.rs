@@ -1,5 +1,5 @@
 //! What an ACP agent's work has cost, as it says it, kept as the running total that a turn's
-//! end carries (`AgentEvent::TurnDone::cost_usd`, #615).
+//! end carries (`AgentEvent::TurnDone::cost_usd`).
 //!
 //! Agents say it in one of two ways:
 //!
@@ -14,10 +14,15 @@
 //!
 //! A turn ends with a cost only if what it said covers all of it. One that said nothing, or
 //! left some part out, ends with none, never with a cost of nothing, so that analytics can
-//! tell the two apart (`analytics.rs`). What was priced of it still goes into the total, so
-//! the next turn's step from it does not count it again. Codex, Antigravity and Cursor say no
-//! cost at all (tried with codex-acp 2.7.0, agy 1.5.13 and Cursor 2026.11.22).
+//! tell the two apart (`analytics.rs`). Grok's amounts of such a turn are left out with it, as
+//! Grok leaves out every amount of a bill it priced only in part: added to the total, they
+//! would count in the next turn's step from the last total said. Codex, Antigravity and Cursor
+//! say no cost at all (tried with codex-acp 2.7.0, agy 1.5.13 and Cursor 2026.11.22).
 //!
+//! - **A restart goes on from the total stored:** Grok's amounts are added to the session's
+//!   last stored total (`SessionSpec::cost_before`), not to nothing. The readers take a total
+//!   that went down for one started anew, but one that went up from nothing for a step from
+//!   the last, which would leave out what was spent before the restart.
 //! - **A total said between turns** moves the total on but prices no turn: an agent may say
 //!   one as a conversation opens, which belongs to no turn.
 //! - **An agent that says the protocol's total** is read by that alone: Grok's amounts beside
@@ -38,6 +43,8 @@ pub(super) struct Spend {
     totals: bool,
     /// What the turn under way said of its cost.
     turn: Said,
+    /// Grok's amounts for the turn under way, added to the total once it has said all it cost.
+    turn_usd: f64,
 }
 
 /// How much of what a turn cost it has said.
@@ -52,6 +59,15 @@ enum Said {
 }
 
 impl Spend {
+    /// The spend of a session whose last turn with a cost stored `total`: what the agent's
+    /// amounts are added to, so that they go on from it after a restart.
+    pub(super) fn after(total: Option<f64>) -> Self {
+        Self {
+            total,
+            ..Self::default()
+        }
+    }
+
     /// A `usage_update`: the session's whole cost so far, where it has one. `in_turn` says
     /// whether a turn is under way, which the total then prices.
     pub(super) fn total_said(&mut self, update: &Value, in_turn: bool) {
@@ -77,17 +93,24 @@ impl Spend {
             self.turn = Said::Part;
             return;
         };
-        self.total = Some(self.total.unwrap_or(0.0) + usd);
+        self.turn_usd += usd;
         if self.turn == Said::Nothing {
             self.turn = Said::All;
         }
     }
 
-    /// The running total a turn ends with, if the turn said all it cost. The next turn starts
-    /// with nothing said.
+    /// The running total a turn ends with, if the turn said all it cost, with Grok's amounts
+    /// for it added. The next turn starts with nothing said.
     pub(super) fn turn_ended(&mut self) -> Option<f64> {
         let said = std::mem::take(&mut self.turn);
-        self.total.filter(|_| said == Said::All)
+        let usd = std::mem::take(&mut self.turn_usd);
+        if said != Said::All {
+            return None;
+        }
+        if !self.totals {
+            self.total = Some(self.total.unwrap_or(0.0) + usd);
+        }
+        self.total
     }
 }
 
@@ -205,13 +228,26 @@ mod tests {
         let incomplete = json!({ "costUsdTicks": 5_000_000_000_u64, "usageIsIncomplete": true });
         spend.usage_said(&incomplete);
         assert_eq!(spend.turn_ended(), None);
-        // A turn of two prompts, one priced and one not, has no cost, but the priced one is in
-        // the total, so that the next turn's step from it leaves it out.
+        // A turn of two prompts, one priced and one not, has no cost, and its priced one is
+        // left out with it: the next turn's step from the last total said is its own alone.
         spend.usage_said(&grok(2_500_000_000));
         spend.usage_said(&json!({ "inputTokens": 10, "outputTokens": 1 }));
         assert_eq!(spend.turn_ended(), None);
         spend.usage_said(&grok(2_500_000_000));
-        assert!(near(spend.turn_ended(), 1.5));
+        assert!(near(spend.turn_ended(), 1.25));
+    }
+
+    #[test]
+    fn grok_s_amounts_go_on_from_the_total_stored_before_a_restart() {
+        let mut spend = Spend::after(Some(0.05));
+        spend.usage_said(&grok(3_000_000_000));
+        assert!(near(spend.turn_ended(), 0.35));
+        // A turn that says nothing reports nothing, the total stored or not.
+        assert_eq!(Spend::after(Some(0.05)).turn_ended(), None);
+        // The protocol's total is the agent's own, whatever was stored.
+        let mut totals = Spend::after(Some(0.05));
+        totals.total_said(&update(0.02, "USD"), true);
+        assert!(near(totals.turn_ended(), 0.02));
     }
 
     #[test]
