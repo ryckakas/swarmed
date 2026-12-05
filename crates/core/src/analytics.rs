@@ -3,7 +3,9 @@
 //!
 //! Everything here is read back from the stored conversations, so it covers the time before
 //! this was written too, as far as those say: a turn's length has only been kept since turns
-//! were timed. Costs are the agents' own figures at API prices, as in [`crate::Costs`].
+//! were timed. Costs are the agents' own figures at API prices, as in [`crate::Costs`]. A turn
+//! whose agent did not say what it cost adds nothing to `usd` and is left out of `priced`, so
+//! that a front end can tell "not reported" from a cost of nothing.
 
 use std::collections::HashMap;
 
@@ -35,8 +37,11 @@ pub struct TurnStats {
     pub turns: u32,
     /// How many of those failed or were interrupted.
     pub failed: u32,
-    /// What they cost, in US dollars at API prices.
+    /// What they cost, in US dollars at API prices: the sum over the `priced` turns.
     pub usd: f64,
+    /// How many of the turns said what they cost, nothing included. The others' agents said
+    /// no cost, as Codex, Cursor and Antigravity never do.
+    pub priced: u32,
     /// How long they took in all, in milliseconds, as far as that was measured.
     pub duration_ms: u64,
 }
@@ -126,7 +131,7 @@ fn counted(rows: Vec<Row>) -> Vec<TurnStats> {
             } => (is_error, cost_usd, duration_ms),
             _ => continue,
         };
-        let usd = cost.map_or(0.0, |total| step(run, total));
+        let usd = cost.map(|total| step(run, total));
         let model = run.model.clone().or(row.chosen);
         let model = model.unwrap_or_else(|| UNNAMED_MODEL.to_string());
         let bucket = bucket(
@@ -135,7 +140,8 @@ fn counted(rows: Vec<Row>) -> Vec<TurnStats> {
         );
         bucket.turns += 1;
         bucket.failed += u32::from(failed);
-        bucket.usd += usd;
+        bucket.usd += usd.unwrap_or(0.0);
+        bucket.priced += u32::from(usd.is_some());
         bucket.duration_ms += took.unwrap_or(0);
     }
     stats.sort_by(|a, b| a.day.cmp(&b.day));
@@ -175,6 +181,7 @@ fn bucket(stats: &mut Vec<TurnStats>, (day, project, task, agent, model): Place)
             turns: 0,
             failed: 0,
             usd: 0.0,
+            priced: 0,
             duration_ms: 0,
         });
         stats.len() - 1
@@ -243,6 +250,7 @@ mod tests {
                     s.turns,
                     s.failed,
                     s.usd,
+                    s.priced,
                     s.duration_ms,
                 )
             })
@@ -250,11 +258,25 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("2026-11-19", "opus", 2, 1, 0.75, 3000),
-                ("2026-11-19", "haiku", 1, 0, 0.0, 500),
-                ("2026-11-20", "opus", 1, 0, 0.25, 0),
+                ("2026-11-19", "opus", 2, 1, 0.75, 2, 3000),
+                ("2026-11-19", "haiku", 1, 0, 0.0, 0, 500),
+                ("2026-11-20", "opus", 1, 0, 0.25, 1, 0),
             ]
         );
+    }
+
+    #[test]
+    fn a_turn_without_a_cost_is_not_priced_and_a_cost_of_nothing_is() {
+        let stats = counted(vec![
+            row(1, "d", done(Some(0.5), None, false)),
+            // Grok Build on a route that priced nothing, between two turns it priced.
+            row(1, "d", done(None, None, false)),
+            row(1, "d", done(Some(0.75), None, false)),
+            // A turn its subscription paid for, said as costing nothing.
+            row(1, "d", done(Some(0.75), None, false)),
+        ]);
+        let seen: Vec<_> = stats.iter().map(|s| (s.turns, s.priced, s.usd)).collect();
+        assert_eq!(seen, [(4, 3, 0.75)]);
     }
 
     #[test]

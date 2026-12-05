@@ -754,8 +754,11 @@ pub enum AgentEvent {
         is_error: bool,
         /// The agent's closing summary, if any.
         result: Option<String>,
-        /// What the agent process has cost since it started, in US dollars. A resumed session
-        /// starts counting again.
+        /// The running total of what the agent says its work has cost, in US dollars: what a
+        /// turn cost is the step from the total before it (`costs.rs`). Claude Code's is the
+        /// conversation's, an ACP agent's the session's (`acp/spend.rs`). `None` where the
+        /// agent did not say what the turn cost, or not all of it, which is not a cost of
+        /// nothing.
         cost_usd: Option<f64>,
         /// How long the turn took, from the message that started it to here, in
         /// milliseconds. Measured by Swarmed, so it is the same for every agent; absent from

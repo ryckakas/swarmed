@@ -45,6 +45,7 @@ use tokio::sync::mpsc;
 use self::children::Children;
 use self::printed::Printed;
 use self::shells::Shells;
+use self::spend::Spend;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, McpServerInfo, PLAN_TOOL,
     SessionSpec, Supervision, Tokens,
@@ -56,6 +57,7 @@ use crate::returned::Taking;
 mod children;
 mod printed;
 mod shells;
+mod spend;
 mod usage;
 
 /// How much of the process's stderr is kept for [`AgentEvent::Exited`].
@@ -389,7 +391,9 @@ struct Conversation {
     printed: Printed,
     /// The shells the agent left running, for an agent that reports them.
     shells: Shells,
-    cost: Option<f64>,
+    /// What the session's work has cost, as the agent says it, and how much of the turn under
+    /// way it has said.
+    spend: Spend,
     /// Tokens used and the window's size, as last reported and not yet passed on.
     context: Option<(u64, u64)>,
     permissions: HashMap<String, PendingPermission>,
@@ -448,7 +452,7 @@ impl Conversation {
             children: Children::default(),
             printed: Printed::default(),
             shells: Shells::default(),
-            cost: None,
+            spend: Spend::default(),
             context: None,
             permissions: HashMap::new(),
             passed: Vec::new(),
@@ -918,6 +922,9 @@ impl Conversation {
     async fn on_turn_end(&mut self, result: &Value, error: Option<String>) {
         let finished = error.is_none() && str_of(result, "stopReason") == Some("end_turn");
         let tokens = usage::result_tokens(result);
+        if let Some(usage) = result.pointer("/_meta/usage") {
+            self.spend.usage_said(usage);
+        }
         let approved = matches!(std::mem::take(&mut self.plan), Approval::InTurn(_));
         if finished && approved && self.supervision() != Supervision::Plan {
             self.carried = added(self.carried.take(), tokens);
@@ -954,7 +961,7 @@ impl Conversation {
     }
 
     /// Reports a turn as over: what was said in it whole, how full the window is, how it
-    /// ended, and the tokens it used, where the agent said.
+    /// ended, and the tokens it used and what it cost, where the agent said.
     fn finish_turn(&mut self, is_error: bool, error: Option<String>, tokens: Option<Tokens>) {
         let tokens = added(self.carried.take(), tokens);
         self.flush_text(None);
@@ -972,10 +979,11 @@ impl Conversation {
                 categories: vec![],
             });
         }
+        let cost_usd = self.spend.turn_ended();
         self.emit(AgentEvent::TurnDone {
             is_error,
             result: error,
-            cost_usd: self.cost,
+            cost_usd,
             duration_ms: None,
             // The `session/prompt` response says them, or for a turn the agent took up by
             // itself, what it says as it ends one (Grok Build's `turn_completed`); read in
@@ -1231,12 +1239,11 @@ impl Conversation {
         }
     }
 
-    /// What the turn has cost and how full the context window is, reported when the turn ends.
+    /// What the session has cost and how full the context window is, reported when the turn
+    /// ends.
     fn on_usage(&mut self, update: &Value) {
-        self.cost = update
-            .pointer("/cost/amount")
-            .and_then(Value::as_f64)
-            .or(self.cost);
+        let in_turn = self.in_turn() || self.woken;
+        self.spend.total_said(update, in_turn);
         let tokens = |key: &str| update.get(key).and_then(Value::as_u64);
         self.context = tokens("used").zip(tokens("size")).or(self.context);
     }
@@ -1286,13 +1293,23 @@ impl Conversation {
             }
             "subagent_finished" if own => self.on_sub_agent_finished(update),
             "turn_completed" if own && self.woken && !self.in_turn() => {
-                let stopped = str_of(update, "stop_reason") != Some("end_turn");
-                let tokens = update.get("usage").and_then(usage::turn_tokens);
-                self.end_own_turn(stopped, tokens);
+                self.on_own_turn_completed(update);
             }
             // How far a sub-agent is (`subagent_progress`) and the like are not shown.
             _ => {}
         }
+    }
+
+    /// Ends a turn Grok Build took up by itself, as it says it is over, with what it says the
+    /// turn used and cost: the turn's sum, as its answer to a prompt has it (`usage.rs`,
+    /// `spend.rs`).
+    fn on_own_turn_completed(&mut self, update: &Value) {
+        let stopped = str_of(update, "stop_reason") != Some("end_turn");
+        let summed = update.get("usage");
+        if let Some(summed) = summed {
+            self.spend.usage_said(summed);
+        }
+        self.end_own_turn(stopped, summed.and_then(usage::turn_tokens));
     }
 
     /// Passes on the end of a sub-agent of Grok Build's. Outside a turn, one Grok takes up

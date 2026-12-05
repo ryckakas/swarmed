@@ -34,8 +34,9 @@ use schedule::ScheduleCommand;
 use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, EnvironmentChoice,
-    MarkColour, McpServerView, NewTaskOptions, Paths, RemoveOptions, Settings, SetupStatus, Task,
+    AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
+    EnvironmentChoice, MarkColour, McpServerView, NewTaskOptions, Paths, RemoveOptions, Settings,
+    SetupStatus, Task,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -624,9 +625,12 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
 /// Prints what the agents report their work has cost.
 fn costs(core: &Core) -> Result<()> {
     let costs = core.costs()?;
+    let covered = costs.coverage;
     say(&format!(
-        "today ${:.2}\tlast 7 days ${:.2}\tin all ${:.2}",
-        costs.today, costs.week, costs.total
+        "today {}\tlast 7 days {}\tin all {}",
+        cost_of(costs.today, covered.today),
+        cost_of(costs.week, covered.week),
+        cost_of(costs.total, covered.total)
     ));
     for task in &costs.tasks {
         say(&format!(
@@ -635,6 +639,17 @@ fn costs(core: &Core) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// A sum of costs as read: "not reported" where no turn said one, and how many turns it covers
+/// where only some did, rather than a cost of nothing for the rest.
+fn cost_of(usd: f64, coverage: Coverage) -> String {
+    let Coverage { turns, priced } = coverage;
+    match priced {
+        0 if turns > 0 => "not reported".to_string(),
+        priced if priced < turns => format!("${usd:.2} ({priced} of {turns} turns priced)"),
+        _ => format!("${usd:.2}"),
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -684,10 +699,10 @@ async fn snapshot(core: &Core, command: SnapshotCommand) -> Result<()> {
 
 /// Prints the sessions' turns added up, one day, task, agent and model to a line.
 fn analytics(core: &Core) -> Result<()> {
-    say("day\tproject\ttask\tagent\tmodel\tturns\tfailed\tusd\tseconds");
+    say("day\tproject\ttask\tagent\tmodel\tturns\tfailed\tusd\tpriced\tseconds");
     for stats in core.analytics()? {
         say(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\t{}",
             stats.day,
             stats.project,
             stats.task,
@@ -696,6 +711,7 @@ fn analytics(core: &Core) -> Result<()> {
             stats.turns,
             stats.failed,
             stats.usd,
+            stats.priced,
             stats.duration_ms / 1000
         ));
     }

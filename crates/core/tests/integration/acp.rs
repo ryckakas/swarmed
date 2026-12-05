@@ -212,6 +212,80 @@ async fn a_turn_records_the_tokens_the_agent_says_it_used_at_its_end() {
     );
 }
 
+/// What each turn of a session said it cost by its end, as stored: the running total.
+fn stored_costs(core: &Core, id: i64) -> Vec<Option<f64>> {
+    let events = core.session_events(id).expect("reads");
+    let end = |event: &AgentEvent| match event {
+        AgentEvent::TurnDone { cost_usd, .. } => Some(*cost_usd),
+        _ => None,
+    };
+    events.iter().filter_map(end).collect()
+}
+
+/// The sessions' turns, those priced and what they cost, as analytics and the cost figures
+/// add them up.
+fn counted_costs(core: &Core) -> ((u32, u32, f64), (u32, u32, f64)) {
+    let stats = core.analytics().expect("counts");
+    let analytics = stats.iter().fold((0, 0, 0.0), |(turns, priced, usd), one| {
+        (turns + one.turns, priced + one.priced, usd + one.usd)
+    });
+    let costs = core.costs().expect("counts");
+    let total = costs.coverage.total;
+    (analytics, (total.turns, total.priced, costs.total))
+}
+
+#[tokio::test]
+async fn a_turn_that_says_no_cost_has_none_rather_than_the_total_before_it() {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    // The protocol's total as the turn ends, then a turn that says only its tokens, as
+    // Codex's do, then the same total again: a turn that cost nothing.
+    for text in ["hello", "usage", "hello"] {
+        core.session_send(id, text).expect("sends");
+        turn(&mut bus, id).await;
+    }
+    assert_eq!(stored_costs(&core, id), [Some(0.5), None, Some(0.5)]);
+    let counted = (3, 2, 0.5);
+    assert_eq!(counted_costs(&core), (counted, counted));
+}
+
+#[tokio::test]
+async fn grok_s_cost_is_added_up_turn_by_turn_and_a_turn_it_could_not_price_has_none() {
+    let fx = fixture();
+    // $0.125 for a turn Grok takes up by itself.
+    let env = [("FAKE_ACP_GROK_TICKS", "1250000000")];
+    let core = core_with(&fx, scripted_agent(&env)).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Ask);
+
+    // $0.50, a turn on a route that priced nothing, one priced only in part, then $0.25.
+    let asked = [
+        "grok cost 5000000000",
+        "grok cost",
+        "grok cost partial",
+        "grok cost 2500000000",
+    ];
+    for text in asked {
+        core.session_send(id, text).expect("sends");
+        turn(&mut bus, id).await;
+    }
+    // A turn Grok takes up by itself is priced by what it says as it ends it; the user's
+    // before it says nothing of its cost in its answer, and Grok's word that it is over,
+    // priced as it is, adds nothing to it.
+    core.session_send(id, "background").expect("sends");
+    turn(&mut bus, id).await;
+    turn(&mut bus, id).await;
+    assert_eq!(
+        stored_costs(&core, id),
+        [Some(0.5), None, None, Some(0.75), None, Some(0.875)]
+    );
+    let counted = (6, 3, 0.875);
+    assert_eq!(counted_costs(&core), (counted, counted));
+}
+
 /// The pieces of the reply published until the turn ends, joined.
 async fn streamed_pieces(bus: &mut Receiver<SessionEvent>) -> String {
     let mut pieces = String::new();
