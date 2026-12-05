@@ -4,6 +4,7 @@ import { withFiles } from "../transcript";
 import { titleFrom } from "../tree";
 import type { Api } from "./client";
 import { firstMessageIn } from "./mockMentions";
+import { sampleStartBranch } from "./mockReviews";
 import { sampleStartsIn } from "./mockRoles";
 import type {
     AgentEvent,
@@ -286,7 +287,8 @@ export function taskSetupApi(
                 start.sessions,
                 start.github,
             );
-            const task = await deps.make(project, name, start.branch, start.environment);
+            const branch = sampleStartBranch(project, start);
+            const task = await deps.make(project, name, branch, start.environment);
             // A chat has no repository, and so no issue.
             task.issue = project === CHATS ? null : start.issue;
             const session: Session = {

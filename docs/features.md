@@ -163,6 +163,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   as a line in the conversation and a notification, and a failure goes to the agent with one
   press. See [Pull requests](configuration.md#pull-requests).
 - **Merge from the panel,** now, or once its checks pass with auto-merge.
+- **Review pull requests, other people's included.** A repository's pull requests awaiting your
+  review, yours and every open one, read whole with the threads on their lines; comments on lines
+  sent as one review, replies, GitHub's Viewed marks, and a task on a pull request's branch with
+  the comments you pick as its first message. See
+  [Reviewing pull requests](configuration.md#reviewing-pull-requests).
 
 ## Chats
 

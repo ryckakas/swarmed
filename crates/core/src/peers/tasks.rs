@@ -112,6 +112,7 @@ impl Core {
             environment: EnvironmentChoice::Default,
             free_name: true,
             issue: None,
+            pull: None,
         };
         let note = format!(
             "(Session {from} started this task for that work, which is yours: this worktree and \

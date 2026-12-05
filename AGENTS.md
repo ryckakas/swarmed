@@ -243,8 +243,9 @@ into one feature's details has them moved to that module.
   user's `gh`; Swarmed holds no GitHub token. No `gh`, not on GitHub or signed out means none,
   said why, never an error (`pulls.rs`, `issues.rs`). Nothing asks `gh` on a timer but the
   house's followers (`following.rs`, and `watches.rs` for repositories with a watch). Every
-  reading of a pull request goes through `pull_take_in`, so a change is said once; a watch's
-  readings do not, and move its `seen` on by compare-and-set instead.
+  reading of a task's pull request goes through `pull_take_in`, so a change is said once; a
+  watch's readings do not, and move its `seen` on by compare-and-set instead, and `reviews.rs`,
+  which reads anyone's for review, records nothing.
 - **Work leaves the worktree only when asked** (`publish.rs`): commit, push and pull request are
   each a step the user takes, by their own git and `gh`, as them. Nothing is added to either.
 - **Follow the branch the worktree is on** (`git::current_branch`): what is shown, pushed and

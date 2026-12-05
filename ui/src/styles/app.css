@@ -1122,6 +1122,8 @@ code {
     min-height: 0;
     overflow-y: auto;
     padding-bottom: var(--space-4);
+    /* What a diff's comments are as wide as: the column they scroll in. */
+    container-type: inline-size;
 }
 
 .changes-note {
@@ -1320,12 +1322,15 @@ code {
     font-weight: 700;
 }
 
-/* A comment under its line, and the box it is written in. They wrap; code does not. */
+/*
+ * A comment under its line, and the box it is written in. They wrap; code does not. They stay
+ * in view as the code scrolls sideways, as wide as the column the diff is in (its container).
+ */
 .diff-comment,
 .diff-comment-box {
     position: sticky;
     left: 0;
-    width: calc(var(--panel-width) - var(--space-8));
+    width: calc(100cqi - 4.5ch - var(--space-4));
     max-width: 100%;
     margin: 2px 0 4px 4.5ch;
     font-family: var(--font-ui);
@@ -7221,6 +7226,13 @@ code {
     margin: 0 0 var(--space-2);
 }
 
+/* Said under the box of a task for a fork's pull request: it cannot push back. */
+.new-task-pull-note {
+    padding-left: var(--space-4);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
 .new-task-note {
     min-height: 1.5em;
     padding-left: var(--space-4);
@@ -7685,6 +7697,420 @@ code {
     .issues-side {
         width: auto;
         max-height: 45%;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+    }
+}
+
+/* A repository's pull requests in the centre: the lists on the left, the one picked on the right. */
+.reviews-head {
+    position: relative;
+}
+
+/* Laid over the header's edge while GitHub is asked, so that nothing moves. */
+.reviews-head .usage-refresh {
+    position: absolute;
+    right: 0;
+    bottom: -2px;
+    left: 0;
+    border-radius: 0;
+}
+
+.reviews-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.reviews-side {
+    flex: none;
+    width: min(44ch, 36%);
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.reviews-tabs {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line);
+}
+
+.reviews-tab {
+    padding: 3px var(--space-2);
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-sm);
+}
+
+.reviews-tab:hover,
+.reviews-tab:focus-visible {
+    background: var(--raised);
+    color: var(--text);
+}
+
+.reviews-tab[aria-selected="true"] {
+    background: var(--line);
+    color: var(--text);
+}
+
+.reviews-note {
+    margin: 0;
+    padding: var(--space-3);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.reviews-detail {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.review-pull {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.review-pull-head {
+    flex: none;
+    padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.review-pull-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+
+.review-pull-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.review-pull-number {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.review-pull-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.review-fork {
+    padding: 0 6px;
+    border: 1px solid var(--sand);
+    border-radius: 999px;
+    color: var(--sand);
+}
+
+/* Said where part of a pull request is not shown, or could not be read again. */
+.review-cut,
+.review-left-out {
+    margin: var(--space-2) 0 0;
+    padding: var(--space-1) var(--space-2);
+    border-left: 2px solid var(--sand);
+    background: color-mix(in srgb, var(--sand) 12%, transparent);
+    font-size: var(--text-sm);
+}
+
+.review-pull > .review-cut,
+.review-files > .review-cut {
+    margin-inline: var(--space-4);
+}
+
+.review-pull-tabs {
+    padding-inline: var(--space-4);
+}
+
+.review-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* What a diff's comments and threads are as wide as. */
+    container-type: inline-size;
+}
+
+.review-conversation {
+    max-width: 90ch;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.review-conversation > .review-left-out {
+    margin: 0 0 var(--space-3);
+}
+
+.review-said + .review-said,
+.review-commits {
+    margin-top: var(--space-4);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+}
+
+.review-said-head {
+    margin: 0 0 var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.review-commits h3 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 650;
+}
+
+.review-commits ul {
+    margin: 0;
+    padding: 0;
+    font-size: var(--text-sm);
+    list-style: none;
+}
+
+.review-oid {
+    color: var(--muted);
+    font-family: var(--font-mono);
+}
+
+.review-commit-author {
+    color: var(--muted);
+}
+
+.review-files {
+    padding-bottom: var(--space-4);
+}
+
+.review-file-threads {
+    flex: none;
+    color: var(--sky);
+    font-size: var(--text-xs);
+}
+
+/* GitHub's own Viewed mark, beside the button that folds the file. */
+.review-viewed {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    user-select: none;
+}
+
+/* Threads not on a line of the diff shown: on the whole file, or on an earlier version. */
+.review-above {
+    padding: var(--space-1) 0;
+    border-top: 1px solid var(--line);
+    background: var(--dusk);
+}
+
+/* A thread under its line: it wraps, and stays in view as the code scrolls sideways. */
+.review-thread {
+    position: sticky;
+    left: 0;
+    display: block;
+    width: calc(100cqi - 4.5ch - var(--space-4));
+    max-width: 100%;
+    margin: 2px 0 6px 4.5ch;
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--lilac);
+    border-radius: 0 6px 6px 0;
+    background: var(--panel);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+    user-select: text;
+}
+
+.review-thread[data-resolved="true"],
+.review-thread-folded {
+    border-left-color: var(--faint);
+}
+
+.review-thread-folded {
+    padding-block: 3px;
+    color: var(--muted);
+    font: inherit;
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    user-select: none;
+}
+
+.review-thread-folded:hover,
+.review-thread-folded:focus-visible {
+    color: var(--text);
+}
+
+/* What is said of where the thread is; room is left on its right for the pick. */
+.review-thread-head,
+.review-thread .review-said-head {
+    padding-right: 14ch;
+}
+
+.review-thread-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-1);
+}
+
+.review-thread-where {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* Whether the thread goes to a task working on the pull request, in its top right corner. */
+.review-pick {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    user-select: none;
+}
+
+.review-thread-comment + .review-thread-comment {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+}
+
+.review-thread > .changes-refresh {
+    margin-top: var(--space-1);
+}
+
+.review-reply {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+.review-reply textarea,
+.review-send-summary textarea {
+    flex: 1;
+    min-width: 0;
+    padding: 4px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--dusk);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    resize: vertical;
+}
+
+/* What the review holds so far, and what can be done with it and the pull request. */
+.reviews-bottom {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    border-top: 1px solid var(--line);
+}
+
+.reviews-count {
+    margin-right: auto;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.review-send {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.review-send-summary {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    font-weight: 600;
+}
+
+.review-send-summary textarea {
+    font-weight: 400;
+}
+
+.review-verdicts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.review-verdicts legend {
+    width: 100%;
+    margin-bottom: var(--space-1);
+    padding: 0;
+    font-weight: 600;
+}
+
+.review-verdicts label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.review-send-list h3 {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+.review-send-list ul {
+    margin: 0;
+    padding-left: var(--space-4);
+    font-size: var(--text-sm);
+}
+
+.review-moved {
+    margin: 0;
+    padding: var(--space-2);
+    border-left: 2px solid var(--clay);
+    background: color-mix(in srgb, var(--clay) 12%, transparent);
+}
+
+/* With too little room for both, the list goes above the pull request. */
+@media (max-width: 720px) {
+    .reviews-main {
+        flex-direction: column;
+    }
+
+    .reviews-side {
+        width: auto;
+        max-height: 40%;
         border-right: 0;
         border-bottom: 1px solid var(--line);
     }

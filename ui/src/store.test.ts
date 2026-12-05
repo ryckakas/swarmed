@@ -5,6 +5,7 @@ import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import type { AccountUsage, AgentEvent, CleanupRun, Project, SessionEvent } from "./api/types";
 import { inbox } from "./inbox";
+import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
 import { NO_DRAFT } from "./sending";
 import {
     appendEvent,
@@ -762,6 +763,162 @@ describe("unsent messages", () => {
         await api.projectRemove("bonsai-lint", false);
         await useStore.getState().refresh(api);
         expect(useStore.getState().newTaskIssues).toEqual({});
+    });
+});
+
+describe("a repository's pull requests in the centre", () => {
+    const comment = {
+        path: "src/cart/discount.ts",
+        line: 12,
+        side: "new" as const,
+        code: "x",
+        text: "Why?",
+    };
+    const fresh = {
+        reviewing: null,
+        reviewViews: {},
+        reviewDrafts: {},
+        newTaskPulls: {},
+        newTaskDrafts: {},
+    };
+
+    it("take the centre from the session on screen, and go back to it", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 4);
+        useStore.getState().showReviews("storefront");
+        expect(useStore.getState().reviewing).toEqual({ project: "storefront", back: 4 });
+        expect(useStore.getState().selectedSessionId).toBeNull();
+        // Shown for another repository from there, they still go back to the same session.
+        useStore.getState().showReviews("bonsai-lint");
+        expect(useStore.getState().reviewing).toEqual({ project: "bonsai-lint", back: 4 });
+        await useStore.getState().reviewBack(api);
+        expect(useStore.getState().reviewing).toBeNull();
+        expect(useStore.getState().selectedSessionId).toBe(4);
+    });
+
+    it("go to the new-task view of their repository with nothing to go back to", async () => {
+        const api = createMockApi();
+        useStore.setState({ ...fresh, draftProject: "fsum" });
+        await useStore.getState().refresh(api);
+        useStore.getState().startNew("fsum");
+        useStore.getState().showReviews("storefront");
+        expect(useStore.getState().reviewing?.back).toBeNull();
+        await useStore.getState().reviewBack(api);
+        expect(useStore.getState().reviewing).toBeNull();
+        expect(useStore.getState().draftProject).toBe("storefront");
+    });
+
+    it("are put away by opening a session or a new task", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        useStore.getState().showReviews("storefront");
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().reviewing).toBeNull();
+        useStore.getState().showReviews("storefront");
+        useStore.getState().startNew("storefront");
+        expect(useStore.getState().reviewing).toBeNull();
+    });
+
+    it("forget the session to go back to once it goes", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 4);
+        useStore.getState().showReviews("storefront");
+        await useStore.getState().close(api, 4, false);
+        expect(useStore.getState().reviewing).toEqual({ project: "storefront", back: null });
+    });
+
+    it("keep how each repository's were left", () => {
+        useStore.setState(fresh);
+        const { setReviewView } = useStore.getState();
+        setReviewView("storefront", { picked: 433 });
+        setReviewView("storefront", { tab: "files" });
+        expect(useStore.getState().reviewViews).toEqual({
+            storefront: { kind: "requested", picked: 433, tab: "files" },
+        });
+    });
+
+    it("keep a review's draft in memory until it is emptied or dropped", () => {
+        useStore.setState(fresh);
+        const { editReviewDraft, clearReviewDraft } = useStore.getState();
+        const key = draftKey("storefront", 433);
+        editReviewDraft(key, "head1", (draft) => withDraftComment(draft, comment, "head1"));
+        expect(useStore.getState().reviewDrafts[key]).toEqual({
+            ...emptyDraft("head1"),
+            comments: [comment],
+        });
+        editReviewDraft(key, "head1", (draft) =>
+            withDraftComment(draft, { ...comment, text: "" }, "head1"),
+        );
+        expect(useStore.getState().reviewDrafts).toEqual({});
+        editReviewDraft(key, "head1", (draft) => withReply(draft, "T1", "Thanks"));
+        clearReviewDraft(key);
+        expect(useStore.getState().reviewDrafts).toEqual({});
+        // A verdict chosen before anything is typed stays, so an approval alone can be sent.
+        editReviewDraft(key, "head1", (draft) => ({ ...draft, verdict: "approve" }));
+        expect(useStore.getState().reviewDrafts[key]?.verdict).toBe("approve");
+        editReviewDraft(key, "head1", (draft) => withoutReview(draft, "head1"));
+        expect(useStore.getState().reviewDrafts).toEqual({});
+    });
+
+    it("start a task on a pull request, with its message in the new-task box", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        useStore.getState().showReviews("storefront");
+        const { editNewTaskDraft, startFromPull, linkPull } = useStore.getState();
+        editNewTaskDraft("storefront", { text: "mind the tests" });
+        const link = { number: 434, title: "Typos", head: "patch-1", fork: true, prompt: "Typos" };
+        startFromPull("storefront", link);
+        const state = useStore.getState();
+        expect(state.reviewing).toBeNull();
+        expect(state.selectedSessionId).toBeNull();
+        expect(state.draftProject).toBe("storefront");
+        expect(state.newTaskPulls.storefront).toEqual(link);
+        expect(state.newTaskDrafts.storefront?.text).toBe("Typos\n\nmind the tests");
+        // Started again for another with only the message before in the box, it is replaced.
+        editNewTaskDraft("storefront", { text: "Typos" });
+        startFromPull("storefront", { ...link, number: 433, prompt: "Cart" });
+        expect(useStore.getState().newTaskDrafts.storefront?.text).toBe("Cart");
+        linkPull("storefront", null);
+        expect(useStore.getState().newTaskPulls).toEqual({});
+    });
+
+    it("go with their repository, and everything kept of it", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        const { showReviews, setReviewView, editReviewDraft, linkPull } = useStore.getState();
+        const link = { number: 92, title: "Folders", head: "kim/x", fork: false, prompt: "p" };
+        linkPull("bonsai-lint", link);
+        linkPull("storefront", link);
+        setReviewView("bonsai-lint", { picked: 92 });
+        editReviewDraft(draftKey("bonsai-lint", 92), "h", (d) => withReply(d, "T", "Hi"));
+        editReviewDraft(draftKey("storefront", 433), "h", (d) => withReply(d, "T", "Hi"));
+        showReviews("bonsai-lint");
+        useStore.getState().leaveForRemoval({ project: "bonsai-lint", task: null });
+        expect(useStore.getState().reviewing).toBeNull();
+        expect(useStore.getState().draftProject).not.toBe("bonsai-lint");
+        await api.projectRemove("bonsai-lint", false);
+        await useStore.getState().refresh(api);
+        const state = useStore.getState();
+        expect(Object.keys(state.reviewViews)).toEqual([]);
+        expect(Object.keys(state.reviewDrafts)).toEqual([draftKey("storefront", 433)]);
+        expect(Object.keys(state.newTaskPulls)).toEqual(["storefront"]);
+    });
+
+    it("are put away when the tree is read again without their repository", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        useStore.getState().showReviews("bonsai-lint");
+        await api.projectRemove("bonsai-lint", false);
+        await useStore.getState().refresh(api);
+        expect(useStore.getState().reviewing).toBeNull();
     });
 });
 

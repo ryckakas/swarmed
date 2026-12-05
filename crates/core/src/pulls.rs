@@ -114,7 +114,7 @@ pub struct Pull {
 /// state, and their names sit in different fields.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawCheck {
+pub(crate) struct RawCheck {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -266,6 +266,12 @@ fn latest(checks: Vec<RawCheck>) -> Vec<RawCheck> {
         .collect()
 }
 
+/// The checks of a `statusCheckRollup` as `gh` printed it, each check run only as its latest
+/// run, in the order GitHub lists them.
+pub(crate) fn checks_of(rollup: Vec<RawCheck>) -> Vec<Check> {
+    latest(rollup).into_iter().map(check).collect()
+}
+
 /// A pull request as one reading of it: what is shown, and what tells a change.
 fn reading(raw: RawPull) -> Reading {
     let state = match raw.state.as_str() {
@@ -296,10 +302,7 @@ fn reading(raw: RawPull) -> Reading {
         state,
         draft: raw.is_draft,
         review,
-        checks: latest(raw.status_check_rollup)
-            .into_iter()
-            .map(check)
-            .collect(),
+        checks: checks_of(raw.status_check_rollup),
         conflicts: conflicts.unwrap_or(false),
         head: raw.head_ref_oid.clone(),
         base: raw.base_ref_name,
@@ -358,7 +361,52 @@ pub(crate) async fn ask_gh_within(
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = match tokio::time::timeout(timeout, command.output()).await {
+    let output = tokio::time::timeout(timeout, command.output()).await;
+    answer(output)
+}
+
+/// What `gh` printed when asked `args` in `dir` with `input` on its standard input, as
+/// [`ask_gh`]: for `gh api --input -`, whose body is then never on a command line.
+pub(crate) async fn ask_gh_with_input(
+    gh: &Path,
+    dir: &Path,
+    args: &[&str],
+    input: &str,
+) -> std::result::Result<String, GhFailed> {
+    let mut command = Command::new(gh);
+    command
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = command
+        .spawn()
+        .map_err(|error| GhFailed(error.to_string()))?;
+    let stdin = child.stdin.take();
+    // Written while its output is read: a `gh` that answers before it read everything, as
+    // one signed out does, is heard rather than waited on.
+    let writing = async move {
+        use tokio::io::AsyncWriteExt;
+        if let Some(mut stdin) = stdin {
+            // A `gh` that stopped reading says why on its own.
+            stdin.write_all(input.as_bytes()).await.ok();
+        }
+    };
+    let output = tokio::time::timeout(GH_TIMEOUT, async move {
+        let ((), output) = tokio::join!(writing, child.wait_with_output());
+        output
+    })
+    .await;
+    answer(output)
+}
+
+/// What `gh` printed, from how running it went within its time.
+fn answer(
+    output: std::result::Result<std::io::Result<std::process::Output>, tokio::time::error::Elapsed>,
+) -> std::result::Result<String, GhFailed> {
+    let output = match output {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => return Err(GhFailed(error.to_string())),
         Err(_) => return Err(GhFailed("`gh` took too long to answer".to_string())),

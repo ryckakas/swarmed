@@ -603,6 +603,7 @@ mod tests {
                 environment: None,
                 branch_made: true,
                 issue: None,
+                fetched_head: None,
             })
             .expect("inserts");
         let options = crate::SessionOptions::default();

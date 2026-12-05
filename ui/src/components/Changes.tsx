@@ -1,10 +1,10 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type { FileChange, FileDiff, Project, SkippedFile, Task, Turn } from "../api/types";
-import { type DiffLine, parseDiff, splitPath } from "../diff";
+import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
-import { commentKey, madeOn, type ReviewComment, reviewMessage } from "../review";
+import { type ReviewComment, reviewMessage } from "../review";
 import { useStore } from "../store";
 import {
     choiceOf,
@@ -15,6 +15,7 @@ import {
     WHOLE,
 } from "../turnChanges";
 import { useWords } from "../useWords";
+import { DiffLines } from "./DiffRows";
 import { EditorIcon } from "./IconButton";
 import { Picker } from "./Picker";
 
@@ -389,132 +390,5 @@ function Diff({ path, target }: { path: string; target: Target }) {
                 <p className="changes-note">The diff is longer; the rest is not shown.</p>
             )}
         </>
-    );
-}
-
-const SIGN = { added: "+", removed: "−", context: " " } as const;
-
-interface DiffLinesProps {
-    text: string;
-    path: string;
-    /** The comments on this file's lines. */
-    comments: ReviewComment[];
-    onComment(comment: ReviewComment): void;
-}
-
-/** Where a line of a diff is, for a comment on it; nothing for lines that are not code. */
-function placeOf(line: DiffLine): Pick<ReviewComment, "line" | "side"> | null {
-    if (line.kind === "removed") {
-        return { line: line.oldLine, side: "old" };
-    }
-    return line.kind === "added" || line.kind === "context"
-        ? { line: line.newLine, side: "new" }
-        : null;
-}
-
-const DiffLines = memo(function DiffLines({ text, path, comments, onComment }: DiffLinesProps) {
-    const lines = useMemo(() => parseDiff(text), [text]);
-    // The line whose comment is being written, by its key.
-    const [writing, setWriting] = useState<string | null>(null);
-    const made = useMemo(
-        () => new Map(comments.map((comment) => [commentKey(comment), comment])),
-        [comments],
-    );
-    return (
-        <div className="diff">
-            <div className="diff-lines">
-                {lines.map((line, index) => {
-                    const place = placeOf(line);
-                    const key = place && commentKey({ path, ...place });
-                    return (
-                        <DiffRow
-                            // biome-ignore lint/suspicious/noArrayIndexKey: the lines of one diff never reorder
-                            key={index}
-                            line={line}
-                            comment={key ? madeOn(made.get(key), line.text) : undefined}
-                            writing={key !== null && key === writing}
-                            onWrite={() => setWriting(key === writing ? null : key)}
-                            onSave={(said) => {
-                                setWriting(null);
-                                if (place) {
-                                    onComment({ path, ...place, code: line.text, text: said });
-                                }
-                            }}
-                        />
-                    );
-                })}
-            </div>
-        </div>
-    );
-});
-
-interface DiffRowProps {
-    line: DiffLine;
-    comment: ReviewComment | undefined;
-    writing: boolean;
-    onWrite(): void;
-    onSave(text: string): void;
-}
-
-function DiffRow({ line, comment, writing, onWrite, onSave }: DiffRowProps) {
-    if (line.kind === "hunk" || line.kind === "note") {
-        return <div className={`diff-line diff-${line.kind}`}>{line.text || "⋯"}</div>;
-    }
-    const number = line.kind === "removed" ? line.oldLine : line.newLine;
-    return (
-        <>
-            <div className={`diff-line diff-${line.kind}`} data-commented={comment !== undefined}>
-                <button
-                    type="button"
-                    className="diff-number"
-                    title="Comment on this line"
-                    aria-label={`Comment on line ${number}`}
-                    onClick={onWrite}
-                >
-                    {number}
-                </button>
-                <span className="diff-sign">{SIGN[line.kind]}</span>
-                <span className="diff-text">{line.text}</span>
-            </div>
-            {writing && <CommentBox said={comment?.text ?? ""} onSave={onSave} />}
-            {!writing && comment && (
-                <button type="button" className="diff-comment" onClick={onWrite}>
-                    {comment.text}
-                </button>
-            )}
-        </>
-    );
-}
-
-/** Where a comment is written. Saving it empty takes the comment away. */
-function CommentBox({ said, onSave }: { said: string; onSave(text: string): void }) {
-    const [text, setText] = useState(said);
-    return (
-        <form
-            className="diff-comment-box"
-            onSubmit={(event) => {
-                event.preventDefault();
-                onSave(text);
-            }}
-        >
-            <textarea
-                // biome-ignore lint/a11y/noAutofocus: opened by a click on the line it belongs to
-                autoFocus
-                aria-label="Comment"
-                placeholder="What should change here? ⌘↩ saves."
-                rows={2}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                    if (event.key === "Enter" && event.metaKey) {
-                        event.preventDefault();
-                        onSave(text);
-                    }
-                }}
-            />
-            <button type="submit" className="button">
-                {said !== "" && text.trim() === "" ? "Remove" : "Save"}
-            </button>
-        </form>
     );
 }

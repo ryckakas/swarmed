@@ -300,7 +300,9 @@ wrote), a branch that conflicts with its base, a merge and a close. Each is one 
 conversation of the task you wrote to last, and a notification while you look elsewhere.
 Your own reviews and comments are not news to you. Where checks failed, **Send the failure to
 the agent** puts their names and the last 150 lines of each failed job's log
-(`gh run view --log-failed`) into the message box, for you to read and send.
+(`gh run view --log-failed`) into the message box, for you to read and send. Anyone's pull
+requests, yours included, are reviewed in a view of their own, which follows none of them:
+[Reviewing pull requests](#reviewing-pull-requests).
 
 What it asks, and how often:
 
@@ -362,6 +364,84 @@ learns that its issue was closed elsewhere when its panel next opens.
 
 Without `gh`, or for a repository that is not on GitHub or has issues turned off, the list is
 empty and says why, in `gh`'s words.
+
+## Reviewing pull requests
+
+A repository's pull requests, other people's included, can be reviewed in the window: the pull
+request button on its row, or ⌘⇧U, opens its Pull requests view in the centre, in place of the
+session on screen, which **Back** returns to. Three tabs list its open pull requests, the latest
+changed first, with their checks: **Review requested** (those whose review is asked of you),
+**Mine** and **All open**.
+
+Picking one reads it whole through your own `gh`, with nothing checked out: its description,
+conversation, commits, files and the threads on its lines, all of one commit, since it is read
+again if someone pushed while it was read. Anyone can open a pull request, so what it says is
+drawn as an issue is: Markdown, and of its HTML only what GitHub allows, narrowed further, with
+an image as a link, never loaded. A comment GitHub hides is left out, and so is a review you
+began on GitHub and have not sent. **Files** draws each file's diff as a task's changes are,
+with the threads already on it at their lines: a resolved one folded to a line, outdated ones
+and those on a whole file above the diff. Only the first 100 files and the first 100 threads
+are read, which the view says when there are more. A diff GitHub refuses as too large is said in
+`gh`'s words, with a link to the pull request on GitHub; nothing is fetched instead. Ticking
+**Viewed** on a file sets GitHub's own mark, which its website shows too and drops once a later
+commit changes the file; a viewed file starts folded.
+
+The comments you add on lines, as on a task's diff, your summary and the replies you are writing
+are a draft of each pull request kept in memory, never on disk: looking at another one or at a
+session loses nothing, and quitting Swarmed loses it. **Send review…** shows the summary, the
+verdict (Comment, Approve or Request changes) and the comments it will post, and sends them as
+one review on the commit you read. If someone pushed since, it says so instead and offers to
+read the pull request again, since GitHub would pin the comments to the old commit; they stay in
+the draft. A comment whose line is no longer in the diff is left out and named, and is dropped
+from the draft with the others once the review is sent. Asking for changes needs a summary, and
+a comment needs a summary or a comment on a line: both are refused before `gh` is asked. A reply
+to a thread is sent at once.
+
+Everything goes to the repository the pull request is in. `gh pr list` and `gh pr view` find it
+`gh`'s own way, and each `gh api` call after names the repository the pull request's address
+names, and its host for GitHub Enterprise, never `gh`'s `{owner}/{repo}`: in a clone whose
+`origin` is your fork, that could name another repository, and another pull request of the same
+number.
+
+**Work on this pull request** starts a task on its branch, fetched from the git remote whose
+address is the pull request's repository, or `origin` when none is. The task's base is the branch
+the pull request goes into, on that remote, when that is known here. A local branch of the pull
+request's name that is only behind its head is moved up to it; one with commits of its own is
+kept, and that is said as the task is made. New task opens with the pull request as a chip and a
+first message that names it, quotes the threads you picked (those neither resolved nor outdated,
+unless you pick otherwise) with who wrote each, adds your unsent comments, and asks the agent to
+read the rest with `gh pr view`; nothing is sent until you send it. If a task's worktree is on
+that branch already, that task's latest session opens instead, with the message in its message
+box.
+
+A pull request from a fork has no branch here: its head is fetched into a branch of the task's
+own, `pr-<n>` (`pr-<n>-2` and so on when that is taken). No remote is added and nothing is
+written to the repository's configuration, so the task cannot push back to the contributor's
+branch, which New task says, and Swarmed follows no pull request for it. The commit fetched is
+kept with the task, and only the commits after it count as the task's own: an untouched task is
+removed without force, its branch with it, while one with commits of its own keeps them as any
+task does.
+
+Nothing here runs on a timer, and nothing it reads is kept: a list is read when the view opens, a
+tab is picked or you refresh, and a pull request when you pick it or refresh it, and after a
+review or a reply is sent.
+
+| | |
+| --- | --- |
+| A list | `gh pr list --json number,title,author,headRefName,baseRefName,isDraft,reviewDecision,updatedAt,statusCheckRollup --limit 50`, with `--search=review-requested:@me` or `--author @me` |
+| A pull request you pick | `gh pr view <number> --json` with its description, conversation, commits, branches and address; one `gh api graphql` for its threads, files and Viewed marks; `gh pr diff <number>`; then `gh pr view <number> --json headRefOid,url`, and all of it once more if the head moved |
+| Send review | `gh pr view <number> --json headRefOid,url` when the dialog opens and again as it sends, then one `gh api --method POST repos/<owner>/<name>/pulls/<number>/reviews` with the commit, the verdict, the summary and the comments |
+| A reply | `gh pr view <number> --json url`, then `gh api --method POST repos/<owner>/<name>/pulls/<number>/comments/<id>/replies` |
+| Viewed, on or off | `gh pr view <number> --json id,url`, then `gh api graphql` with `markFileAsViewed` or `unmarkFileAsViewed` |
+| Work on this pull request | `gh pr view <number> --json headRefName,isCrossRepository`; the task then fetches, asks for the pull request's branches and address, fetches the remote of its repository, and for a fork runs `git fetch <remote> pull/<number>/head:refs/heads/pr-<number>` |
+
+`<owner>/<name>` is the repository the pull request's address names, and every `gh api` call is
+given `--hostname` for a host other than github.com.
+
+Without `gh`, for a repository that is not on GitHub, or with `gh` signed out, the lists are
+empty and say why, in `gh`'s words. The command line does the same with `swarmed pr list
+--requested`, `pr show`, `pr review`, `pr reply`, `pr viewed` and `task new --pr`; see
+[The `swarmed` command](command.md).
 
 ## What a turn changed
 

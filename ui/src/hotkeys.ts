@@ -40,6 +40,7 @@ export type HotkeyId =
     | "pick-element"
     | "open-note"
     | "issues"
+    | "pulls"
     | "toggle-status"
     | "settings"
     | "shortcuts"
@@ -183,6 +184,7 @@ export const HOTKEYS: Hotkey[] = [
         label: "List the repository's GitHub issues, to start a task on one",
         group: "Task",
     },
+    { id: "pulls", keys: "cmd+shift+u", label: "Pull requests of the repository", group: "Task" },
     {
         id: "toggle-status",
         keys: "cmd+shift+s",

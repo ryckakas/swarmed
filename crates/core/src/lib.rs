@@ -82,6 +82,7 @@ mod reach;
 mod remote;
 mod repolore;
 mod returned;
+mod reviews;
 mod rewind;
 mod roles;
 mod schedules;
@@ -186,6 +187,11 @@ pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
+pub use reviews::{
+    ConversationItem, DiffSide, FileViewed, LineComment, PullCommit, PullListKind, PullUnderReview,
+    REVIEWS_LISTED, ReviewFile, ReviewList, ReviewListEntry, ReviewSent, ReviewThread,
+    ReviewToSend, ReviewWork, ThreadComment, Verdict,
+};
 pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};
 pub use schedules::{

@@ -939,7 +939,8 @@ async fn branch_kept(repo: &Path, task: &Task) -> Option<String> {
     if !git::local_branch_exists(repo, &task.branch).await {
         return None;
     }
-    let count = git::commits_only_on(repo, &task.branch, &task.base_ref)
+    let fetched = task.fetched_head.as_deref();
+    let count = git::commits_only_on(repo, &task.branch, &task.base_ref, fetched)
         .await
         .ok()
         .filter(|count| *count > 0)?;
@@ -1031,7 +1032,8 @@ async fn removable_branch(
     {
         return None;
     }
-    let only_here = git::commits_only_on(repo, &branch.branch, &branch.base_ref).await;
+    let fetched = branch.fetched_head.as_deref();
+    let only_here = git::commits_only_on(repo, &branch.branch, &branch.base_ref, fetched).await;
     Some((branch_item(&project.name, &branch, only_here), vec![]))
 }
 
@@ -1473,6 +1475,7 @@ mod tests {
             base_ref: "main".to_string(),
             made,
             removed_at: None,
+            fetched_head: None,
         }
     }
 

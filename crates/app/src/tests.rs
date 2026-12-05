@@ -1023,6 +1023,69 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
 }
 
 #[test]
+fn the_ui_can_review_pull_requests_and_start_a_task_on_one() {
+    // Without `gh` every answer is known: a list says why it is empty, and the rest is
+    // refused for that, never over how the window named its arguments.
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_tool_dirs(vec![]);
+    });
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    for kind in ["requested", "mine", "open"] {
+        let listed = app.ok(
+            "project_review_list",
+            json!({ "project": "demo", "kind": kind }),
+        );
+        assert_eq!(listed["pulls"], json!([]));
+        assert!(listed["unavailable"].is_string(), "{listed}");
+    }
+    let pull = json!({ "project": "demo", "number": 12 });
+    let review = json!({
+        "head_oid": "abc123", "verdict": "request_changes", "summary": "Needs tests.",
+        "comments": [{ "path": "src/a.rs", "line": 3, "side": "right", "body": "Why?" }],
+    });
+    let calls = [
+        ("project_review_pull", pull.clone()),
+        ("project_review_head", pull.clone()),
+        ("project_review_work", pull),
+        (
+            "project_review_send",
+            json!({ "project": "demo", "number": 12, "review": review }),
+        ),
+        (
+            "project_review_reply",
+            json!({ "project": "demo", "number": 12, "commentId": 501, "body": "Done." }),
+        ),
+        (
+            "project_review_viewed",
+            json!({ "project": "demo", "number": 12, "path": "src/a.rs", "viewed": true }),
+        ),
+    ];
+    for (command, arguments) in calls {
+        let refused = app.invoke(command, arguments).expect_err("no `gh`");
+        let said = refused.to_string();
+        assert!(!said.contains("invalid args"), "{command}: {said}");
+        assert!(said.contains("`gh` is not installed"), "{command}: {said}");
+    }
+
+    // A task on a pull request asks `gh` for its branch first, and is refused without it.
+    let start = json!({
+        "branch": null, "environment": null, "agent": null,
+        "how": { "model": null, "supervision": "auto", "effort": null, "fast": false },
+        "title": null, "prompt": "Work on #12", "files": [], "images": [], "pull": 12,
+    });
+    let refused = app
+        .invoke(
+            "task_start",
+            json!({ "project": "demo", "name": "review", "start": start }),
+        )
+        .expect_err("no `gh`");
+    assert!(
+        refused.to_string().contains("`gh` is not installed"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));

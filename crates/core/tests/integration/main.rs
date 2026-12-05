@@ -44,6 +44,7 @@ mod pinned;
 mod put_away;
 mod remote;
 mod returned;
+mod reviews;
 mod rewind;
 mod roles;
 mod schedules;

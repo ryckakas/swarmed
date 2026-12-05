@@ -35,7 +35,7 @@ use crate::merging::gh_words;
 use crate::pulls::{GhFailed, ask_gh};
 use crate::schedules::{Blocked, NewTaskPlan, Went, lowered};
 use crate::sessions::{Origin, SessionOptions};
-use crate::{Core, ScheduleTarget, git, lock, pull_wait};
+use crate::{Core, ScheduleTarget, lock, pull_wait};
 
 /// What a look that found `gh` missing says.
 const NO_GH: &str = "the GitHub CLI `gh` is not installed: https://cli.github.com";
@@ -407,9 +407,10 @@ impl Core {
             }
             _ => Vec::new(),
         };
+        let on_task = |item: &Item| branches.iter().any(|(_, branch)| *branch == item.branch);
         let (passed, new): (Vec<Item>, Vec<Item>) = fresh
             .into_iter()
-            .partition(|item| item.kind == WatchedKind::Run && branches.contains(&item.branch));
+            .partition(|item| item.kind == WatchedKind::Run && on_task(item));
         Sorted {
             new,
             passed: passed.len(),
@@ -417,17 +418,6 @@ impl Core {
             stock: false,
             full: listed >= LISTED && oldest.is_some_and(|oldest| oldest > seen),
         }
-    }
-
-    /// The branches the worktrees of repository `project`'s tasks are on.
-    async fn tasks_branches(&self, project: i64) -> Vec<String> {
-        let tasks = self.store().tasks(project, false).unwrap_or_default();
-        let mut branches = Vec::with_capacity(tasks.len());
-        for task in tasks {
-            let branch = git::current_branch(&task.worktree_path).await;
-            branches.extend(branch.ok().flatten());
-        }
-        branches
     }
 
     /// Starts each of `new`, the oldest first, as watch `id`'s run `taken` says, within its
@@ -563,7 +553,8 @@ impl Core {
         let taken_by_task = self
             .tasks_branches(*project_id)
             .await
-            .contains(&item.branch);
+            .iter()
+            .any(|(_, branch)| *branch == item.branch);
         if item.elsewhere || item.branch.is_empty() || taken_by_task {
             let more = "This task starts from the repository's base branch, not the pull \
                         request's: `gh pr checkout` with its number takes that branch.";

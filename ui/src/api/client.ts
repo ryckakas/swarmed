@@ -52,8 +52,14 @@ import type {
     Project,
     Pull,
     PullDraft,
+    PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewList,
+    ReviewListKind,
+    ReviewSent,
+    ReviewToSend,
+    ReviewWork,
     RewindCheck,
     RewindDone,
     RoleInfo,
@@ -434,6 +440,40 @@ export interface Api {
     projectIssue(project: string, issue: number): Promise<IssueDetail>;
     /** The issue a task was started for, read now; `null` for a task that is for none. */
     taskIssue(project: string, name: string): Promise<Issue | null>;
+    /**
+     * A repository's pull requests of one list (`requested`: the user's review asked for,
+     * `mine`: opened by the user, `open`: every open one), through the user's own `gh`. Without
+     * `gh`, or off GitHub, the list is empty and says why.
+     */
+    projectReviewList(project: string, kind: ReviewListKind): Promise<ReviewList>;
+    /**
+     * A pull request read whole for reviewing: its text, conversation, files, threads and diff,
+     * all of one head. Nothing is checked out. Rejects with `gh`'s reason.
+     */
+    projectReviewPull(project: string, number: number): Promise<PullUnderReview>;
+    /** The commit a pull request's branch is on now. */
+    projectReviewHead(project: string, number: number): Promise<string>;
+    /**
+     * Sends a review, as one, on the head the user read: held back, sending nothing, if the
+     * head moved since.
+     */
+    projectReviewSend(project: string, number: number, review: ReviewToSend): Promise<ReviewSent>;
+    /** Answers a thread on a pull request's lines, under its comment `commentId`. */
+    projectReviewReply(
+        project: string,
+        number: number,
+        commentId: number,
+        body: string,
+    ): Promise<void>;
+    /** Marks a file of a pull request as viewed on GitHub, or takes the mark away. */
+    projectReviewViewed(
+        project: string,
+        number: number,
+        path: string,
+        viewed: boolean,
+    ): Promise<void>;
+    /** What working on a pull request starts from: its branch, and a task on it, if any. Reads only. */
+    projectReviewWork(project: string, number: number): Promise<ReviewWork>;
     /** What a repository allows for merging its pull requests. GitHub is asked once per run. */
     projectMergeRules(project: string): Promise<MergeRules>;
     /**

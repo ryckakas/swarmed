@@ -26,11 +26,12 @@ use swarmed_core::{
     FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail,
     IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport,
     MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, PickedElement,
-    Project, ProjectOverview, Pull, PullDraft, QueuedMessage, ROLES, Reachable, RemoveOptions,
-    RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings,
-    Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted,
-    Template, TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage,
-    UsageAsk, Viewport, Watch, hooks,
+    Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview, QueuedMessage, ROLES,
+    Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -347,6 +348,7 @@ pub(crate) async fn task_new<R: Runtime>(
         environment: environment.unwrap_or_default(),
         free_name: true,
         issue: None,
+        pull: None,
     };
     let sink = hook_sink(&app, &project, &name);
     Ok(core.task_new(&project, &name, options, &sink).await?)
@@ -381,6 +383,10 @@ pub(crate) struct Start {
     /// The number of the repository's GitHub issue the task is started for, if any.
     #[serde(default)]
     issue: Option<u64>,
+    /// The number of the repository's pull request the task is made on, if any: its branch,
+    /// or a copy of a fork's.
+    #[serde(default)]
+    pull: Option<u64>,
 }
 
 /// Starts a task from a prompt: the task and its first session are made and returned while
@@ -401,6 +407,7 @@ pub(crate) async fn task_start<R: Runtime>(
         environment: start.environment.unwrap_or_default(),
         free_name: true,
         issue: start.issue,
+        pull: start.pull,
     };
     let first = FirstSession {
         options: SessionOptions {
@@ -1128,6 +1135,86 @@ pub(crate) async fn project_issue(
     number: u64,
 ) -> Command<IssueDetail> {
     Ok(core.project_issue(&project, number).await?)
+}
+
+/// A repository's open pull requests of `kind`, to review, or why none could be listed.
+#[tauri::command]
+pub(crate) async fn project_review_list(
+    core: CoreState<'_>,
+    project: String,
+    kind: PullListKind,
+) -> Command<ReviewList> {
+    Ok(core.project_review_list(&project, kind).await?)
+}
+
+/// One pull request of a repository read whole for review, on one head.
+#[tauri::command]
+pub(crate) async fn project_review_pull(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+) -> Command<PullUnderReview> {
+    Ok(core.project_review_pull(&project, number).await?)
+}
+
+/// The commit a pull request's branch is on now.
+#[tauri::command]
+pub(crate) async fn project_review_head(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+) -> Command<String> {
+    Ok(core.project_review_head(&project, number).await?)
+}
+
+/// Sends a review of a pull request in one call, unless its branch moved since it was read.
+#[tauri::command]
+pub(crate) async fn project_review_send(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+    review: ReviewToSend,
+) -> Command<ReviewSent> {
+    Ok(core.project_review_send(&project, number, &review).await?)
+}
+
+/// Replies to the thread a pull request's comment is in.
+#[tauri::command]
+pub(crate) async fn project_review_reply(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+    comment_id: u64,
+    body: String,
+) -> Command<()> {
+    Ok(core
+        .project_review_reply(&project, number, comment_id, &body)
+        .await?)
+}
+
+/// Marks a file of a pull request as viewed on GitHub, or takes the mark off.
+#[tauri::command]
+pub(crate) async fn project_review_viewed(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+    path: String,
+    viewed: bool,
+) -> Command<()> {
+    Ok(core
+        .project_review_viewed(&project, number, &path, viewed)
+        .await?)
+}
+
+/// What working on a pull request starts from: its branch, whether it is a fork's, and the
+/// task already on it, if one is.
+#[tauri::command]
+pub(crate) async fn project_review_work(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+) -> Command<ReviewWork> {
+    Ok(core.project_review_work(&project, number).await?)
 }
 
 /// The issue a task was started for, read now; nothing for a task that is for none.

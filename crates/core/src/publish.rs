@@ -281,7 +281,8 @@ impl Core {
         let rebasing = branch.is_none() && rebase_under_way(worktree).await?;
         Ok(Unpublished {
             changed: u32::try_from(changed).unwrap_or(u32::MAX),
-            unpushed: git::unpushed_commits(worktree, &task.base_ref).await?,
+            unpushed: git::unpushed_commits(worktree, &task.base_ref, task.fetched_head.as_deref())
+                .await?,
             pushed_before: git::git(worktree, &upstream).await.is_ok(),
             branches: self.branches_of(&task, branch.as_deref()).await?,
             branch,

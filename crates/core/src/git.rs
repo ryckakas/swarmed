@@ -143,6 +143,64 @@ pub(crate) async fn fetch(repo: &Path) -> Result<bool> {
     Ok(git(repo, &["fetch", "--quiet", "--prune"]).await.is_ok())
 }
 
+/// Fetches from `remote` alone, as [`fetch`] does from the default one: a failed fetch
+/// (offline, or no such remote) is no error, and what is known locally is used.
+pub(crate) async fn fetch_remote(repo: &Path, remote: &str) -> bool {
+    git(repo, &["fetch", "--quiet", "--prune", remote])
+        .await
+        .is_ok()
+}
+
+/// The remotes of a repository, each with the address it fetches from.
+pub(crate) async fn remotes(repo: &Path) -> Result<Vec<(String, String)>> {
+    let names = git(repo, &["remote"]).await?;
+    let mut remotes = Vec::new();
+    for name in names.lines().map(str::trim).filter(|name| !name.is_empty()) {
+        if let Ok(url) = git(repo, &["remote", "get-url", name]).await {
+            remotes.push((name.to_string(), url));
+        }
+    }
+    Ok(remotes)
+}
+
+/// The commit `name` resolves to.
+pub(crate) async fn commit_of(repo: &Path, name: &str) -> Result<String> {
+    git(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{name}^{{commit}}"),
+        ],
+    )
+    .await
+}
+
+/// Whether commit `older` is an ancestor of `newer`, or the same commit.
+pub(crate) async fn is_ancestor(repo: &Path, older: &str, newer: &str) -> bool {
+    git(repo, &["merge-base", "--is-ancestor", older, newer])
+        .await
+        .is_ok()
+}
+
+/// Moves local branch `branch` to `to`. Under the repository's lock: git refuses a branch a
+/// worktree has checked out, which it reads their records to tell.
+pub(crate) async fn branch_move(repo: &Path, branch: &str, to: &str) -> Result<()> {
+    on_worktrees(repo, &["branch", "--force", branch, to]).await?;
+    Ok(())
+}
+
+/// Fetches `what` from `remote` into the new local branch `branch`
+/// (`git fetch <remote> <what>:refs/heads/<branch>`): no remote is added, and the repository's
+/// configuration stays as it is. Under the repository's lock, since git reads every worktree's
+/// records to refuse a branch one of them has checked out.
+pub(crate) async fn fetch_into(repo: &Path, remote: &str, what: &str, branch: &str) -> Result<()> {
+    let refspec = format!("{what}:refs/heads/{branch}");
+    on_worktrees(repo, &["fetch", "--quiet", "--no-tags", remote, &refspec]).await?;
+    Ok(())
+}
+
 /// The ref new tasks branch from: `origin/<default>` when a remote exists, otherwise the
 /// branch currently checked out in the main repo.
 pub(crate) async fn default_base(repo: &Path) -> Result<String> {
@@ -237,14 +295,18 @@ pub(crate) async fn names_branch(repo: &Path, name: &str, branch: &str) -> Resul
 }
 
 /// How many commits of local branch `branch` exist nowhere else: on neither `base` nor any
-/// remote branch. None means deleting the branch loses nothing.
-pub(crate) async fn commits_only_on(repo: &Path, branch: &str, base: &str) -> Result<u32> {
+/// remote branch, nor, for a task on a fork's pull request, the commit `fetched` into it and
+/// those before it. None means deleting the branch loses nothing.
+pub(crate) async fn commits_only_on(
+    repo: &Path,
+    branch: &str,
+    base: &str,
+    fetched: Option<&str>,
+) -> Result<u32> {
     let local = format!("refs/heads/{branch}");
-    let count = git(
-        repo,
-        &["rev-list", "--count", &local, "--not", base, "--remotes"],
-    )
-    .await?;
+    let mut args = vec!["rev-list", "--count", &local, "--not", base, "--remotes"];
+    args.extend(fetched);
+    let count = git(repo, &args).await?;
     Ok(count.trim().parse().unwrap_or(0))
 }
 
@@ -277,6 +339,26 @@ pub(crate) async fn worktree_add_new(
 pub(crate) async fn worktree_add_existing(repo: &Path, path: &Path, branch: &str) -> Result<()> {
     let path = path.to_string_lossy();
     on_worktrees(repo, &["worktree", "add", "--quiet", &path, branch]).await?;
+    Ok(())
+}
+
+/// Creates a worktree at `path` on a new local branch `branch` that tracks `upstream`, a
+/// remote branch: what `git worktree add <path> <branch>` does by itself when exactly one
+/// remote has such a branch, here for the one named.
+pub(crate) async fn worktree_add_tracking(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    upstream: &str,
+) -> Result<()> {
+    let path = path.to_string_lossy();
+    on_worktrees(
+        repo,
+        &[
+            "worktree", "add", "--quiet", "--track", "-b", branch, &path, upstream,
+        ],
+    )
+    .await?;
     Ok(())
 }
 
@@ -387,9 +469,14 @@ pub(crate) async fn is_dirty(worktree: &Path) -> Result<bool> {
 }
 
 /// Commits on the worktree's branch that exist nowhere else: not on its upstream if it has
-/// one, otherwise not on `base`.
-pub(crate) async fn unpushed_commits(worktree: &Path, base: &str) -> Result<u32> {
-    let range = match git(
+/// one, otherwise not on `base`. For a task on a fork's pull request, whose branch has no
+/// upstream, nor on the commit `fetched` into it, those before it, or a remote.
+pub(crate) async fn unpushed_commits(
+    worktree: &Path,
+    base: &str,
+    fetched: Option<&str>,
+) -> Result<u32> {
+    let upstream = git(
         worktree,
         &[
             "rev-parse",
@@ -398,12 +485,19 @@ pub(crate) async fn unpushed_commits(worktree: &Path, base: &str) -> Result<u32>
             "@{upstream}",
         ],
     )
-    .await
-    {
-        Ok(upstream) => format!("{upstream}..HEAD"),
-        Err(_) => format!("{base}..HEAD"),
+    .await;
+    let range = match (upstream, fetched) {
+        (Ok(upstream), _) => vec![format!("{upstream}..HEAD")],
+        // A fork's head fetched into a branch with no upstream: what the task added since,
+        // unless a remote has it.
+        (Err(_), Some(fetched)) => ["HEAD", "--not", fetched, base, "--remotes"]
+            .map(String::from)
+            .into(),
+        (Err(_), None) => vec![format!("{base}..HEAD")],
     };
-    let count = git(worktree, &["rev-list", "--count", &range]).await?;
+    let mut args = vec!["rev-list", "--count"];
+    args.extend(range.iter().map(String::as_str));
+    let count = git(worktree, &args).await?;
     Ok(count.parse().unwrap_or(0))
 }
 

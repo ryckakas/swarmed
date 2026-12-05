@@ -200,6 +200,16 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             showIssues({ project, issue: null });
         }
     },
+    pulls: () => {
+        const { projects, selectedSessionId, draftProject, reviewing, showReviews } =
+            useStore.getState();
+        // The repository whose pull requests are on screen, if they are, stays.
+        const shown = reviewing?.project ?? draftProject;
+        const project = issuesRepository(projects, selectedSessionId, shown);
+        if (project !== null) {
+            showReviews(project);
+        }
+    },
     "toggle-status": () => useStore.getState().toggleStatus(),
     settings: () => useStore.getState().showSettings(!useStore.getState().settingsOpen),
     shortcuts: showShortcuts,

@@ -224,6 +224,11 @@ export interface TaskStart {
     images: string[];
     /** The number of the repository's GitHub issue the task is for, which it records. */
     issue: number | null;
+    /**
+     * The number of the repository's pull request to work on: the task is made on its branch,
+     * or for a fork's on a copy of its head. Never with `branch`.
+     */
+    pull: number | null;
 }
 
 /** Whose issues a list holds: everyone's, or those assigned to, opened by or mentioning the user. */
@@ -283,6 +288,163 @@ export interface IssueList {
     issues: Issue[];
     /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
     unavailable: string | null;
+}
+
+/** Which of a repository's pull requests to list for reviewing. */
+export type ReviewListKind = "requested" | "mine" | "open";
+
+/** Where a pull request stands, as GitHub says. */
+export type PullState = Pull["state"];
+
+/** One of a repository's pull requests, as a review list shows it. Anyone can write one. */
+export interface ReviewListEntry {
+    number: number;
+    title: string;
+    /** The login of whoever opened it; empty for an account that is gone. */
+    author: string;
+    /** Its branch. */
+    head: string;
+    /** The branch it goes into. */
+    base: string;
+    draft: boolean;
+    /** What its reviewers decided: `approved`, `changes_requested`, `review_required`, or `null`. */
+    review: string | null;
+    /** When it last changed, as GitHub writes it. */
+    updated_at: string;
+    checks: Check[];
+}
+
+/** A repository's pull requests for one list, or why none could be listed. */
+export interface ReviewList {
+    pulls: ReviewListEntry[];
+    /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
+    unavailable: string | null;
+}
+
+/** The side of a diff a line is on: as the file was (`left`), or as it is (`right`). */
+export type DiffSide = "left" | "right";
+
+/** Whether the user marked a file as read on GitHub, and whether it changed since. */
+export type FileViewed = "viewed" | "unviewed" | "dismissed";
+
+/** One file of a pull request, with the user's Viewed mark on GitHub. */
+export interface ReviewFile {
+    path: string;
+    additions: number;
+    deletions: number;
+    viewed: FileViewed;
+}
+
+/** One comment of a thread on a pull request's lines. */
+export interface ThreadComment {
+    /** Its id on GitHub, which a reply names. */
+    id: number;
+    /** The login of whoever wrote it; empty for an account that is gone. */
+    author: string;
+    /** What it says, in Markdown. Anyone could write it. */
+    body: string;
+    created_at: string;
+}
+
+/** A thread of comments on a pull request's lines, or on a whole file. */
+export interface ReviewThread {
+    /** Its node id on GitHub. */
+    id: string;
+    path: string;
+    /** The line it is on, in the diff as it is now; `null` for a thread on the whole file. */
+    line: number | null;
+    /** The first line of a thread on several, if it is on several. */
+    start_line: number | null;
+    side: DiffSide;
+    /** The line it was made on, in the diff it was made on. */
+    original_line: number | null;
+    /** Whether the line it was made on has changed since. */
+    outdated: boolean;
+    resolved: boolean;
+    /** Whether the user may answer it. */
+    can_reply: boolean;
+    /** Oldest first. */
+    comments: ThreadComment[];
+}
+
+/** A review or a comment on a pull request's conversation. */
+export interface ConversationItem {
+    author: string;
+    body: string;
+    created_at: string;
+    /** A review's verdict, such as `approved`, `changes_requested` or `commented`; `null` for a comment. */
+    verdict: string | null;
+}
+
+/** One commit of a pull request. */
+export interface PullCommit {
+    oid: string;
+    headline: string;
+    author: string;
+}
+
+/** A pull request read whole for reviewing: what it says, its files, its threads and its diff. */
+export interface PullUnderReview {
+    number: number;
+    title: string;
+    /** What it says, in Markdown. Anyone could write it. */
+    body: string;
+    author: string;
+    url: string;
+    state: PullState;
+    draft: boolean;
+    /** Whether it comes from another repository, a fork, whose branch is not here. */
+    fork: boolean;
+    /** Its node id on GitHub. */
+    node_id: string;
+    /** Its branch. */
+    head: string;
+    /** The commit its branch was on when it was read: what a review is made on. */
+    head_oid: string;
+    /** The branch it goes into. */
+    base: string;
+    review: string | null;
+    commits: PullCommit[];
+    /** Its reviews and comments, oldest first. */
+    conversation: ConversationItem[];
+    files: ReviewFile[];
+    threads: ReviewThread[];
+    /** Every file's diff in one text, as `gh pr diff` prints it. */
+    diff: string;
+    /** Why GitHub would not give the diff, in `gh`'s words, if it would not. */
+    diff_refused: string | null;
+    /** What was left out past the first 100 files or threads, if anything was. */
+    cut: string | null;
+}
+
+/** What a review says of a pull request as a whole. */
+export type Verdict = "comment" | "approve" | "request_changes";
+
+/** A comment on one line of a pull request's diff, as a review sends it. */
+export interface LineComment {
+    path: string;
+    line: number;
+    side: DiffSide;
+    body: string;
+}
+
+/** A review to send: on the head the user read, with its verdict, summary and comments. */
+export interface ReviewToSend {
+    head_oid: string;
+    verdict: Verdict;
+    summary: string;
+    comments: LineComment[];
+}
+
+/** What sending a review came to: sent, or held back since the head moved from the one read. */
+export type ReviewSent = { kind: "sent"; url: string } | { kind: "head_moved"; now: string };
+
+/** What working on a pull request starts from: its branch, and a task already on it, if any. */
+export interface ReviewWork {
+    head: string;
+    fork: boolean;
+    /** The name of a task whose worktree is on `head` now; `null` for none. */
+    task: string | null;
 }
 
 /**

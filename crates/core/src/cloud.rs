@@ -16,6 +16,7 @@ use tokio::process::Command;
 
 use crate::agent_setup::find_program;
 use crate::error::{Error, Result};
+use crate::reviews::GitHubRepo;
 use crate::store::Project;
 use crate::{Core, git, open};
 
@@ -124,18 +125,9 @@ fn refused(reason: impl Into<String>) -> Error {
 
 /// The `owner/repo` a GitHub remote address names, or `None` for any other address.
 fn github_repo(remote: &str) -> Option<String> {
-    let address = remote.trim().trim_end_matches('/');
-    let path = [
-        "git@github.com:",
-        "ssh://git@github.com/",
-        "https://github.com/",
-    ]
-    .iter()
-    .find_map(|prefix| address.strip_prefix(prefix))?;
-    let path = path.trim_end_matches(".git");
-    let (owner, repo) = path.split_once('/')?;
-    let plain = !owner.is_empty() && !repo.is_empty() && !repo.contains('/');
-    plain.then(|| format!("{owner}/{repo}"))
+    GitHubRepo::of_remote(remote)
+        .filter(|repo| repo.host == "github.com")
+        .map(|repo| format!("{}/{}", repo.owner, repo.name))
 }
 
 /// The provider's id in the address of a task: its last piece.
