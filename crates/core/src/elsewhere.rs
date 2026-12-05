@@ -810,6 +810,7 @@ mod tests {
             opencode_config_dir: dir.path().join("opencode"),
             grok_config: dir.path().join("grok/config.toml"),
             cursor_mcp: dir.path().join("cursor/mcp.json"),
+            chrome_caches: None,
         };
         let (here, there) = (Live::default(), Live::default());
         claim_run(&here, &paths, 4).expect("taken");

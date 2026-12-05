@@ -44,7 +44,8 @@ pub struct Usage {
     /// The checkpoints of every task's turns, in bytes: what of the worktrees' files their
     /// repositories have not got.
     pub checkpoints_bytes: u64,
-    /// The tasks' browsers, in bytes: their profiles and what their pages downloaded.
+    /// The tasks' browsers, in bytes: their profiles, what their pages downloaded, and their
+    /// caches, also where Chrome keeps those apart (`Paths::browser_caches_root`).
     pub browsers_bytes: u64,
     /// The built-in repolore's home, in bytes: its configuration, index and model.
     pub repolore_bytes: u64,
@@ -218,6 +219,16 @@ async fn owned_folder_bytes(path: PathBuf) -> Option<u64> {
     folder_bytes(&path).await
 }
 
+/// What the folders take up together, each measured in turn: one that is not there, or not
+/// measured in time, counts nothing.
+async fn total_bytes(folders: &[PathBuf]) -> u64 {
+    let mut bytes = 0;
+    for folder in folders {
+        bytes += folder_bytes(folder).await.unwrap_or(0);
+    }
+    bytes
+}
+
 /// The size of the file at `path`; nothing if it is not there.
 fn file_bytes(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |file| file.len())
@@ -235,14 +246,15 @@ impl Core {
         let notes = self.paths.data_dir.join("notes");
         let checkpoints = self.paths.checkpoints_root();
         let images = self.paths.attachments_root();
-        let browsers = self.paths.browsers_root();
+        let mut browsers = vec![self.paths.browsers_root()];
+        browsers.extend(self.paths.browser_caches_root());
         let repolore = self.paths.repolore_home();
         let kept = async {
             tokio::join!(
                 folder_bytes(&notes),
                 folder_bytes(&images),
                 folder_bytes(&checkpoints),
-                folder_bytes(&browsers),
+                total_bytes(&browsers),
                 folder_bytes(&repolore)
             )
         };
@@ -259,7 +271,7 @@ impl Core {
             notes_bytes: notes_bytes.unwrap_or(0),
             images_bytes: images_bytes.unwrap_or(0),
             checkpoints_bytes: checkpoints_bytes.unwrap_or(0),
-            browsers_bytes: browsers_bytes.unwrap_or(0),
+            browsers_bytes,
             repolore_bytes: repolore_bytes.unwrap_or(0),
             worktrees: worktrees?,
             removed_bytes,
@@ -308,11 +320,7 @@ impl Core {
             .filter_map(|project| std::fs::read_dir(project.path().join(REMOVED)).ok())
             .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
             .collect();
-        let mut bytes = 0;
-        for path in left {
-            bytes += folder_bytes(&path).await.unwrap_or(0);
-        }
-        bytes
+        total_bytes(&left).await
     }
 
     /// What each running session's agent takes, the hungriest for memory first.

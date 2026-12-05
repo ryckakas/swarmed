@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Descendant, Task } from "../api/types";
 import { alsoCloseElsewhereSaid, workerRows } from "../closing";
+import { taskKept, workersKept } from "../pinned";
 import { doneSaid, offersPutAway, putAwayDoes } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
@@ -34,13 +35,16 @@ function useOnce() {
 /**
  * Puts a task away: its agents and its stack stopped, and listed with the done ones. Nothing is
  * deleted, so it asks nothing first, unless sessions of other tasks work for its sessions: then
- * it asks whether to close those too. `onDone` is told once it went.
+ * it asks whether to close those too. `onDone` is told once it went. Off while a pin keeps the
+ * task (`pinned.ts`), and says so.
  */
 export function PutAwayButton(
     props: Target & { label?: string; primary?: boolean; onDone?(): void },
 ) {
     const { project, task, label, primary, onDone } = props;
+    const words = useWords();
     const settings = useStore((state) => state.settings);
+    const kept = taskKept(task, words);
     const putAway = useStore((state) => state.putAway);
     const { busy, run } = useOnce();
     const [asking, setAsking] = useState<Descendant[] | null>(null);
@@ -65,8 +69,8 @@ export function PutAwayButton(
             <button
                 type="button"
                 className={primary ? "button button-primary" : "button"}
-                disabled={busy}
-                title={putAwayDoes(settings)}
+                disabled={busy || kept !== null}
+                title={kept ?? putAwayDoes(settings)}
                 onClick={() => void press()}
             >
                 {busy ? "Putting away…" : (label ?? "Put away")}
@@ -112,6 +116,7 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
     const ask = () => api.taskDescendantsElsewhere(project, task.name);
     const under = useAsked(String(task.id), again, ask, first);
     const rows = workerRows(under, projects, task.id);
+    const held = workersKept(under, words);
     const { task: taskWord, tasks } = words.terms;
     return (
         <Dialog
@@ -125,7 +130,7 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
                 <button
                     type="button"
                     className="button button-primary"
-                    onClick={() => onPut(ticked && rows.length > 0)}
+                    onClick={() => onPut(ticked && rows.length > 0 && held === null)}
                 >
                     {busy ? "Putting away…" : "Put away"}
                 </button>
@@ -141,6 +146,7 @@ function PutAwayAsk({ project, task, under: first, busy, onPut, onClose }: AskPr
                         label={alsoCloseElsewhereSaid(rows.length, words)}
                         ticked={ticked}
                         disabled={busy}
+                        held={held === null ? null : `${held}.`}
                         onTick={setTicked}
                     />
                     <p>

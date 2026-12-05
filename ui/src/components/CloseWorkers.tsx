@@ -59,6 +59,8 @@ interface Props {
     label: string;
     ticked: boolean;
     disabled: boolean;
+    /** Why they cannot be taken along, such as one of them pinned: the tick box is then off. */
+    held?: string | null;
     onTick(ticked: boolean): void;
 }
 
@@ -68,7 +70,8 @@ interface Props {
  * unticked until the user ticks it. Those at work are named: closing them stops their agents in
  * the middle of a turn.
  */
-export function WorkersToClose({ heading, rows, label, ticked, disabled, onTick }: Props) {
+export function WorkersToClose(props: Props) {
+    const { heading, rows, label, ticked, disabled, held = null, onTick } = props;
     const words = useWords();
     const atWork = atWorkSaid(rows, words);
     return (
@@ -82,12 +85,13 @@ export function WorkersToClose({ heading, rows, label, ticked, disabled, onTick 
             <label className="close-workers-tick">
                 <input
                     type="checkbox"
-                    checked={ticked}
-                    disabled={disabled}
+                    checked={ticked && held === null}
+                    disabled={disabled || held !== null}
                     onChange={(event) => onTick(event.target.checked)}
                 />
                 {label}
             </label>
+            {held !== null && <p className="close-workers-note">{held}</p>}
             {atWork && <p className="close-workers-note">{atWork}</p>}
         </div>
     );

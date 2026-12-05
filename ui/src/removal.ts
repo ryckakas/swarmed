@@ -5,12 +5,19 @@
 const RUNS_ELSEWHERE = "runs in another Swarmed";
 
 /**
+ * What the core says of a session or task a pin keeps (`Error::SessionPinned`,
+ * `Error::TaskPinned`; `pinned.rs`).
+ */
+const PINNED = "is pinned: unpin it first";
+
+/**
  * Whether removing anyway can get past what stopped a removal. It can for unsaved work, which
  * it discards; not for an agent another Swarmed runs in the worktree, which only that one can
- * stop.
+ * stop, nor for a pin, which keeps it however it is asked: one set elsewhere since the window
+ * last heard (`pinned.ts`).
  */
 export function anywayHelps(problem: string): boolean {
-    return !problem.includes(RUNS_ELSEWHERE);
+    return !(problem.includes(RUNS_ELSEWHERE) || problem.includes(PINNED));
 }
 
 /**

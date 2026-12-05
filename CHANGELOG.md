@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **A pin keeps what it is on.** A pinned session can no longer be closed or deleted, and a
+  pinned task, or one with a pinned session, can no longer be put away or removed, until you
+  unpin it. That holds for you, for an agent closing a session it started, for the rules that
+  put tasks away and remove them, and for Clean up, which no longer lists such a task. Nothing
+  takes a pinned one along either: a repository holding one is not removed, and a session is
+  not closed with those that work for it, nor a task put away with the sessions of other tasks
+  that work for its own, while one of those is pinned. The buttons that would do it are off and
+  say to unpin first, and a refusal leaves every agent and stack running as it was.
+
 ### Changed
 
 - **Storage and activity lists models and worktrees folded.** In Settings, the cost of each
@@ -37,6 +48,12 @@ notice adds its line under Unreleased.
   that. Folders are now measured a few at a time, each measured once when both lists ask for it,
   and one that still is not measured in time is said as not measured instead of counted as
   nothing.
+- **Removing a task deletes its browser's cache too, on macOS.** Chrome keeps the cache of a
+  task's browser apart from its profile, in `~/Library/Caches/swarmed/browsers/`, and removing
+  the task left it behind: hundreds of megabytes over a few dozen tasks, which Storage and
+  activity did not count. The cache now goes with its task, the Browsers figure counts it, and
+  Clean up lists the caches earlier versions left, also where the profile is already gone.
+  Tasks put away keep theirs, as they keep their profiles.
 
 ## [0.4.18] - 2026-12-01
 

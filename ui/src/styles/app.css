@@ -2335,6 +2335,20 @@ code {
     color: var(--text);
 }
 
+/*
+ * One a pin turns off (`pinned.ts`) shows with its row as the others do, faint and not lit
+ * under the pointer, as `.icon-button:disabled` is; its tooltip says to unpin first.
+ */
+.row-close:disabled {
+    background: none;
+    color: var(--faint);
+}
+
+:is(.closed-row, .cloud-line, .row-head, .session-line):is(:hover, :focus-within)
+    .row-close:disabled {
+    opacity: 0.5;
+}
+
 .session-title {
     flex: 1;
     min-width: 0;

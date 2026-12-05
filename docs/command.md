@@ -85,6 +85,12 @@ first. If another Swarmed runs any of them, nothing is closed. See
 no longer knows; `--force` removes it anyway. A failing `teardown` does not stop it: what it had
 to pass over is printed.
 
+A pin keeps what it is on, whatever the command line asks. `task rm`, with `--force` too, and
+`task done` refuse a pinned task or one with a pinned session; `project rm` refuses a repository
+with such a task; `session close` and `session delete` refuse a pinned session, and
+`--with-workers` and `--close-workers` refuse to take one along. Nothing is stopped: unpin it
+first (`task unpin`, `session unpin`). See [Finished tasks](configuration.md#finished-tasks).
+
 `task new --branch <branch>` checks out an existing branch, here or on a remote, instead of
 making one. `task new --from <branch>` makes the new branch from that branch instead of the
 base, which it then is for the task: its changes and its pull request are against it, for work
@@ -157,7 +163,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
-| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browser profiles of tasks that are gone |
+| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it
