@@ -80,7 +80,7 @@ mod items;
 mod looking;
 mod rows;
 
-pub(crate) use filling::sent_line;
+pub(crate) use filling::{sent_line, tags_escaped};
 
 use std::sync::Weak;
 use std::time::Duration;
