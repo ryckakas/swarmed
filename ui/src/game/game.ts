@@ -2,11 +2,15 @@
  * The game as the launcher holds it: a world, drawn into whichever canvas it is attached to.
  *
  * The world outlives its canvas: when the panel folds or New brood goes, the game is detached,
- * paused, and found as it was on the next attach. It pauses by itself whenever the player could
- * not be playing: the canvas loses focus (a click into the box, another window), the document is
- * hidden, or it is detached; P and Escape pause from the keyboard. It never resumes by itself,
- * not on attach and not on focus: only P, Enter, Space or a click on the canvas does, so the
- * player is never killed by a game that started without them.
+ * paused, and found as it was on the next attach. It outlives the app run too: it is saved
+ * (`run.ts`) whenever it stops running (a pause, a blur, a hidden document, detaching, its end),
+ * every `RUN.saveEvery` seconds of play while it runs, and as the page goes, so quitting in the
+ * middle of play loses at most that much. Game over clears the save, and so does a new game started
+ * from the title or game over. It pauses by itself whenever the player could not be playing: the
+ * canvas loses focus (a click into the box, another window), the document is hidden, or it is
+ * detached; P and Escape pause from the keyboard. It never resumes by itself, not on attach and not
+ * on focus: only P, Enter, Space or a click on the canvas does, so the player is never killed by a
+ * game that started without them.
  *
  * The frame loop runs only while the game is attached, its canvas has focus, the document is
  * shown and the world is running (a banner or play, not paused): an idle game costs nothing.
@@ -21,8 +25,10 @@ import { drawWorld } from "./draw";
 import type { Game } from "./index";
 import { actionFor, isHeld, noInput } from "./input";
 import { startLoop } from "./loop";
+import { clearRun, saveRun } from "./run";
 import { art } from "./sprites";
-import { SCREEN } from "./tuning";
+import { RUN, SCREEN } from "./tuning";
+import type { Phase } from "./types";
 import { isRunning, pause, press, resume, step, type World } from "./world";
 
 /** A game playing `world`, which keeps `world.best` once it beats what was kept. */
@@ -42,10 +48,16 @@ class Play implements Game, EventListenerObject {
     private listening: AbortController | null = null;
     private stopLoop: (() => void) | null = null;
     private kept: number;
+    /** The world's time when it was last saved or cleared. */
+    private savedAt: number;
+    /** Whether the world was running when last looked at, to save it as it stops. */
+    private wasRunning: boolean;
 
     constructor(world: World) {
         this.world = world;
         this.kept = world.best;
+        this.savedAt = world.time;
+        this.wasRunning = isRunning(world);
     }
 
     attach(canvas: HTMLCanvasElement): void {
@@ -71,11 +83,13 @@ class Play implements Game, EventListenerObject {
             canvas.addEventListener(type, this, options);
         }
         canvas.ownerDocument.addEventListener("visibilitychange", this, options);
+        canvas.ownerDocument.defaultView?.addEventListener("pagehide", this, options);
         this.render();
     }
 
     detach(): void {
         pause(this.world);
+        this.keepRun();
         this.release();
         this.stopLoop?.();
         this.stopLoop = null;
@@ -94,6 +108,11 @@ class Play implements Game, EventListenerObject {
     handleEvent(event: Event): void {
         if (isKey(event)) {
             this.onKey(event);
+            return;
+        }
+        if (event.type === "pagehide") {
+            // As the page goes, whether it runs or not: the last chance to keep the run.
+            this.save();
             return;
         }
         if (event.type === "click") {
@@ -123,7 +142,9 @@ class Play implements Game, EventListenerObject {
             this.input[action] = true;
         }
         if (!event.repeat) {
+            const before = this.world.phase;
             press(this.world, action);
+            this.started(before);
             this.changed();
         }
     }
@@ -183,9 +204,36 @@ class Play implements Game, EventListenerObject {
             drawWorld(this.context, this.world, art());
         }
         this.keepBest();
+        this.keepRun();
         if (this.stopLoop && !this.shouldRun()) {
             this.stopLoop();
             this.stopLoop = null;
+        }
+    }
+
+    /**
+     * Saves the run as the world stops running, and every `RUN.saveEvery` seconds of play while it
+     * runs. A world that stops on the title or over clears the save instead (`saveRun`).
+     */
+    private keepRun(): void {
+        const running = isRunning(this.world);
+        const due = running ? this.world.time - this.savedAt >= RUN.saveEvery : this.wasRunning;
+        this.wasRunning = running;
+        if (due) {
+            this.save();
+        }
+    }
+
+    private save(): void {
+        this.savedAt = this.world.time;
+        saveRun(this.world);
+    }
+
+    /** Clears the run kept once a new game starts from the title or game over. */
+    private started(before: Phase): void {
+        if ((before === "title" || before === "over") && this.world.phase === "banner") {
+            this.savedAt = this.world.time;
+            clearRun();
         }
     }
 

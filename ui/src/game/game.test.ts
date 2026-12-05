@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGame } from "./game";
 import type { Game } from "./index";
+import { loadRun, saveRun } from "./run";
+import { RUN } from "./tuning";
 import type { World } from "./types";
 import { newWorld, press } from "./world";
 
@@ -8,6 +10,8 @@ import { newWorld, press } from "./world";
 class FakeDocument extends EventTarget {
     hidden = false;
     activeElement: unknown = null;
+    /** The window, which tells the page is going (`pagehide`). */
+    readonly defaultView = new EventTarget();
 
     /** Hides or shows the document, as switching windows or tabs does. */
     show(shown: boolean): void {
@@ -63,6 +67,17 @@ class FakeCanvas extends EventTarget {
 const frames = new Map<number, FrameRequestCallback>();
 let handles = 0;
 
+const RUN_KEY = "swarmed.game.run";
+/** What `localStorage` holds, and how many times the run was written to it. */
+const kept = new Map<string, string>();
+let writes = 0;
+
+/** The world of the run kept, or null when none is. */
+function savedWorld(): Record<string, unknown> | null {
+    const text = kept.get(RUN_KEY);
+    return text === undefined ? null : JSON.parse(text).world;
+}
+
 /** Whether the game has asked for a frame it has not had. */
 const asking = () => frames.size > 0;
 
@@ -77,6 +92,16 @@ function runFrame(now: number): void {
 
 beforeEach(() => {
     frames.clear();
+    kept.clear();
+    writes = 0;
+    vi.stubGlobal("localStorage", {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+            writes += key === RUN_KEY ? 1 : 0;
+            kept.set(key, value);
+        },
+        removeItem: (key: string) => kept.delete(key),
+    });
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
         handles += 1;
         frames.set(handles, callback);
@@ -200,5 +225,100 @@ describe("the game in its canvas", () => {
         expect(canvas.key("Space").defaultPrevented).toBe(true);
         expect(canvas.key("KeyQ").defaultPrevented).toBe(false);
         expect(canvas.key("KeyW", { metaKey: true }).defaultPrevented).toBe(false);
+    });
+});
+
+describe("the game kept between app runs", () => {
+    it("is saved whenever it stops running: a pause, a blur, a hidden document, detaching", () => {
+        const { game, canvas, world } = running();
+        const stops: [string, () => void][] = [
+            ["pause", () => canvas.key("KeyP")],
+            ["blur", () => canvas.blur()],
+            ["hidden", () => canvas.ownerDocument.show(false)],
+            ["detach", () => game.detach()],
+        ];
+        for (const [name, stop] of stops) {
+            kept.clear();
+            stop();
+            expect(savedWorld()?.paused, name).toBe(true);
+            expect(savedWorld()?.phase, name).toBe(world.phase);
+            canvas.ownerDocument.show(true);
+            game.attach(canvas as unknown as HTMLCanvasElement);
+            canvas.click();
+            expect([world.paused, asking()], name).toEqual([false, true]);
+        }
+    });
+
+    it("is saved at most once every few seconds of play while it runs, and as the page goes", () => {
+        const { canvas, world } = running();
+        world.hero.shield = 1000;
+        expect(writes).toBe(0);
+        let now = 0;
+        while (world.time < 3 * RUN.saveEvery - 0.1) {
+            now += 100;
+            runFrame(now);
+        }
+        expect(world.paused).toBe(false);
+        expect(writes).toBe(2);
+        expect(savedWorld()?.time).toBeGreaterThanOrEqual(2 * RUN.saveEvery);
+        canvas.ownerDocument.defaultView.dispatchEvent(new Event("pagehide"));
+        expect(writes).toBe(3);
+        expect(savedWorld()?.time).toBe(world.time);
+    });
+
+    it("clears the save on game over, and as a new game starts from the title or game over", () => {
+        const { canvas, world } = running();
+        canvas.key("KeyP");
+        canvas.key("KeyP");
+        expect(kept.has(RUN_KEY)).toBe(true);
+        world.phase = "over";
+        runFrame(1000);
+        expect([asking(), kept.has(RUN_KEY)]).toEqual([false, false]);
+        kept.set(RUN_KEY, "another window's run");
+        canvas.key("Enter");
+        expect([world.phase, kept.has(RUN_KEY)]).toEqual(["banner", false]);
+        const title = attached(newWorld(2, 0));
+        kept.set(RUN_KEY, "another window's run");
+        title.canvas.key("Enter");
+        expect(kept.has(RUN_KEY)).toBe(false);
+    });
+
+    it("comes back paused, and resumes only when the player says so, not on attach or focus", () => {
+        const { game: first, world } = running();
+        world.hero.shield = 1000;
+        runFrame(0);
+        runFrame(500);
+        first.detach();
+        // As saved during play: the run kept is not paused, since quitting stopped nothing.
+        world.paused = false;
+        saveRun(world);
+        expect(savedWorld()?.paused).toBe(false);
+        const back = loadRun();
+        expect(back?.paused).toBe(true);
+        if (!back) {
+            return;
+        }
+        const { game, canvas } = attached(back);
+        expect([back.paused, asking()]).toEqual([true, false]);
+        canvas.blur();
+        canvas.focus();
+        canvas.ownerDocument.show(false);
+        canvas.ownerDocument.show(true);
+        game.detach();
+        game.attach(canvas as unknown as HTMLCanvasElement);
+        expect([back.paused, asking()]).toEqual([true, false]);
+        expect([back.time, back.score, back.wave]).toEqual([world.time, world.score, world.wave]);
+        canvas.key("KeyP");
+        expect([back.paused, asking()]).toEqual([false, true]);
+    });
+
+    it("does not restore a run kept on the title or over", () => {
+        const { world } = running();
+        saveRun(world);
+        const text = kept.get(RUN_KEY) ?? "";
+        for (const phase of ["title", "over"]) {
+            kept.set(RUN_KEY, text.replace('"phase":"banner"', `"phase":"${phase}"`));
+            expect(loadRun(), phase).toBeNull();
+        }
     });
 });
