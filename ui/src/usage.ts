@@ -1,6 +1,6 @@
 // What Swarmed takes up, put into words. Pure, so it can be tested.
 
-import type { Usage } from "./api/types";
+import type { Coverage, Usage } from "./api/types";
 
 const UNITS = ["kB", "MB", "GB", "TB"];
 
@@ -11,6 +11,32 @@ export function formatUsd(usd: number): string {
         return "under $0.01";
     }
     return usd >= 100 ? `$${Math.round(usd).toLocaleString("en-US")}` : `$${usd.toFixed(2)}`;
+}
+
+/**
+ * A sum of what turns cost: "not reported" where none of them said what it cost, never a cost
+ * of nothing, which only turns that say so add up to.
+ */
+export function formatCost(usd: number, coverage: Coverage): string {
+    return coverage.priced === 0 && coverage.turns > 0 ? "not reported" : formatUsd(usd);
+}
+
+/**
+ * How many of a sum's turns said what they cost, where only some did: "40 of 52 turns
+ * reported a cost". `null` where all did, or none, which `formatCost` says. `turns` is what a
+ * turn is called, in lower case.
+ */
+export function coverageNote(coverage: Coverage, turns: string): string | null {
+    const { turns: count, priced } = coverage;
+    if (priced === 0 || priced >= count) {
+        return null;
+    }
+    return `${counted(priced)} of ${counted(count)} ${turns} reported a cost`;
+}
+
+/** A count as people read it: 1,240. */
+export function counted(count: number): string {
+    return count.toLocaleString("en-US");
 }
 
 export function formatBytes(bytes: number): string {

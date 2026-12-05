@@ -27,6 +27,12 @@ notice adds its line under Unreleased.
   you read before sending; one from a fork gets a copy of its branch, with no remote added.
   Everything goes through your own `gh`, and the command line has it too: `swarmed pr list
   --requested`, `pr show`, `pr review`, `pr reply`, `pr viewed` and `task new --pr`.
+- **Find the branch to start a task on by typing.** New task's branch menu now opens a box to
+  type in: any part of a branch's name finds it, in any case, such as `vat` for
+  `feature/vat-export`. ↑ and ↓ move through what matches, Enter or a click chooses, and Esc or
+  clicking elsewhere closes the menu with the branch as it was. Starting on a new branch from the
+  base is always offered, and the menu says while it is still reading the branches and when none
+  matches.
 - **A pin keeps what it is on.** A pinned session can no longer be closed or deleted, and a
   pinned task, or one with a pinned session, can no longer be put away or removed, until you
   unpin it. That holds for you, for an agent closing a session it started, for the rules that
@@ -69,6 +75,15 @@ notice adds its line under Unreleased.
   activity did not count. The cache now goes with its task, the Browsers figure counts it, and
   Clean up lists the caches earlier versions left, also where the profile is already gone.
   Tasks put away keep theirs, as they keep their profiles.
+- **Analytics no longer shows an agent's unreported cost as free.** Turns that report no cost
+  (Codex, Cursor and Antigravity never report one) used to add $0.00 to the cost figures and the
+  activity charts. They are now left out and counted apart: a model whose agent said none reads
+  "not reported", and a figure that covers only some turns says how many, and whose are missing.
+  A turn of an agent that said nothing new of its cost no longer counts as costing nothing either.
+- **Grok Build's turns are priced where it says what they cost.** What Grok Build says a turn
+  cost, the turns it takes up by itself included, now counts in the cost figures and charts. It
+  says one only where xAI priced every call in the turn, which it often does not on the
+  `grok login` sign-in: a turn priced in part, or not at all, reads as not reported.
 
 ## [0.4.18] - 2026-12-01
 

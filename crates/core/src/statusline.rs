@@ -128,12 +128,12 @@ impl Core {
             Some(AgentEvent::Init { model, .. }) => Some(model),
             _ => session.model.clone(),
         };
-        let (cost, turn_tokens) = match store.latest_event(session_id, "turn_done")? {
-            Some(AgentEvent::TurnDone {
-                cost_usd, tokens, ..
-            }) => (cost_usd, tokens),
-            _ => (None, None),
+        let turn_tokens = match store.latest_event(session_id, "turn_done")? {
+            Some(AgentEvent::TurnDone { tokens, .. }) => tokens,
+            _ => None,
         };
+        // The newest turn may have said no cost: the total stands as the last one that did.
+        let cost = store.latest_cost(session_id)?;
         let context = match store.latest_event(session_id, "context_usage")? {
             Some(AgentEvent::ContextUsage { used, max, .. }) => json!({ "used": used, "max": max }),
             _ => Value::Null,

@@ -3,11 +3,15 @@ import {
     axisTop,
     byModel,
     columns,
+    costNote,
     dayLabel,
     formatMetric,
     lastDays,
+    type ModelRow,
     modelsDetail,
     OTHER,
+    rowCost,
+    rowsCoverage,
     seriesOf,
 } from "./analytics";
 import type { TurnStats } from "./api/types";
@@ -21,6 +25,7 @@ const entry = (day: string, model: string, extra: Partial<TurnStats> = {}): Turn
     turns: 1,
     failed: 0,
     usd: 1,
+    priced: 1,
     duration_ms: 1000,
     ...extra,
 });
@@ -58,9 +63,24 @@ describe("columns", () => {
         ];
         const shown = columns(stats, ["2026-11-18", "2026-11-19"], ["opus", "haiku", OTHER], "usd");
         expect(shown).toEqual([
-            { day: "2026-11-18", values: [0, 0, 0], total: 0 },
-            { day: "2026-11-19", values: [2, 0.5, 0.25], total: 2.75 },
+            { day: "2026-11-18", values: [0, 0, 0], total: 0, unpriced: 0 },
+            { day: "2026-11-19", values: [2, 0.5, 0.25], total: 2.75, unpriced: 0 },
         ]);
+    });
+
+    it("counts the turns of a day that said no cost, which its cost leaves out", () => {
+        const stats = [
+            entry("2026-11-19", "opus", { usd: 2, turns: 3, priced: 3 }),
+            entry("2026-11-19", "gpt", { usd: 0, turns: 4, priced: 0 }),
+            entry("2026-11-19", "grok", { usd: 0.5, turns: 3, priced: 2 }),
+        ];
+        const [shown] = columns(stats, ["2026-11-19"], ["opus", "gpt", "grok"], "usd");
+        expect(shown).toEqual({
+            day: "2026-11-19",
+            values: [2, 0, 0.5],
+            total: 2.5,
+            unpriced: 5,
+        });
     });
 });
 
@@ -77,6 +97,48 @@ describe("byModel", () => {
             ["opus", 5, 1, 0],
             ["haiku", 2, 3, 1],
         ]);
+    });
+
+    it("adds up how many turns said what they cost", () => {
+        const stats = [
+            entry("d1", "grok", { agent: "grok", turns: 3, priced: 2 }),
+            entry("d2", "grok", { agent: "grok", turns: 2, priced: 0 }),
+        ];
+        expect(byModel(stats, ["d1", "d2"]).map((row) => [row.turns, row.priced])).toEqual([
+            [5, 2],
+        ]);
+    });
+});
+
+describe("what a cost leaves out", () => {
+    const row = (agent: string, turns: number, priced: number, usd: number): ModelRow => ({
+        model: `${agent}-model`,
+        agent,
+        turns,
+        failed: 0,
+        usd,
+        priced,
+        duration_ms: 0,
+    });
+
+    it("says not reported for a model whose agent said no cost, never a cost of nothing", () => {
+        expect(rowCost(row("codex", 12, 0, 0))).toBe("not reported");
+        expect(rowCost(row("opencode", 12, 12, 0))).toBe("$0.00");
+        expect(rowCost(row("claude", 12, 12, 3.5))).toBe("$3.50");
+        expect(rowCost(row("grok", 40, 31, 3.2))).toBe("$3.20 (31 of 40)");
+    });
+
+    it("names the agents whose turns the cost leaves out, and how many", () => {
+        const rows = [row("claude", 30, 30, 9), row("codex", 12, 0, 0), row("grok", 10, 8, 1)];
+        expect(rowsCoverage(rows)).toEqual({ turns: 52, priced: 38 });
+        expect(costNote(rows, "turns")).toBe(
+            "The cost covers 38 of 52 turns: none was reported for the rest (codex, grok).",
+        );
+        expect(costNote([row("codex", 12, 0, 0)], "turns")).toBe(
+            "No cost was reported for these turns (codex).",
+        );
+        expect(costNote([row("claude", 30, 30, 9)], "turns")).toBeNull();
+        expect(costNote([], "turns")).toBeNull();
     });
 });
 

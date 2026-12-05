@@ -42,7 +42,10 @@
 - "think later": ends its turn, then thinks "The timer went off." and says so by itself, as
   "wake" does;
 - "usage": says "hi" and ends with the usage codex-acp reports of a turn on a warm cache;
-- "slow usage": works until the turn is cancelled, and ends with the same usage.
+- "slow usage": works until the turn is cancelled, and ends with the same usage;
+- "grok cost <ticks>": says "ok" and answers with its usage under `_meta`, as Grok Build
+  1.0.92 does, priced at so many ticks (10^10 to the dollar); "grok cost" alone leaves the
+  cost out, as on an OAuth or pool route, and "grok cost partial" says some calls lacked one.
 
 Set FAKE_ACP_LOAD_ONLY=1 to offer only session/load, which replays a history first.
 Set FAKE_ACP_EFFORT=1 to have an effort setting, standing at medium.
@@ -67,6 +70,8 @@ Set FAKE_ACP_GROK_FOREGROUND=1 to have "grok subagent" run its sub-agent in the 
 Grok Build 1.0.92 does: `subagent_spawned` comes while the call is open, then the sub-agent's
 words and `subagent_finished` with `will_wake: false`, then the call ends with what it handed
 back, and the turn goes on. No turn of Grok's own follows.
+Set FAKE_ACP_GROK_TICKS=<ticks> to price at so many ticks the usage on every `turn_completed`
+of "background", which only the turn Grok takes up by itself is priced by.
 Set FAKE_ACP_GROK_FINISH_IN_TURN=1 to have the sub-agent of "grok subagent" finish within the
 turn that started it, as a quick one did with Grok Build 1.0.92: `subagent_finished` comes
 before the turn ends, and Grok's own turn begins at once after it.
@@ -455,6 +460,23 @@ GROK_TASK = {"task_id": "task_1", "command": "pnpm build", "description": "Build
 # As Grok Build 1.0.92 sums up a turn it took up by itself on a warm cache.
 GROK_USAGE = {"inputTokens": 22324, "outputTokens": 133, "totalTokens": 22457,
               "cachedReadTokens": 22144, "cacheCreationTokens": 0, "reasoningTokens": 132}
+GROK_TICKS = os.environ.get("FAKE_ACP_GROK_TICKS")
+# The same, with what it cost, as "background" sums up its turns.
+GROK_PRICED = {**GROK_USAGE, "costUsdTicks": int(GROK_TICKS)} if GROK_TICKS else GROK_USAGE
+
+
+def grok_cost(session, how):
+    """A turn answered as Grok Build 1.0.92 answers one: its usage under `_meta`, priced in ticks
+    where the server priced every call."""
+    usage = {**GROK_USAGE, "modelCalls": 1, "numTurns": 1}
+    if how == "partial":
+        usage.update({"costUsdTicks": 1_000_000_000, "costIsPartial": True})
+    elif how:
+        usage["costUsdTicks"] = int(how)
+    chunk(session, "ok")
+    send({"id": state["pending_prompt"], "result": {"stopReason": "end_turn", "_meta": {
+        "sessionId": session, "modelId": "grok-4.7", "usage": usage}}})
+    state["pending_prompt"] = None
 
 
 def background(session):
@@ -477,11 +499,11 @@ def background(session):
                                    "status": "running", "command": "pnpm build"}})
     chunk(session, "ok")
     notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
-                     "usage": GROK_USAGE})
+                     "usage": GROK_PRICED})
     finish()
     # A word of a turn over while nothing the agent took up by itself is under way: it ends none.
     notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "p1", "stop_reason": "end_turn",
-                     "usage": GROK_USAGE})
+                     "usage": GROK_PRICED})
     time.sleep(0.2)
     # The command's output, on its call that ended long ago, then how it ended. Grok 1.0.92 sent
     # that output for a command that ended after the turn, and none for ones that ended within it.
@@ -494,10 +516,10 @@ def background(session):
                      "tasks": [{**GROK_TASK, "status": "completed", "exit_code": 0}]})
     # A sub-agent's turn ends under its own session: that is not the agent's.
     notice("child-1", {"sessionUpdate": "turn_completed", "prompt_id": "c1", "stop_reason": "end_turn",
-                       "usage": GROK_USAGE})
+                       "usage": GROK_PRICED})
     chunk(session, "finished")
     notice(session, {"sessionUpdate": "turn_completed", "prompt_id": "task-completed-task_1",
-                     "stop_reason": "end_turn", "usage": GROK_USAGE})
+                     "stop_reason": "end_turn", "usage": GROK_PRICED})
 
 
 # A sub-agent of Grok Build's, as 1.0.92 tells of one: its session is its id too.
@@ -775,6 +797,8 @@ def on_prompt(request_id, params):
     elif text == "slow usage":
         state["usage_on_cancel"] = True
         chunk(session, "working")
+    elif text.startswith("grok cost"):
+        grok_cost(session, text[len("grok cost"):].strip())
     elif text == "permission details":
         permission_details(session)
     elif text == "fail":

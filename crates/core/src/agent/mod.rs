@@ -180,6 +180,10 @@ pub struct SessionSpec {
     /// Whether the agent is started with its tools for claude.ai artifacts on, where it has
     /// such tools (Claude Code's `Artifact`): `Settings::claude_artifacts`.
     pub artifacts: bool,
+    /// The running total of what the session has cost, as its last turn with a cost stored
+    /// it. An agent that says what each turn cost has its amounts added to it, so that they go
+    /// on from it after a restart (`acp/spend.rs`).
+    pub cost_before: Option<f64>,
 }
 
 /// One of the plan's usage limits, as Claude Code reports it.
@@ -765,8 +769,11 @@ pub enum AgentEvent {
         is_error: bool,
         /// The agent's closing summary, if any.
         result: Option<String>,
-        /// What the agent process has cost since it started, in US dollars. A resumed session
-        /// starts counting again.
+        /// The running total of what the agent says its work has cost, in US dollars: what a
+        /// turn cost is the step from the total before it (`costs.rs`). Claude Code's is the
+        /// conversation's, an ACP agent's the session's (`acp/spend.rs`). `None` where the
+        /// agent did not say what the turn cost, or not all of it, which is not a cost of
+        /// nothing.
         cost_usd: Option<f64>,
         /// How long the turn took, from the message that started it to here, in
         /// milliseconds. Measured by Swarmed, so it is the same for every agent; absent from

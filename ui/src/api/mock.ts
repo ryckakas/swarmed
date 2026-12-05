@@ -216,12 +216,31 @@ import type {
 //   `CLEANUP_STEP`, so it can be followed with its dialog closed and reopened, and a second is
 //   refused meanwhile. Deleting `ada/stuck` is refused, and the stale `huge-cache` was not
 //   measured in time.
+// - New task in storefront offers its many existing branches to start on, read only after
+//   `BRANCHES_READ`, to search among (`STOREFRONT_BRANCHES`); the other repositories have none.
 // - Watches (`mockWatches.ts`), listed with the schedules: one on bonsai-lint's issues labelled
 //   `bug`, which started the task `issue-57` from issue #57 (its first message is marked
 //   "Started by a watch", the prompt as written with its places), and one on storefront's
 //   failed runs on main, paused by you. There is no GitHub here: they never look. A place the
 //   kind lacks, a limit outside 1 to 20, a place outside the repository and an empty prompt are
 //   refused, as the core refuses them.
+
+/** How long the sample's branches take to read, so that the list shows it is reading them. */
+const BRANCHES_READ = 600;
+
+/** storefront's branches a new task can start on: many, under prefixes, in mixed case. */
+const STOREFRONT_BRANCHES = [
+    "feature/vat-export",
+    "shop-118-invoices",
+    ...["ada", "bo", "chen", "dara"].flatMap((who) =>
+        ["checkout", "Cart-Badge", "search-facets", "refund-flow", "promo-codes", "i18n"].map(
+            (what) => `${who}/${what}`,
+        ),
+    ),
+    ...Array.from({ length: 30 }, (_, at) => `release/2026.${Math.floor(at / 3) + 1}.${at % 3}`),
+    "hotfix/PAYMENT-timeout",
+    "dependabot/npm_and_yarn/vite-8.3.8",
+];
 
 // `show` answers with this view: a chart in the app's colours, with buttons that redraw it.
 const SAMPLE_VIEW = `<style>
@@ -1341,17 +1360,21 @@ function snapshotApi(
     };
 }
 
-/** A few weeks of made-up work on three models, ending today, with two quiet days. */
+/**
+ * A few weeks of made-up work on four models, ending today, with two quiet days. Codex reports
+ * no cost, and Grok Build prices only some of its turns, as on a sign-in it prices nothing for.
+ */
 function sampleAnalytics(today: Date): TurnStats[] {
-    const models: [agent: string, model: string, usd: number][] = [
-        ["claude", "claude-opus-5-5", 2.4],
-        ["claude", "claude-haiku-5-5", 0.3],
-        ["codex", "gpt-6.1-sol", 0.9],
+    const models: [agent: string, model: string, usd: number, priced: number][] = [
+        ["claude", "claude-opus-5-5", 2.4, 1],
+        ["claude", "claude-haiku-5-5", 0.3, 1],
+        ["codex", "gpt-6.1-sol", 0, 0],
+        ["grok", "grok-4.7", 0.6, 2 / 3],
     ];
     return lastDays(today, 24).flatMap((day, index) =>
         models
             .filter((_, at) => index % 7 !== 5 && (index + at) % 4 !== 0)
-            .map(([agent, model, usd], at): TurnStats => {
+            .map(([agent, model, usd, priced], at): TurnStats => {
                 const busy = 1 + ((index * 7 + at * 3) % 5);
                 return {
                     day,
@@ -1361,7 +1384,8 @@ function sampleAnalytics(today: Date): TurnStats[] {
                     model,
                     turns: busy * 3,
                     failed: busy === 4 ? 1 : 0,
-                    usd: usd * busy,
+                    usd: usd * busy * priced,
+                    priced: Math.round(busy * 3 * priced),
                     duration_ms: busy * 190_000,
                 };
             }),
@@ -4436,6 +4460,12 @@ const SAMPLE_COSTS: Costs = {
         { day: "2026-11-19", usd: 9.1 },
         { day: "2026-11-17", usd: 6.38 },
     ],
+    // Codex's turns, and some of Grok Build's, said no cost.
+    coverage: {
+        today: { turns: 14, priced: 11 },
+        week: { turns: 96, priced: 80 },
+        total: { turns: 1240, priced: 1240 - 162 },
+    },
 };
 
 /** The sample session whose agent another Swarmed runs, which nothing closes here. */
@@ -4807,11 +4837,13 @@ export function createMockApi(): Api {
             close: (id) => agent.close(id),
             kept: () => agent.keptSessions(),
         }),
-        branchChoices: async (projectName) => ({
-            base: "origin/main",
-            existing:
-                projectName === "storefront" ? ["feature/vat-export", "shop-118-invoices"] : [],
-        }),
+        branchChoices: async (projectName) => {
+            await new Promise((done) => setTimeout(done, BRANCHES_READ));
+            return {
+                base: "origin/main",
+                existing: projectName === "storefront" ? STOREFRONT_BRANCHES : [],
+            };
+        },
         // The sample data has no model to ask, so tasks are named after their prompts.
         taskNameFor: async () => null,
         ...environments,

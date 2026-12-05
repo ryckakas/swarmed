@@ -233,6 +233,12 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     },
     { keys: "arrowup", label: "Previous session, with a sidebar row focused" },
     { keys: "arrowdown", label: "Next session, with a sidebar row focused" },
+    {
+        keys: "arrowdown",
+        label: "Open a menu you can search by typing, such as New task's branch, or go down in it",
+    },
+    { keys: "enter", label: "Choose the highlighted entry of a menu you search by typing" },
+    { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
 ];
 
 /** What of a key press decides which shortcut it is. */

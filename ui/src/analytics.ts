@@ -1,6 +1,6 @@
 import type { TurnStats } from "./api/types";
 import { formatDuration } from "./turns";
-import { formatUsd } from "./usage";
+import { counted, formatCost, formatUsd } from "./usage";
 
 // What the sessions did, shaped for drawing. Pure, so it can be tested.
 
@@ -62,6 +62,8 @@ export interface DayColumn {
     /** One value for each series, in their order. */
     values: number[];
     total: number;
+    /** The day's turns whose agent said no cost, which a cost leaves out. */
+    unpriced: number;
 }
 
 /** One column for each of `days`, with what each series adds to it. */
@@ -72,16 +74,19 @@ export function columns(
     metric: Metric,
 ): DayColumn[] {
     const byDay = new Map(days.map((day) => [day, series.map(() => 0)]));
+    const unpriced = new Map<string, number>();
     for (const entry of stats) {
         const values = byDay.get(entry.day);
         const at = seriesIndex(series, entry.model);
         if (values && at !== -1) {
             values[at] = (values[at] ?? 0) + entry[metric];
         }
+        unpriced.set(entry.day, (unpriced.get(entry.day) ?? 0) + entry.turns - entry.priced);
     }
     return days.map((day) => {
         const values = byDay.get(day) ?? [];
-        return { day, values, total: values.reduce((sum, value) => sum + value, 0) };
+        const total = values.reduce((sum, value) => sum + value, 0);
+        return { day, values, total, unpriced: unpriced.get(day) ?? 0 };
     });
 }
 
@@ -91,6 +96,8 @@ export interface ModelRow {
     turns: number;
     failed: number;
     usd: number;
+    /** How many of the turns said what they cost. */
+    priced: number;
     duration_ms: number;
 }
 
@@ -106,15 +113,58 @@ export function byModel(stats: TurnStats[], days: string[]): ModelRow[] {
             turns: 0,
             failed: 0,
             usd: 0,
+            priced: 0,
             duration_ms: 0,
         };
         row.turns += entry.turns;
         row.failed += entry.failed;
         row.usd += entry.usd;
+        row.priced += entry.priced;
         row.duration_ms += entry.duration_ms;
         rows.set(key, row);
     }
     return [...rows.values()].sort((a, b) => b.usd - a.usd || b.turns - a.turns);
+}
+
+/** The rows' turns added up: how many ended, and how many said what they cost. */
+export function rowsCoverage(rows: ModelRow[]): { turns: number; priced: number } {
+    return {
+        turns: rows.reduce((sum, row) => sum + row.turns, 0),
+        priced: rows.reduce((sum, row) => sum + row.priced, 0),
+    };
+}
+
+/**
+ * A model's cost in the table: "not reported" where its agent said none, and how many of its
+ * turns the sum covers where only some said one, as Grok Build on a sign-in it prices nothing
+ * for.
+ */
+export function rowCost(row: ModelRow): string {
+    if (row.priced > 0 && row.priced < row.turns) {
+        return `${formatUsd(row.usd)} (${counted(row.priced)} of ${counted(row.turns)})`;
+    }
+    return formatCost(row.usd, row);
+}
+
+/**
+ * What the cost of the days shown leaves out, where some turns have no cost, and whose: the
+ * agents with turns that have none. That need not be the agent's doing: Swarmed ends a turn
+ * without a cost itself, as when the agent no longer ran. `null` where every turn has one.
+ * `turns` is what a turn is called, in lower case.
+ */
+export function costNote(rows: ModelRow[], turns: string): string | null {
+    const { turns: count, priced } = rowsCoverage(rows);
+    if (priced >= count) {
+        return null;
+    }
+    const silent = [
+        ...new Set(rows.filter((row) => row.priced < row.turns).map((row) => row.agent)),
+    ];
+    const who = silent.join(", ");
+    if (priced === 0) {
+        return `No cost was reported for these ${turns} (${who}).`;
+    }
+    return `The cost covers ${counted(priced)} of ${counted(count)} ${turns}: none was reported for the rest (${who}).`;
 }
 
 /**

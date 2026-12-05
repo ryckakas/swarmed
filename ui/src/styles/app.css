@@ -6809,6 +6809,144 @@ code {
     max-width: 100%;
 }
 
+/* A choice among many, found by typing (`Autocomplete.tsx`): a chip like the menus, and once
+   open a box to type in over the matches, laid over what is around it so nothing moves. */
+.autocomplete {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.autocomplete-chip {
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+}
+
+.autocomplete-chip[aria-expanded="true"] {
+    border-color: var(--faint);
+    color: var(--text);
+}
+
+.autocomplete-popup {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    left: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    width: min(44ch, 100vw - 2 * var(--space-4));
+    max-height: min(22rem, var(--room, 22rem));
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--raised);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+.autocomplete-popup[data-above="true"] {
+    top: auto;
+    bottom: calc(100% + var(--space-1));
+}
+
+.autocomplete-popup[data-end="true"] {
+    right: 0;
+    left: auto;
+}
+
+.autocomplete-search {
+    flex: none;
+    padding: 4px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    outline: none;
+}
+
+.autocomplete-search:focus {
+    border-color: var(--faint);
+}
+
+.autocomplete-search::placeholder {
+    color: var(--faint);
+}
+
+.autocomplete-list {
+    /* What its entries' offsets are measured from, to scroll the list alone. */
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: var(--space-1) 0 0;
+    overflow-y: auto;
+}
+
+.autocomplete-list:empty {
+    display: none;
+}
+
+.autocomplete-option {
+    display: flex;
+    gap: var(--space-1);
+    padding: 4px var(--space-2);
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    cursor: default;
+}
+
+.autocomplete-option[aria-selected="true"] {
+    background: var(--line);
+    color: var(--text);
+}
+
+.autocomplete-option[data-chosen="true"] {
+    color: var(--text);
+}
+
+.autocomplete-tick {
+    flex: none;
+    width: 1.1em;
+    color: var(--muted);
+}
+
+.autocomplete-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.autocomplete-label mark {
+    background: none;
+    color: var(--text);
+    font-weight: 650;
+}
+
+.autocomplete-note {
+    flex: none;
+    margin: 0;
+    padding: 0 var(--space-2);
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
+.autocomplete-note[data-shown="true"] {
+    padding-block: 4px;
+}
+
+/* Said to a screen reader alone. */
+.autocomplete-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* A chip that shows only an icon: a button, or a menu lying unseen over its own picture. */
 .icon-picker {
     position: relative;
@@ -9354,6 +9492,11 @@ kbd {
     font-variant-numeric: tabular-nums;
 }
 
+/* Beside the settings' own hints, which have no margin. */
+.activity-charts .activity-note {
+    margin: 0 0 var(--space-2);
+}
+
 .activity-chart {
     position: relative;
 }
@@ -9423,6 +9566,10 @@ kbd {
 
 .activity-told-day {
     font-weight: 650;
+}
+
+.activity-told .activity-told-silent {
+    color: var(--muted);
 }
 
 .activity-swatch {
