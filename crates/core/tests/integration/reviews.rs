@@ -1,8 +1,8 @@
 //! Reviewing a repository's pull requests, with a stand-in for the user's `gh`: the three
-//! lists with their checks counted, or listed without them, one read whole on one head, a review sent in one call on the head read and not at
-//! all once it moved, a reply, Viewed marks, what is said without `gh`, and a task for a pull
-//! request, from this repository or from a fork, that leaves the repository's configuration
-//! as it was.
+//! lists with their checks counted, or listed without them, one read whole on one head, a
+//! review sent in one call on the head read and not at all once it moved, a reply, Viewed
+//! marks, what is said without `gh`, and a task for a pull request, from this repository or
+//! from a fork, that leaves the repository's configuration as it was.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
