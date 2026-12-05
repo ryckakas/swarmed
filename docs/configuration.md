@@ -887,7 +887,7 @@ not know is kept and not applied.
 
 ### The custom layout
 
-`layout.json` holds the custom layout, which Settings shows as JSON and an agent can write for you. It starts from classic or senior (`base`) and changes only how things look: the five text sizes, line height, spacing, icons, the heights of rows and controls, the two fonts, the palette's colours in dark and in light, and the sidebar's levels. `swarmed layout schema` prints every field with its range.
+`layout.json` holds the custom layout, which Settings shows as JSON and an agent can write for you. It starts from classic or senior (`base`) and changes only how things look: the five text sizes, line height, spacing, icons, the heights of rows and controls, the two fonts, the palette's colours in dark and in light, the sidebar's levels and the status line's badges. `swarmed layout schema` prints every field with its range.
 
 Beside the palette's colours, `dark` and `light` can give the five colours marks and highlights are named by: `green`, `blue`, `yellow`, `red` and `purple`. Each is the palette's own until given (moss, busy, pollen, clay, and a purple of each palette's own), and one value changes both the marks an agent sets and the highlights you choose in that colour.
 
@@ -906,7 +906,22 @@ Beside the palette's colours, `dark` and `light` can give the five colours marks
 
 A level you leave out is drawn as its base draws it, and the repository's name grows and shrinks with the text sizes like the rest. A session's colour is used whatever the session is doing; one that waits on you or has an answer you have not read is still drawn heavier. Where a session is selected, pointed at or waits on you, its row keeps the background that says so.
 
-Swarmed refuses a layout it could not draw readably, with the reason, and keeps the one before. Text has to stand out from its background by 4.5 to 1 (3 to 1 for sub-agents, which are drawn quieter, and for the five colours of marks and highlights against the backgrounds the layout gives, the one it gives a task's or a session's row in the sidebar included). A level that gives a colour has to give its background too, or its form a `panel`, which the sidebar is; one that gives a background has to give its colour. The palette's own colours are only known to the window, so nothing could be checked against them.
+`status_line` colours the badges of the status line under the message box, which are otherwise drawn in the muted text on the panel, the context left in moss. For `dark` and `light` it can give a `colour` for every badge's text, a `background` for what they are drawn on, and a colour of its own for each built-in piece: `branch`, `changes`, `model`, `context`, `cost`, `agent`, `worktree`, `duration` and `tokens`. A status line script's values take `script_1` to `script_5` in turn, the sixth `script_1` again. `tinted` gives each badge's background a little of the badge's own colour. What a change added and removed stays in moss and clay, and so does a context window nearly full. The badges as they were drawn before 0.4.20, in the dusk palette:
+
+```json
+{
+  "base": "classic",
+  "status_line": {
+    "tinted": true,
+    "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
+      "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a" },
+    "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
+      "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00" }
+  }
+}
+```
+
+Swarmed refuses a layout it could not draw readably, with the reason, and keeps the one before. Text has to stand out from its background by 4.5 to 1 (3 to 1 for sub-agents, which are drawn quieter, and for the five colours of marks and highlights against the backgrounds the layout gives, the one it gives a task's or a session's row in the sidebar included). A level that gives a colour has to give its background too, or its form a `panel`, which the sidebar is; one that gives a background has to give its colour. A badge of the status line is read the same way, by 4.5 to 1 on the line's `background` or else the form's `panel`, tinted with the badge's colour when `tinted` is on; one that gives a background has to give its `colour`, and on it the form's `moss` and `clay`, where given, have to stand out too. The palette's own colours are only known to the window, so nothing could be checked against them.
 
 A key the layout does not know, misspelt or written by a newer Swarmed, is left out when `layout.json` is read and named with the other problems, and the rest of the layout is drawn. Saving a layout with one is refused, so a misspelt key is caught when you save it.
 

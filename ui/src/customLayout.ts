@@ -5,7 +5,14 @@
 // This file still writes only what it knows the form of, so that nothing else can reach the
 // page by way of a layout.
 
-import type { CustomLayout, Layout, LayoutColours, Settings, SidebarLevelName } from "./api/types";
+import type {
+    CustomLayout,
+    Layout,
+    LayoutColours,
+    Settings,
+    SidebarLevelName,
+    StatusColourName,
+} from "./api/types";
 
 /** The layout whose stylesheet rules apply: for a custom layout, the one it starts from. */
 export function drawnLayout(
@@ -43,6 +50,30 @@ const LEVELS: [SidebarLevelName, string][] = [
     ["sub_agent", "sub-agent"],
 ];
 
+/** What the status line's badges are coloured by, each read by app.css as `--status-<name>`. */
+const STATUS_COLOURS: StatusColourName[] = [
+    "colour",
+    "background",
+    "branch",
+    "changes",
+    "model",
+    "context",
+    "cost",
+    "agent",
+    "worktree",
+    "duration",
+    "tokens",
+    "script_1",
+    "script_2",
+    "script_3",
+    "script_4",
+    "script_5",
+];
+
+/** How much of its own colour a tinted badge's background takes: what the core checks
+ * (`TINT` in layouts.rs). */
+const STATUS_TINT = "13%";
+
 /** A size in pixels as the rem it is at the normal text size, so the text size setting scales it. */
 function rem(pixels: number): string {
     return `${pixels / 16}rem`;
@@ -71,6 +102,9 @@ function measures(custom: CustomLayout): string[] {
     }
     if (numbered(custom.icons)) {
         lines.push(`--icon-zoom: ${custom.icons / 100}`, `--button-zoom: ${custom.icons / 100}`);
+    }
+    if (custom.status_line?.tinted === true) {
+        lines.push(`--status-tint: ${STATUS_TINT}`);
     }
     lines.push(...heights(custom), ...fonts(custom), ...levelMeasures(custom));
     return lines;
@@ -171,6 +205,15 @@ function sessionStates(colour: unknown, background: unknown): string[] {
     ];
 }
 
+/** The declarations for the colours of the status line's badges in one form of the app. */
+function statusColours(custom: CustomLayout, form: "dark" | "light"): string[] {
+    const given = custom.status_line?.[form];
+    return STATUS_COLOURS.flatMap((name) => {
+        const value = given?.[name];
+        return hex(value) ? [`--status-${name.replace("_", "-")}: ${value}`] : [];
+    });
+}
+
 function rule(selector: string, lines: string[]): string {
     return lines.length === 0 ? "" : `${selector} { ${lines.join("; ")}; }\n`;
 }
@@ -182,8 +225,16 @@ function rule(selector: string, lines: string[]): string {
  */
 export function layoutCss(custom: CustomLayout): string {
     const body = ":root[data-custom] body";
-    const dark = [...colours(custom.dark), ...levelColours(custom, "dark")];
-    const light = [...colours(custom.light), ...levelColours(custom, "light")];
+    const dark = [
+        ...colours(custom.dark),
+        ...levelColours(custom, "dark"),
+        ...statusColours(custom, "dark"),
+    ];
+    const light = [
+        ...colours(custom.light),
+        ...levelColours(custom, "light"),
+        ...statusColours(custom, "light"),
+    ];
     return [
         rule(body, measures(custom)),
         rule(':root[data-custom][data-theme="dark"] body', dark),

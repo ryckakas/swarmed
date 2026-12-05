@@ -233,7 +233,9 @@ const LAYOUT_FIELDS =
     "row_height and control_height in pixels, font, mono_font, and dark and light colours such as dusk, panel, " +
     "raised, line, text, muted, faint, bright, focus, sky, pollen, moss, busy, clay. The sidebar's levels " +
     "(sidebar { repository, task, session, sub_agent }) each take a size in pixels, a weight from 400 to 700, " +
-    "and dark and light { colour, background }. Leave out what should stay as it is. An agent can write it for " +
+    "and dark and light { colour, background }. The status line's badges (status_line) take tinted, and dark and " +
+    "light { colour, background, and one per piece: branch, changes, model, context, cost, agent, worktree, " +
+    "duration, tokens, script_1 to script_5 }. Leave out what should stay as it is. An agent can write it for " +
     "you: ask one to change the layout.";
 
 /** The custom layout as the JSON it is. The core checks it on saving and says what is wrong. */

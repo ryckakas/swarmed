@@ -7953,11 +7953,16 @@ code {
 }
 
 /* Each value a quiet pill in the mono face; only figures that say how something went (added,
-   removed, the context left) keep a colour. */
+   removed, the context left) keep a colour. A custom layout can draw the pills on a background
+   of its own and tint each with its own colour (--status-background, --status-tint). */
 .status-part {
     padding: 1px var(--space-2);
     border-radius: 999px;
-    background: var(--panel);
+    background: color-mix(
+        in srgb,
+        currentcolor var(--status-tint, 0%),
+        var(--status-background, var(--panel))
+    );
     font-family: var(--font-mono);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -7977,23 +7982,67 @@ code {
 /*
  * The values are told apart by where they stand and what they say, all in the muted text: colour
  * is kept for what it means elsewhere (moss for the context left, moss and clay for what a change
- * added and removed), never spent on telling a branch from a model.
+ * added and removed), never spent on telling a branch from a model. A custom layout can give
+ * every value a colour (--status-colour) and each its own (--status-<piece>, --status-script-<n>
+ * for a script's values in turn), which only it sets (customLayout.ts).
  */
-.status-branch,
-.status-changes,
-.status-model,
-.status-cost,
-.status-agent,
-.status-worktree,
-.status-duration,
-.status-text [class*="status-nth-"] {
-    color: var(--muted);
+.status-branch {
+    color: var(--status-branch, var(--status-colour, var(--muted)));
+}
+
+.status-changes {
+    color: var(--status-changes, var(--status-colour, var(--muted)));
+}
+
+.status-model {
+    color: var(--status-model, var(--status-colour, var(--muted)));
+}
+
+.status-cost {
+    color: var(--status-cost, var(--status-colour, var(--muted)));
+}
+
+.status-agent {
+    color: var(--status-agent, var(--status-colour, var(--muted)));
+}
+
+.status-worktree {
+    color: var(--status-worktree, var(--status-colour, var(--muted)));
+}
+
+.status-duration {
+    color: var(--status-duration, var(--status-colour, var(--muted)));
+}
+
+/* In the line's own faint text unless a layout colours it. */
+.status-tokens {
+    color: var(--status-tokens, var(--status-colour, var(--faint)));
+}
+
+.status-text .status-nth-0 {
+    color: var(--status-script-1, var(--status-colour, var(--muted)));
+}
+
+.status-text .status-nth-1 {
+    color: var(--status-script-2, var(--status-colour, var(--muted)));
+}
+
+.status-text .status-nth-2 {
+    color: var(--status-script-3, var(--status-colour, var(--muted)));
+}
+
+.status-text .status-nth-3 {
+    color: var(--status-script-4, var(--status-colour, var(--muted)));
+}
+
+.status-text .status-nth-4 {
+    color: var(--status-script-5, var(--status-colour, var(--muted)));
 }
 
 .status-context {
     flex: none;
     border: 0;
-    color: var(--moss);
+    color: var(--status-context, var(--moss));
     font: inherit;
     font-family: var(--font-mono);
 }
