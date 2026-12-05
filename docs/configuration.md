@@ -324,14 +324,16 @@ worktree is on; following stops once it is merged or closed, when its task is re
 when the worktree leaves the branch.
 
 **Merge…** in a task's panel merges its open pull request, as you, through the same `gh`. The
-dialog shows where it goes, the commit it is at, its checks and its review, and offers the
-methods the repository allows, starting on the one you used there last. Its button merges the
-way its menu chose: **Merge**, which waits while a check failed; **Force merge**, which merges
-anyway where no rule requires that check; and, if you administer the repository, **Bypass
-requirements**. **Enable auto-merge** turns on GitHub's own auto-merge, which merges once the
-requirements are met, where the repository allows it. Only the commit you saw is merged: if
-someone pushed since, the merge is refused and the pull request read again. No branch is
-deleted; a merge queue is named as one.
+dialog shows the branch it goes from and into, the commit it is at, a row each for its checks,
+its review and its conflicts, and how GitHub's requirements stand, and offers the methods the
+repository allows, starting on the one you used there last. **Ask for one** on the review's row
+opens the pull request on GitHub, to ask for a review there. You choose when: **When ready**
+turns on GitHub's own auto-merge, which merges once the requirements are met, where the
+repository allows it (while it is on, its row turns it off); **Now**, which waits while a check
+failed; **Now, although checks failed**, which merges anyway where no rule requires that check;
+and, if you administer the repository, **Now, past the rules, as admin**. If GitHub refuses, its
+own words are shown. Only the commit you saw is merged: if someone pushed since, the merge is
+refused and the pull request read again. No branch is deleted; a merge queue is named as one.
 
 | | |
 | --- | --- |

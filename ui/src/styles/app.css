@@ -983,27 +983,315 @@ code {
     color: var(--busy);
 }
 
-/* Merging a pull request: what it is, how it would go, and how GitHub's requirements stand. */
-.merge-title {
-    font-weight: 600;
-}
-
-.merge-facts {
+/*
+ * Merging a pull request (MergeDialog.tsx): where it goes, a card of rows for what stands
+ * between it and a merge, then when and how to merge.
+ */
+.merge-head {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: var(--space-3) 0;
-    font-size: var(--text-sm);
+    gap: var(--space-2);
 }
 
-.merge-facts dt {
+.merge-title {
+    color: var(--text);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+.dialog .merge-title {
+    margin: 0;
+    color: var(--text);
+}
+
+.merge-branches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.merge-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    min-height: 24px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--raised);
+    overflow-wrap: anywhere;
+}
+
+.merge-branch-icon,
+.merge-into {
+    flex: none;
+    fill: none;
+    stroke: currentcolor;
+    stroke-linecap: round;
+}
+
+.merge-branch-icon {
+    width: 10px;
+    height: 10px;
+    stroke-width: 1.8;
+}
+
+.merge-into {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+    stroke-width: 1.6;
+}
+
+.merge-at {
     color: var(--muted);
 }
 
-.merge-facts dd {
+/* What stands between it and a merge: a row each, on a card a step down from the dialog. */
+.merge-facts {
+    display: flex;
+    flex-direction: column;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.merge-fact {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+}
+
+.merge-fact + .merge-fact {
+    border-top: 1px solid var(--line);
+}
+
+.merge-fact-mark {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.merge-fact-mark[data-tone="passed"] {
+    color: var(--moss);
+}
+
+.merge-fact-mark[data-tone="failed"] {
+    color: var(--clay);
+}
+
+.merge-fact-mark[data-tone="running"] {
+    color: var(--busy);
+}
+
+.merge-fact-mark[data-tone="waiting"] {
+    color: var(--sand);
+}
+
+/* Checks still running: the arc turns while they do. */
+.merge-fact-turning {
+    transform-origin: 8px 8px;
+    animation: merge-fact-turning 1.2s linear infinite;
+}
+
+@keyframes merge-fact-turning {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .merge-fact-turning {
+        animation-duration: 4s;
+    }
+}
+
+.merge-fact-text {
+    flex: 1;
     min-width: 0;
-    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.merge-fact-title {
+    font-weight: 600;
+}
+
+.merge-fact-said {
+    color: var(--muted);
+    font-size: var(--text-xs);
     overflow-wrap: anywhere;
+}
+
+/* The checks' bar, cut as the task panel's is: what passed, failed, runs and was skipped. */
+.merge-bar {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    width: 96px;
+    height: 4px;
+}
+
+.merge-bar span {
+    flex-basis: 0;
+    min-width: 4px;
+    background: var(--line);
+}
+
+.merge-bar span:first-child {
+    border-radius: 999px 0 0 999px;
+}
+
+.merge-bar span:last-child {
+    border-radius: 0 999px 999px 0;
+}
+
+.merge-bar span:only-child {
+    border-radius: 999px;
+}
+
+.merge-bar [data-outcome="passed"] {
+    background: var(--moss);
+}
+
+.merge-bar [data-outcome="failed"] {
+    background: var(--clay);
+}
+
+/* Checks still running: their part of the bar breathes while they do. */
+.merge-bar [data-outcome="running"] {
+    background: var(--busy);
+    animation: merge-bar-running 1.6s ease-in-out infinite;
+}
+
+@keyframes merge-bar-running {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.merge-ask {
+    flex: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.merge-ask:hover {
+    text-decoration: underline;
+}
+
+.merge-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* When to merge: radio buttons on rows, the chosen one raised and outlined. */
+.merge-when {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: var(--space-4) 0 0;
+    padding: 0;
+    border: 0;
+}
+
+.merge-when > legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+}
+
+.merge-when-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.merge-when-choice:has(.merge-when-input:checked) {
+    border-color: var(--focus);
+    background: var(--raised);
+}
+
+.merge-when-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    cursor: pointer;
+}
+
+.merge-when-input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--focus);
+}
+
+.merge-when-choice:has(.merge-when-input:disabled) .merge-when-label {
+    cursor: default;
+}
+
+.merge-when-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.merge-when-name {
+    font-weight: 600;
+}
+
+.merge-when-choice[data-state="unavailable"] .merge-when-name {
+    color: var(--muted);
+}
+
+.merge-when-choice[data-state="on"] .merge-when-name {
+    color: var(--moss);
+}
+
+/* Past the rules: said in clay, as what skips every safeguard. */
+.merge-when-choice[data-when="bypass"] .merge-when-name {
+    color: var(--clay);
+}
+
+.merge-when-choice[data-when="bypass"] .merge-when-input {
+    accent-color: var(--clay);
+}
+
+.merge-when-said {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.merge-how {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
 }
 
 .merge-note,
@@ -1012,95 +1300,21 @@ code {
     font-size: var(--text-sm);
 }
 
-.merge-choices {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    margin-top: var(--space-3);
-}
-
-.merge-choices .merge-note {
-    flex-basis: 100%;
-}
-
 .merge-auto {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
 }
 
-.merge-said {
-    margin-top: var(--space-3);
+/* What the main button does, at the footer's start: on a line of its own over the buttons
+   where it is long. */
+.dialog .merge-said {
+    margin: 0;
+    font-size: var(--text-xs);
 }
 
 .merge-done[data-outcome="merged"] {
     color: var(--lilac);
-}
-
-/* A button that does what its menu chose, as GitHub's merge button does. */
-.split-button {
-    display: inline-flex;
-}
-
-.split-button > .button:first-child {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-
-/* The menu's half: a native menu lying unseen over its chevron. */
-.split-button-menu {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    margin-left: -1px;
-    padding: 0;
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-}
-
-.split-button-menu svg {
-    width: 9px;
-    height: 9px;
-    fill: none;
-    stroke: currentcolor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.split-button-menu select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-    opacity: 0;
-    appearance: none;
-    cursor: pointer;
-}
-
-.split-button-menu:hover {
-    border-color: var(--faint);
-}
-
-/* The menu itself is unseen, so its half shows where the keyboard is. */
-.split-button-menu:has(select:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
-}
-
-/* Beside a main button that can be pressed, the menu's half looks as it does. */
-.button-primary:not(:disabled) + .split-button-menu {
-    border-color: var(--text);
-    border-left-color: color-mix(in srgb, var(--dusk) 45%, var(--text));
-    background: var(--text);
-    color: var(--dusk);
-}
-
-.split-button-menu:has(select:disabled) {
-    color: var(--faint);
 }
 
 /* What a task keeps running: its state, the button that starts or stops it, and its log. */
