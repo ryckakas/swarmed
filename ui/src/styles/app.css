@@ -1131,7 +1131,10 @@ code {
    values. */
 .pull-tiles {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    /* Measured in the tiles' own face, so a larger layout's text gets wider tiles. */
+    grid-template-columns: repeat(auto-fill, minmax(17ch, 1fr));
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
     gap: var(--space-1);
     padding: 0 var(--space-2) var(--space-2);
 }
@@ -2839,27 +2842,10 @@ code {
     text-align: left;
 }
 
-/* Where a cloud task stands, as a pill in its colour with a dot: "ready". */
 .cloud-status {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: 18px;
-    padding: 0 var(--space-2);
-    border-radius: 999px;
-    background: color-mix(in srgb, currentcolor 14%, transparent);
     color: var(--faint);
     font-size: var(--text-xs);
-}
-
-.cloud-status::before {
-    content: "";
-    flex: none;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentcolor;
 }
 
 .cloud-line[data-tone="going"] .cloud-status {
