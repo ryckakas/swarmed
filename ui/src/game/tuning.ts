@@ -11,8 +11,8 @@ export const SCREEN = { width: 320, height: 180 } as const;
 /** The mascot strip's logical size. */
 export const MASCOT = { width: 160, height: 24 } as const;
 
-/** The fixed-step frame loop: 60 updates a second, and how much one frame may catch up. */
-export const LOOP = { step: 1 / 60, maxFrame: 0.25, maxSteps: 8 } as const;
+/** The fixed-step frame loop: 60 updates a second, and the most steps one frame runs. */
+export const LOOP = { step: 1 / 60, maxSteps: 8 } as const;
 
 /** The band at the top holding the score, pips and best. Nothing plays under it. */
 export const HUD = {
