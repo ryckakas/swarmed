@@ -18,11 +18,11 @@ const CLOCK_MS = 60_000;
 /**
  * The schedules and the watches, opened from the button beside New task: the one place they are
  * listed, in two sections, each with how many it holds and its own Add. A schedule says its
- * prompt, where it goes, when, when next, how its last run went (with a way to the session it
- * went to) and what it missed or why it is paused, with Run now (a paused one too: the core
- * runs it while paused), Pause or Resume, Edit and Remove. A watch says what it looks for and
- * where, its prompt, its limit, its last look, what it started and why it is paused, with Pause
- * or Resume, Edit and Remove (`WatchRows`). Add opens the editor (`ScheduleDialog`,
+ * prompt, where it goes, when and when next, why it is paused, how its last run went (with a
+ * way to the session it went to) and what it missed, as plain lines, with Pause or Resume, Run
+ * now (a paused one too: the core runs it while paused), Edit and Remove. A watch says its
+ * prompt, what it looks for and where it goes with its limit, why it is paused, its last look
+ * and what it started, with Pause or Resume, Edit and Remove (`WatchRows`). Add opens the editor (`ScheduleDialog`,
  * `WatchDialog`) and Remove asks for confirmation over this list.
  *
  * Why a schedule is paused, how its last run went and where it goes come from the core as
@@ -308,7 +308,10 @@ function PlayIcon() {
     return <path d="M5 3.5v9l7-4.5z" />;
 }
 
-/** Run now, which goes while paused too; Pause or Resume where there is a next run; Edit, Remove. */
+/**
+ * Pause or Resume where there is a next run; Run now, which goes while paused too; Edit and
+ * Remove.
+ */
 function ScheduleButtons({
     schedule,
     onPause,
@@ -319,6 +322,16 @@ function ScheduleButtons({
     const { id, paused } = schedule;
     return (
         <span className="schedule-buttons">
+            {pausable(schedule) && (
+                <button
+                    type="button"
+                    className="button"
+                    aria-label={`${paused === null ? "Pause" : "Resume"} schedule ${id}`}
+                    onClick={onPause}
+                >
+                    {paused === null ? "Pause" : "Resume"}
+                </button>
+            )}
             <button
                 type="button"
                 className="button"
@@ -331,16 +344,6 @@ function ScheduleButtons({
                 </svg>
                 Run now
             </button>
-            {pausable(schedule) && (
-                <button
-                    type="button"
-                    className="button"
-                    aria-label={`${paused === null ? "Pause" : "Resume"} schedule ${id}`}
-                    onClick={onPause}
-                >
-                    {paused === null ? "Pause" : "Resume"}
-                </button>
-            )}
             <button
                 type="button"
                 className="button"
