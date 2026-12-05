@@ -150,6 +150,28 @@ function verbs(kind: CleanupKind): { verb: string; doing: string; done: string }
         : { verb: "Delete", doing: "Deleting", done: "deleted" };
 }
 
+/**
+ * A kind's button in the settings: "Clean up…", waiting while there is nothing to clean up; or
+ * while that kind's clean-up runs, "Deleting…" ("Removing…" for tasks put away), which still
+ * opens the dialog that follows it item by item. `verb` starts its name for a screen reader.
+ */
+export function kindButton(
+    kind: CleanupKind,
+    count: number,
+    run: CleanupRun | null,
+): { text: string; verb: string; disabled: boolean; running: boolean } {
+    if (run !== null && run.kind === kind && !run.ended) {
+        const text = deleteLabel(kind, count, true);
+        return { text, verb: verbs(kind).doing, disabled: false, running: true };
+    }
+    return { text: "Clean up…", verb: "Clean up", disabled: count === 0, running: false };
+}
+
+/** The clean-up a kind's row says how it goes or went: its own, the last one, if any. */
+export function runOfKind(run: CleanupRun | null, kind: CleanupKind): CleanupRun | null {
+    return run !== null && run.kind === kind ? run : null;
+}
+
 /** What the dialog's button says. */
 export function deleteLabel(kind: CleanupKind, count: number, busy: boolean): string {
     const { verb, doing } = verbs(kind);

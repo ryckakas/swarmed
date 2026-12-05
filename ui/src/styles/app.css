@@ -12928,6 +12928,8 @@ kbd {
 
 .cleanup-kind {
     flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3);
@@ -12953,6 +12955,11 @@ kbd {
 
 .cleanup-ask:not(:disabled) {
     color: var(--clay);
+}
+
+/* Its button while its clean-up runs: it says so, quieter, and still opens the dialog. */
+.cleanup-ask[data-running="true"] {
+    color: var(--muted);
 }
 
 /* The question before a clean-up: the list of what goes, and apart, what would lose work. */
@@ -13015,6 +13022,12 @@ kbd {
     flex-direction: column;
     gap: var(--space-1);
     margin: 0 0 var(--space-3);
+}
+
+/* A kind's own clean-up, under its card's figures: how far it is, or how it ended. */
+.cleanup-kind .cleanup-status {
+    flex-basis: 100%;
+    margin: 0;
 }
 
 .cleanup-status-line,

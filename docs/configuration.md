@@ -159,9 +159,10 @@ a folder made there again is never deleted. What became at risk after the list w
 branch that gained commits say, is kept and named with why.
 
 A clean-up goes on when you close its dialog or the settings. **Clean up** shows how far it has
-come and what it deletes now, the dialog marks each item as it goes, and once it ends both say
-how: everything deleted, or what was not, each with why. One clean-up runs at a time: while one
-does, the others' buttons wait for it. Sizes are measured a few folders at a time, so a long
+come and what it deletes now in the card of the kind being cleaned up, whose button, saying
+Deleting… or Removing…, opens the dialog again; the dialog marks each item as it goes, and once
+it ends both say how: everything deleted, or what was not, each with why. One clean-up runs at
+a time: while one does, the others' dialogs wait for it. Sizes are measured a few folders at a time, so a long
 list of large worktrees takes a while to measure; one that still could not be measured in time
 is marked as not measured and left out of its kind's total, which says how many were.
 

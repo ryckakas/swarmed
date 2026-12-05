@@ -11,12 +11,14 @@ import {
     itemSize,
     itemTitle,
     keptNote,
+    kindButton,
     kindFigures,
     kindFiguresSaid,
     kindWording,
     laterRun,
     refusedRun,
     removedTasks,
+    runOfKind,
     runProblem,
     runSaid,
     shownAtRisk,
@@ -225,6 +227,37 @@ const run = (extra: Partial<CleanupRun> = {}): CleanupRun => ({
     ended: false,
     failed: null,
     ...extra,
+});
+
+describe("kindButton", () => {
+    it("asks to clean up, waiting while there is nothing", () => {
+        expect(kindButton("removed", 2, null)).toEqual({
+            text: "Clean up…",
+            verb: "Clean up",
+            disabled: false,
+            running: false,
+        });
+        expect(kindButton("removed", 0, null).disabled).toBe(true);
+    });
+
+    it("says its own clean-up is under way, and still opens its dialog", () => {
+        expect(kindButton("put_away", 1, run())).toEqual({
+            text: "Removing…",
+            verb: "Removing",
+            disabled: false,
+            running: true,
+        });
+        expect(kindButton("removed", 1, run({ kind: "removed" })).text).toBe("Deleting…");
+        // Another kind's clean-up, or one that ended, leaves it as it is.
+        expect(kindButton("removed", 1, run()).text).toBe("Clean up…");
+        expect(kindButton("put_away", 1, run({ ended: true })).text).toBe("Clean up…");
+    });
+
+    it("finds the clean-up a kind's row tells of", () => {
+        expect(runOfKind(run(), "put_away")).toEqual(run());
+        expect(runOfKind(run(), "removed")).toBeNull();
+        expect(runOfKind(null, "removed")).toBeNull();
+    });
 });
 
 describe("laterRun", () => {

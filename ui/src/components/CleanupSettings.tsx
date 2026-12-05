@@ -11,9 +11,11 @@ import {
     itemProgress,
     itemSize,
     itemTitle,
+    kindButton,
     kindFigures,
     kindFiguresSaid,
     kindWording,
+    runOfKind,
     runProblem,
     runSaid,
     shownAtRisk,
@@ -31,9 +33,9 @@ import { PartHead } from "./UsageFold";
  * Tasks put away, what removed tasks left behind, and the snapshots: each kind on a card with
  * how many and their size, and a button that lists exactly what it deletes and asks first; above
  * them, how much they could free at most. A clean-up goes on after its dialog, or the settings,
- * are closed: how it goes is the core's, kept in the store (`cleaning`), and said above the
- * kinds while it runs and once it ended, when they are looked at again. What is on disk is
- * measured again then too, by Storage and activity (`UsageSettings`).
+ * are closed: how it goes is the core's, kept in the store (`cleaning`), and said in its own
+ * kind's card while it runs and once it ended, when the kinds are looked at again. What is on
+ * disk is measured again then too, by Storage and activity (`UsageSettings`).
  */
 export function CleanupSettings() {
     const words = useWords();
@@ -69,7 +71,6 @@ export function CleanupSettings() {
                 {words.terms.task} that is not put away, no {words.terms.branch} on a remote and no{" "}
                 {words.terms.repository}'s own checkout is ever listed.
             </p>
-            {run && <RunStatus run={run} items={cleanup?.[run.kind] ?? []} />}
             {cleanup === null ? (
                 <p className="settings-hint">Looking…</p>
             ) : (
@@ -79,6 +80,7 @@ export function CleanupSettings() {
                             key={kind}
                             kind={kind}
                             items={cleanup[kind]}
+                            run={runOfKind(run, kind)}
                             onAsk={() => setAsked(kind)}
                         />
                     ))}
@@ -137,17 +139,23 @@ function RunStatus({ run, items }: { run: CleanupRun; items: CleanupItem[] }) {
 interface KindRowProps {
     kind: CleanupKind;
     items: CleanupItem[];
+    /** The kind's clean-up, running or the last one, which its row tells of. */
+    run: CleanupRun | null;
     onAsk(): void;
 }
 
 /**
  * One kind's card: its name and what it is, how many and their size, how many of them could not
- * be measured, and the button that asks to delete them, which waits while there are none.
+ * be measured, and the button that asks to delete them, which waits while there are none. While
+ * the kind's clean-up runs, the button says so and still opens the dialog that follows it item
+ * by item, and under the card a bar and a moving line say how far it is; once it ended, how.
+ * The other kinds' buttons stay as they are: their dialogs say another clean-up is under way.
  */
-function KindRow({ kind, items, onAsk }: KindRowProps) {
+function KindRow({ kind, items, run, onAsk }: KindRowProps) {
     const words = useWords();
     const { label, detail } = kindWording(kind, words);
     const { count, size, unmeasured } = kindFigures(items);
+    const button = kindButton(kind, items.length, run);
     return (
         <div className="usage-card cleanup-kind">
             <div className="usage-said">
@@ -166,12 +174,14 @@ function KindRow({ kind, items, onAsk }: KindRowProps) {
             <button
                 type="button"
                 className="button cleanup-ask"
-                disabled={items.length === 0}
-                aria-label={`Clean up: ${label}`}
+                disabled={button.disabled}
+                data-running={button.running}
+                aria-label={`${button.verb}: ${label}`}
                 onClick={onAsk}
             >
-                Clean up…
+                {button.text}
             </button>
+            {run && <RunStatus run={run} items={items} />}
         </div>
     );
 }
