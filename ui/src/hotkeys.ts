@@ -253,6 +253,8 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
         label: "Open a menu you can search by typing, such as New task's branch, or go down in it",
     },
     { keys: "enter", label: "Choose the highlighted entry of a menu you search by typing" },
+    { keys: "arrowright", label: "Next choice in a row of choices, such as the text size" },
+    { keys: "arrowleft", label: "Previous choice in a row of choices" },
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
 ];
 

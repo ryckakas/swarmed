@@ -18,9 +18,25 @@ import { CloseIcon, IconButton } from "./IconButton";
  */
 export type DialogSize = "small" | "medium" | "large" | "wide";
 
+/** A colour by its name, which every palette draws in its own way. */
+export type DialogTone = "moss" | "lilac" | "clay" | "pollen" | "sky";
+
 interface Props {
     /** The heading, which also names the dialog to a screen reader. */
     title: string;
+    /**
+     * An icon before the heading, drawn as `IconButton`'s are: the paths of a 16 by 16 drawing.
+     * It only decorates, so a screen reader is not told of it.
+     */
+    icon?: ReactNode;
+    /** The icon's colour where it says a state, as an open pull request's moss: muted unless given. */
+    iconTone?: DialogTone;
+    /** What stands after the heading and names a state: a count, or a pill such as "1 awaits you". */
+    badge?: ReactNode;
+    /** A line said after the heading, quieter than it, of what holds for the whole dialog. */
+    subtitle?: string;
+    /** Buttons in the head before its ×, such as a Refresh, for the dialog as a whole. */
+    headActions?: ReactNode;
     size: DialogSize;
     /** Called by Esc, the ×, the footer's way out, and a click beside it where that closes it. */
     onClose(): void;
@@ -74,11 +90,11 @@ function useModalDialog() {
 }
 
 /**
- * Every dialog in the app is this one: a head with its title and a ×, a body that alone
- * scrolls, and a footer with its buttons that stays put. It is modal, so the keyboard stays
- * inside, and Esc, the × and the footer's way out all close it unless it must stay open for an
- * action's result. A dialog opened from another is closed by Esc on its own, and the one under
- * it stays.
+ * Every dialog in the app is this one: a head with its title and a × (and, where a dialog gives
+ * them, an icon, a badge, a quieter line and buttons of its own), a body that alone scrolls,
+ * and a footer with its buttons that stays put. It is modal, so the keyboard stays inside, and
+ * Esc, the × and the footer's way out all close it unless it must stay open for an action's
+ * result. A dialog opened from another is closed by Esc on its own, and the one under it stays.
  */
 export function Dialog(props: Props) {
     const { title, size, onClose, busy = false, closeOnBackdrop = false } = props;
@@ -128,14 +144,17 @@ export function Dialog(props: Props) {
             onPointerDown={onPointerDown}
             onClick={onClick}
         >
-            <header className="dialog-head">
-                <h2 id={titleId} className="dialog-title">
-                    {title}
-                </h2>
-                <IconButton label="Close" onClick={onClose} disabled={dismissDisabled}>
-                    <CloseIcon />
-                </IconButton>
-            </header>
+            <Head
+                titleId={titleId}
+                title={title}
+                icon={props.icon}
+                iconTone={props.iconTone}
+                badge={props.badge}
+                subtitle={props.subtitle}
+                headActions={props.headActions}
+                closeDisabled={dismissDisabled}
+                onClose={onClose}
+            />
             <div className="dialog-body" data-panes={props.panes || undefined}>
                 {props.children}
             </div>
@@ -153,6 +172,50 @@ export function Dialog(props: Props) {
                 onClose={onClose}
             />
         </dialog>
+    );
+}
+
+interface HeadProps {
+    titleId: string;
+    title: string;
+    icon: ReactNode;
+    iconTone: DialogTone | undefined;
+    badge: ReactNode;
+    subtitle: string | undefined;
+    headActions: ReactNode;
+    closeDisabled: boolean;
+    onClose(): void;
+}
+
+/**
+ * The head: an icon, the heading and what it says of a state, a quieter line, then the dialog's
+ * own buttons and the ×. What is left out takes no room.
+ */
+function Head(props: HeadProps) {
+    return (
+        <header className="dialog-head">
+            {props.icon && (
+                <svg
+                    className="dialog-icon"
+                    data-tone={props.iconTone}
+                    viewBox="0 0 16 16"
+                    aria-hidden="true"
+                >
+                    {props.icon}
+                </svg>
+            )}
+            <h2 id={props.titleId} className="dialog-title">
+                {props.title}
+            </h2>
+            {props.badge && <span className="dialog-badge">{props.badge}</span>}
+            {props.subtitle && <span className="dialog-subtitle">{props.subtitle}</span>}
+            <span className="dialog-head-end">
+                {props.headActions}
+                <IconButton label="Close" onClick={props.onClose} disabled={props.closeDisabled}>
+                    <CloseIcon />
+                </IconButton>
+            </span>
+        </header>
     );
 }
 

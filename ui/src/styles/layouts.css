@@ -88,7 +88,9 @@
     .copy-button svg,
     .schedules-button svg,
     .new-task-button svg,
-    .sidebar-bottom-button svg
+    .sidebar-bottom-button svg,
+    .dialog-icon,
+    .pill-dot
 ) {
     zoom: var(--icon-zoom, 1);
 }
@@ -112,7 +114,8 @@
     .queue-send,
     .queue-remove,
     .file-chip button,
-    .model-remove
+    .model-remove,
+    .switch
 ) {
     zoom: var(--button-zoom, 1);
 }
