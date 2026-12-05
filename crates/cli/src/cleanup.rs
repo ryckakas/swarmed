@@ -22,7 +22,7 @@ pub(crate) enum Kind {
     Snapshots,
     /// The checkpoints of tasks that are gone: what their turns changed.
     Checkpoints,
-    /// The browsers of tasks that are gone: what was signed in to there.
+    /// The browsers of tasks that are gone: what was signed in to there, and their caches.
     Browsers,
 }
 

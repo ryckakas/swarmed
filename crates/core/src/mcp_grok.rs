@@ -94,6 +94,7 @@ mod tests {
             opencode_config_dir: dir.path().join("opencode"),
             grok_config: dir.path().join("grok/config.toml"),
             cursor_mcp: dir.path().join("cursor/mcp.json"),
+            chrome_caches: None,
         };
         let config = r#"
 model = "grok-4.7"

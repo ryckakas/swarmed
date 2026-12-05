@@ -79,7 +79,7 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
                 label: `Browsers of removed ${tasks}`,
                 detail: "what was signed in to there",
                 title: `Delete the browsers of removed ${tasks}?`,
-                what: `Each held the cookies, logins and downloads of a ${task}'s own Chrome. Their ${tasks} are gone, so nothing opens them any more. ${FOR_GOOD}`,
+                what: `Each held the cookies, logins, downloads and cache of a ${task}'s own Chrome. Their ${tasks} are gone, so nothing opens them any more. ${FOR_GOOD}`,
             };
     }
 }

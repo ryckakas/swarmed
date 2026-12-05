@@ -12,7 +12,8 @@
 //!   worktrees whose folder is gone;
 //! - snapshots, one per environment;
 //! - the checkpoints of tasks that are gone, which their removal did not delete;
-//! - the browser profiles of tasks that are gone.
+//! - the browsers of tasks that are gone: each one item, its profile's folder and its cache
+//!   where Chrome keeps that apart (`Paths::browser_folders`), found by either.
 //!
 //! Nothing of a task that is not put away, no remote branch, no branch Swarmed did not make and
 //! no repository's own checkout is ever listed. What would lose work found nowhere else is
@@ -31,7 +32,7 @@
 //! that is there and could not be measured in time makes its item's size unknown, said as
 //! [`CleanupItem::unmeasured`], never counted as nothing; one that is not there counts nothing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -65,7 +66,7 @@ pub enum CleanupKind {
     Snapshots,
     /// The checkpoints of tasks that are gone: their turns' trees (`checkpoints.rs`).
     Checkpoints,
-    /// The browsers of tasks that are gone: their Chrome's profile (`browser.rs`).
+    /// The browsers of tasks that are gone: their Chrome's profile and cache (`browser.rs`).
     Browsers,
 }
 
@@ -401,11 +402,8 @@ impl Core {
         for (project, task) in self.put_away_idle()? {
             let repo = project.repo()?.to_path_buf();
             let fate = tokio::spawn(put_away_fate(repo, task.clone()));
-            let folders = vec![
-                task.worktree_path.clone(),
-                self.paths.browser(task.id),
-                self.paths.checkpoints(task.id),
-            ];
+            let mut folders = vec![task.worktree_path.clone(), self.paths.checkpoints(task.id)];
+            folders.extend(self.paths.browser_folders(task.id));
             checking.push((project.name, task, folders, fate));
         }
         let mut items = Vec::with_capacity(checking.len());
@@ -696,27 +694,37 @@ impl Core {
         delete_folder(path).await
     }
 
-    /// Every browser folder whose task is removed or unknown.
+    /// The browser of every task that is removed or unknown, found by the id its folders are
+    /// named by: in the data directory, and where Chrome keeps caches apart. A removal by a
+    /// Swarmed that did not know of the cache left only that (#597).
     fn browser_items(&self) -> Result<Vec<Measured>> {
-        let Ok(folders) = std::fs::read_dir(self.paths.browsers_root()) else {
-            return Ok(vec![]);
-        };
+        let mut roots = vec![self.paths.browsers_root()];
+        roots.extend(self.paths.browser_caches_root());
+        let tasks: BTreeSet<i64> = roots
+            .iter()
+            .filter_map(|root| std::fs::read_dir(root).ok())
+            .flat_map(|folders| folders.flatten().filter_map(|one| task_id_of(&one.path())))
+            .collect();
         let mut items = vec![];
-        for path in folders.flatten().map(|folder| folder.path()) {
-            items.extend(self.browser_item_of(path)?);
+        for task in tasks {
+            items.extend(self.browser_item_of(task)?);
         }
         Ok(items)
     }
 
-    /// The browser folder at `path` as an item, if its task is removed or unknown.
-    fn browser_item_of(&self, path: PathBuf) -> Result<Option<Measured>> {
-        let Some(id) = task_id_of(&path) else {
-            return Ok(None);
-        };
+    /// The browser of the task with id `id` as one item, with every folder of it that is there,
+    /// if its task is removed or unknown: named by its profile's folder, or by its cache's when
+    /// that is all that is left.
+    fn browser_item_of(&self, id: i64) -> Result<Option<Measured>> {
         let task = self.store().task_by_id(id)?;
         if task.as_ref().is_some_and(|task| !task.archived) {
             return Ok(None);
         }
+        let mut folders = self.paths.browser_folders(id);
+        folders.retain(|folder| is_there(folder));
+        let Some(path) = folders.first().cloned() else {
+            return Ok(None);
+        };
         let project = task
             .as_ref()
             .and_then(|task| self.store().project_by_id(task.project_id).ok().flatten());
@@ -725,27 +733,29 @@ impl Core {
             project: project.map_or_default(|project| project.name),
             name: path.to_string_lossy().into_owned(),
             task: task.map(|task| task.name),
-            reason: "its task is gone; it holds what was signed in to in its browser".to_string(),
+            reason: browser_reason(&folders, &self.paths.browser(id)),
             bytes: None,
             since: changed_at(&path),
             at_risk: false,
             unmeasured: false,
-            path: Some(path.clone()),
+            path: Some(path),
             record: false,
             task_id: None,
         };
-        Ok(Some((item, vec![path])))
+        Ok(Some((item, folders)))
     }
 
-    /// Deletes a listed browser folder, its Chrome stopped first if it still runs.
+    /// Deletes a listed browser, its Chrome stopped first if it still runs: its folder and its
+    /// cache, whichever are there. Both are named by its task's id.
     async fn delete_browser(&self, item: &CleanupItem) -> std::result::Result<(), String> {
-        let path = item_path(item)?;
-        if let Some(task) = task_id_of(path)
-            && let Some(note) = self.stop_browser(task).await
-        {
+        let task = task_id_of(item_path(item)?).ok_or("it is no task's browser")?;
+        if let Some(note) = self.stop_browser(task).await {
             return Err(note);
         }
-        delete_folder(path).await
+        for folder in self.paths.browser_folders(task) {
+            delete_folder(&folder).await?;
+        }
+        Ok(())
     }
 
     /// Forgets a listed snapshot, as the environments dialog does: refused while one is being
@@ -1275,6 +1285,24 @@ fn checkpoint_item(project: Option<String>, task: Option<Task>, path: PathBuf) -
     (item, vec![path])
 }
 
+/// Why the browser of a task that is gone is listed, by which of its folders are there:
+/// `folders` begins with `profile`, its own, when that is there.
+fn browser_reason(folders: &[PathBuf], profile: &Path) -> String {
+    const SIGNED_IN: &str = "its task is gone; it holds what was signed in to in its browser";
+    match folders {
+        [own] if own == profile => SIGNED_IN.to_string(),
+        [own, cache] if own == profile => {
+            format!(
+                "{SIGNED_IN}, and its cache in {} goes with it",
+                cache.display()
+            )
+        }
+        _ => "its task is gone, and so is its browser's profile; this is the cache Chrome kept \
+              apart from it"
+            .to_string(),
+    }
+}
+
 /// The task a folder named by its id belongs to.
 fn task_id_of(path: &Path) -> Option<i64> {
     path.file_name()?.to_str()?.parse().ok()
@@ -1465,5 +1493,21 @@ mod tests {
         assert_eq!(local_name("heads/main"), "main");
         assert_eq!(local_name("main"), "main");
         assert_eq!(local_name("origin/main"), "origin/main");
+    }
+
+    #[test]
+    fn a_gone_browser_says_which_of_its_folders_are_left() {
+        let profile = PathBuf::from("/data/browsers/7");
+        let cache = PathBuf::from("/caches/browsers/7");
+        let alone = browser_reason(std::slice::from_ref(&profile), &profile);
+        assert!(alone.contains("signed in"), "{alone}");
+        assert!(!alone.contains("cache"), "{alone}");
+        let both = browser_reason(&[profile.clone(), cache.clone()], &profile);
+        assert!(
+            both.contains("signed in") && both.contains("/caches/browsers/7"),
+            "{both}"
+        );
+        let left = browser_reason(&[cache], &profile);
+        assert!(left.contains("cache") && !left.contains("holds"), "{left}");
     }
 }

@@ -29,6 +29,12 @@ notice adds its line under Unreleased.
   that. Folders are now measured a few at a time, each measured once when both lists ask for it,
   and one that still is not measured in time is said as not measured instead of counted as
   nothing.
+- **Removing a task deletes its browser's cache too, on macOS.** Chrome keeps the cache of a
+  task's browser apart from its profile, in `~/Library/Caches/swarmed/browsers/`, and removing
+  the task left it behind: hundreds of megabytes over a few dozen tasks, which Storage and
+  activity did not count. The cache now goes with its task, the Browsers figure counts it, and
+  Clean up lists the caches earlier versions left, also where the profile is already gone.
+  Tasks put away keep theirs, as they keep their profiles.
 
 ## [0.4.18] - 2026-12-01
 
