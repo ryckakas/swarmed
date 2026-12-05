@@ -3,7 +3,16 @@ import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
 import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
-import type { AccountUsage, AgentEvent, CleanupRun, Project, SessionEvent } from "./api/types";
+import type {
+    AccountUsage,
+    AgentEvent,
+    CleanupRun,
+    Guide,
+    Project,
+    SessionEvent,
+} from "./api/types";
+import { CHATS } from "./chats";
+import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
 import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
 import { NO_DRAFT } from "./sending";
@@ -778,9 +787,22 @@ describe("a repository's pull requests in the centre", () => {
         reviewing: null,
         reviewViews: {},
         reviewDrafts: {},
+        guides: {},
+        guideAt: {},
         newTaskPulls: {},
         newTaskDrafts: {},
     };
+    const guide = (head: string): Guide => ({
+        number: 433,
+        head,
+        written_at: "2026-12-05 09:30:00",
+        writer: { agent: "claude", model: "sonnet" },
+        stops: [{ title: "Start", why: "Here.", look_closely: false, places: [] }],
+        mechanical: [],
+        not_covered: [],
+        unread: [],
+        cut: null,
+    });
 
     it("take the centre from the session on screen, and go back to it", async () => {
         const api = createMockApi();
@@ -865,6 +887,97 @@ describe("a repository's pull requests in the centre", () => {
         expect(useStore.getState().reviewDrafts).toEqual({});
     });
 
+    it("hold a guide as read, then as written in place of it", async () => {
+        let answer: (kept: Guide | null) => void = () => undefined;
+        const api: Api = {
+            ...createMockApi(),
+            projectReviewGuide: () =>
+                new Promise((done) => {
+                    answer = done;
+                }),
+            projectReviewGuideWrite: async () => guide("new"),
+        };
+        useStore.setState(fresh);
+        const key = draftKey("storefront", 433);
+        const reading = useStore.getState().readGuide(api, "storefront", 433);
+        const writing = useStore.getState().writeGuide(api, "storefront", 433);
+        expect(useStore.getState().guides[key]).toMatchObject({ writing: true, writes: 1 });
+        await writing;
+        expect(useStore.getState().guides[key]).toEqual({
+            guide: guide("new"),
+            writing: false,
+            problem: null,
+            writes: 1,
+        });
+        // A reading asked before the guide was written answers late: what it read is older.
+        answer(guide("old"));
+        await reading;
+        expect(useStore.getState().guides[key]?.guide).toEqual(guide("new"));
+        // Read again from then on, it is taken.
+        const again = useStore.getState().readGuide(api, "storefront", 433);
+        answer(guide("newer"));
+        await again;
+        expect(useStore.getState().guides[key]?.guide?.head).toBe("newer");
+    });
+
+    it("keep the guide shown when another cannot be written or the kept one read", async () => {
+        const refused = "the answer was not a guide: it has no stops";
+        const api: Api = {
+            ...createMockApi(),
+            projectReviewGuide: async () => {
+                throw new Error("guides/storefront/433.json: permission denied");
+            },
+            projectReviewGuideWrite: async () => {
+                throw new Error(refused);
+            },
+        };
+        const key = draftKey("storefront", 433);
+        useStore.setState({ ...fresh, guides: { [key]: { ...NOTHING_HELD, guide: guide("a") } } });
+        await useStore.getState().writeGuide(api, "storefront", 433);
+        expect(useStore.getState().guides[key]).toMatchObject({
+            guide: guide("a"),
+            writing: false,
+            problem: { reading: false, said: refused },
+        });
+        await useStore.getState().readGuide(api, "storefront", 434);
+        expect(useStore.getState().guides[draftKey("storefront", 434)]).toEqual({
+            ...NOTHING_HELD,
+            problem: { reading: true, said: "guides/storefront/433.json: permission denied" },
+        });
+    });
+
+    it("step through a guide, stop at its ends, and start one written anew at its first", async () => {
+        const api: Api = { ...createMockApi(), projectReviewGuideWrite: async () => guide("b") };
+        useStore.setState(fresh);
+        const key = draftKey("storefront", 433);
+        const { stepGuide } = useStore.getState();
+        stepGuide(key, 1, 3);
+        stepGuide(key, 5, 3);
+        expect(useStore.getState().guideAt).toEqual({ [key]: 2 });
+        stepGuide(key, -1, 3);
+        expect(useStore.getState().guideAt).toEqual({ [key]: 1 });
+        stepGuide(key, -9, 3);
+        expect(useStore.getState().guideAt).toEqual({});
+        stepGuide(key, 2, 3);
+        await useStore.getState().writeGuide(api, "storefront", 433);
+        expect(useStore.getState().guideAt).toEqual({});
+    });
+
+    it("put a message into a new chat's box, after what is typed there", async () => {
+        const api = createMockApi();
+        useStore.setState(fresh);
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 4);
+        useStore.getState().editNewTaskDraft(CHATS, { text: "earlier" });
+        useStore.getState().showReviews("storefront");
+        useStore.getState().startChatWith("Stop 1 of the guide to Cart");
+        const state = useStore.getState();
+        expect(state.reviewing).toBeNull();
+        expect(state.selectedSessionId).toBeNull();
+        expect(state.draftProject).toBe(CHATS);
+        expect(state.newTaskDrafts[CHATS]?.text).toBe("earlier\n\nStop 1 of the guide to Cart");
+    });
+
     it("start a task on a pull request, with its message in the new-task box", async () => {
         const api = createMockApi();
         useStore.setState(fresh);
@@ -899,6 +1012,11 @@ describe("a repository's pull requests in the centre", () => {
         setReviewView("bonsai-lint", { picked: 92 });
         editReviewDraft(draftKey("bonsai-lint", 92), "h", (d) => withReply(d, "T", "Hi"));
         editReviewDraft(draftKey("storefront", 433), "h", (d) => withReply(d, "T", "Hi"));
+        const held = { ...NOTHING_HELD, guide: guide("h") };
+        useStore.setState({
+            guides: { [draftKey("bonsai-lint", 92)]: held, [draftKey("storefront", 433)]: held },
+            guideAt: { [draftKey("bonsai-lint", 92)]: 1, [draftKey("storefront", 433)]: 2 },
+        });
         showReviews("bonsai-lint");
         useStore.getState().leaveForRemoval({ project: "bonsai-lint", task: null });
         expect(useStore.getState().reviewing).toBeNull();
@@ -908,6 +1026,8 @@ describe("a repository's pull requests in the centre", () => {
         const state = useStore.getState();
         expect(Object.keys(state.reviewViews)).toEqual([]);
         expect(Object.keys(state.reviewDrafts)).toEqual([draftKey("storefront", 433)]);
+        expect(Object.keys(state.guides)).toEqual([draftKey("storefront", 433)]);
+        expect(state.guideAt).toEqual({ [draftKey("storefront", 433)]: 2 });
         expect(Object.keys(state.newTaskPulls)).toEqual(["storefront"]);
     });
 

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+// The diff the core's guide tests read too (`guides/diff.rs`): both sides must name its files alike.
+import sharedFixture from "../../crates/core/tests/integration/fixtures/guide.diff?raw";
 import { parseDiff, placeOf, placesOf, splitDiff, splitPath, unquoted } from "./diff";
 
 const DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
@@ -177,5 +179,25 @@ describe("placesOf", () => {
             { line: 4, side: "old" },
         ]);
         expect(placesOf({ kind: "note", text: "Binary files differ" })).toEqual([]);
+    });
+});
+
+describe("splitDiff on the diff the core's guides are tested with", () => {
+    it("names each file as the core does: renamed, new, deleted, binary and quoted", () => {
+        const files = splitDiff(sharedFixture);
+        expect(files.map((file) => [file.path, file.oldPath, file.binary])).toEqual([
+            ["src/cart.rs", "src/cart.rs", false],
+            ["src/basket.rs", "src/trolley.rs", false],
+            ["src/totals.rs", null, false],
+            ["src/legacy.rs", "src/legacy.rs", false],
+            ["assets/logo.png", "assets/logo.png", true],
+            ["docs/Zürich notes.md", "docs/Zürich notes.md", false],
+            ["Cargo.lock", "Cargo.lock", false],
+        ]);
+    });
+
+    it("gives each file its own part, which joined are the whole diff", () => {
+        const files = splitDiff(sharedFixture);
+        expect(files.map((file) => file.text).join("\n")).toBe(sharedFixture.replace(/\n+$/, ""));
     });
 });

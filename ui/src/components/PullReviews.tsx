@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { draftIntoTask } from "../actions";
 import { api } from "../api";
 import type { PullUnderReview, ReviewList, ReviewListKind } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { type FileInDiff, splitDiff } from "../diff";
 import { issueLeavesOut } from "../issueHtml";
-import { pullState, withMessage } from "../pulls";
+import { pullState } from "../pulls";
 import {
     ageSaid,
     decisionSaid,
@@ -12,7 +13,6 @@ import {
     EMPTY_LISTS,
     entryLine,
     FIRST_VIEW,
-    latestSession,
     pullWorkMessage,
     REVIEW_LISTS,
     type ReviewDraft,
@@ -27,6 +27,7 @@ import { BackIcon, IconButton, ReloadIcon } from "./IconButton";
 import { UntrustedMarkdown } from "./Markdown";
 import { ProgressBar } from "./ProgressBar";
 import { PullFiles } from "./PullFiles";
+import { PullGuide } from "./PullGuide";
 import { SendReviewDialog } from "./SendReviewDialog";
 
 /**
@@ -222,13 +223,10 @@ interface ReadProps {
 function PullRead({ project, pull, problem, tab, onTab, onChanged }: ReadProps) {
     const diffs = useMemo(() => splitDiff(pull.diff), [pull.diff]);
     const [sending, setSending] = useState(false);
-    const [filesShown, setFilesShown] = useState(tab === "files");
-    if (tab === "files" && !filesShown) {
-        setFilesShown(true);
-    }
+    const shown = useShownOnce(tab);
     const tabs: [ReviewTab, string][] = [
         ["conversation", `Conversation (${pull.conversation.length})`],
-        // #369's Guide goes beside it.
+        ["guide", "Guide"],
         ["files", `Files (${pull.files.length})`],
     ];
     return (
@@ -252,15 +250,21 @@ function PullRead({ project, pull, problem, tab, onTab, onChanged }: ReadProps) 
                 ))}
             </div>
             {/*
-             * Both stay mounted, the one not shown hidden, so that going to the other tab and
-             * back loses nothing: what is folded, a comment or a reply being written, where
-             * each was scrolled to. The files are drawn once they are first shown.
+             * Each stays mounted, those not shown hidden, so that going to another tab and back
+             * loses nothing: what is folded, a comment or a reply being written, where each was
+             * scrolled to. The guide and the files are drawn once they are first shown: the
+             * guide kept is read then.
              */}
             <div className="review-scroll" role="tabpanel" hidden={tab !== "conversation"}>
                 <Conversation pull={pull} />
             </div>
+            <div className="review-scroll" role="tabpanel" hidden={tab !== "guide"}>
+                {shown.has("guide") && (
+                    <PullGuide project={project} pull={pull} diffs={diffs} onChanged={onChanged} />
+                )}
+            </div>
             <div className="review-scroll" role="tabpanel" hidden={tab !== "files"}>
-                {filesShown && (
+                {shown.has("files") && (
                     <PullFiles project={project} pull={pull} diffs={diffs} onChanged={onChanged} />
                 )}
             </div>
@@ -284,6 +288,17 @@ function PullRead({ project, pull, problem, tab, onTab, onChanged }: ReadProps) 
             )}
         </div>
     );
+}
+
+/** The tabs shown so far, `tab` among them: each is drawn once first shown, then kept. */
+function useShownOnce(tab: ReviewTab): ReadonlySet<ReviewTab> {
+    const [shown, setShown] = useState<ReadonlySet<ReviewTab>>(() => new Set([tab]));
+    if (shown.has(tab)) {
+        return shown;
+    }
+    const now = new Set([...shown, tab]);
+    setShown(now);
+    return now;
 }
 
 /** The pull request's title, who opened it, its branches, where it stands, and its address. */
@@ -471,27 +486,7 @@ async function workOn(
         });
         return;
     }
-    const sessionId = await sessionOf(project, work.task);
-    const { drafts, editDraft, open } = useStore.getState();
-    editDraft(sessionId, { text: withMessage(drafts[sessionId]?.text ?? "", message) });
-    await open(api, sessionId);
-}
-
-/** The latest session of a task, or a new one made there if it has none open. */
-async function sessionOf(project: string, task: string): Promise<number> {
-    const { projects, settings, refresh } = useStore.getState();
-    const latest = latestSession(projects, project, task);
-    if (latest !== null) {
-        return latest.id;
-    }
-    const made = await api.sessionNew(project, task, {
-        agent: null,
-        model: null,
-        supervision: settings?.default_supervision ?? "auto",
-        effort: null,
-    });
-    await refresh(api);
-    return made.id;
+    await draftIntoTask(project, work.task, message);
 }
 
 /** A list as GitHub last gave it, `null` before the first answer, and whether it is asked. */

@@ -64,10 +64,17 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     const pull = usePull(task);
     const report = useStore((state) => state.report);
     const sessionId = useStore((state) => state.selectedSessionId);
+    const showReviews = useStore((state) => state.showReviews);
+    const setReviewView = useStore((state) => state.setReviewView);
     const [merging, setMerging] = useState<Pull | null>(null);
     if (!pull) {
         return null;
     }
+    // The review view of its repository, on this pull request, at its guide.
+    const guide = () => {
+        showReviews(project);
+        setReviewView(project, { picked: pull.number, tab: "guide" });
+    };
     const open = (check: string | null) =>
         api.taskPullOpen(project, task.name, check).catch(report);
     const review = pull.review ? `, ${pull.review.replaceAll("_", " ")}` : "";
@@ -87,23 +94,29 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                 {pull.title}
             </button>
             <Checks pull={pull} summary={summary} onOpen={(name) => void open(name)} />
-            {(mergeable(pull) || sendFailure) && (
-                <div className="pull-actions">
-                    {mergeable(pull) && (
-                        <button
-                            type="button"
-                            className="button"
-                            title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
-                            onClick={() => setMerging(pull)}
-                        >
-                            Merge…
-                        </button>
-                    )}
-                    {sendFailure && (
-                        <SendFailure project={project} task={task.name} sessionId={sessionId} />
-                    )}
-                </div>
-            )}
+            <div className="pull-actions">
+                <button
+                    type="button"
+                    className="button"
+                    title={`Opens the ${words.terms.pullRequest} to review, at a guided reading of it an agent writes from its diff`}
+                    onClick={guide}
+                >
+                    Guide
+                </button>
+                {mergeable(pull) && (
+                    <button
+                        type="button"
+                        className="button"
+                        title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
+                        onClick={() => setMerging(pull)}
+                    >
+                        Merge…
+                    </button>
+                )}
+                {sendFailure && (
+                    <SendFailure project={project} task={task.name} sessionId={sessionId} />
+                )}
+            </div>
             {merging && (
                 <MergeDialog
                     project={project}

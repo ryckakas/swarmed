@@ -448,6 +448,75 @@ export interface ReviewWork {
 }
 
 /**
+ * A guided reading of a pull request, written by an agent from its diff and its own text, with
+ * no tools and no worktree, checked by the core and kept with the head it was written on. What
+ * the writer wrote (titles, whys) came from text anyone could write: it is drawn as plain text
+ * or `UntrustedMarkdown`, never in a view or a frame.
+ */
+export interface Guide {
+    number: number;
+    /** The commit the pull request's branch was on when it was written. */
+    head: string;
+    /** When it was written, as the store writes times. */
+    written_at: string;
+    writer: GuideWriter;
+    /** The stops, in the order to read them. */
+    stops: GuideStop[];
+    /** The changes that need no decision, grouped by kind. */
+    mechanical: MechanicalGroup[];
+    /** Files the writer read that no stop or group names, in diff order. */
+    not_covered: string[];
+    /** Files that did not fit under the limit, which the writer saw only the names of. */
+    unread: string[];
+    /** What was cut from what the writer was given, said; `null` if nothing was. */
+    cut: string | null;
+}
+
+/** The agent, and its model, a guide was written by. */
+export interface GuideWriter {
+    agent: string;
+    /** `null` for the agent's own default. */
+    model: string | null;
+}
+
+/** One stop of a guide: what to look at, why, and where. */
+export interface GuideStop {
+    title: string;
+    /** What to look at and why, in Markdown. */
+    why: string;
+    /** Whether it needs a decision only a maintainer can make. */
+    look_closely: boolean;
+    places: GuidePlace[];
+}
+
+/** A file a stop points at, and the lines in it; `null` lines for the whole file's diff. */
+export interface GuidePlace {
+    path: string;
+    lines: LineRange | null;
+}
+
+/** Lines `from` to `to`, both counted, on the new side of a diff. */
+export interface LineRange {
+    from: number;
+    to: number;
+}
+
+/** Changes of one mechanical kind, and their files. */
+export interface MechanicalGroup {
+    kind: MechanicalKind;
+    files: string[];
+}
+
+/** What kind of change needs no decision. */
+export type MechanicalKind =
+    | "rename"
+    | "formatting"
+    | "generated"
+    | "lockfile"
+    | "snapshot"
+    | "other";
+
+/**
  * A stack whose command runs is "starting" until something answers at its address: it may
  * still be installing or building what it serves.
  */
@@ -1061,6 +1130,10 @@ export interface Settings {
      * entry names on its default. Left out while there are none. Agents cannot change it.
      */
     naming_models?: Record<string, string>;
+    /** The agent that writes pull request guides, by its id. Agents cannot change it. */
+    guide_agent: string;
+    /** The model it writes them on; empty for the agent's default. Agents cannot change it. */
+    guide_model: string;
     theme: Theme;
     /** Which set of colours the app is drawn in, in dark and in light alike. */
     palette: Palette;

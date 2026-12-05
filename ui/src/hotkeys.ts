@@ -41,6 +41,8 @@ export type HotkeyId =
     | "open-note"
     | "issues"
     | "pulls"
+    | "guide-next"
+    | "guide-back"
     | "toggle-status"
     | "settings"
     | "shortcuts"
@@ -186,6 +188,19 @@ export const HOTKEYS: Hotkey[] = [
     },
     { id: "pulls", keys: "cmd+shift+u", label: "Pull requests of the repository", group: "Task" },
     {
+        id: "guide-next",
+        // Key combinations, which gitleaks' rule for keys takes for secrets.
+        keys: "cmd+alt+arrowright", // gitleaks:allow
+        label: "Next step of a pull request's guide, while it is shown",
+        group: "Task",
+    },
+    {
+        id: "guide-back",
+        keys: "cmd+alt+arrowleft", // gitleaks:allow
+        label: "The step before in a pull request's guide, while it is shown",
+        group: "Task",
+    },
+    {
         id: "toggle-status",
         keys: "cmd+shift+s",
         label: "Show or hide the status line",
@@ -280,6 +295,8 @@ const SYMBOLS: Record<string, string> = {
     escape: "Esc",
     arrowup: "↑",
     arrowdown: "↓",
+    arrowleft: "←",
+    arrowright: "→",
 };
 
 /** A shortcut as macOS writes it, key by key: ["⌘", "⇧", "W"]. */

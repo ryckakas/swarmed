@@ -35,8 +35,8 @@ export const EMPTY_LISTS: Record<ReviewListKind, string> = {
     open: "No pull request is open.",
 };
 
-/** The tab of a pull request that is shown: what it says, or its files. */
-export type ReviewTab = "conversation" | "files";
+/** The tab of a pull request that is shown: what it says, an agent's guide to it, or its files. */
+export type ReviewTab = "conversation" | "guide" | "files";
 
 /** How the view of a repository's pull requests was left, so that it comes back as it was. */
 export interface ReviewView {
@@ -324,7 +324,7 @@ export const VERDICT_CHOICES: [Verdict, string][] = [
 ];
 
 /** Text anyone wrote, quoted line by line, so that it reads as theirs and not as an ask. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
     return text
         .trim()
         .split(/\r?\n/)
