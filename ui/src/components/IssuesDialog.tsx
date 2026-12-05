@@ -324,7 +324,8 @@ function IssueText({ detail }: { detail: IssueDetail }) {
     const leftOut = useMemo(() => issueLeavesOut(detail), [detail]);
     return (
         <article className="issue-detail">
-            <IssueHead detail={detail} source={source} onSource={setSource} />
+            <IssueHead detail={detail} />
+            <TextChoice source={source} onSource={setSource} />
             {leftOut && !source && (
                 <p className="issue-left-out">
                     Parts of this issue are not shown here; Show source shows the whole text.
@@ -351,17 +352,44 @@ function IssueText({ detail }: { detail: IssueDetail }) {
     );
 }
 
-interface HeadProps {
-    detail: IssueDetail;
-    source: boolean;
-    onSource(source: boolean): void;
+/**
+ * How the issue's text is shown: formatted, as GitHub draws it, or as written, which is what an
+ * agent reads. Over the text, at its right.
+ */
+function TextChoice({ source, onSource }: { source: boolean; onSource(source: boolean): void }) {
+    return (
+        <div className="issue-text-choice">
+            <Segmented
+                label="Issue text"
+                value={source ? "source" : "formatted"}
+                onChange={(chosen) => onSource(chosen === "source")}
+                options={[
+                    [
+                        "formatted",
+                        <span key="formatted" title="Shows the issue formatted, as GitHub would">
+                            Show formatted
+                        </span>,
+                    ],
+                    [
+                        "source",
+                        <span
+                            key="source"
+                            title="Shows what the issue says as written, which is what an agent reads"
+                        >
+                            Show source
+                        </span>,
+                    ],
+                ]}
+            />
+        </div>
+    );
 }
 
 /**
  * An issue's title, then its state, number, who opened it and when, when it changed, whom it is
- * assigned to and its labels, with ways to read its source and to open it on GitHub.
+ * assigned to and its labels, with a way to open it on GitHub.
  */
-function IssueHead({ detail, source, onSource }: HeadProps) {
+function IssueHead({ detail }: { detail: IssueDetail }) {
     const report = useStore((state) => state.report);
     const now = Date.now() / 1000;
     const changed = ageOf(detail.updated_at, now);
@@ -385,18 +413,6 @@ function IssueHead({ detail, source, onSource }: HeadProps) {
                 )}
                 <IssueLabels labels={detail.labels} />
                 <span className="issue-detail-links">
-                    <button
-                        type="button"
-                        className="issue-link"
-                        title={
-                            source
-                                ? "Shows the issue formatted, as GitHub would"
-                                : "Shows what the issue says as written, which is what an agent reads"
-                        }
-                        onClick={() => onSource(!source)}
-                    >
-                        {source ? "Show formatted" : "Show source"}
-                    </button>
                     <button
                         type="button"
                         className="issue-link"

@@ -10312,9 +10312,16 @@ button.issue-task:focus-visible {
     stroke-linejoin: round;
 }
 
+/* Formatted or as written: a choice over the issue's text, at its right. */
+.issue-text-choice {
+    display: flex;
+    justify-content: flex-end;
+    padding: var(--space-3) var(--space-6) 0;
+}
+
 /* Said above an issue that drawing it leaves something out of. */
 .dialog .issue-left-out {
-    margin: var(--space-4) var(--space-6) 0;
+    margin: var(--space-2) var(--space-6) 0;
     padding: var(--space-1) var(--space-2);
     border-left: 2px solid var(--sand);
     background: color-mix(in srgb, var(--sand) 12%, transparent);
@@ -10322,7 +10329,7 @@ button.issue-task:focus-visible {
 }
 
 .issue-body {
-    padding: var(--space-4) var(--space-6);
+    padding: var(--space-2) var(--space-6) var(--space-4);
     font-size: var(--text-md);
     line-height: 1.55;
 }
