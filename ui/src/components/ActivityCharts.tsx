@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
     axisTop,
     byModel,
@@ -8,6 +8,7 @@ import {
     dayLabel,
     formatMetric,
     lastDays,
+    legendOf,
     METRICS,
     type Metric,
     type ModelRow,
@@ -16,14 +17,13 @@ import {
     rowsCoverage,
     seriesOf,
 } from "../analytics";
-import { api } from "../api";
 import type { TurnStats } from "../api/types";
 import { formatDuration } from "../turns";
 import { formatCost } from "../usage";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
-import { Picker } from "./Picker";
-import { UsageFold } from "./UsageFold";
+import { Segmented } from "./Segmented";
+import { PartHead, UsageFold } from "./UsageFold";
 
 /** How far back the chart can look, in days. */
 const RANGES = [14, 30, 90];
@@ -37,29 +37,21 @@ const GAP = 2;
 
 /**
  * What the sessions did, day by day and model by model: added up, drawn, and listed under a
- * fold, closed at first, so that the totals and the chart read before the list.
+ * fold, closed at first, so that the totals and the chart read before the list. What the chart
+ * measures and how far back it looks are chosen above it.
  */
-export function ActivityCharts() {
+export function ActivityCharts({ stats }: { stats: TurnStats[] }) {
     const words = useWords();
-    const [stats, setStats] = useState<TurnStats[] | null>(null);
     const [metric, setMetric] = useState<Metric>("usd");
     const [range, setRange] = useState(14);
-    useEffect(() => {
-        // Not being able to read them is no reason to interrupt the settings.
-        api.analytics().then(setStats, () => undefined);
-    }, []);
     const days = useMemo(() => lastDays(new Date(), range), [range]);
-    const series = useMemo(() => seriesOf(stats ?? []), [stats]);
-    if (!stats || stats.length === 0) {
-        return null;
-    }
+    const series = useMemo(() => seriesOf(stats), [stats]);
     const shown = columns(stats, days, series, metric);
     const rows = byModel(stats, days);
     return (
-        <section className="settings-group activity-charts" aria-label={words.activityTitle}>
-            <h3>{words.activityTitle}</h3>
-            <div className="activity-controls">
-                <Picker
+        <section className="usage-part activity-charts" aria-label={words.activityTitle}>
+            <PartHead title={words.activityTitle}>
+                <Segmented
                     label="What the chart measures"
                     value={metric}
                     onChange={(chosen) => setMetric(chosen as Metric)}
@@ -68,28 +60,30 @@ export function ActivityCharts() {
                         id === "turns" ? words.turns : label,
                     ])}
                 />
-                <Picker
-                    label="How far back"
+                <Segmented
+                    label="How far back, in days"
                     value={String(range)}
                     onChange={(chosen) => setRange(Number(chosen))}
-                    options={RANGES.map((count): [string, string] => [
+                    options={RANGES.map((count, at): [string, string] => [
                         String(count),
-                        `Last ${count} days`,
+                        at === 0 ? `${count} days` : String(count),
                     ])}
                 />
+            </PartHead>
+            <div className="usage-card activity-card">
+                <div className="activity-top">
+                    <Totals rows={rows} />
+                    <Legend series={series} rows={rows} metric={metric} />
+                </div>
+                <Bars columns={shown} series={series} metric={metric} />
+                <CostNote rows={rows} />
+                <ModelTable rows={rows} />
             </div>
-            <Totals rows={rows} />
-            <Bars columns={shown} series={series} metric={metric} />
-            <Legend series={series} />
-            <ModelTable rows={rows} />
         </section>
     );
 }
 
-/**
- * The days shown, added up: three numbers to read before the chart, and what the cost leaves
- * out, where some turns have no cost.
- */
+/** The days shown, added up: three numbers to read before the chart. */
 function Totals({ rows }: { rows: ModelRow[] }) {
     const words = useWords();
     const sum = (pick: (row: ModelRow) => number) => rows.reduce((all, row) => all + pick(row), 0);
@@ -102,22 +96,25 @@ function Totals({ rows }: { rows: ModelRow[] }) {
             ),
         ],
         ["Time", formatDuration(sum((row) => row.duration_ms))],
-        ["Turns", sum((row) => row.turns).toLocaleString("en-US")],
+        [words.turns, sum((row) => row.turns).toLocaleString("en-US")],
     ];
-    const note = costNote(rows, words.turns.toLowerCase());
     return (
-        <>
-            <dl className="activity-totals">
-                {figures.map(([name, value]) => (
-                    <div key={name}>
-                        <dt>{name}</dt>
-                        <dd>{value}</dd>
-                    </div>
-                ))}
-            </dl>
-            {note && <p className="settings-hint activity-note">{note}</p>}
-        </>
+        <dl className="activity-totals">
+            {figures.map(([name, value]) => (
+                <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                </div>
+            ))}
+        </dl>
     );
+}
+
+/** What the cost of the days shown leaves out, where some turns have no cost. */
+function CostNote({ rows }: { rows: ModelRow[] }) {
+    const words = useWords();
+    const note = costNote(rows, words.turns.toLowerCase());
+    return note && <p className="settings-hint">{note}</p>;
 }
 
 interface BarsProps {
@@ -297,19 +294,30 @@ function Told({ column, series, metric, at }: ToldProps) {
     );
 }
 
-/** Which colour is which model. One model needs no key: the line folding the table names it. */
-function Legend({ series }: { series: string[] }) {
-    if (series.length < 2) {
+/**
+ * Which colour is which model, and for a cost, on a line of their own, the models that reported
+ * none, which the chart draws nothing of. One model needs no key: the line folding the table
+ * names it.
+ */
+function Legend({ series, rows, metric }: { series: string[]; rows: ModelRow[]; metric: Metric }) {
+    const { keyed, silent } = legendOf(series, rows, metric);
+    if (keyed.length + silent.length === 0) {
         return null;
     }
     return (
         <ul className="activity-legend">
-            {series.map((name, index) => (
+            {keyed.map(({ name, index }) => (
                 <li key={name} className="activity-key">
                     <i className={`activity-swatch activity-series-${index}`} />
                     {name}
                 </li>
             ))}
+            {silent.length > 0 && (
+                <li className="activity-key">
+                    <i className="activity-swatch activity-swatch-silent" />
+                    {silent.join(", ")} · no cost reported
+                </li>
+            )}
         </ul>
     );
 }

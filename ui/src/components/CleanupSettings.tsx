@@ -3,13 +3,14 @@ import { api } from "../api";
 import type { Cleanup, CleanupItem, CleanupKind, CleanupRun } from "../api/types";
 import {
     CLEANUP_KINDS,
+    cleanableBytes,
     deleteLabel,
     followedRun,
     initialTicks,
     itemDetail,
     itemProgress,
     itemTitle,
-    kindSummary,
+    kindFigures,
     kindWording,
     runProblem,
     runSaid,
@@ -18,18 +19,21 @@ import {
     toggledTick,
 } from "../cleanup";
 import { useStore } from "../store";
+import { formatBytes } from "../usage";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
 import { ProgressBar } from "./ProgressBar";
+import { PartHead } from "./UsageFold";
 
 /**
- * Tasks put away, what removed tasks left behind, and the snapshots: each kind with how many
- * and their size, and a button that lists exactly what it deletes and asks first. A clean-up
- * goes on after its dialog, or the settings, are closed: how it goes is the core's, kept in the
- * store (`cleaning`), and said above the kinds while it runs and once it ended. `onCleaned` is
- * told when one ends, so the figures above can be measured again.
+ * Tasks put away, what removed tasks left behind, and the snapshots: each kind on a card with
+ * how many and their size, and a button that lists exactly what it deletes and asks first; above
+ * them, how much they could free at most. A clean-up goes on after its dialog, or the settings,
+ * are closed: how it goes is the core's, kept in the store (`cleaning`), and said above the
+ * kinds while it runs and once it ended, when they are looked at again. What is on disk is
+ * measured again then too, by Storage and activity (`UsageSettings`).
  */
-export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
+export function CleanupSettings() {
     const words = useWords();
     const report = useStore((state) => state.report);
     const run = useStore((state) => state.cleaning);
@@ -42,16 +46,22 @@ export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
     useEffect(() => {
         useStore.getState().readCleaning(api).catch(report);
     }, [report]);
-    useWhenEnded(run, () => {
-        look();
-        onCleaned();
-    });
+    useWhenEnded(run, look);
 
     return (
-        <section className="settings-group" aria-label="Clean up">
-            <h3>Clean up</h3>
+        <section className="usage-part" aria-label="Clean up">
+            <PartHead
+                title="Clean up"
+                hint={
+                    cleanup && (
+                        <>
+                            Up to <b>{formatBytes(cleanableBytes(cleanup))}</b> can go
+                        </>
+                    )
+                }
+            />
             <p className="settings-hint">
-                Put away {words.terms.tasks}, what removed {words.terms.tasks} left behind, and{" "}
+                Put-away {words.terms.tasks}, what removed {words.terms.tasks} left behind, and{" "}
                 {words.snapshots.toLowerCase()}. Each button lists what it deletes and asks first,
                 and one clean-up runs at a time; it goes on when you close its dialog. Nothing of a{" "}
                 {words.terms.task} that is not put away, no {words.terms.branch} on a remote and no{" "}
@@ -61,7 +71,7 @@ export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
             {cleanup === null ? (
                 <p className="settings-hint">Looking…</p>
             ) : (
-                <dl className="usage">
+                <div className="cleanup-kinds">
                     {CLEANUP_KINDS.map((kind) => (
                         <KindRow
                             key={kind}
@@ -70,7 +80,7 @@ export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
                             onAsk={() => setAsked(kind)}
                         />
                     ))}
-                </dl>
+                </div>
             )}
             {asked && cleanup && (
                 <CleanupDialog kind={asked} items={cleanup[asked]} onClose={() => setAsked(null)} />
@@ -83,7 +93,7 @@ export function CleanupSettings({ onCleaned }: { onCleaned(): void }) {
  * Calls `then` once each time a clean-up ends while this is shown: one seen running, or begun
  * since; not one that had ended before, which what is shown was read after.
  */
-function useWhenEnded(run: CleanupRun | null, then: () => void) {
+export function useWhenEnded(run: CleanupRun | null, then: () => void) {
     const [shown] = useState(Date.now);
     const running = useRef<number | null>(null);
     const latest = useRef(then);
@@ -128,28 +138,38 @@ interface KindRowProps {
     onAsk(): void;
 }
 
-/** One kind: its name, how many and their size, and the button that asks to delete them. */
+/**
+ * One kind's card: its name and what it is, how many and their size, how many of them could not
+ * be measured, and the button that asks to delete them, which waits while there are none.
+ */
 function KindRow({ kind, items, onAsk }: KindRowProps) {
     const words = useWords();
     const { label, detail } = kindWording(kind, words);
+    const { count, size, unmeasured } = kindFigures(items);
     return (
-        <div className="usage-row cleanup-row">
-            <dt>
-                <span className="usage-name">{label}</span>
-                <span className="usage-detail">{detail}</span>
-            </dt>
-            <dd>
-                {kindSummary(items)}
-                <button
-                    type="button"
-                    className="button"
-                    disabled={items.length === 0}
-                    aria-label={`Clean up: ${label}`}
-                    onClick={onAsk}
-                >
-                    Clean up…
-                </button>
-            </dd>
+        <div className="usage-card cleanup-kind">
+            <div className="usage-said">
+                <p className="settings-label">{label}</p>
+                <p className="settings-hint">{unmeasured ? `${detail}, ${unmeasured}` : detail}</p>
+            </div>
+            <span className="cleanup-figures">
+                {count}
+                {size && (
+                    <>
+                        {" · "}
+                        <b>{size}</b>
+                    </>
+                )}
+            </span>
+            <button
+                type="button"
+                className="button cleanup-ask"
+                disabled={items.length === 0}
+                aria-label={`Clean up: ${label}`}
+                onClick={onAsk}
+            >
+                Clean up…
+            </button>
         </div>
     );
 }

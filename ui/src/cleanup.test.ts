@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { CleanupItem, CleanupRun } from "./api/types";
+import type { Cleanup, CleanupItem, CleanupRun } from "./api/types";
 import {
     age,
+    cleanableBytes,
     deleteLabel,
     followedRun,
     initialTicks,
@@ -9,7 +10,7 @@ import {
     itemProgress,
     itemTitle,
     keptNote,
-    kindSummary,
+    kindFigures,
     kindWording,
     laterRun,
     refusedRun,
@@ -38,18 +39,47 @@ const item = (key: string, extra: Partial<CleanupItem> = {}): CleanupItem => ({
     ...extra,
 });
 
-describe("kindSummary", () => {
+describe("kindFigures", () => {
     it("counts the items and adds up the sizes of those on disk", () => {
-        expect(kindSummary([])).toBe("None");
-        expect(kindSummary([item("a"), item("b")])).toBe("2");
+        expect(kindFigures([])).toEqual({ count: "None", size: null, unmeasured: null });
+        expect(kindFigures([item("a"), item("b")])).toEqual({
+            count: "2",
+            size: null,
+            unmeasured: null,
+        });
         const sized = [item("a", { bytes: 1_200_000 }), item("b"), item("c", { bytes: 300_000 })];
-        expect(kindSummary(sized)).toBe("3, 1.5 MB");
+        expect(kindFigures(sized)).toMatchObject({ count: "3", size: "1.5 MB" });
     });
 
     it("says how many could not be measured, which the size leaves out", () => {
         const some = [item("a", { bytes: 1_200_000 }), item("b", { unmeasured: true })];
-        expect(kindSummary(some)).toBe("2, 1.2 MB, 1 not measured");
-        expect(kindSummary([item("a", { unmeasured: true })])).toBe("1, 1 not measured");
+        expect(kindFigures(some)).toEqual({
+            count: "2",
+            size: "1.2 MB",
+            unmeasured: "1 not measured",
+        });
+    });
+});
+
+describe("cleanableBytes", () => {
+    it("adds up what every kind could free, of what was measured", () => {
+        const none: Cleanup = {
+            put_away: [],
+            removed: [],
+            branches: [],
+            stale: [],
+            snapshots: [],
+            checkpoints: [],
+            browsers: [],
+        };
+        expect(cleanableBytes(none)).toBe(0);
+        const some = {
+            ...none,
+            put_away: [item("a", { bytes: 8_000 })],
+            branches: [item("b")],
+            snapshots: [item("c", { bytes: 600 }), item("d", { unmeasured: true })],
+        };
+        expect(cleanableBytes(some)).toBe(8_600);
     });
 });
 
@@ -233,14 +263,14 @@ describe("runSaid", () => {
 
     it("says how far a clean-up under way is, and what it removes now", () => {
         expect(runSaid(run({ total: 0 }), listed, words)).toEqual({
-            line: "Removing put away tasks: listing them again…",
+            line: "Removing put-away tasks: listing them again…",
             detail: null,
             share: null,
             problem: false,
         });
         const going = run({ finished: 1, current: "shop:dark-mode", total: 4 });
         expect(runSaid(going, listed, words)).toEqual({
-            line: "Removing put away tasks: 1 of 4 done",
+            line: "Removing put-away tasks: 1 of 4 done",
             detail: "Now shop / dark-mode",
             share: 0.25,
             problem: false,
@@ -254,7 +284,7 @@ describe("runSaid", () => {
         const deleted = ["shop:a", "shop:b", "shop:c"];
         const all = run({ finished: 3, ended: true, cleaned: { deleted, kept: [], notes: [] } });
         expect(runSaid(all, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 3 put away tasks.",
+            line: "Last clean-up: removed 3 put-away tasks.",
             detail: null,
             problem: false,
         });
@@ -265,7 +295,7 @@ describe("runSaid", () => {
             cleaned: { deleted: ["shop:a", "shop:b"], kept, notes: [] },
         });
         expect(runSaid(some, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 2 of 3 put away tasks.",
+            line: "Last clean-up: removed 2 of 3 put-away tasks.",
             detail: "Not deleted: /w/shop/c (it could not be deleted).",
             problem: true,
         });
@@ -276,7 +306,7 @@ describe("runSaid", () => {
             cleaned: { deleted: ["shop:a"], kept: [], notes: [] },
         });
         expect(runSaid(cut, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 1 of 3 put away tasks.",
+            line: "Last clean-up: removed 1 of 3 put-away tasks.",
             detail: "It stopped before it was done: what ran it was cut short.",
             problem: true,
         });
@@ -381,7 +411,7 @@ describe("kindWording", () => {
         expect(kindWording("checkpoints", wordsFor("plain")).label).toBe(
             "Checkpoints of removed tasks",
         );
-        expect(kindWording("put_away", wordsFor("plain")).label).toBe("Put away tasks");
-        expect(kindWording("put_away", wordsFor("colony")).title).toBe("Remove put away broods?");
+        expect(kindWording("put_away", wordsFor("plain")).label).toBe("Put-away tasks");
+        expect(kindWording("put_away", wordsFor("colony")).title).toBe("Remove put-away broods?");
     });
 });

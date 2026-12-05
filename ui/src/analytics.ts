@@ -178,6 +178,31 @@ export function modelsDetail(rows: ModelRow[], terms: { models: string }): strin
     return models.length === 1 && only !== undefined ? only : `${models.length} ${terms.models}`;
 }
 
+/**
+ * The chart's key: each model with its colour, and for a cost, apart, those none of whose
+ * turns in the days shown said one, which the chart draws nothing of. One model needs no key:
+ * the line folding the table names it.
+ */
+export function legendOf(
+    series: string[],
+    rows: ModelRow[],
+    metric: Metric,
+): { keyed: { name: string; index: number }[]; silent: string[] } {
+    if (series.length < 2) {
+        return { keyed: [], silent: [] };
+    }
+    const silent = (index: number) => {
+        const own = rows.filter((row) => seriesIndex(series, row.model) === index);
+        const { turns, priced } = rowsCoverage(own);
+        return metric === "usd" && turns > 0 && priced === 0;
+    };
+    const all = series.map((name, index) => ({ name, index }));
+    return {
+        keyed: all.filter(({ index }) => !silent(index)),
+        silent: all.filter(({ index }) => silent(index)).map(({ name }) => name),
+    };
+}
+
 /** A round number at or above `max` for the top of the axis, so its ticks read easily. */
 export function axisTop(max: number): number {
     if (max <= 0) {
