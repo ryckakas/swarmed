@@ -182,11 +182,15 @@ function reachSetting(entry: SettingEntry) {
     const named = [...(panel?.querySelectorAll<HTMLElement>(".settings-label, h3, h4") ?? [])].find(
         (element) => element.textContent?.trim() === entry.label,
     );
-    const row = named?.closest<HTMLElement>(".settings-row, .settings-script, section");
-    row?.scrollIntoView({ block: "nearest" });
-    const control = row?.querySelector<HTMLElement>(
-        "input, select, textarea, button, [role='radio'][tabindex='0']",
+    const row = named?.closest<HTMLElement>(
+        ".settings-row, .settings-script, .appearance-block, section",
     );
+    row?.scrollIntoView({ block: "nearest" });
+    // A group of choices takes the keyboard on its chosen one, its one Tab stop, so an arrow
+    // moves from what is chosen; anything else on its first control.
+    const control =
+        row?.querySelector<HTMLElement>("[role='radio'][tabindex='0']") ??
+        row?.querySelector<HTMLElement>("input, select, textarea, button");
     (control ?? document.getElementById(`settings-tab-${entry.tab}`))?.focus();
 }
 
