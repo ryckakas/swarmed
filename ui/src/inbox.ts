@@ -44,3 +44,27 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
     );
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
 }
+
+/** A session, with the repository and task it belongs to. */
+export type PlacedSession = Omit<InboxItem, "kind">;
+
+/**
+ * The sessions the new-task screen offers to go back to, `limit` at most: those that wait for
+ * the user first, as the inbox orders them, then every other open one in the sidebar's order.
+ * One snoozed at `now` is left out, as are tasks put away. When each was last active is not
+ * known yet (#639), so the sidebar's order stands in for it.
+ */
+export function pickUpSessions(projects: Project[], now: number, limit: number): PlacedSession[] {
+    const waiting = inbox(projects, now);
+    const listed = new Set(waiting.map((item) => item.session.id));
+    const others = projects.flatMap((project): PlacedSession[] =>
+        project.tasks
+            .filter((task) => !task.archived)
+            .flatMap((task) =>
+                task.sessions
+                    .filter((session) => !(listed.has(session.id) || snoozed(session, now)))
+                    .map((session) => ({ session, project: project.name, task: task.name })),
+            ),
+    );
+    return [...waiting, ...others].slice(0, limit);
+}

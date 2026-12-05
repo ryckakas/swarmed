@@ -147,8 +147,10 @@ describe("where a new task goes", () => {
         expect(newTaskSays(words, null)).toEqual({
             placeholder: "Ask anything",
             hint: words.newChatHint,
+            send: "New chat",
         });
         const storefront = newTaskRepository(projects, "storefront", null);
         expect(newTaskSays(words, storefront).hint).toBe(words.newTaskHint);
+        expect(newTaskSays(wordsFor("colony"), storefront).send).toBe("New brood");
     });
 });

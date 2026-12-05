@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Session, Task } from "./api/types";
-import { inbox } from "./inbox";
+import { inbox, pickUpSessions } from "./inbox";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
 
@@ -64,5 +64,34 @@ describe("inbox", () => {
 
     it("is empty when nothing waits", () => {
         expect(inbox([], NOW)).toEqual([]);
+    });
+});
+
+describe("pickUpSessions", () => {
+    const later = NOW / 1000 + 3600;
+    const projects = [
+        project("storefront", [
+            task("one", [session(1, "idle"), session(2, "working"), session(3, "waiting")]),
+            task("old", [session(4, "idle")], true),
+        ]),
+        project("fsum", [
+            task("two", [session(5, "idle", false, later), session(6, "idle", true)]),
+        ]),
+    ];
+    const ids = (limit: number) =>
+        pickUpSessions(projects, NOW, limit).map((item) => item.session.id);
+
+    it("lists what waits first, then the rest in the sidebar's order", () => {
+        expect(ids(10)).toEqual([3, 6, 1, 2]);
+        expect(pickUpSessions(projects, NOW, 1)[0]).toMatchObject({
+            project: "storefront",
+            task: "one",
+        });
+    });
+
+    it("leaves out snoozed sessions and tasks put away, and stops at the limit", () => {
+        expect(ids(10)).not.toContain(4);
+        expect(ids(10)).not.toContain(5);
+        expect(ids(3)).toEqual([3, 6, 1]);
     });
 });

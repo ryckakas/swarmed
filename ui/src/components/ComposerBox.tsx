@@ -5,6 +5,7 @@ import {
     type Ref,
     type RefObject,
     useEffect,
+    useImperativeHandle,
     useLayoutEffect,
     useRef,
     useState,
@@ -34,7 +35,18 @@ import { FileChips } from "./FileChips";
 import { GitHubMenu, useGitHubMenu } from "./GitHubMenu";
 import { type MentionFrom, MentionMenu, useMentionMenu } from "./MentionMenu";
 
+/** What the box's owner can do to it from outside it. */
+export interface ComposerHandle {
+    /**
+     * Puts `text` in the box, as choosing a saved prompt from the `/` list does: the box takes
+     * the keyboard, with `select` selected in it, such as the prompt's first place to fill in.
+     */
+    put(text: string, select: [number, number] | null): void;
+}
+
 interface Props {
+    /** Where the box's owner finds what it can do to it from outside (`ComposerHandle`). */
+    handle?: Ref<ComposerHandle>;
     value: string;
     onChange(value: string): void;
     onSend(): void;
@@ -45,6 +57,8 @@ interface Props {
     /** Shown instead of Send while the agent works; also what Esc does. */
     onStop?: (() => void) | undefined;
     canSend: boolean;
+    /** What the Send button is called to a screen reader, where it does more than send: Send if absent. */
+    sendLabel?: string;
     placeholder: string;
     disabled?: boolean;
     autoFocus?: boolean;
@@ -91,6 +105,7 @@ export function ComposerBox(props: Props) {
         onChange(text);
     };
     const menu = useSlashMenu(value, props.commands ?? [], templates, changeTo);
+    useComposerHandle(props.handle, { own, value, changeTo });
     // Where the caret stands, which is where an `@` or `#` being typed ends, with the text it
     // was read in: a caret read in another session's text says nothing about this one.
     const [caret, setCaret] = useState<Caret | null>(null);
@@ -210,10 +225,33 @@ export function ComposerBox(props: Props) {
                     </button>
                     {children}
                 </div>
-                <ActionButton onStop={onStop} canSend={canSend} />
+                <ActionButton onStop={onStop} canSend={canSend} label={props.sendLabel ?? "Send"} />
             </div>
         </form>
     );
+}
+
+/** What the box's owner can do to it from outside (`ComposerHandle`), given what it holds. */
+function useComposerHandle(
+    handle: Ref<ComposerHandle> | undefined,
+    box: {
+        own: RefObject<HTMLTextAreaElement | null>;
+        value: string;
+        changeTo(text: string, select: [number, number] | null): void;
+    },
+) {
+    useImperativeHandle(handle, () => ({
+        put: (text, select) => {
+            const element = box.own.current;
+            element?.focus();
+            if (text !== box.value) {
+                box.changeTo(text, select);
+            } else if (element && select) {
+                // The same text draws nothing again, so what to select is selected here.
+                element.setSelectionRange(...select);
+            }
+        },
+    }));
 }
 
 /**
@@ -337,7 +375,11 @@ function SuggestionHint({ shown }: { shown: boolean }) {
 }
 
 /** The round button: Stop while the agent works, Send otherwise. */
-function ActionButton(props: { onStop: (() => void) | undefined; canSend: boolean }) {
+function ActionButton(props: {
+    onStop: (() => void) | undefined;
+    canSend: boolean;
+    label: string;
+}) {
     if (props.onStop) {
         return (
             <button type="button" className="round-button" aria-label="Stop" onClick={props.onStop}>
@@ -351,7 +393,7 @@ function ActionButton(props: { onStop: (() => void) | undefined; canSend: boolea
         <button
             type="submit"
             className="round-button round-button-send"
-            aria-label="Send"
+            aria-label={props.label}
             disabled={!props.canSend}
         >
             <svg viewBox="0 0 16 16" aria-hidden="true">

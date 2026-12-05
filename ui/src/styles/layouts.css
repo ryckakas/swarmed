@@ -91,6 +91,8 @@
     .sidebar-bottom-button svg,
     .dialog-icon,
     .pill-dot,
+    .picker-icon,
+    .new-task-section-icon,
     .issue-state-icon
 ) {
     zoom: var(--icon-zoom, 1);

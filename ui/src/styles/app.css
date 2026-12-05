@@ -6348,9 +6348,10 @@ code {
 
 .composer-row {
     display: flex;
-    align-items: center;
+    /* With the options on two lines, Send stays at the end of the last, by what it ends. */
+    align-items: flex-end;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
 }
 
 /* The terminal that takes the message box's place. */
@@ -7335,7 +7336,49 @@ code {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1);
+}
+
+/* The menus under the box: chips as tall as its icons, their words a size up from the rest. */
+.composer-options :is(.picker, .fast-toggle, .variant-chip) {
+    min-height: max(28px, calc(var(--control-min, 0px) * 0.9));
+    padding-block: 0;
+    /* As wide as what is chosen, not as the longest choice. */
+    field-sizing: content;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+/* Where the work goes stands on the panel's colour, with its icon. */
+.composer-options .place-picker {
+    background-color: var(--panel);
+}
+
+/* The mind is the session's own setting, drawn square like the icons beside it. */
+.composer-options .model-picker {
+    border-radius: 8px;
+    color: var(--muted);
+}
+
+/* No choice made yet, such as no role: dashed and quieter than a choice. */
+.picker[data-unset="true"] {
+    border-style: dashed;
+    color: var(--muted);
+}
+
+/* What stands apart at the end of the row, beside Send: on the new-task screen the mind and its
+   effort, unframed until pointed at, which changes only their colour. */
+.composer-end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+}
+
+.composer-end :is(.picker, .icon-picker):not(:hover, :focus-visible, :focus-within) {
+    border-color: transparent;
 }
 
 .option-label {
@@ -7575,6 +7618,33 @@ code {
     color: var(--text);
 }
 
+/* A menu with an icon at its start (`Picker`'s `icon`), laid over the room the menu leaves it. */
+.picker-icon-holder {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.picker-icon {
+    position: absolute;
+    top: 50%;
+    left: var(--space-2);
+    width: 14px;
+    height: 14px;
+    translate: 0 -50%;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.picker-icon-holder .picker {
+    padding-left: calc(var(--space-2) + 14px * var(--icon-zoom, 1) + var(--space-1));
+}
+
 /* A button that sits among the menus and looks like them, without a menu's chevron. */
 .picker-plain {
     padding-right: var(--space-2);
@@ -7730,11 +7800,11 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 8px;
     background: none;
     color: var(--muted);
 }
@@ -7811,8 +7881,8 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border: 1px solid var(--line);
     border-radius: 50%;
     background: var(--raised);
@@ -7874,25 +7944,284 @@ code {
     stroke-linejoin: round;
 }
 
-/* New task: the same box, in the middle of an otherwise empty window. */
+/*
+ * New task: the same box, near the top of an otherwise empty window, with ways to start under
+ * it. At the top, what arrives later below it (the issues, the sessions) moves nothing above.
+ */
 
 .new-task {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.new-task-column {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: var(--space-4);
-    /* Wide enough for every picker under the box to sit in one row. */
-    width: min(112ch, 100% - 2 * var(--space-8));
+    gap: var(--space-6);
+    /* Wide enough for most pickers under the box to sit in one row; the rest wrap. */
+    width: min(112ch, 100% - 2 * var(--space-6));
     margin: 0 auto;
-    /* Sits a little above the middle, where the eye rests. */
-    padding-bottom: 12vh;
+    padding: calc(2 * var(--space-8)) 0 var(--space-8);
 }
 
 .new-task h1 {
+    color: var(--bright);
     font-size: var(--text-xl);
     font-weight: 650;
     letter-spacing: -0.01em;
+}
+
+/* The box, the line under it, and the saved prompts, close together. */
+.new-task-compose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-compose textarea {
+    min-height: calc(3 * 1.55em);
+    padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+/* Near the top of the window, the lists a sign opens go down from the box, over what is under it. */
+.new-task .slash-menu {
+    top: calc(100% + var(--space-1));
+    bottom: auto;
+}
+
+/* The user's saved prompts, by name, under the line that says what sending does. */
+.prompt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-4);
+}
+
+.prompt-chips-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip,
+.prompt-chips-more {
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip {
+    font-family: var(--font-mono);
+}
+
+.prompt-chip:hover,
+.prompt-chip:focus-visible {
+    border-color: var(--faint);
+}
+
+.prompt-chips-more {
+    border-color: transparent;
+    color: var(--muted);
+}
+
+.prompt-chips-more:hover,
+.prompt-chips-more:focus-visible {
+    color: var(--text);
+}
+
+/* The repository's issues and the sessions to go back to, side by side where there is room. */
+.new-task-more {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34ch), 1fr));
+    gap: var(--space-4);
+}
+
+.new-task-section {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-section-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-section-head h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.new-task-section-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.new-task-section-icon[data-tone="moss"] {
+    color: var(--moss);
+}
+
+.new-task-section-icon .issue-dot {
+    fill: currentcolor;
+}
+
+.new-task-section-all {
+    flex: none;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-section-all:hover,
+.new-task-section-all:focus-visible {
+    text-decoration: underline;
+}
+
+.new-task-section-note {
+    margin: 0;
+    color: var(--faint);
+    font-size: var(--text-sm);
+}
+
+.new-task-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.new-task-item {
+    min-height: var(--row-min, 0);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+}
+
+.new-task-item:first-child {
+    border-top: 0;
+}
+
+.new-task-item:hover,
+.new-task-item:focus-visible {
+    background: var(--raised);
+}
+
+.new-task-item-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.new-task-item-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* A session to go back to: its mark, its title over where it is, its status in words. */
+.new-task-item-session {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-item-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.new-task-item-session .new-task-item-title,
+.new-task-item-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.new-task-item-place {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.new-task-item-status {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-item-session[data-kind="waiting"] {
+    background: var(--pollen-wash);
+}
+
+.new-task-item-session[data-kind="waiting"]:hover,
+.new-task-item-session[data-kind="waiting"]:focus-visible {
+    background: color-mix(in srgb, var(--pollen) 22%, transparent);
+}
+
+.new-task-item-session[data-kind="waiting"] .new-task-item-status {
+    color: var(--pollen);
+}
+
+.new-task-item-session[data-kind="unread"] .new-task-item-status {
+    color: var(--fresh);
+}
+
+.new-task-item-session[data-kind="working"] .new-task-item-status {
+    color: var(--busy);
+}
+
+.new-task-item-session[data-kind="errored"] .new-task-item-status {
+    color: var(--clay);
+}
+
+/* The keys that matter here, at the screen's foot. */
+.new-task-keys {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
 }
 
 .agent-notice {
