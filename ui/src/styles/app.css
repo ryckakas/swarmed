@@ -2821,7 +2821,7 @@ code {
 }
 
 .cloud-line:hover {
-    background: color-mix(in srgb, var(--raised) 55%, transparent);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
     border-radius: 5px;
 }
 
@@ -2839,10 +2839,27 @@ code {
     text-align: left;
 }
 
+/* Where a cloud task stands, as a pill in its colour with a dot: "ready". */
 .cloud-status {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: 18px;
+    padding: 0 var(--space-2);
+    border-radius: 999px;
+    background: color-mix(in srgb, currentcolor 14%, transparent);
     color: var(--faint);
     font-size: var(--text-xs);
+}
+
+.cloud-status::before {
+    content: "";
+    flex: none;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentcolor;
 }
 
 .cloud-line[data-tone="going"] .cloud-status {
@@ -2876,8 +2893,9 @@ code {
 /* A background the layout gives sessions was checked against their colour alone, so a row
    that is pointed at, open or waiting keeps to that pair (customLayout.ts) and does not go
    over to the palette's own, on which the layout's colour might not be readable. */
+/* Pointed at, a row is lifted by a wash of the text's own colour, which every palette reads. */
 .session-line:hover {
-    background: var(--sidebar-session-pointed, color-mix(in srgb, var(--raised) 55%, transparent));
+    background: var(--sidebar-session-pointed, color-mix(in srgb, var(--text) 6%, transparent));
 }
 
 .session-line[data-current="true"] {
@@ -3175,26 +3193,22 @@ code {
 }
 
 /*
- * A highlighted task or session: a bar of its colour at the row's right edge. Not a tint, and not
- * the left edge, where a session that needs you has its bar: what a row is open, unread or
- * waiting for keeps its own look. Drawn on its own, since the styles and layouts draw the open
- * row's edge with a shadow; the rows are placed already, for their grips.
+ * A highlighted task or session: a bar of its colour at the row's right edge, set in from its top
+ * and bottom with its ends rounded. Not a tint, and not the left edge, where a session that needs
+ * you has its bar: what a row is open, unread or waiting for keeps its own look. Drawn on its
+ * own, since the styles and layouts draw the open row's edge with a shadow; the rows are placed
+ * already, for their grips.
  */
 .task > .row-head[data-highlight]::after,
 .session-line[data-highlight]::after {
     content: "";
     position: absolute;
-    inset-block: 0;
+    inset-block: 4px;
     inset-inline-end: 0;
     width: 3px;
+    border-radius: 2px;
     background: var(--highlight);
     pointer-events: none;
-}
-
-/* A task's band is rounded; its bar ends it square, as a session's does. */
-.task > .row-head[data-highlight] {
-    border-start-end-radius: 0;
-    border-end-end-radius: 0;
 }
 
 /* The colour a session is highlighted in, beside its title in its header and in the inbox. */
