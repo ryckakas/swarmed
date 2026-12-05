@@ -1,4 +1,11 @@
-import { type FocusEvent, type ReactNode, useId, useRef } from "react";
+import {
+    type FocusEvent,
+    type ReactNode,
+    type RefObject,
+    useId,
+    useLayoutEffect,
+    useRef,
+} from "react";
 import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 
@@ -27,7 +34,9 @@ interface Props {
  * session opened meanwhile fold it again. Only presentation: what was sent, and what the
  * message offers (links, mentions, copying, its actions), stays as it was. Pressing the button
  * is the one way to open or fold it, but for the keyboard reaching a link in what is folded
- * away, which opens it, so that what has the keyboard is never out of sight.
+ * away, which opens it, so that what has the keyboard is never out of sight. Folding a long one
+ * from its button at the end brings it back into sight, rather than leaving the reader where
+ * its end used to be.
  */
 export function MessageFold({ place, itemKey, text, children }: Props) {
     const open = useStore((state) => state.openMessages[place]?.includes(itemKey) ?? false);
@@ -52,6 +61,7 @@ interface FoldedProps {
 export function FoldedWords({ open, onToggle, text, children }: FoldedProps) {
     const body = useRef<HTMLDivElement>(null);
     const cut = useCutShort(body, text, !open);
+    useBackInSight(body, open);
     const id = useId();
     const reveal = (event: FocusEvent<HTMLDivElement>) => {
         const shown = body.current;
@@ -88,6 +98,22 @@ export function FoldedWords({ open, onToggle, text, children }: FoldedProps) {
             )}
         </>
     );
+}
+
+/**
+ * Once the words in `body` fold, the message they are in is scrolled back into sight if its top
+ * went above the transcript's: what was below it moved up by all that was folded away, and the
+ * button just pressed with it. After the fold is drawn, so the message is measured folded.
+ */
+function useBackInSight(body: RefObject<HTMLElement | null>, open: boolean) {
+    const wasOpen = useRef(open);
+    useLayoutEffect(() => {
+        if (wasOpen.current && !open) {
+            // The message, its label with it: the fold is drawn inside it.
+            body.current?.parentElement?.scrollIntoView({ block: "nearest" });
+        }
+        wasOpen.current = open;
+    }, [body, open]);
 }
 
 /**
