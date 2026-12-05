@@ -15,6 +15,7 @@ use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
 use crate::paths::Paths;
+use crate::reviews::{PullHead, fork_branch_fetched};
 use crate::sessions::is_busy_status;
 use crate::setups::{self, Setup, SetupRun, SetupStep, SetupStop};
 use crate::stacks::HOOK_LIMIT;
@@ -44,6 +45,10 @@ pub struct NewTaskOptions<'a> {
     /// pull request text then closes that issue (`issues.rs`). Left out of a chat, which has
     /// no repository.
     pub issue: Option<u64>,
+    /// The number of a pull request of the repository to make the task on: its branch, or a
+    /// copy of a fork's (`reviews/checkout.rs`). Not with `existing_branch` or `from`, and
+    /// not in a chat.
+    pub pull: Option<u64>,
 }
 
 /// A task just written down, with what setting it up needs.
@@ -99,6 +104,20 @@ impl Core {
         self.store().tasks(project.id, include_archived)
     }
 
+    /// The open tasks of repository `project` by name, each with the branch its worktree is on
+    /// now (never `task.branch` in its place); a task on no branch, or whose worktree cannot be
+    /// read, is left out.
+    pub(crate) async fn tasks_branches(&self, project: i64) -> Vec<(String, String)> {
+        let tasks = self.store().tasks(project, false).unwrap_or_default();
+        let mut branches = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let branch = git::current_branch(&task.worktree_path).await;
+            let on = branch.ok().flatten();
+            branches.extend(on.map(|branch| (task.name, branch)));
+        }
+        branches
+    }
+
     /// The active task called `name`, with its project.
     pub fn task(&self, project: &str, name: &str) -> Result<(Project, Task)> {
         let project = self.project(project)?;
@@ -148,15 +167,17 @@ impl Core {
         let environment = self.environment_chosen(&project.name, &options.environment)?;
         let config = self.config_in(&project.name, environment.as_deref())?;
         let repo = project.repo()?;
+        refuse_pull_with_branch(options)?;
 
         sink("fetching");
         git::fetch(repo).await?;
         // A brand new repository has nothing to branch from until it has a commit.
         git::ensure_first_commit(repo).await?;
-        let base = match options.from {
-            Some(from) => start_point(repo, from, options.existing_branch).await?,
-            None => base_of(repo, &config).await?,
+        let pull = match options.pull {
+            Some(number) => Some(self.pull_head(&project.name, number).await?),
+            None => None,
         };
+        let base = task_base(repo, &config, options, pull.as_ref()).await?;
         let pattern = BranchPattern {
             project: &project,
             pattern: &config.branch_pattern,
@@ -172,35 +193,31 @@ impl Core {
         if let Some(parent) = worktree.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let branch = match options.existing_branch {
-            Some(branch) => branch.to_string(),
-            None => pattern.branch(name)?,
-        };
+        let checkout = checkout_for(repo, options, pull.as_ref(), &pattern, name).await?;
+        let branch = checkout.branch.as_str();
         sink(&format!("making the worktree, on {branch}"));
-        add_worktree(
-            repo,
-            &worktree,
-            &branch,
-            (&base, options.existing_branch.is_none()),
-        )
-        .await?;
+        let added = add_worktree(repo, &worktree, branch, (&base, checkout.new)).await;
+        if let Err(error) = added {
+            checkout.forget(repo).await;
+            return Err(error);
+        }
 
         let new = NewTask {
             project_id: project.id,
             name,
-            branch: &branch,
+            branch,
             base_ref: &base,
             worktree_path: &worktree,
             slot: 0,
             environment: environment.as_deref(),
-            branch_made: options.existing_branch.is_none(),
+            branch_made: checkout.made,
             issue: options.issue,
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,
             Err(e) => {
                 // Do not leave a worktree behind that Swarmed has no record of.
-                let created = options.existing_branch.is_none().then_some(branch.as_str());
+                let created = checkout.made.then_some(branch);
                 discard_worktree(&project, &worktree, created).await;
                 return Err(e);
             }
@@ -600,7 +617,9 @@ impl Core {
                 .collect(),
             branches,
             pattern,
-            existing_branch: options.existing_branch.is_some() || project.chats,
+            existing_branch: options.existing_branch.is_some()
+                || options.pull.is_some()
+                || project.chats,
             paths: &self.paths,
         };
         let chosen = if options.free_name {
@@ -1056,6 +1075,80 @@ pub(crate) async fn base_of(repo: &Path, config: &ProjectConfig) -> Result<Strin
     } else {
         Ok(config.base_branch.clone())
     }
+}
+
+/// Refuses a task for a pull request that is also asked to check out or start from a branch:
+/// it is made on the pull request's.
+fn refuse_pull_with_branch(options: &NewTaskOptions<'_>) -> Result<()> {
+    match options.pull {
+        Some(number) if options.existing_branch.is_some() || options.from.is_some() => {
+            Err(Error::Review(format!(
+                "a task for pull request #{number} is made on its branch, and takes no other \
+                 to check out or start from"
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The base of a new task: the branch it is asked to start from, the one its pull request
+/// goes into, or the repository's.
+async fn task_base(
+    repo: &Path,
+    config: &ProjectConfig,
+    options: &NewTaskOptions<'_>,
+    pull: Option<&PullHead>,
+) -> Result<String> {
+    if let Some(from) = options.from {
+        return start_point(repo, from, options.existing_branch).await;
+    }
+    let pulls_base = match pull {
+        Some(pull) => pull.base_here(repo).await,
+        None => None,
+    };
+    match pulls_base {
+        Some(base) => Ok(base),
+        None => base_of(repo, config).await,
+    }
+}
+
+/// The branch a new task's worktree goes on.
+struct Checkout {
+    branch: String,
+    /// Whether it is made from the base as the worktree is added (`-b`).
+    new: bool,
+    /// Whether the task made it, so that removing the task may delete it.
+    made: bool,
+}
+
+impl Checkout {
+    /// Deletes the branch if it was fetched for a task that could not be made: one that
+    /// `-b` would have made is not there, and one that was there already stays.
+    async fn forget(&self, repo: &Path) {
+        if self.made && !self.new {
+            git::branch_delete(repo, &self.branch).await.ok();
+        }
+    }
+}
+
+/// The branch a new task's worktree goes on: the existing one asked for, its pull request's,
+/// a fork's head fetched into one of its own, or one made from its name.
+async fn checkout_for(
+    repo: &Path,
+    options: &NewTaskOptions<'_>,
+    pull: Option<&PullHead>,
+    pattern: &BranchPattern<'_>,
+    name: &str,
+) -> Result<Checkout> {
+    let (branch, new, made) = match (options.existing_branch, pull) {
+        (Some(branch), _) => (branch.to_string(), false, false),
+        (None, Some(pull)) if pull.fork => {
+            (fork_branch_fetched(repo, pull.number).await?, false, true)
+        }
+        (None, Some(pull)) => (pull.head.clone(), false, false),
+        (None, None) => (pattern.branch(name)?, true, true),
+    };
+    Ok(Checkout { branch, new, made })
 }
 
 /// The branch a new task's branch starts from when it is asked for one: `from` itself, once it

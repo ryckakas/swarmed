@@ -63,6 +63,7 @@ impl Core {
     /// branch to keep free. It has no setup to run, so it is set up from the start.
     pub(crate) async fn chat_new(&self, name: &str, options: &NewTaskOptions<'_>) -> Result<Task> {
         let repository_only = options.existing_branch.is_some()
+            || options.pull.is_some()
             || matches!(options.environment, EnvironmentChoice::Named(_));
         if repository_only {
             return Err(Error::NoRepository);

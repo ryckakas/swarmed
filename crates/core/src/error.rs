@@ -271,6 +271,10 @@ pub enum Error {
     /// A repository's issue could not be read. Says why.
     #[error("{0}")]
     Issue(String),
+    /// A pull request under review could not be read, or a review, a reply or a Viewed mark
+    /// could not be sent. Says why.
+    #[error("{0}")]
+    Review(String),
     /// A prompt could not be kept. Says why.
     #[error("{0}")]
     Template(String),

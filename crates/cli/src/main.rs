@@ -63,7 +63,7 @@ enum Command {
     #[command(subcommand)]
     Issue(IssueCommand),
     /// List a repository's pull requests and issues, as `#` in the message box offers them,
-    /// through your own `gh`.
+    /// and review pull requests, other people's included, through your own `gh`.
     #[command(subcommand)]
     Pr(PrCommand),
     /// List the MCP servers agents are given: those set up in Swarmed and Claude Code's own.
@@ -336,6 +336,15 @@ struct NewArgs {
     /// pull request text then says `Closes #N`. See `swarmed issue list`.
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     issue: Option<u64>,
+    /// Make the task on this pull request's branch, after a fetch. One from a fork is
+    /// fetched into a branch of the task's own, `pr-N`, which cannot be pushed back to it: no
+    /// remote is added. See `swarmed pr list --open`.
+    #[arg(
+        long = "pr",
+        value_parser = clap::value_parser!(u64).range(1..),
+        conflicts_with_all = ["branch", "from"]
+    )]
+    pull: Option<u64>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1371,6 +1380,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         model,
         role,
         issue,
+        pull,
     } = args;
     // The name is the user's own: one that is taken is refused, not changed.
     let options = NewTaskOptions {
@@ -1379,6 +1389,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         environment: environment_choice(environment, no_environment),
         free_name: false,
         issue,
+        pull,
     };
     if let Some(prompt) = prompt {
         let role = role.filter(|role| !role.eq_ignore_ascii_case("none"));

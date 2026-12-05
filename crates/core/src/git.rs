@@ -143,6 +143,16 @@ pub(crate) async fn fetch(repo: &Path) -> Result<bool> {
     Ok(git(repo, &["fetch", "--quiet", "--prune"]).await.is_ok())
 }
 
+/// Fetches `what` from `remote` into the new local branch `branch`
+/// (`git fetch <remote> <what>:refs/heads/<branch>`): no remote is added, and the repository's
+/// configuration stays as it is. Under the repository's lock, since git reads every worktree's
+/// records to refuse a branch one of them has checked out.
+pub(crate) async fn fetch_into(repo: &Path, remote: &str, what: &str, branch: &str) -> Result<()> {
+    let refspec = format!("{what}:refs/heads/{branch}");
+    on_worktrees(repo, &["fetch", "--quiet", "--no-tags", remote, &refspec]).await?;
+    Ok(())
+}
+
 /// The ref new tasks branch from: `origin/<default>` when a remote exists, otherwise the
 /// branch currently checked out in the main repo.
 pub(crate) async fn default_base(repo: &Path) -> Result<String> {
