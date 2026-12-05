@@ -365,6 +365,25 @@ Cursor tells Swarmed nothing of what a turn used, nor of your account's usage, s
 session shows no tokens and has no coins. Its `/usage` is in Cursor's own terminal app alone,
 which reads your Cursor account with Cursor's own sign-in, and Swarmed never handles that.
 
+### What a turn costs
+
+The cost under **Settings → Storage and activity**, in its figures and in the activity charts,
+is what the agents themselves say their work cost, at API prices. Not every agent says one:
+
+| Agent | What it says |
+| --- | --- |
+| Claude Code | what the conversation has cost, with every turn's end |
+| OpenCode | what the session has cost, as each turn ends |
+| Grok Build | what each turn cost, where xAI priced every call in it, which it often does not on the `grok login` sign-in Grok runs on here |
+| Codex, Antigravity, Cursor | no cost. Codex and Antigravity say their tokens, not dollars |
+
+A turn that says no cost, or only part of it, is left out of the sums and counted apart, never
+as costing nothing: a model whose agent said none reads "not reported", a figure that covers only
+some turns says how many it covers, and the charts name the agents whose turns have none.
+`swarmed costs` and `swarmed analytics` say the same. A turn that says it cost nothing, as one a
+subscription paid for can, counts as $0.00. Swarmed estimates no dollars from tokens, and
+converts no currency: an agent that says its cost in another counts as saying none.
+
 ## Any other agent
 
 Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can be added

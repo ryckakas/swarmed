@@ -434,7 +434,17 @@ export interface Watch extends NewWatch {
     created_at: number;
 }
 
-/** What the agents report their work has cost, in US dollars at API prices. */
+/** How many turns ended, and how many of them said what they cost. */
+export interface Coverage {
+    turns: number;
+    /** Those whose agent said what they cost, nothing included. */
+    priced: number;
+}
+
+/**
+ * What the agents report their work has cost, in US dollars at API prices. The sums leave out
+ * turns whose agent said no cost, which `coverage` counts.
+ */
 export interface Costs {
     today: number;
     /** The last seven days, today included. */
@@ -444,6 +454,8 @@ export interface Costs {
     tasks: { project: string; task: string; usd: number }[];
     /** The last days on which something was spent, the newest first. */
     days: { day: string; usd: number }[];
+    /** How many turns `today`, `week` and `total` cover, of how many. */
+    coverage: { today: Coverage; week: Coverage; total: Coverage };
 }
 
 /** What a task's setup produced, kept for new tasks of its environment to start from. */
@@ -474,8 +486,10 @@ export interface TurnStats {
     turns: number;
     /** How many of the turns failed or were interrupted. */
     failed: number;
-    /** In US dollars at API prices, as the agents report it. */
+    /** In US dollars at API prices, as the agents report it: the sum over the `priced` turns. */
     usd: number;
+    /** How many of the turns said what they cost; the others' agents said none. */
+    priced: number;
     /** How long the turns took in all, as far as that was measured. */
     duration_ms: number;
 }

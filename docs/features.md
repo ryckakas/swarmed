@@ -184,7 +184,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   Code, Codex, OpenCode, Antigravity and Grok Build say what a turn used when it ends. See
   [The tokens a turn uses](coding-agents.md#the-tokens-a-turn-uses).
 - **What it costs.** What the agents report their work cost, by day and by task, turns by day and
-  model in charts, and what Swarmed takes up on disk.
+  model in charts, and what Swarmed takes up on disk. A turn whose agent reports no cost, as
+  Codex's, is counted apart, never as free. See
+  [What a turn costs](coding-agents.md#what-a-turn-costs).
 
 ## Made yours
 

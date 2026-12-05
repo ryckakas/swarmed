@@ -9066,6 +9066,11 @@ kbd {
     font-variant-numeric: tabular-nums;
 }
 
+/* Beside the settings' own hints, which have no margin. */
+.activity-charts .activity-note {
+    margin: 0 0 var(--space-2);
+}
+
 .activity-chart {
     position: relative;
 }
@@ -9135,6 +9140,10 @@ kbd {
 
 .activity-told-day {
     font-weight: 650;
+}
+
+.activity-told .activity-told-silent {
+    color: var(--muted);
 }
 
 .activity-swatch {

@@ -145,7 +145,7 @@ pub use cloud::{CloudOrigin, CloudProvider, CloudTask, MAX_DELEGATED};
 pub use commands::{CommandKind, SlashCommand};
 pub use config::{Hooks, ProjectConfig};
 pub use continuation::{CONTINUE_MESSAGE, follow_resets};
-pub use costs::{Costs, DayCost, TaskCost};
+pub use costs::{CostCoverage, Costs, Coverage, DayCost, TaskCost};
 pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};
 pub use error::{Error, Result};

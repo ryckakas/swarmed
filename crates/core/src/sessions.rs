@@ -756,6 +756,19 @@ impl Store {
         Ok(text.map(|text| event_from_json(&text)))
     }
 
+    /// The running total the session's newest turn with a cost reported, in US dollars.
+    pub(crate) fn latest_cost(&self, session_id: i64) -> Result<Option<f64>> {
+        // The event's type is the first thing in its JSON, which keeps this a prefix match.
+        let sql = "SELECT json_extract(event, '$.cost_usd') FROM session_events \
+                   WHERE session_id = ?1 AND event LIKE '{\"type\":\"turn_done\"%' \
+                   AND json_extract(event, '$.cost_usd') IS NOT NULL ORDER BY id DESC LIMIT 1";
+        let cost = self
+            .conn
+            .query_row(sql, params![session_id], |row| row.get(0))
+            .optional()?;
+        Ok(cost)
+    }
+
     /// The session's newest event of one type, by the name it is stored under.
     pub(crate) fn latest_event(&self, session_id: i64, kind: &str) -> Result<Option<AgentEvent>> {
         // The event's type is the first thing in its JSON, which keeps this a prefix match.
@@ -1416,6 +1429,7 @@ impl Core {
             allowed_tools: vec![SHOW_HTML_FOR_CLAUDE.to_string()],
             private_dir: Some(self.private_dir(session.id)),
             artifacts: settings.claude_artifacts,
+            cost_before: self.store().latest_cost(session.id)?,
             ..SessionSpec::default()
         };
         Ok((spec, repolore))
