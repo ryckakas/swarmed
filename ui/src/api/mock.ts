@@ -27,6 +27,7 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import { bringBack, putAwayApi } from "./mockPutAway";
+import { reviewsApi } from "./mockReviews";
 import { rewindApi } from "./mockRewind";
 import {
     MOCK_ROLES,
@@ -175,6 +176,14 @@ import type {
 // - GitHub issues (`mockIssues.ts`): storefront's and bonsai-lint's, `shop-142` started for
 //   #142, #428's text with HTML GitHub draws and HTML it does not and one comment hidden on
 //   GitHub, and none for fsum, which is not on GitHub, with why. `#` offers: `mockGithub.ts`.
+// - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
+//   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
+//   its description, reviews and comments, three files (one already Viewed) and threads open,
+//   resolved, on a removed line, outdated and on a whole file; #434 from a fork; and your own
+//   #412, `fix-login-redirect`'s, with a thread, whose Work on this pull request opens that
+//   task. bonsai-lint has #92 and a draft, #93, whose diff GitHub refuses as too large, and
+//   none of yours; fsum is not on GitHub and says why. A review whose summary holds `moved`
+//   finds the head moved, once per pull request, and is held back until read again.
 // - bonsai-lint's `rule-engine` holds an architect with sessions working for it three levels
 //   deep, and `rule-docs` a planner working for it from another task (`mockParents.ts`), each
 //   with a role (`mockRoles.ts`).
@@ -4547,6 +4556,7 @@ function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHo
                 github: [],
                 images: [],
                 issue: null,
+                pull: null,
             });
             agent.markQueued(session.id, scheduled);
             agent.announce({ type: "tree_changed" });
@@ -4780,6 +4790,7 @@ export function createMockApi(): Api {
             (id) => setups.stop(id, "removed"),
         ),
         ...issuesApi(() => agent.projects),
+        ...reviewsApi(() => agent.projects),
         ...rewindApi({
             projects: () => agent.projects,
             history: (id) => agent.history(id),

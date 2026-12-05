@@ -31,6 +31,7 @@ import { NewTask } from "./NewTask";
 import { CLAUDE, useAgents, useSendsToBackground, useUsageShown } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
+import { PullReviews } from "./PullReviews";
 import { RemoteButton } from "./RemoteButton";
 import { SessionRole } from "./Role";
 import { SessionTitle } from "./SessionTitle";
@@ -69,7 +70,12 @@ export function SessionPane() {
     const subView = useStore((state) => state.subView);
     const sendsToBackground = useSendsToBackground(session?.agent ?? "");
     const usageShown = useUsageShown(session?.agent);
+    const reviewing = useStore((state) => state.reviewing);
 
+    // A repository's pull requests take the centre in place of a session.
+    if (reviewing) {
+        return <PullReviews key={reviewing.project} project={reviewing.project} />;
+    }
     if (!(session && home)) {
         return <NewTask projects={projects} />;
     }

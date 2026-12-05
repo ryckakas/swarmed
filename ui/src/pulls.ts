@@ -8,7 +8,7 @@ import { capitalized, type Words, wordsFor } from "./wording";
 export type PullTone = "failed" | "running" | "passed" | "none";
 
 /** One failed check outweighs the rest; one still running outweighs those that passed. */
-export function pullTone(pull: Pull): PullTone {
+export function pullTone(pull: Pick<Pull, "checks">): PullTone {
     const has = (outcome: Check["outcome"]) => pull.checks.some((c) => c.outcome === outcome);
     if (has("failed")) {
         return "failed";
@@ -22,12 +22,12 @@ export function pullTone(pull: Pull): PullTone {
 const STATES: Record<Pull["state"], string> = { open: "open", merged: "merged", closed: "closed" };
 
 /** Where the pull request stands, in a word or two. */
-export function pullState(pull: Pull): string {
+export function pullState(pull: Pick<Pull, "draft" | "state">): string {
     return pull.draft && pull.state === "open" ? "draft" : STATES[pull.state];
 }
 
 /** How the checks stand, in words: "3 of 5 checks passed, 1 failed, 1 running". */
-export function checksSummary(pull: Pull): string {
+export function checksSummary(pull: Pick<Pull, "checks">): string {
     // Skipped checks are neither good nor bad, and say nothing about the change.
     const counted = pull.checks.filter((check) => check.outcome !== "skipped");
     if (counted.length === 0) {

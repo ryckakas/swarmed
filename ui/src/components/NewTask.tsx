@@ -29,6 +29,7 @@ import { githubOf } from "../githubMentions";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { expandTokens, forgetTokens } from "../pastes";
 import { removedWhileSetUp } from "../removal";
+import { type PullLink, pullTaskBase } from "../reviewing";
 import { heldSaid, roleHolds } from "../roles";
 import { githubRead, NO_DRAFT } from "../sending";
 import { sentOn } from "../slash";
@@ -106,6 +107,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // The issue the task is started for, if it was started from one: the task records it.
     const issue = useStore((state) => state.newTaskIssues[home] ?? null);
     const linkIssue = useStore((state) => state.linkIssue);
+    // The pull request it works on, if it was started from one: it is made on its branch.
+    const pull = useStore((state) => state.newTaskPulls[home] ?? null);
+    const linkPull = useStore((state) => state.linkPull);
     const choices = useBranchChoices(repository?.name);
     const environments = useEnvironments(repository?.name);
     // What was picked, by repository: one where nothing was picked starts on its default.
@@ -115,10 +119,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
-    const from = branchAsked(repository, branch, NEW_BRANCH);
-    // A session the prompt mentions is named by its title's words, not by its token.
-    const base = from === null ? taskNameForPrompt(mentionsAsWords(prompt)) : taskNameFrom(from);
-    const name = uniqueTaskName(base || "task", taken);
+    const from = startBranch(pull, branchAsked(repository, branch, NEW_BRANCH));
+    const name = uniqueTaskName(taskBase(pull, from, prompt) || "task", taken);
     const canSend = prompt.trim() !== "" && creating === null;
 
     const send = async () => {
@@ -127,10 +129,10 @@ export function NewTask({ projects }: { projects: Project[] }) {
         }
         noteCreating(home, NAMING);
         try {
-            // A task on a new branch is named for what it is about; one on an existing branch
-            // keeps that branch's name.
+            // A task on a new branch is named for what it is about; one on an existing branch,
+            // or a pull request's, keeps that branch's name.
             const asked = mentionsAsWords(prompt.trim());
-            const naming = from === null ? await named(home, asked, agentId) : null;
+            const naming = modelNames(from, pull) ? await named(home, asked, agentId) : null;
             const chosen = naming ? uniqueTaskName(naming.name, taken) : name;
             useStore.getState().forgetHookLine(hookKey(home, chosen));
             noteCreating(home, chosen);
@@ -147,7 +149,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 github: githubOf(prompt, repository?.name),
                 // Kept by the core as the session's own, once there is a session.
                 images: images.map((image) => image.data),
-                issue: issue?.number ?? null,
+                issue: numberOf(issue),
+                pull: numberOf(pull),
             };
             // The pull requests and issues it names are read first: the core lists them from that.
             await githubRead(api, home, start.github);
@@ -156,6 +159,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             // made leaves the prompt here to try again.
             editNewTaskDraft(start.project, NO_DRAFT);
             linkIssue(start.project, null);
+            linkPull(start.project, null);
             noteCreating(home, null);
             await startVariants(start, variants, taken, { supervision, effort, role });
             forgetTokens(prompt);
@@ -195,6 +199,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         For issue #{issue.number} ×
                     </button>
                 )}
+                <PullChip pull={pull} onRemove={() => linkPull(home, null)} />
                 <Picker
                     label={words.repository}
                     value={home}
@@ -206,6 +211,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 />
                 {repository && (
                     <RepositoryPickers
+                        branchOffered={pull === null}
                         branch={branch}
                         onBranch={setBranch}
                         choices={choices}
@@ -236,7 +242,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                     onFast={setFast}
                 />
                 <Variants
-                    offered={branch === NEW_BRANCH}
+                    offered={variantsOffered(branch, pull)}
                     agents={agents}
                     first={{ agent: agentId, model }}
                     variants={variants}
@@ -244,6 +250,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 />
             </ComposerBox>
             <AgentNotice agentId={agentId} />
+            <ForkNote pull={pull} />
             <p className="new-task-note" aria-live="polite">
                 {creating !== null && <Incubating />}
                 {note(creating, prompt, hookLine, says.hint, words)}
@@ -252,7 +259,73 @@ export function NewTask({ projects }: { projects: Project[] }) {
     );
 }
 
+/**
+ * What a new task is named after: a pull request's branch, an existing branch, or the prompt;
+ * a session the prompt mentions is named by its title's words, not by its token.
+ */
+function taskBase(pull: PullLink | null, from: string | null, prompt: string): string {
+    if (pull) {
+        return taskNameFrom(pullTaskBase(pull));
+    }
+    return from === null ? taskNameForPrompt(mentionsAsWords(prompt)) : taskNameFrom(from);
+}
+
+/** The branch a new task starts from: none of its own for a pull request's. */
+function startBranch(pull: PullLink | null, asked: string | null): string | null {
+    return pull ? null : asked;
+}
+
+/** Whether a model names the new task: only one on a new branch of its own. */
+function modelNames(from: string | null, pull: PullLink | null): boolean {
+    return from === null && pull === null;
+}
+
+/** Whether more agents can be added: only where a new branch of its own is made. */
+function variantsOffered(branch: string, pull: PullLink | null): boolean {
+    return branch === NEW_BRANCH && pull === null;
+}
+
+/** The number of the issue or pull request a new task is for; `null` for none. */
+function numberOf(link: { number: number } | null): number | null {
+    return link === null ? null : link.number;
+}
+
+/** Said under the box for a fork's pull request: the task cannot push back to it. */
+function ForkNote({ pull }: { pull: PullLink | null }) {
+    const words = useWords();
+    if (!pull?.fork) {
+        return null;
+    }
+    return (
+        <p className="new-task-pull-note">
+            #{pull.number} comes from a fork: the {words.terms.task} works on a copy of its head, as{" "}
+            {words.terms.branch} <code>{pullTaskBase(pull)}</code>, and cannot push back to the
+            contributor's {words.terms.branch}.
+        </p>
+    );
+}
+
+/** The pull request a new task works on, with a way to start it on none. */
+function PullChip({ pull, onRemove }: { pull: PullLink | null; onRemove(): void }) {
+    const words = useWords();
+    if (pull === null) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            className="variant-chip issue-chip"
+            title={`Made on ${pull.fork ? `a copy of the head of #${pull.number}` : `the ${words.terms.branch} ${pull.head}`}: ${pull.title}. Press to start it on a ${words.terms.branch} of its own.`}
+            onClick={onRemove}
+        >
+            On {words.terms.pullRequest} #{pull.number} ×
+        </button>
+    );
+}
+
 interface RepositoryPickersProps {
+    /** Whether a branch can be picked: not for a task on a pull request, which is on its own. */
+    branchOffered: boolean;
     branch: string;
     onBranch(branch: string): void;
     choices: BranchChoices | null;
@@ -267,21 +340,23 @@ function RepositoryPickers(props: RepositoryPickersProps) {
     const { choices } = props;
     return (
         <>
-            <Picker
-                label={capitalized(words.terms.branch)}
-                value={props.branch}
-                onChange={props.onBranch}
-                options={[
-                    [
-                        NEW_BRANCH,
-                        `New ${words.terms.branch} from ${choices?.base ?? `the default ${words.terms.branch}`}`,
-                    ],
-                    ...(choices?.existing ?? []).map((existing): [string, string] => [
-                        existing,
-                        existing,
-                    ]),
-                ]}
-            />
+            {props.branchOffered && (
+                <Picker
+                    label={capitalized(words.terms.branch)}
+                    value={props.branch}
+                    onChange={props.onBranch}
+                    options={[
+                        [
+                            NEW_BRANCH,
+                            `New ${words.terms.branch} from ${choices?.base ?? `the default ${words.terms.branch}`}`,
+                        ],
+                        ...(choices?.existing ?? []).map((existing): [string, string] => [
+                            existing,
+                            existing,
+                        ]),
+                    ]}
+                />
+            )}
             <EnvironmentPicker
                 environments={props.environments}
                 picked={props.environment}
@@ -355,6 +430,8 @@ interface Start {
     images: string[];
     /** The number of the repository's issue the task is for, if any. */
     issue: number | null;
+    /** The number of the repository's pull request the task works on, if any. */
+    pull: number | null;
 }
 
 /**
@@ -369,7 +446,8 @@ async function startVariants(
     taken: string[],
     how: { supervision: Supervision; effort: Effort | null; role: string | null },
 ) {
-    const also = start.branch === null ? variants : [];
+    // A pull request's branch, like any existing one, is checked out once.
+    const also = start.branch === null && start.pull === null ? variants : [];
     const names = variantNames(start.name, also, taken);
     const started = also.map((variant, index) => {
         const chosen = setupFor(variant.agent, variant.model, how.supervision, how.effort);
@@ -402,11 +480,12 @@ function reportStartFailed(error: unknown) {
  * `name-2` and so on.
  */
 async function startTask(start: Start, show: boolean) {
-    const { project, name, title, setup, prompt, files, sessions, github, images, issue } = start;
+    const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
+        start;
     const { refresh, open } = useStore.getState();
     const environment = start.environment;
     const how = { branch: start.branch, environment, setup, title };
-    const begun = { ...how, prompt, files, sessions, github, images, issue };
+    const begun = { ...how, prompt, files, sessions, github, images, issue, pull };
     const { session } = await api.taskStart(project, name, begun);
     await refresh(api);
     if (show) {

@@ -42,6 +42,15 @@ import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
 import { type Dismissed, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import { type ReviewComment, withComment } from "./review";
+import {
+    draftEmpty,
+    emptyDraft,
+    FIRST_VIEW,
+    type PullLink,
+    draftProject as projectOfDraft,
+    type ReviewDraft,
+    type ReviewView,
+} from "./reviewing";
 import type { ScheduleAsk } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
@@ -96,6 +105,15 @@ export type Banner = "about" | "shortcuts";
 
 /** What is being done to a task's stack until it is done. */
 export type StackChange = "starting" | "stopping";
+
+/**
+ * The repository whose pull requests the centre shows in place of a session, and the session
+ * they replaced, to go back to; `null` for none, or once that session is gone.
+ */
+export interface Reviewing {
+    project: string;
+    back: number | null;
+}
 
 /** A session the user asked to take back, and to before which message: `null` to be chosen. */
 export interface Rewinding {
@@ -183,6 +201,38 @@ interface State {
      * prompt in the box, for the user to read and send, and the task is linked to the issue.
      */
     startFromIssue(project: string, issue: Pick<Issue, "number" | "title" | "url">): void;
+    /**
+     * The repository whose pull requests the centre shows, in place of a session: while set,
+     * no session is selected. In memory only.
+     */
+    reviewing: Reviewing | null;
+    /** Shows a repository's pull requests in the centre, in place of what is there. */
+    showReviews(project: string): void;
+    /** Goes back from the pull requests to the session they replaced, if it is still there. */
+    reviewBack(api: Api): Promise<void>;
+    /** How each repository's pull requests were left, by its name, to come back to; in memory. */
+    reviewViews: Record<string, ReviewView>;
+    /** Changes how a repository's pull requests are shown. */
+    setReviewView(project: string, change: Partial<ReviewView>): void;
+    /**
+     * The user's reviews of pull requests not sent yet, by `draftKey`: in memory only, never on
+     * disk, so leaving the view loses nothing and closing the window keeps nothing.
+     */
+    reviewDrafts: Record<string, ReviewDraft>;
+    /** Changes a pull request's draft, begun on `head` if there is none; an empty one goes. */
+    editReviewDraft(key: string, head: string, edit: (draft: ReviewDraft) => ReviewDraft): void;
+    /** Drops a pull request's draft. */
+    clearReviewDraft(key: string): void;
+    /** The pull request the new task of each repository is for, by the repository's name. */
+    newTaskPulls: Record<string, PullLink>;
+    /** Says which pull request the new task of repository `project` is for; `null` for none. */
+    linkPull(project: string, link: PullLink | null): void;
+    /**
+     * Starts a task on a pull request: the new-task view of its repository opens with the
+     * message about it in the box, for the user to read and send, and the task is made on its
+     * branch.
+     */
+    startFromPull(project: string, link: PullLink): void;
     /** The repository whose GitHub issues are listed, and the issue picked there first. */
     issuesOf: IssuesTarget | null;
     /** Opens a repository's issues; `null` puts them away. */
@@ -915,18 +965,27 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
  * never holds on to a session that is not there.
  */
 function leaving(state: State, sessionIds: number[], project?: string | null): Partial<State> {
+    const left = backLeft(state.reviewing, sessionIds);
     const selected = state.selectedSessionId;
     if (selected === null || !sessionIds.includes(selected)) {
-        return {};
+        return left;
     }
     const session = findSession(state.projects, selected);
     const home = session && findSessionHome(state.projects, session);
     return {
+        ...left,
         selectedSessionId: null,
         subView: null,
         // A repository that is gone by then is passed over for the first one left.
         draftProject: project === undefined ? (home?.project.name ?? null) : project,
     };
+}
+
+/** The pull requests on screen with the session to go back to forgotten, if it goes. */
+function backLeft(reviewing: Reviewing | null, sessionIds: number[]): Partial<State> {
+    return reviewing?.back != null && sessionIds.includes(reviewing.back)
+        ? { reviewing: { ...reviewing, back: null } }
+        : {};
 }
 
 /**
@@ -1013,6 +1072,10 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         pulls: pullsOf(projects),
         newTaskDrafts: listedOnly(state.newTaskDrafts, projects),
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
+        newTaskPulls: listedOnly(state.newTaskPulls, projects),
+        reviewViews: listedOnly(state.reviewViews, projects),
+        reviewDrafts: draftsListed(state.reviewDrafts, projects),
+        reviewing: reviewingListed(state.reviewing, projects),
         foldedTasks: stillListed(
             foldedWhenSnoozed(emptied, snoozedBefore, { projects, now }),
             projects,
@@ -1074,6 +1137,84 @@ function listedOnly<T>(drafts: Record<string, T>, projects: Project[]): Record<s
     return Object.fromEntries(Object.entries(drafts).filter(([name]) => listed.has(name)));
 }
 
+/** What showing a repository's pull requests changes: they take the centre from a session. */
+function reviewsShown(state: State, project: string): Partial<State> {
+    // Shown over another repository's, they go back where those would have.
+    const back = state.selectedSessionId ?? state.reviewing?.back ?? null;
+    return { reviewing: { project, back }, selectedSessionId: null, subView: null };
+}
+
+/**
+ * Goes back from the pull requests to the session they replaced, if it is still there, and
+ * otherwise to the new-task view of their repository.
+ */
+async function backFromReviews(api: Api) {
+    const { reviewing, projects, open } = useStore.getState();
+    const back = reviewing?.back ?? null;
+    if (back !== null && findSession(projects, back)) {
+        // Opening a session puts the pull requests away.
+        await open(api, back);
+        return;
+    }
+    useStore.setState((state) => ({
+        reviewing: null,
+        draftProject: state.reviewing?.project ?? state.draftProject,
+    }));
+}
+
+/** How each repository's pull requests are shown, with `project`'s changed. */
+function withReviewView(
+    views: Record<string, ReviewView>,
+    project: string,
+    change: Partial<ReviewView>,
+): Record<string, ReviewView> {
+    return { ...views, [project]: { ...(views[project] ?? FIRST_VIEW), ...change } };
+}
+
+/** The drafts with `key`'s edited, begun on `head` if there is none; an empty one goes. */
+function withReviewDraft(
+    drafts: Record<string, ReviewDraft>,
+    key: string,
+    head: string,
+    edit: (draft: ReviewDraft) => ReviewDraft,
+): Record<string, ReviewDraft> {
+    const draft = edit(drafts[key] ?? emptyDraft(head));
+    return withEntry(drafts, key, draftEmpty(draft) ? null : draft);
+}
+
+/** What starting a task on a pull request changes: its new-task view, with the message in it. */
+function startedFromPull(state: State, project: string, link: PullLink): Partial<State> {
+    const draft = state.newTaskDrafts[project] ?? NO_DRAFT;
+    const before = state.newTaskPulls[project] ?? null;
+    const text = withIssuePrompt(draft.text, before, link.prompt);
+    return {
+        newTaskDrafts: withDraft(state.newTaskDrafts, project, { text }),
+        newTaskPulls: withEntry(state.newTaskPulls, project, link),
+        reviewing: null,
+        selectedSessionId: null,
+        draftProject: project,
+    };
+}
+
+/** The pull requests' drafts of the repositories still listed only. */
+function draftsListed(
+    drafts: Record<string, ReviewDraft>,
+    projects: Project[],
+): Record<string, ReviewDraft> {
+    const listed = new Set(projects.map((project) => project.name));
+    const kept = (key: string) => listed.has(projectOfDraft(key));
+    if (Object.keys(drafts).every(kept)) {
+        return drafts;
+    }
+    return Object.fromEntries(Object.entries(drafts).filter(([key]) => kept(key)));
+}
+
+/** The pull requests on screen, if their repository is still listed. */
+function reviewingListed(reviewing: Reviewing | null, projects: Project[]): Reviewing | null {
+    const listed = projects.some((project) => project.name === reviewing?.project);
+    return listed ? reviewing : null;
+}
+
 /** What to show when `target` is about to be removed, if the session on screen goes with it. */
 function leftForRemoval(state: State, target: RemoveTarget): Partial<State> {
     const project = state.projects.find((candidate) => candidate.name === target.project);
@@ -1083,11 +1224,13 @@ function leftForRemoval(state: State, target: RemoveTarget): Partial<State> {
     const sessionIds = tasks.flatMap((task) => task.sessions.map((session) => session.id));
     // A repository on its way out is no place for a new task: the first other one is.
     const other = state.projects.find((candidate) => candidate.name !== target.project);
-    return leaving(
-        state,
-        sessionIds,
-        target.task === null ? (other?.name ?? null) : target.project,
-    );
+    const elsewhere = target.task === null ? (other?.name ?? null) : target.project;
+    // Its pull requests on screen go with it, as a session of it would.
+    const reviewsGo = target.task === null && state.reviewing?.project === target.project;
+    return {
+        ...leaving(state, sessionIds, elsewhere),
+        ...(reviewsGo ? { reviewing: null, draftProject: elsewhere } : {}),
+    };
 }
 
 /** What the window says of what in Swarmed's configuration could not be understood. */
@@ -1280,12 +1423,28 @@ export const useStore = create<State>((set, get) => ({
                 newTaskDrafts: withDraft(state.newTaskDrafts, project, { text }),
                 newTaskIssues: withIssue(state.newTaskIssues, project, link),
                 issuesOf: null,
+                reviewing: null,
                 selectedSessionId: null,
                 draftProject: project,
             };
         }),
     issuesOf: null,
     showIssues: (target) => set({ issuesOf: target }),
+    reviewing: null,
+    showReviews: (project) => set((state) => reviewsShown(state, project)),
+    reviewBack: (api) => backFromReviews(api),
+    reviewViews: {},
+    setReviewView: (project, change) =>
+        set((state) => ({ reviewViews: withReviewView(state.reviewViews, project, change) })),
+    reviewDrafts: {},
+    editReviewDraft: (key, head, edit) =>
+        set((state) => ({ reviewDrafts: withReviewDraft(state.reviewDrafts, key, head, edit) })),
+    clearReviewDraft: (key) =>
+        set((state) => ({ reviewDrafts: without(state.reviewDrafts, [key]) })),
+    newTaskPulls: {},
+    linkPull: (project, link) =>
+        set((state) => ({ newTaskPulls: withEntry(state.newTaskPulls, project, link) })),
+    startFromPull: (project, link) => set((state) => startedFromPull(state, project, link)),
     events: {},
     subAgents: {},
     subView: null,
@@ -1575,6 +1734,8 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({
             selectedSessionId: sessionId,
             subView: null,
+            // A session takes the centre back from a repository's pull requests.
+            reviewing: null,
             foldedTasks: foldedOnOpening(state, sessionId),
             // And the Done group it is in, if its task was put away.
             doneShown: doneShownFor(state.doneShown, state.projects, sessionId),
@@ -1595,7 +1756,8 @@ export const useStore = create<State>((set, get) => ({
             get().report(error);
         }
     },
-    startNew: (project) => set({ selectedSessionId: null, draftProject: project ?? null }),
+    startNew: (project) =>
+        set({ selectedSessionId: null, reviewing: null, draftProject: project ?? null }),
     apply: (published) => {
         // A queue is not something that was said: it is kept beside the transcript, not in it.
         if (published.event.type === "queue") {

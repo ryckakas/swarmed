@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseDiff, splitPath } from "./diff";
+import { parseDiff, placeOf, splitDiff, splitPath, unquoted } from "./diff";
 
 const DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
 index 1a2b3c4..5d6e7f8 100644
@@ -49,5 +49,120 @@ describe("splitPath", () => {
     it("separates the folder from the file name", () => {
         expect(splitPath("src/auth/login.ts")).toEqual({ folder: "src/auth/", name: "login.ts" });
         expect(splitPath("README.md")).toEqual({ folder: "", name: "README.md" });
+    });
+});
+
+const MANY = `diff --git a/src/cart.ts b/src/cart.ts
+index 1111111..2222222 100644
+--- a/src/cart.ts
++++ b/src/cart.ts
+@@ -1,2 +1,2 @@
+-const a = 1;
++const a = 2;
+ const b = 3;
+diff --git a/old name.ts b/new name.ts
+similarity index 90%
+rename from old name.ts
+rename to new name.ts
+index 3333333..4444444 100644
+--- a/old name.ts	
++++ b/new name.ts	
+@@ -1 +1 @@
+-x
++y
+diff --git a/docs/new.md b/docs/new.md
+new file mode 100644
+index 0000000..5555555
+--- /dev/null
++++ b/docs/new.md
+@@ -0,0 +1 @@
++hello
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+index 6666666..0000000
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/logo with space.png b/logo with space.png
+new file mode 100644
+index 0000000..7777777
+Binary files /dev/null and b/logo with space.png differ
+diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"
+index 8888888..9999999 100644
+--- "a/caf\\303\\251.txt"
++++ "b/caf\\303\\251.txt"
+@@ -1 +1 @@
+-a
++b
+`;
+
+describe("splitDiff", () => {
+    const files = splitDiff(MANY);
+
+    it("finds every file, in order, each with its own part", () => {
+        expect(files.map((file) => file.path)).toEqual([
+            "src/cart.ts",
+            "new name.ts",
+            "docs/new.md",
+            "gone.txt",
+            "logo with space.png",
+            "café.txt",
+        ]);
+        expect(files[0]?.text.split("\n")[0]).toBe("diff --git a/src/cart.ts b/src/cart.ts");
+        expect(files[0]?.text.endsWith(" const b = 3;")).toBe(true);
+    });
+
+    it("gives each part to parseDiff as one file's diff", () => {
+        expect(parseDiff(files[0]?.text ?? "")).toEqual([
+            { kind: "hunk", text: "" },
+            { kind: "removed", text: "const a = 1;", oldLine: 1 },
+            { kind: "added", text: "const a = 2;", newLine: 1 },
+            { kind: "context", text: "const b = 3;", oldLine: 2, newLine: 2 },
+        ]);
+    });
+
+    it("says where a renamed file was, and that a new one was nowhere", () => {
+        expect(files[1]).toMatchObject({ path: "new name.ts", oldPath: "old name.ts" });
+        expect(files[2]).toMatchObject({ path: "docs/new.md", oldPath: null, binary: false });
+        expect(files[0]?.oldPath).toBe("src/cart.ts");
+    });
+
+    it("names a deleted file by where it was", () => {
+        expect(files[3]).toMatchObject({ path: "gone.txt", oldPath: "gone.txt" });
+    });
+
+    it("tells a binary file, named by its header alone", () => {
+        expect(files[4]).toMatchObject({
+            path: "logo with space.png",
+            binary: true,
+            oldPath: null,
+        });
+    });
+
+    it("reads a quoted name's bytes", () => {
+        expect(files[5]?.path).toBe("café.txt");
+        expect(unquoted('"tab\\there"')).toBe("tab\there");
+        expect(unquoted("plain.txt")).toBe("plain.txt");
+    });
+
+    it("finds nothing in nothing, and leaves out what comes before the first file", () => {
+        expect(splitDiff("")).toEqual([]);
+        expect(splitDiff("warning: something\n")).toEqual([]);
+    });
+});
+
+describe("placeOf", () => {
+    it("places a removed line in the old file and any other code line in the new one", () => {
+        expect(placeOf({ kind: "removed", text: "x", oldLine: 4 })).toEqual({
+            line: 4,
+            side: "old",
+        });
+        expect(placeOf({ kind: "added", text: "x", newLine: 5 })).toEqual({ line: 5, side: "new" });
+        expect(placeOf({ kind: "context", text: "x", oldLine: 3, newLine: 6 })).toEqual({
+            line: 6,
+            side: "new",
+        });
+        expect(placeOf({ kind: "hunk", text: "" })).toBeNull();
     });
 });

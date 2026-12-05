@@ -1028,3 +1028,70 @@ describe("the mock's watches", () => {
         expect(told).toContainEqual(expect.objectContaining(changed));
     });
 });
+
+describe("the mock's pull requests to review", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("lists each kind, and none for a repository not on GitHub", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const numbers = async (project: string, kind: "requested" | "mine" | "open") => {
+            const asked = api.projectReviewList(project, kind);
+            await vi.advanceTimersByTimeAsync(1000);
+            return (await asked).pulls.map((pull) => pull.number);
+        };
+        expect(await numbers("storefront", "requested")).toEqual([433]);
+        expect(await numbers("storefront", "mine")).toEqual([412]);
+        expect(await numbers("storefront", "open")).toEqual([433, 434, 412]);
+        expect(await numbers("bonsai-lint", "mine")).toEqual([]);
+        const fsum = api.projectReviewList("fsum", "open");
+        await vi.advanceTimersByTimeAsync(1000);
+        expect((await fsum).unavailable).toMatch(/GitHub host/);
+    });
+
+    it("holds a review back once its head moved, then keeps it on the new head", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const answer = async <T>(asked: Promise<T>) => {
+            await vi.advanceTimersByTimeAsync(1000);
+            return asked;
+        };
+        const read = await answer(api.projectReviewPull("storefront", 433));
+        const line = { path: "src/cart/discount.ts", line: 12, side: "right" as const, body: "Hm" };
+        const review = {
+            head_oid: read.head_oid,
+            verdict: "comment" as const,
+            summary: "it moved",
+            comments: [line],
+        };
+        const held = await answer(api.projectReviewSend("storefront", 433, review));
+        expect(held.kind).toBe("head_moved");
+        const now = await answer(api.projectReviewHead("storefront", 433));
+        expect(held).toEqual({ kind: "head_moved", now });
+        const sent = await answer(
+            api.projectReviewSend("storefront", 433, { ...review, head_oid: now }),
+        );
+        expect(sent.kind).toBe("sent");
+        const after = await answer(api.projectReviewPull("storefront", 433));
+        expect(after.conversation.at(-1)).toMatchObject({ author: "you", body: "it moved" });
+        expect(after.threads.at(-1)).toMatchObject({ path: line.path, line: 12, side: "right" });
+        // Another sample starts afresh.
+        const other = createMockApi();
+        const untouched = await answer(other.projectReviewPull("storefront", 433));
+        expect(untouched.head_oid).toBe(read.head_oid);
+    });
+
+    it("tells the task on a pull request's branch, and none for a fork's", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const own = api.projectReviewWork("storefront", 412);
+        const fork = api.projectReviewWork("storefront", 434);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(await own).toEqual({
+            head: "you/fix-login-redirect",
+            fork: false,
+            task: "fix-login-redirect",
+        });
+        expect(await fork).toEqual({ head: "patch-1", fork: true, task: null });
+    });
+});

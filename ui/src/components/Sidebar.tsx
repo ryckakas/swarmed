@@ -218,6 +218,7 @@ function ProjectGroup({ project }: { project: Project }) {
                         <>
                             <CloudButton project={project.name} task={null} />
                             <IssuesButton project={project.name} />
+                            <PullsButton project={project.name} />
                             <EnvironmentsButton project={project.name} />
                             {!project.has_note && (
                                 <NoteButton project={project.name} task={null} has={false} />
@@ -757,6 +758,35 @@ function IssuesButton({ project }: { project: string }) {
         >
             <IssueIcon />
         </button>
+    );
+}
+
+/** Shows the repository's pull requests in the centre, to review them or work on one. */
+function PullsButton({ project }: { project: string }) {
+    const showReviews = useStore((state) => state.showReviews);
+    const label = `Pull requests of ${project}`;
+    return (
+        <button
+            type="button"
+            className="row-note"
+            aria-label={label}
+            title={`${label}: review them, answer their threads, or work on one (${writtenHotkey("pulls")})`}
+            onClick={() => showReviews(project)}
+        >
+            <PullIcon />
+        </button>
+    );
+}
+
+/** A pull request as GitHub draws one: two branches, one going into the other. */
+function PullIcon() {
+    return (
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="4.5" cy="3.5" r="1.6" />
+            <circle cx="4.5" cy="12.5" r="1.6" />
+            <circle cx="11.5" cy="12.5" r="1.6" />
+            <path d="M4.5 5.1v5.8M11.5 10.9V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.5 1.5L9 6" />
+        </svg>
     );
 }
 

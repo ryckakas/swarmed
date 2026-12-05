@@ -41,8 +41,12 @@ import type {
     Project,
     Pull,
     PullDraft,
+    PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewList,
+    ReviewSent,
+    ReviewWork,
     RewindCheck,
     RewindDone,
     RoleInfo,
@@ -222,6 +226,20 @@ export const tauriApi: Api = {
     projectIssue: (project, issue) =>
         invoke<IssueDetail>("project_issue", { project, number: issue }),
     taskIssue: (project, name) => invoke<Issue | null>("task_issue", { project, name }),
+    projectReviewList: (project, kind) =>
+        invoke<ReviewList>("project_review_list", { project, kind }),
+    projectReviewPull: (project, number) =>
+        invoke<PullUnderReview>("project_review_pull", { project, number }),
+    projectReviewHead: (project, number) =>
+        invoke<string>("project_review_head", { project, number }),
+    projectReviewSend: (project, number, review) =>
+        invoke<ReviewSent>("project_review_send", { project, number, review }),
+    projectReviewReply: (project, number, commentId, body) =>
+        invoke<void>("project_review_reply", { project, number, commentId, body }),
+    projectReviewViewed: (project, number, path, viewed) =>
+        invoke<void>("project_review_viewed", { project, number, path, viewed }),
+    projectReviewWork: (project, number) =>
+        invoke<ReviewWork>("project_review_work", { project, number }),
     projectMergeRules: (project) => invoke<MergeRules>("project_merge_rules", { project }),
     taskPullMerge: (project, name, method, when, head) =>
         invoke<MergeReport>("task_pull_merge", { project, name, method, when, head }),
