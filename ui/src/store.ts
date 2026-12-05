@@ -188,6 +188,15 @@ interface State {
     workersShown: number[];
     /** Unfolds the tree of those working for session `sessionId`, or folds it again. */
     toggleWorkersShown(sessionId: number): void;
+    /**
+     * The posted messages each transcript shows whole, by `scrollKey` and then by the message's
+     * item key: every other one shows its first three lines (`MessageFold`). The keys count the
+     * window's own list of events, so a reload, which reads that list again, forgets them all.
+     * In memory only, and forgotten with the session, as its draft is.
+     */
+    openMessages: Record<string, number[]>;
+    /** Shows message `key` of the transcript at `place` whole, or folds it again. */
+    toggleMessage(place: string, key: number): void;
     /** What the new-task box holds and has not sent, per repository by its name; in memory too. */
     newTaskDrafts: Record<string, Draft>;
     /** Changes what the new-task box holds for repository `project`. */
@@ -941,6 +950,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         recalls: without(state.recalls, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
         scrolls: withoutPlaces(state.scrolls, sessionIds),
+        openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
         subView: of(state.subView),
         terminalCommand: of(state.terminalCommand),
@@ -1015,6 +1025,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         recalls: without(state.recalls, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
+        openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
     };
 }
@@ -1100,6 +1111,20 @@ function keptScroll(
 ): Partial<State> {
     const there = state.events[sessionId] !== undefined && findSession(state.projects, sessionId);
     return there ? { scrolls: { ...state.scrolls, [key]: spot } } : {};
+}
+
+/**
+ * `open` with message `key` of the transcript at `place` shown whole if it was folded, or folded
+ * if it was shown whole; a transcript left with none shown whole is dropped.
+ */
+export function withMessageToggled(
+    open: Record<string, number[]>,
+    place: string,
+    key: number,
+): Record<string, number[]> {
+    const { [place]: shown = [], ...rest } = open;
+    const now = toggledId(shown, key);
+    return now.length === 0 ? rest : { ...rest, [place]: now };
 }
 
 /** `recalls` with session `sessionId`'s set to `browsing`, or dropped when that is `null`. */
@@ -1407,6 +1432,9 @@ export const useStore = create<State>((set, get) => ({
     workersShown: [],
     toggleWorkersShown: (sessionId) =>
         set((state) => ({ workersShown: toggledId(state.workersShown, sessionId) })),
+    openMessages: {},
+    toggleMessage: (place, key) =>
+        set((state) => ({ openMessages: withMessageToggled(state.openMessages, place, key) })),
     newTaskDrafts: {},
     editNewTaskDraft: (project, change) =>
         set((state) => ({ newTaskDrafts: withDraft(state.newTaskDrafts, project, change) })),
@@ -2185,7 +2213,15 @@ export function connect(api: Api): () => void {
     const reload = () => {
         const { selectedSessionId, open } = useStore.getState();
         // A turn's end may be among what was missed, and with it the end of its running count.
-        useStore.setState({ events: {}, planRevisions: {}, accountUsages: null, turnTokens: {} });
+        // The messages shown whole are kept by where they stood in the list read again, whose
+        // places can differ: they fold again.
+        useStore.setState({
+            events: {},
+            planRevisions: {},
+            openMessages: {},
+            accountUsages: null,
+            turnTokens: {},
+        });
         readAccountUsage(api);
         readSchedulesIfShown(api);
         readWatchesIfShown(api);
