@@ -10410,8 +10410,24 @@ button.issue-task:focus-visible {
     font-weight: 600;
 }
 
-.issue-comment-said .issues-note {
-    padding: 0;
+/* A comment GitHub hides: in its place, one quiet dashed line saying who, when and why. */
+.dialog .issue-comment-hidden {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.issue-comment-hidden b {
+    font-weight: 600;
+}
+
+.issue-avatar[data-hidden="true"] {
+    color: var(--muted);
 }
 
 /* With too little room for both, the list goes above the issue. */

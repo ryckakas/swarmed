@@ -431,29 +431,34 @@ function IssueHead({ detail }: { detail: IssueDetail }) {
 
 /**
  * One comment: its author as a letter (never a picture, which would be loaded from GitHub), who
- * and when, and what it says; one GitHub hides stays where it was, saying why.
+ * and when, and what it says. One GitHub hides stays where it was, as one quiet dashed line:
+ * who, when, and why it is hidden, never its words.
  */
 function IssueCommentShown({ comment, source }: { comment: IssueComment; source: boolean }) {
     const now = Date.now() / 1000;
     const author = comment.author || "A deleted account";
+    const when = ageOf(comment.created_at, now) ?? comment.created_at;
+    const hidden = comment.hidden !== null;
     return (
         <section
             className="issue-comment"
             aria-label={`Comment by ${comment.author || "a deleted account"}`}
         >
-            <span className="issue-avatar" aria-hidden="true">
+            <span className="issue-avatar" data-hidden={hidden || undefined} aria-hidden="true">
                 {authorLetter(comment.author)}
             </span>
-            <div className="issue-comment-said">
-                <p className="issue-comment-head">
-                    <b>{author}</b> · {ageOf(comment.created_at, now) ?? comment.created_at}
+            {hidden ? (
+                <p className="issue-comment-hidden">
+                    <b>{author}</b> · {when} · Hidden on GitHub as {comment.hidden}
                 </p>
-                {comment.hidden === null ? (
+            ) : (
+                <div className="issue-comment-said">
+                    <p className="issue-comment-head">
+                        <b>{author}</b> · {when}
+                    </p>
                     <Said text={comment.body} source={source} />
-                ) : (
-                    <p className="issues-note">Hidden on GitHub as {comment.hidden}.</p>
-                )}
-            </div>
+                </div>
+            )}
         </section>
     );
 }
