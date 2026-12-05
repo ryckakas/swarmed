@@ -93,7 +93,10 @@
     .pill-dot,
     .session-running-dot,
     .tool-icon,
-    .tool-done-chip svg
+    .tool-done-chip svg,
+    .picker-icon,
+    .new-task-section-icon,
+    .issue-state-icon
 ) {
     zoom: var(--icon-zoom, 1);
 }

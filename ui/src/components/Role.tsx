@@ -23,6 +23,7 @@ export function RoleMenu({
         <Picker
             label={`${words.roleMenu}: what this ${words.session} is for, whose rules its ${words.terms.agent} keeps to${about}`}
             value={value ?? ""}
+            unset={value === null}
             onChange={(chosen) => onChange(roleChosen(chosen))}
             options={roleOptions(roles, value, words)}
         />

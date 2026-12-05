@@ -6752,9 +6752,10 @@ code {
 
 .composer-row {
     display: flex;
-    align-items: center;
+    /* With the options on two lines, Send stays at the end of the last, by what it ends. */
+    align-items: flex-end;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2) var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
 }
 
 /* The terminal that takes the message box's place. */
@@ -7739,7 +7740,49 @@ code {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1);
+}
+
+/* The menus under the box: chips as tall as its icons, their words a size up from the rest. */
+.composer-options :is(.picker, .fast-toggle, .variant-chip) {
+    min-height: max(28px, calc(var(--control-min, 0px) * 0.9));
+    padding-block: 0;
+    /* As wide as what is chosen, not as the longest choice. */
+    field-sizing: content;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 600;
+}
+
+/* Where the work goes stands on the panel's colour, with its icon. */
+.composer-options .place-picker {
+    background-color: var(--panel);
+}
+
+/* The mind is the session's own setting, drawn square like the icons beside it. */
+.composer-options .model-picker {
+    border-radius: 8px;
+    color: var(--muted);
+}
+
+/* No choice made yet, such as no role: dashed and quieter than a choice. */
+.picker[data-unset="true"] {
+    border-style: dashed;
+    color: var(--muted);
+}
+
+/* What stands apart at the end of the row, beside Send: on the new-task screen the mind and its
+   effort, unframed until pointed at, which changes only their colour. */
+.composer-end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: auto;
+}
+
+.composer-end :is(.picker, .icon-picker):not(:hover, :focus-visible, :focus-within) {
+    border-color: transparent;
 }
 
 .option-label {
@@ -7979,6 +8022,33 @@ code {
     color: var(--text);
 }
 
+/* A menu with an icon at its start (`Picker`'s `icon`), laid over the room the menu leaves it. */
+.picker-icon-holder {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+}
+
+.picker-icon {
+    position: absolute;
+    top: 50%;
+    left: var(--space-2);
+    width: 14px;
+    height: 14px;
+    translate: 0 -50%;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+    pointer-events: none;
+}
+
+.picker-icon-holder .picker {
+    padding-left: calc(var(--space-2) + 14px * var(--icon-zoom, 1) + var(--space-1));
+}
+
 /* A button that sits among the menus and looks like them, without a menu's chevron. */
 .picker-plain {
     padding-right: var(--space-2);
@@ -8141,11 +8211,11 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 24px;
+    width: 28px;
+    height: 28px;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 8px;
     background: none;
     color: var(--muted);
 }
@@ -8222,8 +8292,8 @@ code {
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     border: 1px solid var(--line);
     border-radius: 50%;
     background: var(--raised);
@@ -8285,25 +8355,284 @@ code {
     stroke-linejoin: round;
 }
 
-/* New task: the same box, in the middle of an otherwise empty window. */
+/*
+ * New task: the same box, near the top of an otherwise empty window, with ways to start under
+ * it. At the top, what arrives later below it (the issues, the sessions) moves nothing above.
+ */
 
 .new-task {
     flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.new-task-column {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: var(--space-4);
-    /* Wide enough for every picker under the box to sit in one row. */
-    width: min(112ch, 100% - 2 * var(--space-8));
+    gap: var(--space-6);
+    /* Wide enough for most pickers under the box to sit in one row; the rest wrap. */
+    width: min(112ch, 100% - 2 * var(--space-6));
     margin: 0 auto;
-    /* Sits a little above the middle, where the eye rests. */
-    padding-bottom: 12vh;
+    padding: calc(2 * var(--space-8)) 0 var(--space-8);
 }
 
 .new-task h1 {
+    color: var(--bright);
     font-size: var(--text-xl);
     font-weight: 650;
     letter-spacing: -0.01em;
+}
+
+/* The box, the line under it, and the saved prompts, close together. */
+.new-task-compose {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-compose textarea {
+    min-height: calc(3 * 1.55em);
+    padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+/* Near the top of the window, the lists a sign opens go down from the box, over what is under it. */
+.new-task .slash-menu {
+    top: calc(100% + var(--space-1));
+    bottom: auto;
+}
+
+/* The user's saved prompts, by name, under the line that says what sending does. */
+.prompt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-left: var(--space-4);
+}
+
+.prompt-chips-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip,
+.prompt-chips-more {
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.8));
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.prompt-chip {
+    font-family: var(--font-mono);
+}
+
+.prompt-chip:hover,
+.prompt-chip:focus-visible {
+    border-color: var(--faint);
+}
+
+.prompt-chips-more {
+    border-color: transparent;
+    color: var(--muted);
+}
+
+.prompt-chips-more:hover,
+.prompt-chips-more:focus-visible {
+    color: var(--text);
+}
+
+/* The repository's issues and the sessions to go back to, side by side where there is room. */
+.new-task-more {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 34ch), 1fr));
+    gap: var(--space-4);
+}
+
+.new-task-section {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.new-task-section-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-section-head h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.new-task-section-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--muted);
+}
+
+.new-task-section-icon[data-tone="moss"] {
+    color: var(--moss);
+}
+
+.new-task-section-icon .issue-dot {
+    fill: currentcolor;
+}
+
+.new-task-section-all {
+    flex: none;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-section-all:hover,
+.new-task-section-all:focus-visible {
+    text-decoration: underline;
+}
+
+.new-task-section-note {
+    margin: 0;
+    color: var(--faint);
+    font-size: var(--text-sm);
+}
+
+.new-task-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+}
+
+.new-task-item {
+    min-height: var(--row-min, 0);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+}
+
+.new-task-item:first-child {
+    border-top: 0;
+}
+
+.new-task-item:hover,
+.new-task-item:focus-visible {
+    background: var(--raised);
+}
+
+.new-task-item-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.new-task-item-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* A session to go back to: its mark, its title over where it is, its status in words. */
+.new-task-item-session {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.new-task-item-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.new-task-item-session .new-task-item-title,
+.new-task-item-place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.new-task-item-place {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.new-task-item-status {
+    flex: none;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.new-task-item-session[data-kind="waiting"] {
+    background: var(--pollen-wash);
+}
+
+.new-task-item-session[data-kind="waiting"]:hover,
+.new-task-item-session[data-kind="waiting"]:focus-visible {
+    background: color-mix(in srgb, var(--pollen) 22%, transparent);
+}
+
+.new-task-item-session[data-kind="waiting"] .new-task-item-status {
+    color: var(--pollen);
+}
+
+.new-task-item-session[data-kind="unread"] .new-task-item-status {
+    color: var(--fresh);
+}
+
+.new-task-item-session[data-kind="working"] .new-task-item-status {
+    color: var(--busy);
+}
+
+.new-task-item-session[data-kind="errored"] .new-task-item-status {
+    color: var(--clay);
+}
+
+/* The keys that matter here, at the screen's foot. */
+.new-task-keys {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
 }
 
 .agent-notice {
@@ -8796,74 +9125,189 @@ code {
     display: flex;
     flex-direction: column;
     border-right: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--dusk);
+}
+
+/* How many the list holds, beside the heading. */
+.issues-count {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
 }
 
 .issues-filters {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
-    border-bottom: 1px solid var(--line);
 }
 
+/* The search box, with a magnifier in it. */
 .issues-search {
-    flex: 1 1 18ch;
-    min-width: 0;
-    padding: 4px var(--space-2);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: max(32px, var(--control-min, 0px));
+    padding: 0 var(--space-3);
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--dusk);
-    color: var(--text);
-    font: inherit;
+    background: var(--raised);
 }
 
+.issues-search:focus-within {
+    border-color: var(--faint);
+}
+
+.issues-search svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+.issues-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    outline: none;
+}
+
+.issues-search input::placeholder {
+    color: var(--faint);
+}
+
+/* Whose issues, and open or closed ones: apart at either end, on two lines if need be. */
+.issues-choices {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1);
+}
+
+/* The list is never dimmed while GitHub is asked again: the dialog's head says so instead. */
 .issues-list {
     flex: 1;
     min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     margin: 0;
-    padding: var(--space-2);
+    padding: 0 var(--space-2) var(--space-2);
     overflow-y: auto;
     list-style: none;
 }
 
-.issues-list[aria-busy="true"] {
-    opacity: 0.7;
+/* An issue of the list, and the tasks started for it beside it. */
+.issue-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    border-radius: 8px;
+}
+
+.issue-item:hover,
+.issue-item:focus-within {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+}
+
+.issue-item[data-current="true"] {
+    background: var(--raised);
+    box-shadow: inset 2px 0 0 var(--focus);
 }
 
 .issue-row {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    width: 100%;
-    padding: 6px var(--space-2);
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2);
     border: 0;
-    border-radius: 6px;
+    border-radius: 8px;
     background: none;
     color: var(--text);
     font: inherit;
     text-align: left;
 }
 
-.issue-row:hover,
-.issue-row:focus-visible {
-    background: color-mix(in srgb, var(--line) 60%, transparent);
+.issue-state-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: var(--moss);
 }
 
-.issue-row[aria-current="true"] {
-    background: var(--line);
+.issue-state-icon .issue-dot {
+    fill: currentcolor;
+}
+
+.issue-state-icon[data-state="closed"] {
+    color: var(--faint);
+}
+
+.issue-row-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
 }
 
 .issue-row-title {
+    font-weight: 600;
     overflow-wrap: anywhere;
 }
 
+.issue-row[aria-current="true"] .issue-row-title {
+    color: var(--bright);
+}
+
 .issue-row-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
     color: var(--muted);
     font-size: var(--text-xs);
+}
+
+/* A task started for the issue, by its name: a press opens it. */
+.issue-task {
+    flex: none;
+    max-width: 16ch;
+    margin: var(--space-2) var(--space-2) 0 0;
+    padding: 1px var(--space-2);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+button.issue-task:hover,
+button.issue-task:focus-visible {
+    border-color: var(--faint);
+    color: var(--text);
 }
 
 .dialog .issues-note {
@@ -8875,39 +9319,90 @@ code {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
-    padding: var(--space-3) var(--space-6) var(--space-4);
 }
 
-.issues-detail .issues-note {
-    padding: 0;
+.issues-detail > .issues-note {
+    padding: var(--space-6);
 }
 
+/* The issue picked: its head over a line, then what it says, then its comments. */
 .issue-detail-head {
     display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-6) var(--space-4);
+    border-bottom: 1px solid var(--line);
 }
 
 .issue-detail-title {
-    flex: 1;
-    min-width: 0;
     margin: 0;
-    font-size: var(--text-md);
+    color: var(--bright);
+    font-size: var(--text-lg);
     font-weight: 650;
+    line-height: 1.25;
     overflow-wrap: anywhere;
 }
 
-.issue-detail-head .changes-refresh {
-    flex: none;
+.issue-detail-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.issue-detail-links {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-left: auto;
+}
+
+.issue-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sky);
+    font: inherit;
+    font-weight: 600;
+}
+
+.issue-link:hover,
+.issue-link:focus-visible {
+    text-decoration: underline;
+}
+
+.issue-link svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* Said above an issue that drawing it leaves something out of. */
 .dialog .issue-left-out {
-    margin: var(--space-3) 0;
+    margin: var(--space-4) var(--space-6) 0;
     padding: var(--space-1) var(--space-2);
     border-left: 2px solid var(--sand);
     background: color-mix(in srgb, var(--sand) 12%, transparent);
     font-size: var(--text-sm);
+}
+
+.issue-body {
+    padding: var(--space-4) var(--space-6);
+    font-size: var(--text-md);
+    line-height: 1.55;
+}
+
+.issue-body > .issues-note {
+    padding: 0;
 }
 
 /* An issue's text as written, which an agent reads: kept whole, wrapped, and selectable. */
@@ -8916,7 +9411,7 @@ code {
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--panel);
+    background: var(--dusk);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     line-height: 1.5;
@@ -8925,20 +9420,65 @@ code {
     user-select: text;
 }
 
-.issue-detail .issue-row-line {
-    margin-top: var(--space-1);
+.issue-comments {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0 var(--space-6) var(--space-6);
 }
 
+.dialog .issue-comments-said {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* A comment: its author's letter, then what it says in a box of its own. */
 .issue-comment {
-    margin-top: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--line);
+    display: flex;
+    gap: var(--space-3);
+}
+
+.issue-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    /* Sized by its letter, so it grows with the text in every layout. */
+    width: 2.2em;
+    height: 2.2em;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--lilac);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.issue-comment-said {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
 }
 
 .dialog .issue-comment-head {
     margin: 0;
     color: var(--muted);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
+}
+
+.issue-comment-head b {
+    color: var(--lilac);
+    font-weight: 600;
+}
+
+.issue-comment-said .issues-note {
+    padding: 0;
 }
 
 /* With too little room for both, the list goes above the issue. */

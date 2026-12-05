@@ -154,8 +154,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 ## From issue to pull request
 
-- **Start a task from a GitHub issue,** read with its comments, and the pull request Swarmed
-  writes closes it. See [Issues](configuration.md#issues).
+- **Start a task from a GitHub issue,** read with its comments, or from the latest ones New task
+  lists under its box, and the pull request Swarmed writes closes it. See
+  [Issues](configuration.md#issues).
 - **The task panel.** The task's diff, comments on lines sent back to the agent, its files, a
   commit whose message the agent writes, push, and a pull request whose title and description
   are written for you, with its checks by workflow, a build matrix as tiles.
@@ -205,8 +206,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [The custom layout](configuration.md#the-custom-layout) and
   [Your own stylesheet](configuration.md#your-own-stylesheet).
 - **Your own setup.** The terminal and the status line, buttons that send a prompt or run a
-  command, saved prompts, rules for every agent, notes on a repository and a task, and keyboard
-  shortcuts. See [Settings](configuration.md#settings).
+  command, saved prompts (after a `/`, and as chips under New task's box), rules for every agent,
+  notes on a repository and a task, and keyboard shortcuts. See
+  [Settings](configuration.md#settings).
 - **By hand, in files, or by an agent.** Change them in the app, in their files or with
   `swarmed`, or ask an agent: it changes the looks at once, apart from your stylesheet, which
   only you change, and proposes rules, environments and commands for your yes.

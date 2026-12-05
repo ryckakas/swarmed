@@ -131,9 +131,12 @@ export function newTaskPlace(
     };
 }
 
-/** What the new-task view says in its box and under it: for a task, or for a chat. */
+/**
+ * What the new-task view says in its box and under it, and what its Send button is called to a
+ * screen reader: for a task, or for a chat.
+ */
 export function newTaskSays(words: Words, repository: Project | null) {
     return repository
-        ? { placeholder: words.describeTask, hint: words.newTaskHint }
-        : { placeholder: words.describeChat, hint: words.newChatHint };
+        ? { placeholder: words.describeTask, hint: words.newTaskHint, send: words.startTask }
+        : { placeholder: words.describeChat, hint: words.newChatHint, send: `New ${words.chat}` };
 }

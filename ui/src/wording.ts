@@ -228,6 +228,11 @@ export interface Words {
     /** What a chat is, and starting a task in a repository that carries on from one. */
     chat: string;
     carryOn: string;
+    /**
+     * The heading of the sessions the new-task screen offers to go back to: not "Carry on",
+     * which is moving a chat into a repository.
+     */
+    pickUp: string;
     /** The picker that runs a new task's prompt on another agent too. */
     alsoRunOn: string;
     /** A task set up with no environment: the repository's own setup. */
@@ -461,6 +466,7 @@ const PLAIN: Words = {
     chats: "General",
     chat: "chat",
     carryOn: "Carry on in a repository",
+    pickUp: "Pick up where you left off",
     alsoRunOn: "Also run on…",
     ownSetup: "Repository's own setup",
     readingChanges: "Reading the changes…",

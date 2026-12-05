@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type {
     AgentInfo,
@@ -34,13 +34,15 @@ import {
     OWN_SETUP,
 } from "../environments";
 import { githubOf } from "../githubMentions";
+import type { IssueLink } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
+import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { removedWhileSetUp } from "../removal";
 import { type PullLink, pullTaskBase } from "../reviewing";
 import { heldSaid, roleHolds } from "../roles";
 import { githubRead, NO_DRAFT } from "../sending";
-import { sentOn } from "../slash";
+import { firstPlaceholder, sentOn } from "../slash";
 import { hookKey, useStore } from "../store";
 import { taskNameForPrompt, taskNameFrom, uniqueTaskName } from "../tree";
 import { useWords } from "../useWords";
@@ -48,11 +50,12 @@ import type { Words } from "../wording";
 import { capitalized, wordsFor } from "../wording";
 import { AgentNotice } from "./AgentNotice";
 import { Autocomplete } from "./Autocomplete";
-import { ComposerBox } from "./ComposerBox";
+import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { Incubating } from "./Incubating";
 import { ModePicker } from "./ModePicker";
+import { NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
 import {
     CLAUDE,
     modelChoices,
@@ -131,6 +134,10 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const from = startBranch(pull, branchAsked(repository, branch, NEW_BRANCH));
     const name = uniqueTaskName(taskBase(pull, from, prompt) || "task", taken);
     const canSend = prompt.trim() !== "" && creating === null;
+    const chooseAgent = (value: string) => {
+        setAgentId(value);
+        setModel("");
+    };
 
     const send = async () => {
         if (!canSend) {
@@ -179,93 +186,164 @@ export function NewTask({ projects }: { projects: Project[] }) {
         }
     };
 
+    const prompts = usePromptChoice(prompt);
+
     return (
         <div className="new-task">
-            <h1>{words.newTask}</h1>
-            <ComposerBox
-                value={prompt}
-                onChange={(text) => editNewTaskDraft(home, { text })}
-                files={files}
-                onFiles={(added) => editNewTaskDraft(home, { files: added })}
-                images={images}
-                onImages={(added) => editNewTaskDraft(home, { images: added })}
-                onSend={() => void send()}
-                canSend={canSend}
-                placeholder={says.placeholder}
-                disabled={creating !== null}
-                autoFocus
-                commands={commands}
-                mentionFrom={{ project: home }}
-                githubFrom={repository?.name}
-            >
-                {issue && (
-                    <button
-                        type="button"
-                        className="variant-chip issue-chip"
-                        title={`Started for issue #${issue.number}: ${issue.title}. Press to start it for no issue.`}
-                        onClick={() => linkIssue(home, null)}
+            <div className="new-task-column">
+                <h1>{words.newTask}</h1>
+                <div className="new-task-compose">
+                    <ComposerBox
+                        handle={prompts.box}
+                        value={prompt}
+                        onChange={(text) => editNewTaskDraft(home, { text })}
+                        files={files}
+                        onFiles={(added) => editNewTaskDraft(home, { files: added })}
+                        images={images}
+                        onImages={(added) => editNewTaskDraft(home, { images: added })}
+                        onSend={() => void send()}
+                        canSend={canSend}
+                        sendLabel={says.send}
+                        placeholder={says.placeholder}
+                        disabled={creating !== null}
+                        autoFocus
+                        commands={commands}
+                        mentionFrom={{ project: home }}
+                        githubFrom={repository?.name}
                     >
-                        For issue #{issue.number} ×
-                    </button>
-                )}
-                <PullChip pull={pull} onRemove={() => linkPull(home, null)} />
-                <Picker
-                    label={words.repository}
-                    value={home}
-                    onChange={(value) => {
-                        setChosen(value);
-                        setBranch(NEW_BRANCH);
-                    }}
-                    options={repositoryChoices(projects, words.noRepository)}
-                />
-                {repository && (
-                    <RepositoryPickers
-                        branchOffered={pull === null}
-                        branch={branch}
-                        onBranch={setBranch}
-                        branches={branches}
-                        environments={environments}
-                        environment={environment}
-                        onEnvironment={(name) => setPicked({ ...picked, [repository.name]: name })}
-                    />
-                )}
-                <ModePicker
-                    value={roleHolds(role, roles) ?? supervision}
-                    agentId={agentId}
-                    onChange={setSupervision}
-                    held={heldSaid(role, roles, words)}
-                />
-                <RoleMenu value={role} onChange={setRole} />
-                <AgentPickers
-                    agents={agents}
-                    agentId={agentId}
-                    model={model}
-                    onAgent={(value) => {
-                        setAgentId(value);
-                        setModel("");
-                    }}
-                    onModel={setModel}
-                    effort={effort}
-                    onEffort={setEffort}
-                    fast={fast}
-                    onFast={setFast}
-                />
-                <Variants
-                    offered={variantsOffered(branch, pull)}
-                    agents={agents}
-                    first={{ agent: agentId, model }}
-                    variants={variants}
-                    onChange={setVariants}
-                />
-            </ComposerBox>
-            <AgentNotice agentId={agentId} />
-            <ForkNote pull={pull} />
-            <p className="new-task-note" aria-live="polite">
-                {creating !== null && <Incubating />}
-                {note(creating, prompt, hookLine, says.hint, words)}
-            </p>
+                        <IssueChip issue={issue} onRemove={() => linkIssue(home, null)} />
+                        <PullChip pull={pull} onRemove={() => linkPull(home, null)} />
+                        <PlacePicker
+                            projects={projects}
+                            home={home}
+                            chat={repository === null}
+                            onChange={(value) => {
+                                setChosen(value);
+                                setBranch(NEW_BRANCH);
+                            }}
+                        />
+                        {repository && (
+                            <RepositoryPickers
+                                branchOffered={pull === null}
+                                branch={branch}
+                                onBranch={setBranch}
+                                branches={branches}
+                                environments={environments}
+                                environment={environment}
+                                onEnvironment={(name) =>
+                                    setPicked({ ...picked, [repository.name]: name })
+                                }
+                            />
+                        )}
+                        <ModePicker
+                            value={roleHolds(role, roles) ?? supervision}
+                            agentId={agentId}
+                            onChange={setSupervision}
+                            held={heldSaid(role, roles, words)}
+                        />
+                        <AgentPicker agents={agents} agentId={agentId} onAgent={chooseAgent} />
+                        <RoleMenu value={role} onChange={setRole} />
+                        <Variants
+                            offered={variantsOffered(branch, pull)}
+                            agents={agents}
+                            first={{ agent: agentId, model }}
+                            variants={variants}
+                            onChange={setVariants}
+                        />
+                        {/* The mind and how hard it thinks, apart at the end, beside Send. */}
+                        <span className="composer-end">
+                            <MindPickers
+                                agents={agents}
+                                agentId={agentId}
+                                model={model}
+                                onModel={setModel}
+                                effort={effort}
+                                onEffort={setEffort}
+                                fast={fast}
+                                onFast={setFast}
+                            />
+                        </span>
+                    </ComposerBox>
+                    <AgentNotice agentId={agentId} />
+                    <ForkNote pull={pull} />
+                    <p className="new-task-note" aria-live="polite">
+                        {creating !== null && <Incubating />}
+                        {note(creating, prompt, hookLine, says.hint, words)}
+                    </p>
+                    <PromptChips templates={prompts.templates} onChoose={prompts.choose} />
+                </div>
+                <div className="new-task-more">
+                    {repository && <RepositoryIssues project={repository.name} />}
+                    <PickUp projects={projects} />
+                </div>
+                <NewTaskKeys chat={repository === null} />
+            </div>
         </div>
     );
+}
+
+/** The issue a new task is for, with a way to start it for none. */
+function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): void }) {
+    if (issue === null) {
+        return null;
+    }
+    return (
+        <button
+            type="button"
+            className="variant-chip issue-chip"
+            title={`Started for issue #${issue.number}: ${issue.title}. Press to start it for no issue.`}
+            onClick={onRemove}
+        >
+            For issue #{issue.number} ×
+        </button>
+    );
+}
+
+/**
+ * Choosing a saved prompt from its chip under the box: it goes in as the `/` list puts it there,
+ * its first place to fill in selected, with what was typed kept under it (`withChosenPrompt`).
+ */
+function usePromptChoice(prompt: string) {
+    const box = useRef<ComposerHandle>(null);
+    const templates = useStore((state) => state.templates);
+    const choose = (text: string) =>
+        box.current?.put(withChosenPrompt(prompt, templates, text), firstPlaceholder(text));
+    return { box, templates, choose };
+}
+
+/** Where the new task goes: a repository, or none for a chat, each with its icon. */
+function PlacePicker(props: {
+    projects: Project[];
+    home: string;
+    chat: boolean;
+    onChange(home: string): void;
+}) {
+    const words = useWords();
+    return (
+        <Picker
+            label={words.repository}
+            value={props.home}
+            onChange={props.onChange}
+            options={repositoryChoices(props.projects, words.noRepository)}
+            icon={props.chat ? <ChatPaths /> : <RepositoryPaths />}
+            className="place-picker"
+        />
+    );
+}
+
+/** A repository: a bound book with a marker, as the sidebar draws one. */
+function RepositoryPaths() {
+    return (
+        <>
+            <path d="M4.5 1.8h8v9.4h-8a1.6 1.6 0 0 0 0 3.2h8v-3.2" />
+            <path d="M4.5 1.8a1.6 1.6 0 0 0-1.6 1.6v9.4M6.5 4.6h3.5" />
+        </>
+    );
+}
+
+/** A chat, which has no repository: a speech bubble, as the sidebar draws one. */
+function ChatPaths() {
+    return <path d="M2.5 3.5h11v7.2H7l-3.2 2.6v-2.6H2.5z" />;
 }
 
 /**
@@ -531,6 +609,7 @@ function Variants({ offered, agents, first, variants, onChange }: VariantsProps)
             {choices.length > 0 && (
                 <Picker
                     label={`Also run on another ${words.terms.agent} or ${words.terms.model}`}
+                    unset={true}
                     value=""
                     onChange={(key) => key && onChange([...variants, variantFrom(key)])}
                     options={[
@@ -593,25 +672,44 @@ export function setupFor(
 
 /** The agent menu, shown only when there is a choice, and the models of the chosen agent. */
 export function AgentPickers(props: AgentPickersProps) {
+    return (
+        <>
+            <AgentPicker agents={props.agents} agentId={props.agentId} onAgent={props.onAgent} />
+            <MindPickers {...props} />
+        </>
+    );
+}
+
+/** The menu of agents to run on, shown only when there is more than one. */
+function AgentPicker(props: { agents: AgentInfo[]; agentId: string; onAgent(id: string): void }) {
     const words = useWords();
-    const { agents, agentId, model, onAgent, onModel, effort, onEffort } = props;
+    if (props.agents.length < 2) {
+        return null;
+    }
+    return (
+        <Picker
+            label={capitalized(words.terms.agent)}
+            value={props.agentId}
+            onChange={props.onAgent}
+            options={props.agents.map((candidate) => [candidate.id, candidate.name])}
+        />
+    );
+}
+
+/** The models of the chosen agent, how hard it thinks where it takes that, and its fast mode. */
+function MindPickers(props: Omit<AgentPickersProps, "onAgent">) {
+    const words = useWords();
+    const { agents, agentId, model, onModel, effort, onEffort } = props;
     const agent = agents.find((candidate) => candidate.id === agentId);
     const usual = useEffortDefault(agentId, model || null);
     return (
         <>
-            {agents.length > 1 && (
-                <Picker
-                    label={capitalized(words.terms.agent)}
-                    value={agentId}
-                    onChange={onAgent}
-                    options={agents.map((candidate) => [candidate.id, candidate.name])}
-                />
-            )}
             <Picker
                 label={capitalized(words.terms.model)}
                 value={model}
                 onChange={onModel}
                 options={modelChoices(agent, null, words)}
+                className="model-picker"
             />
             {takesEffort(agentId) && (
                 <EffortPicker value={effort} applied={usual} onChange={onEffort} />
