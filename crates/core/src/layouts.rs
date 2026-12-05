@@ -175,6 +175,102 @@ impl SidebarLevels {
     }
 }
 
+/// The colours of the status line's badges in one form of the app, each as `#rrggbb`.
+///
+/// One for every badge, one for each built-in piece, one for each of a script's values in turn,
+/// and what the badges are drawn on.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatusColours {
+    /// The text of every badge the layout gives no colour of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<String>,
+    /// What every badge is drawn on, in place of the panel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// The branch the worktree is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The files changed; what they added and removed stays in moss and clay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<String>,
+    /// The model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// How full the context window is, in moss unless given, and in clay once nearly full.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// What the session has cost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
+    /// The agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The worktree's folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// How long the running turn has worked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+    /// The tokens of the running turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<String>,
+    /// A status line script's first value, and its sixth, and so on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_1: Option<String>,
+    /// A script's second value, and its seventh.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_2: Option<String>,
+    /// A script's third value, and its eighth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_3: Option<String>,
+    /// A script's fourth value, and its ninth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_4: Option<String>,
+    /// A script's fifth value, and its tenth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_5: Option<String>,
+}
+
+impl StatusColours {
+    /// Each colour of text the form can give, by its name in the file.
+    fn inks(&self) -> [(&'static str, Option<&String>); 15] {
+        [
+            ("colour", self.colour.as_ref()),
+            ("branch", self.branch.as_ref()),
+            ("changes", self.changes.as_ref()),
+            ("model", self.model.as_ref()),
+            ("context", self.context.as_ref()),
+            ("cost", self.cost.as_ref()),
+            ("agent", self.agent.as_ref()),
+            ("worktree", self.worktree.as_ref()),
+            ("duration", self.duration.as_ref()),
+            ("tokens", self.tokens.as_ref()),
+            ("script_1", self.script_1.as_ref()),
+            ("script_2", self.script_2.as_ref()),
+            ("script_3", self.script_3.as_ref()),
+            ("script_4", self.script_4.as_ref()),
+            ("script_5", self.script_5.as_ref()),
+        ]
+    }
+}
+
+/// How the status line under the message box draws its badges. What it leaves out is drawn as
+/// the app draws it: each badge in the muted text on the panel, the context left in moss.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StatusLine {
+    /// Whether each badge's background takes a little of the badge's own colour.
+    #[serde(skip_serializing_if = "is_default")]
+    pub tinted: bool,
+    /// Its colours in the dark form of the app.
+    #[serde(skip_serializing_if = "is_default")]
+    pub dark: StatusColours,
+    /// Its colours in the light form of the app.
+    #[serde(skip_serializing_if = "is_default")]
+    pub light: StatusColours,
+}
+
 /// Whether `value` is its type's default, which is left out when a layout is written.
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
@@ -212,6 +308,9 @@ pub struct CustomLayout {
     /// The sidebar's levels, each drawn on its own.
     #[serde(skip_serializing_if = "is_default")]
     pub sidebar: SidebarLevels,
+    /// The status line's badges.
+    #[serde(skip_serializing_if = "is_default")]
+    pub status_line: StatusLine,
     /// Colours for the dark form of the app.
     #[serde(
         skip_serializing_if = "BTreeMap::is_empty",
@@ -373,6 +472,7 @@ impl CustomLayout {
         check_colours("dark", &self.dark)?;
         check_colours("light", &self.light)?;
         check_levels(&self.sidebar, &self.dark, &self.light)?;
+        check_status_line(&self.status_line, &self.dark, &self.light)?;
         Ok(self)
     }
 }
@@ -560,15 +660,8 @@ fn check_level(
     panel: Option<&String>,
     tenths: u32,
 ) -> Result<()> {
-    let read = |part: &str, value: Option<&str>| {
-        value
-            .map(|value| {
-                rgb(value).ok_or_else(|| refused(format!("`{at}.{part}` is a colour like #1b1e26")))
-            })
-            .transpose()
-    };
-    let ink = read("colour", colours.colour.as_deref())?;
-    let background = read("background", colours.background.as_deref())?;
+    let ink = read_colour(&format!("{at}.colour"), colours.colour.as_ref())?;
+    let background = read_colour(&format!("{at}.background"), colours.background.as_ref())?;
     let Some(ink) = ink else {
         return match background {
             None => Ok(()),
@@ -595,6 +688,139 @@ fn check_level(
     Err(refused(format!(
         "`{at}.colour` cannot be read on {named}: their contrast has to be at least {} to 1",
         ratio(tenths)
+    )))
+}
+
+/// The colour given at `at`, if one is given; refused if what is given is no colour.
+fn read_colour(at: &str, value: Option<&String>) -> Result<Option<[u8; 3]>> {
+    value
+        .map(|value| rgb(value).ok_or_else(|| refused(format!("`{at}` is a colour like #1b1e26"))))
+        .transpose()
+}
+
+/// How much of its own colour a tinted badge's background takes, in percent: the share the
+/// window mixes in (`STATUS_TINT` in `customLayout.ts`).
+const TINT: u32 = 13;
+
+/// `colour` mixed into `under` by `share` percent, as CSS `color-mix(in srgb, …)` mixes them.
+fn mixed(colour: [u8; 3], under: [u8; 3], share: u32) -> [u8; 3] {
+    let part = |at: usize| {
+        let mix = (u32::from(colour[at]) * share + u32::from(under[at]) * (100 - share) + 50) / 100;
+        u8::try_from(mix).unwrap_or(u8::MAX)
+    };
+    [part(0), part(1), part(2)]
+}
+
+/// A colour by where the layout gives it, as a refusal names it, and as it is drawn.
+type Named = (String, [u8; 3]);
+
+/// Checks the colours of the status line's badges in both forms of the app.
+fn check_status_line(line: &StatusLine, dark: &Colours, light: &Colours) -> Result<()> {
+    let tint = if line.tinted { TINT } else { 0 };
+    let forms = [("dark", &line.dark, dark), ("light", &line.light, light)];
+    for (form, colours, palette) in forms {
+        check_badges(form, colours, palette, tint)?;
+    }
+    Ok(())
+}
+
+/// That each colour of text the status line gives in `form` stands out from the badge it is
+/// written on: the line's own background, or the form's `panel` where it gives none, tinted
+/// with the badge's colour while the badges are tinted.
+///
+/// As with a level of the sidebar, a colour needs what it is drawn on beside it, and a
+/// background the colour drawn on it. Only on the line's own background are the form's moss
+/// and clay checked too, where it gives them: a layout without a status line is checked as
+/// before, so no layout saved by an earlier version is refused now.
+fn check_badges(form: &str, colours: &StatusColours, palette: &Colours, tint: u32) -> Result<()> {
+    let at = format!("status_line.{form}");
+    let background = read_colour(&format!("{at}.background"), colours.background.as_ref())?;
+    let mut inks: Vec<Named> = Vec::new();
+    for (name, value) in colours.inks() {
+        let name = format!("{at}.{name}");
+        if let Some(ink) = read_colour(&name, value)? {
+            inks.push((name, ink));
+        }
+    }
+    if background.is_some() && colours.colour.is_none() {
+        return Err(refused(format!(
+            "`{at}` gives a background, so it has to give its `colour` as well"
+        )));
+    }
+    if inks.is_empty() {
+        return Ok(());
+    }
+    let panel = || {
+        let panel = palette.get(&Colour::Panel).and_then(|panel| rgb(panel))?;
+        Some((format!("{form}.panel"), panel))
+    };
+    let Some(under) = background
+        .map(|b| (format!("{at}.background"), b))
+        .or_else(panel)
+    else {
+        return Err(refused(format!(
+            "`{at}` gives a colour, so it has to give its `background` as well, or `{form}` its \
+             `panel`"
+        )));
+    };
+    let mut writings: Vec<(Named, Named)> =
+        inks.into_iter().map(|ink| (ink.clone(), ink)).collect();
+    if background.is_some() {
+        writings.extend(figures(form, colours, palette));
+    }
+    for (ink, tone) in &writings {
+        check_writing(ink, tone, &under, tint)?;
+    }
+    Ok(())
+}
+
+/// The form's moss and clay where it gives them, each with the colour of the badge it is
+/// written on: the context left is moss unless the line colours it and clay once nearly full,
+/// and what a change added and removed is moss and clay on the changes' badge.
+fn figures(form: &str, colours: &StatusColours, palette: &Colours) -> Vec<(Named, Named)> {
+    let given = |colour: Colour| {
+        let value = rgb(palette.get(&colour)?)?;
+        Some((format!("{form}.{}", name_of(colour)), value))
+    };
+    let own = |name: &str, value: Option<&String>| {
+        Some((format!("status_line.{form}.{name}"), rgb(value?)?))
+    };
+    let (moss, clay) = (given(Colour::Moss), given(Colour::Clay));
+    let context = own("context", colours.context.as_ref());
+    let changes =
+        own("changes", colours.changes.as_ref()).or_else(|| own("colour", colours.colour.as_ref()));
+    let bare = if context.is_none() {
+        moss.clone()
+    } else {
+        None
+    };
+    let context = context.or_else(|| moss.clone());
+    [
+        (bare.clone(), bare),
+        (clay.clone(), context),
+        (moss, changes.clone()),
+        (clay, changes),
+    ]
+    .into_iter()
+    .filter_map(|(ink, tone)| Some((ink?, tone?)))
+    .collect()
+}
+
+/// That `ink` stands out from the badge it is written on: `under`, tinted with `tone` by `tint`
+/// percent.
+fn check_writing(ink: &Named, tone: &Named, under: &Named, tint: u32) -> Result<()> {
+    if stands_out(ink.1, mixed(tone.1, under.1, tint), TEXT_CONTRAST) {
+        return Ok(());
+    }
+    let on = if tint == 0 {
+        format!("`{}`", under.0)
+    } else {
+        format!("`{}` tinted with `{}`", under.0, tone.0)
+    };
+    Err(refused(format!(
+        "`{}` cannot be read on {on}: their contrast has to be at least {} to 1",
+        ink.0,
+        ratio(TEXT_CONTRAST)
     )))
 }
 
@@ -670,6 +896,7 @@ pub fn layout_schema() -> Value {
             "font": font("A font installed on this machine for the app's text, by family name."),
             "mono_font": font("A font installed on this machine for code and the terminal."),
             "sidebar": sidebar_schema(),
+            "status_line": status_line_schema(),
             "dark": colours("dark"),
             "light": colours("light"),
         },
@@ -715,6 +942,56 @@ fn sidebar_schema() -> Value {
             "task": level("A task's name, in the mono font on its band. Classic 11px, senior 14px; weight 600; text."),
             "session": level("A session's row. Classic 13px, senior 16px; weight 400; text, muted while idle. A colour given is used whatever the session is doing; one waiting on you or with an answer you have not read is still drawn heavier."),
             "sub_agent": level("A sub-agent at work, under its session. Classic 13px, senior 16px; weight 400; muted."),
+        },
+    })
+}
+
+/// The part of the schema that colours the status line's badges.
+fn status_line_schema() -> Value {
+    let forms = |form: &str| {
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "description": format!("The badges' colours in the {form} form, each #rrggbb."),
+            "properties": {
+                "colour": colour("The text of every badge given no colour of its own. Muted unless given."),
+                "background": colour("What every badge is drawn on. The panel unless given."),
+                "branch": colour("The branch."),
+                "changes": colour("The files changed. What they added and removed stays in moss and clay."),
+                "model": colour("The model."),
+                "context": colour("The context window. Moss unless given; clay once nearly full."),
+                "cost": colour("What the session cost."),
+                "agent": colour("The agent."),
+                "worktree": colour("The worktree."),
+                "duration": colour("Time worked."),
+                "tokens": colour("The running turn's tokens. Faint unless given, or a colour given."),
+                "script_1": colour("A status line script's first value, and its sixth, and so on."),
+                "script_2": colour("A script's second value, and its seventh."),
+                "script_3": colour("A script's third value, and its eighth."),
+                "script_4": colour("A script's fourth value, and its ninth."),
+                "script_5": colour("A script's fifth value, and its tenth."),
+            },
+        })
+    };
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The badges of the status line under the message box. What is left out \
+            is drawn as the app draws it: muted text on the panel, the context left in moss. A \
+            colour has to stand out by 4.5 to 1 from the badge it is written on: the line's \
+            background, or the form's panel where it gives none, and one of the two has to be \
+            given. A background needs a colour beside it, and on it the form's moss and clay, \
+            where given, have to stand out too.",
+        "properties": {
+            "tinted": {
+                "type": "boolean",
+                "description": format!(
+                    "Whether each badge's background takes {TINT}% of the badge's own colour. \
+                     Off unless given."
+                ),
+            },
+            "dark": forms("dark"),
+            "light": forms("light"),
         },
     })
 }
@@ -1011,6 +1288,112 @@ mod tests {
         assert!(why(&loud).contains("at least 4.5 to 1"));
     }
 
+    /// The status line's colours before 0.4.20, in the dusk palette, as the docs give them.
+    const OLD_STATUS_LINE: &str = r##"{
+      "status_line": {
+        "tinted": true,
+        "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
+          "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a" },
+        "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
+          "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00" }
+      }
+    }"##;
+
+    #[test]
+    fn the_status_line_is_read_and_written_without_what_it_leaves_out() {
+        let layout = CustomLayout::parse(OLD_STATUS_LINE).expect("reads");
+        assert!(layout.status_line.tinted);
+        assert_eq!(layout.status_line.light.model.as_deref(), Some("#1f5fd1"));
+        let text = r##"{ "status_line": { "tinted": false, "light": {},
+            "dark": { "colour": "#a0a6b4", "background": "#20242e", "script_2": "#c4a7e7" } } }"##;
+        let written = serde_json::to_value(CustomLayout::parse(text).expect("reads"));
+        let expected = json!({ "base": "classic", "text": {}, "status_line": {
+            "dark": { "colour": "#a0a6b4", "background": "#20242e", "script_2": "#c4a7e7" } } });
+        assert_eq!(written.expect("writes"), expected);
+        let (_, unknown) =
+            CustomLayout::read(r##"{ "status_line": { "dark": { "glow": "#ffffff" } } }"##)
+                .expect("reads");
+        assert_eq!(unknown, ["status_line.dark.glow"]);
+    }
+
+    #[test]
+    fn a_badge_of_the_status_line_is_refused_with_the_reason() {
+        let line = |inner: &str| why(&format!("{{ \"status_line\": {{ {inner} }} }}"));
+        assert_eq!(
+            line(r#""dark": { "branch": "lilac" }"#),
+            "`status_line.dark.branch` is a colour like #1b1e26"
+        );
+        assert_eq!(
+            line(r##""dark": { "branch": "#c4a7e7" }"##),
+            "`status_line.dark` gives a colour, so it has to give its `background` as well, or \
+             `dark` its `panel`"
+        );
+        assert_eq!(
+            line(r##""light": { "background": "#ffffff" }"##),
+            "`status_line.light` gives a background, so it has to give its `colour` as well"
+        );
+        assert_eq!(
+            line(
+                r##""light": { "colour": "#000000", "background": "#ffffff", "cost": "#eeeeee" }"##
+            ),
+            "`status_line.light.cost` cannot be read on `status_line.light.background`: their \
+             contrast has to be at least 4.5 to 1"
+        );
+        assert!(line(r#""tinted": "yes""#).contains("invalid type"));
+    }
+
+    #[test]
+    fn a_badge_is_read_on_the_panel_and_on_its_own_tint() {
+        let on_panel = |model: &str| {
+            format!(
+                "{{ \"dark\": {{ \"dusk\": \"#101010\", \"text\": \"#f0f0f0\", \
+                 \"panel\": \"#202020\" }}, \"status_line\": {{ \"dark\": \
+                 {{ \"model\": \"{model}\" }} }} }}"
+            )
+        };
+        assert!(CustomLayout::parse(&on_panel("#8fb4ff")).is_ok());
+        assert_eq!(
+            why(&on_panel("#303030")),
+            "`status_line.dark.model` cannot be read on `dark.panel`: their contrast has to be at \
+             least 4.5 to 1"
+        );
+        // Just readable on white, and no longer once its badge takes a little of its colour.
+        let grey = r##"{ "status_line": { "light":
+            { "colour": "#000000", "background": "#ffffff", "branch": "#767676" } } }"##;
+        assert!(CustomLayout::parse(grey).is_ok());
+        let tinted = grey.replace("\"light\"", "\"tinted\": true, \"light\"");
+        assert_eq!(
+            why(&tinted),
+            "`status_line.light.branch` cannot be read on `status_line.light.background` tinted \
+             with `status_line.light.branch`: their contrast has to be at least 4.5 to 1"
+        );
+        assert_eq!(mixed([255, 255, 255], [0, 0, 0], TINT), [33, 33, 33]);
+        assert_eq!(mixed([10, 20, 30], [40, 50, 60], 0), [40, 50, 60]);
+    }
+
+    #[test]
+    fn moss_and_clay_are_read_on_the_status_lines_own_background() {
+        let own =
+            r##""status_line": { "light": { "colour": "#000000", "background": "#ffffff" } }"##;
+        let with = |palette: &str| why(&format!("{{ \"light\": {{ {palette} }}, {own} }}"));
+        assert_eq!(
+            with(r##""moss": "#a0d0a0""##),
+            "`light.moss` cannot be read on `status_line.light.background`: their contrast has to \
+             be at least 4.5 to 1"
+        );
+        assert!(with(r##""clay": "#ffcccc""##).contains("`light.clay` cannot be read"));
+        // Moss writes no context the line colours itself, but clay still does once it is nearly
+        // full, and both write what a change added and removed.
+        let context = r##"{ "light": { "moss": "#2c7443", "clay": "#b03c2a" }, "status_line":
+            { "light": { "colour": "#000000", "background": "#ffffff", "context": "#000000" } } }"##;
+        assert!(CustomLayout::parse(context).is_ok());
+        // On the palette's panel they are checked as before, which is not at all: a layout kept
+        // by an older Swarmed is not refused for them now.
+        let panel = r##"{ "light": { "dusk": "#ffffff", "text": "#000000", "panel": "#ffffff",
+            "moss": "#a0d0a0" }, "status_line": { "light": { "branch": "#000000" } } }"##;
+        assert!(CustomLayout::parse(panel).is_ok());
+    }
+
     #[test]
     fn the_schema_names_every_field_the_layout_has() {
         let schema = layout_schema();
@@ -1051,6 +1434,28 @@ mod tests {
                 CustomLayout::parse(&text)
                     .map_or_else(|e| !e.to_string().contains("unknown"), |_| true)
             );
+        }
+    }
+
+    #[test]
+    fn the_schema_names_every_colour_of_the_status_line() {
+        let schema = layout_schema();
+        let full = r##"{ "status_line": { "tinted": true, "dark": { "colour": "#a0a6b4",
+            "background": "#20242e", "branch": "#c4a7e7", "changes": "#c4a7e7",
+            "model": "#c4a7e7", "context": "#c4a7e7", "cost": "#c4a7e7", "agent": "#c4a7e7",
+            "worktree": "#c4a7e7", "duration": "#c4a7e7", "tokens": "#c4a7e7",
+            "script_1": "#c4a7e7", "script_2": "#c4a7e7", "script_3": "#c4a7e7",
+            "script_4": "#c4a7e7", "script_5": "#c4a7e7" } } }"##;
+        let layout = serde_json::to_value(CustomLayout::parse(full).expect("reads")).expect("json");
+        assert!(schema["properties"].get("status_line").is_some());
+        let status = &schema["properties"]["status_line"]["properties"];
+        for field in layout["status_line"].as_object().expect("a line").keys() {
+            assert!(status.get(field).is_some(), "{field}");
+        }
+        let badges = layout["status_line"]["dark"].as_object().expect("colours");
+        assert_eq!(badges.len(), 16);
+        for field in badges.keys() {
+            assert!(status["dark"]["properties"].get(field).is_some(), "{field}");
         }
     }
 }
