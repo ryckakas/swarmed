@@ -109,6 +109,12 @@ export function kindFigures(items: CleanupItem[]): {
     };
 }
 
+/** A kind's figures on one line, as its dialog's head says them: "2 · 1.4 GB", or "3". */
+export function kindFiguresSaid(items: CleanupItem[]): string {
+    const { count, size } = kindFigures(items);
+    return size === null ? count : `${count} · ${size}`;
+}
+
 /**
  * How much a clean-up of every kind could free at most: the measured items' sizes added up.
  * Snapshots may share some of it with worktrees, so it is an upper bound.

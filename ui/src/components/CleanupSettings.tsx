@@ -11,6 +11,7 @@ import {
     itemProgress,
     itemTitle,
     kindFigures,
+    kindFiguresSaid,
     kindWording,
     runProblem,
     runSaid,
@@ -212,6 +213,7 @@ function CleanupDialog({ kind, items, onClose }: DialogProps) {
     return (
         <Dialog
             title={title}
+            badge={<span className="cleanup-badge">{kindFiguresSaid(items)}</span>}
             size="medium"
             onClose={onClose}
             problem={followed?.ended ? runProblem(followed) : null}

@@ -11,6 +11,7 @@ import {
     itemTitle,
     keptNote,
     kindFigures,
+    kindFiguresSaid,
     kindWording,
     laterRun,
     refusedRun,
@@ -58,6 +59,14 @@ describe("kindFigures", () => {
             size: "1.2 MB",
             unmeasured: "1 not measured",
         });
+    });
+});
+
+describe("kindFiguresSaid", () => {
+    it("says a kind's count and size on one line, the size only where there is one", () => {
+        const sized = [item("a", { bytes: 1_200_000_000 }), item("b", { bytes: 200_000_000 })];
+        expect(kindFiguresSaid(sized)).toBe("2 · 1.4 GB");
+        expect(kindFiguresSaid([item("a"), item("b"), item("c")])).toBe("3");
     });
 });
 

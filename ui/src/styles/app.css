@@ -12922,6 +12922,13 @@ kbd {
     font-weight: 600;
 }
 
+/* How many a clean-up's dialog lists and their size, in its head. */
+.cleanup-badge {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
 .cleanup-ask:not(:disabled) {
     color: var(--clay);
 }
