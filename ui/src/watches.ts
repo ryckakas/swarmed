@@ -91,20 +91,6 @@ export function labelLookedFor(looksFor: WatchFor): string | null {
 }
 
 /**
- * What a label's pill says by its colour: what the label means where it is a common one (a bug
- * clay, an enhancement sky, a good first issue moss), outlined for any other. GitHub's own
- * colours for it are never shown.
- */
-export function labelTone(label: string): "clay" | "sky" | "moss" | "outline" {
-    const meaning: Record<string, "clay" | "sky" | "moss"> = {
-        bug: "clay",
-        enhancement: "sky",
-        "good first issue": "moss",
-    };
-    return meaning[label.trim().toLowerCase()] ?? "outline";
-}
-
-/**
  * A prompt cut where its places are, in order, to draw each place apart: read as the core reads
  * them (`placesIn`), from each `{{` to the first `}}` after it, each part as written.
  */

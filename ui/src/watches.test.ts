@@ -4,7 +4,6 @@ import type { SessionSetup, Watch } from "./api/types";
 import {
     keptWatchChoice,
     labelLookedFor,
-    labelTone,
     lookingForSaid,
     lookSaid,
     newWatchForm,
@@ -142,13 +141,6 @@ describe("a watch's label and prompt, drawn", () => {
         expect(labelLookedFor({ kind: "issues", label: " bug " })).toBe("bug");
         expect(labelLookedFor({ kind: "issues", label: "  " })).toBeNull();
         expect(labelLookedFor({ kind: "pulls" })).toBeNull();
-    });
-
-    it("colours a label by what it means, and any other outlined", () => {
-        expect(labelTone("bug")).toBe("clay");
-        expect(labelTone("Enhancement")).toBe("sky");
-        expect(labelTone("good first issue")).toBe("moss");
-        expect(labelTone("needs-triage")).toBe("outline");
     });
 
     it("cuts a prompt where its places are, each part as written", () => {

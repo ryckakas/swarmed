@@ -1,10 +1,10 @@
 import { api } from "../api";
 import type { Watch, WatchRun } from "../api/types";
+import { labelTone } from "../issues";
 import { useStore } from "../store";
 import {
     itemSaid,
     labelLookedFor,
-    labelTone,
     lookingForSaid,
     lookSaid,
     promptParts,
