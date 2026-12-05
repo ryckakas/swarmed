@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentInfo, AgentSetup, Settings } from "../api/types";
+import { guideModelFor } from "../guide";
 import { namingModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
@@ -67,7 +68,52 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                     <NamingModel agent={agent} settings={settings} />
                 </div>
             ))}
+            <GuideWriter agents={agents} settings={settings} />
         </section>
+    );
+}
+
+/**
+ * Who writes a pull request's guide: an agent and its model, whatever session is on screen. It
+ * decides what a guide costs, so agents cannot change it. An agent chosen starts on the model
+ * `guideModelFor` gives it: Sonnet for Claude Code, its own default for any other.
+ */
+function GuideWriter({ agents, settings }: { agents: AgentInfo[]; settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const { guide_agent: agentId, guide_model: model } = settings;
+    const agent = agents.find((one) => one.id === agentId);
+    const agentChoices = agents.map((one): [string, string] => [one.id, one.name]);
+    // One no longer set up is still shown, as chosen, until another is picked.
+    const choices: [string, string][] = agent
+        ? agentChoices
+        : [...agentChoices, [agentId, agentId]];
+    return (
+        <Row
+            label={`${capitalized(words.terms.pullRequest)} guides`}
+            hint={`Who writes a guided reading of a ${words.terms.pullRequest}, from its diff and its own text alone, with no tools. A larger ${words.terms.model} reads a large diff better, and costs more.`}
+        >
+            <div className="guide-writer">
+                <Picker
+                    label="Guide writer"
+                    value={agentId}
+                    onChange={(id) =>
+                        void change(api, { guide_agent: id, guide_model: guideModelFor(id) })
+                    }
+                    options={choices}
+                />
+                <Picker
+                    label="Guide writer's model"
+                    value={model}
+                    onChange={(chosen) => void change(api, { guide_model: chosen })}
+                    options={
+                        agent
+                            ? namingModelChoices(agent, model || undefined)
+                            : [["", "Its default"]]
+                    }
+                />
+            </div>
+        </Row>
     );
 }
 

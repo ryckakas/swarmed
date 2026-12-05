@@ -24,9 +24,9 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, ContextCategory, HelperHeard, HelperLaunch, McpServerInfo,
-    NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS, RemoteState, SessionSpec, Supervision,
-    UsageLimit,
+    COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard,
+    HelperLaunch, McpServerInfo, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
+    RemoteState, SessionSpec, Supervision, UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -105,7 +105,22 @@ impl ClaudeNamer {
         apply_auth(&mut command, &Auth::Subscription);
         command
     }
+
+    /// The call that writes a guide: as [`ClaudeNamer::asking`], with what it is written from
+    /// to come on its standard input and only a short prompt among its arguments. A pull
+    /// request's diff can be far longer than one argument may be (128 KiB on Linux); Claude
+    /// Code reads up to 10 MB from its standard input.
+    fn guide_command(&self, model: Option<&str>) -> Command {
+        let mut command = self.asking(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, model);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        command
+    }
 }
+
+/// What the call that writes a guide is asked in its arguments; the pull request comes on its
+/// standard input.
+const GUIDE_PROMPT: &str = "Write the guided reading of the pull request given on standard \
+                            input, as your instructions say.";
 
 impl Namer for ClaudeNamer {
     fn name(&self, prompt: String, model: Option<String>) -> Naming {
@@ -122,11 +137,37 @@ impl Namer for ClaudeNamer {
         let command = self.asking(PULL_INSTRUCTIONS, &branch, Some(WRITING_MODEL));
         Box::pin(answer(command, COMMIT_TIMEOUT))
     }
+
+    fn guide(&self, pull: String, model: Option<String>) -> Naming {
+        let command = self.guide_command(model.as_deref());
+        Box::pin(answer_to(command, pull, GUIDE_TIMEOUT))
+    }
 }
 
 /// What `command` printed, if it ended well within `limit`.
 async fn answer(mut command: Command, limit: Duration) -> Option<String> {
     let output = tokio::time::timeout(limit, command.output()).await;
+    let output = output.ok()?.ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// What `command` printed when given `input` on its standard input, if it ended well within
+/// `limit`. The input is written while the output is read, so that a program that answers
+/// before it has read everything is heard rather than waited on.
+async fn answer_to(mut command: Command, input: String, limit: Duration) -> Option<String> {
+    let mut child = command.spawn().ok()?;
+    let stdin = child.stdin.take();
+    let writing = async move {
+        if let Some(mut stdin) = stdin {
+            // One that stopped reading fails on its own, and says nothing worth keeping.
+            stdin.write_all(input.as_bytes()).await.ok();
+        }
+    };
+    let output = tokio::time::timeout(limit, async move {
+        let ((), output) = tokio::join!(writing, child.wait_with_output());
+        output
+    })
+    .await;
     let output = output.ok()?.ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -1913,6 +1954,51 @@ mod tests {
             "{line}"
         );
         assert_eq!(args.last().map(String::as_str), Some("fix the login"));
+    }
+
+    #[test]
+    fn a_guide_is_asked_for_with_no_tools_and_the_pull_request_on_standard_input() {
+        let namer = ClaudeNamer::default();
+        let command = namer.guide_command(Some("sonnet"));
+        let args: Vec<_> = command
+            .as_std()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let line = args.join(" ");
+        assert!(line.starts_with("-p --model sonnet"), "{line}");
+        let tools = args.iter().position(|arg| arg == "--tools");
+        assert_eq!(
+            tools.and_then(|at| args.get(at + 1)).map(String::as_str),
+            Some("")
+        );
+        assert!(
+            line.contains("--setting-sources  --strict-mcp-config"),
+            "{line}"
+        );
+        assert!(line.contains("--no-session-persistence"), "{line}");
+        let prompt = args.iter().position(|arg| arg == "--system-prompt");
+        let told = prompt.and_then(|at| args.get(at + 1)).map(String::as_str);
+        assert_eq!(told, Some(GUIDE_INSTRUCTIONS));
+        // Only the short prompt is an argument: the pull request goes on standard input.
+        assert_eq!(args.last().map(String::as_str), Some(GUIDE_PROMPT));
+        let open = namer.guide_command(None);
+        assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
+    }
+
+    #[tokio::test]
+    async fn what_a_guide_is_written_from_goes_whole_on_standard_input() {
+        // Longer than one argument may be on Linux.
+        let pull = "diff --git a/a b/a\n".repeat(20_000);
+        let mut cat = Command::new("cat");
+        cat.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let answer = answer_to(cat, pull.clone(), Duration::from_secs(10)).await;
+        assert_eq!(answer.as_deref(), Some(pull.as_str()));
+        let failing = Command::new("false");
+        assert_eq!(
+            answer_to(failing, pull, Duration::from_secs(10)).await,
+            None
+        );
     }
 
     #[test]

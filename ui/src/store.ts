@@ -7,6 +7,7 @@ import type {
     CleanupKind,
     CleanupRun,
     CustomLayout,
+    Guide,
     Issue,
     NoteTarget,
     Project,
@@ -24,6 +25,7 @@ import type {
     UpdateState,
     Watch,
 } from "./api/types";
+import { problemOf } from "./branchPrefix";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
 import { CLAUDE } from "./claude";
@@ -31,6 +33,15 @@ import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
 import { withElementToken } from "./elements";
+import {
+    type GuideHeld,
+    type GuideProblem,
+    NOTHING_HELD,
+    readTaken,
+    stepWithin,
+    writeDone,
+    writingStarted,
+} from "./guide";
 import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
@@ -44,6 +55,7 @@ import type { Browsing } from "./recall";
 import { type ReviewComment, withComment } from "./review";
 import {
     draftEmpty,
+    draftKey,
     emptyDraft,
     FIRST_VIEW,
     type PullLink,
@@ -232,6 +244,27 @@ interface State {
     editReviewDraft(key: string, head: string, edit: (draft: ReviewDraft) => ReviewDraft): void;
     /** Drops a pull request's draft. */
     clearReviewDraft(key: string): void;
+    /**
+     * Each pull request's guide as the window holds it, by `draftKey`: the one kept, and
+     * whether one is being written. In memory only; the core keeps the guide itself.
+     */
+    guides: Record<string, GuideHeld>;
+    /** Reads the guide kept for a pull request, unless one is written meanwhile. */
+    readGuide(api: Api, project: string, number: number): Promise<void>;
+    /**
+     * Has a guide written for a pull request, in place of the one kept once it is, and starts
+     * it at its first step. What was kept stays shown meanwhile; a refusal is held in its words.
+     */
+    writeGuide(api: Api, project: string, number: number): Promise<void>;
+    /** The step each pull request's guide is at, by `draftKey`; the first if none. In memory. */
+    guideAt: Record<string, number>;
+    /** Goes `by` steps on in a pull request's guide of `count` steps, stopping at its ends. */
+    stepGuide(key: string, by: number, count: number): void;
+    /**
+     * Puts `message` into the box of a new chat, after what is typed there, and shows it, for
+     * the user to read and send: nothing is sent by itself.
+     */
+    startChatWith(message: string): void;
     /** The pull request the new task of each repository is for, by the repository's name. */
     newTaskPulls: Record<string, PullLink>;
     /** Says which pull request the new task of repository `project` is for; `null` for none. */
@@ -1086,6 +1119,8 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
+        guides: draftsListed(state.guides, projects),
+        guideAt: draftsListed(state.guideAt, projects),
         reviewing: reviewingListed(state.reviewing, projects),
         foldedTasks: stillListed(
             foldedWhenSnoozed(emptied, snoozedBefore, { projects, now }),
@@ -1221,11 +1256,81 @@ function startedFromPull(state: State, project: string, link: PullLink): Partial
     };
 }
 
-/** The pull requests' drafts of the repositories still listed only. */
-function draftsListed(
-    drafts: Record<string, ReviewDraft>,
-    projects: Project[],
-): Record<string, ReviewDraft> {
+/** The step each guide is at, with `key`'s `by` steps on, inside its `count`; the first is not kept. */
+function withGuideStep(
+    at: Record<string, number>,
+    key: string,
+    by: number,
+    count: number,
+): Record<string, number> {
+    const now = stepWithin((at[key] ?? 0) + by, count);
+    return withEntry(at, key, now === 0 ? null : now);
+}
+
+/** The guides held with `key`'s changed by `edit`, from nothing held if it was not read. */
+function withGuideHeld(
+    guides: Record<string, GuideHeld>,
+    key: string,
+    edit: (held: GuideHeld) => GuideHeld,
+): Record<string, GuideHeld> {
+    return { ...guides, [key]: edit(guides[key] ?? NOTHING_HELD) };
+}
+
+/** Reads the guide kept for pull request `number`, taken only if none was written meanwhile. */
+async function readGuideOf(api: Api, project: string, number: number) {
+    const key = draftKey(project, number);
+    const asked = useStore.getState().guides[key]?.writes ?? 0;
+    let read: Pick<GuideHeld, "guide" | "problem"> | Pick<GuideHeld, "problem">;
+    try {
+        read = { guide: await api.projectReviewGuide(project, number), problem: null };
+    } catch (error) {
+        read = { problem: { reading: true, said: problemOf(error) } };
+    }
+    useStore.setState((state) =>
+        readTaken(state.guides[key], asked)
+            ? { guides: withGuideHeld(state.guides, key, (held) => ({ ...held, ...read })) }
+            : {},
+    );
+}
+
+/** Has a guide written for pull request `number`, unless one is being written already. */
+async function writeGuideOf(api: Api, project: string, number: number) {
+    const key = draftKey(project, number);
+    if (useStore.getState().guides[key]?.writing) {
+        return;
+    }
+    const done = (written: { guide: Guide } | { problem: GuideProblem }) =>
+        useStore.setState((state) => ({
+            guides: withGuideHeld(state.guides, key, (held) => writeDone(held, written)),
+            // A guide written anew starts at its first step.
+            guideAt: "guide" in written ? without(state.guideAt, [key]) : state.guideAt,
+        }));
+    useStore.setState((state) => ({ guides: withGuideHeld(state.guides, key, writingStarted) }));
+    try {
+        done({ guide: await api.projectReviewGuideWrite(project, number) });
+    } catch (error) {
+        done({ problem: { reading: false, said: problemOf(error) } });
+    }
+}
+
+/** What putting a message into a new chat's box changes: the new-task view, for a chat. */
+function chatStartedWith(state: State, message: string): Partial<State> {
+    const draft = state.newTaskDrafts[CHATS] ?? NO_DRAFT;
+    return {
+        newTaskDrafts: withDraft(state.newTaskDrafts, CHATS, {
+            text: withMessage(draft.text, message),
+        }),
+        selectedSessionId: null,
+        reviewing: null,
+        draftProject: CHATS,
+    };
+}
+
+/**
+ * What is kept of pull requests by `draftKey` (drafts, guides, the step each guide is at), of
+ * the repositories still listed only.
+ */
+function draftsListed<T>(drafts: Record<string, T>, projects: Project[]): Record<string, T> {
     const listed = new Set(projects.map((project) => project.name));
     const kept = (key: string) => listed.has(projectOfDraft(key));
     if (Object.keys(drafts).every(kept)) {
@@ -1469,6 +1574,13 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ reviewDrafts: withReviewDraft(state.reviewDrafts, key, head, edit) })),
     clearReviewDraft: (key) =>
         set((state) => ({ reviewDrafts: without(state.reviewDrafts, [key]) })),
+    guides: {},
+    readGuide: (api, project, number) => readGuideOf(api, project, number),
+    writeGuide: (api, project, number) => writeGuideOf(api, project, number),
+    guideAt: {},
+    stepGuide: (key, by, count) =>
+        set((state) => ({ guideAt: withGuideStep(state.guideAt, key, by, count) })),
+    startChatWith: (message) => set((state) => chatStartedWith(state, message)),
     newTaskPulls: {},
     linkPull: (project, link) =>
         set((state) => ({ newTaskPulls: withEntry(state.newTaskPulls, project, link) })),

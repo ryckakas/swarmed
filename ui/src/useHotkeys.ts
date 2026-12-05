@@ -12,9 +12,11 @@ import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
 import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
+import { guideSteps } from "./guide";
 import { type HotkeyId, matchHotkey, stepThrough } from "./hotkeys";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
+import { draftKey } from "./reviewing";
 import { awakeSessions, snoozed } from "./snooze";
 import { useStore } from "./store";
 import { toItems } from "./transcript";
@@ -150,6 +152,28 @@ function pickElement() {
     }
 }
 
+/**
+ * The guide of the pull request on screen, by its `draftKey`, and how many steps it has: only
+ * while its Guide tab is shown, and a guide is there to step through.
+ */
+function guideShown(): { key: string; count: number } | null {
+    const { reviewing, reviewViews, guides } = useStore.getState();
+    const view = reviewing === null ? undefined : reviewViews[reviewing.project];
+    if (reviewing === null || view?.tab !== "guide" || view.picked === null) {
+        return null;
+    }
+    const key = draftKey(reviewing.project, view.picked);
+    const guide = guides[key]?.guide;
+    return guide ? { key, count: guideSteps(guide).length } : null;
+}
+
+function stepGuideShown(by: number) {
+    const shown = guideShown();
+    if (shown) {
+        useStore.getState().stepGuide(shown.key, by, shown.count);
+    }
+}
+
 /** What each shortcut does. Those that act on a session do nothing when none is open. */
 const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     "new-task": () => useStore.getState().startNew(),
@@ -210,6 +234,8 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             showReviews(project);
         }
     },
+    "guide-next": () => stepGuideShown(1),
+    "guide-back": () => stepGuideShown(-1),
     "toggle-status": () => useStore.getState().toggleStatus(),
     settings: () => useStore.getState().showSettings(!useStore.getState().settingsOpen),
     shortcuts: showShortcuts,
@@ -233,6 +259,19 @@ const OVER_A_DIALOG = new Set<HotkeyId>(["settings", "text-larger", "text-smalle
 
 const ANSWERS = new Set<HotkeyId>(["allow", "deny"]);
 
+/** Shortcuts that step through a pull request's guide, and act only while one is shown. */
+const GUIDE_STEPS = new Set<HotkeyId>(["guide-next", "guide-back"]);
+
+/**
+ * Whether a guide's shortcut has a guide to step through: one on screen, and the keyboard not
+ * in a field, where a comment being written would go with its step.
+ */
+function guideStepsHere(event: KeyboardEvent): boolean {
+    const field =
+        event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
+    return !field && guideShown() !== null;
+}
+
 /** Shortcuts the message box acts on itself, where what is typed is: left to it here. */
 const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
@@ -253,6 +292,10 @@ export function useHotkeys() {
         const onKeyDown = (event: KeyboardEvent) => {
             const id = matchHotkey(event);
             if (!forTheWindow(id, event)) {
+                return;
+            }
+            // Without a guide on screen, these keys keep what they mean elsewhere.
+            if (GUIDE_STEPS.has(id) && !guideStepsHere(event)) {
                 return;
             }
             if (ANSWERS.has(id)) {

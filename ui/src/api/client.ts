@@ -32,6 +32,7 @@ import type {
     FileListing,
     GitHubItem,
     GitHubItems,
+    Guide,
     HookOutput,
     Issue,
     IssueDetail,
@@ -474,6 +475,17 @@ export interface Api {
     ): Promise<void>;
     /** What working on a pull request starts from: its branch, and a task on it, if any. Reads only. */
     projectReviewWork(project: string, number: number): Promise<ReviewWork>;
+    /**
+     * The guide kept for a pull request, whatever head it was written on; `null` for none. Asks
+     * GitHub nothing.
+     */
+    projectReviewGuide(project: string, number: number): Promise<Guide | null>;
+    /**
+     * Has the agent of the settings (`guide_agent`, `guide_model`) write a guide of a pull
+     * request from its diff and its own text, with no tools and no worktree; checks it, keeps it
+     * in place of the one before, and returns it. Rejects with why it could not be written.
+     */
+    projectReviewGuideWrite(project: string, number: number): Promise<Guide>;
     /** What a repository allows for merging its pull requests. GitHub is asked once per run. */
     projectMergeRules(project: string): Promise<MergeRules>;
     /**

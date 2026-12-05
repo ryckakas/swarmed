@@ -712,6 +712,7 @@ impl Core {
         self.schedules_changed();
         self.watches_changed();
         self.forget_notes(name)?;
+        self.forget_guides(name)?;
         self.forget_snapshots(name)?;
         forget_file(&self.paths.project_environments(name))?;
         forget_file(&self.paths.project_actions(name))?;

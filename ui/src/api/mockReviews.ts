@@ -9,11 +9,23 @@
 // yours, and fsum is not on GitHub, so every list is empty and says why. A review whose
 // summary holds `moved` finds the head moved, once per pull request, as if its author pushed
 // meanwhile. Sending, replying and Viewed change the sample as GitHub would.
+//
+// Guides (`guides.rs`): #92 has one kept from the start, with a file that did not fit under the
+// limit and the cut said. #433, #434 and #412 have none until Write a guide, which takes
+// `WRITES_IN` and writes it on the head as it is then, by the agent and model of the settings:
+// #433's has a stop to look closely at, a lockfile among the mechanical changes and a file not
+// covered; #412's a stop whose every place the core dropped, drawn with its words alone. A
+// guide written before a `moved` review is out of date once the pull request is read again;
+// one written after it, while the window still shows the head before, has the pull request
+// read again. #93's cannot be written, since GitHub would not give its diff, and says so.
 
 import type { Api } from "./client";
 import type {
     Check,
     ConversationItem,
+    Guide,
+    GuideStop,
+    GuideWriter,
     Project,
     PullUnderReview,
     ReviewList,
@@ -23,6 +35,7 @@ import type {
     ReviewThread,
     ReviewToSend,
     ReviewWork,
+    Settings,
     Task,
     Verdict,
 } from "./types";
@@ -32,6 +45,9 @@ const YOU = "you";
 
 /** How long the sample's `gh` takes to answer, in milliseconds. */
 const ANSWERS_IN = 350;
+
+/** How long the sample's agent takes to write a guide, in milliseconds. */
+export const WRITES_IN = 1_500;
 
 const HOUR = 3_600_000;
 
@@ -113,6 +129,22 @@ index 0000000..56bfa32
 +});
 `;
 
+/** What #433 changed in the lockfile: a mechanical change, which its guide groups as one. */
+const LOCK_DIFF = `diff --git a/package-lock.json b/package-lock.json
+index 5d1e2f3..8a9b0c1 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1912,6 +1912,6 @@
+     "node_modules/vitest": {
+-      "version": "3.2.3",
+-      "resolved": "https://registry.npmjs.org/vitest/-/vitest-3.2.3.tgz",
++      "version": "3.2.4",
++      "resolved": "https://registry.npmjs.org/vitest/-/vitest-3.2.4.tgz",
+       "dev": true,
+       "license": "MIT",
+       "dependencies": {
+`;
+
 const README_DIFF = `diff --git a/README.md b/README.md
 index 07f9cbf..fdfd960 100644
 --- a/README.md
@@ -126,6 +158,39 @@ index 07f9cbf..fdfd960 100644
 -Run it with \`npm run dev\`, then open the page it prints.
 +Run it with \`npm run dev\`, then open the address it prints.
 `;
+
+const THRESHOLD_DIFF = `diff --git a/src/threshold.ts b/src/threshold.ts
+index 3a4b5c6..7d8e9f0 100644
+--- a/src/threshold.ts
++++ b/src/threshold.ts
+@@ -1,5 +1,9 @@
+ import type { Config } from "./config";
+ 
+-export function thresholdFor(config: Config): number {
+-    return config.threshold;
++/** The threshold for a file: its folder's, the nearest one up, or the repository's. */
++export function thresholdFor(config: Config, path: string): number {
++    const folders = Object.keys(config.folders ?? {}).filter((f) => path.startsWith(f + "/"));
++    // The longest folder that holds the file is the nearest one.
++    const nearest = folders.sort((a, b) => b.length - a.length)[0];
++    return nearest === undefined ? config.threshold : (config.folders?.[nearest] ?? 0);
+ }
+`;
+
+/** A snapshot too large for a guide to read, as #92's guide says. */
+const SNAPSHOT_DIFF = [
+    "diff --git a/test/__snapshots__/folders.test.ts.snap b/test/__snapshots__/folders.test.ts.snap",
+    "new file mode 100644",
+    "index 0000000..9f8e7d6",
+    "--- /dev/null",
+    "+++ b/test/__snapshots__/folders.test.ts.snap",
+    "@@ -0,0 +1,400 @@",
+    ...Array.from(
+        { length: 400 },
+        (_, at) => `+  "src/rules/r${at + 1}.ts": { "depth": ${at % 7}, "threshold": 4 },`,
+    ),
+    "",
+].join("\n");
 
 const LOGIN_DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
 index ec7161b..96c29d0 100644
@@ -250,6 +315,7 @@ function storefront(): SamplePull[] {
                 { path: "src/cart/discount.ts", additions: 9, deletions: 5, viewed: "unviewed" },
                 { path: "src/cart/quantity.ts", additions: 2, deletions: 1, viewed: "viewed" },
                 { path: "test/cart.test.ts", additions: 14, deletions: 0, viewed: "unviewed" },
+                { path: "package-lock.json", additions: 2, deletions: 2, viewed: "unviewed" },
             ],
             threads: [
                 thread("T_total", { path: "src/cart/discount.ts", line: 12, side: "right" }, [
@@ -304,7 +370,7 @@ function storefront(): SamplePull[] {
                     comment("kim", "Could these use the cart in `test/fixtures.ts`?", 20),
                 ]),
             ],
-            diff: CART_DIFF,
+            diff: CART_DIFF + LOCK_DIFF,
             diff_refused: null,
             cut: null,
             requested: true,
@@ -406,8 +472,20 @@ function bonsaiLint(): SamplePull[] {
             head_oid: "b0b0b0b092000000000000000000000000000001",
             review: "review_required",
             commits: [{ oid: "b0b0b0b", headline: "Read a threshold per folder", author: "kim" }],
-            files: [{ path: "README.md", additions: 2, deletions: 2, viewed: "unviewed" }],
-            diff: README_DIFF.replaceAll("Storefront", "bonsai-lint"),
+            files: [
+                { path: "README.md", additions: 2, deletions: 2, viewed: "unviewed" },
+                { path: "src/threshold.ts", additions: 6, deletions: 2, viewed: "unviewed" },
+                {
+                    path: "test/__snapshots__/folders.test.ts.snap",
+                    additions: 400,
+                    deletions: 0,
+                    viewed: "unviewed",
+                },
+            ],
+            diff:
+                README_DIFF.replaceAll("Storefront", "bonsai-lint") +
+                THRESHOLD_DIFF +
+                SNAPSHOT_DIFF,
             requested: true,
             updated_at: hoursAgo(30),
         },
@@ -432,6 +510,124 @@ function bonsaiLint(): SamplePull[] {
             updated_at: hoursAgo(50),
         },
     ];
+}
+
+/** What the sample's agent writes of a pull request: what a guide holds beside its head. */
+type GuideText = Pick<Guide, "stops" | "mechanical" | "not_covered" | "unread" | "cut">;
+
+function stopAt(
+    title: string,
+    why: string,
+    places: GuideStop["places"],
+    look_closely = false,
+): GuideStop {
+    return { title, why, look_closely, places };
+}
+
+const DISCOUNT = "src/cart/discount.ts";
+
+/** The guides the sample's agent writes, by `<repository>#<number>`. */
+const GUIDE_TEXTS: Record<string, GuideText> = {
+    "storefront#433": {
+        stops: [
+            stopAt(
+                "Codes are looked up in any case, and no code changes nothing",
+                "Start here. `applyDiscount` now takes `null` for no code, and upper-cases a code before it looks it up in `DISCOUNTS`. `findDiscount` is gone: anything else that called it no longer builds.",
+                [{ path: DISCOUNT, lines: { from: 4, to: 8 } }],
+            ),
+            stopAt(
+                "A discount can be a percent, and the total stops at zero",
+                "`amountOf` works a percent out from the total, and the total is held at zero.\n\nNothing rounds a percent to cents, and a review asks about gift cards: whether either matters is for a maintainer to say.",
+                [
+                    { path: DISCOUNT, lines: { from: 12, to: 13 } },
+                    { path: DISCOUNT, lines: { from: 16, to: 17 } },
+                ],
+                true,
+            ),
+            stopAt(
+                "The code stays when the quantity changes",
+                "The fix the title names: the discount is worked out again on the new total, where before the code was cleared. `cart.code` may be `null`, which the first stop allows.",
+                [{ path: "src/cart/quantity.ts", lines: { from: 8, to: 10 } }],
+            ),
+        ],
+        mechanical: [{ kind: "lockfile", files: ["package-lock.json"] }],
+        not_covered: ["test/cart.test.ts"],
+        unread: [],
+        cut: null,
+    },
+    "storefront#434": {
+        stops: [
+            stopAt(
+                "Two sentences reworded",
+                'Wording only: "front end" for "front", and "address" for "page".',
+                [{ path: "README.md", lines: { from: 3, to: 5 } }],
+            ),
+        ],
+        mechanical: [],
+        not_covered: [],
+        unread: [],
+        cut: null,
+    },
+    "storefront#412": {
+        stops: [
+            stopAt(
+                "A login never leads back to the login page",
+                "`afterLogin` sends the user home when `next` starts with `/login`. Only that prefix is checked: `/LOGIN` still loops, as the thread on line 3 says.",
+                [{ path: "src/auth/login.ts", lines: { from: 1, to: 4 } }],
+                true,
+            ),
+            // Its only place named a file the pull request does not change, which the core
+            // dropped: the stop is drawn with its words alone.
+            stopAt(
+                "Nothing else reads it",
+                "`afterLogin` is called from the login form alone, so no other page changes with it.",
+                [],
+            ),
+            stopAt("A test for the loop", "One case: a `next` that is the login page itself.", [
+                { path: "test/redirect.test.ts", lines: null },
+            ]),
+        ],
+        mechanical: [],
+        not_covered: [],
+        unread: [],
+        cut: null,
+    },
+    "bonsai-lint#92": {
+        stops: [
+            stopAt(
+                "The nearest folder's threshold wins",
+                "`thresholdFor` now takes the file's path and picks the longest folder in `folders` that holds it, else the repository's threshold.\n\nA folder whose threshold is missing gets **0**, not the repository's: is that meant? <img src=x onerror=alert(1)> stays text.",
+                [{ path: "src/threshold.ts", lines: { from: 3, to: 8 } }],
+                true,
+            ),
+        ],
+        mechanical: [],
+        not_covered: ["README.md"],
+        unread: ["test/__snapshots__/folders.test.ts.snap"],
+        // As the core's `cut_said` words it.
+        cut: "The diff is 151204 characters, more than the 150000 a guide is written from: 1 of its 3 files was not read, and is listed as not covered.",
+    },
+};
+
+/** The agent and model the settings have write guides; an empty model is the agent's default. */
+export function writerOf(settings: Pick<Settings, "guide_agent" | "guide_model">): GuideWriter {
+    return { agent: settings.guide_agent, model: settings.guide_model || null };
+}
+
+/** A moment as the store writes times: `2026-12-05 09:30:00`, in UTC. */
+function storeTime(at: number): string {
+    return new Date(at).toISOString().replace("T", " ").slice(0, 19);
+}
+
+/** A guide as the sample's agent writes it of `pull`, on its head as it is. */
+function guideOf(pull: SamplePull, text: GuideText, writer: GuideWriter, at: number): Guide {
+    return {
+        number: pull.number,
+        head: pull.head_oid,
+        written_at: storeTime(at),
+        writer,
+        ...structuredClone(text),
+    };
 }
 
 /** What `gh` says in a repository that is not on GitHub, as fsum is in the sample. */
@@ -526,6 +722,8 @@ const REPOSITORIES: Record<string, () => SamplePull[]> = {
 class SampleReviews {
     private readonly kept = new Map<string, SamplePull[] | undefined>();
     private readonly moved = new Set<string>();
+    /** The guides kept, by `<repository>#<number>`: #92's from the start, written hours ago. */
+    private readonly guides = new Map<string, Guide>(keptAtFirst());
 
     of(project: string): SamplePull[] | undefined {
         if (!this.kept.has(project)) {
@@ -602,6 +800,28 @@ class SampleReviews {
         return { head: pull.head, fork: pull.fork, task: on?.name ?? null };
     }
 
+    /** The guide kept for a pull request, whatever head it is of; asks GitHub nothing. */
+    guide(project: string, number: number): Guide | null {
+        return structuredClone(this.guides.get(`${project}#${number}`) ?? null);
+    }
+
+    /** Writes a guide on the head as it is now, by `writer`, in place of the one kept. */
+    writeGuide(project: string, number: number, writer: GuideWriter): Guide {
+        const pull = this.one(project, number);
+        if (pull.diff_refused !== null) {
+            throw new Error(
+                `GitHub would not give this pull request's diff, so there is nothing to write a guide from: ${pull.diff_refused}`,
+            );
+        }
+        const text = GUIDE_TEXTS[`${project}#${number}`];
+        if (!text) {
+            throw new Error("the answer was not a guide: it has no stops");
+        }
+        const written = guideOf(pull, text, writer, Date.now());
+        this.guides.set(`${project}#${number}`, written);
+        return structuredClone(written);
+    }
+
     /** Whether the head moves before this review goes: once per pull request, when asked. */
     moves(project: string, number: number, review: ReviewToSend): boolean {
         const key = `${project}#${number}`;
@@ -611,6 +831,17 @@ class SampleReviews {
         this.moved.add(key);
         return true;
     }
+}
+
+/** The guides kept before the window opens: #92's, written three hours before on its head. */
+function keptAtFirst(): [string, Guide][] {
+    const pull = bonsaiLint().find((one) => one.number === 92);
+    const text = GUIDE_TEXTS["bonsai-lint#92"];
+    if (!(pull && text)) {
+        return [];
+    }
+    const writer = { agent: "claude", model: "sonnet" };
+    return [["bonsai-lint#92", guideOf(pull, text, writer, Date.now() - 3 * HOUR)]];
 }
 
 /**
@@ -638,9 +869,15 @@ type ReviewsApi = Pick<
     | "projectReviewReply"
     | "projectReviewViewed"
     | "projectReviewWork"
+    | "projectReviewGuide"
+    | "projectReviewGuideWrite"
 >;
 
-export function reviewsApi(projects: () => Project[]): ReviewsApi {
+/**
+ * The sample's pull requests to review. `projects` are the sample's repositories as they are
+ * now, and `writer` the agent and model the settings have write guides.
+ */
+export function reviewsApi(projects: () => Project[], writer: () => GuideWriter): ReviewsApi {
     // Each sample starts afresh: what one reviews is never in another's.
     const reviews = new SampleReviews();
     const tasksOf = (project: string) =>
@@ -673,6 +910,14 @@ export function reviewsApi(projects: () => Project[]): ReviewsApi {
         projectReviewWork: async (project, number) => {
             await wait();
             return reviews.work(project, number, tasksOf(project));
+        },
+        projectReviewGuide: async (project, number) => {
+            await wait();
+            return reviews.guide(project, number);
+        },
+        projectReviewGuideWrite: async (project, number) => {
+            await new Promise((done) => setTimeout(done, WRITES_IN));
+            return reviews.writeGuide(project, number, writer());
         },
     };
 }

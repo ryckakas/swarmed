@@ -26,6 +26,8 @@ describe("matchHotkey", () => {
         expect(matchHotkey(press("ArrowUp", ["cmd", "alt"]))).toBe("move-up");
         expect(matchHotkey(press("ArrowDown", ["cmd", "alt"]))).toBe("move-down");
         expect(matchHotkey(press("L", ["cmd", "shift"]))).toBe("quote");
+        expect(matchHotkey(press("ArrowRight", ["cmd", "alt"]))).toBe("guide-next");
+        expect(matchHotkey(press("ArrowLeft", ["cmd", "alt"]))).toBe("guide-back");
         // Plain arrows stay with the sidebar, which moves the focus between its rows.
         expect(matchHotkey(press("ArrowUp"))).toBeNull();
     });
@@ -68,6 +70,8 @@ describe("keyCaps", () => {
 
     it("writes a shortcut of the table in one piece", () => {
         expect(writtenHotkey("move-up")).toBe("⌘⌥↑");
+        expect(writtenHotkey("guide-next")).toBe("⌘⌥→");
+        expect(writtenHotkey("guide-back")).toBe("⌘⌥←");
         expect(writtenHotkey("close-session")).toBe("⌘⇧W");
     });
 });

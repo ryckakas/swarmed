@@ -23,15 +23,15 @@ use swarmed_core::{
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
     BuiltinMcpView, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
-    FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Issue, IssueDetail,
-    IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod, MergeReport,
-    MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, PickedElement,
-    Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview, QueuedMessage, ROLES,
-    Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
-    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    Viewport, Watch, hooks,
+    FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Guide, Issue,
+    IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
+    MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
+    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview,
+    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
+    ReviewWork, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
+    SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task,
+    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
+    TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -1215,6 +1215,26 @@ pub(crate) async fn project_review_work(
     number: u64,
 ) -> Command<ReviewWork> {
     Ok(core.project_review_work(&project, number).await?)
+}
+
+/// The guided reading kept for a pull request, if one was written.
+#[tauri::command]
+pub(crate) async fn project_review_guide(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+) -> Command<Option<Guide>> {
+    Ok(core.project_review_guide(&project, number)?)
+}
+
+/// Writes a guided reading of a pull request, keeps it, and returns it.
+#[tauri::command]
+pub(crate) async fn project_review_guide_write(
+    core: CoreState<'_>,
+    project: String,
+    number: u64,
+) -> Command<Guide> {
+    Ok(core.project_review_guide_write(&project, number).await?)
 }
 
 /// The issue a task was started for, read now; nothing for a task that is for none.

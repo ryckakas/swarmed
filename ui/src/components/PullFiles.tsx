@@ -20,7 +20,7 @@ import { DiffLines } from "./DiffRows";
 import { UntrustedMarkdown } from "./Markdown";
 
 /** What a thread needs to answer itself and be picked: the pull request it is on. */
-interface ThreadPlace {
+export interface ThreadPlace {
     project: string;
     number: number;
     /** The head read, which a draft is begun on. */
@@ -200,10 +200,26 @@ interface FileDiffProps {
     diff: FileInDiff | undefined;
     threads: ReviewThread[];
     place: ThreadPlace;
+    /** The diff cut to some of its lines (`cutDiff`), drawn in place of the whole of it. */
+    cut?: string | undefined;
+    /** Whether the threads on no line drawn (outdated, whole-file) are shown above the diff. */
+    above?: boolean;
 }
 
-/** A file's diff: its outdated and whole-file threads above it, the others under their lines. */
-function FileDiff({ path, diff, threads, place }: FileDiffProps) {
+/**
+ * A file's diff: its outdated and whole-file threads above it, unless left out, the others
+ * under their lines. Comments on its lines go into the pull request's review draft, wherever
+ * the diff is drawn.
+ */
+export function FileDiff({
+    path,
+    diff,
+    threads,
+    place,
+    cut,
+    above: aboveShown = true,
+}: FileDiffProps) {
+    const text = cut ?? diff?.text ?? "";
     const key = draftKey(place.project, place.number);
     const all = useStore((state) => state.reviewDrafts[key]?.comments);
     const comments = useMemo(
@@ -217,8 +233,8 @@ function FileDiff({ path, diff, threads, place }: FileDiffProps) {
         [editReviewDraft, key, place.head],
     );
     const placed = useMemo(
-        () => threadsAt(threads, path, lineKeys(path, diff?.text ?? "")),
-        [threads, path, diff],
+        () => threadsAt(threads, path, lineKeys(path, text)),
+        [threads, path, text],
     );
     const under = useMemo(
         () =>
@@ -230,7 +246,7 @@ function FileDiff({ path, diff, threads, place }: FileDiffProps) {
             ),
         [placed, place],
     );
-    const above = [...placed.whole, ...placed.outdated];
+    const above = aboveShown ? [...placed.whole, ...placed.outdated] : [];
     return (
         <>
             {above.length > 0 && (
@@ -242,7 +258,7 @@ function FileDiff({ path, diff, threads, place }: FileDiffProps) {
                 <p className="changes-note">Its diff is not shown here.</p>
             ) : (
                 <DiffLines
-                    text={diff.text}
+                    text={text}
                     path={path}
                     comments={comments.length > 0 ? comments : NO_COMMENTS}
                     onComment={onComment}

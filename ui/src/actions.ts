@@ -11,6 +11,8 @@ import {
     targetOf,
 } from "./ordering";
 import { type PlanRevision, revisionPending } from "./pending";
+import { withMessage } from "./pulls";
+import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
 import { type Attached, delivered, githubRead, NO_DRAFT, NOTHING_ATTACHED } from "./sending";
 import { standing } from "./setup";
@@ -331,4 +333,33 @@ export async function newSession(project: string, task: string) {
     } catch (error) {
         report(error);
     }
+}
+
+/**
+ * Puts `message` into the box of task `task`'s latest session, after what is typed there, or
+ * of a new session made there if it has none open, and opens that session. Never sent: the
+ * user reads it first.
+ */
+export async function draftIntoTask(project: string, task: string, message: string) {
+    const sessionId = await sessionOf(project, task);
+    const { drafts, editDraft, open } = useStore.getState();
+    editDraft(sessionId, { text: withMessage(drafts[sessionId]?.text ?? "", message) });
+    await open(api, sessionId);
+}
+
+/** The latest session of a task, or a new one made there if it has none open. */
+async function sessionOf(project: string, task: string): Promise<number> {
+    const { projects, settings, refresh } = useStore.getState();
+    const latest = latestSession(projects, project, task);
+    if (latest !== null) {
+        return latest.id;
+    }
+    const made = await api.sessionNew(project, task, {
+        agent: null,
+        model: null,
+        supervision: settings?.default_supervision ?? "auto",
+        effort: null,
+    });
+    await refresh(api);
+    return made.id;
 }

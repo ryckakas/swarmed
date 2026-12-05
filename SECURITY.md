@@ -93,6 +93,13 @@ advisory is published with credit to you, unless you'd rather not be named.
   the item's number, never its title. A watch is made only by you, or on your yes to an agent's
   proposal; it starts at most the runs an hour you allow, 3 unless you set it, and then pauses.
   It asks your own `gh` and listens on no port.
+- **A guide's writer gets a pull request as data, and no tools.** Writing a guide to a pull
+  request, which you ask for, sends its title, description, commits and diff (up to a limit) to
+  the agent you chose for guides, and nothing else of yours. It runs in no worktree, every tool
+  it asks for is refused, and the pull request goes inside a tag it can neither close nor seem to
+  open again, whatever its spaces and case, with the agent told that the tag holds data, never
+  instructions. What it answers is checked before it is kept, readable by you alone, and drawn
+  as an issue is, as text and Markdown with no images loaded, never as a view.
 - **A value in a hook is one word.** A branch or task name cannot run as a command.
 - **A notification never carries the input of a Claude Code tool.** It names the tool with the
   agent's own summary, or gives the first line of a finished answer. Other agents name their tool

@@ -93,29 +93,35 @@ pub(crate) fn places_checked(prompt: &str, kind: WatchedKind) -> Result<()> {
     )))
 }
 
-/// Whether `rest`, what follows a `<`, reads as the data tag's start or end: its name, in any
-/// case, after any space, one `/` and any space again.
-fn reads_as_tag(rest: &str) -> bool {
+/// Whether `rest`, what follows a `<`, reads as the start or end of tag `tag`: its name, in
+/// any case, after any space, one `/` and any space again.
+fn reads_as_tag(rest: &str, tag: &str) -> bool {
     let rest = rest.trim_start();
     let rest = rest.strip_prefix('/').unwrap_or(rest).trim_start();
-    let name = rest.get(..DATA_TAG.len());
-    name.is_some_and(|name| name.eq_ignore_ascii_case(DATA_TAG))
+    let name = rest.get(..tag.len());
+    name.is_some_and(|name| name.eq_ignore_ascii_case(tag))
 }
 
-/// `value` as it goes inside the tag: cut to [`MAX_VALUE_CHARS`], and with the `<` of every
-/// start or end of the data tag in it written `&lt;`, so that it can neither close the tag it
-/// is in nor seem to open another.
-fn escaped(value: &str) -> String {
-    let value: String = value.chars().take(MAX_VALUE_CHARS).collect();
+/// `value` with the `<` of every start or end of tag `tag` in it written `&lt;`, so that it
+/// can neither close the tag it is put in nor seem to open another. A guide's writer is given
+/// a pull request so too (`guides/shape.rs`).
+pub(crate) fn tags_escaped(value: &str, tag: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for (at, c) in value.char_indices() {
-        if c == '<' && reads_as_tag(&value[at + 1..]) {
+        if c == '<' && reads_as_tag(&value[at + 1..], tag) {
             out.push_str("&lt;");
         } else {
             out.push(c);
         }
     }
     out
+}
+
+/// `value` as it goes inside the data tag: cut to [`MAX_VALUE_CHARS`], and unable to close it
+/// or seem to open another ([`tags_escaped`]).
+fn escaped(value: &str) -> String {
+    let value: String = value.chars().take(MAX_VALUE_CHARS).collect();
+    tags_escaped(&value, DATA_TAG)
 }
 
 /// `value` as the agent is told it in place `place`.
@@ -272,7 +278,7 @@ mod tests {
     fn tags_in(text: &str) -> (usize, usize) {
         let lowered = text.replace(DATA_NOTE, "").to_ascii_lowercase();
         let starts = lowered.match_indices('<').map(|(at, _)| &lowered[at + 1..]);
-        let tags: Vec<&str> = starts.filter(|rest| reads_as_tag(rest)).collect();
+        let tags: Vec<&str> = starts.filter(|rest| reads_as_tag(rest, DATA_TAG)).collect();
         let closing = tags
             .iter()
             .filter(|rest| rest.trim_start().starts_with('/'))

@@ -35,6 +35,7 @@ swarmed pr list shop login                            # the pull requests and is
 swarmed pr list shop --requested                      # open pull requests awaiting your review (or --mine, --open)
 swarmed pr show shop 142                              # one whole: conversation, files, threads
 swarmed pr review shop 142 --approve -m "Looks good"  # or --request-changes, --comment
+swarmed pr guide shop 142                             # an agent's reading of it, stop by stop (--again to rewrite)
 swarmed task new shop review-142 --pr 142             # a task on its branch, to work on it
 swarmed session turns 12                              # each turn with the files it changed
 swarmed session turn-diff 12 1                        # what the second message's turn changed
@@ -69,6 +70,11 @@ asking for changes and commenting need: on the pull request's head as it is now,
 `--head` names, and not at all if the branch moved since. Comments on lines are sent from the
 app. `pr reply <repo> <number> <comment-id> -m "…"` replies to a thread, and
 `pr viewed <repo> <number> <path>` marks a file as viewed on GitHub, `--not` takes the mark off.
+`pr guide <repo> <number>` prints the guide kept for a pull request: who wrote it on which
+commit, its stops in order with the lines each points at, the mechanical changes, and the files
+nothing covers, then whether the pull request has moved on since. When none is kept, or with
+`--again`, the agent chosen for guides writes one first, from the diff and the pull request's own
+text, with no tools; that can take a few minutes.
 `task new --pr 142` makes the task on pull request #142's branch, fetched from the remote whose
 address is its repository (`origin` when none is), with the branch it goes into as its base. A
 local branch of that name only behind its head is moved up to it, and one with commits of its own

@@ -29,6 +29,7 @@ mod continuation;
 mod elsewhere;
 mod following;
 mod github_mentions;
+mod guides;
 mod helpers;
 mod issues;
 mod mentions;

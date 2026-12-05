@@ -218,6 +218,20 @@ impl Paths {
         }
     }
 
+    /// The folder that holds every repository's guided readings of pull requests, one folder
+    /// per repository (`guides.rs`).
+    #[must_use]
+    pub fn guides_root(&self) -> PathBuf {
+        self.data_dir.join("guides")
+    }
+
+    /// The folder `project`'s guided readings of pull requests are kept in, one file per pull
+    /// request, `<number>.json`.
+    #[must_use]
+    pub fn guides(&self, project: &str) -> PathBuf {
+        self.guides_root().join(project)
+    }
+
     /// The folder a session's tool server leaves the views it is given in.
     #[must_use]
     pub fn view_spool(&self, session: i64) -> PathBuf {

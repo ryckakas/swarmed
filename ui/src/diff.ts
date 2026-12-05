@@ -262,18 +262,20 @@ export function unquoted(path: string): string {
     }
     const bytes: number[] = [];
     const encoder = new TextEncoder();
-    const inner = path.slice(1, -1);
+    // By code point, so that a character outside the first plane, such as 🙂, stays whole.
+    const inner = [...path.slice(1, -1)];
     for (let at = 0; at < inner.length; at++) {
-        const octal = /^\\([0-7]{3})/.exec(inner.slice(at, at + 4));
-        if (octal) {
-            bytes.push(Number.parseInt(octal[1] ?? "0", 8));
+        const here = inner[at] ?? "";
+        const digits = inner.slice(at + 1, at + 4).join("");
+        if (here === "\\" && /^[0-7]{3}$/.test(digits)) {
+            bytes.push(Number.parseInt(digits, 8));
             at += 3;
-        } else if (inner[at] === "\\" && at + 1 < inner.length) {
+        } else if (here === "\\" && at + 1 < inner.length) {
             const said = inner[at + 1] ?? "";
             bytes.push(...encoder.encode(ESCAPES[said] ?? said));
             at += 1;
         } else {
-            bytes.push(...encoder.encode(inner[at] ?? ""));
+            bytes.push(...encoder.encode(here));
         }
     }
     return new TextDecoder().decode(new Uint8Array(bytes));

@@ -30,6 +30,7 @@ import type {
     FileDiff,
     GitHubItem,
     GitHubItems,
+    Guide,
     HookOutput,
     Issue,
     IssueDetail,
@@ -240,6 +241,10 @@ export const tauriApi: Api = {
         invoke<void>("project_review_viewed", { project, number, path, viewed }),
     projectReviewWork: (project, number) =>
         invoke<ReviewWork>("project_review_work", { project, number }),
+    projectReviewGuide: (project, number) =>
+        invoke<Guide | null>("project_review_guide", { project, number }),
+    projectReviewGuideWrite: (project, number) =>
+        invoke<Guide>("project_review_guide_write", { project, number }),
     projectMergeRules: (project) => invoke<MergeRules>("project_merge_rules", { project }),
     taskPullMerge: (project, name, method, when, head) =>
         invoke<MergeReport>("task_pull_merge", { project, name, method, when, head }),

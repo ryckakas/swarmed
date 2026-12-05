@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+// The diff the core's guide tests read too (`guides/diff.rs`): both sides must name its files alike.
+import sharedFixture from "../../crates/core/tests/integration/fixtures/guide.diff?raw";
 import { parseDiff, placeOf, placesOf, splitDiff, splitPath, unquoted } from "./diff";
 
 const DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
@@ -146,6 +148,23 @@ describe("splitDiff", () => {
         expect(unquoted("plain.txt")).toBe("plain.txt");
     });
 
+    it("keeps a character outside the first plane whole, beside escapes and octal bytes", () => {
+        expect(unquoted('"a🙂\\tb"')).toBe("a🙂\tb");
+        expect(unquoted('"\\360\\237\\231\\202 and 🙂"')).toBe("🙂 and 🙂");
+        const quoted = splitDiff(
+            [
+                'diff --git "a/notes/a🙂\\tb.md" "b/notes/a🙂\\tb.md"',
+                "index 1..2 100644",
+                '--- "a/notes/a🙂\\tb.md"',
+                '+++ "b/notes/a🙂\\tb.md"',
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ].join("\n"),
+        );
+        expect(quoted.map((file) => file.path)).toEqual(["notes/a🙂\tb.md"]);
+    });
+
     it("finds nothing in nothing, and leaves out what comes before the first file", () => {
         expect(splitDiff("")).toEqual([]);
         expect(splitDiff("warning: something\n")).toEqual([]);
@@ -177,5 +196,29 @@ describe("placesOf", () => {
             { line: 4, side: "old" },
         ]);
         expect(placesOf({ kind: "note", text: "Binary files differ" })).toEqual([]);
+    });
+});
+
+describe("splitDiff on the diff the core's guides are tested with", () => {
+    it("names each file as the core does: renamed, new, deleted, binary and quoted", () => {
+        const files = splitDiff(sharedFixture);
+        expect(files.map((file) => [file.path, file.oldPath, file.binary])).toEqual([
+            ["src/cart.rs", "src/cart.rs", false],
+            ["src/basket.rs", "src/trolley.rs", false],
+            ["src/totals.rs", null, false],
+            ["src/legacy.rs", "src/legacy.rs", false],
+            ["assets/logo.png", "assets/logo.png", true],
+            ["docs/Zürich notes.md", "docs/Zürich notes.md", false],
+            ["Cargo.lock", "Cargo.lock", false],
+        ]);
+    });
+
+    it("is read as it is written, its context lines of a single space kept", () => {
+        expect(sharedFixture.split("\n").filter((line) => line === " ")).toHaveLength(4);
+    });
+
+    it("gives each file its own part, which joined are the whole diff", () => {
+        const files = splitDiff(sharedFixture);
+        expect(files.map((file) => file.text).join("\n")).toBe(sharedFixture.replace(/\n+$/, ""));
     });
 });

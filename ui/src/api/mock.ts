@@ -27,7 +27,7 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import { bringBack, putAwayApi } from "./mockPutAway";
-import { reviewsApi } from "./mockReviews";
+import { reviewsApi, writerOf } from "./mockReviews";
 import { rewindApi } from "./mockRewind";
 import {
     MOCK_ROLES,
@@ -185,7 +185,12 @@ import type {
 //   #412, `fix-login-redirect`'s, with a thread, whose Work on this pull request opens that
 //   task. bonsai-lint has #92 and a draft, #93, whose diff GitHub refuses as too large, and
 //   none of yours; fsum is not on GitHub and says why. A review whose summary holds `moved`
-//   finds the head moved, once per pull request, and is held back until read again.
+//   finds the head moved, once per pull request, and is held back until read again. Guides:
+//   #92 has one kept from the start, with a file that did not fit and the cut said; Write a
+//   guide on #433 (a stop to look closely at, a lockfile, a file not covered), #434 or #412
+//   takes a second and a half; a guide written before a `moved` review is out of date once the
+//   pull request is read again, with Write again; #93's cannot be written, and says why. The
+//   task panel's Guide on `fix-login-redirect` opens #412 at its guide.
 // - bonsai-lint's `rule-engine` holds an architect with sessions working for it three levels
 //   deep, and `rule-docs` a planner working for it from another task (`mockParents.ts`), each
 //   with a role (`mockRoles.ts`).
@@ -4654,6 +4659,8 @@ export function createMockApi(): Api {
         editor: "code",
         terminal_app: "Terminal",
         auto_title: true,
+        guide_agent: CLAUDE,
+        guide_model: "sonnet",
         theme: "system",
         palette: "swarm",
         style: "swarm",
@@ -4822,7 +4829,10 @@ export function createMockApi(): Api {
             (id) => setups.stop(id, "removed"),
         ),
         ...issuesApi(() => agent.projects),
-        ...reviewsApi(() => agent.projects),
+        ...reviewsApi(
+            () => agent.projects,
+            () => writerOf(settings),
+        ),
         ...rewindApi({
             projects: () => agent.projects,
             history: (id) => agent.history(id),

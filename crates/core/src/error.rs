@@ -275,6 +275,10 @@ pub enum Error {
     /// could not be sent. Says why.
     #[error("{0}")]
     Review(String),
+    /// A guided reading of a pull request could not be written, or the answer was not one.
+    /// Says why.
+    #[error("{0}")]
+    Guide(String),
     /// A prompt could not be kept. Says why.
     #[error("{0}")]
     Template(String),

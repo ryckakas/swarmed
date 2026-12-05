@@ -1,0 +1,73 @@
+diff --git a/src/cart.rs b/src/cart.rs
+index 1a2b3c4..5d6e7f8 100644
+--- a/src/cart.rs
++++ b/src/cart.rs
+@@ -10,6 +10,7 @@ impl Cart {
+     pub fn add(&mut self, item: Item) {
+         let price = item.price;
+-        self.total += price;
++        let taxed = price * self.tax;
++        self.total += taxed;
+         self.items.push(item);
+     }
+ 
+@@ -39,5 +40,5 @@ impl Cart {
+     pub fn clear(&mut self) {
+         self.items.clear();
+-        self.total = 0;
++        self.total = Money::ZERO;
+     }
+ }
+diff --git a/src/trolley.rs b/src/basket.rs
+similarity index 92%
+rename from src/trolley.rs
+rename to src/basket.rs
+index 2b3c4d5..6e7f8a9 100644
+--- a/src/trolley.rs
++++ b/src/basket.rs
+@@ -1,3 +1,3 @@
+-//! A trolley of items.
++//! A basket of items.
+ 
+ use crate::cart::Cart;
+diff --git a/src/totals.rs b/src/totals.rs
+new file mode 100644
+index 0000000..3c4d5e6
+--- /dev/null
++++ b/src/totals.rs
+@@ -0,0 +1,4 @@
++//! Totals with tax.
++pub fn taxed(price: Money, tax: Rate) -> Money {
++    price * tax
++}
+diff --git a/src/legacy.rs b/src/legacy.rs
+deleted file mode 100644
+index 4d5e6f7..0000000
+--- a/src/legacy.rs
++++ /dev/null
+@@ -1,3 +0,0 @@
+-//! The old way of adding up.
+-pub fn total() {
+-}
+diff --git a/assets/logo.png b/assets/logo.png
+index 5e6f7a8..6f7a8b9 100644
+Binary files a/assets/logo.png and b/assets/logo.png differ
+diff --git "a/docs/Z\303\274rich notes.md" "b/docs/Z\303\274rich notes.md"
+index 6f7a8b9..7a8b9c0 100644
+--- "a/docs/Z\303\274rich notes.md"
++++ "b/docs/Z\303\274rich notes.md"
+@@ -1 +1 @@
+-Prices without tax.
++Prices with tax.
+diff --git a/Cargo.lock b/Cargo.lock
+index 7a8b9c0..8b9c0d1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -100,6 +100,6 @@ dependencies = [
+ 
+ [[package]]
+ name = "money"
+-version = "0.3.1"
++version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ 

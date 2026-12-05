@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseDiff, splitDiff } from "../diff";
+import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
+import { WRITES_IN } from "./mockReviews";
 import type { BrowserEvent, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
@@ -1093,5 +1096,107 @@ describe("the mock's pull requests to review", () => {
             task: "fix-login-redirect",
         });
         expect(await fork).toEqual({ head: "patch-1", fork: true, task: null });
+    });
+});
+
+describe("the mock's pull request guides", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** What `asked` answers once the sample's agent has had time to write. */
+    async function answer<T>(asked: Promise<T>): Promise<T> {
+        await vi.advanceTimersByTimeAsync(WRITES_IN + 1000);
+        return asked;
+    }
+
+    it("has none for #433 until one is written, on the head read, by the settings' writer", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        expect(await answer(api.projectReviewGuide("storefront", 433))).toBeNull();
+        await api.setSettings({ ...(await api.settings()), guide_model: "opus" });
+        const pull = await answer(api.projectReviewPull("storefront", 433));
+        const written = await answer(api.projectReviewGuideWrite("storefront", 433));
+        expect(written.head).toBe(pull.head_oid);
+        expect(written.writer).toEqual({ agent: "claude", model: "opus" });
+        expect(written.stops.some((stop) => stop.look_closely)).toBe(true);
+        expect(guideSteps(written).map((step) => step.kind)).toEqual([
+            "stop",
+            "stop",
+            "stop",
+            "mechanical",
+            "not_covered",
+        ]);
+        // Every file it changes is under a stop, a group, or not covered.
+        const named = new Set([
+            ...written.stops.flatMap((stop) => stop.places.map((place) => place.path)),
+            ...written.mechanical.flatMap((group) => group.files),
+            ...written.not_covered,
+            ...written.unread,
+        ]);
+        expect(pull.files.map((file) => file.path).filter((path) => !named.has(path))).toEqual([]);
+        expect(await answer(api.projectReviewGuide("storefront", 433))).toEqual(written);
+    });
+
+    it("points every stop at lines its diff holds", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        for (const [project, number] of [
+            ["storefront", 433],
+            ["storefront", 434],
+            ["storefront", 412],
+            ["bonsai-lint", 92],
+        ] as const) {
+            const pull = await answer(api.projectReviewPull(project, number));
+            const diffs = new Map(splitDiff(pull.diff).map((diff) => [diff.path, diff.text]));
+            const written = await answer(api.projectReviewGuideWrite(project, number));
+            for (const file of written.stops.flatMap(stopFiles)) {
+                const text = diffs.get(file.path) ?? "";
+                expect(text, `${project}#${number} ${file.path}`).not.toBe("");
+                for (const range of file.ranges ?? []) {
+                    const drawn = parseDiff(cutDiff(text, [range])).filter(
+                        (line) =>
+                            (line.kind === "added" || line.kind === "context") &&
+                            range.from <= line.newLine &&
+                            line.newLine <= range.to,
+                    );
+                    expect(drawn.length, `${file.path}:${range.from}`).toBeGreaterThan(0);
+                }
+            }
+        }
+    });
+
+    it("keeps #92's from the start, with a file that did not fit and the cut said", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const kept = await answer(api.projectReviewGuide("bonsai-lint", 92));
+        expect(kept?.unread).toEqual(["test/__snapshots__/folders.test.ts.snap"]);
+        expect(kept?.cut).toMatch(/1 of its 3 files was not read, and is listed as not covered\./);
+        expect(kept?.not_covered).toEqual(["README.md"]);
+    });
+
+    it("refuses #93's, whose diff GitHub would not give, saying why", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const asked = api.projectReviewGuideWrite("bonsai-lint", 93);
+        const refused = expect(asked).rejects.toThrow(/nothing to write a guide from: .*300/);
+        await vi.advanceTimersByTimeAsync(WRITES_IN + 1000);
+        await refused;
+    });
+
+    it("is out of date once a `moved` review moved the head, and written again on the new one", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const pull = await answer(api.projectReviewPull("storefront", 433));
+        const before = await answer(api.projectReviewGuideWrite("storefront", 433));
+        const review = {
+            head_oid: pull.head_oid,
+            verdict: "comment" as const,
+            summary: "moved",
+            comments: [],
+        };
+        await answer(api.projectReviewSend("storefront", 433, review));
+        const now = await answer(api.projectReviewHead("storefront", 433));
+        expect(guideOutOfDate(before, now)).toBe(true);
+        const again = await answer(api.projectReviewGuideWrite("storefront", 433));
+        expect(guideOutOfDate(again, now)).toBe(false);
     });
 });
