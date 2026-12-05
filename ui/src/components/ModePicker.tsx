@@ -19,10 +19,22 @@ interface Props {
 export function ModePicker({ value, onChange, agentId, held = null }: Props) {
     const label = SUPERVISION_LABELS[value];
     return (
-        <span className="icon-picker" data-mode={value} title={held ?? label}>
+        <span
+            className="icon-picker"
+            data-mode={value}
+            data-held={held !== null || undefined}
+            title={held ?? label}
+        >
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 {ICONS[value]}
             </svg>
+            {/* Held by a role: a lock says it cannot be changed here, and the title says why. */}
+            {held !== null && (
+                <svg className="icon-picker-lock" viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="3.5" y="7" width="9" height="7" rx="1.5" />
+                    <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                </svg>
+            )}
             <select
                 aria-label={`Supervision: ${label}`}
                 value={value}

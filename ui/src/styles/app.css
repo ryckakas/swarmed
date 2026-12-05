@@ -9083,6 +9083,20 @@ code {
     color: var(--text);
 }
 
+/* Held by a role: the mode and a lock beside it, wider than a lone icon. */
+.icon-picker[data-held="true"] {
+    display: inline-flex;
+    gap: 2px;
+    width: auto;
+    padding: 0 var(--space-2);
+}
+
+.icon-picker .icon-picker-lock {
+    width: 12px;
+    height: 12px;
+    color: var(--muted);
+}
+
 /* The mode says how far the agent is trusted, so each has a colour of its own. */
 .icon-picker[data-mode="auto"] {
     color: var(--moss);
