@@ -284,6 +284,7 @@ function ItemView({ item, onOpen }: { item: CheckItem; onOpen(name: string): voi
                         type="button"
                         className="pull-tile"
                         data-outcome={check.outcome}
+                        aria-label={`${check.name}, ${OUTCOMES[check.outcome]}`}
                         title={`${check.name}: ${OUTCOMES[check.outcome]}. Opens its details`}
                         onClick={() => onOpen(check.name)}
                     >
