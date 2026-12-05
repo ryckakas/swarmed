@@ -52,6 +52,21 @@ export function PlusIcon() {
     return <path d="M8 3v10M3 8h10" />;
 }
 
+/** A folder with a plus: a repository added to the list. */
+export function FolderPlusIcon() {
+    return <path d="M2 4.5h4l1.5 1.5H14v7.5H2zM8 8v4M6 10h4" />;
+}
+
+/** A cog: the settings. */
+export function SettingsIcon() {
+    return (
+        <>
+            <circle cx="8" cy="8" r="2.2" />
+            <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
+        </>
+    );
+}
+
 /** A plus over a minus: what was added and what was taken away. */
 export function PlusMinusIcon() {
     return <path d="M8 2.5v7M4.5 6h7M4.5 13.5h7" />;

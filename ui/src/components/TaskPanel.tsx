@@ -78,7 +78,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
         ["background", running > 0 ? `${words.background} (${running})` : words.background],
     ];
     return (
-        <>
+        <div className="panel-tabs-card">
             <div
                 className="panel-tabs"
                 role="tablist"
@@ -106,7 +106,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
                     </div>
                 </section>
             )}
-        </>
+        </div>
     );
 }
 
@@ -158,25 +158,32 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                     ))}
                 </div>
             )}
-            <ActionBar project={project.name} />
+            {!project.chats && <IssuePart project={project.name} task={task} />}
+            {/* Each card holds what belongs together; one with nothing in it is not drawn. */}
+            <div className="panel-card">
+                {!project.chats && <StackControls project={project.name} task={task} />}
+                <ActionBar project={project.name} />
+            </div>
             {!project.chats && <RepositoryParts project={project} task={task} />}
         </header>
     );
 }
 
 /**
- * What only a task in a repository has: the issue it is for, its stack, comparing, publishing,
- * its pull request, and putting it away.
+ * What only a task in a repository has, in a card each: publishing its work with the way to
+ * compare it, then its pull request with putting the task away.
  */
 function RepositoryParts({ project, task }: { project: Project; task: Task }) {
     return (
         <>
-            <IssuePart project={project.name} task={task} />
-            <StackControls project={project.name} task={task} />
-            <CompareWith project={project} task={task} />
-            <Publish project={project.name} task={task} />
-            <PullSection project={project.name} task={task} />
-            <PutAwayPart project={project.name} task={task} />
+            <div className="panel-card">
+                <Publish project={project.name} task={task} />
+                <CompareWith project={project} task={task} />
+            </div>
+            <div className="panel-card">
+                <PullSection project={project.name} task={task} />
+                <PutAwayPart project={project.name} task={task} />
+            </div>
         </>
     );
 }

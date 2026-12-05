@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Supervision } from "../api/types";
 import { focusIsFree } from "../focus";
+import { writtenHotkey } from "../hotkeys";
 import { questionsOf } from "../questions";
 import { planKeptSaid } from "../roles";
 import { useStore } from "../store";
@@ -64,14 +65,21 @@ function ToolPrompt(props: Props) {
     };
     return (
         <section className="permission" aria-label="Permission request" aria-busy={sent !== null}>
-            <p className="permission-ask">{words.ask}</p>
+            <div className="permission-head">
+                <svg className="permission-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 1.5l5.5 2v4c0 3.5-2.4 6-5.5 7-3.1-1-5.5-3.5-5.5-7v-4z" />
+                </svg>
+                <div className="permission-title">
+                    <p className="permission-ask">{words.ask}</p>
+                    {description && <p className="permission-why">{description}</p>}
+                </div>
+            </div>
             {/* A plan is shown in full just above, as the agent's own words. */}
             {words.note || details === null ? (
                 <p className="permission-why">{words.note ?? "Action details are unavailable."}</p>
             ) : (
                 <pre className="permission-what">{details}</pre>
             )}
-            {description && <p className="permission-why">{description}</p>}
             <div className="permission-actions">
                 <button
                     ref={allow}
@@ -81,14 +89,17 @@ function ToolPrompt(props: Props) {
                     disabled={sent !== null}
                 >
                     {sent === "allow" ? words.allowing : words.allow}
+                    <kbd className="permission-key">{writtenHotkey("allow")}</kbd>
                 </button>
+                {/* Second, so that Tab then Enter denies; at the far end when nothing follows it. */}
                 <button
                     type="button"
-                    className="button"
+                    className="button permission-deny"
                     onClick={() => answer("deny")}
                     disabled={sent !== null}
                 >
                     {sent === "deny" ? words.denying : words.deny}
+                    <kbd className="permission-key">{writtenHotkey("deny")}</kbd>
                 </button>
                 {toolName === PLAN_TOOL && (
                     <button

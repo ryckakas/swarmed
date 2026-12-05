@@ -47,8 +47,10 @@ import {
     ClockIcon,
     CloseIcon,
     CloudIcon,
+    FolderPlusIcon,
     PlusIcon,
     PlusMinusIcon,
+    SettingsIcon,
     SnoozeIcon,
     TurningGlobeIcon,
 } from "./IconButton";
@@ -116,7 +118,11 @@ export function Sidebar() {
             <div className="new-task-row">
                 {/* A chat needs no repository, so a task can always be started. */}
                 <button type="button" className="new-task-button" onClick={() => startNew()}>
-                    {words.startTask}
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <PlusIcon />
+                    </svg>
+                    <span className="new-task-label">{words.startTask}</span>
+                    <kbd className="new-task-key">{writtenHotkey("new-task")}</kbd>
                 </button>
                 <button
                     type="button"
@@ -144,17 +150,25 @@ export function Sidebar() {
                 <div className="sidebar-bottom">
                     <button
                         type="button"
-                        className="quiet-button quiet-button-centred"
+                        className="quiet-button sidebar-bottom-button"
+                        title={words.addRepository}
                         onClick={() => void addProject()}
                     >
-                        {words.addRepository}
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <FolderPlusIcon />
+                        </svg>
+                        <span>{words.addRepository}</span>
                     </button>
                     <button
                         type="button"
-                        className="quiet-button quiet-button-centred"
+                        className="quiet-button sidebar-bottom-button"
+                        title={words.settings}
                         onClick={() => showSettings(true)}
                     >
-                        {words.settings}
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <SettingsIcon />
+                        </svg>
+                        <span>{words.settings}</span>
                     </button>
                 </div>
             )}
