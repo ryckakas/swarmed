@@ -250,6 +250,17 @@ async fn a_turn_that_says_no_cost_has_none_rather_than_the_total_before_it() {
     assert_eq!(stored_costs(&core, id), [Some(0.5), None, Some(0.5)]);
     let counted = (3, 2, 0.5);
     assert_eq!(counted_costs(&core), (counted, counted));
+
+    // A status line script is told the total as the last turn that said one left it.
+    core.session_send(id, "usage").expect("sends");
+    turn(&mut bus, id).await;
+    let settings = swarmed_core::Settings {
+        status_command: r#"sed -E 's/.*"cost_usd":([^,}]*).*/\1/'"#.to_string(),
+        ..swarmed_core::Settings::default()
+    };
+    core.set_settings(&settings).expect("saves");
+    let shown = core.status_line(id).await.expect("runs");
+    assert_eq!(shown.as_deref(), Some("0.5"));
 }
 
 #[tokio::test]
