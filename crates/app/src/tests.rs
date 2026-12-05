@@ -79,6 +79,7 @@ fn app_built(endpoint: &str, change: impl FnOnce(&mut Core)) -> App {
         opencode_config_dir: root.join("opencode"),
         grok_config: root.join("grok/config.toml"),
         cursor_mcp: root.join("cursor/mcp.json"),
+        chrome_caches: None,
     };
     let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
     change(&mut core);
@@ -2646,6 +2647,7 @@ fn an_agents_html_is_served_from_its_own_origin_under_its_own_policy() {
         opencode_config_dir: dir.path().join("opencode"),
         grok_config: dir.path().join("grok/config.toml"),
         cursor_mcp: dir.path().join("cursor/mcp.json"),
+        chrome_caches: None,
     };
     let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("core opens");
     let id = core.view_put("<p>sorted</p>".to_string());

@@ -14,6 +14,16 @@ describe("a removal that was refused", () => {
         expect(anywayHelps(problem)).toBe(false);
         expect(refusalSaid(problem)).toBe(`Not removed: ${problem}.`);
     });
+
+    it("cannot over a pin, set elsewhere since the window last heard", () => {
+        for (const problem of [
+            "task `one` of `demo` is pinned: unpin it first",
+            'session 7 ("Fix login") of task `one` is pinned: unpin it first',
+        ]) {
+            expect(anywayHelps(problem)).toBe(false);
+            expect(refusalSaid(problem)).toBe(`Not removed: ${problem}.`);
+        }
+    });
 });
 
 describe("a task removed while it was set up", () => {

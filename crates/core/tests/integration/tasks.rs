@@ -2932,7 +2932,8 @@ async fn pinned_rows_stay_above_their_siblings_and_move_among_themselves() {
         Err(Error::TaskNotFound { .. })
     ));
 
-    // A closed session keeps its pin, and comes back where it was.
+    // A pinned session is not closed (`pinned.rs`), but one closed before pins kept anything
+    // keeps its pin, and comes back where it was.
     let new = || {
         core.session_new("demo", "one", &SessionOptions::default())
             .expect("creates")
@@ -2948,7 +2949,16 @@ async fn pinned_rows_stay_above_their_siblings_and_move_among_themselves() {
     told(&mut bus, "session");
     core.session_pin(second, true).expect("pins");
     assert_eq!(ids(&core), [third, second, first]);
-    core.session_close(third, false).expect("closes");
+    assert!(matches!(
+        core.session_close(third, false),
+        Err(Error::SessionPinned { id, .. }) if id == third
+    ));
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP WHERE id = ?1",
+        [third],
+    )
+    .expect("closes it as before");
     assert!(matches!(
         core.session_pin(third, false),
         Err(Error::SessionClosed(id)) if id == third
