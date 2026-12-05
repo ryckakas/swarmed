@@ -145,6 +145,8 @@ describe("autoMergeChoice", () => {
             kind: "unavailable",
             why: "This repository does not allow auto-merge.",
         });
+        const colony = autoMergeChoice(pull(), rules({ auto_merge: false }), "colony");
+        expect(colony).toMatchObject({ why: "This colony does not allow auto-merge." });
         for (const state of ["clean", "unstable", "has_hooks"]) {
             const now = autoMergeChoice(pull({ merge_state: state }), rules());
             expect(now.kind).toBe("unavailable");

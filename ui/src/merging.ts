@@ -108,13 +108,18 @@ export type AutoMergeChoice =
     | { kind: "available" }
     | { kind: "unavailable"; why: string };
 
-/** Whether auto-merge can be turned on, is on, or why it cannot be. */
-export function autoMergeChoice(pull: Pull, rules: MergeRules): AutoMergeChoice {
+/** Whether auto-merge can be turned on, is on, or why it cannot be; `repository` in the style's word. */
+export function autoMergeChoice(
+    pull: Pull,
+    rules: MergeRules,
+    repository = "repository",
+): AutoMergeChoice {
     if (pull.auto_merge !== null) {
         return { kind: "on", method: pull.auto_merge };
     }
     if (!rules.auto_merge) {
-        return { kind: "unavailable", why: "This repository does not allow auto-merge." };
+        const why = `This ${repository} does not allow auto-merge.`;
+        return { kind: "unavailable", why };
     }
     if (mergeableNow(pull)) {
         return {
@@ -169,7 +174,7 @@ export interface WhenChoice {
  * held back by what GitHub last said: GitHub's own answer is shown if it refuses.
  */
 export function whenChoices(pull: Pull, rules: MergeRules, repository: string): WhenChoice[] {
-    const auto = autoMergeChoice(pull, rules);
+    const auto = autoMergeChoice(pull, rules, repository);
     const choices: WhenChoice[] = [
         { when: "auto", name: WHEN_NAMES.auto, ...autoSaid(auto, pull) },
         {
