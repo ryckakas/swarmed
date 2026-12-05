@@ -12865,6 +12865,28 @@ kbd {
     font-variant-numeric: tabular-nums;
 }
 
+/* Measuring what is on disk: a dot that moves beside the words while it runs. */
+.measure-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.measuring-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .measuring-dot {
+        animation: none;
+    }
+}
+
 /* What runs now, drawn moving: still would mean nothing runs. */
 .running-row {
     display: flex;

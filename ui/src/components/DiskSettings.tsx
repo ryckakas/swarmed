@@ -82,17 +82,7 @@ export function DiskSettings({ disk }: { disk: Disk }) {
                 {disk.measuredAt !== null && !disk.measuring && (
                     <span className="settings-hint">{measuredSaid(disk.measuredAt, now)}</span>
                 )}
-                <button
-                    type="button"
-                    className="button"
-                    disabled={disk.measuring}
-                    onClick={disk.measure}
-                >
-                    <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
-                        <ReloadIcon />
-                    </svg>
-                    {disk.measuring ? "Measuring…" : "Measure again"}
-                </button>
+                <MeasureButton measuring={disk.measuring} onMeasure={disk.measure} />
             </PartHead>
             {disk.usage ? (
                 <>
@@ -103,6 +93,30 @@ export function DiskSettings({ disk }: { disk: Disk }) {
                 <p className="settings-hint">Measuring the {words.terms.worktrees}…</p>
             )}
         </section>
+    );
+}
+
+/**
+ * Measure again, or while it measures a dot that moves and "Measuring…": the figures beside it
+ * stay as they are, in full, until the new ones come.
+ */
+function MeasureButton({ measuring, onMeasure }: { measuring: boolean; onMeasure(): void }) {
+    return (
+        <button
+            type="button"
+            className="button measure-button"
+            disabled={measuring}
+            onClick={onMeasure}
+        >
+            {measuring ? (
+                <i className="measuring-dot" aria-hidden="true" />
+            ) : (
+                <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <ReloadIcon />
+                </svg>
+            )}
+            {measuring ? "Measuring…" : "Measure again"}
+        </button>
     );
 }
 
