@@ -184,7 +184,8 @@ import type {
 //   GitHub refuses, so the box and the fold are put back; and your own
 //   #412, `fix-login-redirect`'s, with a thread, whose Work on this pull request opens that
 //   task. bonsai-lint has #92 and a draft, #93, whose diff GitHub refuses as too large, and
-//   none of yours; fsum is not on GitHub and says why. A review whose summary holds `moved`
+//   none of yours, listed without their checks, which GitHub gave up counting, with why; fsum
+//   is not on GitHub and says why. A review whose summary holds `moved`
 //   finds the head moved, once per pull request, and is held back until read again. Guides:
 //   #92 has one kept from the start, with a file that did not fit and the cut said; Write a
 //   guide on #433 (a stop to look closely at, a lockfile, a file not covered), #434 or #412
