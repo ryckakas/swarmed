@@ -470,6 +470,23 @@ pub enum Error {
     /// The session was closed. Its agent is not started until it is reopened.
     #[error("session {0} is closed: reopen it first")]
     SessionClosed(i64),
+    /// The session is pinned (`pinned.rs`): neither it nor what would take it along is closed,
+    /// deleted, put away or removed until it is unpinned.
+    #[error("{name} is pinned: unpin it first")]
+    SessionPinned {
+        /// The session.
+        id: i64,
+        /// How it is named: its number, its title, and its task's name where that says more.
+        name: String,
+    },
+    /// The task is pinned (`pinned.rs`): it is not put away or removed until it is unpinned.
+    #[error("task `{task}` of `{project}` is pinned: unpin it first")]
+    TaskPinned {
+        /// The task's repository.
+        project: String,
+        /// The task.
+        task: String,
+    },
     /// The session is an interactive helper (`helpers.rs`): Claude Code with its own screen,
     /// which takes no messages, is never started headless, and once closed is not reopened.
     #[error(

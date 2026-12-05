@@ -1144,9 +1144,10 @@ impl Core {
     /// ([`Session::spawned`]), whichever agent did, so one the user moved to work for `from` is
     /// `from`'s to close too; or one `from`'s own agent started otherwise, with `start_task`
     /// or from its shell (`started_by`). A session the user started, even one the user has
-    /// work for `from`, or one that works for another, is not an agent's to put away. Closing
-    /// one in the middle of a turn would throw its work away, and closing one whose task is
-    /// still set up, or whose first prompt still waits for that, would drop the prompt.
+    /// work for `from`, or one that works for another, is not an agent's to put away, nor one
+    /// the user pinned (`pinned.rs`). Closing one in the middle of a turn would throw its work
+    /// away, and closing one whose task is still set up, or whose first prompt still waits for
+    /// that, would drop the prompt.
     ///
     /// Only the session is closed: its task, worktree, branch and pull request stay. It is kept
     /// as closed by `from`, and `from` may reopen it ([`Core::peer_reopen`]).
@@ -1162,6 +1163,11 @@ impl Core {
             return Err(refused(
                 "a session can only close the sessions it started, with spawn_session or \
                  start_task, that work for it; this one is not yours",
+            ));
+        }
+        if session.pinned {
+            return Err(refused(
+                "the user pinned that session, which keeps it open until they unpin it",
             ));
         }
         if is_busy(&session) {
