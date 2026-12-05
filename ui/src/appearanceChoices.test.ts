@@ -3,10 +3,12 @@ import { layoutChoices, styleSample, withCurrent } from "./appearanceChoices";
 import { wordsFor } from "./wording";
 
 describe("styleSample", () => {
-    it("shows each style's own labels, which differ from one style to the next", () => {
-        expect(styleSample("colony")).toBe("New brood · Spawn a session · Evolution Chamber");
-        expect(styleSample("swarm")).toBe("New task · Spawn a session · Evolution Chamber");
-        expect(styleSample("plain")).toBe("New task · New session · Settings");
+    it("shows each style's own labels, and what sets apart one with the plain words", () => {
+        expect(styleSample("colony")).toBe("New brood · Found a colony · 2 sealed");
+        expect(styleSample("swarm")).toBe(
+            "New task · Add repository · 2 done, with eggs and larvae",
+        );
+        expect(styleSample("plain")).toBe("New task · Add repository · 2 done");
     });
 });
 
