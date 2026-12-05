@@ -76,7 +76,7 @@ export function lookingForSaid(looksFor: WatchFor): string {
         }
         case "issues": {
             const label = given(looksFor.label);
-            return label === null ? "New issues" : `New issues labelled ${label}`;
+            return label === null ? "New issues" : `${ISSUES_LABELLED} ${label}`;
         }
         case "pulls":
             return looksFor.not_mine === true
@@ -84,6 +84,9 @@ export function lookingForSaid(looksFor: WatchFor): string {
                 : "New pull requests";
     }
 }
+
+/** What a watch on issues with a label says before the label it looks for. */
+export const ISSUES_LABELLED = "New issues labelled";
 
 /** The label a watch on issues looks for, if it looks for one. */
 export function labelLookedFor(looksFor: WatchFor): string | null {

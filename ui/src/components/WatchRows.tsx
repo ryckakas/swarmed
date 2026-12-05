@@ -3,6 +3,7 @@ import type { Watch, WatchRun } from "../api/types";
 import { labelTone } from "../issues";
 import { useStore } from "../store";
 import {
+    ISSUES_LABELLED,
     itemSaid,
     labelLookedFor,
     lookingForSaid,
@@ -86,7 +87,7 @@ function LookingFor({ watch }: { watch: Watch }) {
     }
     return (
         <>
-            New issues labelled <Pill tone={labelTone(label)}>{label}</Pill>
+            {ISSUES_LABELLED} <Pill tone={labelTone(label)}>{label}</Pill>
         </>
     );
 }

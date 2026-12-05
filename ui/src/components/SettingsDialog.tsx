@@ -161,9 +161,11 @@ function TerminalSettings() {
 
 function Sessions({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
+    // Its tab's name in the style's words, as the menu says it.
+    const named = capitalized(useWords().sessions);
     return (
-        <section className="settings-group" aria-label="Sessions">
-            <h3>Sessions</h3>
+        <section className="settings-group" aria-label={named}>
+            <h3>{named}</h3>
             <Row label="Editor" hint="What “Open in editor” starts for a task.">
                 <Picker
                     label="Editor"
