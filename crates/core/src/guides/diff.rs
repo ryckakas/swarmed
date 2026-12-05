@@ -219,7 +219,7 @@ fn new_span(line: &str) -> Option<(u32, u32)> {
     let (start, count) = span.split_once(',').unwrap_or((span, "1"));
     let start: u32 = start.parse().ok()?;
     let count: u32 = count.parse().ok()?;
-    (count > 0).then(|| (start, start + count - 1))
+    (count > 0).then(|| (start, start.saturating_add(count - 1)))
 }
 
 /// The path a `---` or `+++` line names, without git's `a/` or `b/`.
@@ -418,6 +418,17 @@ mod tests {
         assert!(!files[6].text.ends_with('\n'));
         let joined: Vec<&str> = files.iter().map(|file| file.text.as_str()).collect();
         assert_eq!(joined.join("\n"), FIXTURE.trim_end_matches('\n'));
+    }
+
+    #[test]
+    fn a_hunk_header_with_numbers_past_the_end_does_not_overflow() {
+        assert_eq!(
+            new_span("@@ -1 +4294967295,3 @@"),
+            Some((u32::MAX, u32::MAX))
+        );
+        assert_eq!(new_span("@@ -1 +7,0 @@"), None);
+        assert_eq!(new_span("@@ -1 +7 @@ fn a()"), Some((7, 7)));
+        assert_eq!(new_span("@@ -1 +x,2 @@"), None);
     }
 
     #[test]

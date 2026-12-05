@@ -24,9 +24,11 @@ mod diff;
 mod kept;
 mod shape;
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{Effort, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, SessionSpec};
+use crate::agent::{AgentBackend, Effort, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, Namer, SessionSpec};
 use crate::agents::CLAUDE;
 use crate::error::Error;
 use crate::{Core, Result, asking};
@@ -130,6 +132,38 @@ fn refused(why: impl Into<String>) -> Error {
     Error::Guide(why.into())
 }
 
+/// Why no guide came back, each way that happens: the agent failed, as one not signed in does,
+/// was held to words and could not be (`asking.rs`), or took longer than [`GUIDE_TIMEOUT`].
+fn none_came_back() -> Error {
+    let minutes = GUIDE_TIMEOUT.as_secs() / 60;
+    refused(format!(
+        "no guide came back: the agent may not be signed in, may not be able to answer without \
+         tools, or took longer than {minutes} minutes"
+    ))
+}
+
+/// Whoever is to write a guide, settled before anything is asked of `gh`.
+enum Asker {
+    /// Claude Code, through the namer, on the model if one is chosen.
+    Claude(Arc<dyn Namer>, Option<String>),
+    /// Another agent, started as the spec says.
+    Agent(Arc<dyn AgentBackend>, Box<SessionSpec>),
+}
+
+impl Asker {
+    /// What it answers to `input`, if it answers in time: Claude Code in one call with the
+    /// input on its standard input, any other agent in a conversation of its own.
+    async fn answer(self, input: String) -> Option<String> {
+        match self {
+            Self::Claude(namer, model) => namer.guide(input, model).await,
+            Self::Agent(backend, spec) => {
+                let question = format!("{GUIDE_INSTRUCTIONS}\n\n{input}");
+                asking::ask(backend, *spec, question, GUIDE_TIMEOUT).await
+            }
+        }
+    }
+}
+
 /// The time now, in UTC, as the store writes it.
 fn now() -> String {
     jiff::Timestamp::now()
@@ -154,6 +188,10 @@ impl Core {
     /// Refused when the diff cannot be had or is empty, when the agent is not set up, when no
     /// answer comes back, and when the answer is not a guide: the guide kept before stays.
     pub async fn project_review_guide_write(&self, project: &str, number: u64) -> Result<Guide> {
+        // What can be refused without `gh` is, first: the chats, and a writer not set up.
+        self.project(project)?.repo()?;
+        let writer = self.guide_writer()?;
+        let asker = self.guide_asker(&writer)?;
         let pull = self.project_review_pull(project, number).await?;
         if let Some(why) = &pull.diff_refused {
             return Err(refused(format!(
@@ -169,10 +207,7 @@ impl Core {
         }
         let (read, unread) = diff::fitted(&files, DIFF_LIMIT);
         let input = shape::input(&pull, &files, &read, &unread, DIFF_LIMIT);
-        let writer = self.guide_writer()?;
-        let answer = self.guide_answer(&writer, input).await?;
-        let answer =
-            answer.ok_or_else(|| refused("no guide came back: is the agent signed in?"))?;
+        let answer = asker.answer(input).await.ok_or_else(none_came_back)?;
         let checked = shape::checked(&answer, &files, &unread)?;
         let guide = Guide {
             number,
@@ -199,13 +234,13 @@ impl Core {
         })
     }
 
-    /// What `writer` answers to `input`, if it answers in time: Claude Code in one call with
-    /// the input on its standard input, any other agent in a conversation of its own.
-    async fn guide_answer(&self, writer: &GuideWriter, input: String) -> Result<Option<String>> {
+    /// Who is to write as `writer` says: Claude Code through the namer, or another agent set
+    /// up here, in no worktree. Refused for an agent that is not set up, or with no namer.
+    fn guide_asker(&self, writer: &GuideWriter) -> Result<Asker> {
         if writer.agent == CLAUDE {
             let namer = self.namer.clone();
             let namer = namer.ok_or_else(|| refused("nothing here can write a guide"))?;
-            return Ok(namer.guide(input, writer.model.clone()).await);
+            return Ok(Asker::Claude(namer, writer.model.clone()));
         }
         let backend = self.agents_now().backend(&writer.agent).map_err(|_| {
             refused(format!(
@@ -221,8 +256,7 @@ impl Core {
             env: self.key_env()?,
             ..SessionSpec::default()
         };
-        let question = format!("{GUIDE_INSTRUCTIONS}\n\n{input}");
-        Ok(asking::ask(backend, spec, question, GUIDE_TIMEOUT).await)
+        Ok(Asker::Agent(backend, Box::new(spec)))
     }
 }
 

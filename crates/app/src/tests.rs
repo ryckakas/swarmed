@@ -1028,6 +1028,9 @@ fn the_ui_can_review_pull_requests_and_start_a_task_on_one() {
     // refused for that, never over how the window named its arguments.
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
         core.set_tool_dirs(vec![]);
+        // Claude Code writes guides, as it does in the app: settled before `gh` is asked, and
+        // never called here, since there is no `gh` to read the pull request with.
+        core.set_namer(Arc::new(swarmed_core::agent::ClaudeNamer::default()));
     });
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     for kind in ["requested", "mine", "open"] {

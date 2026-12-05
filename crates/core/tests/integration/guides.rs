@@ -130,7 +130,18 @@ async fn a_guide_is_written_from_the_pull_request_checked_and_kept_for_the_user_
     let file = fx.paths.guides("demo").join("12.json");
     assert_eq!((mode(&root), mode(&root.join("demo"))), (0o700, 0o700));
     assert_eq!(mode(&file), 0o600);
-    assert!(!fx.paths.guides("demo").join("12.json.new").exists());
+    // Nothing is left beside it of the write.
+    let beside: Vec<String> = std::fs::read_dir(fx.paths.guides("demo"))
+        .expect("lists")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(beside, ["12.json"]);
     let kept = core.project_review_guide("demo", 12).expect("reads");
     assert_eq!(kept.as_ref(), Some(&guide));
     // What cannot be read as a guide reads as none.
@@ -166,7 +177,9 @@ async fn an_answer_that_is_not_a_guide_is_refused_and_the_guide_kept_before_stay
     writer.answers(None);
     let refused = core.project_review_guide_write("demo", 12).await;
     assert!(
-        matches!(&refused, Err(Error::Guide(why)) if why.contains("no guide came back")),
+        matches!(&refused, Err(Error::Guide(why)) if why == "no guide came back: the agent may \
+            not be signed in, may not be able to answer without tools, or took longer than 4 \
+            minutes"),
         "{refused:?}"
     );
     assert_eq!(
@@ -193,7 +206,7 @@ async fn a_diff_over_the_limit_is_read_in_whole_files_and_says_what_it_left_out(
         .expect("writes");
     assert_eq!(guide.unread, ["gen/schema.json"]);
     let cut = guide.cut.as_deref().expect("says what was cut");
-    assert!(cut.contains("1 of its 8 files were not read"), "{cut}");
+    assert!(cut.contains("1 of its 8 files was not read"), "{cut}");
     // The unread file is never claimed to be covered, even though the answer named it.
     let places: Vec<&str> = guide
         .stops
@@ -248,6 +261,7 @@ async fn nothing_is_written_without_a_diff_a_writer_or_a_repository() {
         ..core.settings().expect("reads")
     };
     core.set_settings(&elsewhere).expect("saves");
+    gh.asked();
     let unknown = core.project_review_guide_write("demo", 12).await;
     assert!(
         matches!(&unknown, Err(Error::Guide(why))
@@ -255,6 +269,8 @@ async fn nothing_is_written_without_a_diff_a_writer_or_a_repository() {
             && why.contains("Settings › Agents")),
         "{unknown:?}"
     );
+    // Refused before `gh` was asked anything.
+    assert_eq!(gh.asked(), Vec::<String>::new());
     // Claude Code with its own default model: none is named.
     let open = Settings {
         guide_agent: "claude".to_string(),

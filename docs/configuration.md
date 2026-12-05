@@ -448,19 +448,19 @@ see [The `swarmed` command](command.md).
 
 ### A guide to a pull request
 
-**Guide**, a tab between Conversation and Files, is a reading of the pull request an agent
-wrote for you: stops in the order the change makes sense in, each with a title, a sentence or
-two on what to look at there and why, and the lines it points at, drawn from the diff as Files
-draws them. **Look closely** marks a stop where the change makes a decision only a maintainer
-can take. After the stops come the changes you only have to glance at, grouped by kind
-(renames, formatting, generated files, lockfiles, snapshots), and last **Not covered**: every
-changed file the guide names nowhere. **Next** and **Back** step through it, as do ⌘⌥→ and
-⌘⌥←. A comment on a line of a stop goes into the same review draft as one under Files, and is
-sent with it. **Ask about this stop** puts the stop, its lines and the pull request's address
-into a message for you to finish: in the message box of the latest session of the task whose
-worktree is on the pull request's branch, when there is one, or else in a new chat's. Nothing is
-sent until you send it. A task's panel has a **Guide** button in its pull request section, which
-opens this view at that pull request's guide.
+**Guide**, a tab between Conversation and Files, is a reading of the pull request an agent wrote
+for you: stops in the order the change makes sense in, each with a title, a sentence or two on
+what to look at there and why, and the lines it points at, drawn from the diff as Files draws
+them. **Look closely** marks a stop where the change makes a decision only a maintainer can
+take. After the stops come the changes you only have to glance at, one group per kind (renames,
+formatting, generated files, lockfiles, snapshots, other), each file in one group only, and last
+**Not covered**: every changed file the guide names nowhere. **Next** and **Back** step through
+it, as do ⌘⌥→ and ⌘⌥←. A comment on a line of a stop goes into the same review draft as one
+under Files, and is sent with it. **Ask about this stop** puts the stop, its lines and the pull
+request's address into a message for you to finish: in the message box of the latest session of
+the task whose worktree is on the pull request's branch, when there is one, or else in a new
+chat's. Nothing is sent until you send it. A task's panel has a **Guide** button in its pull
+request section, which opens this view at that pull request's guide.
 
 A guide is written only when you ask, with **Write a guide** or **Write again**, and written
 as the pull request text of a task is: by the agent and model chosen under Settings › Agents as
@@ -477,9 +477,12 @@ are still read. The guide then says how much it did not read, and lists the file
 Not covered as not read: it never claims to cover a file it was not shown.
 
 The answer is checked before anything is kept. One that is not a guide (no JSON in it, no stops,
-more than 40, a stop with no title) is refused with the reason, and the guide kept before stays.
-A place in a file the pull request does not change, or in lines outside its diff, is dropped,
-and a file named by its path before a rename is named by its new one.
+more than 40, a stop with no title) is refused with the reason, and the guide kept before stays,
+as it does when no answer comes back: the agent may not be signed in, may not be able to answer
+without tools, or took longer than 4 minutes. An agent that is not set up is refused before
+anything is asked of `gh`. A place in a file the pull request does not change, or in lines
+outside its diff, is dropped, and a file named by its path before a rename is named by its new
+one.
 
 One guide is kept per pull request, in `guides/<project>/<number>.json` in the data directory,
 readable by you alone, with the commit it was written on. Writing another replaces it once the

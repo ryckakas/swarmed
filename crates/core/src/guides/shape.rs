@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use super::diff::DiffFile;
 use super::{GuidePlace, GuideStop, LineRange, MechanicalGroup, MechanicalKind};
@@ -28,29 +28,41 @@ fn not_a_guide(why: impl std::fmt::Display) -> Error {
     Error::Guide(format!("the answer was not a guide: {why}"))
 }
 
+/// A value the writer gave, or its default for one it left out or gave as `null`: a writer
+/// that writes `"places": null` means none, and is not refused for it.
+fn or_default<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// An answer as the writer gives it.
 #[derive(Debug, Deserialize)]
 struct Answer {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     stops: Vec<AnswerStop>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     mechanical: Vec<AnswerGroup>,
 }
 
 #[derive(Debug, Deserialize)]
 struct AnswerStop {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     title: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     why: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     look_closely: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     places: Vec<AnswerPlace>,
 }
 
 #[derive(Debug, Deserialize)]
 struct AnswerPlace {
+    /// Empty when left out, which names no file: the place is dropped.
+    #[serde(default, deserialize_with = "or_default")]
     path: String,
     #[serde(default)]
     from: Option<u32>,
@@ -60,9 +72,9 @@ struct AnswerPlace {
 
 #[derive(Debug, Deserialize)]
 struct AnswerGroup {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     kind: MechanicalKind,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_default")]
     files: Vec<String>,
 }
 
@@ -122,9 +134,9 @@ fn object_in(answer: &str) -> Option<String> {
 /// Refused, with the reason, when there is no JSON object in it, when it cannot be read, when
 /// it has no stops or more than [`MAX_STOPS`], or when a stop has no title. What points
 /// outside the diff is dropped: a place in a file the pull request does not change or that
-/// was not read, a range backwards or outside every hunk, a mechanical file the same, and a
-/// group left with none. A renamed file named by its old path is named by its new one. Every
-/// read file named nowhere is not covered.
+/// was not read, a range backwards or outside every hunk, and a mechanical file the same.
+/// Mechanical groups of one kind are one group. A renamed file named by its old path is named
+/// by its new one. Every read file named nowhere is not covered.
 pub(crate) fn checked(answer: &str, files: &[DiffFile], unread: &[&DiffFile]) -> Result<Checked> {
     let object = object_in(answer).ok_or_else(|| not_a_guide("there is no JSON object in it"))?;
     let answer: Answer = serde_json::from_str(&object).map_err(not_a_guide)?;
@@ -150,11 +162,7 @@ pub(crate) fn checked(answer: &str, files: &[DiffFile], unread: &[&DiffFile]) ->
         .into_iter()
         .map(|stop| stop_of(stop, &changed))
         .collect();
-    let mechanical: Vec<MechanicalGroup> = answer
-        .mechanical
-        .into_iter()
-        .filter_map(|group| group_of(&group, &changed))
-        .collect();
+    let mechanical = groups_of(&answer.mechanical, &changed);
     let named: HashSet<&str> = stops
         .iter()
         .flat_map(|stop| stop.places.iter().map(|place| place.path.as_str()))
@@ -221,22 +229,33 @@ fn place_of(place: &AnswerPlace, changed: &Changed<'_>) -> Option<GuidePlace> {
     })
 }
 
-/// A group of mechanical changes as it is kept, each file once and only those in the diff;
-/// none for one left with no files.
-fn group_of(group: &AnswerGroup, changed: &Changed<'_>) -> Option<MechanicalGroup> {
-    let mut files: Vec<String> = Vec::new();
-    for path in &group.files {
+/// The mechanical groups as they are kept: one per kind, in the order the kinds first keep a
+/// file, and each file in one group only, the first that names it. Only files in the diff are
+/// kept, and a kind left with none has no group. Every kind a writer makes up reads as `other`,
+/// so two such groups are one.
+fn groups_of(groups: &[AnswerGroup], changed: &Changed<'_>) -> Vec<MechanicalGroup> {
+    let mut kept: Vec<MechanicalGroup> = Vec::new();
+    let mut placed: HashSet<&str> = HashSet::new();
+    let named = groups
+        .iter()
+        .flat_map(|group| group.files.iter().map(move |path| (group.kind, path)));
+    for (kind, path) in named {
         let Some(file) = changed.read(path) else {
             continue;
         };
-        if !files.contains(&file.path) {
-            files.push(file.path.clone());
+        if !placed.insert(file.path.as_str()) {
+            continue;
+        }
+        let path = file.path.clone();
+        match kept.iter_mut().find(|group| group.kind == kind) {
+            Some(group) => group.files.push(path),
+            None => kept.push(MechanicalGroup {
+                kind,
+                files: vec![path],
+            }),
         }
     }
-    (!files.is_empty()).then_some(MechanicalGroup {
-        kind: group.kind,
-        files,
-    })
+    kept
 }
 
 /// One line of the list of changed files: its path, how it changed, and its line counts.
@@ -315,9 +334,14 @@ pub(crate) fn cut_said(files: &[DiffFile], unread: &[&DiffFile], limit: usize) -
         return None;
     }
     let total: usize = files.iter().map(DiffFile::len).sum();
+    let (was, is) = if unread.len() == 1 {
+        ("was", "is")
+    } else {
+        ("were", "are")
+    };
     Some(format!(
         "The diff is {total} characters, more than the {limit} a guide is written from: {} of \
-         its {} files were not read, and are listed as not covered.",
+         its {} files {was} not read, and {is} listed as not covered.",
         unread.len(),
         files.len()
     ))
@@ -439,6 +463,77 @@ mod tests {
     }
 
     #[test]
+    fn mechanical_groups_of_one_kind_are_one_and_each_file_is_in_one_group() {
+        let answer = r#"{"stops": [{"title": "Start"}], "mechanical": [
+                {"kind": "vendored", "files": ["gone.rs"]},
+                {"kind": "rename", "files": ["src/trolley.rs"]},
+                {"kind": "vendored", "files": ["assets/logo.png"]},
+                {"kind": "docs", "files": ["docs/Zürich notes.md", "src/basket.rs"]},
+                {"kind": "rename", "files": ["src/legacy.rs", "assets/logo.png"]}
+            ]}"#;
+        let checked = check(answer).expect("a guide");
+        assert_eq!(
+            checked.mechanical,
+            [
+                MechanicalGroup {
+                    kind: MechanicalKind::Rename,
+                    files: vec!["src/basket.rs".to_string(), "src/legacy.rs".to_string()],
+                },
+                MechanicalGroup {
+                    kind: MechanicalKind::Other,
+                    files: vec![
+                        "assets/logo.png".to_string(),
+                        "docs/Zürich notes.md".to_string()
+                    ],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_writer_gives_as_null_is_its_default() {
+        let answer = r#"{"stops": [{"title": "Start", "why": null, "look_closely": null,
+                "places": null},
+                {"title": "Next", "places": [{"path": null}, {"path": "src/totals.rs",
+                 "from": null, "to": 2}]}],
+            "mechanical": null}"#;
+        let checked = check(answer).expect("a guide");
+        let first = &checked.stops[0];
+        assert_eq!((first.why.as_str(), first.look_closely), ("", false));
+        assert_eq!(first.places, []);
+        assert_eq!(
+            checked.stops[1].places,
+            [GuidePlace {
+                path: "src/totals.rs".to_string(),
+                lines: Some(LineRange { from: 2, to: 2 }),
+            }]
+        );
+        assert_eq!(checked.mechanical, []);
+        let groups = check(
+            r#"{"stops": [{"title": "S"}], "mechanical": [{"kind": null, "files": null},
+                {"kind": null, "files": ["Cargo.lock"]}]}"#,
+        )
+        .expect("a guide")
+        .mechanical;
+        assert_eq!(
+            groups,
+            [MechanicalGroup {
+                kind: MechanicalKind::Other,
+                files: vec!["Cargo.lock".to_string()],
+            }]
+        );
+        // Still refused: no stops, and a title given as `null`, which is empty.
+        assert_eq!(
+            refusal(r#"{"stops": null}"#),
+            "the answer was not a guide: it has no `stops`"
+        );
+        assert_eq!(
+            refusal(r#"{"stops": [{"title": null}]}"#),
+            "the answer was not a guide: `stops[0].title` is empty"
+        );
+    }
+
+    #[test]
     fn texts_are_trimmed_and_cut() {
         let long = "w".repeat(MAX_WHY + 10);
         let title = "t".repeat(MAX_TITLE + 10);
@@ -533,7 +628,15 @@ mod tests {
         assert!(!input.contains("version = \"0.3.2\""));
         assert!(input.ends_with("so their diffs are not given: Cargo.lock\n</pull_request>"));
         let said = cut_said(&files, &unread, 100).expect("said");
-        assert!(said.contains("1 of its 7 files were not read"), "{said}");
+        assert!(
+            said.ends_with("1 of its 7 files was not read, and is listed as not covered."),
+            "{said}"
+        );
+        let two = cut_said(&files, &[&files[5], &files[6]], 100).expect("said");
+        assert!(
+            two.ends_with("2 of its 7 files were not read, and are listed as not covered."),
+            "{two}"
+        );
         assert_eq!(cut_said(&files, &[], 100), None);
     }
 }
