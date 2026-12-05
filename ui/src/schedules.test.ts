@@ -94,7 +94,15 @@ describe("ruleSaid", () => {
             days: ["wed" as const, "mon" as const],
             time: "09:00",
         };
-        expect(ruleSaid(rule, NOW)).toBe("Weekdays Mon, Wed at 09:00");
+        expect(ruleSaid(rule, NOW)).toBe("Mon, Wed at 09:00");
+    });
+
+    it("says weekdays only for exactly Monday to Friday", () => {
+        const workweek = ["fri", "mon", "thu", "tue", "wed"] as const;
+        const rule = { kind: "weekdays" as const, days: [...workweek], time: "09:00" };
+        expect(ruleSaid(rule, NOW)).toBe("Weekdays at 09:00");
+        const weekend = { ...rule, days: [...workweek, "sat" as const] };
+        expect(ruleSaid(weekend, NOW)).toBe("Mon, Tue, Wed, Thu, Fri, Sat at 09:00");
     });
 });
 
