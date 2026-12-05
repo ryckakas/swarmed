@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, Project, Session, Task } from "./api/types";
-import { errorSaid, inbox, moreSaid, pickUpSessions, waitingOn } from "./inbox";
+import { errorSaid, inbox, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
 import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
@@ -171,11 +171,8 @@ describe("waitingOn", () => {
         ];
         const waiting = waitingOn(asking, events);
         expect(waiting).toMatchObject({ allow: "r3", detail: "rm x", count: 2 });
-        expect(waiting && moreSaid(waiting)).toBe("and 1 more request");
-        expect(moreSaid({ ask: "", detail: null, allow: null, count: 3 })).toBe(
-            "and 2 more requests",
-        );
-        expect(moreSaid({ ask: "", detail: null, allow: null, count: 1 })).toBeNull();
+        expect(waiting && requestsSaid(waiting)).toBe("2 requests");
+        expect(requestsSaid({ ask: "", detail: null, allow: null, count: 1 })).toBe("1 request");
     });
 });
 

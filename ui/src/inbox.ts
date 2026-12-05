@@ -137,13 +137,9 @@ export function waitingOn(session: Session, events: AgentEvent[]): WaitingOn | n
     return latest ? { ...asked(latest), count: open.length } : null;
 }
 
-/** What a row says of the requests waiting besides the latest: "and 2 more requests". */
-export function moreSaid(waiting: WaitingOn): string | null {
-    const more = waiting.count - 1;
-    if (more <= 0) {
-        return null;
-    }
-    return more === 1 ? "and 1 more request" : `and ${more} more requests`;
+/** How many requests wait, as a row says before the latest: "1 request", "3 requests". */
+export function requestsSaid(waiting: WaitingOn): string {
+    return waiting.count === 1 ? "1 request" : `${waiting.count} requests`;
 }
 
 /**

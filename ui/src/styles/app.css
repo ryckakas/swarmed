@@ -9859,10 +9859,12 @@ code {
     color: var(--clay);
 }
 
-.inbox-more {
+/* How many requests wait, in the pollen of what needs the user. */
+.inbox-requests {
     flex: none;
-    color: var(--muted);
+    color: var(--pollen);
     font-size: var(--text-xs);
+    font-weight: 600;
 }
 
 .dialog .inbox-problem {

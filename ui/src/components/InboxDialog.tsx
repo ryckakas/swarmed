@@ -3,7 +3,14 @@ import { api } from "../api";
 import type { AgentEvent } from "../api/types";
 import { placeName } from "../chats";
 import { keyCaps } from "../hotkeys";
-import { errorSaid, type InboxItem, inbox, moreSaid, type WaitingOn, waitingOn } from "../inbox";
+import {
+    errorSaid,
+    type InboxItem,
+    inbox,
+    requestsSaid,
+    type WaitingOn,
+    waitingOn,
+} from "../inbox";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
@@ -250,7 +257,7 @@ function said(error: unknown): string {
 }
 
 /**
- * A session that needs the user: what its latest request asks and how many more wait, with
+ * A session that needs the user: how many requests wait and what the latest asks, with
  * Allow where that is a plain tool request, and Open for all of it.
  */
 function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnswered(): void }) {
@@ -269,18 +276,17 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
             .catch((error: unknown) => setProblem(said(error)))
             .finally(() => setAllowing(false));
     };
-    const more = waiting && moreSaid(waiting);
     return (
         <div className="inbox-card" data-kind="waiting">
             <div className="inbox-card-head">
                 <Named item={item} />
             </div>
             <div className="inbox-card-line">
+                {waiting && <span className="inbox-requests">{requestsSaid(waiting)}</span>}
                 {waiting && <span className="inbox-ask">{waiting.ask}</span>}
                 <code className="inbox-detail" title={waiting?.detail ?? undefined}>
                     {waiting?.detail}
                 </code>
-                {more && <span className="inbox-more">{more}</span>}
                 {request !== null && (
                     <button
                         type="button"
