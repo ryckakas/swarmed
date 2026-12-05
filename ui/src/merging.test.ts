@@ -4,6 +4,7 @@ import {
     asksForReview,
     autoMergeChoice,
     choiceGone,
+    githubRefused,
     heldBack,
     mergeable,
     mergeButton,
@@ -247,5 +248,20 @@ describe("mergeFacts", () => {
         const facts = mergeFacts(pull({ conflicts: true, merge_state: "dirty" }));
         expect(facts.map((fact) => fact.key)).toEqual(["checks", "review", "conflicts"]);
         expect(facts[2]).toMatchObject({ tone: "failed", said: "It conflicts with main" });
+    });
+});
+
+describe("githubRefused", () => {
+    it("takes GitHub's own words out of a refusal, and leaves the core's alone", () => {
+        const said = mergeProblem(
+            '#412 was not merged: Required status check "Unit tests" is expected.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag.',
+        );
+        expect(githubRefused(said, 412)).toBe(
+            'Required status check "Unit tests" is expected.\nTo use administrator privileges to immediately merge the pull request, choose “Now, past the rules, as admin”.',
+        );
+        expect(
+            githubRefused("#412 moved on since it was read: its head is abc1234 now.", 412),
+        ).toBeNull();
+        expect(githubRefused("#41 was not merged: no", 412)).toBeNull();
     });
 });

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull, Task } from "../api/types";
 import {
     asksForReview,
     choiceGone,
     type FactTone,
+    githubRefused,
     heldBack,
     METHOD_NAMES,
     type MergeFact,
@@ -158,6 +159,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
     const choices = rules ? whenChoices(pull, rules, repository) : [];
     const chosen = choices.find((choice) => choice.when === when);
     const held = heldBack(pull, when, repository) ?? choiceGone(chosen);
+    const refusedBy = problem === null ? null : githubRefused(problem, pull.number);
     return (
         <Dialog
             title={title}
@@ -167,7 +169,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             onClose={onClose}
             dismiss="Cancel"
             busy={busy}
-            problem={problem}
+            problem={refusedBy === null ? problem : null}
             // What the main button does, or why it is held back, where scrolling cannot hide it.
             aside={
                 method && (
@@ -204,7 +206,31 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             {rules === null && problem === null && (
                 <p className="merge-note">Reading what the {repository} allows…</p>
             )}
+            {refusedBy !== null && <GitHubRefused said={refusedBy} />}
         </Dialog>
+    );
+}
+
+/**
+ * GitHub's refusal, in its own words, on a card of its own: brought into view as it comes, at
+ * the end of the choices it answers.
+ */
+function GitHubRefused({ said }: { said: string }) {
+    const card = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        card.current?.scrollIntoView({ block: "nearest" });
+    }, []);
+    return (
+        <div ref={card} className="merge-refused" role="alert">
+            <svg className="merge-refused-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" />
+                <path d="M6 6l4 4M10 6l-4 4" />
+            </svg>
+            <span className="merge-refused-text">
+                <span className="merge-refused-title">GitHub refused to merge</span>
+                <span className="merge-refused-said">In its words: “{said}”</span>
+            </span>
+        </div>
     );
 }
 

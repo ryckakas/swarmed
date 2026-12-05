@@ -157,6 +157,15 @@ export function mergeProblem(said: string): string {
         .replace(/add the `--admin` flag/g, `choose “${WHEN_NAMES.bypass}”`);
 }
 
+/**
+ * GitHub's own words where GitHub refused the merge: the core says "#412 was not merged: " and
+ * what `gh` said. Nothing where the refusal is the core's own, such as a head that moved on.
+ */
+export function githubRefused(problem: string, number: number): string | null {
+    const said = `#${number} was not merged: `;
+    return problem.startsWith(said) ? problem.slice(said.length) : null;
+}
+
 /** One of the dialog's choices of when to merge, and whether it can be chosen now. */
 export interface WhenChoice {
     when: MergeWhen;
