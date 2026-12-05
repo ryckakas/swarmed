@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -53,22 +54,37 @@ impl ChromeCaches {
             return None;
         }
         if cfg!(target_os = "macos") {
-            let library = home.join("Library");
-            return Some(Self {
-                profiles: library.join("Application Support"),
-                caches: library.join("Caches"),
-            });
+            return Some(Self::macos(home));
         }
         // Chrome reads these as Swarmed does, from the environment it was started with.
-        let xdg = |name: &str, otherwise: &str| {
-            std::env::var_os(name)
+        let (config, cache) = (
+            std::env::var_os("XDG_CONFIG_HOME"),
+            std::env::var_os("XDG_CACHE_HOME"),
+        );
+        Some(Self::xdg(home, config, cache))
+    }
+
+    /// The rule on macOS: from `~/Library/Application Support` to `~/Library/Caches`.
+    fn macos(home: &Path) -> Self {
+        let library = home.join("Library");
+        Self {
+            profiles: library.join("Application Support"),
+            caches: library.join("Caches"),
+        }
+    }
+
+    /// The rule on Linux, given `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`: from the one to the
+    /// other, `~/.config` and `~/.cache` for one that is unset or empty.
+    fn xdg(home: &Path, config: Option<OsString>, cache: Option<OsString>) -> Self {
+        let or_home = |value: Option<OsString>, otherwise: &str| {
+            value
                 .filter(|value| !value.is_empty())
                 .map_or_else(|| home.join(otherwise), PathBuf::from)
         };
-        Some(Self {
-            profiles: xdg("XDG_CONFIG_HOME", ".config"),
-            caches: xdg("XDG_CACHE_HOME", ".cache"),
-        })
+        Self {
+            profiles: or_home(config, ".config"),
+            caches: or_home(cache, ".cache"),
+        }
     }
 
     /// Where the caches of profiles in `folder` are, if Chrome keeps them apart: never within
@@ -392,10 +408,15 @@ mod tests {
             opencode_config_dir: elsewhere.join("opencode"),
             grok_config: elsewhere.join("grok.toml"),
             cursor_mcp: elsewhere.join("cursor.json"),
-            chrome_caches: rule.map(|(profiles, caches)| ChromeCaches {
-                profiles: PathBuf::from(profiles),
-                caches: PathBuf::from(caches),
-            }),
+            chrome_caches: rule.map(rule_of),
+        }
+    }
+
+    /// The rule that keeps the caches of profiles under the first folder in the second.
+    fn rule_of((profiles, caches): (&str, &str)) -> ChromeCaches {
+        ChromeCaches {
+            profiles: PathBuf::from(profiles),
+            caches: PathBuf::from(caches),
         }
     }
 
@@ -405,6 +426,38 @@ mod tests {
         "/Users/a/Library/Application Support",
         "/Users/a/Library/Caches",
     );
+
+    #[test]
+    fn chromes_rule_on_macos_is_from_application_support_to_caches() {
+        assert_eq!(ChromeCaches::macos(Path::new("/Users/a")), rule_of(MAC));
+    }
+
+    #[test]
+    fn chromes_rule_on_linux_follows_the_xdg_homes_and_the_home_when_one_is_unset_or_empty() {
+        let rule = |config: Option<&str>, cache: Option<&str>| {
+            let home = Path::new("/home/a");
+            ChromeCaches::xdg(home, config.map(OsString::from), cache.map(OsString::from))
+        };
+        assert_eq!(rule(None, None), rule_of(LINUX));
+        assert_eq!(rule(Some(""), Some("")), rule_of(LINUX));
+        let set = rule(Some("/xdg/config"), Some("/xdg/cache"));
+        assert_eq!(set, rule_of(("/xdg/config", "/xdg/cache")));
+        let one = rule(Some("/xdg/config"), None);
+        assert_eq!(one, rule_of(("/xdg/config", "/home/a/.cache")));
+    }
+
+    #[test]
+    fn the_rule_swarmed_takes_is_this_platforms() {
+        let home = Path::new("/Users/a");
+        let taken = ChromeCaches::for_platform(home);
+        if cfg!(target_os = "macos") {
+            assert_eq!(taken, Some(rule_of(MAC)));
+        } else {
+            let config = std::env::var_os("XDG_CONFIG_HOME");
+            let cache = std::env::var_os("XDG_CACHE_HOME");
+            assert_eq!(taken, Some(ChromeCaches::xdg(home, config, cache)));
+        }
+    }
 
     #[test]
     fn a_browsers_cache_is_where_chrome_keeps_it_apart_from_the_profile() {
