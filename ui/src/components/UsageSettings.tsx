@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Costs, Usage } from "../api/types";
+import type { Costs, Coverage, Usage } from "../api/types";
 import { placeName } from "../chats";
 import { useStore } from "../store";
 import {
+    coverageNote,
     formatBytes,
+    formatCost,
     formatCpu,
     formatUsd,
     putAwayDetail,
@@ -61,7 +63,10 @@ export function UsageSettings() {
     );
 }
 
-/** What the agents say their work has cost: today, this week, in all, and by task. */
+/**
+ * What the agents say their work has cost: today, this week, in all, and by task. A figure
+ * some turns said no cost for says how many it covers.
+ */
 function CostFigures() {
     const words = useWords();
     const [costs, setCosts] = useState<Costs | null>(null);
@@ -72,17 +77,27 @@ function CostFigures() {
     if (!costs) {
         return null;
     }
+    const turns = words.turns.toLowerCase();
+    const spans: [name: string, usd: number, coverage: Coverage][] = [
+        ["Today", costs.today, costs.coverage.today],
+        ["Last 7 days", costs.week, costs.coverage.week],
+        ["In all", costs.total, costs.coverage.total],
+    ];
     return (
         <section className="settings-group" aria-label="Cost">
             <h3>Cost</h3>
             <p className="settings-hint">
                 As the agents report it, at API prices. On a subscription this is what the work
-                would have cost, not what you paid. Agents that report nothing count as nothing.
+                would have cost, not what you paid. Codex, Cursor and Antigravity report no cost,
+                and Grok Build none on some sign-ins: their {turns} are left out, and a figure says
+                how many it covers.
             </p>
             <dl className="usage">
-                <Figure name="Today">{formatUsd(costs.today)}</Figure>
-                <Figure name="Last 7 days">{formatUsd(costs.week)}</Figure>
-                <Figure name="In all">{formatUsd(costs.total)}</Figure>
+                {spans.map(([name, usd, coverage]) => (
+                    <Figure key={name} name={name} detail={coverageNote(coverage, turns)}>
+                        {formatCost(usd, coverage)}
+                    </Figure>
+                ))}
                 {costs.tasks.map((task) => (
                     <Figure
                         key={`${task.project}/${task.task}`}
@@ -172,7 +187,7 @@ function Figures({ usage }: { usage: Usage }) {
 
 interface FigureProps {
     name: string;
-    detail?: string;
+    detail?: string | null;
     children: React.ReactNode;
 }
 

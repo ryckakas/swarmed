@@ -3,6 +3,7 @@ import {
     axisTop,
     byModel,
     columns,
+    costNote,
     type DayColumn,
     dayLabel,
     formatMetric,
@@ -10,12 +11,14 @@ import {
     METRICS,
     type Metric,
     type ModelRow,
+    rowCost,
+    rowsCoverage,
     seriesOf,
 } from "../analytics";
 import { api } from "../api";
 import type { TurnStats } from "../api/types";
 import { formatDuration } from "../turns";
-import { formatUsd } from "../usage";
+import { formatCost } from "../usage";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Picker } from "./Picker";
@@ -78,23 +81,37 @@ export function ActivityCharts() {
     );
 }
 
-/** The days shown, added up: three numbers to read before the chart. */
+/**
+ * The days shown, added up: three numbers to read before the chart, and what the cost leaves
+ * out, where some turns' agents said none.
+ */
 function Totals({ rows }: { rows: ModelRow[] }) {
+    const words = useWords();
     const sum = (pick: (row: ModelRow) => number) => rows.reduce((all, row) => all + pick(row), 0);
     const figures: [string, string][] = [
-        ["Cost", formatUsd(sum((row) => row.usd))],
+        [
+            "Cost",
+            formatCost(
+                sum((row) => row.usd),
+                rowsCoverage(rows),
+            ),
+        ],
         ["Time", formatDuration(sum((row) => row.duration_ms))],
         ["Turns", sum((row) => row.turns).toLocaleString("en-US")],
     ];
+    const note = costNote(rows, words.turns.toLowerCase());
     return (
-        <dl className="activity-totals">
-            {figures.map(([name, value]) => (
-                <div key={name}>
-                    <dt>{name}</dt>
-                    <dd>{value}</dd>
-                </div>
-            ))}
-        </dl>
+        <>
+            <dl className="activity-totals">
+                {figures.map(([name, value]) => (
+                    <div key={name}>
+                        <dt>{name}</dt>
+                        <dd>{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            {note && <p className="settings-hint activity-note">{note}</p>}
+        </>
     );
 }
 
@@ -240,8 +257,10 @@ interface ToldProps {
     at: number;
 }
 
-/** What the column under the pointer holds, part by part. */
+/** What the column under the pointer holds, part by part, and what a cost leaves out. */
 function Told({ column, series, metric, at }: ToldProps) {
+    const words = useWords();
+    const silent = metric === "usd" ? column.unpriced : 0;
     const parts = series
         .map((name, index) => ({ name, index, value: column.values[index] ?? 0 }))
         .filter((part) => part.value > 0);
@@ -262,7 +281,13 @@ function Told({ column, series, metric, at }: ToldProps) {
                     <span>{formatMetric(metric, part.value)}</span>
                 </p>
             ))}
-            {parts.length === 0 && <p>Nothing that day.</p>}
+            {silent > 0 && (
+                <p className="activity-told-silent">
+                    {words.turns} without a cost
+                    <span>{silent.toLocaleString("en-US")}</span>
+                </p>
+            )}
+            {parts.length === 0 && silent === 0 && <p>Nothing that day.</p>}
         </div>
     );
 }
@@ -310,7 +335,7 @@ function ModelTable({ rows }: { rows: ModelRow[] }) {
                         <td>{row.turns.toLocaleString("en-US")}</td>
                         <td>{row.failed.toLocaleString("en-US")}</td>
                         <td>{formatDuration(row.duration_ms)}</td>
-                        <td>{formatUsd(row.usd)}</td>
+                        <td>{rowCost(row)}</td>
                     </tr>
                 ))}
             </tbody>

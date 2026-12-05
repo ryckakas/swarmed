@@ -1326,17 +1326,21 @@ function snapshotApi(
     };
 }
 
-/** A few weeks of made-up work on three models, ending today, with two quiet days. */
+/**
+ * A few weeks of made-up work on four models, ending today, with two quiet days. Codex reports
+ * no cost, and Grok Build prices only some of its turns, as on a sign-in it prices nothing for.
+ */
 function sampleAnalytics(today: Date): TurnStats[] {
-    const models: [agent: string, model: string, usd: number][] = [
-        ["claude", "claude-opus-5-5", 2.4],
-        ["claude", "claude-haiku-5-5", 0.3],
-        ["codex", "gpt-6.1-sol", 0.9],
+    const models: [agent: string, model: string, usd: number, priced: number][] = [
+        ["claude", "claude-opus-5-5", 2.4, 1],
+        ["claude", "claude-haiku-5-5", 0.3, 1],
+        ["codex", "gpt-6.1-sol", 0, 0],
+        ["grok", "grok-4.7", 0.6, 2 / 3],
     ];
     return lastDays(today, 24).flatMap((day, index) =>
         models
             .filter((_, at) => index % 7 !== 5 && (index + at) % 4 !== 0)
-            .map(([agent, model, usd], at): TurnStats => {
+            .map(([agent, model, usd, priced], at): TurnStats => {
                 const busy = 1 + ((index * 7 + at * 3) % 5);
                 return {
                     day,
@@ -1346,7 +1350,8 @@ function sampleAnalytics(today: Date): TurnStats[] {
                     model,
                     turns: busy * 3,
                     failed: busy === 4 ? 1 : 0,
-                    usd: usd * busy,
+                    usd: usd * busy * priced,
+                    priced: Math.round(busy * 3 * priced),
                     duration_ms: busy * 190_000,
                 };
             }),
@@ -4406,6 +4411,12 @@ const SAMPLE_COSTS: Costs = {
         { day: "2026-11-19", usd: 9.1 },
         { day: "2026-11-17", usd: 6.38 },
     ],
+    // Codex's turns, and some of Grok Build's, said no cost.
+    coverage: {
+        today: { turns: 14, priced: 11 },
+        week: { turns: 96, priced: 80 },
+        total: { turns: 1240, priced: 1240 - 162 },
+    },
 };
 
 /** The sample session whose agent another Swarmed runs, which nothing closes here. */
