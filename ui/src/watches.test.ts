@@ -3,11 +3,14 @@ import { sampleProjects } from "./api/mock";
 import type { SessionSetup, Watch } from "./api/types";
 import {
     keptWatchChoice,
+    labelLookedFor,
+    labelTone,
     lookingForSaid,
     lookSaid,
     newWatchForm,
     PER_HOUR,
     placesIn,
+    promptParts,
     repositorySessionChoices,
     repositoryTaskChoices,
     runSaid,
@@ -131,6 +134,37 @@ describe("a watch's places", () => {
             at: 17,
         });
         expect(withPlace("", "pull.number", 9, 9)).toEqual({ text: "{{pull.number}}", at: 15 });
+    });
+});
+
+describe("a watch's label and prompt, drawn", () => {
+    it("names the label a watch on issues looks for, and none for other kinds", () => {
+        expect(labelLookedFor({ kind: "issues", label: " bug " })).toBe("bug");
+        expect(labelLookedFor({ kind: "issues", label: "  " })).toBeNull();
+        expect(labelLookedFor({ kind: "pulls" })).toBeNull();
+    });
+
+    it("colours a label by what it means, and any other outlined", () => {
+        expect(labelTone("bug")).toBe("clay");
+        expect(labelTone("Enhancement")).toBe("sky");
+        expect(labelTone("good first issue")).toBe("moss");
+        expect(labelTone("needs-triage")).toBe("outline");
+    });
+
+    it("cuts a prompt where its places are, each part as written", () => {
+        expect(promptParts("Reproduce {{issue.title}} with a test.")).toEqual([
+            { text: "Reproduce ", place: false },
+            { text: "{{issue.title}}", place: true },
+            { text: " with a test.", place: false },
+        ]);
+        expect(promptParts("{{ a }}{{b}}")).toEqual([
+            { text: "{{ a }}", place: true },
+            { text: "{{b}}", place: true },
+        ]);
+        expect(promptParts("No place {{ here")).toEqual([
+            { text: "No place {{ here", place: false },
+        ]);
+        expect(promptParts("")).toEqual([]);
     });
 });
 

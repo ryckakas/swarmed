@@ -1,6 +1,6 @@
 // What Swarmed takes up, put into words. Pure, so it can be tested.
 
-import type { Coverage, Usage } from "./api/types";
+import type { Costs, Coverage, LimitWarnings, Usage } from "./api/types";
 
 const UNITS = ["kB", "MB", "GB", "TB"];
 
@@ -34,6 +34,41 @@ export function coverageNote(coverage: Coverage, turns: string): string | null {
     return `${counted(priced)} of ${counted(count)} ${turns} reported a cost`;
 }
 
+/**
+ * How many of a sum's turns said what they cost, under its figure, whether all, some or none
+ * did: "11 of 14 molts reported a cost", or that there were none. `turns` is what a turn is
+ * called, in lower case.
+ */
+export function coverageSaid(coverage: Coverage, turns: string): string {
+    if (coverage.turns === 0) {
+        return `No ${turns} yet`;
+    }
+    return `${counted(coverage.priced)} of ${counted(coverage.turns)} ${turns} reported a cost`;
+}
+
+/** The share of a sum's turns that said what they cost, from 0 to 1: how full its bar is. */
+export function coverageShare(coverage: Coverage): number {
+    return coverage.turns === 0 ? 0 : Math.min(1, coverage.priced / coverage.turns);
+}
+
+/** How many tasks the core lists by cost at most, the most expensive (`LISTED_TASKS`). */
+export const LISTED_TASKS = 12;
+
+/**
+ * What the line folding the cost by task says: how many and what they cost together, and that
+ * these are only the most expensive where the core listed as many as it lists.
+ */
+export function taskCostsSaid(
+    tasks: Costs["tasks"],
+    terms: { task: string; tasks: string },
+): string {
+    const sum = formatUsd(tasks.reduce((all, task) => all + task.usd, 0));
+    if (tasks.length >= LISTED_TASKS) {
+        return `The ${tasks.length} most expensive ${terms.tasks} · ${sum}`;
+    }
+    return `${tasks.length} ${tasks.length === 1 ? terms.task : terms.tasks} · ${sum}`;
+}
+
 /** A count as people read it: 1,240. */
 export function counted(count: number): string {
     return count.toLocaleString("en-US");
@@ -61,15 +96,73 @@ export function formatBytes(bytes: number): string {
  * and what is left of removed ones.
  */
 export function totalBytes(usage: Usage): number {
-    const worktrees = worktreeBytes(usage.worktrees);
-    const kept =
+    return ownBytes(usage) + worktreeBytes(usage.worktrees) + usage.removed_bytes;
+}
+
+/** What Swarmed keeps in its data directory for itself: everything but the worktrees. */
+export function ownBytes(usage: Usage): number {
+    return (
         usage.database_bytes +
         usage.notes_bytes +
         usage.images_bytes +
         usage.checkpoints_bytes +
         usage.browsers_bytes +
-        usage.repolore_bytes;
-    return kept + worktrees + usage.removed_bytes;
+        usage.repolore_bytes
+    );
+}
+
+/**
+ * The parts of what is on disk, as the bar across On disk draws them: the worktrees measured,
+ * what removals left, and Swarmed's own; each with its share of them all, from 0 to 1.
+ */
+export function diskParts(usage: Usage): { worktrees: number; removed: number; own: number } {
+    const total = totalBytes(usage);
+    const share = (bytes: number) => (total === 0 ? 0 : bytes / total);
+    return {
+        worktrees: share(worktreeBytes(usage.worktrees)),
+        removed: share(usage.removed_bytes),
+        own: share(ownBytes(usage)),
+    };
+}
+
+/** When the figures on disk were measured, as seen from `now`: "Measured 4 min ago". */
+export function measuredSaid(at: number, now: number): string {
+    const minutes = Math.floor((now - at) / 60_000);
+    if (minutes < 1) {
+        return "Measured just now";
+    }
+    if (minutes < 60) {
+        return `Measured ${minutes} min ago`;
+    }
+    const hours = Math.floor(minutes / 60);
+    return hours === 1 ? "Measured an hour ago" : `Measured ${hours} hours ago`;
+}
+
+/**
+ * Where the usage warnings speak up on the way to a limit, in percent used, as the scale under
+ * the choice draws them; a limit that stops requests is always said, and is not among them.
+ */
+export function warningMarks(level: LimitWarnings): number[] {
+    switch (level) {
+        case "frequent":
+            return [50, 75, 90];
+        case "rare":
+            return [90];
+        case "none":
+            return [];
+    }
+}
+
+/** What the scale of the usage warnings shows, for a screen reader. */
+export function warningScaleSaid(level: LimitWarnings, extraUsage: string): string {
+    switch (level) {
+        case "frequent":
+            return `Warns at 50, 75 and 90% used, with ${extraUsage}, and when requests stop`;
+        case "rare":
+            return "Warns from 90% used, and when requests stop";
+        case "none":
+            return "Warns only when requests stop";
+    }
 }
 
 /** A worktree as the usage lists it. */
@@ -81,17 +174,11 @@ export function worktreeBytes(worktrees: Worktree[]): number {
 }
 
 /**
- * The worktrees as the figures show them: those of tasks not put away, the first `listed` of
- * them one by one and the rest summed up; and those of tasks put away, apart, so that what
- * they take is seen beside the clean-up that removes them.
+ * The worktrees as the figures show them, largest first as the core lists them: the first
+ * `listed` one by one, those of tasks put away marked so, and the rest summed up.
  */
 export function worktreeGroups(worktrees: Worktree[], listed: number) {
-    const working = worktrees.filter((worktree) => !worktree.put_away);
-    return {
-        listed: working.slice(0, listed),
-        rest: working.slice(listed),
-        putAway: worktrees.filter((worktree) => worktree.put_away),
-    };
+    return { listed: worktrees.slice(0, listed), rest: worktrees.slice(listed) };
 }
 
 /**
@@ -104,16 +191,8 @@ export function worktreeCount(
 ): string {
     const count = `${worktrees.length} ${worktrees.length === 1 ? terms.worktree : terms.worktrees}`;
     const missing = worktrees.filter((worktree) => worktree.bytes === null).length;
-    const uncounted = missing > 0 ? ` (${missing} not measured, so not counted)` : "";
+    const uncounted = missing > 0 ? `, ${missing} not measured, so not counted` : "";
     return `${count}${uncounted}`;
-}
-
-/** What the line summing up the worktrees of tasks put away says: their count, and where they go. */
-export function putAwayDetail(
-    worktrees: Worktree[],
-    terms: { worktree: string; worktrees: string },
-): string {
-    return `${worktreeCount(worktrees, terms)}, removed under Clean up below`;
 }
 
 /** Processor use as a share of one core: 0.4%, 12%, 180%. */

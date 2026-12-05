@@ -85,6 +85,47 @@ export function lookingForSaid(looksFor: WatchFor): string {
     }
 }
 
+/** The label a watch on issues looks for, if it looks for one. */
+export function labelLookedFor(looksFor: WatchFor): string | null {
+    return looksFor.kind === "issues" ? given(looksFor.label) : null;
+}
+
+/**
+ * What a label's pill says by its colour: what the label means where it is a common one (a bug
+ * clay, an enhancement sky, a good first issue moss), outlined for any other. GitHub's own
+ * colours for it are never shown.
+ */
+export function labelTone(label: string): "clay" | "sky" | "moss" | "outline" {
+    const meaning: Record<string, "clay" | "sky" | "moss"> = {
+        bug: "clay",
+        enhancement: "sky",
+        "good first issue": "moss",
+    };
+    return meaning[label.trim().toLowerCase()] ?? "outline";
+}
+
+/**
+ * A prompt cut where its places are, in order, to draw each place apart: read as the core reads
+ * them (`placesIn`), from each `{{` to the first `}}` after it, each part as written.
+ */
+export function promptParts(prompt: string): { text: string; place: boolean }[] {
+    const parts: { text: string; place: boolean }[] = [];
+    let from = 0;
+    for (;;) {
+        const open = prompt.indexOf("{{", from);
+        const close = open === -1 ? -1 : prompt.indexOf("}}", open + 2);
+        if (close === -1) {
+            const rest = prompt.slice(from);
+            return rest === "" ? parts : [...parts, { text: rest, place: false }];
+        }
+        if (open > from) {
+            parts.push({ text: prompt.slice(from, open), place: false });
+        }
+        parts.push({ text: prompt.slice(open, close + 2), place: true });
+        from = close + 2;
+    }
+}
+
 /** What a watch saw, by its number: "issue #12", "failed run 9876543". */
 export function itemSaid(kind: WatchedKind, number: number): string {
     switch (kind) {

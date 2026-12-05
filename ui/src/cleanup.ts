@@ -1,7 +1,7 @@
 // What a clean-up lists and deletes, put into words, and which of it is ticked. Pure, so it
 // can be tested.
 
-import type { Cleaned, CleanupItem, CleanupKind, CleanupRun } from "./api/types";
+import type { Cleaned, Cleanup, CleanupItem, CleanupKind, CleanupRun } from "./api/types";
 import { formatBytes } from "./usage";
 import { capitalized, type Words } from "./wording";
 
@@ -34,9 +34,9 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
     switch (kind) {
         case "put_away":
             return {
-                label: `Put away ${tasks}`,
+                label: `Put-away ${tasks}`,
                 detail: `removed with their ${worktrees} and ${branches}`,
-                title: `Remove put away ${tasks}?`,
+                title: `Remove put-away ${tasks}?`,
                 what: `Each is removed as Remove… does with its ${branch}: its ${worktree}, its browser, its checkpoints, its sessions and your notes on it go. Its ${branch} goes too, unless commits on it are found nowhere else; a copy on a remote always stays. One with uncommitted changes is listed apart, and goes only if you tick it. ${FOR_GOOD}`,
             };
         case "removed":
@@ -70,7 +70,7 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
         case "checkpoints":
             return {
                 label: `Checkpoints of removed ${tasks}`,
-                detail: "what their turns changed",
+                detail: `what their ${words.turns.toLowerCase()} changed`,
                 title: `Delete checkpoints of removed ${tasks}?`,
                 what: `Swarmed kept these to show what each turn changed. Their ${tasks} are gone, so nothing shows them any more. ${FOR_GOOD}`,
             };
@@ -84,22 +84,37 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
     }
 }
 
-/**
- * What a kind's line says of it: how many, their size where they are on disk, and how many of
- * those could not be measured in time, which the size leaves out.
- */
-export function kindSummary(items: CleanupItem[]): string {
-    if (items.length === 0) {
-        return "None";
-    }
+/** The size of the items that are on disk and were measured; `null` where none was. */
+function sizeOfAll(items: CleanupItem[]): number | null {
     const sizes = items.flatMap((item) => (item.bytes === null ? [] : [item.bytes]));
+    return sizes.length > 0 ? sizes.reduce((sum, bytes) => sum + bytes, 0) : null;
+}
+
+/**
+ * What a kind's card says of it: how many ("None" for none), their size where they are on disk
+ * (`null` where not), and how many of those could not be measured in time, which the size
+ * leaves out and the card says beside what the kind is.
+ */
+export function kindFigures(items: CleanupItem[]): {
+    count: string;
+    size: string | null;
+    unmeasured: string | null;
+} {
+    const size = sizeOfAll(items);
     const unmeasured = items.filter((item) => item.unmeasured).length;
-    const parts = [
-        `${items.length}`,
-        sizes.length > 0 ? formatBytes(sizes.reduce((sum, bytes) => sum + bytes, 0)) : null,
-        unmeasured > 0 ? `${unmeasured} not measured` : null,
-    ];
-    return parts.filter((part) => part !== null).join(", ");
+    return {
+        count: items.length === 0 ? "None" : String(items.length),
+        size: size === null ? null : formatBytes(size),
+        unmeasured: unmeasured > 0 ? `${unmeasured} not measured` : null,
+    };
+}
+
+/**
+ * How much a clean-up of every kind could free at most: the measured items' sizes added up.
+ * Snapshots may share some of it with worktrees, so it is an upper bound.
+ */
+export function cleanableBytes(cleanup: Cleanup): number {
+    return CLEANUP_KINDS.reduce((sum, kind) => sum + (sizeOfAll(cleanup[kind]) ?? 0), 0);
 }
 
 /** What is ticked when the dialog opens: everything that loses no work. */

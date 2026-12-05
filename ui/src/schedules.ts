@@ -109,7 +109,15 @@ export function daysSaid(days: Weekday[]): string {
         .join(", ");
 }
 
-/** When a schedule runs, in words: "Once, Tue 1 Dec 09:00", "Every 6 hours", "Daily at 09:00". */
+/** Whether days are exactly Monday to Friday, which alone are called weekdays. */
+function workweek(days: Weekday[]): boolean {
+    return days.length === WORKDAYS.length && WORKDAYS.every((day) => days.includes(day));
+}
+
+/**
+ * When a schedule runs, in words: "Once, Tue 1 Dec 09:00", "Every 6 hours", "Daily at 09:00",
+ * "Weekdays at 09:00" for Monday to Friday and the days otherwise, "Mon, Wed at 09:00".
+ */
 export function ruleSaid(rule: ScheduleRule, now: Date): string {
     switch (rule.kind) {
         case "once":
@@ -119,7 +127,7 @@ export function ruleSaid(rule: ScheduleRule, now: Date): string {
         case "daily":
             return `Daily at ${rule.time}`;
         case "weekdays":
-            return `Weekdays ${daysSaid(rule.days)} at ${rule.time}`;
+            return `${workweek(rule.days) ? "Weekdays" : daysSaid(rule.days)} at ${rule.time}`;
     }
 }
 

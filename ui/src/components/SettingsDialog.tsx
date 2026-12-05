@@ -1,51 +1,51 @@
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
-import type {
-    LimitWarnings,
-    MathShown,
-    Settings,
-    StatusItem,
-    Style,
-    Supervision,
-    Theme,
-    ToolCalls,
-} from "../api/types";
-import { LAYOUTS, PALETTES, STYLES } from "../appearance";
+import type { MathShown, Settings, StatusItem, Supervision, ToolCalls } from "../api/types";
 import { type PrefixCheck, prefixToSave, problemOf } from "../branchPrefix";
 import { daysWithin, removeWarning } from "../putAway";
+import type { SettingsTab } from "../settingsMenu";
 import { movedItem, STATUS_ITEMS, statusItemName, withItem } from "../statusline";
-import { SETTINGS_TABS, type SettingsTab, useStore } from "../store";
+import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { capitalized, type Words } from "../wording";
+import { capitalized } from "../wording";
 import { About, lookForUpdate } from "./About";
 import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
 import { ApiKeys } from "./ApiKeys";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { Dialog } from "./Dialog";
+import { JsonEditor } from "./JsonEditor";
 import { McpSettings } from "./McpSettings";
 import {
     editorChoices,
-    LIMIT_WARNINGS,
     MATH_SHOWN,
     supervisionChoices,
-    TEXT_SCALES,
-    THEMES,
     TOOL_CALLS,
     terminalAppChoices,
     WORKER_CHOICES,
 } from "./options";
 import { Picker } from "./Picker";
 import { RoleDefaultsSettings } from "./RoleDefaultsSettings";
+import { SettingsMenu } from "./SettingsMenu";
 import { Row } from "./SettingsRow";
 import { ShortcutLists } from "./Shortcuts";
 import { SkillsSettings } from "./SkillsSettings";
-import { StylesheetSettings } from "./StylesheetSettings";
 import { SwarmDictionary } from "./SwarmDictionary";
 import { TemplatesSettings } from "./TemplatesSettings";
 import { UsageSettings } from "./UsageSettings";
 
-/** The user's preferences. Every change takes effect, and is saved, at once. */
+/**
+ * What holds for every tab: a choice applies at once, and typed text once it is kept, by its
+ * Save, or on leaving the field or pressing Enter where it has none.
+ */
+const SUBTITLE = "Choices apply at once, typed text once it is kept";
+
+/**
+ * The user's preferences: the menu of tabs (`SettingsMenu`) and the panel of the one chosen. A
+ * choice takes effect, and is saved, at once; typed text, such as a key, the rules or a layout
+ * as JSON, once it is kept.
+ */
 export function SettingsDialog() {
     const words = useWords();
     const open = useStore((state) => state.settingsOpen);
@@ -67,9 +67,10 @@ export function SettingsDialog() {
             className="settings"
             onClose={() => showSettings(false)}
             dismiss="Done"
+            subtitle={SUBTITLE}
         >
             <div className="settings-main">
-                <Tabs tab={tab} />
+                <SettingsMenu tab={tab} />
                 {/* Only this part scrolls: the title, the tabs and the way out stay put. */}
                 <div
                     className="settings-body"
@@ -84,79 +85,11 @@ export function SettingsDialog() {
     );
 }
 
-/** The tabs down the left side. Up and down move between them, as in any list of tabs. */
-function Tabs({ tab }: { tab: SettingsTab }) {
-    const words = useWords();
-    const showSettings = useStore((state) => state.showSettings);
-    const style = useStore((state) => state.settings?.style);
-    const tabs = shownTabs(style);
-    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-        if (step === undefined) {
-            return;
-        }
-        event.preventDefault();
-        const at = tabs.findIndex(([id]) => id === tab);
-        const next = tabs[(at + step + tabs.length) % tabs.length];
-        if (next) {
-            showSettings(true, next[0]);
-            document.getElementById(`settings-tab-${next[0]}`)?.focus();
-        }
-    };
-    return (
-        <div
-            className="settings-tabs"
-            role="tablist"
-            aria-label={words.settings}
-            aria-orientation="vertical"
-            onKeyDown={onKeyDown}
-        >
-            {tabs.map(([id, label]) => (
-                <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    id={`settings-tab-${id}`}
-                    className="settings-tab"
-                    aria-selected={id === tab}
-                    aria-controls="settings-panel"
-                    // Only the chosen tab is a Tab stop; the arrows reach the others.
-                    tabIndex={id === tab ? 0 : -1}
-                    // The keyboard starts on the chosen tab, where the arrows move from.
-                    data-dialog-start={id === tab || undefined}
-                    onClick={() => showSettings(true, id)}
-                >
-                    {tabLabel(id, label, words)}
-                </button>
-            ))}
-        </div>
-    );
-}
-
-/** The tabs there are in a style: the swarm dictionary only where there are swarm words. */
-function shownTabs(style: Style | undefined) {
-    return SETTINGS_TABS.filter(([id]) => id !== "dictionary" || style !== "plain");
-}
-
-/** A tab's name: the style's own where it has one. */
-function tabLabel(id: SettingsTab, label: string, words: Words): string {
-    const named: Partial<Record<SettingsTab, string>> = {
-        actions: words.actions,
-        shortcuts: words.shortcuts,
-        rules: capitalized(words.terms.rules),
-        agents: capitalized(words.terms.agents),
-        skills: capitalized(words.terms.skills),
-        prompts: capitalized(words.terms.prompts),
-        mcp: capitalized(words.terms.mcpServers),
-    };
-    return named[id] ?? label;
-}
-
 /** The part of the settings a tab stands for. Only the one on screen is built. */
 function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
     switch (tab) {
         case "appearance":
-            return <Appearance settings={settings} />;
+            return <AppearanceSettings settings={settings} />;
         case "sessions":
             return (
                 <>
@@ -185,12 +118,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
         case "keys":
             return <ApiKeys />;
         case "usage":
-            return (
-                <>
-                    <UsageWarnings settings={settings} />
-                    <UsageSettings />
-                </>
-            );
+            return <UsageSettings settings={settings} />;
         case "shortcuts":
             return <Shortcuts />;
         case "dictionary":
@@ -198,116 +126,6 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
         case "about":
             return <AboutSection settings={settings} />;
     }
-}
-
-function Appearance({ settings }: { settings: Settings }) {
-    const change = useStore((state) => state.changeSettings);
-    return (
-        <section className="settings-group" aria-label="Appearance">
-            <h3>Appearance</h3>
-            <Row label="Colours">
-                <Picker
-                    label="Colours"
-                    value={settings.theme}
-                    onChange={(theme) => void change(api, { theme: theme as Theme })}
-                    options={THEMES}
-                />
-            </Row>
-            <Row label="Palette" hint="Each has a dark and a light form.">
-                <div className="palettes" role="radiogroup" aria-label="Palette">
-                    {PALETTES.map(([palette, name]) => (
-                        // biome-ignore lint/a11y/useSemanticElements: a swatch, drawn in the palette's own colours
-                        <button
-                            key={palette}
-                            type="button"
-                            role="radio"
-                            className="palette"
-                            data-palette={palette}
-                            aria-checked={settings.palette === palette}
-                            onClick={() => void change(api, { palette })}
-                        >
-                            <span className="palette-dots" aria-hidden="true">
-                                <i className="palette-raised" />
-                                <i className="palette-accent" />
-                                <i className="palette-ink" />
-                            </span>
-                            {name}
-                        </button>
-                    ))}
-                </div>
-            </Row>
-            <Row
-                label="Icons and words"
-                hint="Weak swarm draws sessions as eggs and larvae: dormant, mutating, hatched. True swarm renames the tree too. Works with any palette."
-            >
-                <Picker
-                    label="Icons and words"
-                    value={settings.style}
-                    onChange={(style) => void change(api, { style: style as Style })}
-                    options={STYLES}
-                />
-            </Row>
-            <Row label="Text size" hint="On top of what the layout starts from.">
-                <Picker
-                    label="Text size"
-                    value={String(settings.text_scale)}
-                    onChange={(scale) => void change(api, { text_scale: Number(scale) })}
-                    options={withCurrent(TEXT_SCALES, String(settings.text_scale))}
-                />
-            </Row>
-            <Row
-                label="Layout"
-                hint="How large and how far apart things are. Works with any palette."
-            >
-                <div className="layouts" role="radiogroup" aria-label="Layout">
-                    {LAYOUTS.map(([layout, name, what]) => (
-                        // biome-ignore lint/a11y/useSemanticElements: a card with a sample, not a bare radio
-                        <button
-                            key={layout}
-                            type="button"
-                            role="radio"
-                            className="layout-choice"
-                            data-layout={layout}
-                            aria-checked={settings.layout === layout}
-                            onClick={() => void change(api, { layout })}
-                        >
-                            <span className="layout-sample" aria-hidden="true">
-                                Aa
-                            </span>
-                            <span className="layout-name">{name}</span>
-                            <span className="layout-what">{what}</span>
-                        </button>
-                    ))}
-                </div>
-            </Row>
-            {settings.layout === "custom" && <LayoutEditor />}
-            <StylesheetSettings on={settings.user_stylesheet} />
-        </section>
-    );
-}
-
-/** The fields a custom layout may hold, as the hint under its editor. */
-const LAYOUT_FIELDS =
-    "base (classic or senior), text { xs, sm, md, lg, xl } in pixels, line_height, spacing and icons in percent, " +
-    "row_height and control_height in pixels, font, mono_font, and dark and light colours such as dusk, panel, " +
-    "raised, line, text, muted, faint, bright, focus, sky, pollen, moss, busy, clay. The sidebar's levels " +
-    "(sidebar { repository, task, session, sub_agent }) each take a size in pixels, a weight from 400 to 700, " +
-    "and dark and light { colour, background }. Leave out what should stay as it is. An agent can write it for " +
-    "you: ask one to change the layout.";
-
-/** The custom layout as the JSON it is. The core checks it on saving and says what is wrong. */
-function LayoutEditor() {
-    const kept = useStore((state) => state.customLayout);
-    const save = useStore((state) => state.saveCustomLayout);
-    return (
-        <JsonEditor
-            label="Custom layout, as JSON"
-            hint={LAYOUT_FIELDS}
-            kept={kept ?? { base: "classic" }}
-            saveLabel="Save layout"
-            onSave={(text) => save(api, text)}
-        />
-    );
 }
 
 /** The fields a terminal's configuration may hold, as the hint over its editor. */
@@ -338,69 +156,6 @@ function TerminalSettings() {
                 onSave={(text) => save(api, text)}
             />
         </section>
-    );
-}
-
-interface JsonEditorProps {
-    /** What the editor is, for screen readers. */
-    label: string;
-    /** Which fields there are. */
-    hint: string;
-    /** What is kept now. */
-    kept: object;
-    saveLabel: string;
-    /** Keeps the text; resolves to what is wrong with it, or to nothing. */
-    onSave(text: string): Promise<string | null>;
-}
-
-/** A piece of configuration as the JSON it is. The core checks it on saving and says what is wrong. */
-function JsonEditor({ label, hint, kept, saveLabel, onSave }: JsonEditorProps) {
-    const [text, setText] = useState<string | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    const written = JSON.stringify(kept, null, 2);
-    const shown = text ?? written;
-    const keep = async () => {
-        const wrong = await onSave(shown);
-        setProblem(wrong);
-        // Once kept, the editor shows it as the core wrote it down.
-        setText(wrong === null ? null : shown);
-    };
-    const revert = () => {
-        setText(null);
-        setProblem(null);
-    };
-    return (
-        <div className="layout-editor">
-            <p className="settings-hint">{hint}</p>
-            <textarea
-                className="layout-json"
-                aria-label={label}
-                spellCheck={false}
-                value={shown}
-                onChange={(event) => setText(event.target.value)}
-            />
-            <div className="layout-foot">
-                <p className="layout-problem" role="alert">
-                    {problem}
-                </p>
-                <button
-                    type="button"
-                    className="button"
-                    disabled={shown === written}
-                    onClick={revert}
-                >
-                    Revert
-                </button>
-                <button
-                    type="button"
-                    className="button button-primary"
-                    disabled={shown === written}
-                    onClick={keep}
-                >
-                    {saveLabel}
-                </button>
-            </div>
-        </div>
     );
 }
 
@@ -648,45 +403,6 @@ function BranchPrefix({ kept }: { kept: string }) {
                 </p>
             </div>
         </Row>
-    );
-}
-
-/**
- * Which levels of the account's usage the notice at the top of the window says. With the
- * usage figures, where someone looking for less of them would look.
- */
-function UsageWarnings({ settings }: { settings: Settings }) {
-    const change = useStore((state) => state.changeSettings);
-    return (
-        <section className="settings-group" aria-label="Claude Code's usage limits">
-            <h3>Claude Code's usage limits</h3>
-            <Row
-                label="Usage warnings"
-                hint="Which levels of your 5-hour and weekly limits the notice at the top of the window says, in Claude Code sessions: 50%, 75% and 90% used, a limit reached with extra usage paying, and a limit that stops requests (Frequent); only from 90% (Rare); or only requests stopped (None). Dismissed, it stays away in every session until a higher level, until its window resets, or until a limit first reported since reaches a level. The coins at the top of a session always show how much is used."
-            >
-                <Picker
-                    label="Usage warnings"
-                    value={settings.limit_warnings}
-                    onChange={(value) =>
-                        void change(api, { limit_warnings: value as LimitWarnings })
-                    }
-                    options={LIMIT_WARNINGS}
-                />
-            </Row>
-            <Row
-                label="Continue after a limit"
-                hint="A session a usage limit stopped goes on by itself when the limit resets: Swarmed sends it “Continue where you stopped.” then, as if you had typed it. Without this, the line where the limit stopped it offers that each time. Writing to the session, Stop, or the clock beside it cancels it. Swarmed has to be open at the reset; one that was not sends it when it next opens. Nothing asks Claude Code for its usage to do this."
-            >
-                <input
-                    type="checkbox"
-                    aria-label="Continue a session by itself when the usage limit that stopped it resets"
-                    checked={settings.continue_after_limit}
-                    onChange={(event) =>
-                        void change(api, { continue_after_limit: event.target.checked })
-                    }
-                />
-            </Row>
-        </section>
     );
 }
 
@@ -1032,10 +748,4 @@ function AboutSection({ settings }: { settings: Settings }) {
             </Row>
         </section>
     );
-}
-
-/** The options, with the current value added if a hand-edited settings file holds another. */
-function withCurrent(options: [string, string][], current: string): [string, string][] {
-    const known = options.some(([value]) => value === current);
-    return known ? options : [...options, [current, `${current}%`]];
 }

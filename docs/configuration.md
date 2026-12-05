@@ -141,10 +141,10 @@ or could not be; the branches Swarmed made for removed tasks and kept; stale wor
 are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
 folder is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short
 can leave; and the browsers of tasks that are gone, each with its cache, or the cache alone
-that earlier versions left on macOS. Storage and activity shows what the worktrees of tasks put
-away take up together, in a line apart from the others, under **Storage by worktree**: like the
-cost of each model under **By model**, that list is folded when the settings open, its line
-showing how many there are and their total.
+that earlier versions left on macOS. **On disk**, beside it, lists the worktrees under
+**Worktrees**, the largest first, those of tasks put away marked so: like the cost of each model
+under **By model**, that list is folded when the settings open, its line showing how many there
+are and their total.
 Each kind's button lists exactly what it deletes and asks first. A branch with commits on
 neither its base nor a remote, or a folder or a task put away with changes never committed, is
 listed apart and deleted only if you tick it on its own. Nothing of a task that is not put away,
@@ -826,7 +826,10 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
 
 ## Settings
 
-Set in the app's Settings, kept in `settings.toml`.
+Set in the app's Settings, kept in `settings.toml`. Its tabs are grouped by how the app looks,
+the work and this machine; **Find a setting**, above them, finds one by its name, its tab's name
+or what it is for, and takes you to it. A choice applies at once; typed text, such as a key, the
+rules or a layout as JSON, once it is kept.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -911,9 +914,9 @@ For what the custom layout has no field for, such as a wider conversation, round
 look of your own for code, `style.css` in the data directory is a stylesheet of your own. Turned
 on in Settings, under Appearance, as Your stylesheet, the window applies it after every
 stylesheet of its own, the custom layout's included, so that it wins where they disagree. Settings
-shows what is applied and saves your edits to it, and Open in editor opens the file in your
-editor: if there is none, it is made first with what you last applied, or with a comment that
-names what you can use. An agent can write it for you too: ask one, and it writes the file,
+shows what is applied and saves your edits to it, and Open, beside its switch whether it is on
+or not, opens the file in your editor: if there is none, it is made first with what you last
+applied, or with a comment that names what you can use. An agent can write it for you too: ask one, and it writes the file,
 which you then apply as below. There is one stylesheet for every layout: a rule meant for
 one says so, as `:root[data-layout="senior"] { … }` does. It is applied to the window only, not
 to the HTML views agents answer with.

@@ -2,16 +2,41 @@ import { describe, expect, it } from "vitest";
 import type { Usage } from "./api/types";
 import {
     coverageNote,
+    coverageSaid,
+    coverageShare,
+    diskParts,
     formatBytes,
     formatCost,
     formatCpu,
     formatUsd,
-    putAwayDetail,
+    LISTED_TASKS,
+    measuredSaid,
+    ownBytes,
+    taskCostsSaid,
     totalBytes,
+    warningMarks,
+    warningScaleSaid,
     worktreeBytes,
     worktreeCount,
     worktreeGroups,
 } from "./usage";
+
+/** A usage measured with every figure given, and the worktrees given. */
+function measured(worktrees: Usage["worktrees"], removed = 40): Usage {
+    return {
+        database_bytes: 1000,
+        events: 3,
+        notes_bytes: 10,
+        images_bytes: 2000,
+        checkpoints_bytes: 5,
+        browsers_bytes: 300,
+        repolore_bytes: 7000,
+        worktrees,
+        removed_bytes: removed,
+        running: { processes: 1, memory_bytes: 0, cpu_percent: 0 },
+        sessions: [],
+    };
+}
 
 describe("formatBytes", () => {
     it("says a size in the unit that fits it", () => {
@@ -32,20 +57,47 @@ describe("totalBytes", () => {
             bytes,
             put_away: false,
         });
-        const usage: Usage = {
-            database_bytes: 1000,
-            events: 3,
-            notes_bytes: 10,
-            images_bytes: 2000,
-            checkpoints_bytes: 5,
-            browsers_bytes: 300,
-            repolore_bytes: 7000,
-            worktrees: [worktree(500), worktree(null)],
-            removed_bytes: 40,
-            running: { processes: 1, memory_bytes: 0, cpu_percent: 0 },
-            sessions: [],
-        };
+        const usage = measured([worktree(500), worktree(null)]);
         expect(totalBytes(usage)).toBe(10_855);
+        expect(ownBytes(usage)).toBe(10_315);
+    });
+});
+
+describe("diskParts", () => {
+    it("shares what is on disk between the worktrees, what removals left and Swarmed's own", () => {
+        const one = { project: "p", task: "t", path: "/w", bytes: 9645, put_away: false };
+        const parts = diskParts(measured([one], 40));
+        expect(parts.worktrees).toBeCloseTo(9645 / 20_000);
+        expect(parts.removed).toBeCloseTo(40 / 20_000);
+        expect(parts.own).toBeCloseTo(10_315 / 20_000);
+    });
+
+    it("shares nothing out of nothing", () => {
+        const empty = { ...measured([], 0), database_bytes: 0, notes_bytes: 0, images_bytes: 0 };
+        const none = { ...empty, checkpoints_bytes: 0, browsers_bytes: 0, repolore_bytes: 0 };
+        expect(diskParts(none)).toEqual({ worktrees: 0, removed: 0, own: 0 });
+    });
+});
+
+describe("measuredSaid", () => {
+    it("says how long ago the figures were measured", () => {
+        const at = 1_000_000;
+        expect(measuredSaid(at, at + 20_000)).toBe("Measured just now");
+        expect(measuredSaid(at, at + 4 * 60_000)).toBe("Measured 4 min ago");
+        expect(measuredSaid(at, at + 61 * 60_000)).toBe("Measured an hour ago");
+        expect(measuredSaid(at, at + 3 * 3_600_000)).toBe("Measured 3 hours ago");
+    });
+});
+
+describe("warningMarks", () => {
+    it("marks where each level of warnings speaks up on the way to a limit", () => {
+        expect(warningMarks("frequent")).toEqual([50, 75, 90]);
+        expect(warningMarks("rare")).toEqual([90]);
+        expect(warningMarks("none")).toEqual([]);
+        expect(warningScaleSaid("frequent", "borrowed biomass")).toBe(
+            "Warns at 50, 75 and 90% used, with borrowed biomass, and when requests stop",
+        );
+        expect(warningScaleSaid("none", "extra usage")).toBe("Warns only when requests stop");
     });
 });
 
@@ -58,38 +110,24 @@ describe("worktreeGroups", () => {
         put_away: putAway,
     });
 
-    it("lists the first worktrees one by one, sums up the rest, and those put away apart", () => {
+    it("lists the largest worktrees one by one, put away or not, and sums up the rest", () => {
         const worktrees = [
             worktree("big", 9000, true),
             worktree("one", 500),
             worktree("two", 300),
-            worktree("old", 200, true),
             worktree("three", null),
         ];
-        const { listed, rest, putAway } = worktreeGroups(worktrees, 2);
-        expect(listed.map((one) => one.task)).toEqual(["one", "two"]);
-        expect(rest.map((one) => one.task)).toEqual(["three"]);
-        expect(putAway.map((one) => one.task)).toEqual(["big", "old"]);
-        expect(worktreeBytes(putAway)).toBe(9200);
+        const { listed, rest } = worktreeGroups(worktrees, 2);
+        expect(listed.map((one) => one.task)).toEqual(["big", "one"]);
+        expect(rest.map((one) => one.task)).toEqual(["two", "three"]);
         // One not measured counts as nothing.
-        expect(worktreeBytes(rest)).toBe(0);
-    });
-
-    it("says how many worktrees put away there are, and how many the total leaves out", () => {
-        const terms = { worktree: "worktree", worktrees: "worktrees" };
-        expect(putAwayDetail([worktree("big", 9000, true)], terms)).toBe(
-            "1 worktree, removed under Clean up below",
-        );
-        const some = [worktree("big", 9000, true), worktree("slow", null, true)];
-        expect(putAwayDetail(some, terms)).toBe(
-            "2 worktrees (1 not measured, so not counted), removed under Clean up below",
-        );
+        expect(worktreeBytes(rest)).toBe(300);
     });
 
     it("counts every worktree for the line folding them, put away or not", () => {
         const terms = { worktree: "worktree", worktrees: "worktrees" };
         const all = [worktree("one", 500), worktree("slow", null), worktree("big", 9000, true)];
-        expect(worktreeCount(all, terms)).toBe("3 worktrees (1 not measured, so not counted)");
+        expect(worktreeCount(all, terms)).toBe("3 worktrees, 1 not measured, so not counted");
         expect(worktreeCount([worktree("one", 500)], terms)).toBe("1 worktree");
     });
 });
@@ -122,6 +160,35 @@ describe("formatCost and coverageNote", () => {
         expect(coverageNote({ turns: 52, priced: 52 }, "turns")).toBeNull();
         expect(coverageNote({ turns: 52, priced: 0 }, "turns")).toBeNull();
         expect(coverageNote({ turns: 0, priced: 0 }, "turns")).toBeNull();
+    });
+});
+
+describe("coverageSaid", () => {
+    it("says how many turns a figure covers, whether all, some or none reported a cost", () => {
+        expect(coverageSaid({ turns: 14, priced: 11 }, "molts")).toBe(
+            "11 of 14 molts reported a cost",
+        );
+        expect(coverageSaid({ turns: 3, priced: 3 }, "turns")).toBe("3 of 3 turns reported a cost");
+        expect(coverageSaid({ turns: 0, priced: 0 }, "turns")).toBe("No turns yet");
+        expect(coverageShare({ turns: 4, priced: 3 })).toBe(0.75);
+        expect(coverageShare({ turns: 0, priced: 0 })).toBe(0);
+    });
+});
+
+describe("taskCostsSaid", () => {
+    const terms = { task: "brood", tasks: "broods" };
+    const task = (usd: number) => ({ project: "p", task: "t", usd });
+
+    it("says how many tasks are listed and what they cost together", () => {
+        expect(taskCostsSaid([task(41.3), task(12.75), task(0.4)], terms)).toBe(
+            "3 broods · $54.45",
+        );
+        expect(taskCostsSaid([task(2)], terms)).toBe("1 brood · $2.00");
+    });
+
+    it("says they are only the most expensive where the core listed as many as it lists", () => {
+        const twelve = Array.from({ length: LISTED_TASKS }, () => task(1));
+        expect(taskCostsSaid(twelve, terms)).toBe("The 12 most expensive broods · $12.00");
     });
 });
 
