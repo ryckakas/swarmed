@@ -62,7 +62,8 @@ and `task pr-message` write ends with `Closes #12`, so merging it closes the iss
 
 `pr list` with `--requested`, `--mine` or `--open` lists open pull requests to review instead
 of what `#` offers: those whose review is asked of you, those you opened, or all of them, the
-latest changed first, each with how many of its checks passed as the window counts them.
+50 that changed last, the latest first, each with how many of its checks passed as the window
+counts them.
 `pr show` prints one whole, with nothing checked out: its description,
 conversation and commits, its files with your Viewed marks, and the threads on its lines by file
 and line, each comment with the id `pr reply` takes; a resolved thread is one line. `pr review`

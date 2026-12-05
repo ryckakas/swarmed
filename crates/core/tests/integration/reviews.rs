@@ -182,18 +182,18 @@ async fn each_list_is_asked_of_gh_its_own_way() {
         "{asked:?}"
     );
     assert!(
-        asked[0].ends_with(" --limit 50 --search=review-requested:@me"),
+        asked[0].ends_with(" --limit 50 --search=review-requested:@me sort:updated-desc"),
         "{asked:?}"
     );
     assert!(!asked[0].contains("statusCheckRollup"), "{asked:?}");
     core.project_review_list("demo", PullListKind::Mine)
         .await
         .expect("lists");
-    assert!(gh.asked()[0].ends_with(" --limit 50 --author @me"));
+    assert!(gh.asked()[0].ends_with(" --limit 50 --search=author:@me sort:updated-desc"));
     core.project_review_list("demo", PullListKind::Open)
         .await
         .expect("lists");
-    assert!(gh.asked()[0].ends_with(" --limit 50"));
+    assert!(gh.asked()[0].ends_with(" --limit 50 --search=sort:updated-desc"));
 }
 
 #[tokio::test]

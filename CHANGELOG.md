@@ -24,6 +24,10 @@ notice adds its line under Unreleased.
   saying why their checks are missing. A list's counts leave out cancelled runs and count every
   attempt of the others, so a check run again after failing still shows its failure there; a
   pull request you open shows each check as it stands.
+- **Pull request lists hold the 50 latest changed.** A list asked GitHub for the 50 newest
+  opened and only then put the latest changed first, so in a repository with more than 50 open
+  pull requests, an older one that changed today could be missing. Review requested, Mine and
+  All open, in the window and in `swarmed pr list`, now each hold the 50 that changed last.
 
 ## [0.4.19] - 2026-12-05
 

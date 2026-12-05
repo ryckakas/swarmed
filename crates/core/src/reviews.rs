@@ -17,6 +17,11 @@
 //!   if it moved meanwhile everything is read once more. A review names the head it was
 //!   written on (`commit_id`), and is not sent when the head moved since: GitHub would pin its
 //!   comments to the old commit ([`ReviewSent::HeadMoved`]).
+//! - **A list is the fifty latest changed**: each is asked of GitHub's search, sorted by when
+//!   each pull request changed (`sort:updated-desc`). Without a search, `gh` lists the newest
+//!   opened, and a list left out older pull requests that changed since. What comes back is
+//!   sorted by `updatedAt` here all the same: search orders by its own record of when each
+//!   changed, which can trail `updatedAt` a little.
 //! - **A list counts its checks** (`counts.rs`): read check by check for fifty pull requests,
 //!   GitHub stops the query before it answers, so a list is asked for without checks, then
 //!   for GitHub's counts of each head's checks, cancelled runs left out. When only the counts
@@ -465,18 +470,21 @@ fn on_pulls_branch(branch: &str, number: u64, head: &str, fork: bool) -> bool {
     }
 }
 
-/// What `gh` is asked to list the pull requests of `kind`.
+/// What `gh` is asked to list the pull requests of `kind`: the latest changed, through
+/// GitHub's search sorted by when each changed. Without a search, `gh` would list the newest
+/// opened instead.
 fn list_args(kind: PullListKind) -> Vec<String> {
     let limit = REVIEWS_LISTED.to_string();
     let mut args: Vec<String> = ["pr", "list", "--json", LIST_FIELDS, "--limit", &limit]
         .map(String::from)
         .into();
-    match kind {
-        // In one piece, so that it is never taken for more than one argument.
-        PullListKind::Requested => args.push("--search=review-requested:@me".to_string()),
-        PullListKind::Mine => args.extend(["--author".to_string(), "@me".to_string()]),
-        PullListKind::Open => {}
-    }
+    let who = match kind {
+        PullListKind::Requested => "review-requested:@me ",
+        PullListKind::Mine => "author:@me ",
+        PullListKind::Open => "",
+    };
+    // In one piece, so that it is never taken for more than one argument.
+    args.push(format!("--search={who}sort:updated-desc"));
     args
 }
 
@@ -708,14 +716,21 @@ mod tests {
     #[test]
     fn each_list_asks_gh_its_own_way() {
         let tail = |kind| list_args(kind)[4..].to_vec();
-        assert_eq!(tail(PullListKind::Open), ["--limit", "50"]);
+        assert_eq!(
+            tail(PullListKind::Open),
+            ["--limit", "50", "--search=sort:updated-desc"]
+        );
         assert_eq!(
             tail(PullListKind::Requested),
-            ["--limit", "50", "--search=review-requested:@me"]
+            [
+                "--limit",
+                "50",
+                "--search=review-requested:@me sort:updated-desc"
+            ]
         );
         assert_eq!(
             tail(PullListKind::Mine),
-            ["--limit", "50", "--author", "@me"]
+            ["--limit", "50", "--search=author:@me sort:updated-desc"]
         );
         assert_eq!(
             list_args(PullListKind::Open)[..4],
