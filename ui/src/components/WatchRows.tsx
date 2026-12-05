@@ -21,11 +21,11 @@ interface RowProps {
 }
 
 /**
- * One watch in the list of schedules and watches: a dot for whether it looks, what it looks for
- * and where (a label as a pill coloured by what it means), its prompt on one line with its places
- * drawn apart, where it goes and its limit, why it is paused, its last look, what it started,
- * and what can be done with it. What GitHub said of an item is drawn as plain text, never as
- * Markdown.
+ * One watch in the list of schedules and watches, as a schedule is listed: a dot for whether it
+ * looks, its prompt on one line with its places drawn apart, then what it looks for and where
+ * (a label as a pill coloured by what it means) → where it goes and its limit, why it is paused,
+ * its last look, what it started, and what can be done with it. What GitHub said of an item is
+ * drawn as plain text, never as Markdown.
  */
 export function WatchRow({ watch, now, onPause, onEdit, onRemove }: RowProps) {
     const { id, paused } = watch;
@@ -37,12 +37,10 @@ export function WatchRow({ watch, now, onPause, onEdit, onRemove }: RowProps) {
                 title={paused === null ? "Watching" : "Paused"}
             />
             <div className="schedule-said">
-                <p className="schedule-prompt">
-                    <LookingFor watch={watch} /> in {watch.project}
-                </p>
                 <WatchPrompt prompt={watch.prompt} />
                 <p className="schedule-where">
-                    {watch.where} · at most {watch.per_hour} an hour
+                    <LookingFor watch={watch} /> in {watch.project} → {watch.where} · at most{" "}
+                    {watch.per_hour} an hour
                 </p>
                 {paused !== null && <p className="schedule-notice">{paused}</p>}
                 <p className="schedule-went">{lookSaid(watch, now)}</p>
@@ -95,7 +93,7 @@ function LookingFor({ watch }: { watch: Watch }) {
 /** A watch's prompt on one line, all of it when pointed at, its places drawn apart. */
 function WatchPrompt({ prompt }: { prompt: string }) {
     return (
-        <p className="watch-prompt" title={prompt}>
+        <p className="schedule-prompt" title={prompt}>
             {promptParts(prompt).map((part, at) =>
                 part.place ? (
                     // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one prompt, in order

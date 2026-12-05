@@ -11109,18 +11109,12 @@ button.issue-task:focus-visible {
     gap: var(--space-1);
 }
 
-/* A watch's prompt on one line, its places drawn apart. */
-.watch-prompt {
-    overflow: hidden;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
+/* The places in a watch's prompt, drawn apart from its words. */
 .watch-prompt-place {
     color: var(--teal);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: 400;
 }
 
 /* What a watch started, the latest first, each with a way to its session. */
