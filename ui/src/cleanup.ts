@@ -371,16 +371,21 @@ export function itemTitle(kind: CleanupKind, item: CleanupItem): string {
     }
 }
 
-/** What is said under an item: why it is there, since when, and its size. */
+/** What is said under an item: whose it was, why it is there and since when. */
 export function itemDetail(kind: CleanupKind, item: CleanupItem, now: number): string {
     const since = item.since === null ? null : `${SINCE[kind]} ${age(item.since, now)}`;
-    const size = item.unmeasured ? "not measured" : sizeOf(item);
-    const parts = [origin(kind, item), item.reason, since, size];
+    const parts = [origin(kind, item), item.reason, since];
     return parts.filter((part) => part !== null).join(" · ");
 }
 
-/** An item's size, where it is on disk. */
-function sizeOf(item: CleanupItem): string | null {
+/**
+ * An item's size, at the end of its row: "640 MB", "not measured" where it could not be in
+ * time, and `null` for what is not on disk, such as a branch.
+ */
+export function itemSize(item: CleanupItem): string | null {
+    if (item.unmeasured) {
+        return "not measured";
+    }
     return item.bytes === null ? null : formatBytes(item.bytes);
 }
 

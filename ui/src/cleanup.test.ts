@@ -8,6 +8,7 @@ import {
     initialTicks,
     itemDetail,
     itemProgress,
+    itemSize,
     itemTitle,
     keptNote,
     kindFigures,
@@ -182,7 +183,7 @@ describe("items", () => {
         expect(itemTitle("put_away", done)).toBe("shop / dark-mode");
     });
 
-    it("says whose it was, why it is there, since when and its size", () => {
+    it("says whose it was, why it is there and since when, and its size apart", () => {
         const branch = item("shop:ada/x", {
             task: "x",
             reason: "1 commit on it is on neither main nor a remote",
@@ -198,21 +199,19 @@ describe("items", () => {
             bytes: 640_000_000,
         });
         expect(itemDetail("snapshots", snapshot, NOW)).toBe(
-            "from one · new tasks start from it · taken 2 weeks ago · 640 MB",
+            "from one · new tasks start from it · taken 2 weeks ago",
         );
+        expect(itemSize(snapshot)).toBe("640 MB");
+        expect(itemSize(branch)).toBeNull();
         const done = item("shop:dark-mode", {
             task: "dark-mode",
             reason: "you put it away",
             since: NOW - 5 * DAY,
             bytes: 23_700_000_000,
         });
-        expect(itemDetail("put_away", done, NOW)).toBe(
-            "you put it away · done 5 days ago · 23.7 GB",
-        );
+        expect(itemDetail("put_away", done, NOW)).toBe("you put it away · done 5 days ago");
         const unmeasured = item("shop:big", { task: "big", reason: "you put it away" });
-        expect(itemDetail("put_away", { ...unmeasured, unmeasured: true }, NOW)).toBe(
-            "you put it away · not measured",
-        );
+        expect(itemSize({ ...unmeasured, unmeasured: true })).toBe("not measured");
     });
 });
 

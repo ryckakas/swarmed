@@ -12950,8 +12950,17 @@ kbd {
 
 .cleanup-what {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
+}
+
+/* An item's size, at its row's end. */
+.cleanup-size {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
 }
 
 .cleanup-name {

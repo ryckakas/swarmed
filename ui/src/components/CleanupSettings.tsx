@@ -9,6 +9,7 @@ import {
     initialTicks,
     itemDetail,
     itemProgress,
+    itemSize,
     itemTitle,
     kindFigures,
     kindFiguresSaid,
@@ -216,6 +217,8 @@ function CleanupDialog({ kind, items, onClose }: DialogProps) {
             badge={<span className="cleanup-badge">{kindFiguresSaid(items)}</span>}
             size="medium"
             onClose={onClose}
+            // Once a clean-up it follows began, leaving it stops nothing, so it is no Cancel.
+            dismiss={followed === null ? "Cancel" : "Close"}
             problem={followed?.ended ? runProblem(followed) : null}
             busy={underWay}
             actions={
@@ -334,6 +337,7 @@ function Items({ kind, items, ticks, run, locked, onToggle }: ItemsProps) {
                             <span className="cleanup-detail">{itemDetail(kind, item, now)}</span>
                             <ItemProgress run={run} kind={kind} itemKey={item.key} />
                         </span>
+                        <span className="cleanup-size">{itemSize(item)}</span>
                     </label>
                 </li>
             ))}
