@@ -373,8 +373,9 @@ request button on its row, or ⌘⇧U, opens its Pull requests view in the centr
 session on screen, which **Back** returns to. Three tabs list its open pull requests, the latest
 changed first, with how many of their checks passed: **Review requested** (those whose review is
 asked of you), **Mine** and **All open**. A list counts checks as GitHub does, leaving out
-cancelled runs, which are mostly runs a newer one replaced; a pull request you pick shows each
-check. Should GitHub not count them, the pull requests are listed all the same, with a line that
+cancelled runs, which are mostly runs a newer one replaced, and counting every attempt of the
+rest, so a check that failed and passed when run again still shows its failure there; a pull
+request you pick shows each check as it stands. Should GitHub not count them, the pull requests are listed all the same, with a line that
 says why their checks are missing.
 
 Picking one reads it whole through your own `gh`, with nothing checked out: its description,

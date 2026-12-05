@@ -21,8 +21,9 @@ notice adds its line under Unreleased.
   pull request, GitHub gave up on a list after ten seconds and it came back empty with a 502 or
   504. A list now asks GitHub for counts of each pull request's checks separately, which it
   answers in a second or two, and if only that fails, the pull requests are listed with a line
-  saying why their checks are missing. A list's counts leave out cancelled runs; a pull request
-  you open still shows each check.
+  saying why their checks are missing. A list's counts leave out cancelled runs and count every
+  attempt of the others, so a check run again after failing still shows its failure there; a
+  pull request you open shows each check as it stands.
 
 ## [0.4.19] - 2026-12-05
 

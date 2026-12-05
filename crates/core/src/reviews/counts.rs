@@ -13,6 +13,9 @@
 //!   the commoner: counted as failed, every pull request of a repository that cancels
 //!   superseded runs would show a failure. A pull request read whole reads each check, and
 //!   shows a cancelled one that no later run replaced as failed (`pulls.rs`).
+//! - **Every other run counts, each attempt too.** Unlike `pulls.rs`, a count cannot drop a
+//!   finished run that a later attempt of the same job replaced: a check that failed and passed
+//!   when run again still counts its failure in a list, until the pull request is opened.
 //! - **Every other state is read as `pulls.rs` reads one check's**: what is not known to be
 //!   fine or still going counts as failed.
 
