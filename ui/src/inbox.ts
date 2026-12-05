@@ -1,8 +1,10 @@
 // Everything that waits for the user, across all repositories, in the order to deal with it.
 // Pure, so it can be tested.
 
-import type { Project, Session } from "./api/types";
+import type { AgentEvent, Project, Session } from "./api/types";
+import { questionsOf } from "./questions";
 import { snoozed } from "./snooze";
+import { type Item, PLAN_TOOL, summarize, toItems } from "./transcript";
 
 /** Why a session is in the inbox. */
 export type InboxKind = "waiting" | "errored" | "unread";
@@ -43,4 +45,97 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
             ),
     );
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
+}
+
+/** What a session that needs the user waits on, as its row in the inbox says it. */
+export interface WaitingOn {
+    /** What the latest open request asks, in a few words: "Allow Bash?", "Approve this plan?". */
+    ask: string;
+    /** What a tool request is about, on one line: its command, file or arguments. */
+    detail: string | null;
+    /**
+     * The request Allow answers, where the latest is a plain tool request: never a question,
+     * a plan, a proposed change or a command's choices, which only their own card answers.
+     */
+    allow: string | null;
+    /** How many requests wait in all, the latest among them. */
+    count: number;
+}
+
+type Open = Extract<Item, { kind: "permission" | "proposal" | "asked" }>;
+
+/** Whether an item is a request still waiting for the user. */
+function isOpen(item: Item): item is Open {
+    switch (item.kind) {
+        case "permission":
+            return true;
+        case "proposal":
+            return item.accepted === null;
+        case "asked":
+            return item.said === null;
+        default:
+            return false;
+    }
+}
+
+/** What one open request asks, and whether Allow may answer it. */
+function asked(item: Open): Omit<WaitingOn, "count"> {
+    if (item.kind === "proposal") {
+        return { ask: "Proposes a change to the settings", detail: item.title, allow: null };
+    }
+    if (item.kind === "asked") {
+        return { ask: `Choices of /${item.command}`, detail: null, allow: null };
+    }
+    const questions = questionsOf(item.toolName, item.input);
+    if (questions) {
+        const ask =
+            questions.length === 1 ? "Asks a question" : `Asks ${questions.length} questions`;
+        return { ask, detail: questions[0]?.question ?? null, allow: null };
+    }
+    if (item.toolName === PLAN_TOOL) {
+        return { ask: "Approve this plan?", detail: null, allow: null };
+    }
+    const detail = summarize(item.input);
+    return { ask: `Allow ${item.toolName}?`, detail, allow: item.requestId };
+}
+
+/**
+ * What session `session` waits on after `events`: the latest request still open, and how many
+ * wait. An interactive helper waits on a prompt in its own terminal, which only that answers.
+ * Nothing where no open request is found, as before its events are read.
+ */
+export function waitingOn(session: Session, events: AgentEvent[]): WaitingOn | null {
+    if (session.interactive) {
+        return { ask: "Waits for you in its terminal", detail: null, allow: null, count: 1 };
+    }
+    const open = toItems(events).filter(isOpen);
+    const latest = open.at(-1);
+    return latest ? { ...asked(latest), count: open.length } : null;
+}
+
+/** What a row says of the requests waiting besides the latest: "and 2 more requests". */
+export function moreSaid(waiting: WaitingOn): string | null {
+    const more = waiting.count - 1;
+    if (more <= 0) {
+        return null;
+    }
+    return more === 1 ? "and 1 more request" : `and ${more} more requests`;
+}
+
+/**
+ * How the agent stopped, as the conversation says it (`exitNotice`): its first line for a row,
+ * and all of it. Nothing where it ended with no error code.
+ */
+export function errorSaid(events: AgentEvent[]): { line: string; all: string } | null {
+    const at = events.findLastIndex((event) => event.type === "exited");
+    if (at === -1) {
+        return null;
+    }
+    const notice = toItems(events.slice(0, at + 1)).find(
+        (item) => item.key === at && item.kind === "notice",
+    );
+    if (notice?.kind !== "notice") {
+        return null;
+    }
+    return { line: notice.text.split("\n")[0] ?? notice.text, all: notice.text };
 }
