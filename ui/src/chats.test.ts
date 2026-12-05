@@ -5,6 +5,7 @@ import {
     branchAsked,
     branchChoiceList,
     branchesRead,
+    branchShown,
     CHATS,
     chatsOf,
     inSidebarOrder,
@@ -152,5 +153,21 @@ describe("where a new task goes", () => {
         const storefront = newTaskRepository(projects, "storefront", null);
         expect(newTaskSays(words, storefront).hint).toBe(words.newTaskHint);
         expect(newTaskSays(wordsFor("colony"), storefront).send).toBe("New brood");
+    });
+});
+
+describe("branchShown", () => {
+    it("says a new branch is made from the base, quietly, then the base", () => {
+        expect(branchShown("", "", "origin/main", wordsFor("colony"))).toEqual({
+            prefix: "New strain from",
+            name: "origin/main",
+        });
+    });
+
+    it("says an existing branch is one, then its name", () => {
+        expect(branchShown("fix-login", "", "origin/main", wordsFor("plain"))).toEqual({
+            prefix: "Branch",
+            name: "fix-login",
+        });
     });
 });

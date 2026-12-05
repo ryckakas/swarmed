@@ -8796,6 +8796,71 @@ code {
     padding-left: calc(var(--space-2) + 14px * var(--icon-zoom, 1) + var(--space-1));
 }
 
+/*
+ * A menu with a face of its own (`PickerFace`): an icon, a quiet word for what is chosen, and
+ * what is. The native menu lies unseen over it, so a click anywhere on it opens the menu.
+ */
+.picker-faced {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: none;
+}
+
+.picker-faced select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    appearance: none;
+    cursor: pointer;
+}
+
+/* The menu itself has the keyboard, unseen: its face shows where it is. */
+.picker-faced:has(select:focus-visible) {
+    border-color: var(--faint);
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+
+.picker-face {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.picker-face-icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.picker-prefix {
+    flex: none;
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.picker-shown {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.picker-shown[data-mono="true"] {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
 /* A button that sits among the menus and looks like them, without a menu's chevron. */
 .picker-plain {
     padding-right: var(--space-2);

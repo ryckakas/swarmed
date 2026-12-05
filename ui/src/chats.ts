@@ -53,6 +53,23 @@ export function branchChoiceList(
     return [{ value: newBranch, label: newLabel, always: true }, ...named];
 }
 
+/**
+ * What the branch chip of the new-task view shows of the choice `value`: a quiet word for what
+ * it is, then the branch. A new branch, `newBranch`, is said as made from `base`.
+ */
+export function branchShown(
+    value: string,
+    newBranch: string,
+    base: string,
+    words: Words,
+): { prefix: string; name: string } {
+    const { branch } = words.terms;
+    if (value === newBranch) {
+        return { prefix: `New ${branch} from`, name: base };
+    }
+    return { prefix: branch.charAt(0).toUpperCase() + branch.slice(1), name: value };
+}
+
 /** The branches a new task can start from, once read, and whether they are still being read. */
 export interface BranchesRead {
     choices: BranchChoices | null;

@@ -85,6 +85,8 @@ export interface Words {
     /** One way of setting a task up, and several of them. */
     environment: string;
     environments: string;
+    /** The short word before the environment chosen on the new-task screen's chip. */
+    environmentShort: string;
     /** How a turn's end reads: one that finished, and one that was stopped or failed. */
     turnDone: string;
     turnStopped: string;
@@ -378,6 +380,7 @@ const PLAIN: Words = {
     closeAsk: "Close this session?",
     environment: "Environment",
     environments: "Environments",
+    environmentShort: "Environment",
     turnDone: "Turn finished",
     turnStopped: "Turn stopped",
     stack: { stopped: "Stack stopped", starting: "Stack starting", running: "Stack running" },
@@ -566,6 +569,7 @@ const SWARM: Words = {
     closeAsk: "Terminate this spawn?",
     environment: "Spawning pool",
     environments: "Spawning pools",
+    environmentShort: "Pool",
     turnDone: "Molt complete",
     turnStopped: "Molt cut short",
     stack: { stopped: "Pool dormant", starting: "Pool gestating", running: "Pool thriving" },

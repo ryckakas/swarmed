@@ -23,6 +23,7 @@ import {
     branchAsked,
     branchChoiceList,
     branchesRead,
+    branchShown,
     newTaskPlace,
     newTaskSays,
     repositoryChoices,
@@ -68,7 +69,7 @@ import {
     useRoles,
     useSlashCommands,
 } from "./options";
-import { Picker } from "./Picker";
+import { Picker, PickerFace } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
 
@@ -385,6 +386,23 @@ function PlacePicker(props: {
     );
 }
 
+/** A branch leaving the trunk, as the sidebar draws a worktree. */
+function BranchPaths() {
+    return (
+        <>
+            <circle cx="5" cy="3.5" r="1.5" />
+            <circle cx="5" cy="12.5" r="1.5" />
+            <circle cx="11" cy="5.5" r="1.5" />
+            <path d="M5 5v6M11 7c0 2.5-2 3-6 4" />
+        </>
+    );
+}
+
+/** An environment: a box things are set up in. */
+function PoolPaths() {
+    return <path d="M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7" />;
+}
+
 /** A repository: a bound book with a marker, as the sidebar draws one. */
 function RepositoryPaths() {
     return (
@@ -495,6 +513,7 @@ function RepositoryPickers(props: RepositoryPickersProps) {
     const { choices, loading } = props.branches;
     const { branch, branches } = words.terms;
     const base = choices?.base ?? `the default ${branch}`;
+    const shown = branchShown(props.branch, NEW_BRANCH, base, words);
     return (
         <>
             {props.branchOffered && (
@@ -510,6 +529,14 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                     loading={loading}
                     placeholder={`Find a ${branch}`}
                     says={{ loading: `Reading the ${branches}…`, none: `No ${branch} matches` }}
+                    face={
+                        <PickerFace
+                            icon={<BranchPaths />}
+                            prefix={shown.prefix}
+                            shown={shown.name}
+                            mono={true}
+                        />
+                    }
                 />
             )}
             <EnvironmentPicker
@@ -817,6 +844,8 @@ function EnvironmentPicker(props: {
             value={environmentShown(names, usual, props.picked)}
             onChange={props.onChange}
             options={[[OWN_SETUP, words.ownSetup], ...environmentOptions(names, usual)]}
+            prefix={words.environmentShort}
+            icon={<PoolPaths />}
         />
     );
 }
