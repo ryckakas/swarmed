@@ -605,7 +605,7 @@ const GUIDE_TEXTS: Record<string, GuideText> = {
         not_covered: ["README.md"],
         unread: ["test/__snapshots__/folders.test.ts.snap"],
         // As the core's `cut_said` words it.
-        cut: "The diff is 151204 characters, more than the 150000 a guide is written from: 1 of its 3 files were not read, and are listed as not covered.",
+        cut: "The diff is 151204 characters, more than the 150000 a guide is written from: 1 of its 3 files was not read, and is listed as not covered.",
     },
 };
 

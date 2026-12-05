@@ -1169,7 +1169,7 @@ describe("the mock's pull request guides", () => {
         const api = createMockApi();
         const kept = await answer(api.projectReviewGuide("bonsai-lint", 92));
         expect(kept?.unread).toEqual(["test/__snapshots__/folders.test.ts.snap"]);
-        expect(kept?.cut).toMatch(/1 of its 3 files were not read/);
+        expect(kept?.cut).toMatch(/1 of its 3 files was not read, and is listed as not covered\./);
         expect(kept?.not_covered).toEqual(["README.md"]);
     });
 
