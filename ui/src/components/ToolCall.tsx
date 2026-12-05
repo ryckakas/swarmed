@@ -18,7 +18,7 @@ import {
 import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
 import { HtmlView } from "./HtmlView";
-import { GlobeIcon, TerminalIcon } from "./IconButton";
+import { GlobeIcon, SearchIcon, TerminalIcon } from "./IconButton";
 import { Markdown } from "./Markdown";
 import { Thought } from "./Thought";
 import { ToolImages } from "./ToolImages";
@@ -31,12 +31,7 @@ const TOOL_ICONS: Record<ToolIconKind, ReactNode> = {
     terminal: <TerminalIcon />,
     read: <path d="M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13" />,
     edit: <path d="M10.5 2.5l3 3-8 8H2.5v-3zM9 4l3 3" />,
-    search: (
-        <>
-            <circle cx="7" cy="7" r="4.5" />
-            <path d="M10.5 10.5L14 14" />
-        </>
-    ),
+    search: <SearchIcon />,
     web: <GlobeIcon />,
     agent: (
         <>

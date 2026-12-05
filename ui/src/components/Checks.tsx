@@ -11,6 +11,7 @@ import {
     groupSaid,
     pullTone,
 } from "../pulls";
+import { FindBox } from "./FindBox";
 
 /** An outcome in a word, as a count of checks says it: "2 running". */
 const OUTCOMES: Record<Check["outcome"], string> = {
@@ -197,20 +198,13 @@ function CheckList({ pull, outcome, onOpen }: ListProps) {
     return (
         <>
             {pull.checks.length >= CHECKS_SEARCHED_FROM && (
-                <label className="pull-check-find">
-                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <circle cx="7" cy="7" r="4.5" />
-                        <path d="M10.5 10.5L14 14" />
-                    </svg>
-                    <input
-                        type="search"
-                        aria-label="Find a check by name"
-                        placeholder="Find a check"
-                        spellCheck={false}
-                        value={typed}
-                        onChange={(event) => setTyped(event.target.value)}
-                    />
-                </label>
+                <FindBox
+                    label="Find a check by name"
+                    placeholder="Find a check"
+                    value={typed}
+                    onChange={setTyped}
+                    small={true}
+                />
             )}
             <div className="pull-checks">
                 {groups.map((group) => (

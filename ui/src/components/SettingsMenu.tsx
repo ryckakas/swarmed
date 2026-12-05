@@ -11,6 +11,7 @@ import {
 } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { FindBox } from "./FindBox";
 import { TerminalIcon } from "./IconButton";
 
 /** How many settings "Find a setting" lists at most. */
@@ -130,24 +131,13 @@ function FindSetting() {
     };
     return (
         <div className="settings-find">
-            <label className="settings-find-box">
-                <svg className="settings-find-icon" viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="7" cy="7" r="4.5" />
-                    <path d="M10.5 10.5 14 14" />
-                </svg>
-                <input
-                    type="search"
-                    className="settings-find-input"
-                    aria-label="Find a setting"
-                    placeholder="Find a setting"
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    onKeyDown={onKeyDown}
-                />
-            </label>
+            <FindBox
+                label="Find a setting"
+                placeholder="Find a setting"
+                value={query}
+                onChange={setQuery}
+                onKeyDown={onKeyDown}
+            />
             {query.trim() !== "" && (
                 <ul className="settings-found" aria-label="Settings found">
                     {found.length === 0 && (

@@ -19,7 +19,8 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
-import { IconButton, ReloadIcon } from "./IconButton";
+import { FindBox } from "./FindBox";
+import { IconButton, OpenOutIcon, ReloadIcon } from "./IconButton";
 import { IssueLabels, IssuePaths, IssueRowLine, IssueStateIcon } from "./IssueLabels";
 import { UntrustedMarkdown } from "./Markdown";
 import { Pill } from "./Pill";
@@ -181,19 +182,12 @@ interface FiltersProps {
 function Filters({ filter, onFilter, typed, onTyped }: FiltersProps) {
     return (
         <div className="issues-filters">
-            <label className="issues-search">
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <circle cx="7" cy="7" r="4.5" />
-                    <path d="M10.5 10.5L14 14" />
-                </svg>
-                <input
-                    type="search"
-                    aria-label="Find an issue"
-                    placeholder="label:bug login"
-                    value={typed}
-                    onChange={(event) => onTyped(event.target.value)}
-                />
-            </label>
+            <FindBox
+                label="Find an issue"
+                placeholder="label:bug login"
+                value={typed}
+                onChange={onTyped}
+            />
             <div className="issues-choices">
                 <Segmented
                     label="Whose issues"
@@ -455,7 +449,7 @@ function GitHubLink({ url }: { url: string }) {
         >
             On GitHub
             <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5" />
+                <OpenOutIcon />
             </svg>
         </button>
     );

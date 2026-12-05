@@ -185,6 +185,16 @@ export function ReloadIcon() {
     return <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3" />;
 }
 
+/** A magnifier: finding something by typing, or a tool that searches. */
+export function SearchIcon() {
+    return (
+        <>
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5L14 14" />
+        </>
+    );
+}
+
 /** An arrow out of a box: opened elsewhere. */
 export function OpenOutIcon() {
     return <path d="M9 3h4v4M13 3L7 9M11 10v3H3V5h3" />;

@@ -985,24 +985,34 @@ code {
     color: var(--dusk);
 }
 
-/* Finding a check by name: a box with a magnifier, a step up from the card. */
-.pull-check-find {
+/*
+ * A box to find something by typing, with a magnifier in it (`FindBox.tsx`): the checks', the
+ * issues' and the settings'. Its input draws no ring of its own; the box's border turns the
+ * focus colour where the keyboard is.
+ */
+.find-box {
     align-self: stretch;
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: max(28px, var(--control-min, 0px));
+    min-height: max(32px, var(--control-min, 0px));
     padding: 0 var(--space-2);
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--raised);
 }
 
-.pull-check-find:focus-within {
+.find-box:focus-within {
     border-color: var(--focus);
 }
 
-.pull-check-find svg {
+/* Inside a card, as the checks' list: a step smaller. */
+.find-box[data-small] {
+    min-height: max(28px, var(--control-min, 0px));
+    font-size: var(--text-xs);
+}
+
+.find-box-icon {
     flex: none;
     width: 14px;
     height: 14px;
@@ -1012,16 +1022,19 @@ code {
     stroke-linecap: round;
 }
 
-.pull-check-find input {
+.find-box-input {
     flex: 1;
     min-width: 0;
     padding: 0;
     border: 0;
-    outline: 0;
+    outline: none;
     background: none;
     color: var(--text);
     font: inherit;
-    font-size: var(--text-xs);
+}
+
+.find-box-input::placeholder {
+    color: var(--faint);
 }
 
 .pull-check-none {
@@ -10187,48 +10200,6 @@ code {
     padding: var(--space-3);
 }
 
-/* The search box, with a magnifier in it. */
-.issues-search {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: max(32px, var(--control-min, 0px));
-    padding: 0 var(--space-3);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--raised);
-}
-
-/* Its input draws no ring of its own: the box shows where the keyboard is, in focus blue. */
-.issues-search:focus-within {
-    border-color: var(--focus);
-}
-
-.issues-search svg {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: var(--muted);
-    stroke-width: 1.5;
-    stroke-linecap: round;
-}
-
-.issues-search input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text);
-    font: inherit;
-    outline: none;
-}
-
-.issues-search input::placeholder {
-    color: var(--faint);
-}
-
 /* Whose issues, and open or closed ones: apart at either end, on two lines if need be. */
 .issues-choices {
     display: flex;
@@ -11711,8 +11682,7 @@ button.issue-task:focus-visible {
     color: var(--muted);
 }
 
-.settings-tab-icon,
-.settings-find-icon {
+.settings-tab-icon {
     flex: none;
     width: 14px;
     height: 14px;
@@ -11757,32 +11727,6 @@ button.issue-task:focus-visible {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-}
-
-.settings-find-box {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: max(32px, var(--control-min, 0px));
-    padding: 0 var(--space-2);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--raised);
-}
-
-.settings-find-box:focus-within {
-    border-color: var(--focus);
-}
-
-.settings-find-input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: none;
-    color: var(--text);
-    font: inherit;
 }
 
 .settings-found {

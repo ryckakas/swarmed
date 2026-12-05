@@ -19,6 +19,7 @@ import { usePull, useReadPullOnce } from "../usePull";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Checks, OutcomeIcon } from "./Checks";
+import { OpenOutIcon } from "./IconButton";
 import { MergeDialog } from "./MergeDialog";
 import { PutAwayButton } from "./PutAway";
 
@@ -164,7 +165,7 @@ function PullHead({ pull, onOpen }: { pull: Pull; onOpen(): void }) {
                 onClick={onOpen}
             >
                 <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
+                    <OpenOutIcon />
                 </svg>
             </button>
         </div>
@@ -315,7 +316,7 @@ function PullFailure({ failed, onLog, children }: FailureProps) {
                 >
                     Log
                     <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5" />
+                        <OpenOutIcon />
                     </svg>
                 </button>
             </div>
