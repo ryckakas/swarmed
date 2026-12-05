@@ -2992,7 +2992,7 @@ code {
 
 .panel-card .action-bar :is(.action-button, .picker) {
     min-width: 0;
-    min-height: 32px;
+    min-height: max(32px, var(--control-min, 0px));
     border-radius: 8px;
 }
 
@@ -7420,7 +7420,7 @@ code {
 }
 
 .session-meta .picker {
-    min-height: 24px;
+    min-height: max(24px, calc(var(--control-min, 0px) * 0.9));
     padding-block: 0;
     border-style: dashed;
     field-sizing: content;
@@ -10590,19 +10590,19 @@ kbd {
 }
 
 .pull-actions .button {
-    min-height: 32px;
+    min-height: max(32px, var(--control-min, 0px));
     border-radius: 8px;
 }
 
 .pull-actions .pull-merge {
     grid-column: 1 / -1;
-    min-height: 36px;
+    min-height: max(36px, var(--control-min, 0px));
     font-size: var(--text-md);
 }
 
 /* Its buttons quiet beside it, as the stack's own and not the task's way forward. */
 .stack > .button {
-    min-height: 24px;
+    min-height: max(24px, var(--control-min, 0px));
     padding: 0 var(--space-2);
     border-color: transparent;
     background: none;
@@ -10618,7 +10618,7 @@ kbd {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 32px;
+    min-height: max(32px, var(--control-min, 0px));
     border-radius: 8px;
 }
 
