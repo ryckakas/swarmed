@@ -5254,11 +5254,14 @@ code {
     opacity: 0.75;
 }
 
-.rewind-messages,
-.rewind-ways {
+/*
+ * Taking a session back to before a message (RewindDialog.tsx): the message in full, the turns
+ * that go with it, one tick box for the files with each named, and what never comes back.
+ */
+.rewind-messages {
     display: grid;
     gap: var(--space-2);
-    margin: var(--space-3) 0;
+    margin: 0 0 var(--space-4);
     padding: 0;
     border: 0;
 }
@@ -5274,10 +5277,248 @@ code {
     gap: var(--space-2);
 }
 
-.rewind-files ul {
-    margin: var(--space-1) 0 0;
-    padding-left: var(--space-4);
+.dialog .rewind-intro {
+    margin: 0;
+}
+
+.rewind-quote {
+    max-height: 12lh;
+    margin: var(--space-4) 0 0;
+    padding: var(--space-3);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--text);
+    font-size: var(--text-md);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.rewind-going {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+
+.rewind-label {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* The turns that go, on a line down their left with a dot each; one under way breathes. */
+.rewind-turns {
+    display: flex;
+    flex-direction: column;
+    margin: 0 0 0 var(--space-2);
+    padding: 0;
+    list-style: none;
+    border-left: 1px solid var(--line);
+}
+
+.rewind-turn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) 0 var(--space-1) var(--space-3);
+}
+
+.rewind-turn::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.rewind-turn[data-running="true"]::before {
+    background: var(--busy);
+    animation: rewind-turn-running 1.6s ease-in-out infinite;
+}
+
+@keyframes rewind-turn-running {
+    50% {
+        opacity: 0.35;
+    }
+}
+
+.rewind-turn-more::before {
+    display: none;
+}
+
+.rewind-turn-more {
+    color: var(--muted);
     font-size: var(--text-sm);
+}
+
+.rewind-turn-name {
+    flex: none;
+    min-width: 4.5em;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.rewind-turn-said {
+    flex: 1;
+    min-width: 0;
+}
+
+.rewind-turn-lines {
+    display: flex;
+    gap: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+}
+
+.rewind-added {
+    color: var(--moss);
+}
+
+.rewind-removed {
+    color: var(--clay);
+}
+
+.rewind-turn-running {
+    color: var(--busy);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* Why it cannot be taken back now, with a way to stop the turn that holds it. */
+.rewind-refused {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--clay) 45%, var(--line));
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--clay) 10%, var(--panel));
+}
+
+.rewind-refused-icon,
+.rewind-stop-icon {
+    flex: none;
+}
+
+.rewind-refused-icon {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: var(--clay);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.rewind-refused-said {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+}
+
+.rewind-stop-icon {
+    width: 12px;
+    height: 12px;
+    fill: currentcolor;
+}
+
+.dialog .rewind-note {
+    margin-top: var(--space-4);
+}
+
+/* The files: one tick box with what it does, then each file with what becomes of it. */
+.rewind-files-box {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.rewind-files-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    cursor: pointer;
+}
+
+.rewind-files-box[data-refused="true"] .rewind-files-choice {
+    cursor: default;
+}
+
+.rewind-files-tick {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--focus);
+}
+
+.rewind-files-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.rewind-files-title {
+    font-weight: 600;
+}
+
+.rewind-files-box[data-refused="true"] .rewind-files-title {
+    color: var(--muted);
+}
+
+.rewind-files-said {
+    color: var(--muted);
+}
+
+.rewind-files {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0 0 0 calc(16px + var(--space-3));
+    list-style: none;
+    font-size: var(--text-sm);
+}
+
+.rewind-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+}
+
+.rewind-file-path {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+}
+
+.rewind-file-going {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.rewind-file-going[data-kind="deleted"] {
+    color: var(--clay);
+}
+
+.rewind-file-more {
+    color: var(--muted);
+}
+
+.dialog .rewind-aside {
+    margin-top: var(--space-3);
 }
 
 /* Where a fork's copy of an earlier conversation ends. */
@@ -11406,6 +11647,15 @@ kbd {
 
 .permission-actions .permission-deny:last-child {
     margin-left: auto;
+}
+
+/* Stopping the turn that holds a rewind back: its square before its words. */
+.rewind-refused .button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    border-radius: 8px;
 }
 
 /* A card's buttons in the inbox: small, beside the line they answer. */
