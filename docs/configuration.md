@@ -299,8 +299,8 @@ the app runs, it follows the pull requests of your tasks and says what changed: 
 failed, all checks passing, a review or a comment from someone else (who, never what they
 wrote), a branch that conflicts with its base, a merge and a close. Each is one line in the
 conversation of the task you wrote to last, and a notification while you look elsewhere.
-Your own reviews and comments are not news to you. Where checks failed, **Send the failure to
-the agent** puts their names and the last 150 lines of each failed job's log
+Your own reviews and comments are not news to you. Where checks failed, **Send to this
+session** puts their names and the last 150 lines of each failed job's log
 (`gh run view --log-failed`) into the message box, for you to read and send. Anyone's pull
 requests, yours included, are reviewed in a view of their own, which follows none of them:
 [Reviewing pull requests](#reviewing-pull-requests).

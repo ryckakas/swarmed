@@ -468,7 +468,8 @@ it.
 
 ## Taking a session back to before a message
 
-**Edit from here** on a message you sent, or `/rewind` (also `/checkpoint` and `/undo`) in a
+**Edit from here**, the arrow turning back that shows over a message you sent while the pointer is
+on it (beside forking and copying it), or `/rewind` (also `/checkpoint` and `/undo`) in a
 Claude Code session, takes the session back to just before that message and puts the message in
 the box, for you to change and send again. Nothing is sent by itself. You choose:
 

@@ -158,7 +158,7 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   writes closes it. See [Issues](configuration.md#issues).
 - **The task panel.** The task's diff, comments on lines sent back to the agent, its files, a
   commit whose message the agent writes, push, and a pull request whose title and description
-  are written for you, with its checks.
+  are written for you, with its checks by workflow, a build matrix as tiles.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
   as a line in the conversation and a notification, and a failure goes to the agent with one
   press. See [Pull requests](configuration.md#pull-requests).
