@@ -4691,10 +4691,12 @@ code {
 /*
  * Folded, its paragraphs, lists, quotes and the like stand flush, so that three of its lines
  * are three lines of words, not two and the space between them. Opened, they are spaced as
- * written.
+ * written. Prose sets every block apart, whatever wraps it (a code block's frame, a table's
+ * box), hence `.prose > *` and no other wrapper.
  */
 .said-body[data-folded="true"]
     :is(
+        .prose > *,
         p,
         ul,
         ol,
@@ -4709,10 +4711,8 @@ code {
         h6,
         hr,
         table,
-        section,
         details,
-        summary,
-        div
+        summary
     ) {
     margin-block: 0;
     padding-block: 0;
