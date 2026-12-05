@@ -12205,30 +12205,11 @@ kbd {
     text-align: center;
 }
 
-/* The keys in the inbox's footer, quiet as a question card's. */
-.inbox-keys kbd {
-    min-width: 0;
-    padding: 0 var(--space-1);
-    border-bottom-width: 1px;
-    border-radius: 4px;
-    background: none;
-    color: var(--muted);
-    font-family: var(--font-mono);
-}
-
-/* The keys on a question card: quiet, beside an option and in the line of keys. */
-.question-option kbd {
-    flex: none;
-    min-width: 0;
-    padding: 0 var(--space-1);
-    border-bottom-width: 1px;
-    border-radius: 4px;
-    background: none;
-    color: var(--muted);
-    font-family: var(--font-mono);
-}
-
+/* Keys said quietly: the inbox's and a question card's line of keys, and beside an option. */
+.inbox-keys kbd,
+.question-option kbd,
 .question-keys kbd {
+    flex: none;
     min-width: 0;
     padding: 0 var(--space-1);
     border-bottom-width: 1px;
