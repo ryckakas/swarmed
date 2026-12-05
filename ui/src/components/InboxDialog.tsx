@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
 import type { AgentEvent } from "../api/types";
 import { placeName } from "../chats";
@@ -66,7 +67,19 @@ export function InboxDialog() {
  * the inbox answered it (`again`).
  */
 function useListedEvents(items: InboxItem[], again: number): Record<number, AgentEvent[]> {
-    const stored = useStore((state) => state.events);
+    // Only the events of the sessions it says something of: a streamed event of any other
+    // session draws it again for nothing.
+    const said = items.filter((item) => item.kind !== "unread").map((item) => item.session.id);
+    const stored = useStore(
+        useShallow((state) =>
+            Object.fromEntries(
+                said.flatMap((id) => {
+                    const events = state.events[id];
+                    return events ? [[id, events] as const] : [];
+                }),
+            ),
+        ),
+    );
     const [read, setRead] = useState<Record<number, AgentEvent[]>>({});
     const wanted = items
         .filter((item) => item.kind !== "unread" && stored[item.session.id] === undefined)
