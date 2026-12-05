@@ -55,12 +55,13 @@ function localKeys(label: string): string | null {
 
 /**
  * The keys the new-task screen lists at its foot, from the shortcuts table so they stay true:
- * what sends, which starts a task or, with no repository, a chat; a new line; and search.
+ * what sends, named as the style names starting a task ("new brood") or, with no repository, a
+ * chat; a new line; and search.
  */
 export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
     const search = HOTKEYS.find((hotkey) => hotkey.id === "search")?.keys ?? null;
     const listed: [string | null, string][] = [
-        [localKeys("Send the message"), `start the ${chat ? words.chat : words.terms.task}`],
+        [localKeys("Send the message"), chat ? `new ${words.chat}` : lowerFirst(words.startTask)],
         [localKeys("New line in the message"), "new line"],
         [search, lowerFirst(words.searchPlaceholder)],
     ];
