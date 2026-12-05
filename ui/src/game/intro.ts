@@ -1,5 +1,6 @@
 /**
- * The mascot intro: the hero at the left, three skitters running in, a bolt for each and a burst.
+ * The mascot intro: the hero in the middle of the strip, three skitters running in from the right,
+ * a bolt for each and a burst in the strip's right half.
  *
  * `introFrame(t)` is the whole timeline as a pure function of the time, so a test checks it ends
  * and that its last frame has nothing moving. Each bolt meets its skitter where their paths cross,

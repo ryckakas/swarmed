@@ -246,7 +246,8 @@ export const STARS = { count: 48, slowest: 6, fastest: 30, seed: 635, bright: 0.
 /** The mascot intro: its length and timeline. */
 export const INTRO = {
     length: 2.4,
-    heroX: 4,
+    /** The trooper stands in the middle of the strip, so the mascot is centred where shown. */
+    heroX: (MASCOT.width - HERO.width) / 2,
     heroY: 4,
     enterX: 164,
     skitterY: 7,
