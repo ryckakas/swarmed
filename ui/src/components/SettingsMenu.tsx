@@ -6,6 +6,7 @@ import {
     type SettingsTab,
     settingsIndex,
     shownTabs,
+    tabKeysSaid,
     tabLabel,
 } from "../settingsMenu";
 import { useStore } from "../store";
@@ -17,10 +18,11 @@ const MOST_FOUND = 8;
 
 /**
  * The settings' menu down the left side: "Find a setting", then the tabs in their groups, and
- * About with the version apart at the bottom. The tabs are one list of tabs to the keyboard and
- * to a screen reader, whatever group they are drawn in: only the chosen one is a Tab stop, and
- * up and down move through all of them, as in any list of tabs. The group headings only arrange
- * them for the eye. Below 720px the tabs go across the top, as before (`app.css`).
+ * About with the version apart at the bottom, and under them which keys move between them. The
+ * tabs are one list of tabs to the keyboard and to a screen reader, whatever group they are drawn
+ * in: only the chosen one is a Tab stop, and up and down move through all of them, as in any
+ * list of tabs. The group headings only arrange them for the eye. Below 720px the tabs go across
+ * the top, as before (`app.css`).
  */
 export function SettingsMenu({ tab }: { tab: SettingsTab }) {
     const words = useWords();
@@ -91,6 +93,7 @@ export function SettingsMenu({ tab }: { tab: SettingsTab }) {
                     </div>
                 ))}
             </div>
+            <p className="settings-menu-keys">{tabKeysSaid()}</p>
         </nav>
     );
 }

@@ -11430,6 +11430,13 @@ button.issue-task:focus-visible {
     font-weight: 400;
 }
 
+.settings-menu-keys {
+    margin: 0;
+    padding: 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
 /* Find a setting, and under it while something is typed, what it found. */
 .settings-find {
     display: flex;
@@ -11534,7 +11541,8 @@ button.issue-task:focus-visible {
         display: contents;
     }
 
-    .settings-menu-heading {
+    .settings-menu-heading,
+    .settings-menu-keys {
         display: none;
     }
 
