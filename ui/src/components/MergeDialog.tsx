@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull, Task } from "../api/types";
 import {
     asksForReview,
+    choiceGone,
     type FactTone,
     heldBack,
     METHOD_NAMES,
@@ -122,7 +123,7 @@ const MERGE_ICON = (
  * Merges a task's pull request: where it goes from and to and at which commit, a row each for
  * its checks, review and conflicts, then when to merge (once ready by GitHub's auto-merge, now,
  * now although checks failed, or past the rules as admin) and how. Auto-merge that is on is
- * turned off from its row, at once. A merge cannot be taken back, so a click beside the dialog
+ * said on a card of its own, from which it is turned off at once. A merge cannot be taken back, so a click beside the dialog
  * never closes it, and the main button says what it does.
  */
 export function MergeDialog({ project, task, opened, onClose }: Props) {
@@ -156,9 +157,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
     const repository = words.terms.repository;
     const choices = rules ? whenChoices(pull, rules, repository) : [];
     const chosen = choices.find((choice) => choice.when === when);
-    // A choice that cannot be made any more, such as auto-merge GitHub turned on meanwhile.
-    const gone = chosen !== undefined && chosen.state !== "open" ? chosen.said : null;
-    const held = heldBack(pull, when, repository) ?? gone;
+    const held = heldBack(pull, when, repository) ?? choiceGone(chosen);
     return (
         <Dialog
             title={title}
@@ -415,45 +414,71 @@ interface ChoicesProps {
     onAutoOff(): void;
 }
 
-/** When to merge, as a group of radio buttons, and how, from the methods the repository allows. */
+/**
+ * GitHub's auto-merge, on: GitHub merges once the requirements are met, which is work under
+ * way, so its dot breathes. It is turned off from here, at once.
+ */
+function AutoMergeOn(props: { said: string; busy: boolean; onAutoOff(): void }) {
+    return (
+        <div className="merge-auto-on">
+            <span className="merge-auto-on-head">
+                <span className="merge-auto-on-dot" aria-hidden="true" />
+                Auto-merge is on
+            </span>
+            <span className="merge-auto-on-said">{props.said}</span>
+            <button
+                type="button"
+                className="button"
+                disabled={props.busy}
+                onClick={props.onAutoOff}
+            >
+                Turn off auto-merge
+            </button>
+        </div>
+    );
+}
+
+/**
+ * When to merge, as a group of radio buttons, and how, from the methods the repository allows.
+ * Auto-merge that is on stands apart, above them.
+ */
 function MergeChoices(props: ChoicesProps) {
     const { rules, choices, when, method, busy, onWhen, onMethod, onAutoOff } = props;
     const words = useWords();
     if (method === null) {
         return <p className="merge-note">This {words.terms.repository} allows no way to merge.</p>;
     }
+    const on = choices.find((choice) => choice.state === "on");
     return (
         <>
+            {on && <AutoMergeOn said={on.said} busy={busy} onAutoOff={onAutoOff} />}
             <fieldset className="merge-when" disabled={busy}>
                 <legend className="merge-label">When</legend>
-                {choices.map((choice) => (
-                    <div
-                        key={choice.when}
-                        className="merge-when-choice"
-                        data-when={choice.when}
-                        data-state={choice.state}
-                    >
-                        <label className="merge-when-label">
-                            <input
-                                type="radio"
-                                className="merge-when-input"
-                                name="merge-when"
-                                checked={when === choice.when}
-                                disabled={choice.state !== "open"}
-                                onChange={() => onWhen(choice.when)}
-                            />
-                            <span className="merge-when-text">
-                                <span className="merge-when-name">{choice.name}</span>
-                                <span className="merge-when-said">{choice.said}</span>
-                            </span>
-                        </label>
-                        {choice.state === "on" && (
-                            <button type="button" className="button" onClick={onAutoOff}>
-                                Turn off
-                            </button>
-                        )}
-                    </div>
-                ))}
+                {choices
+                    .filter((choice) => choice !== on)
+                    .map((choice) => (
+                        <div
+                            key={choice.when}
+                            className="merge-when-choice"
+                            data-when={choice.when}
+                            data-state={choice.state}
+                        >
+                            <label className="merge-when-label">
+                                <input
+                                    type="radio"
+                                    className="merge-when-input"
+                                    name="merge-when"
+                                    checked={when === choice.when}
+                                    disabled={choice.state !== "open"}
+                                    onChange={() => onWhen(choice.when)}
+                                />
+                                <span className="merge-when-text">
+                                    <span className="merge-when-name">{choice.name}</span>
+                                    <span className="merge-when-said">{choice.said}</span>
+                                </span>
+                            </label>
+                        </div>
+                    ))}
             </fieldset>
             <div className="merge-how">
                 <span className="merge-label" aria-hidden="true">

@@ -1456,6 +1456,52 @@ code {
     font-weight: 600;
 }
 
+/* Auto-merge that is on: GitHub merges once ready, work under way, so its dot breathes. */
+.merge-auto-on {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    padding: var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--dusk);
+}
+
+.merge-auto-on-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-weight: 650;
+}
+
+.merge-auto-on-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--busy);
+    animation: merge-auto-on 1.2s ease-in-out infinite;
+}
+
+@keyframes merge-auto-on {
+    50% {
+        opacity: 0.25;
+    }
+}
+
+/* Slower, and only fading: still moving, as work under way always is. */
+@media (prefers-reduced-motion: reduce) {
+    .merge-auto-on-dot {
+        animation-duration: 3s;
+    }
+}
+
+.merge-auto-on-said {
+    color: var(--muted);
+}
+
 /* When to merge: radio buttons on rows, the chosen one raised and outlined. */
 .merge-when {
     display: grid;
@@ -1518,10 +1564,6 @@ code {
 
 .merge-when-choice[data-state="unavailable"] .merge-when-name {
     color: var(--muted);
-}
-
-.merge-when-choice[data-state="on"] .merge-when-name {
-    color: var(--moss);
 }
 
 /* Past the rules: said in clay, as what skips every safeguard. */

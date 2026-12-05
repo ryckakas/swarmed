@@ -3,6 +3,7 @@ import type { Check, MergeRules, Pull } from "./api/types";
 import {
     asksForReview,
     autoMergeChoice,
+    choiceGone,
     heldBack,
     mergeable,
     mergeButton,
@@ -75,8 +76,15 @@ describe("whenChoices", () => {
     it("says auto-merge is on, or why it cannot be turned on", () => {
         const on = whenChoices(pull({ auto_merge: "squash" }), rules(), "repository")[0];
         expect(on).toMatchObject({ state: "on" });
-        expect(on?.said).toContain("as one squashed commit");
+        expect(on?.said).toBe(
+            "GitHub merges #412 into main as one squashed commit once its requirements are met.",
+        );
+        expect(choiceGone(on)).toBe(
+            "Auto-merge is on already: turn it off, or choose to merge now.",
+        );
         const refused = whenChoices(pull(), rules({ auto_merge: false }), "repository")[0];
+        expect(choiceGone(refused)).toBe(refused?.said ?? "");
+        expect(choiceGone(whenChoices(pull(), rules(), "repository")[1])).toBeNull();
         expect(refused).toMatchObject({
             state: "unavailable",
             said: "This repository does not allow auto-merge.",

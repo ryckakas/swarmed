@@ -171,7 +171,7 @@ export interface WhenChoice {
 export function whenChoices(pull: Pull, rules: MergeRules, repository: string): WhenChoice[] {
     const auto = autoMergeChoice(pull, rules);
     const choices: WhenChoice[] = [
-        { when: "auto", name: WHEN_NAMES.auto, ...autoSaid(auto) },
+        { when: "auto", name: WHEN_NAMES.auto, ...autoSaid(auto, pull) },
         {
             when: "now",
             name: WHEN_NAMES.now,
@@ -195,7 +195,7 @@ export function whenChoices(pull: Pull, rules: MergeRules, repository: string): 
     return choices;
 }
 
-function autoSaid(auto: AutoMergeChoice): Pick<WhenChoice, "said" | "state"> {
+function autoSaid(auto: AutoMergeChoice, pull: Pull): Pick<WhenChoice, "said" | "state"> {
     switch (auto.kind) {
         case "available":
             return {
@@ -204,12 +204,25 @@ function autoSaid(auto: AutoMergeChoice): Pick<WhenChoice, "said" | "state"> {
             };
         case "on":
             return {
-                said: `Auto-merge is on: GitHub merges it ${METHOD_SAID[auto.method]} once its requirements are met`,
+                said: `GitHub merges #${pull.number} into ${pull.base || "its base"} ${METHOD_SAID[auto.method]} once its requirements are met.`,
                 state: "on",
             };
         case "unavailable":
             return { said: auto.why, state: "unavailable" };
     }
+}
+
+/**
+ * Why the choice made can no longer be acted on, as GitHub's state moved on since it was made:
+ * auto-merge turned on meanwhile, or no longer allowed. Nothing where it can be.
+ */
+export function choiceGone(choice: WhenChoice | undefined): string | null {
+    if (choice === undefined || choice.state === "open") {
+        return null;
+    }
+    return choice.state === "on"
+        ? "Auto-merge is on already: turn it off, or choose to merge now."
+        : choice.said;
 }
 
 /** How one fact about the pull request stands, as its row's mark shows it. */
