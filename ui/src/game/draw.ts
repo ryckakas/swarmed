@@ -7,7 +7,7 @@
  * and sits on the app's own background.
  */
 
-import { type Align, writeText } from "./font";
+import { type Align, GLYPH, writeText } from "./font";
 import { random, seeded } from "./rng";
 import { type Art, PALETTE, type SpriteName } from "./sprites";
 import { scoreText, TEXT } from "./text";
@@ -19,6 +19,7 @@ const COLOUR = {
     night: "#06070f",
     band: "#11142b",
     dim: "rgba(6, 7, 15, 0.62)",
+    strip: "rgba(6, 7, 15, 0.92)",
     star: "#5b6b82",
     brightStar: "#b8c4d6",
     text: PALETTE.w ?? "#ffffff",
@@ -225,6 +226,7 @@ function drawBossBar(context: CanvasRenderingContext2D, share: number): void {
 function drawScreen(context: CanvasRenderingContext2D, world: World): void {
     if (world.paused) {
         dim(context);
+        strip(context, LAYOUT.subheadingY);
         heading(context, TEXT.paused, COLOUR.text);
         subheading(context, TEXT.resume, COLOUR.accent);
         return;
@@ -236,17 +238,38 @@ function drawScreen(context: CanvasRenderingContext2D, world: World): void {
             return;
         case "over":
             dim(context);
+            strip(context, tallyEnd());
             heading(context, TEXT.over, COLOUR.danger);
             drawTally(context, world, TEXT.again);
             return;
         case "victory":
             dim(context);
+            strip(context, tallyEnd());
             heading(context, TEXT.victory, COLOUR.accent, LAYOUT.victoryScale);
             drawTally(context, world, TEXT.carryOn);
             return;
         default:
             return;
     }
+}
+
+/** Where the tally's last line starts. */
+function tallyEnd(): number {
+    return LAYOUT.subheadingY + LAYOUT.lineGap * 3;
+}
+
+/**
+ * A dark band across the screen behind a heading and its lines down to the one at `lastLineY`,
+ * so a still scene behind them does not draw through the words.
+ */
+function strip(context: CanvasRenderingContext2D, lastLineY: number): void {
+    const top = LAYOUT.headingY - LAYOUT.stripPad;
+    const bottom = lastLineY + GLYPH.height + LAYOUT.stripPad;
+    context.fillStyle = COLOUR.strip;
+    context.fillRect(0, top, SCREEN.width, bottom - top);
+    context.fillStyle = COLOUR.band;
+    context.fillRect(0, top, SCREEN.width, 1);
+    context.fillRect(0, bottom - 1, SCREEN.width, 1);
 }
 
 function drawTally(context: CanvasRenderingContext2D, world: World, next: string): void {
@@ -256,7 +279,7 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
     if (world.score > 0 && world.score >= world.best) {
         write(context, TEXT.newBest, middle, y + LAYOUT.lineGap, COLOUR.accent, "centre");
     }
-    write(context, next, middle, y + LAYOUT.lineGap * 3, COLOUR.accent, "centre");
+    write(context, next, middle, tallyEnd(), COLOUR.accent, "centre");
 }
 
 function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art): void {

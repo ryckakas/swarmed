@@ -50,6 +50,7 @@ export const LAYOUT = {
     flameWidth: 3,
     flameLength: 2,
     shieldPad: 3,
+    stripPad: 4,
     burstSize: 2,
 } as const;
 
