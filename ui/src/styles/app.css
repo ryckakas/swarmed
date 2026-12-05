@@ -11133,14 +11133,50 @@ button.issue-task:focus-visible {
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
+    padding: var(--space-1) var(--space-2);
+    border-radius: 6px;
+    background: var(--panel);
     font-size: var(--text-xs);
 }
 
-.watch-started-run .pill {
-    flex: 0 1 auto;
+.watch-started-icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.watch-started-item {
+    flex: none;
+    font-family: var(--font-mono);
+}
+
+.watch-started-title,
+.watch-started-said {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The title gives way first: how the run went says more. */
+.watch-started-title {
+    flex: 1 1 0;
+    min-width: 3em;
+}
+
+.watch-started-said {
+    flex: 0 0 auto;
+    max-width: 60%;
+    color: var(--muted);
+}
+
+.watch-started-run .link-button {
+    flex: none;
 }
 
 /* The watch editor: a branch, a workflow or a label, and the places to write in. */

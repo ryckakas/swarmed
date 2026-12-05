@@ -13,6 +13,7 @@ import {
     repositorySessionChoices,
     repositoryTaskChoices,
     runSaid,
+    startedParts,
     unknownPlaces,
     watchedSaid,
     watchFormOf,
@@ -101,9 +102,19 @@ describe("what a watch looks for and did, in words", () => {
             session_id: 3,
             task_id: 9,
         };
-        expect(runSaid(run, NOW)).toBe("pull request #7, today 09:30: Started task pull-7");
-        const passed = { ...run, number: 0, went: "Passed over: more appeared" };
+        expect(runSaid(run, NOW)).toBe(
+            "pull request #7, Add notes, today 09:30: Started task pull-7",
+        );
+        const passed = { ...run, number: 0, title: "", went: "Passed over: more appeared" };
         expect(runSaid(passed, NOW)).toBe("today 09:30: Passed over: more appeared");
+        expect(startedParts(run, NOW)).toEqual({
+            item: "#7",
+            title: "Add notes",
+            said: "today 09:30 · Started task pull-7",
+        });
+        const failed = { ...run, kind: "run" as const, number: 98765, title: " " };
+        expect(startedParts(failed, NOW)).toMatchObject({ item: "run 98765", title: null });
+        expect(startedParts(passed, NOW)).toMatchObject({ item: null, title: null });
     });
 });
 

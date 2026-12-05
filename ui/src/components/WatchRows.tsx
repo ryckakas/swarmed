@@ -9,6 +9,7 @@ import {
     lookSaid,
     promptParts,
     runSaid,
+    startedParts,
 } from "../watches";
 import { Pill } from "./Pill";
 
@@ -109,20 +110,62 @@ function WatchPrompt({ prompt }: { prompt: string }) {
 }
 
 /**
- * What a watch started, the latest first: each as a pill saying what and when, with a way to
- * its session while there is one.
+ * What a watch started, the latest first: each on a line of its own with what it saw by its
+ * number and title, when and how it went, and a way to its session while there is one. All of
+ * it is said when pointed at, where the line has too little room.
  */
 function Started({ watch, now }: { watch: Watch; now: Date }) {
     return (
         <ul className="watch-started" aria-label={`What watch ${watch.id} started`}>
-            {watch.started.map((run) => (
-                <li key={`${run.at}-${run.kind}-${run.number}`} className="watch-started-run">
-                    <Pill>{runSaid(run, now)}</Pill>
-                    <OpenRun run={run} />
-                </li>
-            ))}
+            {watch.started.map((run) => {
+                const { item, title, said } = startedParts(run, now);
+                return (
+                    <li
+                        key={`${run.at}-${run.kind}-${run.number}`}
+                        className="watch-started-run"
+                        title={runSaid(run, now)}
+                    >
+                        <svg className="watch-started-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <KindIcon kind={run.kind} />
+                        </svg>
+                        {item !== null && <span className="watch-started-item">{item}</span>}
+                        <span className="watch-started-title">{title}</span>
+                        <span className="watch-started-said">{said}</span>
+                        <OpenRun run={run} />
+                    </li>
+                );
+            })}
         </ul>
     );
+}
+
+/** What a watch saw, drawn: an issue, a pull request, or a run that failed. */
+function KindIcon({ kind }: { kind: WatchRun["kind"] }) {
+    switch (kind) {
+        case "pull":
+            return (
+                <>
+                    <circle cx="4.5" cy="3.5" r="1.5" />
+                    <circle cx="4.5" cy="12.5" r="1.5" />
+                    <circle cx="11.5" cy="12.5" r="1.5" />
+                    <path d="M4.5 5v6M11.5 11V6.5A2 2 0 0 0 9.5 4.5H8" />
+                </>
+            );
+        case "run":
+            return (
+                <>
+                    <circle cx="8" cy="8" r="6" />
+                    <path d="M6 6l4 4M10 6l-4 4" />
+                </>
+            );
+        default:
+            return (
+                <>
+                    <circle cx="8" cy="8" r="6" />
+                    <circle cx="8" cy="8" r="1.2" />
+                </>
+            );
+    }
 }
 
 /** Opens the session a run went to or started, if it has one. */
