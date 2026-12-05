@@ -27,6 +27,15 @@ notice adds its line under Unreleased.
   you read before sending; one from a fork gets a copy of its branch, with no remote added.
   Everything goes through your own `gh`, and the command line has it too: `swarmed pr list
   --requested`, `pr show`, `pr review`, `pr reply`, `pr viewed` and `task new --pr`.
+- **A guide to a pull request, written by an agent.** The Guide tab of the Pull requests view,
+  or the Guide button on a task's pull request, has an agent read the diff and the pull request's
+  own text and lay out the order to read it in: stops with the lines each points at, Look closely
+  where a maintainer has to decide, the mechanical changes grouped apart, and every file it did
+  not cover listed. Step through it with Next and Back (⌘⌥→, ⌘⌥←), comment on its lines into the
+  same review, and ask about a stop in the task's session or a new chat. The agent gets no tools
+  and no worktree, and is told the pull request is data, not instructions. A guide is written
+  only when you ask, kept for you alone, and said to be out of date once someone pushes. Pick the
+  agent and model under Settings › Agents; `swarmed pr guide` prints it.
 - **Find the branch to start a task on by typing.** New task's branch menu now opens a box to
   type in: any part of a branch's name finds it, in any case, such as `vat` for
   `feature/vat-export`. ↑ and ↓ move through what matches, Enter or a click chooses, and Esc or

@@ -168,6 +168,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   sent as one review, replies, GitHub's Viewed marks, and a task on a pull request's branch with
   the comments you pick as its first message. See
   [Reviewing pull requests](configuration.md#reviewing-pull-requests).
+- **A guide to a large pull request.** An agent with no tools reads its diff and writes the
+  order to read it in: stops with the lines each points at, the ones that need a maintainer's
+  decision marked, the mechanical changes apart, and every file it did not cover listed. Step
+  through it, comment on its lines into the same review, and ask about a stop in a session. See
+  [A guide to a pull request](configuration.md#a-guide-to-a-pull-request).
 
 ## Chats
 

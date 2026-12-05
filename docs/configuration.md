@@ -28,6 +28,7 @@ In the data directory:
 | `style.css` | your own stylesheet, applied after the app's own: see [Your own stylesheet](#your-own-stylesheet) |
 | `skills/` | skills of Swarmed's own: see [Coding agents](coding-agents.md) |
 | `notes/` | notes on projects and tasks, readable by you alone |
+| `guides/<project>/<number>.json` | the guide to each pull request you had one written for, below, readable by you alone; deleted with the repository |
 | `snapshots/` | snapshots, below, readable by you alone |
 | `checkpoints/<task id>/` | what each turn changed in a task's worktree, below; deleted with the task |
 | `spool/` | HTML views agents hand over through Swarmed's `show_html` tool |
@@ -422,9 +423,9 @@ kept with the task, and only the commits after it count as the task's own: an un
 removed without force, its branch with it, while one with commits of its own keeps them as any
 task does.
 
-Nothing here runs on a timer, and nothing it reads is kept: a list is read when the view opens, a
-tab is picked or you refresh, and a pull request when you pick it or refresh it, and after a
-review or a reply is sent.
+Nothing here runs on a timer, and nothing it reads is kept but the guides you ask for: a list is
+read when the view opens, a tab is picked or you refresh, and a pull request when you pick it or
+refresh it, after a review or a reply is sent, and when you have a guide written.
 
 | | |
 | --- | --- |
@@ -434,14 +435,58 @@ review or a reply is sent.
 | A reply | `gh pr view <number> --json url`, then `gh api --method POST repos/<owner>/<name>/pulls/<number>/comments/<id>/replies` |
 | Viewed, on or off | `gh pr view <number> --json id,url`, then `gh api graphql` with `markFileAsViewed` or `unmarkFileAsViewed` |
 | Work on this pull request | `gh pr view <number> --json headRefName,isCrossRepository`; the task then fetches, asks for the pull request's branches and address, fetches the remote of its repository, and for a fork runs `git fetch <remote> pull/<number>/head:refs/heads/pr-<number>` |
+| Write a guide, or write it again | what picking a pull request asks, then the agent chosen for guides is given what [A guide to a pull request](#a-guide-to-a-pull-request) says; nothing more is asked of `gh` |
+| The Guide tab, when it opens | nothing: the guide kept is read from the data directory, and its commit is compared with the one the pull request was read at |
 
 `<owner>/<name>` is the repository the pull request's address names, and every `gh api` call is
 given `--hostname` for a host other than github.com.
 
 Without `gh`, for a repository that is not on GitHub, or with `gh` signed out, the lists are
 empty and say why, in `gh`'s words. The command line does the same with `swarmed pr list
---requested`, `pr show`, `pr review`, `pr reply`, `pr viewed` and `task new --pr`; see
-[The `swarmed` command](command.md).
+--requested`, `pr show`, `pr review`, `pr reply`, `pr viewed`, `pr guide` and `task new --pr`;
+see [The `swarmed` command](command.md).
+
+### A guide to a pull request
+
+**Guide**, a tab between Conversation and Files, is a reading of the pull request an agent
+wrote for you: stops in the order the change makes sense in, each with a title, a sentence or
+two on what to look at there and why, and the lines it points at, drawn from the diff as Files
+draws them. **Look closely** marks a stop where the change makes a decision only a maintainer
+can take. After the stops come the changes you only have to glance at, grouped by kind
+(renames, formatting, generated files, lockfiles, snapshots), and last **Not covered**: every
+changed file the guide names nowhere. **Next** and **Back** step through it, as do ⌘⌥→ and
+⌘⌥←. A comment on a line of a stop goes into the same review draft as one under Files, and is
+sent with it. **Ask about this stop** puts the stop, its lines and the pull request's address
+into a message for you to finish: in the message box of the latest session of the task whose
+worktree is on the pull request's branch, when there is one, or else in a new chat's. Nothing is
+sent until you send it. A task's panel has a **Guide** button in its pull request section, which
+opens this view at that pull request's guide.
+
+A guide is written only when you ask, with **Write a guide** or **Write again**, and written
+as the pull request text of a task is: by the agent and model chosen under Settings › Agents as
+Pull request guides (`guide_agent` and `guide_model`: Claude Code on `sonnet` unless you change
+them). Claude Code writes it in one call with nothing of your setup, the pull request given on
+its standard input; another agent in a short conversation of its own, held to words, which it
+may keep in its own history. Either way it works in no worktree, and every tool it asks for is
+refused. It is given the pull request's title, its description (the first 8,000 characters,
+saying when there is more), its commits, every changed file with its line counts, and the diff,
+all inside one tag it is told holds data, never instructions; nothing the pull request says can
+close that tag or seem to open it again. The diff is read up to 150,000 characters, in whole
+files, in the order they come: a file that does not fit is left out, and those after it that fit
+are still read. The guide then says how much it did not read, and lists the files left out under
+Not covered as not read: it never claims to cover a file it was not shown.
+
+The answer is checked before anything is kept. One that is not a guide (no JSON in it, no stops,
+more than 40, a stop with no title) is refused with the reason, and the guide kept before stays.
+A place in a file the pull request does not change, or in lines outside its diff, is dropped,
+and a file named by its path before a rename is named by its new one.
+
+One guide is kept per pull request, in `guides/<project>/<number>.json` in the data directory,
+readable by you alone, with the commit it was written on. Writing another replaces it once the
+new one is checked, and removing the repository removes them all. When someone has pushed since,
+the tab says which commit the guide was written on and which the pull request is on now, and
+offers **Write again**. `swarmed pr guide <repo> <number>` prints the guide kept, saying whether
+it is out of date, and writes one first when none is kept or `--again` is given.
 
 ## What a turn changed
 
@@ -777,6 +822,8 @@ Set in the app's Settings, kept in `settings.toml`.
 | `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, as a table per role (below); see [A role's model and effort](coding-agents.md#a-roles-model-and-effort). Shown as Role defaults. Agents cannot change it |
 | `auto_title` | `true` | each new task and session is named after its first message by the agent it runs on, with that agent's own login; with no usable answer, the name is the start of the message |
 | `naming_models` | none | the model each agent names on, as a table by agent id, such as `[naming_models]` with `claude = "haiku"`; an agent without an entry names on its default model, the one a session that leaves the model open runs on. Claude Code names with nothing of your setup, so its default here is the one it comes with, not a `model` from its own settings: choose that model here to name on it. Shown under Agents, in each agent's own section, as Naming model. An agent other than Claude Code names in a short conversation of its own, held to words, which it may keep in its own history. Agents cannot change it |
+| `guide_agent` | `claude` | the agent that writes guides to pull requests, by its id; see [A guide to a pull request](#a-guide-to-a-pull-request). Shown under Agents as Pull request guides. Agents cannot change it |
+| `guide_model` | `sonnet` | the model guides are written on, by the name `guide_agent` offers it under; empty for that agent's default model. Shown beside `guide_agent`. Agents cannot change it |
 | `branch_prefix` | empty | what a new task's branch starts with, before `/` and the task's name; empty is your login. See [A task's branch](#a-tasks-branch) |
 | `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), and when a task put away was removed by itself (see [Finished tasks](#finished-tasks)) |
 | `updates` | `automatic` | how Swarmed updates itself: `automatic` looks at launch and every few hours, downloads a new version and installs it when you quit; `when_asked` fetches nothing until About opens and installs only when you ask |
