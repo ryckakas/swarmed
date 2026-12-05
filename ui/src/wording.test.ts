@@ -5,6 +5,7 @@ import {
     pickWord,
     searchTerms,
     statusKind,
+    uncapitalized,
     withArticle,
     wordsFor,
 } from "./wording";
@@ -184,5 +185,16 @@ describe("dictionary", () => {
         expect(searchTerms(terms, "github").map((term) => term.swarm)).toContain("Offering");
         expect(searchTerms(terms, "  ")).toEqual(terms);
         expect(searchTerms(terms, "zzz")).toEqual([]);
+    });
+});
+
+describe("uncapitalized", () => {
+    it("starts a sentence small, to go on after a colon", () => {
+        expect(uncapitalized("Takes this spawn back")).toBe("takes this spawn back");
+    });
+
+    it("leaves a word written in capitals throughout", () => {
+        expect(uncapitalized("MCP servers start")).toBe("MCP servers start");
+        expect(uncapitalized("A sentence")).toBe("a sentence");
     });
 });

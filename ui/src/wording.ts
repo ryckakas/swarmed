@@ -745,6 +745,17 @@ export function capitalized(word: string): string {
     return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
+/**
+ * A sentence as it goes on after a colon: "Takes this…" as "takes this…". A word written in
+ * capitals throughout, such as "MCP", stays as it is.
+ */
+export function uncapitalized(sentence: string): string {
+    const first = sentence.split(" ")[0] ?? "";
+    return first.length > 1 && first === first.toUpperCase()
+        ? sentence
+        : sentence.charAt(0).toLowerCase() + sentence.slice(1);
+}
+
 /** One of the swarm's words, the plain word it stands for, and what that is, in plain words. */
 export interface Term {
     swarm: string;
