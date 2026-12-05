@@ -54,11 +54,11 @@ interface FoldedProps {
     /** Opens it, or folds it again. */
     onToggle: () => void;
     text: string;
-    children?: ReactNode;
+    children: ReactNode;
 }
 
 /** A message's words, folded or open as `open` says, with the button that changes that. */
-export function FoldedWords({ open, onToggle, text, children }: FoldedProps) {
+function FoldedWords({ open, onToggle, text, children }: FoldedProps) {
     const body = useRef<HTMLDivElement>(null);
     const cut = useCutShort(body, text, !open);
     useBackInSight(body, open);

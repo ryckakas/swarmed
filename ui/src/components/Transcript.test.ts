@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentEvent } from "../api/types";
-import { FoldedWords } from "./MessageFold";
+import { useStore } from "../store";
 import { Transcript } from "./Transcript";
 
 const LONG = "First line.\nSecond line.\nThird line.\nFourth line, folded away.";
@@ -15,17 +15,28 @@ const EVENTS: AgentEvent[] = [
     { type: "user_message", text: "Typed on the phone.", remote: true },
 ];
 
-/** The transcript of session 7 as it is first drawn. */
-function drawn(): string {
-    return renderToStaticMarkup(
-        createElement(Transcript, {
-            sessionId: 7,
-            place: "7",
-            events: EVENTS,
-            working: false,
-            sendsToBackground: false,
-        }),
-    );
+/**
+ * The transcript of session 7 as it is first drawn, with the messages `open` shown whole. A
+ * store drawn on the server is its initial state, whatever was set since, so that is where they
+ * go, for this one drawing.
+ */
+function drawn(open: Record<string, number[]> = {}): string {
+    const initial = useStore.getInitialState();
+    const before = initial.openMessages;
+    initial.openMessages = open;
+    try {
+        return renderToStaticMarkup(
+            createElement(Transcript, {
+                sessionId: 7,
+                place: "7",
+                events: EVENTS,
+                working: false,
+                sendsToBackground: false,
+            }),
+        );
+    } finally {
+        initial.openMessages = before;
+    }
 }
 
 /** The `<li>` of the transcript's item `key`, as drawn. */
@@ -59,30 +70,31 @@ describe("a posted message", () => {
         expect(item(html, 2)).toContain("Fourth line, folded away.");
     });
 
-    it("keeps its ways on from it while folded", () => {
+    it("keeps its ways on from it, folded or open", () => {
         expect(item(drawn(), 0)).toContain("said-actions");
-    });
-});
-
-describe("a posted message's words", () => {
-    const words = (open: boolean) =>
-        renderToStaticMarkup(
-            createElement(FoldedWords, { open, onToggle: () => {}, text: LONG }, LONG),
-        );
-
-    it("folded, offer nothing until they are drawn and found to leave some out", () => {
-        const html = words(false);
-        expect(html).toContain('data-folded="true"');
-        expect(html).not.toContain("<button");
+        expect(item(drawn({ "7": [0] }), 0)).toContain("said-actions");
     });
 
-    it("opened, show whole with a way to fold them again that says they are open", () => {
-        const html = words(true);
-        expect(html).toContain('data-folded="false"');
-        const controls = /aria-controls="([^"]+)"/.exec(html)?.[1];
+    it("folded, offers nothing until it is drawn and found to leave some out", () => {
+        expect(item(drawn(), 0)).not.toContain('class="said-more"');
+    });
+
+    it("opened, shows whole with a way to fold it again that says it is open", () => {
+        const peer = item(drawn({ "7": [2] }), 2);
+        expect(peer).toContain('data-folded="false"');
+        const controls = /aria-controls="([^"]+)"/.exec(peer)?.[1];
         expect(controls).toBeDefined();
-        expect(html).toContain(`id="${controls}"`);
-        expect(html).toContain('aria-expanded="true"');
-        expect(html).toContain("Show less");
+        expect(peer).toContain(`id="${controls}"`);
+        expect(peer).toContain('aria-expanded="true"');
+        expect(peer).toContain("Show less");
+    });
+
+    it("opened, opens no other, and only in its own transcript", () => {
+        const html = drawn({ "7": [2] });
+        for (const key of [0, 3]) {
+            expect(item(html, key)).toContain('data-folded="true"');
+        }
+        // The same key in a sub-agent's transcript is another message.
+        expect(item(drawn({ "7/toolu_01": [2] }), 2)).toContain('data-folded="true"');
     });
 });
