@@ -917,10 +917,20 @@ fn cache_of(fx: &common::Fixture, task: i64) -> PathBuf {
     fx.paths.browser_cache(task).expect("kept apart")
 }
 
-/// Writes a file of `bytes` bytes at `path`, and the folders it is in.
+/// Writes a file of `bytes` bytes at `path`, and the folders it is in. The bytes do not repeat
+/// (xorshift), so a file system that compresses keeps all of them, and `du` counts them.
 fn fill(path: &Path, bytes: usize) {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let noise: Vec<u8> = (0..bytes)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect();
     std::fs::create_dir_all(path.parent().expect("test setup")).expect("test setup");
-    std::fs::write(path, vec![0_u8; bytes]).expect("test setup");
+    std::fs::write(path, noise).expect("test setup");
 }
 
 /// The same against the Chrome, Chromium, Edge or Brave installed on this machine, which CI
