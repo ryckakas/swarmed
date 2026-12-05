@@ -61,6 +61,9 @@ with an effort is a model of its own. It refuses a model it does not list, and e
 setting an option lists all of them as they then stand. With FAKE_ACP_FAST_ON=1 the fast mode of
 `gpt-5.5` stands on, as Cursor keeps it from an earlier session.
 Set FAKE_ACP_MUTE_OPTIONS=a,b never to answer setting the options by these ids.
+Set FAKE_ACP_ANSWER=<text> to answer any plain text with that text instead of an echo, with
+`{mode}` in it standing for the mode it was put into, and FAKE_ACP_HEARD=<file> to have every
+prompt's text added to that file.
 Set FAKE_ACP_TITLE_COMMAND=1 to title a shell call with the command itself, as some agents do.
 Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reported arguments
 from the permission request, or context to update only the working directory.
@@ -91,6 +94,8 @@ if CURSOR and not MODES:
 MODE = [{"id": "mode", "currentValue": MODES[0],
          "options": [{"value": name} for name in MODES]}] if MODES else []
 TITLE_COMMAND = os.environ.get("FAKE_ACP_TITLE_COMMAND") == "1"
+ANSWER = os.environ.get("FAKE_ACP_ANSWER")
+HEARD = os.environ.get("FAKE_ACP_HEARD")
 STAY = os.environ.get("FAKE_ACP_STAY")
 # What an agent with an effort of its own says of it when a conversation opens.
 EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
@@ -714,6 +719,9 @@ def on_prompt(request_id, params):
     session = params["sessionId"]
     text = params["prompt"][0]["text"]
     state["pending_prompt"] = request_id
+    if HEARD:
+        with open(HEARD, "a") as heard:
+            heard.write(text)
     if text == "guidance":
         # Whatever came with the message besides the user's own words.
         extra = [block["text"] for block in params["prompt"][1:]]
@@ -834,6 +842,9 @@ def on_prompt(request_id, params):
             "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
                         {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}})
         state["session"] = session
+    elif ANSWER is not None:
+        chunk(session, ANSWER.replace("{mode}", state.get("mode", MODES[0] if MODES else "none")))
+        finish()
     else:
         chunk(session, "echo: ")
         chunk(session, text)

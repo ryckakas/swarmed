@@ -1066,6 +1066,15 @@ fn the_ui_can_review_pull_requests_and_start_a_task_on_one() {
         assert!(!said.contains("invalid args"), "{command}: {said}");
         assert!(said.contains("`gh` is not installed"), "{command}: {said}");
     }
+    // A guide: none is kept, and writing one asks `gh` for the diff first.
+    let guide = json!({ "project": "demo", "number": 12 });
+    assert_eq!(app.ok("project_review_guide", guide.clone()), json!(null));
+    let refused = app
+        .invoke("project_review_guide_write", guide)
+        .expect_err("no `gh`");
+    let said = refused.to_string();
+    assert!(!said.contains("invalid args"), "{said}");
+    assert!(said.contains("`gh` is not installed"), "{said}");
 
     // A task on a pull request asks `gh` for its branch first, and is refused without it.
     let start = json!({
@@ -1483,7 +1492,8 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     assert_eq!(
         app.ok("settings", json!({})),
         json!({
-            "editor": "code", "terminal_app": "Terminal", "auto_title": true, "theme": "system", "palette": "swarm",
+            "editor": "code", "terminal_app": "Terminal", "auto_title": true,
+            "guide_agent": "claude", "guide_model": "sonnet", "theme": "system", "palette": "swarm",
             "style": "colony", "layout": "classic",
             "text_scale": 100, "user_stylesheet": false,
             "html_views": true, "claude_artifacts": true, "tool_calls": "folded", "turn_end_lines": true, "math": "standard", "limit_warnings": "frequent", "continue_after_limit": false, "notifications": true, "default_supervision": "auto",

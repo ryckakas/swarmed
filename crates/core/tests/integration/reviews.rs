@@ -18,7 +18,7 @@ use crate::common::{self, fixture, git};
 /// A `gh` that answers from files beside it and notes every call in `asked`; what it is given
 /// on its standard input for `--input -` goes into `input-<k>`, one file a call. A file called
 /// `refusal` holds what it says instead, failing; `diff-refusal` the same for `pr diff` alone.
-const GH: &str = r#"#!/bin/sh
+pub(super) const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 echo "$*" >> "$here/asked"
 case "$*" in
@@ -45,7 +45,7 @@ case "$*" in
 esac
 "#;
 
-const LIST: &str = r#"[
+pub(super) const LIST: &str = r#"[
     {"number": 12, "title": "feat: export", "author": {"login": "ada"},
      "headRefName": "export", "baseRefName": "main", "isDraft": false,
      "reviewDecision": "REVIEW_REQUIRED", "updatedAt": "2026-12-01T10:00:00Z",
@@ -55,7 +55,7 @@ const LIST: &str = r#"[
      "reviewDecision": "", "updatedAt": "2026-12-03T10:00:00Z", "statusCheckRollup": []}
 ]"#;
 
-const VIEW: &str = r#"{"number": 12, "title": "feat: export", "body": "Adds export.",
+pub(super) const VIEW: &str = r#"{"number": 12, "title": "feat: export", "body": "Adds export.",
     "author": {"login": "ada"}, "url": "https://github.com/acme/shop/pull/12", "state": "OPEN",
     "isDraft": false, "isCrossRepository": false, "id": "PR_kw1", "headRefName": "export",
     "headRefOid": "abc123", "baseRefName": "main", "reviewDecision": "REVIEW_REQUIRED",
@@ -66,7 +66,7 @@ const VIEW: &str = r#"{"number": 12, "title": "feat: export", "body": "Adds expo
     "comments": [{"author": {"login": "ada"}, "body": "Ready.",
                   "createdAt": "2026-12-01T11:00:00Z"}]}"#;
 
-const THREADS: &str = r#"{"data": {"repository": {"pullRequest": {"headRefOid": "abc123",
+pub(super) const THREADS: &str = r#"{"data": {"repository": {"pullRequest": {"headRefOid": "abc123",
     "reviewThreads": {"totalCount": 1, "pageInfo": {"hasNextPage": false}, "nodes": [
         {"id": "T1", "path": "src/a.rs", "line": 2, "startLine": null, "originalLine": 2,
          "diffSide": "RIGHT", "isOutdated": false, "isResolved": false, "viewerCanReply": true,
@@ -76,35 +76,36 @@ const THREADS: &str = r#"{"data": {"repository": {"pullRequest": {"headRefOid": 
         {"path": "src/a.rs", "additions": 2, "deletions": 0, "viewerViewedState": "VIEWED"}]}
 }}}}"#;
 
-const DIFF: &str = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
+pub(super) const DIFF: &str = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
                     @@ -1 +1,3 @@\n one\n+two\n+three\n";
 
-struct Gh {
-    tools: PathBuf,
+/// The stand-in `gh` and the folder it answers from, which a core is given as its tools.
+pub(super) struct Gh {
+    pub(super) tools: PathBuf,
 }
 
 impl Gh {
-    fn says(&self, file: &str, text: &str) {
+    pub(super) fn says(&self, file: &str, text: &str) {
         std::fs::write(self.tools.join(file), text).expect("writes");
     }
 
-    fn quiet(&self, file: &str) {
+    pub(super) fn quiet(&self, file: &str) {
         std::fs::remove_file(self.tools.join(file)).ok();
     }
 
     /// The head it reports for pull request 12 from now on.
-    fn head(&self, oid: &str) {
+    pub(super) fn head(&self, oid: &str) {
         self.head_at(oid, "https://github.com/acme/shop/pull/12");
     }
 
     /// The head it reports for pull request 12 from now on, with the address it gives it.
-    fn head_at(&self, oid: &str, url: &str) {
+    pub(super) fn head_at(&self, oid: &str, url: &str) {
         let said = format!(r#"{{"headRefOid": "{oid}", "url": "{url}"}}"#);
         self.says("head.json", &said);
     }
 
     /// What it was asked since the last time, one call to a line.
-    fn asked(&self) -> Vec<String> {
+    pub(super) fn asked(&self) -> Vec<String> {
         let file = self.tools.join("asked");
         let asked = std::fs::read_to_string(&file).unwrap_or_default();
         std::fs::remove_file(&file).ok();
@@ -112,7 +113,7 @@ impl Gh {
     }
 
     /// What it was given on its standard input, call by call, as JSON.
-    fn inputs(&self) -> Vec<serde_json::Value> {
+    pub(super) fn inputs(&self) -> Vec<serde_json::Value> {
         let mut inputs = Vec::new();
         while let Ok(text) =
             std::fs::read_to_string(self.tools.join(format!("input-{}", inputs.len())))
@@ -123,8 +124,8 @@ impl Gh {
     }
 }
 
-async fn scene() -> (Gh, Core, common::Fixture) {
-    let fx = fixture();
+/// The stand-in `gh` in `fx`'s data directory, answering for pull request 12 on `abc123`.
+pub(super) fn stand_in_gh(fx: &common::Fixture) -> Gh {
     let tools = fx.paths.data_dir.join("tools");
     std::fs::create_dir_all(&tools).expect("dir");
     common::executable(&tools.join("gh"), GH);
@@ -134,6 +135,13 @@ async fn scene() -> (Gh, Core, common::Fixture) {
     gh.says("threads.json", THREADS);
     gh.says("diff.txt", DIFF);
     gh.head("abc123");
+    gh
+}
+
+/// A core with the stand-in `gh` as its only tool, and the fixture's repository added.
+pub(super) async fn scene() -> (Gh, Core, common::Fixture) {
+    let fx = fixture();
+    let gh = stand_in_gh(&fx);
     let mut core =
         Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
     core.set_tool_dirs(vec![gh.tools.clone()]);

@@ -37,6 +37,13 @@ pub struct Settings {
     /// Left out of what is written while there are none.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub naming_models: BTreeMap<String, String>,
+    /// The agent that writes guided readings of pull requests, by its id (`guides.rs`).
+    ///
+    /// Not reachable through `configure`, nor the command line: it decides what guides cost.
+    pub guide_agent: String,
+    /// The model guides are written on, by the name `guide_agent` offers it under; empty for
+    /// the agent's own default. Not reachable through `configure`, as `guide_agent`.
+    pub guide_model: String,
     /// Whether the app is dark, light, or whatever the system is.
     pub theme: Theme,
     /// Which set of colours the app is drawn in, in dark and in light alike.
@@ -310,6 +317,8 @@ impl Default for Settings {
             terminal_app: "Terminal".to_string(),
             auto_title: true,
             naming_models: BTreeMap::new(),
+            guide_agent: crate::agents::CLAUDE.to_string(),
+            guide_model: "sonnet".to_string(),
             theme: Theme::System,
             palette: Palette::Swarm,
             style: Style::Colony,
@@ -429,6 +438,12 @@ impl Settings {
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
         chosen_only(&mut self.role_defaults);
+        // A blank agent is the default one; a blank model is the agent's own.
+        self.guide_agent = match self.guide_agent.trim() {
+            "" => crate::agents::CLAUDE.to_string(),
+            agent => agent.to_string(),
+        };
+        self.guide_model = self.guide_model.trim().to_string();
         // A blank model is none chosen.
         self.naming_models.retain(|_, model| {
             *model = model.trim().to_string();
@@ -715,6 +730,8 @@ mod tests {
             terminal_app: "Ghostty".to_string(),
             auto_title: false,
             naming_models: BTreeMap::from([("codex".to_string(), "gpt-mini".to_string())]),
+            guide_agent: "codex".to_string(),
+            guide_model: String::new(),
             theme: Theme::Light,
             palette: Palette::Forest,
             style: Style::Plain,
@@ -764,6 +781,35 @@ mod tests {
         };
         assert!(matches!(endless.save(&path), Err(Error::RulesTooLong(_))));
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
+    }
+
+    #[test]
+    fn guides_are_written_by_claude_code_on_sonnet_unless_chosen_otherwise() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert_eq!(
+            (defaults.guide_agent.as_str(), defaults.guide_model.as_str()),
+            ("claude", "sonnet")
+        );
+        // A blank agent is the default one; a blank model, the agent's own.
+        std::fs::write(&path, "guide_agent = \" \"\nguide_model = \" \"").expect("writes");
+        let blank = Settings::load(&path).expect("loads");
+        assert_eq!(
+            (blank.guide_agent.as_str(), blank.guide_model.as_str()),
+            ("claude", "")
+        );
+        // One that cannot be read costs only itself.
+        std::fs::write(&path, "guide_agent = 3\nguide_model = \"opus\"").expect("writes");
+        let (read, said) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            (read.guide_agent.as_str(), read.guide_model.as_str()),
+            ("claude", "opus")
+        );
+        assert!(
+            said.iter().any(|said| said.contains("`guide_agent`")),
+            "{said:?}"
+        );
     }
 
     #[test]

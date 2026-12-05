@@ -41,6 +41,7 @@ mod following;
 mod fork;
 mod git;
 mod github_mentions;
+mod guides;
 mod handoff;
 mod helpers;
 mod highlights;
@@ -158,6 +159,9 @@ pub use following::{
 pub use github_mentions::{
     FRESH_EVERY, GITHUB_LISTED, GitHubItem, GitHubItems, GitHubKind, GitHubState,
     MENTIONED_ON_GITHUB, with_github,
+};
+pub use guides::{
+    Guide, GuidePlace, GuideStop, GuideWriter, LineRange, MechanicalGroup, MechanicalKind,
 };
 pub use handoff::MAX_HANDED;
 pub use hooks::OutputSink;

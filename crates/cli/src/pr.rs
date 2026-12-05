@@ -4,8 +4,9 @@
 use anyhow::{Result, bail};
 use clap::{ArgGroup, Args, Subcommand};
 use swarmed_core::{
-    Core, DiffSide, FileViewed, GitHubItem, GitHubKind, PullListKind, PullState, PullUnderReview,
-    ReviewListEntry, ReviewSent, ReviewThread, ReviewToSend, Verdict,
+    Core, DiffSide, FileViewed, GitHubItem, GitHubKind, Guide, GuidePlace, MechanicalKind,
+    PullListKind, PullState, PullUnderReview, ReviewListEntry, ReviewSent, ReviewThread,
+    ReviewToSend, Verdict,
 };
 
 use crate::{aside, printable, say};
@@ -39,6 +40,19 @@ pub(crate) enum PrCommand {
         /// What the reply says.
         #[arg(short, long)]
         message: String,
+    },
+    /// Print the guided reading of a pull request kept here: stops in the order the change
+    /// makes sense in, its mechanical changes, and the files nothing covers. Without one kept,
+    /// or with `--again`, it is written first, from the diff and the pull request's own text,
+    /// by the agent and model chosen for guides, with no tools. One written on an older head
+    /// is said to be out of date.
+    Guide {
+        project: String,
+        /// The pull request's number.
+        number: u64,
+        /// Write it again, even when one is kept.
+        #[arg(long)]
+        again: bool,
     },
     /// Mark a file of a pull request as viewed on GitHub, as its own page does, or take the
     /// mark off.
@@ -145,6 +159,11 @@ pub(crate) async fn run(core: &Core, command: PrCommand) -> Result<()> {
             say("replied");
             Ok(())
         }
+        PrCommand::Guide {
+            project,
+            number,
+            again,
+        } => guide(core, &project, number, again).await,
         PrCommand::Viewed {
             project,
             number,
@@ -385,6 +404,132 @@ fn show_threads(threads: &[ReviewThread]) {
     }
 }
 
+/// The first seven characters of a commit id.
+fn short(oid: &str) -> &str {
+    oid.get(..7).unwrap_or(oid)
+}
+
+/// Prints the guide kept for a pull request, or writes one first when none is kept or
+/// `again` asks for it. A kept one is checked against the pull request's head; when `gh`
+/// cannot say where that is, the guide is printed all the same.
+async fn guide(core: &Core, project: &str, number: u64, again: bool) -> Result<()> {
+    let kept = if again {
+        None
+    } else {
+        core.project_review_guide(project, number)?
+    };
+    let Some(guide) = kept else {
+        aside("writing the guide, which can take a few minutes");
+        let guide = core.project_review_guide_write(project, number).await?;
+        print_lines(&guide_lines(&guide));
+        return Ok(());
+    };
+    let head = core.project_review_head(project, number).await;
+    print_lines(&guide_lines(&guide));
+    say("");
+    match head {
+        Ok(head) if head != guide.head => say(&format!(
+            "Out of date: written on {}, and the pull request has moved on to {}. `--again` \
+             writes it again.",
+            short(&guide.head),
+            short(&head)
+        )),
+        Ok(_) => say("Up to date with the pull request's head."),
+        Err(error) => say(&printable(&format!(
+            "Whether it is out of date cannot be told: {error}"
+        ))),
+    }
+    Ok(())
+}
+
+fn print_lines(lines: &[String]) {
+    for line in lines {
+        say(&printable(line));
+    }
+}
+
+fn kind_word(kind: MechanicalKind) -> &'static str {
+    match kind {
+        MechanicalKind::Rename => "renames",
+        MechanicalKind::Formatting => "formatting",
+        MechanicalKind::Generated => "generated",
+        MechanicalKind::Lockfile => "lockfiles",
+        MechanicalKind::Snapshot => "snapshots",
+        MechanicalKind::Other => "other",
+    }
+}
+
+/// Where a stop points, as a line: a file and its lines, or the file's whole diff.
+fn guide_place(place: &GuidePlace) -> String {
+    match &place.lines {
+        Some(lines) if lines.from == lines.to => format!("{}:{}", place.path, lines.from),
+        Some(lines) => format!("{}:{}-{}", place.path, lines.from, lines.to),
+        None => format!("{} (its whole diff)", place.path),
+    }
+}
+
+/// A guide as lines to print: who wrote it on which head, what it did not read, its stops in
+/// order, its mechanical changes, then what nothing covers. All but the ids is someone's
+/// writing, and is made printable when it is printed.
+fn guide_lines(guide: &Guide) -> Vec<String> {
+    let model = guide
+        .writer
+        .model
+        .as_deref()
+        .map_or_else(String::new, |model| format!(" on {model}"));
+    let mut lines = vec![format!(
+        "Guide to #{}, written on {} by {}{model}, {} UTC",
+        guide.number,
+        short(&guide.head),
+        guide.writer.agent,
+        guide.written_at
+    )];
+    lines.extend(guide.cut.clone());
+    for (at, stop) in guide.stops.iter().enumerate() {
+        lines.push(String::new());
+        let closely = if stop.look_closely {
+            "  [look closely]"
+        } else {
+            ""
+        };
+        lines.push(format!("{}. {}{closely}", at + 1, stop.title));
+        lines.extend(
+            stop.why
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| format!("   {line}")),
+        );
+        lines.extend(
+            stop.places
+                .iter()
+                .map(|place| format!("   {}", guide_place(place))),
+        );
+    }
+    if !guide.mechanical.is_empty() {
+        lines.push(String::new());
+        lines.push("Mechanical changes:".to_string());
+        for group in &guide.mechanical {
+            lines.push(format!(
+                "  {}: {}",
+                kind_word(group.kind),
+                group.files.join(", ")
+            ));
+        }
+    }
+    if !guide.not_covered.is_empty() || !guide.unread.is_empty() {
+        lines.push(String::new());
+        lines.push("Not covered:".to_string());
+        lines.extend(guide.not_covered.iter().map(|path| format!("  {path}")));
+        lines.extend(
+            guide
+                .unread
+                .iter()
+                .map(|path| format!("  {path} (not read)")),
+        );
+    }
+    lines
+}
+
 async fn review(core: &Core, args: ReviewArgs) -> Result<()> {
     let head_oid = match &args.head {
         Some(head) => head.clone(),
@@ -446,6 +591,62 @@ mod tests {
         assert_eq!(
             place(&thread(None, None, false)),
             "src/a.rs (the whole file)"
+        );
+    }
+
+    #[test]
+    fn a_guide_is_printed_stop_by_stop_then_what_nothing_covers() {
+        use swarmed_core::{GuideStop, GuideWriter, LineRange, MechanicalGroup};
+        let place = |path: &str, lines: Option<(u32, u32)>| GuidePlace {
+            path: path.to_string(),
+            lines: lines.map(|(from, to)| LineRange { from, to }),
+        };
+        let guide = Guide {
+            number: 12,
+            head: "abc1234def".to_string(),
+            written_at: "2026-12-05 10:00:00".to_string(),
+            writer: GuideWriter {
+                agent: "claude".to_string(),
+                model: Some("sonnet".to_string()),
+            },
+            stops: vec![GuideStop {
+                title: "Tax on adding".to_string(),
+                why: "Where it starts.\n\nThe rest builds on it.".to_string(),
+                look_closely: true,
+                places: vec![
+                    place("src/cart.rs", Some((12, 14))),
+                    place("src/cart.rs", Some((40, 40))),
+                    place("src/legacy.rs", None),
+                ],
+            }],
+            mechanical: vec![MechanicalGroup {
+                kind: MechanicalKind::Lockfile,
+                files: vec!["Cargo.lock".to_string()],
+            }],
+            not_covered: vec!["assets/logo.png".to_string()],
+            unread: vec!["gen/schema.json".to_string()],
+            cut: Some("The diff is long.".to_string()),
+        };
+        assert_eq!(
+            guide_lines(&guide),
+            [
+                "Guide to #12, written on abc1234 by claude on sonnet, 2026-12-05 10:00:00 UTC",
+                "The diff is long.",
+                "",
+                "1. Tax on adding  [look closely]",
+                "   Where it starts.",
+                "   The rest builds on it.",
+                "   src/cart.rs:12-14",
+                "   src/cart.rs:40",
+                "   src/legacy.rs (its whole diff)",
+                "",
+                "Mechanical changes:",
+                "  lockfiles: Cargo.lock",
+                "",
+                "Not covered:",
+                "  assets/logo.png",
+                "  gen/schema.json (not read)",
+            ]
         );
     }
 
