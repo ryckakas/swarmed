@@ -1288,14 +1288,17 @@ mod tests {
         assert!(why(&loud).contains("at least 4.5 to 1"));
     }
 
-    /// The status line's colours before 0.4.20, in the dusk palette, as the docs give them.
+    /// The status line's colours close to those before 0.4.20, in the dusk palette, as the docs
+    /// give them.
     const OLD_STATUS_LINE: &str = r##"{
       "status_line": {
         "tinted": true,
         "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
-          "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a" },
+          "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a",
+          "script_1": "#c4a7e7", "script_3": "#8fb4ff", "script_4": "#e3c08a", "script_5": "#7fc8c2" },
         "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
-          "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00" }
+          "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00",
+          "script_1": "#7a3fb5", "script_3": "#1f5fd1", "script_4": "#8a5a10", "script_5": "#0e6f69" }
       }
     }"##;
 

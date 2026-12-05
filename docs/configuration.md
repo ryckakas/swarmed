@@ -906,7 +906,7 @@ Beside the palette's colours, `dark` and `light` can give the five colours marks
 
 A level you leave out is drawn as its base draws it, and the repository's name grows and shrinks with the text sizes like the rest. A session's colour is used whatever the session is doing; one that waits on you or has an answer you have not read is still drawn heavier. Where a session is selected, pointed at or waits on you, its row keeps the background that says so.
 
-`status_line` colours the badges of the status line under the message box, which are otherwise drawn in the muted text on the panel, the context left in moss. For `dark` and `light` it can give a `colour` for every badge's text, a `background` for what they are drawn on, and a colour of its own for each built-in piece: `branch`, `changes`, `model`, `context`, `cost`, `agent`, `worktree`, `duration` and `tokens`. A status line script's values take `script_1` to `script_5` in turn, the sixth `script_1` again. `tinted` gives each badge's background a little of the badge's own colour. What a change added and removed stays in moss and clay, and so does a context window nearly full. The badges as they were drawn before 0.4.20, in the dusk palette:
+`status_line` colours the badges of the status line under the message box, which are otherwise drawn in the muted text on the panel, the context left in moss. For `dark` and `light` it can give a `colour` for every badge's text, a `background` for what they are drawn on, and a colour of its own for each built-in piece: `branch`, `changes`, `model`, `context`, `cost`, `agent`, `worktree`, `duration` and `tokens`. A status line script's values take `script_1` to `script_5` in turn, the sixth `script_1` again. `tinted` gives each badge's background a little of the badge's own colour. What a change added and removed stays in moss and clay, and so does a context window nearly full. The badges close to how they were drawn before 0.4.20, in the dusk palette (each badge's wash then fell on whatever lay behind it, and now falls on the line's `background`):
 
 ```json
 {
@@ -914,9 +914,11 @@ A level you leave out is drawn as its base draws it, and the repository's name g
   "status_line": {
     "tinted": true,
     "dark": { "colour": "#a0a6b4", "background": "#20242e", "branch": "#c4a7e7",
-      "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a" },
+      "model": "#8fb4ff", "cost": "#e3c08a", "agent": "#7fc8c2", "duration": "#e9b93a",
+      "script_1": "#c4a7e7", "script_3": "#8fb4ff", "script_4": "#e3c08a", "script_5": "#7fc8c2" },
     "light": { "colour": "#535b6b", "background": "#f7f8fa", "branch": "#7a3fb5",
-      "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00" }
+      "model": "#1f5fd1", "cost": "#8a5a10", "agent": "#0e6f69", "duration": "#8a5d00",
+      "script_1": "#7a3fb5", "script_3": "#1f5fd1", "script_4": "#8a5a10", "script_5": "#0e6f69" }
   }
 }
 ```
