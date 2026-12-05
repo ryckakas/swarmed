@@ -6,7 +6,6 @@ import { issueLeavesOut } from "../issueHtml";
 import {
     ageOf,
     authorLetter,
-    commentsSaid,
     FIRST_FILTER,
     type IssuesTarget,
     issueCount,
@@ -340,7 +339,7 @@ function IssueText({ detail }: { detail: IssueDetail }) {
             </div>
             {detail.comments.length > 0 && (
                 <section className="issue-comments" aria-label="Comments">
-                    <h4 className="issue-comments-said">{commentsSaid(detail.comments)}</h4>
+                    <h4 className="issue-comments-said">Comments</h4>
                     {detail.comments.map((comment, index) => (
                         // Comments have no id of their own here; their order never changes.
                         // biome-ignore lint/suspicious/noArrayIndexKey: oldest first, only added to

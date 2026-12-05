@@ -4,7 +4,6 @@ import { CHATS } from "./chats";
 import {
     ageOf,
     authorLetter,
-    commentsSaid,
     FIRST_FILTER,
     issueCount,
     issueLink,
@@ -187,17 +186,6 @@ describe("authorLetter", () => {
     it("draws an author as the first letter of their login", () => {
         expect(authorLetter("mira")).toBe("M");
         expect(authorLetter("")).toBe("?");
-    });
-});
-
-describe("commentsSaid", () => {
-    const comment = (hidden: string | null) => ({ author: "a", body: "", created_at: "", hidden });
-
-    it("counts the comments, and those GitHub hides", () => {
-        expect(commentsSaid([comment(null)])).toBe("1 comment");
-        expect(commentsSaid([comment(null), comment("spam"), comment(null)])).toBe(
-            "3 comments, 1 hidden",
-        );
     });
 });
 

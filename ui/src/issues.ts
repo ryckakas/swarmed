@@ -4,7 +4,6 @@
 
 import type {
     Issue,
-    IssueComment,
     IssueDetail,
     IssueFilter,
     IssueState,
@@ -182,14 +181,6 @@ export function issueCount(listed: number, limit: number): string {
 /** The letter a comment's author is drawn as: never a picture, which would be loaded from GitHub. */
 export function authorLetter(author: string): string {
     return author.trim().charAt(0).toUpperCase() || "?";
-}
-
-/** What the comments of an issue come to, as their heading says: "3 comments, 1 hidden". */
-export function commentsSaid(comments: IssueComment[]): string {
-    const count = comments.length;
-    const hidden = comments.filter((comment) => comment.hidden !== null).length;
-    const said = `${count} comment${count === 1 ? "" : "s"}`;
-    return hidden === 0 ? said : `${said}, ${hidden} hidden`;
 }
 
 /**
