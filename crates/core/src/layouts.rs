@@ -255,8 +255,10 @@ impl StatusColours {
     }
 }
 
-/// How the status line under the message box draws its badges. What it leaves out is drawn as
-/// the app draws it: each badge in the muted text on the panel, the context left in moss.
+/// How the status line under the message box draws its badges.
+///
+/// What it leaves out is drawn as the app draws it: each badge in the muted text on the panel,
+/// the context left in moss.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StatusLine {
