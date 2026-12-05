@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentInfo, AgentSetup, Settings } from "../api/types";
+import { guideModelFor } from "../guide";
 import { namingModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
@@ -74,8 +75,8 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
 
 /**
  * Who writes a pull request's guide: an agent and its model, whatever session is on screen. It
- * decides what a guide costs, so agents cannot change it. Another agent starts on its default
- * model.
+ * decides what a guide costs, so agents cannot change it. An agent chosen starts on the model
+ * `guideModelFor` gives it: Sonnet for Claude Code, its own default for any other.
  */
 function GuideWriter({ agents, settings }: { agents: AgentInfo[]; settings: Settings }) {
     const words = useWords();
@@ -96,7 +97,9 @@ function GuideWriter({ agents, settings }: { agents: AgentInfo[]; settings: Sett
                 <Picker
                     label="Guide writer"
                     value={agentId}
-                    onChange={(id) => void change(api, { guide_agent: id, guide_model: "" })}
+                    onChange={(id) =>
+                        void change(api, { guide_agent: id, guide_model: guideModelFor(id) })
+                    }
                     options={choices}
                 />
                 <Picker

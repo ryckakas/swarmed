@@ -14,8 +14,10 @@
 // limit and the cut said. #433, #434 and #412 have none until Write a guide, which takes
 // `WRITES_IN` and writes it on the head as it is then, by the agent and model of the settings:
 // #433's has a stop to look closely at, a lockfile among the mechanical changes and a file not
-// covered; #412's a stop whose every place the core dropped, drawn with its words alone. A guide written before a `moved` review is out of date once the pull request is read
-// again. #93's cannot be written, since GitHub would not give its diff, and says so.
+// covered; #412's a stop whose every place the core dropped, drawn with its words alone. A
+// guide written before a `moved` review is out of date once the pull request is read again;
+// one written after it, while the window still shows the head before, has the pull request
+// read again. #93's cannot be written, since GitHub would not give its diff, and says so.
 
 import type { Api } from "./client";
 import type {
@@ -602,7 +604,8 @@ const GUIDE_TEXTS: Record<string, GuideText> = {
         mechanical: [],
         not_covered: ["README.md"],
         unread: ["test/__snapshots__/folders.test.ts.snap"],
-        cut: "Its diff is 151,204 characters, over the 150,000 a guide is written from: 1 file did not fit, and is under Not covered.",
+        // As the core's `cut_said` words it.
+        cut: "The diff is 151204 characters, more than the 150000 a guide is written from: 1 of its 3 files were not read, and are listed as not covered.",
     },
 };
 

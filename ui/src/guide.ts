@@ -14,6 +14,7 @@ import type {
     MechanicalKind,
     PullUnderReview,
 } from "./api/types";
+import { CLAUDE } from "./claude";
 import { age } from "./cleanup";
 import { modelLabel } from "./components/options";
 import type { FileInDiff } from "./diff";
@@ -90,6 +91,25 @@ export function kindSaid(kind: MechanicalKind): string {
 /** Whether a guide was written on another head than `head`, the one read. */
 export function guideOutOfDate(guide: Pick<Guide, "head">, head: string): boolean {
     return guide.head !== head;
+}
+
+/**
+ * Whether the pull request shown is read again for `guide`: one on another head than `head`,
+ * the one read, may be of a newer one (written afresh, or by another window or the command
+ * line), which only a reading tells. Once per guide head, in `readFor`: after that reading a
+ * guide that still differs is of an older head, and is out of date.
+ */
+export function readAgainFor(
+    guide: Pick<Guide, "head"> | null,
+    head: string,
+    readFor: ReadonlySet<string>,
+): boolean {
+    return guide !== null && guide.head !== head && !readFor.has(guide.head);
+}
+
+/** The model the agent newly chosen to write guides starts on: Claude Code's is Sonnet. */
+export function guideModelFor(agent: string): string {
+    return agent === CLAUDE ? "sonnet" : "";
 }
 
 /** A commit as the tab names it: its first seven characters. */

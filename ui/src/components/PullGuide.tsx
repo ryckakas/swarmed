@@ -11,6 +11,7 @@ import {
     guideSteps,
     kindSaid,
     rangeSaid,
+    readAgainFor,
     type StopFile,
     shortOid,
     stepTitle,
@@ -52,6 +53,7 @@ export function PullGuide({ project, pull, diffs, onChanged }: Props) {
     useEffect(() => {
         void readGuide(api, project, pull.number);
     }, [readGuide, project, pull.number]);
+    useReadForGuide(held?.guide ?? null, pull.head_oid, onChanged);
     if (held === undefined) {
         return <p className="reviews-note">Reading the guide…</p>;
     }
@@ -69,6 +71,21 @@ export function PullGuide({ project, pull, diffs, onChanged }: Props) {
             )}
         </div>
     );
+}
+
+/**
+ * Reads the pull request again when a guide comes, written or read, on another head than the
+ * one shown, which may be newer: so its lines are cut from the diff it was written on, and
+ * comments start on that head. Once per guide head, so it cannot go round (`readAgainFor`).
+ */
+function useReadForGuide(guide: Guide | null, head: string, readAgain: () => void) {
+    const readFor = useRef(new Set<string>());
+    useEffect(() => {
+        if (guide !== null && readAgainFor(guide, head, readFor.current)) {
+            readFor.current.add(guide.head);
+            readAgain();
+        }
+    }, [guide, head, readAgain]);
 }
 
 /** The agent's name, as the agents menu names it, or its id until the agents are read. */

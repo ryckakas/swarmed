@@ -3,10 +3,12 @@ import type { Guide, GuideStop } from "./api/types";
 import { parseDiff, splitDiff } from "./diff";
 import {
     cutDiff,
+    guideModelFor,
     guideOutOfDate,
     guideSteps,
     kindSaid,
     placeSaid,
+    readAgainFor,
     stepTitle,
     stepWithin,
     stopFiles,
@@ -140,6 +142,26 @@ describe("what the tab says of a guide", () => {
     it("is out of date once the head moved", () => {
         expect(guideOutOfDate(guide(), "c0ffee0433")).toBe(false);
         expect(guideOutOfDate(guide(), "5ca1ab1e")).toBe(true);
+    });
+
+    it("has the pull request read again, once, for a guide on another head", () => {
+        const none = new Set<string>();
+        // Written on the head shown: nothing to read.
+        expect(readAgainFor(guide(), "c0ffee0433", none)).toBe(false);
+        expect(readAgainFor(null, "c0ffee0433", none)).toBe(false);
+        // On another, which may be newer: read once for that head.
+        expect(readAgainFor(guide({ head: "5ca1ab1e" }), "c0ffee0433", none)).toBe(true);
+        const read = new Set(["5ca1ab1e"]);
+        // Still on another after that reading: an older head, out of date, and no more reading.
+        expect(readAgainFor(guide({ head: "5ca1ab1e" }), "c0ffee0433", read)).toBe(false);
+        // A guide on yet another head is read for once more.
+        expect(readAgainFor(guide({ head: "beefcafe" }), "c0ffee0433", read)).toBe(true);
+    });
+
+    it("starts Claude Code on Sonnet, and any other agent on its own default", () => {
+        expect(guideModelFor("claude")).toBe("sonnet");
+        expect(guideModelFor("codex")).toBe("");
+        expect(guideModelFor("opencode")).toBe("");
     });
 
     it("names who wrote it", () => {

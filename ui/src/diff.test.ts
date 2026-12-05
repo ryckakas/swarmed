@@ -148,6 +148,23 @@ describe("splitDiff", () => {
         expect(unquoted("plain.txt")).toBe("plain.txt");
     });
 
+    it("keeps a character outside the first plane whole, beside escapes and octal bytes", () => {
+        expect(unquoted('"a🙂\\tb"')).toBe("a🙂\tb");
+        expect(unquoted('"\\360\\237\\231\\202 and 🙂"')).toBe("🙂 and 🙂");
+        const quoted = splitDiff(
+            [
+                'diff --git "a/notes/a🙂\\tb.md" "b/notes/a🙂\\tb.md"',
+                "index 1..2 100644",
+                '--- "a/notes/a🙂\\tb.md"',
+                '+++ "b/notes/a🙂\\tb.md"',
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+            ].join("\n"),
+        );
+        expect(quoted.map((file) => file.path)).toEqual(["notes/a🙂\tb.md"]);
+    });
+
     it("finds nothing in nothing, and leaves out what comes before the first file", () => {
         expect(splitDiff("")).toEqual([]);
         expect(splitDiff("warning: something\n")).toEqual([]);
