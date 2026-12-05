@@ -1398,6 +1398,41 @@ mod tests {
     }
 
     #[test]
+    fn moss_and_clay_are_read_on_the_tint_of_their_own_badge() {
+        // Just readable on white, and no longer on white tinted with black: the changes' badge,
+        // with no colour of its own, takes the line's.
+        let clay = r##"{ "light": { "clay": "#767676" }, "status_line": { "tinted": true,
+            "light": { "colour": "#000000", "background": "#ffffff" } } }"##;
+        assert_eq!(
+            why(clay),
+            "`light.clay` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.colour`: their contrast has to be at least 4.5 to 1"
+        );
+        // Readable on white tinted with #595959, and not on white tinted with black: so clay is
+        // read on the context's badge, and moss on the changes' rather than the context's.
+        let tinted = |palette: &str, line: &str| {
+            why(&format!(
+                "{{ \"light\": {{ {palette} }}, \"status_line\": {{ \"tinted\": true, \
+                 \"light\": {{ \"colour\": \"#595959\", \"background\": \"#ffffff\", {line} }} \
+                 }} }}"
+            ))
+        };
+        assert_eq!(
+            tinted(r##""clay": "#656565""##, r##""context": "#000000""##),
+            "`light.clay` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.context`: their contrast has to be at least 4.5 to 1"
+        );
+        assert_eq!(
+            tinted(
+                r##""moss": "#656565""##,
+                r##""context": "#595959", "changes": "#000000""##
+            ),
+            "`light.moss` cannot be read on `status_line.light.background` tinted with \
+             `status_line.light.changes`: their contrast has to be at least 4.5 to 1"
+        );
+    }
+
+    #[test]
     fn the_schema_names_every_field_the_layout_has() {
         let schema = layout_schema();
         let full = r##"{ "base": "classic", "text": { "xs": 12, "sm": 14, "md": 16, "lg": 19, "xl": 24 },
