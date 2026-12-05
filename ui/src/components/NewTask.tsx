@@ -255,6 +255,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             held={heldSaid(role, roles, words)}
                         />
                         <AgentPicker agents={agents} agentId={agentId} onAgent={chooseAgent} />
+                        {takesFast(agentId) && <FastToggle on={fast} onChange={setFast} />}
                         <RoleMenu value={role} onChange={setRole} />
                         <VariantPicker
                             offered={variantsOffered(branch, pull)}
@@ -272,8 +273,6 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 onModel={setModel}
                                 effort={effort}
                                 onEffort={setEffort}
-                                fast={fast}
-                                onFast={setFast}
                             />
                         </span>
                     </ComposerBox>
@@ -747,6 +746,7 @@ export function AgentPickers(props: AgentPickersProps) {
         <>
             <AgentPicker agents={props.agents} agentId={props.agentId} onAgent={props.onAgent} />
             <MindPickers {...props} />
+            {takesFast(props.agentId) && <FastToggle on={props.fast} onChange={props.onFast} />}
         </>
     );
 }
@@ -767,8 +767,8 @@ function AgentPicker(props: { agents: AgentInfo[]; agentId: string; onAgent(id: 
     );
 }
 
-/** The models of the chosen agent, how hard it thinks where it takes that, and its fast mode. */
-function MindPickers(props: Omit<AgentPickersProps, "onAgent">) {
+/** The models of the chosen agent, and how hard it thinks where it takes that. */
+function MindPickers(props: Omit<AgentPickersProps, "onAgent" | "fast" | "onFast">) {
     const words = useWords();
     const { agents, agentId, model, onModel, effort, onEffort } = props;
     const agent = agents.find((candidate) => candidate.id === agentId);
@@ -785,7 +785,6 @@ function MindPickers(props: Omit<AgentPickersProps, "onAgent">) {
             {takesEffort(agentId) && (
                 <EffortPicker value={effort} applied={usual} onChange={onEffort} />
             )}
-            {takesFast(agentId) && <FastToggle on={props.fast} onChange={props.onFast} />}
         </>
     );
 }
