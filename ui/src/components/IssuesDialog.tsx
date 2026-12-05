@@ -386,8 +386,8 @@ function TextChoice({ source, onSource }: { source: boolean; onSource(source: bo
 }
 
 /**
- * An issue's title, then its state, number, who opened it and when, when it changed, whom it is
- * assigned to and its labels, with a way to open it on GitHub.
+ * An issue's title, then its state, number and labels, who opened it and when, when it changed
+ * and whom it is assigned to, with a way to open it on GitHub.
  */
 function IssueHead({ detail }: { detail: IssueDetail }) {
     const report = useStore((state) => state.report);
@@ -406,12 +406,12 @@ function IssueHead({ detail }: { detail: IssueDetail }) {
                     <Pill dot={true}>Closed</Pill>
                 )}
                 <span className="mono">#{detail.number}</span>
+                <IssueLabels labels={detail.labels} />
                 <span>{issueOpened(detail, now)}</span>
                 {changed && <span>· changed {changed}</span>}
                 {detail.assignees.length > 0 && (
                     <span>· assigned to {detail.assignees.join(", ")}</span>
                 )}
-                <IssueLabels labels={detail.labels} />
                 <span className="issue-detail-links">
                     <button
                         type="button"
