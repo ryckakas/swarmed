@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull, Task } from "../api/types";
 import {
     asksForReview,
+    choiceGone,
     type FactTone,
+    githubRefused,
     heldBack,
     METHOD_NAMES,
     type MergeFact,
@@ -11,6 +13,7 @@ import {
     mergeFacts,
     mergeProblem,
     mergeSaid,
+    methodSaid,
     outcomeSaid,
     shortHead,
     type WhenChoice,
@@ -122,7 +125,7 @@ const MERGE_ICON = (
  * Merges a task's pull request: where it goes from and to and at which commit, a row each for
  * its checks, review and conflicts, then when to merge (once ready by GitHub's auto-merge, now,
  * now although checks failed, or past the rules as admin) and how. Auto-merge that is on is
- * turned off from its row, at once. A merge cannot be taken back, so a click beside the dialog
+ * said on a card of its own, from which it is turned off at once. A merge cannot be taken back, so a click beside the dialog
  * never closes it, and the main button says what it does.
  */
 export function MergeDialog({ project, task, opened, onClose }: Props) {
@@ -156,9 +159,8 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
     const repository = words.terms.repository;
     const choices = rules ? whenChoices(pull, rules, repository) : [];
     const chosen = choices.find((choice) => choice.when === when);
-    // A choice that cannot be made any more, such as auto-merge GitHub turned on meanwhile.
-    const gone = chosen !== undefined && chosen.state !== "open" ? chosen.said : null;
-    const held = heldBack(pull, when, repository) ?? gone;
+    const held = heldBack(pull, when, repository) ?? choiceGone(chosen);
+    const refusedBy = problem === null ? null : githubRefused(problem, pull.number);
     return (
         <Dialog
             title={title}
@@ -168,7 +170,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             onClose={onClose}
             dismiss="Cancel"
             busy={busy}
-            problem={problem}
+            problem={refusedBy === null ? problem : null}
             // What the main button does, or why it is held back, where scrolling cannot hide it.
             aside={
                 method && (
@@ -205,7 +207,31 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             {rules === null && problem === null && (
                 <p className="merge-note">Reading what the {repository} allows…</p>
             )}
+            {refusedBy !== null && <GitHubRefused said={refusedBy} />}
         </Dialog>
+    );
+}
+
+/**
+ * GitHub's refusal, in its own words, on a card of its own: brought into view as it comes, at
+ * the end of the choices it answers.
+ */
+function GitHubRefused({ said }: { said: string }) {
+    const card = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        card.current?.scrollIntoView({ block: "nearest" });
+    }, []);
+    return (
+        <div ref={card} className="merge-refused" role="alert">
+            <svg className="merge-refused-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.5" />
+                <path d="M6 6l4 4M10 6l-4 4" />
+            </svg>
+            <span className="merge-refused-text">
+                <span className="merge-refused-title">GitHub refused to merge</span>
+                <span className="merge-refused-said">In its words: “{said}”</span>
+            </span>
+        </div>
     );
 }
 
@@ -231,25 +257,33 @@ function MergeDone(props: {
             iconTone={done.outcome === "merged" ? "lilac" : "moss"}
             size="medium"
             onClose={onClose}
-            dismiss={offered ? "Not now" : "Close"}
+            dismiss={offered ? "Keep it" : "Close"}
             actions={
                 offered && (
                     <PutAwayButton
                         project={project}
                         task={task}
                         primary={true}
-                        label={`Put the ${words.terms.task} away`}
+                        label="Put away"
                         onDone={onClose}
                     />
                 )
             }
         >
-            <p className="merge-done" data-outcome={done.outcome}>
-                {outcomeSaid(done.outcome, done.pull, done.method)}
-            </p>
-            {offered && (
-                <p className="merge-note">
-                    Put the {words.terms.task} away? {putAwayDoes(settings)}
+            {done.outcome === "merged" ? (
+                <div className="merge-merged">
+                    <span className="merge-merged-head">
+                        Merged <span className="mono">#{done.pull.number}</span> into{" "}
+                        <span className="mono">{done.pull.base || "its base"}</span>
+                    </span>
+                    <p className="merge-merged-said">
+                        {methodSaid(done.method)}
+                        {offered && ` Put the ${words.terms.task} away? ${putAwayDoes(settings)}`}
+                    </p>
+                </div>
+            ) : (
+                <p className="merge-done" data-outcome={done.outcome}>
+                    {outcomeSaid(done.outcome, done.pull, done.method)}
                 </p>
             )}
         </Dialog>
@@ -310,13 +344,28 @@ function FactMark({ fact }: { fact: MergeFact }) {
             viewBox="0 0 16 16"
             aria-hidden="true"
         >
-            {fact.key === "review" ? (
-                <ReviewShape tone={fact.tone} />
-            ) : (
-                <ToneShape tone={fact.tone} />
-            )}
+            <FactShape fact={fact} />
         </svg>
     );
+}
+
+/** A row's shape: a reviewer, a base that moved on, a warning, or how the row stands. */
+function FactShape({ fact }: { fact: MergeFact }) {
+    switch (fact.key) {
+        case "review":
+            return <ReviewShape tone={fact.tone} />;
+        case "behind":
+            return <path d="M8 13V3M4 7l4-4 4 4" />;
+        case "unstable":
+            return (
+                <>
+                    <path d="M8 2l6.5 11.5h-13z" />
+                    <path d="M8 6.5v3M8 11.5v.01" />
+                </>
+            );
+        default:
+            return <ToneShape tone={fact.tone} />;
+    }
 }
 
 /** A reviewer, ticked once they approved. */
@@ -392,10 +441,10 @@ function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
                         <button
                             type="button"
                             className="merge-ask"
-                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask for a review there`}
+                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask a reviewer there`}
                             onClick={onAsk}
                         >
-                            Ask for one
+                            Ask on GitHub <span aria-hidden="true">↗</span>
                         </button>
                     )}
                 </li>
@@ -415,45 +464,71 @@ interface ChoicesProps {
     onAutoOff(): void;
 }
 
-/** When to merge, as a group of radio buttons, and how, from the methods the repository allows. */
+/**
+ * GitHub's auto-merge, on: GitHub merges once the requirements are met, which is work under
+ * way, so its dot breathes. It is turned off from here, at once.
+ */
+function AutoMergeOn(props: { said: string; busy: boolean; onAutoOff(): void }) {
+    return (
+        <div className="merge-auto-on">
+            <span className="merge-auto-on-head">
+                <span className="merge-auto-on-dot" aria-hidden="true" />
+                Auto-merge is on
+            </span>
+            <span className="merge-auto-on-said">{props.said}</span>
+            <button
+                type="button"
+                className="button"
+                disabled={props.busy}
+                onClick={props.onAutoOff}
+            >
+                Turn off auto-merge
+            </button>
+        </div>
+    );
+}
+
+/**
+ * When to merge, as a group of radio buttons, and how, from the methods the repository allows.
+ * Auto-merge that is on stands apart, above them.
+ */
 function MergeChoices(props: ChoicesProps) {
     const { rules, choices, when, method, busy, onWhen, onMethod, onAutoOff } = props;
     const words = useWords();
     if (method === null) {
         return <p className="merge-note">This {words.terms.repository} allows no way to merge.</p>;
     }
+    const on = choices.find((choice) => choice.state === "on");
     return (
         <>
+            {on && <AutoMergeOn said={on.said} busy={busy} onAutoOff={onAutoOff} />}
             <fieldset className="merge-when" disabled={busy}>
                 <legend className="merge-label">When</legend>
-                {choices.map((choice) => (
-                    <div
-                        key={choice.when}
-                        className="merge-when-choice"
-                        data-when={choice.when}
-                        data-state={choice.state}
-                    >
-                        <label className="merge-when-label">
-                            <input
-                                type="radio"
-                                className="merge-when-input"
-                                name="merge-when"
-                                checked={when === choice.when}
-                                disabled={choice.state !== "open"}
-                                onChange={() => onWhen(choice.when)}
-                            />
-                            <span className="merge-when-text">
-                                <span className="merge-when-name">{choice.name}</span>
-                                <span className="merge-when-said">{choice.said}</span>
-                            </span>
-                        </label>
-                        {choice.state === "on" && (
-                            <button type="button" className="button" onClick={onAutoOff}>
-                                Turn off
-                            </button>
-                        )}
-                    </div>
-                ))}
+                {choices
+                    .filter((choice) => choice !== on)
+                    .map((choice) => (
+                        <div
+                            key={choice.when}
+                            className="merge-when-choice"
+                            data-when={choice.when}
+                            data-state={choice.state}
+                        >
+                            <label className="merge-when-label">
+                                <input
+                                    type="radio"
+                                    className="merge-when-input"
+                                    name="merge-when"
+                                    checked={when === choice.when}
+                                    disabled={choice.state !== "open"}
+                                    onChange={() => onWhen(choice.when)}
+                                />
+                                <span className="merge-when-text">
+                                    <span className="merge-when-name">{choice.name}</span>
+                                    <span className="merge-when-said">{choice.said}</span>
+                                </span>
+                            </label>
+                        </div>
+                    ))}
             </fieldset>
             <div className="merge-how">
                 <span className="merge-label" aria-hidden="true">

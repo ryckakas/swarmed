@@ -474,12 +474,12 @@ Claude Code session, takes the session back to just before that message and puts
 the box, for you to change and send again. Nothing is sent by itself. The dialog quotes the
 message in full and lists the turns that go with it, each with its tool calls and the lines it
 changed. While the session is in a turn it cannot go back, and the dialog offers to stop the
-turn. One tick box chooses whether the files go too:
+turn. You choose what goes back:
 
-- **Left unticked:** the conversation alone goes back; the files stay as they are now.
-- **Ticked:** the worktree goes back to how it was before that message too, from the checkpoint
-  taken then (see [What a turn changed](configuration.md#what-a-turn-changed)), and each file is
-  named with what becomes of it.
+- **Conversation only** (the default): the files stay as they are now.
+- **Conversation and files:** the worktree goes back to how it was before that message too, from
+  the checkpoint taken then (see [What a turn changed](configuration.md#what-a-turn-changed)).
+  Each file is named with what becomes of it.
 
 What the message started, and everything after it, stays in the transcript, folded under a line
 that says where the session was taken back to: costs and search still count it. It no longer

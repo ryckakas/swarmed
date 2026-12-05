@@ -352,7 +352,7 @@ export function enterSends(questions: Question[], asking: Asking, typing: boolea
         : keyed(questions, asking, "Enter").kind === "send";
 }
 
-/** One part of the line of keys under a card: the keys, then what they do. */
+/** One part of the line of keys under a card: the keys, then what they do; words alone without keys. */
 export interface KeyHint {
     keys: string[];
     does: string;
@@ -360,24 +360,23 @@ export interface KeyHint {
 
 /**
  * Which keys do what on the question on screen: where several answers may be chosen, the space
- * bar chooses and Enter is done; where one is, a number or Enter picks. Then the key that skips,
- * and with several questions the arrows that move among them.
+ * bar chooses and Enter is done; where one is, a number or Enter chooses, and sends at once
+ * where it is the only question (`sendsAtOnce`). Then the key that skips, and with several
+ * questions the arrows that change the question.
  */
 export function keyHints(questions: Question[], asking: Asking): KeyHint[] {
     const question = questions[asking.at];
     if (!question) {
         return [];
     }
-    const options = Math.min(question.options.length, 9);
-    const numbers = options === 1 ? "1" : `1–${options}`;
     const several = questions.length > 1;
-    const choosing: KeyHint[] = question.multi
-        ? [
-              { keys: ["Space"], does: "chooses" },
-              { keys: ["Enter"], does: "is done" },
-          ]
-        : [{ keys: [numbers, "Enter"], does: "picks" }];
+    let choosing = "A number or Enter chooses";
+    if (question.multi) {
+        choosing = "Space chooses, Enter is done";
+    } else if (!several) {
+        choosing = "A number or Enter chooses and sends";
+    }
     const skipping = { keys: [SKIP_KEY.toUpperCase()], does: several ? "skips this one" : "skips" };
-    const moving: KeyHint[] = several ? [{ keys: ["← →"], does: "question" }] : [];
-    return [...choosing, skipping, ...moving];
+    const moving: KeyHint[] = several ? [{ keys: ["← →"], does: "change question" }] : [];
+    return [{ keys: [], does: choosing }, skipping, ...moving];
 }

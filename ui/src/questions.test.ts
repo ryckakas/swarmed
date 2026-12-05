@@ -239,20 +239,23 @@ describe("the card's parts", () => {
         expect(enterSends(questions, none, true)).toBe(false);
     });
 
-    it("hints the keys of one answer, of several, and of moving among questions", () => {
+    it("hints the keys of one answer, of several, and of changing the question", () => {
         const questions = asked();
         const [one] = questions;
         const single = one ? [one] : [];
         expect(keyHints(single, unanswered(single))).toEqual([
-            { keys: ["1–2", "Enter"], does: "picks" },
+            { keys: [], does: "A number or Enter chooses and sends" },
             { keys: ["S"], does: "skips" },
         ]);
+        expect(keyHints(questions, unanswered(questions))[0]).toEqual({
+            keys: [],
+            does: "A number or Enter chooses",
+        });
         const onSeveral = { ...unanswered(questions), at: 1 };
         expect(keyHints(questions, onSeveral)).toEqual([
-            { keys: ["Space"], does: "chooses" },
-            { keys: ["Enter"], does: "is done" },
+            { keys: [], does: "Space chooses, Enter is done" },
             { keys: ["S"], does: "skips this one" },
-            { keys: ["← →"], does: "question" },
+            { keys: ["← →"], does: "change question" },
         ]);
     });
 });

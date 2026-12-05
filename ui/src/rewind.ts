@@ -109,13 +109,31 @@ export function rewoundSaid(named: string, files: boolean, putBack: boolean): st
     return `${what} to before ${before}.${back}`;
 }
 
-/** What a rewind's line says of commits made since, which stay on the branch. */
-export function commitsSaid(commits: number | null | undefined): string | null {
+/** How a commit and a branch are called, in the style's words. */
+export interface CommitTerms {
+    commit: string;
+    commits: string;
+    branch: string;
+}
+
+const PLAIN_TERMS: CommitTerms = { commit: "commit", commits: "commits", branch: "branch" };
+
+/**
+ * What a rewind's line says of commits made since, which stay on the branch, in the style's
+ * words (`terms`): "1 seal made since stays on the strain".
+ */
+export function commitsSaid(
+    commits: number | null | undefined,
+    terms: CommitTerms = PLAIN_TERMS,
+): string | null {
     if (!commits) {
         return null;
     }
-    const made = commits === 1 ? "1 commit made since stays" : `${commits} commits made since stay`;
-    return `${made} on the branch: only the files went back.`;
+    const made =
+        commits === 1
+            ? `1 ${terms.commit} made since stays`
+            : `${commits} ${terms.commits} made since stay`;
+    return `${made} on the ${terms.branch}: only the files went back.`;
 }
 
 /** A turn that taking the session back would drop, as "What goes" lists it. */
@@ -186,12 +204,22 @@ export function messageTyped(events: AgentEvent[], number: number): string {
     return sent === null ? "" : draftOf(sent).text;
 }
 
-/** What taking the files back does to how many, as the tick box's line says it. */
+/** What taking the files back too would do, over the files it names: "With the files: 4 files go back." */
 export function filesSaid(count: number): string {
     if (count === 0) {
         return "No file differs from how it was before this message.";
     }
-    const go =
-        count === 1 ? "1 file goes back to how it was" : `${count} files go back to how they were`;
-    return `${go} before this message, and can be put back afterwards.`;
+    return `With the files: ${count === 1 ? "1 file goes" : `${count} files go`} back.`;
+}
+
+/** A number of turns in the style's words for one and several: "1 molt", "3 molts". */
+export function turnsCounted(count: number, turn: string, turns: string): string {
+    return `${count} ${count === 1 ? turn : turns.toLowerCase()}`;
+}
+
+/** Whether the agent goes on in its own conversation after a rewind, in a sentence. */
+export function resumesSaid(resumes: boolean, agent: string): string {
+    return resumes
+        ? `The ${agent} resumes its own conversation just before it.`
+        : `The ${agent} starts a new conversation and is told what was said up to it.`;
 }

@@ -2,8 +2,15 @@ import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent } from "../api/types";
 import { placeName } from "../chats";
-import { keyCaps } from "../hotkeys";
-import { errorSaid, type InboxItem, inbox, moreSaid, type WaitingOn, waitingOn } from "../inbox";
+import { keyCaps, matchHotkey, writtenHotkey } from "../hotkeys";
+import {
+    errorSaid,
+    type InboxItem,
+    inbox,
+    requestsSaid,
+    type WaitingOn,
+    waitingOn,
+} from "../inbox";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
@@ -16,16 +23,18 @@ import { StatusMark } from "./StatusMark";
 const TARGET = ".inbox-go";
 
 /**
- * Up and down move between what opens a session, as in a list; A allows the request of the
- * card the keyboard is in, where it offers Allow (`LOCAL_HOTKEYS`).
+ * Up and down move between what opens a session, as in a list. The app's allow shortcut (⌘↩)
+ * allows the request of the card the keyboard is in, where it offers Allow, and nothing else:
+ * while a dialog is open the window leaves the key to it (`useHotkeys`), so the session on
+ * screen is never answered with it from here.
  */
 function onInboxKey(event: KeyboardEvent<HTMLElement>) {
     const at = document.activeElement as HTMLElement | null;
-    const modified = event.metaKey || event.ctrlKey || event.altKey;
-    if (!modified && event.key.toLowerCase() === "a") {
+    if (matchHotkey(event) === "allow") {
+        // Never the native press of the button the keyboard is on, which Enter would be.
+        event.preventDefault();
         const allow = at?.closest(".inbox-card")?.querySelector<HTMLButtonElement>(".inbox-allow");
         if (allow && !allow.disabled) {
-            event.preventDefault();
             allow.click();
         }
         return;
@@ -158,7 +167,7 @@ function Inbox() {
     );
 }
 
-/** Which keys do what, from the tables of shortcuts; A only where a row offers Allow. */
+/** Which keys do what, from the tables of shortcuts; allowing only where a row offers it. */
 function KeyHints({ allows }: { allows: boolean }) {
     const [up, down] = [keyCaps("arrowup"), keyCaps("arrowdown")];
     return (
@@ -171,7 +180,7 @@ function KeyHints({ allows }: { allows: boolean }) {
             </span>
             {allows && (
                 <span>
-                    <kbd>{keyCaps("a")}</kbd> allow
+                    <kbd>{writtenHotkey("allow")}</kbd> allow a tool request
                 </span>
             )}
         </span>
@@ -250,7 +259,7 @@ function said(error: unknown): string {
 }
 
 /**
- * A session that needs the user: what its latest request asks and how many more wait, with
+ * A session that needs the user: how many requests wait and what the latest asks, with
  * Allow where that is a plain tool request, and Open for all of it.
  */
 function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnswered(): void }) {
@@ -269,18 +278,17 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
             .catch((error: unknown) => setProblem(said(error)))
             .finally(() => setAllowing(false));
     };
-    const more = waiting && moreSaid(waiting);
     return (
         <div className="inbox-card" data-kind="waiting">
             <div className="inbox-card-head">
                 <Named item={item} />
             </div>
             <div className="inbox-card-line">
+                {waiting && <span className="inbox-requests">{requestsSaid(waiting)}</span>}
                 {waiting && <span className="inbox-ask">{waiting.ask}</span>}
                 <code className="inbox-detail" title={waiting?.detail ?? undefined}>
                     {waiting?.detail}
                 </code>
-                {more && <span className="inbox-more">{more}</span>}
                 {request !== null && (
                     <button
                         type="button"

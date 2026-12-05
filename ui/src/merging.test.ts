@@ -3,12 +3,15 @@ import type { Check, MergeRules, Pull } from "./api/types";
 import {
     asksForReview,
     autoMergeChoice,
+    choiceGone,
+    githubRefused,
     heldBack,
     mergeable,
     mergeButton,
     mergeFacts,
     mergeProblem,
     mergeSaid,
+    methodSaid,
     outcomeSaid,
     requirementsSaid,
     whenChoices,
@@ -75,8 +78,15 @@ describe("whenChoices", () => {
     it("says auto-merge is on, or why it cannot be turned on", () => {
         const on = whenChoices(pull({ auto_merge: "squash" }), rules(), "repository")[0];
         expect(on).toMatchObject({ state: "on" });
-        expect(on?.said).toContain("as one squashed commit");
+        expect(on?.said).toBe(
+            "GitHub merges #412 into main as one squashed commit once its requirements are met.",
+        );
+        expect(choiceGone(on)).toBe(
+            "Auto-merge is on already: turn it off, or choose to merge now.",
+        );
         const refused = whenChoices(pull(), rules({ auto_merge: false }), "repository")[0];
+        expect(choiceGone(refused)).toBe(refused?.said ?? "");
+        expect(choiceGone(whenChoices(pull(), rules(), "repository")[1])).toBeNull();
         expect(refused).toMatchObject({
             state: "unavailable",
             said: "This repository does not allow auto-merge.",
@@ -137,6 +147,8 @@ describe("autoMergeChoice", () => {
             kind: "unavailable",
             why: "This repository does not allow auto-merge.",
         });
+        const colony = autoMergeChoice(pull(), rules({ auto_merge: false }), "colony");
+        expect(colony).toMatchObject({ why: "This colony does not allow auto-merge." });
         for (const state of ["clean", "unstable", "has_hooks"]) {
             const now = autoMergeChoice(pull({ merge_state: state }), rules());
             expect(now.kind).toBe("unavailable");
@@ -157,7 +169,9 @@ describe("requirementsSaid", () => {
 
 describe("outcomeSaid", () => {
     it("names a merge queue as one, and a merge as a merge", () => {
-        expect(outcomeSaid("merged", pull(), "squash")).toBe("#412 is merged into main.");
+        expect(outcomeSaid("merged", pull(), "squash")).toBe("Merged #412 into main.");
+        expect(methodSaid("squash")).toBe("As one squashed commit.");
+        expect(methodSaid("merge")).toBe("With a merge commit.");
         expect(outcomeSaid("queued", pull(), "squash")).toContain("merge queue of main");
         expect(outcomeSaid("auto_merge", pull(), "squash")).toBe(
             "Auto-merge is on: GitHub merges #412 as one squashed commit once its requirements are met.",
@@ -203,17 +217,54 @@ describe("mergeFacts", () => {
         expect(asksForReview("changes_requested")).toBe(false);
     });
 
-    it("keeps the lines for a branch behind its base and for unstable checks", () => {
-        const behind = mergeFacts(pull({ merge_state: "behind" })).at(-1);
-        expect(behind).toMatchObject({ key: "requirements", tone: "waiting" });
-        expect(behind?.said).toContain("up to date first");
+    it("gives a branch behind its base and unstable checks rows of their own, keeping their lines", () => {
+        const behind = mergeFacts(pull({ merge_state: "behind" }), "colony").at(-1);
+        expect(behind).toEqual({
+            key: "behind",
+            tone: "waiting",
+            title: "Behind main",
+            said: "Its base moved on, and the colony wants it up to date first.",
+        });
         const unstable = mergeFacts(pull({ merge_state: "unstable" })).at(-1);
-        expect(unstable?.said).toContain("checks no rule requires did not pass");
+        expect(unstable).toEqual({
+            key: "unstable",
+            tone: "waiting",
+            title: "Unstable",
+            said: "Its requirements are met; checks no rule requires did not pass.",
+        });
+    });
+
+    it("says under Requirements whether they are met or one is not", () => {
+        const blocked = mergeFacts(pull({ merge_state: "blocked" })).at(-1);
+        expect(blocked).toMatchObject({ key: "requirements", tone: "waiting" });
+        expect(blocked?.said).toBe("A requirement of the repository is not met yet.");
+        const clean = mergeFacts(pull({ merge_state: "clean" })).at(-1);
+        expect(clean).toMatchObject({ key: "requirements", tone: "passed" });
+        expect(mergeFacts(pull({ merge_state: null })).map((fact) => fact.key)).toEqual([
+            "checks",
+            "review",
+            "conflicts",
+        ]);
     });
 
     it("says a conflict once, in its own row", () => {
         const facts = mergeFacts(pull({ conflicts: true, merge_state: "dirty" }));
         expect(facts.map((fact) => fact.key)).toEqual(["checks", "review", "conflicts"]);
         expect(facts[2]).toMatchObject({ tone: "failed", said: "It conflicts with main" });
+    });
+});
+
+describe("githubRefused", () => {
+    it("takes GitHub's own words out of a refusal, and leaves the core's alone", () => {
+        const said = mergeProblem(
+            '#412 was not merged: Required status check "Unit tests" is expected.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag.',
+        );
+        expect(githubRefused(said, 412)).toBe(
+            'Required status check "Unit tests" is expected.\nTo use administrator privileges to immediately merge the pull request, choose “Now, past the rules, as admin”.',
+        );
+        expect(
+            githubRefused("#412 moved on since it was read: its head is abc1234 now.", 412),
+        ).toBeNull();
+        expect(githubRefused("#41 was not merged: no", 412)).toBeNull();
     });
 });

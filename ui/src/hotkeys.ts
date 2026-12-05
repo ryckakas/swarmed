@@ -248,7 +248,6 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     },
     { keys: "arrowup", label: "Previous session, with a sidebar row focused" },
     { keys: "arrowdown", label: "Next session, with a sidebar row focused" },
-    { keys: "a", label: "Allow the request of the row that has the keyboard, in the inbox (⌘I)" },
     {
         keys: "arrowdown",
         label: "Open a menu you can search by typing, such as New task's branch, or go down in it",
