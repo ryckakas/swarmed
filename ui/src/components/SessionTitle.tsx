@@ -28,12 +28,18 @@ export function SessionTitle({ session }: { session: Session }) {
                 <h1 title="Double-click to rename" onDoubleClick={() => setDraft(session.title)}>
                     {title}
                 </h1>
+                {/* Shown under the pointer only, in room kept for it, so nothing moves. */}
                 <button
                     type="button"
                     className="title-rename"
+                    aria-label="Rename"
+                    title="Rename"
                     onClick={() => setDraft(session.title)}
                 >
-                    Rename
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M10.5 2.5l3 3-8 8H2.5v-3z" />
+                        <path d="M9 4l3 3" />
+                    </svg>
                 </button>
             </div>
         );

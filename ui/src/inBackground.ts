@@ -3,6 +3,7 @@
 // nothing: a grub per sub-agent at work, or a fly per command left running.
 
 import type { BackgroundCount, SessionStatus } from "./api/types";
+import type { StatusKind } from "./wording";
 
 /**
  * How much a mark says of what runs in the background: sub-agents at work, which the session is
@@ -22,6 +23,30 @@ export function addedUp(counts: BackgroundCount[]): BackgroundCount {
         }),
         NOTHING_IN_BACKGROUND,
     );
+}
+
+/** A session's status and what it runs in the background, as two parts said one after another. */
+export interface StatusParts {
+    /** The status's word: none beside idle with something running, which stands in for it. */
+    word: string | null;
+    /** What runs in the background, in words; none while nothing does. */
+    running: string | null;
+}
+
+/**
+ * A status's word and what runs in the background, as a session says them: idle leaves its word
+ * to the background's, which say more; any other status keeps its own, with them after it.
+ */
+export function statusParts(kind: StatusKind, word: string, running: string | null): StatusParts {
+    if (running === null) {
+        return { word, running: null };
+    }
+    return { word: kind === "idle" ? null : word, running };
+}
+
+/** The parts in one line, as a mark's label and a tooltip say them: "Needs you, 1 command…". */
+export function statusPartsSaid(parts: StatusParts): string {
+    return [parts.word, parts.running].filter((part) => part !== null).join(", ");
 }
 
 /** Whether anything runs in the background. */

@@ -10,6 +10,9 @@ import {
     fliesSize,
     flights,
     NOTHING_IN_BACKGROUND,
+    type StatusParts,
+    statusParts,
+    statusPartsSaid,
 } from "../inBackground";
 import { useStore } from "../store";
 import { useRoll } from "../useRoll";
@@ -25,15 +28,21 @@ export function useStatusLabel(
     unread = false,
     background: BackgroundCount = NOTHING_IN_BACKGROUND,
 ): string {
+    return statusPartsSaid(useStatusParts(status, unread, background));
+}
+
+/** The same in its two parts, for where each is drawn apart: the status, then what runs. */
+export function useStatusParts(
+    status: SessionStatus,
+    unread = false,
+    background: BackgroundCount = NOTHING_IN_BACKGROUND,
+): StatusParts {
     const kind = statusKind(status, unread);
     const style = useStore((state) => wordsFor(state.settings?.style));
     const words = style.status[kind];
     const word = pickWord(words, useRoll(words.length > 1));
-    if (!anyInBackground(background)) {
-        return word;
-    }
-    const running = style.inBackground(background);
-    return kind === "idle" ? running : `${word}, ${running}`;
+    const running = anyInBackground(background) ? style.inBackground(background) : null;
+    return statusParts(kind, word, running);
 }
 
 /** Whether the mark just went from working to holding an unseen answer: the moment it hatched. */
