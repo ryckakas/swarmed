@@ -15,6 +15,7 @@ import {
     pinLabel,
     pinTitle,
 } from "../ordering";
+import { removalKept, sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { doneSaid, doneTasks, openTasks } from "../putAway";
 import { clockTime } from "../rateLimit";
@@ -1191,19 +1192,27 @@ function SnoozeButton({ id, name }: { id: number; name: string }) {
     );
 }
 
-/** Asks to remove a repository, a task or a chat. Nothing goes before the question is answered. */
+/**
+ * Asks to remove a repository, a task or a chat. Nothing goes before the question is answered.
+ * Off while a pin keeps it (`pinned.ts`), and its tooltip says why.
+ */
 function RemoveButton(props: { project: string; task: string | null; chat?: boolean }) {
     const { project, task } = props;
     const words = useWords();
     const askToRemove = useStore((state) => state.askToRemove);
+    const kept = useStore((state) => {
+        const found = state.projects.find((one) => one.name === project);
+        return found ? removalKept(found, task, words) : null;
+    });
     const kind = props.chat ? words.chat : words.terms.task;
     const label = task === null ? `Remove ${project} from Swarmed` : `Remove the ${kind} ${task}`;
     return (
         <button
             type="button"
             className="row-close"
-            aria-label={label}
-            title={label}
+            aria-label={kept === null ? label : `${label}. ${kept}`}
+            title={kept === null ? label : `${label}. ${kept}`}
+            disabled={kept !== null}
             onClick={() => askToRemove({ project, task })}
         >
             <ButtonIcon>
@@ -1223,7 +1232,6 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
     const words = useWords();
     const selected = useStore((state) => state.selectedSessionId === session.id);
     const open = useStore((state) => state.open);
-    const askToClose = useStore((state) => state.askToClose);
     const title = session.title || words.untitled;
     return (
         <div
@@ -1286,18 +1294,33 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
                     <span className="unseen">, {agentName(session.agent)}</span>
                 </button>
             </RowParts>
-            <button
-                type="button"
-                className="row-close"
-                aria-label={`${words.archiveSession} or ${words.deleteSession.toLowerCase()} ${title}`}
-                title={`${words.archiveSession} or ${words.deleteSession.toLowerCase()}`}
-                onClick={() => askToClose(session.id)}
-            >
-                <ButtonIcon>
-                    <CloseIcon />
-                </ButtonIcon>
-            </button>
+            <CloseRowButton session={session} title={title} />
         </div>
+    );
+}
+
+/**
+ * Asks to close or delete a session from its row. Off while a pin keeps it (`pinned.ts`), and
+ * its tooltip says why.
+ */
+function CloseRowButton({ session, title }: { session: Session; title: string }) {
+    const words = useWords();
+    const askToClose = useStore((state) => state.askToClose);
+    const kept = sessionKept(session);
+    const does = `${words.archiveSession} or ${words.deleteSession.toLowerCase()}`;
+    return (
+        <button
+            type="button"
+            className="row-close"
+            aria-label={kept === null ? `${does} ${title}` : `${does} ${title}. ${kept}`}
+            title={kept === null ? does : `${does}. ${kept}`}
+            disabled={kept !== null}
+            onClick={() => askToClose(session.id)}
+        >
+            <ButtonIcon>
+                <CloseIcon />
+            </ButtonIcon>
+        </button>
     );
 }
 

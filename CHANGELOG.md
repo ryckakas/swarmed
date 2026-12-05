@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **A pin keeps what it is on.** A pinned session can no longer be closed or deleted, and a
+  pinned task, or one with a pinned session, can no longer be put away or removed, until you
+  unpin it. That holds for you, for an agent closing a session it started, for the rules that
+  put tasks away and remove them, and for Clean up, which no longer lists such a task. Nothing
+  takes a pinned one along either: a repository holding one is not removed, and a session is
+  not closed with those that work for it, nor a task put away with the sessions of other tasks
+  that work for its own, while one of those is pinned. The buttons that would do it are off and
+  say to unpin first, and a refusal leaves every agent and stack running as it was.
+
 ### Fixed
 
 - **A clean-up shows how it goes, and cannot be started twice.** Clean up in Settings now says

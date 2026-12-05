@@ -71,6 +71,7 @@ mod parents;
 mod pasted;
 mod paths;
 mod peers;
+mod pinned;
 mod prefix;
 mod presence;
 mod publish;

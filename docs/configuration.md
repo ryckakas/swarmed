@@ -431,6 +431,13 @@ set to go on when a usage limit resets, a snoozed session, a [schedule](#schedul
 or a [watch](#watches) that looks and goes into the task or one of its sessions, or its setup. It tries again a minute later. Only the
 first Swarmed to arrive on the data directory applies the rules, while the app runs.
 
+A pin keeps what it is on. A pinned task, or one with a pinned session, is put away and removed
+neither by hand nor by a rule, **Clean up** does not list it, and its repository is not removed;
+a pinned session is not closed or deleted, nor closed along with the session it works for or a
+task put away. Each is refused until you unpin it, with nothing stopped: the buttons say to
+unpin first, and so does `swarmed`. A session closed, or a task put away, before pins kept
+anything keeps its pin for when it comes back, but the pin keeps nothing until then.
+
 With `put_away_remove_days` above 0, a task put away that many days ago is removed by itself.
 The days are counted from when it was put away, by hand or by a rule; a task brought back
 starts again from 0 the next time it is put away. The removal is the forced **Remove…**, as

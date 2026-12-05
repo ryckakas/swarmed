@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Project, RemoveTarget, Task } from "../api/types";
+import { removalKept } from "../pinned";
 import { putAwayInsteadSaid } from "../putAway";
 import { anywayHelps, refusalSaid } from "../removal";
 import { useStore } from "../store";
@@ -70,6 +71,7 @@ function Question({ target, project }: { target: RemoveTarget; project: Project 
     const [problem, setProblem] = useState<string | null>(null);
     const anyway = problem !== null && anywayHelps(problem);
     const { title, what, action } = wording(target, project, words);
+    const kept = removalKept(project, target.task, words);
     // Not offered once the removal is under way.
     const instead = busy ? null : lighterWay(target, project);
 
@@ -122,17 +124,16 @@ function Question({ target, project }: { target: RemoveTarget; project: Project 
                         task={instead}
                         onDone={() => askToRemove(null)}
                     />
-                    <button
-                        type="button"
-                        className="button button-danger"
-                        onClick={() => void remove()}
-                    >
-                        {buttonLabel(busy, anyway, action)}
-                    </button>
+                    <RemoveAction
+                        label={buttonLabel(busy, anyway, action)}
+                        kept={kept}
+                        onRemove={() => void remove()}
+                    />
                 </>
             }
         >
             <p>{what}</p>
+            <KeptSaid kept={kept} />
             <PutAwayInsteadSaid task={instead} />
             {busy && (
                 <p>
@@ -142,6 +143,27 @@ function Question({ target, project }: { target: RemoveTarget; project: Project 
             )}
         </Dialog>
     );
+}
+
+/** The button that removes: off while a pin keeps what it would remove, saying why. */
+function RemoveAction(props: { label: string; kept: string | null; onRemove(): void }) {
+    const { label, kept, onRemove } = props;
+    return (
+        <button
+            type="button"
+            className="button button-danger"
+            disabled={kept !== null}
+            title={kept ?? undefined}
+            onClick={onRemove}
+        >
+            {label}
+        </button>
+    );
+}
+
+/** Why a pin keeps what the dialog asks about, where one does. */
+function KeptSaid({ kept }: { kept: string | null }) {
+    return kept === null ? null : <p className="put-away-said">{kept}.</p>;
 }
 
 /** Puts the task away in place of removing it, where that is offered. */

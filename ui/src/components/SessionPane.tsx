@@ -3,13 +3,14 @@ import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { isSwarm } from "../appearance";
 import { placeName } from "../chats";
 import { writtenHotkey } from "../hotkeys";
+import { sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { scrollKey } from "../scrollSpot";
 import { snoozed, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
 import { useWords } from "../useWords";
-import { capitalized } from "../wording";
+import { capitalized, type Words } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
 import { HelperView } from "./HelperView";
@@ -110,8 +111,9 @@ export function SessionPane() {
                     </IconButton>
                     {/* Last, at the far right: it ends the session, apart from what carries it on. */}
                     <IconButton
-                        label={`${words.closeSession}: ${words.archiveSession.toLowerCase()} it, or ${words.deleteSession.toLowerCase()} it for good`}
+                        label={closeLabel(session, words)}
                         danger
+                        disabled={sessionKept(session) !== null}
                         onClick={() => askToClose(session.id)}
                     >
                         <EndIcon />
@@ -231,6 +233,16 @@ function ConversationActions({
             <HandOn session={session} project={home.project} task={home.task} />
         </>
     );
+}
+
+/** What the close button says: what it asks, or why it is off while a pin keeps the session. */
+function closeLabel(session: Session, words: Words): string {
+    const kept = sessionKept(session);
+    if (kept !== null) {
+        return `${words.closeSession}. ${kept}`;
+    }
+    const archive = words.archiveSession.toLowerCase();
+    return `${words.closeSession}: ${archive} it, or ${words.deleteSession.toLowerCase()} it for good`;
 }
 
 /** Shows or hides the task's own browser beside the conversation; marked while it runs. */

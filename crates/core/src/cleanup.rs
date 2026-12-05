@@ -5,7 +5,8 @@
 //! - tasks put away (`put_away.rs`), which are removed as the user's forced Remove… with the
 //!   branch removes them, and as `Settings::put_away_remove_days` does some days later: their
 //!   worktree, browser and checkpoints go, and their branch where nothing on it would be lost.
-//!   One that work goes on in, as that setting counts it, is not listed;
+//!   One that work goes on in, as that setting counts it, or that a pin keeps (`pinned.rs`), is
+//!   not listed;
 //! - removed tasks' worktrees that are not deleted yet, in each project's [`REMOVED`] folder;
 //! - the branches of removed tasks that Swarmed made for them and that are still there;
 //! - stale worktrees: folders beside the tasks' own that no task owns, and git's records of
@@ -414,13 +415,14 @@ impl Core {
         Ok(items)
     }
 
-    /// The tasks put away in a repository that no work goes on in, each with its repository.
+    /// The tasks put away in a repository that no work goes on in and no pin keeps, each with
+    /// its repository.
     fn put_away_idle(&self) -> Result<Vec<(Project, Task)>> {
         let elsewhere = self.sessions_run_elsewhere();
         let mut idle = vec![];
         for (project, task) in self.repository_tasks(true)? {
-            let works = self.works_on(&task, &elsewhere)?;
-            idle.extend((!works).then_some((project, task)));
+            let kept = self.works_on(&task, &elsewhere)? || self.pin_keeps(&task)?;
+            idle.extend((!kept).then_some((project, task)));
         }
         Ok(idle)
     }
@@ -437,7 +439,11 @@ impl Core {
             .put_away_still(item)
             .map_err(|error| error.to_string())?;
         let Some((project, task)) = still else {
-            return Err("it was brought back, or work went on in it, since it was listed".into());
+            return Err(
+                "it was brought back, work went on in it, or one of its sessions was pinned, \
+                 since it was listed"
+                    .into(),
+            );
         };
         let removed = self.remove_done(&project, &task).await;
         // Even one that failed may have gone part of the way.
@@ -449,9 +455,9 @@ impl Core {
     }
 
     /// The task put away that `item` was listed for, as it is now, with its repository; `None`
-    /// once it is another task of that name, not put away, or work goes on in it. Read just
-    /// before it goes: the removals before it each run their `teardown`, which takes a while,
-    /// and the task may be brought back or worked on meanwhile.
+    /// once it is another task of that name, not put away, work goes on in it or a pin keeps
+    /// it. Read just before it goes: the removals before it each run their `teardown`, which
+    /// takes a while, and the task may be brought back, worked on or pinned meanwhile.
     fn put_away_still(&self, item: &CleanupItem) -> Result<Option<(Project, Task)>> {
         let (Some(id), Some(name)) = (item.task_id, item.task.as_deref()) else {
             return Ok(None);
@@ -461,8 +467,9 @@ impl Core {
         let Some(task) = now.filter(|task| task.id == id && task.done_at.is_some()) else {
             return Ok(None);
         };
-        let works = self.works_on(&task, &self.sessions_run_elsewhere())?;
-        Ok((!works).then_some((project, task)))
+        let kept =
+            self.works_on(&task, &self.sessions_run_elsewhere())? || self.pin_keeps(&task)?;
+        Ok((!kept).then_some((project, task)))
     }
 
     /// What every project's removals moved aside and is still there.
