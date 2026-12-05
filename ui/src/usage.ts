@@ -22,19 +22,6 @@ export function formatCost(usd: number, coverage: Coverage): string {
 }
 
 /**
- * How many of a sum's turns said what they cost, where only some did: "40 of 52 turns
- * reported a cost". `null` where all did, or none, which `formatCost` says. `turns` is what a
- * turn is called, in lower case.
- */
-export function coverageNote(coverage: Coverage, turns: string): string | null {
-    const { turns: count, priced } = coverage;
-    if (priced === 0 || priced >= count) {
-        return null;
-    }
-    return `${counted(priced)} of ${counted(count)} ${turns} reported a cost`;
-}
-
-/**
  * How many of a sum's turns said what they cost, under its figure, whether all, some or none
  * did: "11 of 14 molts reported a cost", or that there were none. `turns` is what a turn is
  * called, in lower case.

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Usage } from "./api/types";
 import {
-    coverageNote,
     coverageSaid,
     coverageShare,
     diskParts,
@@ -159,25 +158,13 @@ describe("formatUsd", () => {
     });
 });
 
-describe("formatCost and coverageNote", () => {
+describe("formatCost", () => {
     it("tells a cost no turn reported from a cost of nothing", () => {
         expect(formatCost(0, { turns: 12, priced: 0 })).toBe("not reported");
         expect(formatCost(0, { turns: 12, priced: 12 })).toBe("$0.00");
         // Nothing done at all costs nothing.
         expect(formatCost(0, { turns: 0, priced: 0 })).toBe("$0.00");
         expect(formatCost(1.5, { turns: 12, priced: 4 })).toBe("$1.50");
-    });
-
-    it("says how many turns a sum covers only where some reported no cost", () => {
-        expect(coverageNote({ turns: 52, priced: 40 }, "turns")).toBe(
-            "40 of 52 turns reported a cost",
-        );
-        expect(coverageNote({ turns: 1240, priced: 1078 }, "molts")).toBe(
-            "1,078 of 1,240 molts reported a cost",
-        );
-        expect(coverageNote({ turns: 52, priced: 52 }, "turns")).toBeNull();
-        expect(coverageNote({ turns: 52, priced: 0 }, "turns")).toBeNull();
-        expect(coverageNote({ turns: 0, priced: 0 }, "turns")).toBeNull();
     });
 });
 
