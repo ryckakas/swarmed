@@ -90,7 +90,8 @@
     .new-task-button svg,
     .sidebar-bottom-button svg,
     .dialog-icon,
-    .pill-dot
+    .pill-dot,
+    .issue-state-icon
 ) {
     zoom: var(--icon-zoom, 1);
 }

@@ -2,8 +2,18 @@
 // asked again, the prompt a task started on an issue begins with, and how a task's issue is
 // told. Pure, so it can be tested; the Issues view and the store only call these.
 
-import type { Issue, IssueFilter, IssueState, IssueWho, Project } from "./api/types";
+import type {
+    Issue,
+    IssueComment,
+    IssueDetail,
+    IssueFilter,
+    IssueState,
+    IssueWho,
+    Project,
+    Task,
+} from "./api/types";
 import { age } from "./cleanup";
+import type { PillTone } from "./components/Pill";
 import { findSession, findSessionHome } from "./tree";
 
 /** What the Issues view starts on: everyone's open issues, the latest changed first. */
@@ -128,15 +138,66 @@ export function ageOf(at: string, now: number): string | null {
     return Number.isNaN(moment) ? null : age(moment / 1000, now);
 }
 
-/** An issue's state, labels, author and age, on one line, as the list shows it under its title. */
-export function issueLine(issue: Issue, now: number): string {
+/**
+ * An issue's number, author and when it last changed, on one line, as a list shows it under its
+ * title: its labels stand beside it as pills, and its state is its icon.
+ */
+export function issueRowLine(issue: Issue, now: number): string {
     const changed = ageOf(issue.updated_at, now);
-    const when = changed === null ? null : `changed ${changed}`;
-    const by = issue.author === "" ? null : `by ${issue.author}`;
-    const labels = issue.labels.length > 0 ? issue.labels.join(", ") : null;
-    return [`#${issue.number}`, issue.state === "closed" ? "closed" : null, by, labels, when]
+    return [`#${issue.number}`, issue.author || null, changed && `changed ${changed}`]
         .filter((part) => part !== null)
         .join(" · ");
+}
+
+/** Who opened an issue and when, as its header says it: "opened by sam 3 days ago". */
+export function issueOpened(issue: IssueDetail, now: number): string {
+    const by = issue.author === "" ? "a deleted account" : issue.author;
+    const when = ageOf(issue.created_at, now);
+    return when === null ? `opened by ${by}` : `opened by ${by} ${when}`;
+}
+
+/**
+ * What a label's pill is coloured by: what it means, never the colour GitHub gives it, which
+ * the window does not take from anyone. A bug is clay, an enhancement sky, a good first issue
+ * moss; any other label is only outlined.
+ */
+export function labelTone(label: string): PillTone {
+    return LABEL_TONES[label.trim().toLowerCase()] ?? "outline";
+}
+
+const LABEL_TONES: Partial<Record<string, PillTone>> = {
+    bug: "clay",
+    enhancement: "sky",
+    "good first issue": "moss",
+};
+
+/**
+ * How many issues a list holds, as a count says it: one at the limit asked for may stand for
+ * more, so it says "50+". How many there are in all is not read (#638).
+ */
+export function issueCount(listed: number, limit: number): string {
+    return listed >= limit ? `${limit}+` : `${listed}`;
+}
+
+/** The letter a comment's author is drawn as: never a picture, which would be loaded from GitHub. */
+export function authorLetter(author: string): string {
+    return author.trim().charAt(0).toUpperCase() || "?";
+}
+
+/** What the comments of an issue come to, as their heading says: "3 comments, 1 hidden". */
+export function commentsSaid(comments: IssueComment[]): string {
+    const count = comments.length;
+    const hidden = comments.filter((comment) => comment.hidden !== null).length;
+    const said = `${count} comment${count === 1 ? "" : "s"}`;
+    return hidden === 0 ? said : `${said}, ${hidden} hidden`;
+}
+
+/**
+ * The tasks of `project` started for issue `number`, which the issue's row names: those put
+ * away left out.
+ */
+export function issueTasks(project: Project | undefined, number: number): Task[] {
+    return project?.tasks.filter((task) => task.issue === number && !task.archived) ?? [];
 }
 
 /** What the task panel says of the issue a task is for: its number, state and title. */
