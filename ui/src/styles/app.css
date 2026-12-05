@@ -2977,28 +2977,20 @@ code {
 }
 
 /* The user's own buttons, under their name, two to a row. */
-.panel-card .action-bar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
+/* Two to a row where their names fit; a longer name takes a row of its own, whole, as a button's
+   words never break or get cut. */
 .panel-card .action-bar::before {
     content: attr(aria-label);
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     color: var(--muted);
     font-size: var(--text-xs);
     font-weight: 600;
 }
 
-.panel-card .action-bar :is(.action-button, .picker) {
-    min-width: 0;
+.panel-card .action-bar > :is(.action-button, .picker) {
+    flex: 1 1 calc(50% - var(--space-1));
     min-height: max(32px, var(--control-min, 0px));
     border-radius: 8px;
-}
-
-.panel-card .action-button {
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .action-row-buttons {
