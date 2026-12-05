@@ -27,6 +27,14 @@ export function offersPutAway(task: Task, pull: Pull | null): boolean {
     return task.done_at === null && pull?.state === "merged";
 }
 
+/**
+ * Whether putting the task away is a plain button beside its pull request's own: while it has one
+ * that has not merged, and is not put away. Once it merged, the panel offers it instead.
+ */
+export function putAwayBesidePull(task: Task, pull: Pull | null): boolean {
+    return pull !== null && task.done_at === null && !offersPutAway(task, pull);
+}
+
 /** When and why a done task was put away, as its row and panel say it; `null` while it is not. */
 export function doneSaid(task: Task, now: number): string | null {
     if (task.done_at === null) {

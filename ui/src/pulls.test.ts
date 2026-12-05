@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Check, Project, Pull } from "./api/types";
 import {
     checksBar,
+    checksMatching,
     checksSummary,
     countsInOrder,
     failureSaid,
+    groupedChecks,
+    groupSaid,
     listedChecks,
+    matrixJob,
+    matrixLabels,
     pullChangeSaid,
     pullMark,
     pullState,
@@ -228,5 +233,95 @@ describe("the list of checks", () => {
         expect(names(listedChecks(jobs, null, "chromium e2e 1/2"))).toEqual(["chromium (1/2)"]);
         expect(names(listedChecks(jobs, null, "visual"))).toEqual(["chromium"]);
         expect(listedChecks(jobs, null, "e2e lint")).toEqual([]);
+    });
+});
+
+describe("grouped checks", () => {
+    const job = (name: string, outcome: Check["outcome"], workflow: string | null): Check => ({
+        name,
+        workflow,
+        outcome,
+        url: null,
+    });
+    const sample = [
+        job("Lint", "passed", "CI"),
+        job("Unit tests", "failed", "CI"),
+        job("chromium (1/2)", "running", "E2E"),
+        job("chromium (2/2)", "passed", "E2E"),
+        job("Deploy preview", "skipped", null),
+        ...["18", "20", "22"].flatMap((node) =>
+            ["macos", "ubuntu"].map((system) =>
+                job(`Build (${system}, node ${node})`, "passed", "CI"),
+            ),
+        ),
+    ];
+
+    it("reads a matrix job's name and values, and nothing else", () => {
+        expect(matrixJob("Build (macos, node 18)")).toEqual({
+            base: "Build",
+            values: ["macos", "node 18"],
+        });
+        expect(matrixJob("chromium (1/2)")).toEqual({ base: "chromium", values: ["1/2"] });
+        expect(matrixJob("Lint")).toBeNull();
+        expect(matrixJob("(macos)")).toBeNull();
+    });
+
+    it("names a matrix's jobs by their values, without a word they all start with", () => {
+        expect(
+            matrixLabels([
+                ["macos", "node 18"],
+                ["ubuntu", "node 20"],
+            ]),
+        ).toEqual(["macos · 18", "ubuntu · 20"]);
+        // A word that differs between them says something, and stays.
+        expect(matrixLabels([["node 18"], ["deno 2"]])).toEqual(["node 18", "deno 2"]);
+        expect(matrixLabels([["1/2"], ["2/2"]])).toEqual(["1/2", "2/2"]);
+    });
+
+    it("groups by workflow, what needs looking at first, checks of none on their own", () => {
+        const groups = groupedChecks(sample);
+        expect(groups.map((group) => [group.workflow, group.tone, group.said])).toEqual([
+            ["CI", "failed", "1 failed"],
+            ["E2E", "running", "1 running"],
+            [null, "none", "skipped"],
+        ]);
+    });
+
+    it("draws three or more jobs of one name as a matrix, and fewer one by one", () => {
+        const [ci, e2e] = groupedChecks(sample);
+        expect(ci?.items.map((item) => item.kind)).toEqual(["check", "check", "matrix"]);
+        const matrix = ci?.items[2];
+        expect(matrix?.kind === "matrix" && matrix.name).toBe("Build");
+        expect(matrix?.kind === "matrix" && matrix.tiles.map((tile) => tile.label)).toEqual([
+            "macos · 18",
+            "ubuntu · 18",
+            "macos · 20",
+            "ubuntu · 20",
+            "macos · 22",
+            "ubuntu · 22",
+        ]);
+        expect(e2e?.items.map((item) => item.kind)).toEqual(["check", "check"]);
+    });
+
+    it("puts the failed check first within its workflow, the rest in GitHub's order", () => {
+        const [ci] = groupedChecks(sample);
+        const first = ci?.items[0];
+        expect(first?.kind === "check" && first.check.name).toBe("Unit tests");
+    });
+
+    it("says how a group stands by its worst outcome", () => {
+        expect(groupSaid([job("a", "passed", "CI"), job("b", "passed", "CI")])).toEqual({
+            tone: "passed",
+            said: "2 passed",
+        });
+        expect(groupSaid([job("a", "running", "CI"), job("b", "failed", "CI")]).said).toBe(
+            "1 failed",
+        );
+    });
+
+    it("keeps GitHub's order when narrowing, for the groups to sort", () => {
+        const kept = checksMatching(sample, null, "chromium");
+        expect(kept.map((one) => one.name)).toEqual(["chromium (1/2)", "chromium (2/2)"]);
+        expect(checksMatching(sample, "failed", "")).toHaveLength(1);
     });
 });

@@ -3,13 +3,9 @@ import { api } from "../api";
 import type { Check, Pull, Task } from "../api/types";
 import { mergeable } from "../merging";
 import {
-    CHECKS_SEARCHED_FROM,
-    checksBar,
     checksSummary,
-    countsInOrder,
     failedChecks,
     failureSaid,
-    listedChecks,
     type PullMark,
     pullMark,
     pullState,
@@ -17,11 +13,14 @@ import {
     pullTooltip,
     reviewSaid,
 } from "../pulls";
+import { putAwayBesidePull } from "../putAway";
 import { useStore } from "../store";
 import { usePull, useReadPullOnce } from "../usePull";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
+import { Checks, OutcomeIcon } from "./Checks";
 import { MergeDialog } from "./MergeDialog";
+import { PutAwayButton } from "./PutAway";
 
 /**
  * A task's pull request in the sidebar: its number, coloured by how its checks stand. What it
@@ -78,17 +77,11 @@ const PULL_MARKS: Record<PullMark, ReactNode> = {
     passed: <path d="M3.5 8.5l3 3 6-7" />,
 };
 
-const OUTCOMES: Record<Check["outcome"], string> = {
-    passed: "passed",
-    failed: "failed",
-    running: "running",
-    skipped: "skipped",
-};
-
 /**
- * A task's pull request in the task panel: where it stands, each of its checks, and a way to
- * put the failed ones into the message box of the session on screen. Opening the panel asks
- * for it once.
+ * A task's pull request in the task panel: where it stands and what the reviewers decided, its
+ * title, what failed with a way to put it into the message box of the session on screen, its
+ * checks, and one row of what to do next: read its guide, merge it, put the task away. Opening
+ * the panel asks for it once.
  */
 export function PullSection({ project, task }: { project: string; task: Task }) {
     const words = useWords();
@@ -96,38 +89,16 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     const pull = usePull(task);
     const report = useStore((state) => state.report);
     const sessionId = useStore((state) => state.selectedSessionId);
-    const showReviews = useStore((state) => state.showReviews);
-    const setReviewView = useStore((state) => state.setReviewView);
     const [merging, setMerging] = useState<Pull | null>(null);
     if (!pull) {
         return null;
     }
-    // The review view of its repository, on this pull request, at its guide.
-    const guide = () => {
-        showReviews(project);
-        setReviewView(project, { picked: pull.number, tab: "guide" });
-    };
     const open = (check: string | null) =>
         api.taskPullOpen(project, task.name, check).catch(report);
-    const conflicts = pull.conflicts ? "Conflicts with its base. " : "";
-    const auto =
-        pull.auto_merge && pull.state === "open"
-            ? "Merges itself once its requirements are met."
-            : "";
-    const notes = `${conflicts}${auto}`.trim();
     const failed = failedChecks(pull);
     return (
         <section className="pull" aria-label={capitalized(words.terms.pullRequest)}>
-            <div className="pull-head">
-                <span className="pull-number" data-state={pull.state}>
-                    <span className="pull-numeral">#{pull.number}</span> {pullState(pull)}
-                </span>
-                {pull.review && (
-                    <span className="pull-review" data-review={pull.review.toLowerCase()}>
-                        {reviewSaid(pull.review)}
-                    </span>
-                )}
-            </div>
+            <PullHead pull={pull} onOpen={() => void open(null)} />
             <button
                 type="button"
                 className="pull-title"
@@ -139,32 +110,23 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
             {failed.length > 0 && (
                 <PullFailure failed={failed} onLog={(name) => void open(name)}>
                     {sessionId !== null && (
-                        <SendFailure project={project} task={task.name} sessionId={sessionId} />
+                        <SendFailure
+                            project={project}
+                            task={task.name}
+                            sessionId={sessionId}
+                            primary={true}
+                        />
                     )}
                 </PullFailure>
             )}
             <Checks pull={pull} summary={checksSummary(pull)} onOpen={(name) => void open(name)} />
-            {notes && <p className="pull-notes">{notes}</p>}
-            <div className="pull-actions">
-                {mergeable(pull) && (
-                    <button
-                        type="button"
-                        className="button button-primary pull-merge"
-                        title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
-                        onClick={() => setMerging(pull)}
-                    >
-                        Merge…
-                    </button>
-                )}
-                <button
-                    type="button"
-                    className="button"
-                    title={`Opens the ${words.terms.pullRequest} to review, at a guided reading of it an agent writes from its diff`}
-                    onClick={guide}
-                >
-                    Guide
-                </button>
-            </div>
+            <PullNotes pull={pull} />
+            <PullActions
+                project={project}
+                task={task}
+                pull={pull}
+                onMerge={() => setMerging(pull)}
+            />
             {merging && (
                 <MergeDialog
                     project={project}
@@ -177,12 +139,109 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     );
 }
 
+/** Its number in the colour of where it stands, what the reviewers decided, and GitHub. */
+function PullHead({ pull, onOpen }: { pull: Pull; onOpen(): void }) {
+    const words = useWords();
+    return (
+        <div className="pull-head">
+            <span className="pull-number" data-state={pull.state}>
+                <svg className="pull-number-mark" viewBox="0 0 16 16" aria-hidden="true">
+                    {PULL_MARKS.merged}
+                </svg>
+                <span className="pull-numeral">#{pull.number}</span> {pullState(pull)}
+            </span>
+            {pull.review && (
+                <span className="pull-review" data-review={pull.review.toLowerCase()}>
+                    {pull.review.toLowerCase() === "approved" && <OutcomeIcon outcome="passed" />}
+                    {reviewSaid(pull.review)}
+                </span>
+            )}
+            <button
+                type="button"
+                className="pull-github"
+                aria-label={`Open ${words.terms.pullRequest} #${pull.number} on GitHub`}
+                title={`Opens #${pull.number} on GitHub`}
+                onClick={onOpen}
+            >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" />
+                </svg>
+            </button>
+        </div>
+    );
+}
+
+/** What GitHub says of it beside its checks: conflicts, and that it merges itself. */
+function PullNotes({ pull }: { pull: Pull }) {
+    const conflicts = pull.conflicts ? "Conflicts with its base. " : "";
+    const auto =
+        pull.auto_merge && pull.state === "open"
+            ? "Merges itself once its requirements are met."
+            : "";
+    const notes = `${conflicts}${auto}`.trim();
+    return notes ? <p className="pull-notes">{notes}</p> : null;
+}
+
+interface ActionsProps {
+    project: string;
+    task: Task;
+    pull: Pull;
+    onMerge(): void;
+}
+
+/**
+ * What to do next, in one row: read the guide, merge (the main step, while it can be), and put
+ * the task away, which the panel offers apart once the pull request merged.
+ */
+function PullActions({ project, task, pull, onMerge }: ActionsProps) {
+    const words = useWords();
+    const showReviews = useStore((state) => state.showReviews);
+    const setReviewView = useStore((state) => state.setReviewView);
+    // The review view of its repository, on this pull request, at its guide.
+    const guide = () => {
+        showReviews(project);
+        setReviewView(project, { picked: pull.number, tab: "guide" });
+    };
+    return (
+        <div className="pull-actions">
+            <button
+                type="button"
+                className="button"
+                title={`Opens the ${words.terms.pullRequest} to review, at a guided reading of it an agent writes from its diff`}
+                onClick={guide}
+            >
+                Guide
+            </button>
+            {mergeable(pull) && (
+                <button
+                    type="button"
+                    className="button button-primary pull-merge"
+                    title={`Merges the ${words.terms.pullRequest} on GitHub, or has GitHub merge it once its requirements are met`}
+                    onClick={onMerge}
+                >
+                    <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        {PULL_MARKS.merged}
+                    </svg>
+                    Merge…
+                </button>
+            )}
+            {putAwayBesidePull(task, pull) && <PutAwayButton project={project} task={task} />}
+        </div>
+    );
+}
+
 /**
  * Puts the failed checks of a task's pull request, with the last lines of their logs, into a
  * session's message box, for the user to read and send. Nothing reaches the agent unasked.
  */
-export function SendFailure(props: { project: string; task: string; sessionId: number }) {
-    const { project, task, sessionId } = props;
+export function SendFailure(props: {
+    project: string;
+    task: string;
+    sessionId: number;
+    /** Drawn as the main step, where it is the one thing to do about what failed. */
+    primary?: boolean;
+}) {
+    const { project, task, sessionId, primary = false } = props;
     const words = useWords();
     const report = useStore((state) => state.report);
     const draftFailure = useStore((state) => state.draftFailure);
@@ -199,16 +258,21 @@ export function SendFailure(props: { project: string; task: string; sessionId: n
     return (
         <button
             type="button"
-            className="button"
+            className={primary ? "button button-primary" : "button"}
             disabled={state === "reading"}
             title={`Puts the failed checks and the last lines of their logs into the message box, to read before sending to the ${words.terms.agent}`}
             onClick={put}
         >
+            {state === "ready" && (
+                <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 8h9M8 4.5L11.5 8 8 11.5M13.5 3v10" />
+                </svg>
+            )}
             {state === "reading"
                 ? "Reading the logs…"
                 : state === "done"
                   ? "In the message box"
-                  : `Send the failure to the ${words.terms.agent}`}
+                  : words.sendToSession}
         </button>
     );
 }
@@ -250,145 +314,11 @@ function PullFailure({ failed, onLog, children }: FailureProps) {
                     onClick={() => onLog(first.name)}
                 >
                     Log
+                    <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5" />
+                    </svg>
                 </button>
             </div>
         </div>
-    );
-}
-
-interface ChecksProps {
-    pull: Pull;
-    /** How the checks stand, in a line: what is said for them while they are folded away. */
-    summary: string;
-    onOpen(name: string): void;
-}
-
-/**
- * The checks of a pull request: a line of counts over a bar cut by outcome, the counts pressed
- * to fold the list away or bring it back. A long list scrolls in a space of its own, so a
- * repository with dozens of checks does not push the rest of the panel out of sight.
- */
-function Checks({ pull, summary, onOpen }: ChecksProps) {
-    // Folded until the user says: the counts and the bar already tell what failed or runs.
-    const [shown, setShown] = useState(false);
-    const tone = pullTone(pull);
-    if (pull.checks.length === 0) {
-        return (
-            <p className="pull-summary" data-tone={tone}>
-                {summary}
-            </p>
-        );
-    }
-    return (
-        <div className="pull-checks-part">
-            <button
-                type="button"
-                className="pull-checks-head"
-                aria-expanded={shown}
-                aria-label={`Checks: ${summary}`}
-                title={shown ? "Folds the checks away" : "Shows each check"}
-                onClick={() => setShown(!shown)}
-            >
-                <svg
-                    className="pull-fold-chevron"
-                    viewBox="0 0 10 10"
-                    aria-hidden="true"
-                    data-open={shown}
-                >
-                    <path d="M3.5 1.5 7 5 3.5 8.5" />
-                </svg>
-                <span className="pull-checks-label">Checks</span>
-                {countsInOrder(pull.checks).map(([outcome, count]) => (
-                    <span key={outcome} className="pull-count" data-outcome={outcome}>
-                        {count} {OUTCOMES[outcome]}
-                    </span>
-                ))}
-            </button>
-            <div className="pull-bar" aria-hidden="true">
-                {checksBar(pull.checks).map(([outcome, count]) => (
-                    <span key={outcome} data-outcome={outcome} style={{ flexGrow: count }} />
-                ))}
-            </div>
-            {shown && <CheckList pull={pull} onOpen={onOpen} />}
-        </div>
-    );
-}
-
-/** What each outcome is called on the buttons that narrow the list to it. */
-const OUTCOME_NAMES: Record<Check["outcome"], string> = {
-    failed: "Failed",
-    running: "Running",
-    passed: "Passed",
-    skipped: "Skipped",
-};
-
-/**
- * The checks, what failed first. Over the list, a button per outcome narrows it to that one,
- * and a long list has a line to find a check by name.
- */
-function CheckList({ pull, onOpen }: { pull: Pull; onOpen(name: string): void }) {
-    const [outcome, setOutcome] = useState<Check["outcome"] | null>(null);
-    const [typed, setTyped] = useState("");
-    const counts = countsInOrder(pull.checks);
-    // An outcome no check has any more, after a re-run, narrows to nothing: it is let go.
-    const narrowed = counts.some(([known]) => known === outcome) ? outcome : null;
-    const listed = listedChecks(pull.checks, narrowed, typed);
-    return (
-        <>
-            <div className="pull-check-filters">
-                {counts.length > 1 &&
-                    counts.map(([known, count]) => (
-                        <button
-                            key={known}
-                            type="button"
-                            className="pull-check-filter"
-                            data-outcome={known}
-                            aria-pressed={narrowed === known}
-                            title={
-                                narrowed === known
-                                    ? "Shows every check again"
-                                    : `Shows only what ${OUTCOME_NAMES[known].toLowerCase()}`
-                            }
-                            onClick={() => setOutcome(narrowed === known ? null : known)}
-                        >
-                            {OUTCOME_NAMES[known]} {count}
-                        </button>
-                    ))}
-                {pull.checks.length >= CHECKS_SEARCHED_FROM && (
-                    <input
-                        className="key-input pull-check-search"
-                        type="search"
-                        aria-label="Find a check by name"
-                        placeholder="Find a check"
-                        spellCheck={false}
-                        value={typed}
-                        onChange={(event) => setTyped(event.target.value)}
-                    />
-                )}
-            </div>
-            <ul className="pull-checks">
-                {listed.map((check) => (
-                    // Two workflows may each have a job of the same name; their details differ.
-                    <li key={`${check.workflow ?? ""}/${check.name}/${check.url ?? ""}`}>
-                        <button
-                            type="button"
-                            className="pull-check"
-                            data-outcome={check.outcome}
-                            title={`Opens the details of ${check.name}`}
-                            onClick={() => onOpen(check.name)}
-                        >
-                            <span className="pull-check-name">
-                                {check.workflow && (
-                                    <span className="pull-check-workflow">{check.workflow} / </span>
-                                )}
-                                {check.name}
-                            </span>
-                            <span className="pull-check-outcome">{OUTCOMES[check.outcome]}</span>
-                        </button>
-                    </li>
-                ))}
-                {listed.length === 0 && <li className="pull-check-none">No check matches.</li>}
-            </ul>
-        </>
     );
 }

@@ -177,11 +177,10 @@ export function countsInOrder(checks: Check[]): [Check["outcome"], number][] {
 }
 
 /**
- * The checks to list: those of the outcome asked for, if any, that hold every word typed,
- * whatever its case, in their name or in the name of their workflow. Failed ones come first,
- * then running ones, each group in GitHub's order.
+ * The checks of the outcome asked for, if any, that hold every word typed, whatever its case,
+ * in their name or in the name of their workflow, in GitHub's order.
  */
-export function listedChecks(
+export function checksMatching(
     checks: Check[],
     outcome: Check["outcome"] | null,
     typed: string,
@@ -191,12 +190,151 @@ export function listedChecks(
         const said = `${check.workflow ?? ""} ${check.name}`.toLowerCase();
         return words.every((word) => said.includes(word));
     };
-    const kept = checks.filter(
+    return checks.filter(
         (check) => (outcome === null || check.outcome === outcome) && holds(check),
     );
-    const rank = (check: Check) => OUTCOME_ORDER.indexOf(check.outcome);
+}
+
+const rank = (outcome: Check["outcome"]) => OUTCOME_ORDER.indexOf(outcome);
+
+/**
+ * The checks to list: those `checksMatching` keeps, failed ones first, then running ones, each
+ * outcome in GitHub's order.
+ */
+export function listedChecks(
+    checks: Check[],
+    outcome: Check["outcome"] | null,
+    typed: string,
+): Check[] {
+    const kept = checksMatching(checks, outcome, typed);
     // Sorting keeps the order of what ranks the same.
-    return [...kept].sort((one, other) => rank(one) - rank(other));
+    return [...kept].sort((one, other) => rank(one.outcome) - rank(other.outcome));
+}
+
+/** The worst outcome among `checks`: failed over running over passed over skipped. */
+function worstOf(checks: Check[]): Check["outcome"] {
+    return OUTCOME_ORDER.find((outcome) => checks.some((c) => c.outcome === outcome)) ?? "skipped";
+}
+
+/** How a group of checks stands, as its heading says it: "1 failed", "2 running", "6 passed". */
+export function groupSaid(checks: Check[]): { tone: PullTone; said: string } {
+    const counted = checksCounted(checks);
+    if (counted.failed > 0) {
+        return { tone: "failed", said: `${counted.failed} failed` };
+    }
+    if (counted.running > 0) {
+        return { tone: "running", said: `${counted.running} running` };
+    }
+    if (counted.passed > 0) {
+        return { tone: "passed", said: `${counted.passed} passed` };
+    }
+    return { tone: "none", said: "skipped" };
+}
+
+/**
+ * A job of a build matrix, by its name: GitHub names each "Build (macos, node 18)", the job's
+ * name and then its values. `null` for a name that is not one.
+ */
+export function matrixJob(name: string): { base: string; values: string[] } | null {
+    const found = /^(.+?) \(([^()]+)\)$/.exec(name);
+    if (!(found?.[1] && found[2])) {
+        return null;
+    }
+    return { base: found[1], values: found[2].split(",").map((value) => value.trim()) };
+}
+
+/**
+ * The jobs of one matrix, each named by its values alone, joined by a dot: "macos · 18". A word
+ * every job's value at the same place starts with, such as "node" in "node 18", says nothing
+ * between them and is left out; the job's full name is its tooltip.
+ */
+export function matrixLabels(jobs: string[][]): string[] {
+    const width = Math.max(0, ...jobs.map((values) => values.length));
+    const dropped = Array.from({ length: width }, (_, at) => {
+        const firsts = jobs.map((values) => (values[at] ?? "").split(" "));
+        const [first] = firsts;
+        const word = first && first.length > 1 ? first[0] : undefined;
+        return word !== undefined && firsts.every((parts) => parts.length > 1 && parts[0] === word)
+            ? `${word} `
+            : "";
+    });
+    return jobs.map((values) =>
+        values.map((value, at) => value.slice(dropped[at]?.length ?? 0)).join(" · "),
+    );
+}
+
+/** From how many jobs of one name a matrix is drawn as tiles rather than listed one by one. */
+export const MATRIX_FROM = 3;
+
+/** A matrix's job as a tile: the check, and its values as the tile says them. */
+export interface MatrixTile {
+    check: Check;
+    label: string;
+}
+
+/** What a workflow's list holds: a check on its own row, or a matrix of jobs as tiles. */
+export type CheckItem =
+    | { kind: "check"; check: Check }
+    | { kind: "matrix"; name: string; tiles: MatrixTile[] };
+
+/** A workflow's checks under its name, with how they stand; `null` for checks of none. */
+export interface CheckGroup {
+    workflow: string | null;
+    items: CheckItem[];
+    tone: PullTone;
+    said: string;
+}
+
+/** The checks of an item, one or a matrix's. */
+export function itemChecks(item: CheckItem): Check[] {
+    return item.kind === "check" ? [item.check] : item.tiles.map((tile) => tile.check);
+}
+
+/** A workflow's checks as items: jobs of one name, enough of them, as one matrix. */
+function itemsOf(checks: Check[]): CheckItem[] {
+    const jobs = new Map<string, Check[]>();
+    for (const check of checks) {
+        const job = matrixJob(check.name);
+        if (job) {
+            jobs.set(job.base, [...(jobs.get(job.base) ?? []), check]);
+        }
+    }
+    const items: CheckItem[] = [];
+    const placed = new Set<string>();
+    for (const check of checks) {
+        const base = matrixJob(check.name)?.base;
+        const matrix = base === undefined ? undefined : jobs.get(base);
+        if (base === undefined || !matrix || matrix.length < MATRIX_FROM) {
+            items.push({ kind: "check", check });
+        } else if (!placed.has(base)) {
+            placed.add(base);
+            const labels = matrixLabels(matrix.map((job) => matrixJob(job.name)?.values ?? []));
+            const tiles = matrix.map((job, at) => ({ check: job, label: labels[at] ?? job.name }));
+            items.push({ kind: "matrix", name: base, tiles });
+        }
+    }
+    // What needs looking at first; sorting keeps GitHub's order among the rest.
+    return items.sort(
+        (one, other) => rank(worstOf(itemChecks(one))) - rank(worstOf(itemChecks(other))),
+    );
+}
+
+/**
+ * Checks by their workflow, for the list: each workflow's under its name with how it stands,
+ * the jobs of a build matrix as one item of tiles, and what needs looking at first, among the
+ * workflows and within each. Checks of no workflow are a group of their own.
+ */
+export function groupedChecks(checks: Check[]): CheckGroup[] {
+    const byWorkflow = new Map<string | null, Check[]>();
+    for (const check of checks) {
+        byWorkflow.set(check.workflow, [...(byWorkflow.get(check.workflow) ?? []), check]);
+    }
+    const groups = [...byWorkflow].map(([workflow, held]): CheckGroup => {
+        const { tone, said } = groupSaid(held);
+        return { workflow, items: itemsOf(held), tone, said };
+    });
+    const worst = (group: CheckGroup) => rank(worstOf(group.items.flatMap(itemChecks)));
+    return groups.sort((one, other) => worst(one) - worst(other));
 }
 
 /** From how many checks on the list gets a line to find one by name. */
