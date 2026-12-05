@@ -25,6 +25,11 @@ notice adds its line under Unreleased.
   not closed with those that work for it, nor a task put away with the sessions of other tasks
   that work for its own, while one of those is pinned. The buttons that would do it are off and
   say to unpin first, and a refusal leaves every agent and stack running as it was.
+- **Open a session's claude.ai artifacts from its header.** Once a Claude Code session has read,
+  published or opened an artifact, an artifact button appears first among the buttons above
+  its conversation: a menu of every artifact the session worked with, the latest first and by
+  title, that opens the one you choose in your browser. It is still there when you come back to
+  the session later, with no need to find the link in the conversation.
 
 ### Changed
 

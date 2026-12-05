@@ -679,6 +679,17 @@ pub enum AgentEvent {
         /// Why it did not run, in the agent's words.
         error: Option<String>,
     },
+    /// The agent read, published or opened a claude.ai artifact in a call that succeeded,
+    /// after that call's result. Claude Code reports it (`agent/claude/artifacts.rs`); the
+    /// window offers the session's artifacts in its header, to open in the browser.
+    Artifact {
+        /// Where the artifact opens: a `https://claude.ai/artifact/…` link, with the share key
+        /// the call gave, if it gave one.
+        url: String,
+        /// Its title, where the agent said it.
+        #[serde(default)]
+        title: Option<String>,
+    },
     /// What the agent says it actually runs with, which settings left at their default do not
     /// tell.
     Applied {

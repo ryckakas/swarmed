@@ -286,6 +286,18 @@ away, nor a connector. To turn them off, untick **claude.ai artifacts** in Setti
 of them. A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed itself was started from, such as
 `0` for a command run from a shell, wins over the setting. Agents cannot change it.
 
+Once a session has read, published or opened an artifact, its header shows an artifact button,
+first among its buttons. It is a menu of every artifact the session worked with, the latest
+first, by title where Claude Code gave one and by link where it did not; choosing one opens it
+in your browser. An artifact published again is listed once, under its newest title, and a link
+with a share key, as a read is given one, is kept over the same link without it. The list comes
+from the conversation as it was recorded, so it is there again when you come back to the
+session, but not for artifacts used before this version. A deleted artifact stays listed, and
+an artifact the agent only named in its words, or only listed among your others, is not. One
+artifact reached by both of claude.ai's link forms, `claude.ai/artifact/…` and
+`claude.ai/code/artifact/…`, is listed once for each. `swarmed session show` prints those its
+own agent used, each under its call.
+
 ### Interactive helpers: tools Claude Code has only on its own screen
 
 Swarmed runs Claude Code headless (`claude -p`), which is what gives it a conversation to show,
