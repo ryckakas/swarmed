@@ -4,7 +4,7 @@
  * She drifts in from the right, then bobs there and attacks in turn: a fan of acid aimed at the
  * hero (5, 7 or 9 globs), then a burst of skitters, and from level 3 a charge across the screen
  * and back. Below two thirds and one third of her health she grows angry: she bobs and attacks
- * faster and her fans widen. Her health is 120 a level.
+ * faster, and her fans thicken, more globs across the same spread. Her health is 120 a level.
  */
 
 import { angleTo, globAt } from "./enemies";
