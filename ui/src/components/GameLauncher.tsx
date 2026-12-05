@@ -1,5 +1,12 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { GAME_KEYS, gameScale, MASCOT_SIZE, mascotShown, SCREEN_SIZE } from "../gameLauncher";
+import {
+    GAME_KEYS,
+    gameScale,
+    MASCOT_SIZE,
+    mascotShown,
+    SCREEN_SIZE,
+    takesKeyboard,
+} from "../gameLauncher";
 import { useStore } from "../store";
 import { IconButton } from "./IconButton";
 import { KeyLine } from "./KeyLine";
@@ -92,7 +99,7 @@ function Launcher() {
     return (
         <div className="game">
             <Mascot game={game} open={open} onClick={open ? fold : unfold} buttonRef={mascot} />
-            {open && <Panel game={game} asked={asked} onFold={fold} />}
+            {open && <Panel game={game} asked={asked} mascot={mascot} onFold={fold} />}
         </div>
     );
 }
@@ -131,13 +138,17 @@ function Mascot({ game, open, onClick, buttonRef }: MascotProps) {
 
 interface PanelProps {
     game: GameModule | null;
-    /** Set when the user unfolded the game just now: it then takes the keyboard, once. */
+    /**
+     * Set when the user unfolded the game just now: it then takes the keyboard, once, unless
+     * the user put it elsewhere while the game's code was on its way.
+     */
     asked: RefObject<boolean>;
+    mascot: RefObject<HTMLButtonElement | null>;
     onFold(): void;
 }
 
 /** The unfolded game: its name, its keys and its screen, the game attached while it shows. */
-function Panel({ game, asked, onFold }: PanelProps) {
+function Panel({ game, asked, mascot, onFold }: PanelProps) {
     const stage = useRef<HTMLDivElement>(null);
     const screen = useRef<HTMLCanvasElement>(null);
     const scale = useScale(stage);
@@ -150,10 +161,12 @@ function Panel({ game, asked, onFold }: PanelProps) {
         playing.attach(drawn);
         if (asked.current) {
             asked.current = false;
-            drawn.focus();
+            if (takesKeyboard(document.activeElement, mascot.current, document.body)) {
+                drawn.focus();
+            }
         }
         return () => playing.detach();
-    }, [game, asked]);
+    }, [game, asked, mascot]);
     return (
         <section className="game-panel" aria-label="Swarmed, the game">
             <div className="game-panel-head">

@@ -1,5 +1,6 @@
 import type { Style } from "./api/types";
 import { isSwarm } from "./appearance";
+import { focusIsFree } from "./focus";
 import type { MASCOT, SCREEN } from "./game";
 import type { KeyHint } from "./hotkeys";
 
@@ -32,6 +33,16 @@ export function gameScale(width: number, windowHeight: number): number {
 /** Whether New brood offers the game: only with the swarm's words, never with plain ones. */
 export function mascotShown(style: Style | undefined): boolean {
     return isSwarm(style);
+}
+
+/**
+ * Whether the game, attached once the user unfolded it, takes the keyboard: only while the
+ * keyboard is still where the unfolding left it, on the mascot (`mascot`) or nowhere. Its code
+ * can arrive after the click, and whatever the user moved on to by then, the box most likely,
+ * keeps the keys typed into it.
+ */
+export function takesKeyboard(active: unknown, mascot: unknown, body: unknown): boolean {
+    return active === mascot || focusIsFree(active, body);
 }
 
 /** The keys the game's panel lists over it. */

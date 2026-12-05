@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gameScale, mascotShown } from "./gameLauncher";
+import { gameScale, mascotShown, takesKeyboard } from "./gameLauncher";
 
 describe("gameScale", () => {
     it("steps in whole numbers with the width", () => {
@@ -38,5 +38,25 @@ describe("mascotShown", () => {
 
     it("is hidden with plain words", () => {
         expect(mascotShown("plain")).toBe(false);
+    });
+});
+
+describe("takesKeyboard", () => {
+    const body = { tagName: "BODY" };
+    const mascot = { tagName: "BUTTON" };
+
+    it("takes it from the mascot that was clicked or pressed", () => {
+        expect(takesKeyboard(mascot, mascot, body)).toBe(true);
+    });
+
+    it("takes it while nothing has it, as a click leaves a button in WebKit", () => {
+        expect(takesKeyboard(body, mascot, body)).toBe(true);
+        expect(takesKeyboard(null, mascot, body)).toBe(true);
+    });
+
+    it("leaves it where the user put it while the game was on its way", () => {
+        const box = { tagName: "TEXTAREA", value: "" };
+        expect(takesKeyboard(box, mascot, body)).toBe(false);
+        expect(takesKeyboard({ tagName: "BUTTON" }, mascot, body)).toBe(false);
     });
 });
