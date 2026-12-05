@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Schedule, Watch } from "../api/types";
-import { inListOrder, lastSaid, missedSaid, nextSaid, pausable, ruleSaid } from "../schedules";
+import { inListOrder, lastSaid, missedSaid, pausable, timesSaid } from "../schedules";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Dialog } from "./Dialog";
 import { ClockIcon, PlusIcon } from "./IconButton";
-import { Pill } from "./Pill";
 import { type Removal, RemoveAutomationDialog } from "./RemoveAutomationDialog";
 import { OpenSession, WatchRow } from "./WatchRows";
 
@@ -243,9 +242,8 @@ interface RowProps {
 }
 
 /**
- * One schedule: a dot for whether it runs, what it sends and where, when as a row of pills (its
- * rule, when next, how its last run went, what it missed), why it is paused, and what can be
- * done with it.
+ * One schedule: a dot for whether it runs, what it sends and where, when it runs and when next,
+ * why it is paused, how its last run went and what it missed, and what can be done with it.
  */
 function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
     const { prompt, paused } = schedule;
@@ -261,8 +259,9 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
                     {prompt}
                 </p>
                 <p className="schedule-where">{schedule.where}</p>
-                <SchedulePills schedule={schedule} now={now} />
+                <p className="schedule-went">{timesSaid(schedule, now)}</p>
                 {paused !== null && <p className="schedule-notice">{paused}</p>}
+                <LastRun schedule={schedule} now={now} />
                 {ranNow && (
                     <p className="schedule-went" aria-live="polite">
                         {RUN_NOW_SAID}
@@ -275,26 +274,32 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
 }
 
 /**
- * When a schedule runs and how it went, as pills: its rule outlined, when next, its last run
- * (quiet whatever it says: #641) with a way to the session it went to, and what it missed.
+ * How a schedule's last run went, with a way to the session it went to, and what it missed, on
+ * one line; nothing before its first run with none missed. Plain words whatever they say: the
+ * core says them as sentences only (#641).
  */
-function SchedulePills({ schedule, now }: { schedule: Schedule; now: Date }) {
+function LastRun({ schedule, now }: { schedule: Schedule; now: Date }) {
     const last = lastSaid(schedule, now);
     const missed = missedSaid(schedule.missed);
     const lastSession = schedule.last_session;
+    if (last === null && missed === null) {
+        return null;
+    }
     return (
-        <div className="schedule-pills">
-            <Pill tone="outline">{ruleSaid(schedule.rule, now)}</Pill>
-            <Pill>{nextSaid(schedule, now)}</Pill>
-            {last !== null && <Pill>{last}</Pill>}
-            {lastSession !== null && (
-                <OpenSession
-                    sessionId={lastSession}
-                    label={`Open the session schedule ${schedule.id} last went to`}
-                />
+        <p className="schedule-went">
+            {last}
+            {last !== null && lastSession !== null && (
+                <>
+                    {" "}
+                    <OpenSession
+                        sessionId={lastSession}
+                        label={`Open the session schedule ${schedule.id} last went to`}
+                    />
+                </>
             )}
-            {missed !== null && <Pill tone="sand">{missed}</Pill>}
-        </div>
+            {last !== null && missed !== null && " · "}
+            {missed}
+        </p>
     );
 }
 

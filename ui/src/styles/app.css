@@ -8231,7 +8231,7 @@ code {
 .remote-line .link-button,
 .limit-continues .link-button,
 .watch-started .link-button,
-.schedule-pills .link-button {
+.schedule-went .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -11090,14 +11090,6 @@ button.issue-task:focus-visible {
 
 .schedule-went {
     font-variant-numeric: tabular-nums;
-}
-
-.schedule-pills {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1);
-    margin-top: var(--space-1);
 }
 
 /* Why it is paused, in the core's words, which say nothing of how bad it is (#641). */
