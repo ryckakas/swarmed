@@ -4,8 +4,8 @@
 
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    CleanupKind, Core, Error, NewTaskOptions, RemoveOptions, Session, SessionOptions, Settings,
-    hooks,
+    CHATS, CleanupKind, Core, Error, NewTaskOptions, RemoveOptions, Session, SessionOptions,
+    Settings, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, turn};
@@ -114,6 +114,22 @@ async fn a_pinned_task_is_neither_put_away_nor_removed_until_it_is_unpinned() {
         .await
         .expect("removes");
     assert!(!task.worktree_path.exists());
+
+    // A chat is kept the same way.
+    let chat = core
+        .task_new(CHATS, "notes", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a chat");
+    core.task_pin(CHATS, &chat.name, true).expect("pins");
+    let removed = core
+        .task_remove(CHATS, &chat.name, FORCED, &hooks::discard)
+        .await;
+    refused_for_task(&removed, &chat.name);
+    assert!(chat.worktree_path.exists());
+    core.task_pin(CHATS, &chat.name, false).expect("unpins");
+    core.task_remove(CHATS, &chat.name, FORCED, &hooks::discard)
+        .await
+        .expect("removes");
 }
 
 #[tokio::test]
@@ -234,19 +250,35 @@ async fn the_rules_and_the_clean_up_pass_over_what_a_pin_keeps() {
     )
     .expect("backdates");
 
-    // Pinned, the idle rule passes over it.
+    // Pinned, or with its session pinned, the idle rule passes over it.
     core.task_pin("demo", "one", true).expect("pins");
     assert_eq!(core.tasks_put_away_due().await.expect("looks"), []);
     core.task_pin("demo", "one", false).expect("unpins");
-    assert_eq!(core.tasks_put_away_due().await.expect("looks").len(), 1);
-
-    // Put away, its open session pinned keeps it from the clean-up and the removal by days.
     core.session_pin(session.id, true).expect("pins");
+    assert_eq!(core.tasks_put_away_due().await.expect("looks"), []);
+    core.session_pin(session.id, false).expect("unpins");
+    assert_eq!(core.tasks_put_away_due().await.expect("looks").len(), 1);
     db.execute(
         "UPDATE tasks SET done_at = done_at - 2 * 86400 WHERE done_at IS NOT NULL",
         [],
     )
     .expect("backdates");
+
+    // Put away, its session pinned after the clean-up listed it keeps it from the clean-up,
+    // which lists again first, and from the removal by days.
+    let listed = core.cleanup_items(CleanupKind::PutAway).await;
+    let keys: Vec<String> = listed
+        .expect("lists")
+        .into_iter()
+        .map(|item| item.key)
+        .collect();
+    assert_eq!(keys.len(), 1);
+    core.session_pin(session.id, true).expect("pins");
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&keys), None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, Vec::<String>::new());
     let listed = core.cleanup_items(CleanupKind::PutAway).await;
     assert_eq!(listed.expect("lists"), []);
     assert_eq!(core.tasks_removed_due().await.expect("looks"), []);
