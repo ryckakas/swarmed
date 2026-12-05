@@ -10,11 +10,11 @@ import {
     issueLink,
     issueOpened,
     issuePrompt,
-    issueRowLine,
     issueSaid,
     issuesCloseBeside,
     issuesRepository,
     issueTasks,
+    issueWhoAndWhen,
     labelTone,
     shownIssues,
     withIssuePrompt,
@@ -125,18 +125,19 @@ describe("issuesRepository", () => {
     });
 });
 
-describe("issueRowLine", () => {
-    it("says the number, author and when it changed, leaving labels and state to the row", () => {
+describe("issueWhoAndWhen", () => {
+    it("says the author and when it changed, leaving number, labels and state to the row", () => {
         const closed = issue(9, "Old", {
             state: "closed",
             labels: ["bug"],
             updated_at: new Date((NOW - 3 * DAY) * 1000).toISOString(),
         });
-        expect(issueRowLine(closed, NOW)).toBe("#9 · sam · changed 3 days ago");
+        expect(issueWhoAndWhen(closed, NOW)).toBe("sam · changed 3 days ago");
     });
 
     it("leaves out what it does not know", () => {
-        expect(issueRowLine(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toBe("#9");
+        expect(issueWhoAndWhen(issue(9, "Gone", { author: "" }), NOW)).toBe("changed yesterday");
+        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toBeNull();
         expect(ageOf("not a time", NOW)).toBeNull();
     });
 });

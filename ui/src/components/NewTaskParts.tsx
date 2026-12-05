@@ -4,12 +4,12 @@ import type { Issue, IssueList, Project, Template } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { type PlacedSession, pickUpSessions } from "../inbox";
-import { FIRST_FILTER, issueCount, issueRowLine } from "../issues";
+import { FIRST_FILTER, issueCount } from "../issues";
 import { newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
-import { IssueLabels, IssuePaths } from "./IssueLabels";
+import { IssuePaths, IssueRowLine } from "./IssueLabels";
 import { StatusMark, useStatusLabel } from "./StatusMark";
 
 /** How many issues, and how many sessions to go back to, the screen lists under the box. */
@@ -146,7 +146,6 @@ function issuesNote(read: IssuesRead | null): string {
 /** One issue, which puts a prompt about it in the box when chosen. */
 function IssueStart({ project, issue }: { project: string; issue: Issue }) {
     const startFromIssue = useStore((state) => state.startFromIssue);
-    const now = Date.now() / 1000;
     return (
         <button
             type="button"
@@ -155,10 +154,7 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
             onClick={() => startFromIssue(project, issue)}
         >
             <span className="new-task-item-title">{issue.title}</span>
-            <span className="new-task-item-line">
-                <span>{issueRowLine(issue, now)}</span>
-                <IssueLabels labels={issue.labels} />
-            </span>
+            <IssueRowLine issue={issue} className="new-task-item-line" />
         </button>
     );
 }

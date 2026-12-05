@@ -139,14 +139,14 @@ export function ageOf(at: string, now: number): string | null {
 }
 
 /**
- * An issue's number, author and when it last changed, on one line, as a list shows it under its
- * title: its labels stand beside it as pills, and its state is its icon.
+ * Who opened an issue and when it last changed, as a list says it after the issue's number and
+ * labels: "sam · changed today"; `null` when it knows neither. Its state is its icon.
  */
-export function issueRowLine(issue: Issue, now: number): string {
+export function issueWhoAndWhen(issue: Issue, now: number): string | null {
     const changed = ageOf(issue.updated_at, now);
-    return [`#${issue.number}`, issue.author || null, changed && `changed ${changed}`]
-        .filter((part) => part !== null)
-        .join(" · ");
+    const parts = [issue.author || null, changed && `changed ${changed}`];
+    const said = parts.filter((part) => part !== null).join(" · ");
+    return said === "" ? null : said;
 }
 
 /** Who opened an issue and when, as its header says it: "opened by sam 3 days ago". */

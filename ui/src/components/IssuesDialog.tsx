@@ -11,7 +11,6 @@ import {
     type IssuesTarget,
     issueCount,
     issueOpened,
-    issueRowLine,
     issuesCloseBeside,
     issueTasks,
     STATE_CHOICES,
@@ -22,7 +21,7 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
 import { IconButton, ReloadIcon } from "./IconButton";
-import { IssueLabels, IssuePaths, IssueStateIcon } from "./IssueLabels";
+import { IssueLabels, IssuePaths, IssueRowLine, IssueStateIcon } from "./IssueLabels";
 import { UntrustedMarkdown } from "./Markdown";
 import { Pill } from "./Pill";
 import { Segmented } from "./Segmented";
@@ -247,7 +246,6 @@ interface RowProps {
 
 /** One issue of the list: picking it shows it whole; a task started for it is a press away. */
 function IssueRow({ issue, current, tasks, onPick }: RowProps) {
-    const now = Date.now() / 1000;
     return (
         <li className="issue-item" data-current={current || undefined}>
             <button
@@ -259,10 +257,7 @@ function IssueRow({ issue, current, tasks, onPick }: RowProps) {
                 <IssueStateIcon state={issue.state} />
                 <span className="issue-row-text">
                     <span className="issue-row-title">{issue.title}</span>
-                    <span className="issue-row-line">
-                        <span>{issueRowLine(issue, now)}</span>
-                        <IssueLabels labels={issue.labels} />
-                    </span>
+                    <IssueRowLine issue={issue} className="issue-row-line" />
                 </span>
             </button>
             {tasks.map((task) => (
