@@ -193,3 +193,15 @@ export function filesSaid(count: number): string {
     }
     return `With the files: ${count === 1 ? "1 file goes" : `${count} files go`} back.`;
 }
+
+/** A number of turns in the style's words for one and several: "1 molt", "3 molts". */
+export function turnsCounted(count: number, turn: string, turns: string): string {
+    return `${count} ${count === 1 ? turn : turns.toLowerCase()}`;
+}
+
+/** Whether the agent goes on in its own conversation after a rewind, in a sentence. */
+export function resumesSaid(resumes: boolean, agent: string): string {
+    return resumes
+        ? `The ${agent} resumes its own conversation just before it.`
+        : `The ${agent} starts a new conversation and is told what was said up to it.`;
+}

@@ -8,8 +8,10 @@ import {
     type Lines,
     linesChanged,
     messageTyped,
+    resumesSaid,
     rewindChoices,
     toolsSaid,
+    turnsCounted,
     turnsGoing,
 } from "../rewind";
 import { type Rewinding, useStore } from "../store";
@@ -134,13 +136,17 @@ function RewindAsked({ rewinding }: { rewinding: Rewinding }) {
             {message === null && <p>Nothing has been sent to this {words.session} yet.</p>}
             {message !== null && (
                 <>
-                    <p className="rewind-intro">
-                        The {words.session} goes back to just before this message, which goes back
-                        into the box for you to edit and send again.
-                    </p>
                     <blockquote className="rewind-quote">
                         {messageTyped(events ?? [], message) || "(a message with files only)"}
                     </blockquote>
+                    <p className="rewind-intro">
+                        The {words.session} goes back to just before this message. The message and
+                        what followed it no longer count: they stay in the conversation, folded, and
+                        the message goes back into the box to edit and send again.
+                        {check !== null &&
+                            refused === null &&
+                            ` ${resumesSaid(check.resumes, words.terms.agent)}`}
+                    </p>
                     <WhatGoes
                         sessionId={sessionId}
                         events={events ?? []}
@@ -257,7 +263,9 @@ function WhatGoes(props: {
     const more = turns.length - named.length;
     return (
         <div className="rewind-going">
-            <span className="rewind-label">What goes</span>
+            <span className="rewind-label">
+                What no longer counts: {turnsCounted(turns.length, words.turn, words.turns)}
+            </span>
             <ol className="rewind-turns">
                 {named.map((turn) => (
                     <li key={turn.message} className="rewind-turn" data-running={turn.running}>
@@ -335,8 +343,8 @@ function MessagePicker(props: {
 }
 
 /**
- * What else goes back and what does not: the conversation, folded; the conversation only, or
- * the files too, which are named with what becomes of each; and what never comes back.
+ * What goes back and what does not: the conversation only, or the files too, which are named
+ * with what becomes of each; and what never comes back.
  */
 function RewindChoices(props: {
     check: RewindCheck;
@@ -345,18 +353,11 @@ function RewindChoices(props: {
 }) {
     const { check, files, onFiles } = props;
     const words = useWords();
-    const { agent, commit, push, pullRequest, worktree } = words.terms;
+    const { commit, push, pullRequest, worktree } = words.terms;
     const filesOut = check.files_refused;
     const commits = commitsSaid(check.commits_since);
     return (
         <>
-            <p className="rewind-note">
-                The message and what followed it no longer count: they stay in the conversation,
-                folded.{" "}
-                {check.resumes
-                    ? `The ${agent} resumes its own conversation just before it.`
-                    : `The ${agent} starts a new conversation and is told what was said up to it.`}
-            </p>
             <fieldset className="rewind-ways">
                 <legend className="rewind-label">What goes back</legend>
                 <label className="rewind-way">

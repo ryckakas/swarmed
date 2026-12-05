@@ -5691,12 +5691,12 @@ code {
 }
 
 .dialog .rewind-intro {
-    margin: 0;
+    margin: var(--space-4) 0 0;
 }
 
 .rewind-quote {
     max-height: 12lh;
-    margin: var(--space-4) 0 0;
+    margin: 0;
     padding: var(--space-3);
     overflow-y: auto;
     border: 1px solid var(--line);
@@ -5840,10 +5840,6 @@ code {
     width: 12px;
     height: 12px;
     fill: currentcolor;
-}
-
-.dialog .rewind-note {
-    margin-top: var(--space-4);
 }
 
 /* What goes back: the conversation only, or the files too, as radio buttons on rows. */

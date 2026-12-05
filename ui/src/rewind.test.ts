@@ -10,9 +10,11 @@ import {
     messageSent,
     messageTyped,
     messageWords,
+    resumesSaid,
     rewindChoices,
     rewoundSaid,
     toolsSaid,
+    turnsCounted,
     turnsGoing,
     withEdited,
 } from "./rewind";
@@ -124,5 +126,21 @@ describe("what a rewind takes back", () => {
         expect(filesSaid(0)).toBe("No file differs from how it was before this message.");
         expect(filesSaid(1)).toBe("With the files: 1 file goes back.");
         expect(filesSaid(4)).toBe("With the files: 4 files go back.");
+    });
+});
+
+describe("what a rewind says", () => {
+    it("counts the turns that no longer count in the style's words", () => {
+        expect(turnsCounted(3, "molt", "Molts")).toBe("3 molts");
+        expect(turnsCounted(1, "turn", "Turns")).toBe("1 turn");
+    });
+
+    it("says whether the agent resumes its own conversation or starts a new one", () => {
+        expect(resumesSaid(true, "species")).toBe(
+            "The species resumes its own conversation just before it.",
+        );
+        expect(resumesSaid(false, "agent")).toBe(
+            "The agent starts a new conversation and is told what was said up to it.",
+        );
     });
 });
