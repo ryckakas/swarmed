@@ -12,6 +12,7 @@ import {
     LISTED_TASKS,
     measuredSaid,
     ownBytes,
+    putAwayDetail,
     taskCostsSaid,
     totalBytes,
     warningMarks,
@@ -110,7 +111,7 @@ describe("worktreeGroups", () => {
         put_away: putAway,
     });
 
-    it("lists the largest worktrees one by one, put away or not, and sums up the rest", () => {
+    it("lists the largest working worktrees one by one and sums up the rest", () => {
         const worktrees = [
             worktree("big", 9000, true),
             worktree("one", 500),
@@ -118,10 +119,27 @@ describe("worktreeGroups", () => {
             worktree("three", null),
         ];
         const { listed, rest } = worktreeGroups(worktrees, 2);
-        expect(listed.map((one) => one.task)).toEqual(["big", "one"]);
-        expect(rest.map((one) => one.task)).toEqual(["two", "three"]);
+        expect(listed.map((one) => one.task)).toEqual(["one", "two"]);
+        expect(rest.map((one) => one.task)).toEqual(["three"]);
         // One not measured counts as nothing.
-        expect(worktreeBytes(rest)).toBe(300);
+        expect(worktreeBytes(rest)).toBe(0);
+    });
+
+    it("sums up every worktree of a task put away apart, however small", () => {
+        const worktrees = [
+            worktree("one", 900),
+            worktree("two", 800),
+            worktree("three", 700),
+            worktree("old", 5, true),
+            worktree("older", null, true),
+        ];
+        const { listed, putAway } = worktreeGroups(worktrees, 2);
+        expect(listed.map((one) => one.task)).toEqual(["one", "two"]);
+        expect(putAway.map((one) => one.task)).toEqual(["old", "older"]);
+        const terms = { worktree: "worktree", worktrees: "worktrees" };
+        expect(putAwayDetail(putAway, terms)).toBe(
+            "2 worktrees, 1 not measured, so not counted, removed under Clean up",
+        );
     });
 
     it("counts every worktree for the line folding them, put away or not", () => {

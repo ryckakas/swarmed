@@ -9,6 +9,7 @@ import {
     formatCpu,
     measuredSaid,
     ownBytes,
+    putAwayDetail,
     totalBytes,
     worktreeBytes,
     worktreeCount,
@@ -200,12 +201,12 @@ function ownDetail(usage: Usage): string {
 }
 
 /**
- * The largest worktrees one by one, each by its repository and task, beside a bar of its size,
- * a task put away marked so; then the rest summed up.
+ * The largest worktrees of tasks at work one by one, each by its repository and task, beside a
+ * bar of its size; then the rest summed up; then those of tasks put away, all summed up apart.
  */
 function WorktreeFigures({ worktrees }: { worktrees: Usage["worktrees"] }) {
     const words = useWords();
-    const { listed, rest } = worktreeGroups(worktrees, LISTED);
+    const { listed, rest, putAway } = worktreeGroups(worktrees, LISTED);
     const most = Math.max(0, ...worktrees.map((worktree) => worktree.bytes ?? 0));
     return (
         <ul className="bar-list">
@@ -217,7 +218,6 @@ function WorktreeFigures({ worktrees }: { worktrees: Usage["worktrees"] }) {
                 >
                     <span className="bar-name">
                         {placeName(worktree.project, words)} / {worktree.task}
-                        {worktree.put_away && <span className="bar-kind">put away</span>}
                     </span>
                     {worktree.bytes === null ? (
                         <span />
@@ -244,6 +244,16 @@ function WorktreeFigures({ worktrees }: { worktrees: Usage["worktrees"] }) {
                     </span>
                     <span />
                     <span className="bar-figure">{formatBytes(worktreeBytes(rest))}</span>
+                </li>
+            )}
+            {putAway.length > 0 && (
+                <li className="bar-row">
+                    <span className="bar-name">
+                        Put-away {words.terms.tasks}
+                        <span className="bar-kind">{putAwayDetail(putAway, words.terms)}</span>
+                    </span>
+                    <span />
+                    <span className="bar-figure">{formatBytes(worktreeBytes(putAway))}</span>
                 </li>
             )}
         </ul>

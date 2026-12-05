@@ -174,11 +174,18 @@ export function worktreeBytes(worktrees: Worktree[]): number {
 }
 
 /**
- * The worktrees as the figures show them, largest first as the core lists them: the first
- * `listed` one by one, those of tasks put away marked so, and the rest summed up.
+ * The worktrees as the figures show them, largest first as the core lists them: those of tasks
+ * not put away, the first `listed` of them one by one and the rest summed up; and those of
+ * tasks put away, all of them, summed up apart, so that what they take is seen beside the
+ * clean-up that removes them.
  */
 export function worktreeGroups(worktrees: Worktree[], listed: number) {
-    return { listed: worktrees.slice(0, listed), rest: worktrees.slice(listed) };
+    const working = worktrees.filter((worktree) => !worktree.put_away);
+    return {
+        listed: working.slice(0, listed),
+        rest: working.slice(listed),
+        putAway: worktrees.filter((worktree) => worktree.put_away),
+    };
 }
 
 /**
@@ -193,6 +200,14 @@ export function worktreeCount(
     const missing = worktrees.filter((worktree) => worktree.bytes === null).length;
     const uncounted = missing > 0 ? `, ${missing} not measured, so not counted` : "";
     return `${count}${uncounted}`;
+}
+
+/** What the line summing up the worktrees of tasks put away says: their count, and where they go. */
+export function putAwayDetail(
+    worktrees: Worktree[],
+    terms: { worktree: string; worktrees: string },
+): string {
+    return `${worktreeCount(worktrees, terms)}, removed under Clean up`;
 }
 
 /** Processor use as a share of one core: 0.4%, 12%, 180%. */
