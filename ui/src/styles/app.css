@@ -8950,6 +8950,11 @@ code {
     animation: skeleton-breathe 1.6s ease-in-out infinite;
 }
 
+/* One in the place of a round icon, sized by the icon's own class (`Skeleton`'s `className`). */
+.skeleton-dot {
+    border-radius: 50%;
+}
+
 @keyframes skeleton-breathe {
     50% {
         opacity: 0.45;
@@ -9865,18 +9870,33 @@ code {
     background: var(--raised);
 }
 
+/*
+ * An issue's title and the line under it each keep to one line, cut short with an ellipsis, as a
+ * session's beside them do: every row is then as tall as the skeleton rows that held the card's
+ * room, and the whole title is a hover away (`title`) and read out in full.
+ */
+.new-task-item-title,
+.new-task-item-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .new-task-item-title {
     font-weight: 600;
-    overflow-wrap: anywhere;
 }
 
 .new-task-item-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
     color: var(--muted);
     font-size: var(--text-xs);
+}
+
+.new-task-item-line > * + * {
+    margin-left: var(--space-2);
+}
+
+.new-task-item-line > .pill {
+    vertical-align: middle;
 }
 
 /*
@@ -9939,7 +9959,6 @@ code {
     flex-direction: column;
 }
 
-.new-task-item-session .new-task-item-title,
 .new-task-item-place {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -10630,6 +10649,12 @@ code {
     list-style: none;
 }
 
+/* Skeleton rows hold the list's room while GitHub is asked: more than fit, cut off unscrolled. */
+.issues-list-skeleton {
+    overflow-y: hidden;
+    pointer-events: none;
+}
+
 /* An issue of the list, and the tasks started for it beside it. */
 .issue-item {
     display: flex;
@@ -11021,6 +11046,19 @@ button.issue-task:focus-visible {
 .reviews-tab[aria-selected="true"] {
     background: var(--line);
     color: var(--text);
+}
+
+/* A skeleton row of a list of pull requests: its title and what it stands at, side by side. */
+.reviews-list.issues-list-skeleton .issue-row-title {
+    flex: 1 1 55%;
+}
+
+.reviews-list.issues-list-skeleton .issue-row-line {
+    flex: 1 1 45%;
+}
+
+.reviews-skeleton-line {
+    flex-basis: 100%;
 }
 
 .reviews-note {
@@ -12979,6 +13017,14 @@ kbd {
 
 .builtin-row + .builtin-row {
     border-top: 1px solid var(--line);
+}
+
+/* A built-in's button while the built-ins are read: a button's line, padding and border tall. */
+.builtin-skeleton-button {
+    flex: none;
+    height: calc(1lh + 12px);
+    min-height: var(--control-min, 0px);
+    border-radius: 6px;
 }
 
 .builtin-actions {

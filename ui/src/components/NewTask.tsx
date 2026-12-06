@@ -19,6 +19,7 @@ import {
     variantNames,
 } from "../broadcast";
 import {
+    BASE_STAND_IN,
     type BranchesRead,
     branchAsked,
     branchChoiceList,
@@ -73,6 +74,7 @@ import {
 import { Picker, PickerFace } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
+import { Skeleton } from "./Skeleton";
 
 /** The value of the branch choice that means "create a new branch". */
 const NEW_BRANCH = "";
@@ -508,14 +510,15 @@ interface RepositoryPickersProps {
 
 /**
  * What only a task in a repository is asked: the branch it starts from, found by typing part of
- * its name, and its environment.
+ * its name, and its environment. While the branches are read, the chip draws a skeleton where
+ * the base will be (`branchShown`), and its name and the list say "the default branch".
  */
 function RepositoryPickers(props: RepositoryPickersProps) {
     const words = useWords();
     const { choices, loading } = props.branches;
     const { branch, branches } = words.terms;
     const base = choices?.base ?? `the default ${branch}`;
-    const shown = branchShown(props.branch, NEW_BRANCH, base, words);
+    const shown = branchShown(props.branch, NEW_BRANCH, loading ? null : base, words);
     return (
         <>
             {props.branchOffered && (
@@ -535,7 +538,7 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                         <PickerFace
                             icon={<BranchPaths />}
                             prefix={shown.prefix}
-                            shown={shown.name}
+                            shown={shown.name ?? <Skeleton width={`${BASE_STAND_IN.length}ch`} />}
                             mono={true}
                         />
                     }

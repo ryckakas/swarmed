@@ -89,7 +89,8 @@ interface FaceProps {
     icon?: ReactNode;
     /** A quiet word for what is chosen, such as "New strain from". */
     prefix: string;
-    shown: string;
+    /** What is chosen, or a `Skeleton` where it will be while it is read. */
+    shown: ReactNode;
     /** Whether what is chosen is a name from the repository, such as a branch, set in mono. */
     mono?: boolean;
 }

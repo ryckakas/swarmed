@@ -16,6 +16,7 @@ import {
     PROMPTS_SHOWN,
     promptsShown,
 } from "../newTask";
+import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
@@ -135,11 +136,10 @@ export function RepositoryIssues({ project }: { project: string }) {
 
 /** How wide a skeleton row draws its title and the parts of its line, a little apart row by row. */
 function skeletonWidths(at: number) {
-    const step = at % 3;
     return {
-        title: `${58 + ((step * 2) % 3) * 7}%`,
-        label: `${4 + step}ch`,
-        line: `${28 + step * 7}%`,
+        title: skeletonWidth(at, 58, 7),
+        label: skeletonWidth(at, 4, 1, "ch"),
+        line: skeletonWidth(at, 28, 7),
     };
 }
 
@@ -182,7 +182,10 @@ function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
     );
 }
 
-/** One issue, which puts a prompt about it in the box when chosen. */
+/**
+ * One issue, which puts a prompt about it in the box when chosen. Its title and the line under
+ * it keep to one line each, as tall as a skeleton row; the whole title shows under the pointer.
+ */
 function IssueStart({ project, issue }: { project: string; issue: Issue }) {
     const startFromIssue = useStore((state) => state.startFromIssue);
     return (
@@ -192,7 +195,9 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
             title={`Puts a prompt about #${issue.number} in the box, for you to read and send`}
             onClick={() => startFromIssue(project, issue)}
         >
-            <span className="new-task-item-title">{issue.title}</span>
+            <span className="new-task-item-title" title={issue.title}>
+                {issue.title}
+            </span>
             <IssueRowLine issue={issue} className="new-task-item-line" />
         </button>
     );

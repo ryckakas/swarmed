@@ -170,4 +170,11 @@ describe("branchShown", () => {
             name: "fix-login",
         });
     });
+
+    it("names no base while the branches are read, for the chip to hold its room", () => {
+        expect(branchShown("", "", null, wordsFor("plain"))).toEqual({
+            prefix: "New branch from",
+            name: null,
+        });
+    });
 });

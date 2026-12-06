@@ -110,6 +110,11 @@ notice adds its line under Unreleased.
   issues, the card stands at its full size with placeholder rows and says "Asking GitHub…", and
   the issues take their place without moving anything on the screen. When there are none, or
   they cannot be listed, the card keeps the same size and says why.
+- **More places hold their room while they load.** New task's branch chip, the Issues view, the
+  pull request lists, the Background tab, the terminal of what a command printed and the
+  built-in MCP servers show placeholders at the size of what comes, so nothing jumps or rewraps
+  when it arrives. On New task, an issue's long title keeps to one line and shows in full under
+  the pointer, so the card no longer grows.
 
 ## [0.4.21] - 2026-12-06
 

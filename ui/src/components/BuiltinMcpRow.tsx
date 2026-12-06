@@ -39,6 +39,7 @@ import {
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
+import { Skeleton } from "./Skeleton";
 
 /**
  * The servers Swarmed installs and runs itself, such as repolore, at the top of the MCP
@@ -47,11 +48,14 @@ import { Dialog } from "./Dialog";
  *
  * Folded, as each agent's own servers are. Folded, the heading says each one's state, and a dot
  * pulses on it while a step runs inside, so folding hides no running work; unfolded, the rows
- * say it. The rows stay mounted while folded, so the reading is done when the tab opens.
+ * say it. The rows stay mounted while folded, so the reading is done when the tab opens. While
+ * it is read, skeletons stand where the states and the row will be, so nothing moves when they
+ * come.
  */
 export function BuiltinMcpSection() {
     const [views, setViews] = useState<BuiltinMcpView[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
+    const reading = views === null && problem === null;
     useEffect(() => {
         api.builtinMcpServers()
             .then(setViews)
@@ -69,13 +73,18 @@ export function BuiltinMcpSection() {
                 {problem !== null && (
                     <span className="builtin-mcp-state mcp-status mcp-status-off">not read</span>
                 )}
+                {reading && (
+                    <span className="builtin-mcp-state">
+                        <Skeleton width="16ch" />
+                    </span>
+                )}
                 {(views ?? []).map((view) => (
                     <span key={view.name} className="builtin-mcp-state">
                         {view.name} <StateMark view={view} />
                     </span>
                 ))}
             </summary>
-            <div className="builtin-mcp-body">
+            <div className="builtin-mcp-body" aria-busy={reading}>
                 <p className="settings-hint">
                     Servers Swarmed installs, keeps in a folder of its own and gives to every
                     session. Each is off until you turn it on.
@@ -85,12 +94,36 @@ export function BuiltinMcpSection() {
                         {problem}
                     </p>
                 )}
-                {views === null && problem === null && <BusyLine>Reading…</BusyLine>}
+                {reading && <SkeletonRow />}
                 {(views ?? []).map((view) => (
                     <BuiltinMcpRow key={view.name} view={view} onChange={replace} />
                 ))}
             </div>
         </details>
+    );
+}
+
+/**
+ * A row as tall as a built-in's with nothing running: its name and state over two lines of what
+ * it is, its button beside them; in its place while the built-ins are read.
+ */
+function SkeletonRow() {
+    return (
+        <div className="agent-row builtin-row">
+            <p className="unseen">Reading…</p>
+            <div className="settings-row" aria-hidden="true">
+                <div className="mcp-own">
+                    <p className="settings-label">
+                        <Skeleton width="8ch" /> <Skeleton width="10ch" />
+                    </p>
+                    <p className="settings-hint">
+                        <Skeleton width="100%" />
+                        <Skeleton width="40%" />
+                    </p>
+                </div>
+                <Skeleton className="builtin-skeleton-button" width="7ch" />
+            </div>
+        </div>
     );
 }
 

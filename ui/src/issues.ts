@@ -200,6 +200,43 @@ export function issueCount(list: Pick<IssueList, "issues" | "total">, limit: num
 }
 
 /**
+ * What the Issues view's list shows: skeleton rows while GitHub is asked and none of what it
+ * gave matches yet (`reading`), the issues (`rows`), why none can be listed, that none matches,
+ * or nothing where the first reading failed, which was reported (`failed`). `asking` is whether
+ * GitHub is asked or about to be, for words typed: "none" is never said before it answers.
+ */
+export type IssueRowsShown = "reading" | "failed" | "unavailable" | "none" | "rows";
+
+/** What the list shows of `list`, of which `shown` issues match what is typed. */
+export function issueRowsShown(
+    list: Pick<IssueList, "unavailable"> | null,
+    shown: number,
+    asking: boolean,
+): IssueRowsShown {
+    if (list === null) {
+        return asking ? "reading" : "failed";
+    }
+    if (list.unavailable !== null) {
+        return "unavailable";
+    }
+    if (shown > 0) {
+        return "rows";
+    }
+    return asking ? "reading" : "none";
+}
+
+/**
+ * What the Issues view's head says while GitHub is asked: the first time, beside the skeleton
+ * rows, and again, beside what the list held, which stays as it was, never dimmed.
+ */
+export function issuesAsking(list: IssueList | null, reading: boolean): string | null {
+    if (!reading) {
+        return null;
+    }
+    return list === null ? "Asking GitHub…" : "Asking GitHub again…";
+}
+
+/**
  * What a list says under its issues when its filter picks more than it holds: "50 of 230
  * listed; search to find the others". Nothing when it holds them all, or when how many there
  * are could not be read.

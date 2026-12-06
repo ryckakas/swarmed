@@ -54,15 +54,23 @@ export function branchChoiceList(
 }
 
 /**
+ * The base a new branch is most often made from. While the branches are read, the branch chip
+ * draws a skeleton as wide as this name in its place, so that the chip keeps its width, and the
+ * pickers beside it their lines, when the base comes; only a base of another length moves them.
+ */
+export const BASE_STAND_IN = "origin/main";
+
+/**
  * What the branch chip of the new-task view shows of the choice `value`: a quiet word for what
- * it is, then the branch. A new branch, `newBranch`, is said as made from `base`.
+ * it is, then the branch. A new branch, `newBranch`, is said as made from `base`, which is
+ * `null` while the branches are read: so is the name then, drawn as a skeleton (`BASE_STAND_IN`).
  */
 export function branchShown(
     value: string,
     newBranch: string,
-    base: string,
+    base: string | null,
     words: Words,
-): { prefix: string; name: string } {
+): { prefix: string; name: string | null } {
     const { branch } = words.terms;
     if (value === newBranch) {
         return { prefix: `New ${branch} from`, name: base };
