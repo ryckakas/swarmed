@@ -60,6 +60,7 @@ import { QuestionPrompt } from "./QuestionPrompt";
 import { QuoteButton } from "./QuoteButton";
 import { SaidText } from "./SaidText";
 import { Spawning, Swarming } from "./Spawning";
+import { TaskNoticeCard } from "./TaskNotice";
 import { Thought } from "./Thought";
 import { ToolCall, ToolRun } from "./ToolCall";
 import { LastImage } from "./ToolImages";
@@ -186,7 +187,8 @@ function ToLatest({ onPress }: { onPress: () => void }) {
 /**
  * What the user wrote: words they quoted from a reply as a quote, with what they wrote about
  * them around it, anything they pasted large folded away under a line that says how much there
- * is of it, and the sessions, pull requests and issues it mentions where their tokens stand.
+ * is of it, a task notification typed or pasted into it as a card (`TaskNoticeCard`), and the
+ * sessions, pull requests and issues it mentions where their tokens stand.
  */
 function Said({ text, mentioned }: { text: string; mentioned: Mentions }) {
     return messageParts(text).map((part, index) => (
@@ -231,6 +233,8 @@ function SaidPart({ part, mentioned }: { part: MessagePart; mentioned: Mentions 
                     <pre>{part.text}</pre>
                 </details>
             );
+        case "notice":
+            return <TaskNoticeCard notice={part.notice} pasted={part.pasted} />;
     }
 }
 
