@@ -148,10 +148,15 @@ export interface Api {
     actionMove(project: string | null, name: string, by: number): Promise<Action[]>;
     /** Drops an action; returns what is then offered. */
     actionRemove(project: string | null, name: string): Promise<Action[]>;
-    /** The prompts the user keeps to send again, by name. */
+    /** The prompts the user keeps to send again, in the order the user keeps them in. */
     templates(): Promise<Template[]>;
-    /** Keeps a prompt, in place of the one of that name; returns them all. */
-    templateSave(name: string, text: string): Promise<Template[]>;
+    /**
+     * Keeps a prompt, in place of the one of that name and where it stands, with its label (empty
+     * for none); a new one goes last. Returns them all.
+     */
+    templateSave(name: string, text: string, label: string): Promise<Template[]>;
+    /** Moves a kept prompt `by` places among the others, earlier if negative; returns them all. */
+    templateMove(name: string, by: number): Promise<Template[]>;
     /** Drops a kept prompt; returns the rest. */
     templateRemove(name: string): Promise<Template[]>;
     /** The schedules, each with when it runs next and how its last run went. */

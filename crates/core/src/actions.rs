@@ -262,15 +262,21 @@ impl Core {
 
 /// `actions` with the one called `name` moved `by` places, earlier for a negative number, and
 /// no further than either end.
-fn moved(mut actions: Vec<Action>, name: &str, by: i32) -> Result<Vec<Action>> {
+fn moved(actions: Vec<Action>, name: &str, by: i32) -> Result<Vec<Action>> {
     let found = actions.iter().position(|action| action.name == name.trim());
     let at = found.ok_or_else(|| refused(format!("there is no action `{}` here", name.trim())))?;
-    let last = actions.len() - 1;
+    Ok(shifted(actions, at, by))
+}
+
+/// `items` with the one at `at` moved `by` places, earlier for a negative number, and no
+/// further than either end. Kept prompts move the same way (`templates.rs`).
+pub(crate) fn shifted<T>(mut items: Vec<T>, at: usize, by: i32) -> Vec<T> {
+    let last = items.len() - 1;
     let wanted = i64::try_from(at).unwrap_or(0) + i64::from(by);
     let to = usize::try_from(wanted.max(0)).map_or(last, |to| to.min(last));
-    let action = actions.remove(at);
-    actions.insert(to, action);
-    Ok(actions)
+    let item = items.remove(at);
+    items.insert(to, item);
+    items
 }
 
 #[cfg(test)]

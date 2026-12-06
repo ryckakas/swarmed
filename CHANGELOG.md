@@ -43,9 +43,20 @@ notice adds its line under Unreleased.
   order. `swarmed session list` ends each row with when the session was last active and how
   long it has stood as it does. A session made by an older Swarmed on the same data counts from
   its last activity until its status next changes.
+- **Saved prompts have a label and an order.** In Settings → Prompts, give a prompt a few words
+  as its label and move it up or down with the arrows. New task's chips show the first few in
+  that order, each by its label, or by `/name` when it has none, and the `/` list shows the
+  label beside the name. `swarmed prompt` lists, saves (`--label`), moves and removes them, and an
+  agent asked to keep a prompt can give it a label too. A prompt saved again or renamed keeps its
+  place; a new one goes last.
 
 ### Changed
 
+- **Saved prompts stay in the order you keep them in,** no longer sorted by name. A key
+  `templates.toml` does not know, or a prompt in it that cannot be read, now costs only itself
+  where it used to keep every prompt from being offered: it is named with the rest of what
+  Swarmed cannot understand, and written back as it was. A file that is not TOML is kept as
+  `templates.toml.unreadable` before a prompt is saved over it.
 - **Also run on… finds agents and models by typing.** On New task, the other agents and models
   to send the same prompt to are found by typing part of an agent's or a model's name, as
   branches are, instead of being scrolled through in one long menu. Each choice names its agent

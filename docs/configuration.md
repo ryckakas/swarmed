@@ -23,7 +23,7 @@ In the data directory:
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
 | `agents.toml`, `mcp.toml`, `skills.toml` | agents, MCP servers and hidden skills: see [Coding agents](coding-agents.md) |
 | `actions.toml`, `projects/<project>.actions.toml` | actions for every repository, and for one |
-| `templates.toml` | saved prompts |
+| `templates.toml` | saved prompts, each a `[[template]]` with its `name`, its `text` and, if you like, a `label`, the few words New task's chip shows it by; in the order New task offers them |
 | `layout.json`, `terminal.json` | the custom layout and the terminal; `swarmed layout schema` and `swarmed terminal schema` print their JSON Schemas |
 | `style.css` | your own stylesheet, applied after the app's own: see [Your own stylesheet](#your-own-stylesheet) |
 | `skills/` | skills of Swarmed's own: see [Coding agents](coding-agents.md) |
@@ -55,8 +55,11 @@ One key Swarmed cannot understand never stops it, whether it is misspelt or writ
 | `skills.toml` | left out | every skill is offered | every skill is offered, and the file is kept as `skills.toml.unreadable` before a skill is shared or kept back |
 | `projects/<project>.toml` | left out | that key is at its default | an error: the project's tasks cannot be set up, started or removed with their hooks, which there is no telling |
 | `projects/<project>.environments.toml` | left out of that environment | that environment is left out | an error for tasks in its environments |
+| `templates.toml` | left out of that prompt, and written back as it was when prompts are saved, moved or removed | that prompt is not offered, and written back as it was | no prompt is offered, and the file is kept as `templates.toml.unreadable` before a prompt is saved over it |
 
-`templates.toml`, the actions, `layout.json` and `terminal.json` affect only their own part: the saved prompts, the action buttons, the custom layout and the terminal. A key `layout.json` does not know is left out and named like the others above; see [The custom layout](#the-custom-layout). A rule of `style.css` the window cannot read costs only that rule, as in any browser; a `style.css` larger than 200 kB is not read, and named, and Settings says so instead of showing it.
+A Swarmed from before labels still reads a `templates.toml` with them, but when it saves a prompt it writes the file in its own way, ordered by name and without labels.
+
+The actions, `layout.json` and `terminal.json` affect only their own part: the action buttons, the custom layout and the terminal. A key `layout.json` does not know is left out and named like the others above; see [The custom layout](#the-custom-layout). A rule of `style.css` the window cannot read costs only that rule, as in any browser; a `style.css` larger than 200 kB is not read, and named, and Settings says so instead of showing it.
 
 ## A project's configuration
 

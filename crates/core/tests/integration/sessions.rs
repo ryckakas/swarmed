@@ -3194,6 +3194,10 @@ async fn configuration_swarmed_cannot_understand_stops_no_agent_and_is_named() {
         "[docs]\ncommand = \"docs\"\nenabled = true\ntimeout = 3\n",
     );
     write("skills.toml", "hidden = [\"own/one\"\n");
+    write(
+        "templates.toml",
+        "[[template]]\nname = \"review\"\ntext = \"Review it.\"\npinned = true\n",
+    );
 
     // The agent starts and answers: none of it stood in its way.
     let mut bus = core.subscribe();
@@ -3219,10 +3223,14 @@ async fn configuration_swarmed_cannot_understand_stops_no_agent_and_is_named() {
     );
     assert!(named("mcp.toml: ", "`docs.timeout`"), "{problems:?}");
     assert!(named("skills.toml: ", "not TOML"), "{problems:?}");
+    assert!(
+        named("templates.toml: ", "`template.pinned`"),
+        "{problems:?}"
+    );
     assert!(named("projects/demo.toml: ", "`later`"), "{problems:?}");
     assert!(
         named("projects/demo.toml: ", "`hooks.warmup`"),
         "{problems:?}"
     );
-    assert_eq!(problems.len(), 6, "{problems:?}");
+    assert_eq!(problems.len(), 7, "{problems:?}");
 }

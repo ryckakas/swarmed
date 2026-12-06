@@ -10,6 +10,7 @@ mod layout;
 mod limits;
 mod merge;
 mod pr;
+mod prompt;
 mod pull;
 mod rewind;
 mod schedule;
@@ -30,6 +31,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use issue::IssueCommand;
 use layout::LayoutCommand;
 use pr::PrCommand;
+use prompt::PromptCommand;
 use schedule::ScheduleCommand;
 use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
@@ -138,6 +140,10 @@ enum Command {
     /// Manage actions: buttons of your own that send a prompt or run a command.
     #[command(subcommand)]
     Action(ActionCommand),
+    /// Manage saved prompts: sent again by typing `/name`, the first few offered as chips on
+    /// New task, each by its label or else its name.
+    #[command(subcommand)]
+    Prompt(PromptCommand),
     /// Manage schedules: prompts sent at a time, or again and again, into a session or a new
     /// one. Only the app sends them, while it runs.
     #[command(subcommand)]
@@ -622,6 +628,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         }
         Command::Rules { set } => rules(core, set),
         Command::Action(command) => action::run(core, command),
+        Command::Prompt(command) => prompt::run(core, command),
         Command::Schedule(command) => schedule::run(core, command),
         Command::Watch(command) => watch::run(core, command),
         Command::Layout(command) => layout::run(core, &command),

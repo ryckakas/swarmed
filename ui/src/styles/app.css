@@ -9658,6 +9658,11 @@ code {
     font-family: var(--font-mono);
 }
 
+/* A label is words, not a name to type. */
+.prompt-chip.prompt-chip-labelled {
+    font-family: inherit;
+}
+
 .prompt-chip:hover,
 .prompt-chip:focus-visible {
     border-color: var(--faint);

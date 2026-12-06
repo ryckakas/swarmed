@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api";
+import { chipText, renamedMoveBy } from "../newTask";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
@@ -9,12 +10,20 @@ interface Draft {
     /** The prompt being changed; `null` for a new one. */
     editing: string | null;
     name: string;
+    label: string;
     text: string;
 }
 
-const NEW: Draft = { editing: null, name: "", text: "" };
+const NEW: Draft = { editing: null, name: "", label: "", text: "" };
 
-/** Prompts kept to be sent again: typed `/name` in a message box puts one in. */
+/** How long a label may be, as the core takes it: a few words, for a chip. */
+const LABEL_CHARS = 40;
+
+/**
+ * Prompts kept to be sent again: typed `/name` in a message box puts one in. They stand in the
+ * order they are kept in, which the arrows change: New task offers the first few as chips, each
+ * by its label or else by `/name`.
+ */
 export function TemplatesSettings() {
     const words = useWords();
     const templates = useStore((state) => state.templates);
@@ -23,11 +32,15 @@ export function TemplatesSettings() {
     const [draft, setDraft] = useState<Draft | null>(null);
 
     const save = async (saved: Draft) => {
+        const name = saved.name.trim();
         try {
-            let now = await api.templateSave(saved.name.trim(), saved.text);
-            // Saved under a new name, the old one goes: it was renamed, not copied.
-            if (saved.editing !== null && saved.editing !== saved.name.trim()) {
+            let now = await api.templateSave(name, saved.text, saved.label);
+            // Saved under a new name, the old one goes: it was renamed, not copied, and it moves
+            // back to where it stood.
+            if (saved.editing !== null && saved.editing !== name) {
                 now = await api.templateRemove(saved.editing);
+                const by = renamedMoveBy(templates, now, saved.editing, name);
+                now = by === 0 ? now : await api.templateMove(name, by);
             }
             setTemplates(now);
             setDraft(null);
@@ -35,6 +48,8 @@ export function TemplatesSettings() {
             report(error);
         }
     };
+    const move = (name: string, by: -1 | 1) =>
+        api.templateMove(name, by).then(setTemplates).catch(report);
     const remove = (name: string) =>
         api
             .templateRemove(name)
@@ -48,21 +63,50 @@ export function TemplatesSettings() {
             <p className="settings-hint">
                 Prompts you send often, kept under a name. Type / and the name in any message box to
                 put one in, whatever the agent. Write {"{{something}}"} where a prompt has a place
-                to fill in: the first one is selected, ready to type over.
+                to fill in: the first one is selected, ready to type over. New task offers the first
+                few, in the order they stand here, under its box, each by its label or else its
+                name.
             </p>
-            {templates.map((template) => (
+            {templates.map((template, at) => (
                 <div key={template.name} className="settings-row">
                     <div>
-                        <p className="settings-label mono">/{template.name}</p>
+                        <p className="settings-label">
+                            <span className="mono">/{template.name}</span>
+                            {template.label.trim() !== "" && <> · {chipText(template)}</>}
+                        </p>
                         <p className="settings-hint template-preview">{template.text}</p>
                     </div>
-                    <button
-                        type="button"
-                        className="button"
-                        onClick={() => setDraft({ editing: template.name, ...template })}
-                    >
-                        Edit
-                    </button>
+                    <span className="action-row-buttons">
+                        <span className="status-piece-moves">
+                            <button
+                                type="button"
+                                className="status-piece-move"
+                                aria-label={`Move ${template.name} earlier`}
+                                title="Earlier"
+                                disabled={at === 0}
+                                onClick={() => void move(template.name, -1)}
+                            >
+                                ↑
+                            </button>
+                            <button
+                                type="button"
+                                className="status-piece-move"
+                                aria-label={`Move ${template.name} later`}
+                                title="Later"
+                                disabled={at === templates.length - 1}
+                                onClick={() => void move(template.name, 1)}
+                            >
+                                ↓
+                            </button>
+                        </span>
+                        <button
+                            type="button"
+                            className="button"
+                            onClick={() => setDraft({ editing: template.name, ...template })}
+                        >
+                            Edit
+                        </button>
+                    </span>
                 </div>
             ))}
             {draft ? (
@@ -112,6 +156,20 @@ function TemplateForm({ draft, onChange, onSave, onRemove, onCancel }: FormProps
                     required
                     value={draft.name}
                     onChange={(event) => onChange({ ...draft, name: event.target.value })}
+                />
+            </label>
+            <label>
+                <span className="settings-label">Label</span>
+                <span className="settings-hint">
+                    A few words New task&apos;s chip shows in place of /name. It can be left empty.
+                </span>
+                <input
+                    className="key-input"
+                    aria-label={`Label of the ${words.terms.prompt}`}
+                    placeholder="Review this change"
+                    maxLength={LABEL_CHARS}
+                    value={draft.label}
+                    onChange={(event) => onChange({ ...draft, label: event.target.value })}
                 />
             </label>
             <label>
