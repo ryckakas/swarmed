@@ -275,8 +275,9 @@ impl Core {
     }
 
     /// The pull request of the branch a task's worktree is on: as last read, if that was of
-    /// this branch, else read now.
-    async fn pull_known(&self, gh: &Path, task: &Task) -> Result<Pull> {
+    /// this branch, else read now. Also what a failed check reported is read of
+    /// (`check_summaries.rs`).
+    pub(crate) async fn pull_known(&self, gh: &Path, task: &Task) -> Result<Pull> {
         let branch = git::current_branch(&task.worktree_path).await?;
         let kept = self
             .pull_kept(task.id)?

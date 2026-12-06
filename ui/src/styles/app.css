@@ -766,6 +766,21 @@ code {
     font-size: var(--text-sm);
 }
 
+/* What a failed check reported, a line each under what failed: anyone's text, drawn as text. */
+.pull-failure-report {
+    font-size: var(--text-sm);
+}
+
+.pull-failure-report-names {
+    color: var(--muted);
+}
+
+/* Said while what failed checks reported is read: what was read stays as it is. */
+.pull-failure-reading {
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
 .pull-failure-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1238,6 +1253,23 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* A failed check's name with what it reported under it, cut to the row. */
+.pull-check-reported {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    padding: var(--space-1) 0;
+}
+
+.pull-check-report {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
 }
 
 .pull-check-outcome {

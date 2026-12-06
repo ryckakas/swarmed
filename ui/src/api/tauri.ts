@@ -18,6 +18,7 @@ import type {
     BrowserSetup,
     BrowserState,
     BuiltinMcpView,
+    Check,
     Cleaned,
     Cleanup,
     CleanupRun,
@@ -223,6 +224,8 @@ export const tauriApi: Api = {
         invoke<Pull>("task_pull_create", { project, name, draft, asDraft }),
     taskPull: (project, name) => invoke<Pull | null>("task_pull", { project, name }),
     taskPullFailure: (project, name) => invoke<string>("task_pull_failure", { project, name }),
+    taskPullCheckSummaries: (project, name) =>
+        invoke<Check[]>("task_pull_check_summaries", { project, name }),
     taskPullOpen: (project, name, check) =>
         invoke<void>("task_pull_open", { project, name, check }),
     projectIssues: (project, filter) => invoke<IssueList>("project_issues", { project, filter }),

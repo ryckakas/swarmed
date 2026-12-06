@@ -167,7 +167,9 @@ import type {
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
 //   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`): the
-//   card tags each check a rule requires, and the merge dialog names them. Its
+//   card tags each check a rule requires, and the merge dialog names them. Once it failed, the
+//   card reads what it reported for a moment and then says it under what failed and on its row
+//   (`sampleSummaries`). Its
 //   merge dialog asks for a review from a list of sample people; GitHub refuses `pat-ext`,
 //   who is no collaborator, in its words. Its
 //   first message holds an address, a code span and two paths, one in the worktree that opens
@@ -2422,6 +2424,28 @@ function withFailedCheck(pull: Pull): Pull {
     return { ...pull, checks: pull.checks.map(failed) };
 }
 
+/** How long reading what the sample's failed checks reported takes, so the card says it reads. */
+const SUMMARIES_READ_IN = 1200;
+
+/**
+ * The sample pull request's failed checks, each with what it reported, as the core reads it from
+ * their check runs: the failing check's test report; another with an address, the line GitHub
+ * gives a job whose step exited; one without, nothing.
+ */
+function sampleSummaries(pull: Pull): Check[] {
+    const failed = pull.checks.filter((check) => check.outcome === "failed");
+    return failed.map((check) => {
+        if (check.url === null) {
+            return check;
+        }
+        const summary =
+            check.name === FAILING_CHECK
+                ? "2 of 148 tests failed in auth/session.test.ts"
+                : "Process completed with exit code 1.";
+        return { ...check, summary };
+    });
+}
+
 /** What the core puts into the message box for a task's failed checks, with a sample log. */
 function sampleFailure(pull: Pull): string {
     const failed = pull.checks.filter((check) => check.outcome === "failed");
@@ -2844,6 +2868,16 @@ class MockAgent {
             throw new Error(`\`${name}\` has no pull request`);
         }
         return sampleFailure(pull);
+    }
+
+    /** What a task's failed checks reported, read a moment after it is asked, as from GitHub. */
+    async pullCheckSummaries(name: string): Promise<Check[]> {
+        const pull = this.pullOf(name);
+        if (pull === null) {
+            throw new Error(`\`${name}\` has no pull request`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, SUMMARIES_READ_IN));
+        return sampleSummaries(pull);
     }
 
     /**
@@ -5030,6 +5064,7 @@ export function createMockApi(): Api {
         taskPullCreate: async () => agent.pullOpened(),
         taskPull: async (_project, name) => agent.pullOf(name),
         taskPullFailure: async (_project, name) => agent.pullFailure(name),
+        taskPullCheckSummaries: (_project, name) => agent.pullCheckSummaries(name),
         taskPullOpen: async () => undefined,
         ...mergeApi(agent),
         taskChanges: sampleChanges,

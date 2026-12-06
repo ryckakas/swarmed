@@ -23,6 +23,7 @@ mod browser;
 mod builtin_mcp;
 mod changes;
 mod chats;
+mod check_summaries;
 mod checkpoints;
 mod cleanup;
 mod clone;

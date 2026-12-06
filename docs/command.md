@@ -44,6 +44,7 @@ swarmed task push shop fix-login
 swarmed task switch shop fix-login                    # back to its own branch, or to one named
 swarmed task pr shop fix-login                        # through your own gh
 swarmed task pull shop fix-login --follow             # its checks, reviews and merge as they come
+swarmed task pull shop fix-login --summaries          # what each failed check reported
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
 swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers

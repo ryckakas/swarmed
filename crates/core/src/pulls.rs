@@ -9,6 +9,9 @@
 //! merge dialog, a merge, a review asked for), by `gh pr checks --required` beside
 //! `gh pr view`, never on the follower's timer. The follower's readings keep what was read
 //! (`following.rs`), and a check not read yet says nothing either way ([`Check::required`]).
+//!
+//! What a failed check reported is never in a reading either: it is read apart, when the user
+//! looks at the failure (`check_summaries.rs`, [`Check::summary`]).
 
 use std::path::Path;
 use std::time::Duration;
@@ -79,6 +82,12 @@ pub struct Check {
     /// while that was not read. Absent from what was kept before this.
     #[serde(default)]
     pub required: Option<bool>,
+    /// What a failed one reported, in one line of plain text: read only when the user looks at
+    /// the failure (`check_summaries.rs`), never by a reading of the pull request, so it is
+    /// never kept with it. Whoever runs CI on the repository writes it: it is drawn as text,
+    /// never as Markdown, and never handed to an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
 }
 
 /// The pull request of a task's branch.
@@ -234,6 +243,8 @@ fn check(raw: RawCheck) -> Check {
         url: (!url.is_empty()).then_some(url),
         // Not in what `gh pr view` prints: read on demand ([`view_on_demand`]).
         required: None,
+        // Read only when the user looks at a failure (`check_summaries.rs`).
+        summary: None,
     }
 }
 

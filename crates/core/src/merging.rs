@@ -479,6 +479,7 @@ mod tests {
             outcome: *outcome,
             url: None,
             required: None,
+            summary: None,
         };
         Pull {
             number: 142,

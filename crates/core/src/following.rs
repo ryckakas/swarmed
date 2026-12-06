@@ -86,8 +86,9 @@ const LISTED: &str = "100";
 /// What `gh pr view` says of a branch without a pull request, which is no failure.
 const NO_PULL: &str = "no pull requests found";
 
-/// How many failed checks' logs a message about them holds, at most.
-const MAX_LOGS: usize = 5;
+/// How many failed checks' logs a message about them holds, at most; and how many failed
+/// checks' summaries are read at once (`check_summaries.rs`).
+pub(crate) const MAX_LOGS: usize = 5;
 
 /// How many of the last lines of a failed step's log a message holds.
 const LOG_LINES: usize = 150;
@@ -574,8 +575,9 @@ fn seen_from(text: &str) -> Option<Seen> {
     serde_json::from_str(text).ok()
 }
 
-/// The run and job of a GitHub Actions job, from the address of its details.
-fn actions_job(url: &str) -> Option<(&str, &str)> {
+/// The run and job of a GitHub Actions job, from the address of its details. The job's id is
+/// its check run's too.
+pub(crate) fn actions_job(url: &str) -> Option<(&str, &str)> {
     let (_, rest) = url.split_once("/actions/runs/")?;
     let (run, rest) = rest.split_once("/job/")?;
     let job = rest.split(['/', '?', '#']).next()?;
@@ -584,7 +586,7 @@ fn actions_job(url: &str) -> Option<(&str, &str)> {
 }
 
 /// `line` without the escape sequences that colour a terminal's output.
-fn plain(line: &str) -> String {
+pub(crate) fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {
@@ -1063,6 +1065,7 @@ mod tests {
             outcome,
             url: None,
             required: None,
+            summary: None,
         }
     }
 
