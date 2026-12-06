@@ -4463,25 +4463,46 @@ function actionsApi(): Pick<Api, "actions" | "actionSave" | "actionMove" | "acti
     };
 }
 
-/** Kept prompts, held in memory, starting with two samples. */
-function templatesApi(): Pick<Api, "templates" | "templateSave" | "templateRemove"> {
+/** Kept prompts, held in memory in the order they are kept in, starting with two samples. */
+function templatesApi(): Pick<
+    Api,
+    "templates" | "templateSave" | "templateMove" | "templateRemove"
+> {
     let kept: Template[] = [
-        { name: "explain", text: "Explain how {{what}} works, briefly, with the files involved." },
         {
             name: "review",
+            label: "Review this strain",
             text: "Review the changes in this worktree for bugs. Do not change anything.",
         },
+        {
+            name: "explain",
+            label: "",
+            text: "Explain how {{what}} works, briefly, with the files involved.",
+        },
     ];
-    const sorted = () => [...kept].sort((a, b) => a.name.localeCompare(b.name));
+    const listed = () => [...kept];
     return {
-        templates: async () => sorted(),
-        templateSave: async (name, text) => {
-            kept = [...kept.filter((one) => one.name !== name), { name, text }];
-            return sorted();
+        templates: async () => listed(),
+        templateSave: async (name, text, label) => {
+            const saved = { name, label: label.trim(), text: text.trim() };
+            const at = kept.findIndex((one) => one.name === name);
+            kept = at < 0 ? [...kept, saved] : kept.map((one, i) => (i === at ? saved : one));
+            return listed();
+        },
+        templateMove: async (name, by) => {
+            const at = kept.findIndex((one) => one.name === name);
+            const moving = kept[at];
+            if (moving === undefined) {
+                throw new Error(`there is no prompt \`${name}\``);
+            }
+            const to = Math.min(Math.max(at + by, 0), kept.length - 1);
+            const rest = kept.filter((one) => one.name !== name);
+            kept = [...rest.slice(0, to), moving, ...rest.slice(to)];
+            return listed();
         },
         templateRemove: async (name) => {
             kept = kept.filter((one) => one.name !== name);
-            return sorted();
+            return listed();
         },
     };
 }

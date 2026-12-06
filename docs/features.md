@@ -211,7 +211,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   boss each level, with arrows or WASD to move, Space to fire and P to pause. It pauses by itself
   when you fold it, type in the box or leave New task, and goes on only when you say so.
 - **Your own setup.** The terminal and the status line, buttons that send a prompt or run a
-  command, saved prompts (after a `/`, and as chips under New task's box), rules for every agent,
+  command, saved prompts (after a `/`, and as chips under New task's box, the first few in the
+  order you keep them in, each by a label of your own or its name), rules for every agent,
   notes on a repository and a task, and keyboard shortcuts. See
   [Settings](configuration.md#settings).
 - **By hand, in files, or by an agent.** Change them in the app, in their files or with

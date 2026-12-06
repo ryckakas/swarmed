@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 
 use crate::config::ProjectConfig;
 use crate::error::{Error, Result};
-use crate::{Core, Settings, agents, environments, layouts, mcp_own, stylesheet};
+use crate::{Core, Settings, agents, environments, layouts, mcp_own, stylesheet, templates};
 
 /// What could not be understood, each said for the user.
 pub(crate) type Problems = Vec<String>;
@@ -73,7 +73,7 @@ pub(crate) fn unknown_said(key: &str) -> String {
 
 /// `value` read as `T`, leaving out what `T` has no place for, at any depth: each key left out
 /// is said, by where it stands under `at`. A value `T` cannot take is the error, in words.
-fn read_as<T: DeserializeOwned>(
+pub(crate) fn read_as<T: DeserializeOwned>(
     value: toml::Value,
     at: &str,
 ) -> std::result::Result<(T, Problems), String> {
@@ -140,7 +140,8 @@ pub(crate) fn entries_at<T: DeserializeOwned>(
 impl Core {
     /// What of Swarmed's configuration could not be understood, each said for the user and led
     /// by the file it is in: the settings, the agents, the MCP servers set up here, the skills
-    /// kept back, the custom layout, and each repository's configuration and environments.
+    /// kept back, the custom layout, the stylesheet, the saved prompts, and each repository's
+    /// configuration and environments.
     /// What was understood is in use; none of this stops the app. Empty when all of it was
     /// understood.
     pub fn config_problems(&self) -> Result<Vec<String>> {
@@ -175,6 +176,10 @@ impl Core {
         add(
             &paths.stylesheet(),
             stylesheet::problems_in(&paths.stylesheet()),
+        );
+        add(
+            &paths.templates(),
+            templates::problems_in(&paths.templates())?,
         );
         for project in self.projects()? {
             let config = paths.project_config(&project.name);

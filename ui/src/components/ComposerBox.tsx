@@ -506,14 +506,14 @@ function useSlashMenu(
     // The text Esc was pressed on; the list stays away until the text changes.
     const [dismissed, setDismissed] = useState<string | null>(null);
     const query = dismissed === value ? null : slashQuery(value);
-    const kept = new Map(templates.map((template) => [template.name, template.text]));
+    const kept = new Map(templates.map((template) => [template.name, template]));
     // The user's own prompts stand beside the agent's commands; one of the same name wins.
     const names = commands.map((command) => command.name);
     const matches = query === null ? [] : slashMatches(query, [...kept.keys(), ...names]);
     const current = Math.min(active, Math.max(matches.length - 1, 0));
     const choose = (name: string) => {
         setActive(0);
-        const text = kept.get(name);
+        const text = kept.get(name)?.text;
         if (text === undefined) {
             onChange(withCommand(name));
         } else {
@@ -549,10 +549,16 @@ function useSlashMenu(
         onKeyDown,
         /** Keeps the list away from `text` until the text changes, as Esc does. */
         dismiss: setDismissed,
-        /** What the list says beside a name: that it is the user's own, or what Swarmed does. */
-        kind: (name: string) =>
-            kept.has(name)
-                ? `your ${words.terms.prompt}`
-                : kindLabel(commands.find((command) => command.name === name)),
+        /**
+         * What the list says beside a name: the label of the user's own prompt, that it is the
+         * user's own when it has none, or what Swarmed does.
+         */
+        kind: (name: string) => {
+            const own = kept.get(name);
+            if (own === undefined) {
+                return kindLabel(commands.find((command) => command.name === name));
+            }
+            return own.label.trim() || `your ${words.terms.prompt}`;
+        },
     };
 }

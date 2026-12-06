@@ -8,13 +8,33 @@ import { uncapitalized, type Words } from "./wording";
 /** How many saved prompts stand under the box before "More…" shows the rest. */
 export const PROMPTS_SHOWN = 4;
 
-/** The saved prompts offered as chips: the first few, or every one once more were asked for. */
+/**
+ * The saved prompts offered as chips: the first few in the order the user keeps them in, or every
+ * one once more were asked for.
+ */
 export function promptsShown(
     templates: Template[],
     all: boolean,
 ): { shown: Template[]; more: number } {
     const shown = all ? templates : templates.slice(0, PROMPTS_SHOWN);
     return { shown, more: templates.length - shown.length };
+}
+
+/** What a saved prompt's chip says: its label, or `/name` when it has none. */
+export function chipText(template: Template): string {
+    const label = template.label.trim();
+    return label === "" ? `/${template.name}` : label;
+}
+
+/**
+ * How many places a prompt renamed from `from` to `to` moves back to stand where it stood in
+ * `before`, now that `now` holds it as saved anew, last; 0 when it is where it was or was new.
+ * Its chip keeps its place.
+ */
+export function renamedMoveBy(before: Template[], now: Template[], from: string, to: string) {
+    const was = before.findIndex((template) => template.name === from);
+    const is = now.findIndex((template) => template.name === to);
+    return was < 0 || is < 0 ? 0 : was - is;
 }
 
 /**

@@ -5,7 +5,7 @@ import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { type PlacedSession, pickUpSessions } from "../inbox";
 import { FIRST_FILTER, issueCount } from "../issues";
-import { newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
+import { chipText, newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
@@ -17,9 +17,10 @@ import { StatusMark, useStatusLabel } from "./StatusMark";
 const LISTED = 3;
 
 /**
- * The user's saved prompts under the box, each a chip by its name: choosing one puts it in the
- * box as the `/` list would, its first place to fill in selected. The first few stand there;
- * "More…" shows the rest. Nothing while none is saved.
+ * The user's saved prompts under the box, each a chip by its label or else its name: choosing one
+ * puts it in the box as the `/` list would, its first place to fill in selected. The first few,
+ * in the order the user keeps them in, stand there; "More…" shows the rest. Nothing while none is
+ * saved.
  */
 export function PromptChips(props: { templates: Template[]; onChoose(text: string): void }) {
     const words = useWords();
@@ -36,11 +37,15 @@ export function PromptChips(props: { templates: Template[]; onChoose(text: strin
                 <button
                     key={template.name}
                     type="button"
-                    className="prompt-chip"
-                    title={`Puts it in the box: ${template.text}`}
+                    className={
+                        template.label.trim() === ""
+                            ? "prompt-chip"
+                            : "prompt-chip prompt-chip-labelled"
+                    }
+                    title={`/${template.name} puts it in the box: ${template.text}`}
                     onClick={() => props.onChoose(template.text)}
                 >
-                    /{template.name}
+                    {chipText(template)}
                 </button>
             ))}
             {props.templates.length > PROMPTS_SHOWN && (

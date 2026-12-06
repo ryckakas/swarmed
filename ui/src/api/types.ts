@@ -570,6 +570,8 @@ export interface Action {
 /** A prompt kept to be sent again. `{{something}}` in its text marks a place to fill in. */
 export interface Template {
     name: string;
+    /** What New task's chip says in place of `/name`: a few words. Empty for none. */
+    label: string;
     text: string;
 }
 

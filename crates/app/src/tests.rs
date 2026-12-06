@@ -2903,21 +2903,28 @@ fn the_ui_cannot_hand_on_a_conversation_in_which_nothing_was_said() {
 }
 
 #[test]
-fn the_ui_can_keep_a_prompt_and_drop_it() {
+fn the_ui_can_keep_a_prompt_move_it_and_drop_it() {
     let app = app();
     assert_eq!(app.ok("templates", json!({})), json!([]));
     let kept = app.ok(
         "template_save",
-        json!({ "name": "review", "text": "Review {{file}}." }),
+        json!({ "name": "review", "text": "Review {{file}}.", "label": "Review this" }),
     );
     assert_eq!(
         kept,
-        json!([{ "name": "review", "text": "Review {{file}}." }])
+        json!([{ "name": "review", "label": "Review this", "text": "Review {{file}}." }])
     );
     assert_eq!(app.ok("templates", json!({})), kept);
+    app.ok(
+        "template_save",
+        json!({ "name": "explain", "text": "Explain it.", "label": "" }),
+    );
+    let moved = app.ok("template_move", json!({ "name": "explain", "by": -1 }));
+    assert_eq!(moved[0]["name"], "explain");
+    assert_eq!(moved[0]["label"], "");
     assert_eq!(
         app.ok("template_remove", json!({ "name": "review" })),
-        json!([])
+        json!([{ "name": "explain", "label": "", "text": "Explain it." }])
     );
 }
 

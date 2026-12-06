@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Template } from "./api/types";
-import { newTaskKeys, PROMPTS_SHOWN, promptsShown, withChosenPrompt } from "./newTask";
+import {
+    chipText,
+    newTaskKeys,
+    PROMPTS_SHOWN,
+    promptsShown,
+    renamedMoveBy,
+    withChosenPrompt,
+} from "./newTask";
 import { firstPlaceholder } from "./slash";
 import { wordsFor } from "./wording";
 
-const template = (name: string, text: string): Template => ({ name, text });
+const template = (name: string, text: string, label = ""): Template => ({ name, label, text });
 const TEMPLATES = [
     template("explain", "Explain how {{what}} works."),
     template("review", "Review the changes for bugs."),
@@ -22,6 +29,29 @@ describe("promptsShown", () => {
     it("shows every one once asked to", () => {
         expect(promptsShown(many, true)).toEqual({ shown: many, more: 0 });
         expect(promptsShown(TEMPLATES, false)).toEqual({ shown: TEMPLATES, more: 0 });
+    });
+});
+
+describe("chipText", () => {
+    it("says the label, or the name after a slash when there is none", () => {
+        expect(chipText(template("review", "x", "Review this strain"))).toBe("Review this strain");
+        expect(chipText(template("review", "x"))).toBe("/review");
+        expect(chipText(template("review", "x", "   "))).toBe("/review");
+    });
+});
+
+describe("renamedMoveBy", () => {
+    const names = (...all: string[]) => all.map((name) => template(name, "x"));
+
+    it("moves a renamed prompt back to where it stood", () => {
+        const before = names("a", "b", "c");
+        expect(renamedMoveBy(before, names("a", "c", "bee"), "b", "bee")).toBe(-1);
+        expect(renamedMoveBy(before, names("b", "c", "ay"), "a", "ay")).toBe(-2);
+    });
+
+    it("leaves one that was last, or new, where it is", () => {
+        expect(renamedMoveBy(names("a", "b"), names("a", "bee"), "b", "bee")).toBe(0);
+        expect(renamedMoveBy(names("a"), names("a", "b"), "missing", "b")).toBe(0);
     });
 });
 

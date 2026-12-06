@@ -763,14 +763,22 @@ pub(crate) fn templates(core: CoreState<'_>) -> Command<Vec<Template>> {
     Ok(core.templates()?)
 }
 
-/// Keeps a prompt, in place of the one of that name if there is one.
+/// Keeps a prompt, in place of the one of that name if there is one, with its label; an empty
+/// one is none.
 #[tauri::command]
 pub(crate) fn template_save(
     core: CoreState<'_>,
     name: String,
     text: String,
+    label: String,
 ) -> Command<Vec<Template>> {
-    Ok(core.template_save(&name, &text)?)
+    Ok(core.template_save(&name, &text, Some(&label))?)
+}
+
+/// Moves a kept prompt `by` places among the others, earlier for a negative number.
+#[tauri::command]
+pub(crate) fn template_move(core: CoreState<'_>, name: String, by: i32) -> Command<Vec<Template>> {
+    Ok(core.template_move(&name, by)?)
 }
 
 /// Drops a kept prompt.
