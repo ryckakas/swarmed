@@ -271,6 +271,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::task_push, commands::task_switch, commands::task_pull_draft, commands::task_pull_create,
         commands::task_pull, commands::task_pull_failure, commands::task_pull_open,
         commands::project_merge_rules, commands::task_pull_merge, commands::task_pull_auto_merge_off,
+        commands::task_pull_reviewers, commands::task_pull_ask_review,
         commands::project_issues, commands::project_issue, commands::task_issue,
         commands::project_review_list, commands::project_review_pull,
         commands::project_review_head, commands::project_review_send,

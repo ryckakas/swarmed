@@ -292,12 +292,13 @@ pub(crate) fn gh_words(said: &str) -> String {
     kept.join("\n").trim().to_string()
 }
 
-fn refused(why: impl Into<String>) -> Error {
+/// A refusal about a task's pull request, saying why.
+pub(crate) fn refused(why: impl Into<String>) -> Error {
     Error::Pull(why.into())
 }
 
 /// The user's `gh`, or why there is none.
-fn gh_in(tool_dirs: &[PathBuf]) -> Result<PathBuf> {
+pub(crate) fn gh_in(tool_dirs: &[PathBuf]) -> Result<PathBuf> {
     find_program("gh", tool_dirs)
         .ok_or_else(|| refused("the GitHub CLI `gh` is not installed: https://cli.github.com"))
 }
@@ -431,12 +432,11 @@ impl Core {
     }
 
     /// The pull request of the branch a task's worktree is on, read now and taken in.
-    async fn pull_now(&self, gh: &Path, task: &Task) -> Result<Pull> {
+    pub(crate) async fn pull_now(&self, gh: &Path, task: &Task) -> Result<Pull> {
         let worktree = &task.worktree_path;
         let branch = git::current_branch(worktree).await?;
-        let branch = branch.ok_or_else(|| {
-            refused("this worktree is on no branch, which has no pull request to merge")
-        })?;
+        let branch = branch
+            .ok_or_else(|| refused("this worktree is on no branch, so it has no pull request"))?;
         let printed = ask_gh(gh, worktree, &["pr", "view", &branch, "--json", FIELDS]).await;
         let reading = parse(&printed.map_err(|GhFailed(said)| refused(gh_words(&said)))?)?;
         let read = reading.pull.clone();
@@ -448,9 +448,9 @@ impl Core {
             .unwrap_or(read))
     }
 
-    /// Pull request `number` read again after a merge and taken in, which records the merge
-    /// once; nothing if `gh` gives no answer.
-    async fn pull_again(&self, gh: &Path, task: &Task, number: u64) -> Option<Pull> {
+    /// Pull request `number` read again after a merge or a reviewer asked for, and taken in,
+    /// which records a merge once; nothing if `gh` gives no answer.
+    pub(crate) async fn pull_again(&self, gh: &Path, task: &Task, number: u64) -> Option<Pull> {
         let number = number.to_string();
         let args = ["pr", "view", &number, "--json", FIELDS];
         let printed = ask_gh(gh, &task.worktree_path, &args).await.ok()?;

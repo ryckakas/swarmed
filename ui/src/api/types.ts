@@ -926,6 +926,26 @@ export interface MergeReport {
     pull: Pull | null;
 }
 
+/** Someone who can be asked to review a pull request. */
+export interface Reviewer {
+    /** Their GitHub login, which asking names. */
+    login: string;
+    /** The name they gave GitHub, if they gave one. */
+    name: string | null;
+    /** Whether GitHub suggests them for this pull request. */
+    suggested: boolean;
+    /** Whether they are asked already, and have not reviewed since. */
+    requested: boolean;
+}
+
+/** Who can be asked to review a pull request. */
+export interface ReviewerList {
+    /** GitHub's suggestions first, then the people the repository can assign, each once. */
+    people: Reviewer[];
+    /** Whether the repository can assign more people than were read: only the first hundred are. */
+    cut: boolean;
+}
+
 /** What changed on a task's pull request: who reviewed or commented, never what they wrote. */
 export type PullChange =
     | { kind: "checks_failed"; checks: string[] }

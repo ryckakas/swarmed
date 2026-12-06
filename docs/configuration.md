@@ -331,8 +331,14 @@ when the worktree leaves the branch.
 dialog shows the branch it goes from and into, the commit it is at, a row each for its checks, its
 review and its conflicts, and how GitHub's requirements stand (a branch behind its base, and checks
 no rule requires that did not pass, each on a row of its own), and offers the methods the
-repository allows, starting on the one you used there last. **Ask on GitHub** on the review's row
-opens the pull request on GitHub, to ask a reviewer there. You choose when: **When ready** turns on
+repository allows, starting on the one you used there last. **Ask for a review…** on the review's
+row, while no review approved it, lists who can be asked, read from GitHub only once you open it:
+GitHub's suggested reviewers first, then the people the repository can assign (the first hundred),
+without you and the pull request's author, each marked when GitHub suggests them or they are asked
+already. Type part of a login or a name to find one; choosing one asks them, as you, then reads the
+pull request again, and the row says whom you asked. If GitHub refuses, its own words are shown.
+The list always ends with opening the pull request on GitHub, to ask there, and lists people only:
+a team is asked for from the command line (`swarmed task review`). You choose when: **When ready** turns on
 GitHub's own auto-merge, which merges once the requirements are met, where the repository allows it
 (while it is on, a card says so and turns it off); **Now**, which waits while a check failed;
 **Now, although checks failed**, which merges anyway where no rule requires that check; and, if you
@@ -344,6 +350,8 @@ pull request read again. No branch is deleted; a merge queue is named as one.
 | --- | --- |
 | What the repository allows | once per repository while the app runs (`gh api graphql`: its merge methods, auto-merge, whether you administer it, your default method) |
 | A merge | `gh pr merge <number> --merge\|--squash\|--rebase --match-head-commit <commit>`, with `--admin` or `--auto` as chosen, then the pull request read once |
+| Who can review | each time you open **Ask for a review…** (`gh api graphql`: GitHub's suggested reviewers, the repository's assignable people, who is asked already, your login and the author's), after the pull request as last read, or read once if there is none |
+| Asking for a review | `gh pr edit <number> --add-reviewer <login>`, then the pull request read once |
 
 ## Issues
 

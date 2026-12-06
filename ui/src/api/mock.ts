@@ -166,6 +166,8 @@ import type {
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
 //   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
+//   merge dialog asks for a review from a list of sample people; GitHub refuses `pat-ext`,
+//   who is no collaborator, in its words. Its
 //   first message holds an address, a code span and two paths, one in the worktree that opens
 //   and one from home that does not. A session of it is at work, so a rewind there takes no
 //   files back (`mockRewind.ts`: a busy session is refused too).

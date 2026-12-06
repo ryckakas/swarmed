@@ -28,9 +28,9 @@ use swarmed_core::{
     MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
     PickedElement, Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview,
     QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
-    ReviewWork, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
-    SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task,
-    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
+    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
+    SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet,
+    Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
     TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -1288,6 +1288,27 @@ pub(crate) async fn task_pull_auto_merge_off(
     name: String,
 ) -> Command<MergeReport> {
     Ok(core.task_pull_auto_merge_off(&project, &name).await?)
+}
+
+/// Who can be asked to review a task's pull request, read now.
+#[tauri::command]
+pub(crate) async fn task_pull_reviewers(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<ReviewerList> {
+    Ok(core.task_pull_reviewers(&project, &name).await?)
+}
+
+/// Asks `login` to review a task's pull request, and gives it as read again after.
+#[tauri::command]
+pub(crate) async fn task_pull_ask_review(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    login: String,
+) -> Command<Option<Pull>> {
+    Ok(core.task_pull_ask_review(&project, &name, &login).await?)
 }
 
 /// Opens a task's pull request in the browser, or the details of one of its checks.

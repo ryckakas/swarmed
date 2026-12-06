@@ -56,6 +56,14 @@ notice adds its line under Unreleased.
   offers **Reopen and resume**, and why one is paused is worded in your chosen style, as is the
   line that says one was paused. `swarmed schedule list` and `swarmed watch list` say the same
   as before.
+- **Ask for a review from the merge dialog.** While a pull request waits for an approving
+  review, **Ask for a review…** on its review row lists who can be asked: GitHub's suggested
+  reviewers first, then the people the repository can assign, found by typing part of a login or
+  a name, and marked when they are suggested or asked already. Choosing one asks them through
+  your own `gh`, as you; the row then says whom you asked, and if GitHub refuses, its own words
+  are shown. The list is read only when you open it, and always ends with opening the pull
+  request on GitHub instead. `swarmed task review` does the same from the terminal, and can ask a
+  team (`org/team`).
 
 ### Changed
 

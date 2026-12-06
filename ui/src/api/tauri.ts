@@ -45,6 +45,7 @@ import type {
     PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewerList,
     ReviewList,
     ReviewSent,
     ReviewWork,
@@ -251,6 +252,10 @@ export const tauriApi: Api = {
         invoke<MergeReport>("task_pull_merge", { project, name, method, when, head }),
     taskPullAutoMergeOff: (project, name) =>
         invoke<MergeReport>("task_pull_auto_merge_off", { project, name }),
+    taskPullReviewers: (project, name) =>
+        invoke<ReviewerList>("task_pull_reviewers", { project, name }),
+    taskPullAskReview: (project, name, login) =>
+        invoke<Pull | null>("task_pull_ask_review", { project, name, login }),
     taskChanges: (project, name) => invoke<FileChange[]>("task_changes", { project, name }),
     taskDiff: (project, name, path) => invoke<FileDiff>("task_diff", { project, name, path }),
     sessionTurns: (id) => invoke<Turn[]>("session_turns", { id }),

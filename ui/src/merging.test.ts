@@ -4,6 +4,7 @@ import {
     asksForReview,
     autoMergeChoice,
     choiceGone,
+    githubRefusal,
     githubRefused,
     heldBack,
     mergeable,
@@ -266,5 +267,20 @@ describe("githubRefused", () => {
             githubRefused("#412 moved on since it was read: its head is abc1234 now.", 412),
         ).toBeNull();
         expect(githubRefused("#41 was not merged: no", 412)).toBeNull();
+    });
+});
+
+describe("githubRefusal", () => {
+    it("titles a refusal to merge and one to ask for a review, and leaves the core's alone", () => {
+        expect(githubRefusal("#412 was not merged: Base branch was modified.", 412)).toEqual({
+            title: "GitHub refused to merge",
+            said: "Base branch was modified.",
+        });
+        const review = "pat-ext was not asked to review #412: GraphQL: Not a collaborator.";
+        expect(githubRefusal(review, 412)).toEqual({
+            title: "GitHub refused to ask pat-ext for a review",
+            said: "GraphQL: Not a collaborator.",
+        });
+        expect(githubRefusal("#412 is merged already", 412)).toBeNull();
     });
 });

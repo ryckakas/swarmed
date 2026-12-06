@@ -56,6 +56,7 @@ import type {
     PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewerList,
     ReviewList,
     ReviewListKind,
     ReviewSent,
@@ -506,6 +507,16 @@ export interface Api {
     ): Promise<MergeReport>;
     /** Turns off the auto-merge of a task's pull request. */
     taskPullAutoMergeOff(project: string, name: string): Promise<MergeReport>;
+    /**
+     * Who can be asked to review a task's pull request: GitHub's suggestions first, then the
+     * people its repository can assign, without the user and its author. Asks GitHub now.
+     */
+    taskPullReviewers(project: string, name: string): Promise<ReviewerList>;
+    /**
+     * Asks `login` to review a task's pull request, through the user's own `gh`, and gives it as
+     * read again after, if it could be. Rejects with GitHub's refusal in its words.
+     */
+    taskPullAskReview(project: string, name: string, login: string): Promise<Pull | null>;
     taskChanges(project: string, name: string): Promise<FileChange[]>;
     /** One changed file's diff. */
     taskDiff(project: string, name: string, path: string): Promise<FileDiff>;
