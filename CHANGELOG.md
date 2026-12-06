@@ -77,6 +77,13 @@ notice adds its line under Unreleased.
   pull` ends a required check's line with `required`. It is read through your `gh` each time you
   read the pull request (opening the task's panel or the merge dialog, merging, asking for a
   review), never on a timer; until then a check says nothing either way.
+- **A failed check says what it reported.** Under "Test failed" on a task's pull request, and on
+  the failed check's row, Swarmed shows the line the check reported, such as "2 of 148 tests
+  failed in auth/session.test.ts": the check run's title or summary, else its first failure
+  annotation. Your `gh` reads it only when the panel shows the failure, once per commit, and
+  never on a timer; a line says so while it reads. It is shown as plain text, never kept, and
+  never sent to an agent: **Send to this session** puts in what it did before. A commit status
+  or another CI's check has none. `swarmed task pull --summaries` prints the same.
 
 ### Changed
 

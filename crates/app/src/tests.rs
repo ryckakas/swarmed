@@ -1264,6 +1264,10 @@ fn the_ui_can_ask_to_merge_a_tasks_pull_request_and_for_a_review() {
         .invoke("task_pull_ask_review", ask)
         .expect_err("no pull request");
     assert!(!asked.to_string().contains("invalid args"), "{asked}");
+    // What its failed checks reported: refused with nothing on GitHub to read it of.
+    let reported = app.invoke("task_pull_check_summaries", target.clone());
+    let reported = reported.expect_err("no pull request");
+    assert!(!reported.to_string().contains("invalid args"), "{reported}");
 }
 
 /// A task's files are listed folder by folder, and nothing above its worktree is.

@@ -305,7 +305,10 @@ wrote), a branch that conflicts with its base, a merge and a close. Each is one 
 conversation of the task you wrote to last, and a notification while you look elsewhere.
 Your own reviews and comments are not news to you. Where checks failed, **Send to this
 session** puts their names and the last 150 lines of each failed job's log
-(`gh run view --log-failed`) into the message box, for you to read and send. Anyone's pull
+(`gh run view --log-failed`) into the message box, for you to read and send. Under what
+failed, the task's panel says what each failed check reported, from its check run: its title or
+summary, else its first annotation at the failure level. That is read only once the panel shows
+the failure, shown as plain text, never kept, and never sent to an agent. Anyone's pull
 requests, yours included, are reviewed in a view of their own, which follows none of them:
 [Reviewing pull requests](#reviewing-pull-requests).
 
@@ -321,6 +324,7 @@ What it asks, and how often:
 | When `gh` fails, a rate limit included | asked again after 30 seconds, then twice as long each time, up to 10 minutes |
 | Your GitHub login | once, so that your own reviews are not news to you (`gh api user`) |
 | Which checks a rule requires | only beside a reading you ask for (opening a task's panel, the merge dialog, a merge, asking for a review): `gh pr checks <branch> --required`, at the same time as `gh pr view`. Never on a timer: the readings above keep what it said |
+| What a failed check reported | only when a task's panel shows a failure, once per head commit and failure while the app runs, or `swarmed task pull --summaries`, never on a timer: `gh api repos/<owner>/<name>/check-runs/<id>` for at most 5 failed checks, and its `/annotations` where its output says nothing. A commit status or another CI's check names no check run, and has none |
 
 Only the first Swarmed to arrive on the data directory asks; a second one shows what the first
 read. Opening a task's panel asks once for its pull request, and `swarmed task pull --follow`

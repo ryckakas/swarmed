@@ -21,7 +21,7 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     AccountUsage, Action, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
+    BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
     FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Guide, Issue,
     IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
@@ -1123,6 +1123,17 @@ pub(crate) async fn task_pull_failure(
     name: String,
 ) -> Command<String> {
     Ok(core.task_pull_failure(&project, &name).await?)
+}
+
+/// The failed checks of a task's pull request, each with what it reported where that could be
+/// read: asked when the window shows the failure, never on a timer.
+#[tauri::command]
+pub(crate) async fn task_pull_check_summaries(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Vec<Check>> {
+    Ok(core.task_pull_check_summaries(&project, &name).await?)
 }
 
 /// The issues of a repository that `filter` picks, or why none could be listed.

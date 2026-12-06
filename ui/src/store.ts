@@ -28,6 +28,13 @@ import type {
 import { problemOf } from "./branchPrefix";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
+import {
+    answerBelongs,
+    type CheckReports,
+    reportsAsked,
+    reportsRead,
+    reportsToAsk,
+} from "./checkReports";
 import { CLAUDE } from "./claude";
 import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
@@ -593,6 +600,22 @@ interface State {
     /** Asks again for a task's pull request. Not hearing back changes nothing. */
     loadPull(api: Api, project: string, task: string, taskId: number): Promise<void>;
     /**
+     * What each task's failed checks reported, by the task's id, as the window last asked the
+     * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
+     */
+    checkReports: Record<number, CheckReports>;
+    /**
+     * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked
+     * about at its head commit. Not hearing back says nothing more, and asks no more.
+     */
+    readCheckReports(
+        api: Api,
+        project: string,
+        task: string,
+        taskId: number,
+        pull: Pull,
+    ): Promise<void>;
+    /**
      * Puts a message about a task's failed checks, with the last lines of their logs, into
      * session `sessionId`'s message box after what is typed there, for the user to read and
      * send. Nothing is sent.
@@ -982,6 +1005,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
+        checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
         snoozing:
@@ -1820,6 +1844,9 @@ export const useStore = create<State>((set, get) => ({
             set((state) => ({ pulls: { ...state.pulls, [taskId]: pull } }));
         }
     },
+    checkReports: {},
+    readCheckReports: (api, project, task, taskId, pull) =>
+        readCheckReports(api, project, task, taskId, pull),
     draftFailure: async (api, project, task, sessionId) => {
         const message = await api.taskPullFailure(project, task);
         set((state) => {
@@ -2015,6 +2042,33 @@ const stylesheetAnswers = answersInOrder();
 const scheduleAnswers = answersInOrder();
 
 /** Keeps the schedules `answer` gives, unless an answer asked for later was kept before it. */
+/**
+ * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked about
+ * at its head commit, and keeps the answer only if nothing was asked for the task since.
+ */
+async function readCheckReports(
+    api: Api,
+    project: string,
+    task: string,
+    taskId: number,
+    pull: Pull,
+) {
+    const kept = useStore.getState().checkReports[taskId];
+    if (!reportsToAsk(pull, kept)) {
+        return;
+    }
+    const asked = reportsAsked(pull, kept);
+    const keep = (reports: CheckReports) =>
+        useStore.setState((state) => ({
+            checkReports: { ...state.checkReports, [taskId]: reports },
+        }));
+    keep(asked);
+    const checks = await api.taskPullCheckSummaries(project, task).catch(() => null);
+    if (answerBelongs(useStore.getState().checkReports[taskId], asked)) {
+        keep(reportsRead(asked, checks));
+    }
+}
+
 async function takeSchedules(answer: Promise<Schedule[]>) {
     const read = scheduleAnswers.ask();
     const schedules = await answer;

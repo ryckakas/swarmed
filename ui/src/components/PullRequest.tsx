@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { api } from "../api";
 import type { Check, Pull, Task } from "../api/types";
+import { type CheckReports, failureReports, NO_REPORTS } from "../checkReports";
 import { mergeable } from "../merging";
 import {
     checksSummary,
@@ -15,7 +16,7 @@ import {
 } from "../pulls";
 import { putAwayBesidePull } from "../putAway";
 import { useStore } from "../store";
-import { usePull, useReadPullOnce } from "../usePull";
+import { useCheckReports, usePull, useReadPullOnce } from "../usePull";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Checks, OutcomeIcon } from "./Checks";
@@ -80,14 +81,15 @@ const PULL_MARKS: Record<PullMark, ReactNode> = {
 
 /**
  * A task's pull request in the task panel: where it stands and what the reviewers decided, its
- * title, what failed with a way to put it into the message box of the session on screen, its
- * checks, and one row of what to do next: read its guide, merge it, put the task away. Opening
- * the panel asks for it once.
+ * title, what failed and what that reported with a way to put it into the message box of the
+ * session on screen, its checks, and one row of what to do next: read its guide, merge it, put
+ * the task away. Opening the panel asks for it once, and a failure it shows for what it reported.
  */
 export function PullSection({ project, task }: { project: string; task: Task }) {
     const words = useWords();
     useReadPullOnce(project, task);
     const pull = usePull(task);
+    const reports = useCheckReports(project, task, pull);
     const report = useStore((state) => state.report);
     const sessionId = useStore((state) => state.selectedSessionId);
     const [merging, setMerging] = useState<Pull | null>(null);
@@ -109,7 +111,7 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                 {pull.title}
             </button>
             {failed.length > 0 && (
-                <PullFailure failed={failed} onLog={(name) => void open(name)}>
+                <PullFailure failed={failed} reports={reports} onLog={(name) => void open(name)}>
                     {sessionId !== null && (
                         <SendFailure
                             project={project}
@@ -120,7 +122,12 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                     )}
                 </PullFailure>
             )}
-            <Checks pull={pull} summary={checksSummary(pull)} onOpen={(name) => void open(name)} />
+            <Checks
+                pull={pull}
+                summary={checksSummary(pull)}
+                reported={reports?.said ?? NO_REPORTS}
+                onOpen={(name) => void open(name)}
+            />
             <PullNotes pull={pull} />
             <PullActions
                 project={project}
@@ -278,18 +285,43 @@ export function SendFailure(props: {
     );
 }
 
+/**
+ * What the failed checks reported, a line each under what failed, and a line that says so while
+ * it is read: what was read stays as it is. Anyone's text, drawn as text only.
+ */
+function FailureReports({ failed, reports }: { failed: Check[]; reports: CheckReports }) {
+    const them = failed.length === 1 ? "it" : "they";
+    return (
+        <>
+            {failureReports(failed, reports.said).map((line) => (
+                <span key={line.said} className="pull-failure-report">
+                    {line.names && (
+                        <span className="pull-failure-report-names">{line.names}: </span>
+                    )}
+                    {line.said}
+                </span>
+            ))}
+            {reports.reading && (
+                <span className="pull-failure-reading">Reading what {them} reported…</span>
+            )}
+        </>
+    );
+}
+
 interface FailureProps {
     failed: Check[];
+    /** What they reported, as far as it was asked at this commit. */
+    reports: CheckReports | null;
     onLog(name: string): void;
     /** The way to hand the failure to the session on screen, where there is one. */
     children: ReactNode;
 }
 
 /**
- * What failed, set apart in clay above the checks, with the two things to do about it: hand it to
- * the agent, or read the log of the first that failed.
+ * What failed, set apart in clay above the checks, with what it reported under it, and the two
+ * things to do about it: hand it to the agent, or read the log of the first that failed.
  */
-function PullFailure({ failed, onLog, children }: FailureProps) {
+function PullFailure({ failed, reports, onLog, children }: FailureProps) {
     const [first] = failed;
     if (!first) {
         return null;
@@ -304,6 +336,7 @@ function PullFailure({ failed, onLog, children }: FailureProps) {
                 <span className="pull-failure-words">
                     <strong>{failureSaid(failed)}</strong>
                     {more && <span className="pull-failure-names">{more}</span>}
+                    {reports && <FailureReports failed={failed} reports={reports} />}
                 </span>
             </p>
             <div className="pull-failure-actions">

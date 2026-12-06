@@ -15,6 +15,7 @@ import type {
     BrowserSetup,
     BrowserState,
     BuiltinMcpView,
+    Check,
     Cleaned,
     Cleanup,
     CleanupKind,
@@ -436,6 +437,12 @@ export interface Api {
      * read and send to an agent. Refused when none failed.
      */
     taskPullFailure(project: string, name: string): Promise<string>;
+    /**
+     * The failed checks of a task's pull request as last read, each with what it reported where
+     * that could be read (`summary`), through the user's own `gh`. Asked when the window shows a
+     * failure, never on a timer; never kept, never told to an agent.
+     */
+    taskPullCheckSummaries(project: string, name: string): Promise<Check[]>;
     /** Opens a task's pull request in the browser, or the details of its check `check`. */
     taskPullOpen(project: string, name: string, check: string | null): Promise<void>;
     /**

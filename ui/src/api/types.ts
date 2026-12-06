@@ -871,6 +871,12 @@ export interface Check {
      * not read, which says nothing either way.
      */
     required: boolean | null;
+    /**
+     * What a failed one reported, in one line of plain text, from its check run: only in what
+     * `taskPullCheckSummaries` answers, never in a pull request as read. Whoever runs CI on the
+     * repository writes it: drawn as text only, never as Markdown or HTML.
+     */
+    summary?: string;
 }
 
 /** The pull request of a task's branch, as the GitHub CLI reports it. */
