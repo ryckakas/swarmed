@@ -54,16 +54,23 @@ export function branchChoiceList(
 }
 
 /**
- * The base a new branch is most often made from. While the branches are read, the branch chip
- * draws a skeleton as wide as this name in its place, so that the chip keeps its width, and the
- * pickers beside it their lines, when the base comes; only a base of another length moves them.
+ * The longest base the branch chip of the new-task view shows whole. Whatever the chip shows of
+ * a branch (the base, a branch chosen, or a skeleton while the branches are read) takes this
+ * name's room exactly (`BRANCH_ROOM`): the chip then keeps its width, and the pickers beside it
+ * their lines, whatever base comes and whatever is chosen. `origin/main` leaves some of the room
+ * empty; a longer name, such as `origin/develop`, is cut short with an ellipsis, and read whole
+ * in the chip's title and its accessible name, as in the list.
  */
-export const BASE_STAND_IN = "origin/main";
+export const BRANCH_FITS = "origin/master";
+
+/** How wide the branch chip draws its branch: `BRANCH_FITS`, in `ch` of the chip's mono font. */
+export const BRANCH_ROOM = `${BRANCH_FITS.length}ch`;
 
 /**
  * What the branch chip of the new-task view shows of the choice `value`: a quiet word for what
- * it is, then the branch. A new branch, `newBranch`, is said as made from `base`, which is
- * `null` while the branches are read: so is the name then, drawn as a skeleton (`BASE_STAND_IN`).
+ * it is, then the branch, in its room (`BRANCH_ROOM`). A new branch, `newBranch`, is said as made
+ * from `base`, which is `null` while the branches are read: so is the name then, drawn as a
+ * skeleton that fills the same room.
  */
 export function branchShown(
     value: string,

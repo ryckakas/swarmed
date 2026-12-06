@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
 import type { Project } from "./api/types";
 import {
+    BRANCH_FITS,
+    BRANCH_ROOM,
     branchAsked,
     branchChoiceList,
     branchesRead,
@@ -176,5 +178,18 @@ describe("branchShown", () => {
             prefix: "New branch from",
             name: null,
         });
+    });
+});
+
+describe("BRANCH_ROOM", () => {
+    it("holds origin/master whole, in the chip's mono font, whatever the chip shows", () => {
+        expect(BRANCH_FITS).toBe("origin/master");
+        expect(BRANCH_ROOM).toBe("13ch");
+    });
+
+    it("leaves origin/main room to spare and cuts origin/develop short", () => {
+        const room = Number.parseInt(BRANCH_ROOM, 10);
+        expect("origin/main".length).toBeLessThan(room);
+        expect("origin/develop".length).toBeGreaterThan(room);
     });
 });

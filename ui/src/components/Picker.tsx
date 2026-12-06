@@ -93,13 +93,19 @@ interface FaceProps {
     shown: ReactNode;
     /** Whether what is chosen is a name from the repository, such as a branch, set in mono. */
     mono?: boolean;
+    /**
+     * How wide what is chosen is drawn, whatever it is, in `ch` of its own font: the chip then
+     * keeps its width as the choice arrives or changes, and a longer one is cut short with an
+     * ellipsis. Unset, it is as wide as it is, in the room the chip has.
+     */
+    width?: string;
 }
 
 /**
  * What a menu shows while closed, apart from the native look: an icon, a quiet word for what is
  * chosen, and what is. Only seen: a screen reader hears the menu's own name and value.
  */
-export function PickerFace({ icon, prefix, shown, mono }: FaceProps) {
+export function PickerFace({ icon, prefix, shown, mono, width }: FaceProps) {
     return (
         <span className="picker-face" aria-hidden="true">
             {icon && (
@@ -108,7 +114,12 @@ export function PickerFace({ icon, prefix, shown, mono }: FaceProps) {
                 </svg>
             )}
             <span className="picker-prefix">{prefix}</span>
-            <span className="picker-shown" data-mono={mono || undefined}>
+            <span
+                className="picker-shown"
+                data-mono={mono || undefined}
+                data-fixed={width !== undefined || undefined}
+                style={width === undefined ? undefined : { width }}
+            >
                 {shown}
             </span>
         </span>

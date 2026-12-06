@@ -19,7 +19,7 @@ import {
     variantNames,
 } from "../broadcast";
 import {
-    BASE_STAND_IN,
+    BRANCH_ROOM,
     type BranchesRead,
     branchAsked,
     branchChoiceList,
@@ -510,8 +510,10 @@ interface RepositoryPickersProps {
 
 /**
  * What only a task in a repository is asked: the branch it starts from, found by typing part of
- * its name, and its environment. While the branches are read, the chip draws a skeleton where
- * the base will be (`branchShown`), and its name and the list say "the default branch".
+ * its name, and its environment. The chip draws the branch in the same room whatever it is
+ * (`BRANCH_ROOM`), cut short if longer and read whole in its title and name. While the branches
+ * are read, a skeleton fills that room where the base will be (`branchShown`), and the chip's
+ * name and the list say "the default branch".
  */
 function RepositoryPickers(props: RepositoryPickersProps) {
     const words = useWords();
@@ -538,8 +540,9 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                         <PickerFace
                             icon={<BranchPaths />}
                             prefix={shown.prefix}
-                            shown={shown.name ?? <Skeleton width={`${BASE_STAND_IN.length}ch`} />}
+                            shown={shown.name ?? <Skeleton width={BRANCH_ROOM} />}
                             mono={true}
+                            width={BRANCH_ROOM}
                         />
                     }
                 />

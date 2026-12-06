@@ -9245,6 +9245,11 @@ code {
     font-size: var(--text-xs);
 }
 
+/* As wide as `PickerFace`'s `width` whatever it shows, so the chip keeps its width. */
+.picker-shown[data-fixed="true"] {
+    flex: none;
+}
+
 /* A button that sits among the menus and looks like them, without a menu's chevron. */
 .picker-plain {
     padding-right: var(--space-2);
