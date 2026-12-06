@@ -29,6 +29,13 @@ notice adds its line under Unreleased.
   each row with the same. Swarmed asks your `gh` for your GitHub login once while it runs, the
   first time there is an issue to mark; signed out, or without `gh`, no issue is marked and
   nothing else changes.
+- **Issues say how many comments they have, and a list how many issues there are in all.** In a
+  repository's Issues and on New task, each issue's row ends with its comment count, and the
+  count beside the heading, or New task's **All**, says how many issues the filter picks even
+  past the 50 a list holds, with a line under the list saying how many of them are listed.
+  `swarmed issue list` ends each row with the count and says the same under a list. The counts
+  come in one query of your `gh` after the list, never with what the comments say; when GitHub
+  cannot give them, the list is shown as before, without counts.
 
 ### Changed
 

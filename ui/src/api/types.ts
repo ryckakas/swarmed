@@ -266,6 +266,8 @@ export interface Issue {
     assigned_to_me: boolean;
     /** Whether the user opened it; false while `gh` does not say who they are. */
     opened_by_me: boolean;
+    /** How many comments it has; `null` when GitHub could not count them, never shown as 0. */
+    comment_count: number | null;
 }
 
 /** One comment on an issue. */
@@ -292,6 +294,8 @@ export interface IssueList {
     issues: Issue[];
     /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
     unavailable: string | null;
+    /** How many issues the filter picks in all, which may be more than are listed; `null` when unread. */
+    total: number | null;
 }
 
 /** Which of a repository's pull requests to list for reviewing. */

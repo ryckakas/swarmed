@@ -6,7 +6,8 @@
 //! another pull request of the same number. So every `gh api` call names the repository the
 //! pull request's own address names, and its host when that is not github.com; and a task on a
 //! pull request fetches from the git remote whose address is that repository, or `origin` when
-//! none is.
+//! none is. A list of issues is counted in the repository its first issue's address names, as
+//! `gh issue list` picked it (`issues/counts.rs`).
 
 /// A repository on a GitHub host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,12 +51,23 @@ impl GitHubRepo {
     /// The repository of a pull request's address,
     /// `https://<host>/<owner>/<name>/pull/<number>`.
     pub(crate) fn of_pull_url(url: &str) -> Option<Self> {
+        Self::of_item_url(url, "pull")
+    }
+
+    /// The repository of an issue's address, `https://<host>/<owner>/<name>/issues/<number>`.
+    pub(crate) fn of_issue_url(url: &str) -> Option<Self> {
+        Self::of_item_url(url, "issues")
+    }
+
+    /// The repository of the address of one of its pull requests or issues, `kind` naming
+    /// which, as the path between the name and the number does.
+    fn of_item_url(url: &str, kind: &str) -> Option<Self> {
         let (host, path) = host_and_path(url)?;
         let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
-        let [owner, name, "pull", number] = parts.as_slice() else {
+        let [owner, name, said, number] = parts.as_slice() else {
             return None;
         };
-        let plain = named(owner, name) && number.parse::<u64>().is_ok();
+        let plain = *said == kind && named(owner, name) && number.parse::<u64>().is_ok();
         plain.then(|| Self {
             host: host.to_string(),
             owner: (*owner).to_string(),
@@ -92,6 +104,15 @@ impl GitHubRepo {
         } else {
             vec!["--hostname".to_string(), self.host.clone()]
         }
+    }
+
+    /// What `gh` is asked to call GitHub's API with `args` on this repository's host: `api`,
+    /// the host when it is not github.com, then `args`.
+    pub(crate) fn api_args(&self, args: &[&str]) -> Vec<String> {
+        let mut all = vec!["api".to_string()];
+        all.extend(self.hostname_args());
+        all.extend(args.iter().map(ToString::to_string));
+        all
     }
 }
 
@@ -163,7 +184,35 @@ mod tests {
         assert!(!shop.is_at("git@github.com:me/shop.git"), "a fork of it");
         assert!(!shop.is_at("/Users/me/shop"));
         assert_eq!(shop.hostname_args(), Vec::<String>::new());
+        assert_eq!(
+            shop.api_args(&["graphql", "-f", "q"]),
+            ["api", "graphql", "-f", "q"]
+        );
         let enterprise = GitHubRepo::of_pull_url("https://ghe.corp/team/api/pull/1").expect("one");
         assert_eq!(enterprise.hostname_args(), ["--hostname", "ghe.corp"]);
+        assert_eq!(
+            enterprise.api_args(&["graphql"]),
+            ["api", "--hostname", "ghe.corp", "graphql"]
+        );
+    }
+
+    #[test]
+    fn an_issues_address_names_its_repository() {
+        assert_eq!(
+            GitHubRepo::of_issue_url("https://github.com/acme/shop/issues/12"),
+            Some(repo("github.com", "acme", "shop"))
+        );
+        assert_eq!(
+            GitHubRepo::of_issue_url("https://ghe.corp.example/team/api/issues/7/"),
+            Some(repo("ghe.corp.example", "team", "api"))
+        );
+        for not_one in [
+            "https://github.com/acme/shop/pull/12",
+            "https://github.com/acme/shop/issues/twelve",
+            "https://github.com/../shop/issues/12",
+            "u12",
+        ] {
+            assert_eq!(GitHubRepo::of_issue_url(not_one), None, "{not_one}");
+        }
     }
 }

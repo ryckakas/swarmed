@@ -1,7 +1,7 @@
 //! A repository's GitHub issues, with a stand-in for the user's `gh`: listed with the filters
-//! and read whole, the user's own marked by their login, an empty list that says why when they
-//! cannot be asked for, a task that records the issue it is for, and pull request text that
-//! closes it.
+//! and read whole, the user's own marked by their login, each listed issue's comments counted
+//! and the filter's total read, an empty list that says why when they cannot be asked for, a
+//! task that records the issue it is for, and pull request text that closes it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use crate::common::{self, fixture};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A file called
 /// `refusal` holds what it says instead, failing. Without a file called `login`, it is signed
-/// out for `gh api user`.
+/// out for `gh api user`; without `counts.json`, GitHub fails to answer `gh api graphql`.
 const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 echo "$*" >> "$here/asked"
@@ -25,6 +25,8 @@ case "$*" in
   "issue list "*) cat "$here/list.json" ;;
   "api user --jq .login")
     if [ -f "$here/login" ]; then cat "$here/login"; else echo "HTTP 401: Bad credentials" >&2; exit 1; fi ;;
+  "api graphql "*|"api --hostname "*" graphql "*)
+    if [ -f "$here/counts.json" ]; then cat "$here/counts.json"; else echo "HTTP 502: Bad Gateway" >&2; exit 1; fi ;;
   "issue view "*)
     file="$here/issue-$3.json"
     if [ -f "$file" ]; then cat "$file"; else echo "GraphQL: Could not resolve to an issue or pull request with the number of $3. (repository.issue)" >&2; exit 1; fi ;;
@@ -121,11 +123,13 @@ async fn issues_are_listed_with_the_filters_and_read_whole() {
     assert_eq!(numbers, [14, 12], "the latest changed first");
     assert_eq!(listed.issues[1].assignees, ["ada"]);
     let asked = gh.asked();
-    // And the user's login, to mark their own, which this `gh` signed out does not give.
-    assert_eq!(asked.len(), 2, "{asked:?}");
+    // And the user's login, to mark their own, which this `gh` signed out does not give, and
+    // the comment counts, which GitHub fails to give here.
+    assert_eq!(asked.len(), 3, "{asked:?}");
     assert!(asked[0].starts_with("issue list --json "), "{asked:?}");
     assert!(asked[0].ends_with(" --state open --limit 50"), "{asked:?}");
     assert_eq!(asked[1], "api user --jq .login");
+    assert!(asked[2].starts_with("api graphql "), "{asked:?}");
 
     let mine = IssueFilter {
         who: IssueWho::Authored,
@@ -150,6 +154,135 @@ async fn issues_are_listed_with_the_filters_and_read_whole() {
     assert!(
         matches!(&missing, Err(Error::Issue(why)) if why.contains("Could not resolve to an issue")),
         "{missing:?}"
+    );
+}
+
+const COUNTS: &str = r#"{"data": {"repository": {
+    "i12": {"comments": {"totalCount": 4}},
+    "i14": {"comments": {"totalCount": 0}}
+}, "total": {"issueCount": 230}}}"#;
+
+#[tokio::test]
+async fn each_issue_has_its_comments_counted_and_a_full_list_its_total() {
+    let (gh, core, _fx) = scene().await;
+    gh.says("counts.json", COUNTS);
+    let count = |list: &swarmed_core::IssueList| -> Vec<(u64, Option<u32>)> {
+        let issues = list.issues.iter();
+        issues
+            .map(|issue| (issue.number, issue.comment_count))
+            .collect()
+    };
+    // A list with fewer than it asked for holds them all: its length is the total, and
+    // GitHub's search is not asked.
+    let listed = core
+        .project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    assert_eq!(count(&listed), [(14, Some(0)), (12, Some(4))]);
+    assert_eq!(listed.total, Some(2));
+    let asked = gh.asked();
+    let graphql = asked.last().expect("asked");
+    assert!(
+        graphql.starts_with("api graphql -f owner=o -f name=r -f query=query("),
+        "{graphql}"
+    );
+    assert!(
+        graphql.contains("i14: issue(number: 14) { comments { totalCount } }"),
+        "{graphql}"
+    );
+    assert!(!graphql.contains("search"), "{graphql}");
+
+    // A full one may stand for more: the search says how many, with the filter's words.
+    let full = IssueFilter {
+        who: IssueWho::Authored,
+        search: "-label:wontfix login".to_string(),
+        limit: 2,
+        ..IssueFilter::default()
+    };
+    let listed = core.project_issues("demo", &full).await.expect("lists");
+    assert_eq!(listed.total, Some(230));
+    assert_eq!(count(&listed), [(14, Some(0)), (12, Some(4))]);
+    let asked = gh.asked();
+    let graphql = asked.last().expect("asked");
+    assert!(
+        graphql.ends_with(" -f search=repo:o/r is:issue is:open author:@me -label:wontfix login"),
+        "{graphql}"
+    );
+    // Search trailing the list says too few: never fewer than are listed.
+    gh.says(
+        "counts.json",
+        r#"{"data": {"repository": {}, "total": {"issueCount": 1}}}"#,
+    );
+    let listed = core.project_issues("demo", &full).await.expect("lists");
+    assert_eq!(listed.total, Some(2));
+    assert_eq!(count(&listed), [(14, None), (12, None)], "not counted");
+
+    // On a GitHub Enterprise host, `gh api` is told which.
+    gh.says(
+        "list.json",
+        &LIST.replace("https://github.com/", "https://ghe.corp/"),
+    );
+    gh.asked();
+    core.project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    let asked = gh.asked();
+    let graphql = asked.last().expect("asked");
+    assert!(
+        graphql.starts_with("api --hostname ghe.corp graphql "),
+        "{graphql}"
+    );
+}
+
+#[tokio::test]
+async fn a_list_whose_counts_cannot_be_read_is_shown_without_them() {
+    let (gh, core, _fx) = scene().await;
+    // GitHub fails to answer the query: the list is as it was, nothing counted as 0.
+    gh.quiet("counts.json");
+    let listed = core
+        .project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    assert_eq!(listed.unavailable, None);
+    let numbers: Vec<u64> = listed.issues.iter().map(|issue| issue.number).collect();
+    assert_eq!(numbers, [14, 12]);
+    assert!(
+        listed
+            .issues
+            .iter()
+            .all(|issue| issue.comment_count.is_none())
+    );
+    // Not full, so its length is the total all the same; a full one's is unread.
+    assert_eq!(listed.total, Some(2));
+    let full = IssueFilter {
+        limit: 2,
+        ..IssueFilter::default()
+    };
+    let listed = core.project_issues("demo", &full).await.expect("lists");
+    assert_eq!(listed.issues.len(), 2);
+    assert_eq!(listed.total, None);
+
+    // An answer that is not GitHub's, or addresses that name no repository: the same.
+    gh.says("counts.json", "<html>Unicorn!</html>");
+    let listed = core.project_issues("demo", &full).await.expect("lists");
+    assert!(
+        listed
+            .issues
+            .iter()
+            .all(|issue| issue.comment_count.is_none())
+    );
+    assert_eq!(listed.total, None);
+    gh.says(
+        "list.json",
+        &LIST.replace("https://github.com/o/r/issues/", "u"),
+    );
+    gh.asked();
+    let listed = core.project_issues("demo", &full).await.expect("lists");
+    assert_eq!((listed.issues.len(), listed.total), (2, None));
+    let asked = gh.asked();
+    assert!(
+        !asked.iter().any(|line| line.contains("graphql")),
+        "nothing to ask it of: {asked:?}"
     );
 }
 

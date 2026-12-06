@@ -379,10 +379,8 @@ impl Asking {
     /// What `gh api` printed when asked `args`, on the host of `repo`, with `input` on its
     /// standard input if there is any.
     async fn api(&self, repo: &GitHubRepo, args: &[&str], input: Option<&str>) -> Result<String> {
-        let host = repo.hostname_args();
-        let mut all = vec!["api"];
-        all.extend(host.iter().map(String::as_str));
-        all.extend(args);
+        let all = repo.api_args(args);
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
         match input {
             Some(input) => self.ask_with(&all, input).await,
             None => self.ask(&all).await,

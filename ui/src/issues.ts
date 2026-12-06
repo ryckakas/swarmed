@@ -6,6 +6,7 @@ import type {
     Issue,
     IssueDetail,
     IssueFilter,
+    IssueList,
     IssueState,
     IssueWho,
     Project,
@@ -186,11 +187,41 @@ const LABEL_TONES: Partial<Record<string, PillTone>> = {
 };
 
 /**
- * How many issues a list holds, as a count says it: one at the limit asked for may stand for
- * more, so it says "50+". How many there are in all is not read (#638).
+ * How many issues a list's filter picks, as a count says it: how many there are in all, which
+ * may be more than the list holds. When GitHub could not say, one at the limit asked for may
+ * stand for more, so it says "50+".
  */
-export function issueCount(listed: number, limit: number): string {
+export function issueCount(list: Pick<IssueList, "issues" | "total">, limit: number): string {
+    if (list.total !== null) {
+        return `${list.total}`;
+    }
+    const listed = list.issues.length;
     return listed >= limit ? `${limit}+` : `${listed}`;
+}
+
+/**
+ * What a list says under its issues when its filter picks more than it holds: "50 of 230
+ * listed; search to find the others". Nothing when it holds them all, or when how many there
+ * are could not be read.
+ */
+export function issuesBeyond(list: Pick<IssueList, "issues" | "total">): string | null {
+    const listed = list.issues.length;
+    if (list.total === null || list.total <= listed) {
+        return null;
+    }
+    return `${listed} of ${list.total} listed; search to find the others`;
+}
+
+/**
+ * How many comments an issue has, as its row says it: "1 comment", "4 comments", or nothing for
+ * none, as GitHub's own list says nothing. Nothing either when GitHub could not count them,
+ * which is never said as none.
+ */
+export function issueComments(count: number | null): string {
+    if (count === null || count === 0) {
+        return "";
+    }
+    return count === 1 ? "1 comment" : `${count} comments`;
 }
 
 /** The letter a comment's author is drawn as: never a picture, which would be loaded from GitHub. */

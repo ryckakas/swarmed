@@ -1,14 +1,15 @@
 // The sample repositories' GitHub issues, as the core reads them through `gh` (`issues.rs`):
-// storefront has a handful, one of them its task `shop-142`'s, bonsai-lint three, one of them
-// what the sample watch started its task `issue-57` for, a few of each assigned to the user or
-// opened by them (`YOU`), and fsum is not
-// on GitHub, so its list is empty and says why. One issue's text holds HTML GitHub draws, HTML
-// it does not, an HTML comment and an image, to check what the window draws of issue text, and
-// that it says when it leaves something out.
+// storefront has a handful, one of them its task `shop-142`'s, and sixty older closed ones, so
+// that its closed list goes past the 50 a list holds and says how many there are in all;
+// bonsai-lint has three, one of them what the sample watch started its task `issue-57` for; a
+// few of each are assigned to the user or opened by them (`YOU`), and fsum is not on GitHub,
+// so its list is empty and says why. Each issue counts its comments, as the list shows them.
+// One issue's text holds HTML GitHub draws, HTML it does not, an HTML comment and an image, to
+// check what the window draws of issue text, and that it says when it leaves something out.
 
 import { shownIssues } from "../issues";
 import type { Api } from "./client";
-import type { Issue, IssueDetail, IssueFilter, Project } from "./types";
+import type { Issue, IssueComment, IssueDetail, IssueFilter, Project } from "./types";
 
 /** The user's login on GitHub, in the sample. */
 const YOU = "you";
@@ -30,13 +31,17 @@ interface SampleIssue extends IssueDetail {
 
 function sample(
     project: string,
-    issue: Omit<Issue, "url" | "updated_at" | "assigned_to_me" | "opened_by_me"> & {
+    issue: Omit<
+        Issue,
+        "url" | "updated_at" | "assigned_to_me" | "opened_by_me" | "comment_count"
+    > & {
         hours: number;
     },
     body: string,
     extra: Partial<SampleIssue> = {},
 ): SampleIssue {
     const { hours, ...rest } = issue;
+    const comments = extra.comments ?? [];
     return {
         ...rest,
         url: `https://github.com/example/${project}/issues/${issue.number}`,
@@ -44,12 +49,71 @@ function sample(
         // As the core tells them, by the login `gh api user` gives.
         assigned_to_me: issue.assignees.includes(YOU),
         opened_by_me: issue.author === YOU,
+        // As GitHub counts them, those it hides included.
+        comment_count: comments.length,
         created_at: hoursAgo(hours + 24 * 9),
         body,
-        comments: [],
         mentions: [],
         ...extra,
+        comments,
     };
+}
+
+/** A comment by `author`, `hours` ago. */
+function said(author: string, body: string, hours: number): IssueComment {
+    return { author, body, created_at: hoursAgo(hours), hidden: null };
+}
+
+const OLD_PLACES = [
+    "Cart",
+    "Checkout",
+    "Search",
+    "Wishlist",
+    "Footer",
+    "Sitemap",
+    "Order mail",
+    "Account page",
+    "Product gallery",
+    "Price filter",
+];
+const OLD_FAULTS = [
+    "is slow on phones",
+    "shows a stray border",
+    "breaks in Safari",
+    "misses a translation",
+    "logs an error",
+    "loses its scroll position",
+];
+
+/**
+ * Storefront's sixty older closed issues, #300 to #359, each a place and what was wrong with
+ * it, every other one with a comment: enough that its closed list holds the 50 it asks for and
+ * its head says how many there are in all.
+ */
+function olderClosed(): SampleIssue[] {
+    return OLD_FAULTS.flatMap((fault, row) =>
+        OLD_PLACES.map((place, column) => {
+            const index = row * OLD_PLACES.length + column;
+            const hours = 500 + index * 20;
+            // A day before it last changed, when it was closed.
+            const fixed = said("sam", "Fixed in the next release.", hours + 24);
+            const comments = index % 2 === 0 ? [fixed] : [];
+            return sample(
+                "storefront",
+                {
+                    number: 300 + index,
+                    title: `${place} ${fault}`,
+                    state: "closed",
+                    labels: index % 3 === 0 ? ["bug"] : [],
+                    assignees: [],
+                    author: index % 4 === 0 ? YOU : "mira",
+                    hours,
+                },
+                `The ${place.toLowerCase()} ${fault}.`,
+                { comments },
+            );
+        }),
+    );
 }
 
 /**
@@ -98,6 +162,7 @@ const ISSUES: Record<string, SampleIssue[]> = {
                 hours: 2,
             },
             "`SUMMER10` works and `summer10` does not.",
+            { comments: [said("sam", "Codes are stored in capitals, so this is one line.", 1)] },
         ),
         sample(
             "storefront",
@@ -174,6 +239,12 @@ const ISSUES: Record<string, SampleIssue[]> = {
                 hours: 120,
             },
             "The old one is switched off on 1 March.",
+            {
+                comments: [
+                    said("sam", "Is there a sandbox for the new one yet?", 140),
+                    said("mira", "Yes, keys are in the vault.", 125),
+                ],
+            },
         ),
         sample(
             "storefront",
@@ -214,6 +285,7 @@ const ISSUES: Record<string, SampleIssue[]> = {
             },
             "Fixed by serving them in WebP.",
         ),
+        ...olderClosed(),
     ],
     "bonsai-lint": [
         sample(
@@ -228,6 +300,7 @@ const ISSUES: Record<string, SampleIssue[]> = {
                 hours: 10,
             },
             "Functions, closures and match arms, counted as the other languages are.",
+            { comments: [said("kim", "tree-sitter-rust would do the parsing.", 12)] },
         ),
         sample(
             "bonsai-lint",
@@ -311,11 +384,17 @@ export function issuesApi(
             await wait();
             const issues = of(project);
             if (!issues) {
-                return { issues: [], unavailable: NOT_ON_GITHUB };
+                return { issues: [], unavailable: NOT_ON_GITHUB, total: null };
             }
             const chosen = issues.filter((issue) => picked(issue, filter)).map(listed);
-            const found = shownIssues(chosen, filter.search).slice(0, filter.limit);
-            return { issues: found, unavailable: null };
+            const found = shownIssues(chosen, filter.search);
+            // In the order GitHub lists them, the latest changed first.
+            const latest = [...found].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+            return {
+                issues: latest.slice(0, filter.limit),
+                unavailable: null,
+                total: found.length,
+            };
         },
         projectIssue: async (project, number) => {
             await wait();

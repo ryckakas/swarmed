@@ -10600,6 +10600,15 @@ button.issue-task:focus-visible {
     padding: var(--space-3);
 }
 
+/* Under a list that holds fewer issues than its filter picks: how many, and how to find more. */
+.dialog .issues-beyond {
+    flex: none;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
 .issues-detail {
     flex: 1;
     min-width: 0;
