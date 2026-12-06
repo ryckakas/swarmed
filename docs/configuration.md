@@ -23,7 +23,7 @@ In the data directory:
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
 | `agents.toml`, `mcp.toml`, `skills.toml` | agents, MCP servers and hidden skills: see [Coding agents](coding-agents.md) |
 | `actions.toml`, `projects/<project>.actions.toml` | actions for every repository, and for one |
-| `templates.toml` | saved prompts |
+| `templates.toml` | saved prompts, each a `[[template]]` with its `name`, its `text` and, if you like, a `label`, the few words New task's chip shows it by; in the order New task offers them |
 | `layout.json`, `terminal.json` | the custom layout and the terminal; `swarmed layout schema` and `swarmed terminal schema` print their JSON Schemas |
 | `style.css` | your own stylesheet, applied after the app's own: see [Your own stylesheet](#your-own-stylesheet) |
 | `skills/` | skills of Swarmed's own: see [Coding agents](coding-agents.md) |
@@ -55,8 +55,11 @@ One key Swarmed cannot understand never stops it, whether it is misspelt or writ
 | `skills.toml` | left out | every skill is offered | every skill is offered, and the file is kept as `skills.toml.unreadable` before a skill is shared or kept back |
 | `projects/<project>.toml` | left out | that key is at its default | an error: the project's tasks cannot be set up, started or removed with their hooks, which there is no telling |
 | `projects/<project>.environments.toml` | left out of that environment | that environment is left out | an error for tasks in its environments |
+| `templates.toml` | left out of that prompt, and written back as it was when prompts are saved, moved or removed | that prompt is not offered, and written back as it was | no prompt is offered, and the file is kept as `templates.toml.unreadable` before a prompt is saved over it |
 
-`templates.toml`, the actions, `layout.json` and `terminal.json` affect only their own part: the saved prompts, the action buttons, the custom layout and the terminal. A key `layout.json` does not know is left out and named like the others above; see [The custom layout](#the-custom-layout). A rule of `style.css` the window cannot read costs only that rule, as in any browser; a `style.css` larger than 200 kB is not read, and named, and Settings says so instead of showing it.
+A Swarmed from before labels still reads a `templates.toml` with them, but when it saves a prompt it writes the file in its own way, ordered by name and without labels.
+
+The actions, `layout.json` and `terminal.json` affect only their own part: the action buttons, the custom layout and the terminal. A key `layout.json` does not know is left out and named like the others above; see [The custom layout](#the-custom-layout). A rule of `style.css` the window cannot read costs only that rule, as in any browser; a `style.css` larger than 200 kB is not read, and named, and Settings says so instead of showing it.
 
 ## A project's configuration
 
@@ -302,7 +305,10 @@ wrote), a branch that conflicts with its base, a merge and a close. Each is one 
 conversation of the task you wrote to last, and a notification while you look elsewhere.
 Your own reviews and comments are not news to you. Where checks failed, **Send to this
 session** puts their names and the last 150 lines of each failed job's log
-(`gh run view --log-failed`) into the message box, for you to read and send. Anyone's pull
+(`gh run view --log-failed`) into the message box, for you to read and send. Under what
+failed, the task's panel says what each failed check reported, from its check run: its title or
+summary, else its first annotation at the failure level. That is read only once the panel shows
+the failure, shown as plain text, never kept, and never sent to an agent. Anyone's pull
 requests, yours included, are reviewed in a view of their own, which follows none of them:
 [Reviewing pull requests](#reviewing-pull-requests).
 
@@ -317,6 +323,8 @@ What it asks, and how often:
 | A repository none of whose tasks has one open | listed when the app starts, and when a turn ends or a worktree moves in one of its tasks; otherwise not at all |
 | When `gh` fails, a rate limit included | asked again after 30 seconds, then twice as long each time, up to 10 minutes |
 | Your GitHub login | once, so that your own reviews are not news to you (`gh api user`) |
+| Which checks a rule requires | only beside a reading you ask for (opening a task's panel, the merge dialog, a merge, asking for a review): `gh pr checks <branch> --required`, at the same time as `gh pr view`. Never on a timer: the readings above keep what it said |
+| What a failed check reported | only when a task's panel shows a failure, once per head commit and failure while the app runs, or `swarmed task pull --summaries`, never on a timer: `gh api repos/<owner>/<name>/check-runs/<id>` for at most 5 failed checks, and its `/annotations` where its output says nothing. A commit status or another CI's check names no check run, and has none |
 
 Only the first Swarmed to arrive on the data directory asks; a second one shows what the first
 read. Opening a task's panel asks once for its pull request, and `swarmed task pull --follow`
@@ -324,12 +332,22 @@ follows one task's from the terminal. A pull request is matched to a task by the
 worktree is on; following stops once it is merged or closed, when its task is removed, and
 when the worktree leaves the branch.
 
+A check a rule of the repository requires is marked **Required** in the task's panel, and a
+build matrix says how many of its jobs are; a check not read yet that way says nothing either way.
+
 **Merge…** in a task's panel merges its open pull request, as you, through the same `gh`. The
-dialog shows the branch it goes from and into, the commit it is at, a row each for its checks, its
-review and its conflicts, and how GitHub's requirements stand (a branch behind its base, and checks
-no rule requires that did not pass, each on a row of its own), and offers the methods the
-repository allows, starting on the one you used there last. **Ask on GitHub** on the review's row
-opens the pull request on GitHub, to ask a reviewer there. You choose when: **When ready** turns on
+dialog shows the branch it goes from and into, the commit it is at, a row each for its checks
+(naming the ones not passed that a rule requires, or saying no rule requires the ones that
+failed), its review and its conflicts, and how GitHub's requirements stand (a branch behind its
+base, and checks no rule requires that did not pass, each on a row of its own), and offers the
+methods the repository allows, starting on the one you used there last. **Ask for a review…** on the review's
+row, while no review approved it, lists who can be asked, read from GitHub only once you open it:
+GitHub's suggested reviewers first, then the people the repository can assign (the first hundred),
+without you and the pull request's author, each marked when GitHub suggests them or they are asked
+already. Type part of a login or a name to find one; choosing one asks them, as you, then reads the
+pull request again, and the row says whom you asked. If GitHub refuses, its own words are shown.
+The list always ends with opening the pull request on GitHub, to ask there, and lists people only:
+a team is asked for from the command line (`swarmed task review`). You choose when: **When ready** turns on
 GitHub's own auto-merge, which merges once the requirements are met, where the repository allows it
 (while it is on, a card says so and turns it off); **Now**, which waits while a check failed;
 **Now, although checks failed**, which merges anyway where no rule requires that check; and, if you
@@ -341,17 +359,24 @@ pull request read again. No branch is deleted; a merge queue is named as one.
 | --- | --- |
 | What the repository allows | once per repository while the app runs (`gh api graphql`: its merge methods, auto-merge, whether you administer it, your default method) |
 | A merge | `gh pr merge <number> --merge\|--squash\|--rebase --match-head-commit <commit>`, with `--admin` or `--auto` as chosen, then the pull request read once |
+| Who can review | each time you open **Ask for a review…** (`gh api graphql`: GitHub's suggested reviewers, the repository's assignable people, who is asked already, your login and the author's), after the pull request as last read, or read once if there is none |
+| Asking for a review | `gh pr edit <number> --add-reviewer <login>`, then the pull request read once |
 
 ## Issues
 
 A repository's GitHub issues are read through the same `gh`, never on a timer: the issue
 button on the repository's row, or ⌘⇧I, lists them, and New task lists a repository's latest
 open ones under its box each time it shows that repository; picking one in the list reads it
-whole, with its comments. Anyone can write an issue, so it is drawn as GitHub draws it and no
+whole, with its comments. Each row says how many comments the issue has, and the count beside
+the heading how many issues the filter picks in all, even past the 50 the list holds, which a
+line under the list then says; when GitHub cannot say, the list shows no counts, and the
+heading "50+" for a full list. Anyone can write an issue, so it is drawn as GitHub draws it and no
 further: Markdown, and of its HTML only what formats text, such as a folded `<details>` or
 `<kbd>` keys, with no styles, scripts, frames or forms. Its labels are coloured by what they
 mean (a bug, an enhancement, a good first issue), never by GitHub's colours; a comment's author
-is a letter, since no picture is loaded from GitHub. An image in it is a link, never loaded, and
+is a letter, since no picture is loaded from GitHub. An issue assigned to you or opened by you
+says so on its row, "assigned to you" or "by you", told by your GitHub login, which `gh` gives
+once while the app runs; when it gives none, as signed out, no issue is marked. An image in it is a link, never loaded, and
 nothing in it is run or shown as a view. **Show source** shows the issue as written, which is
 what the agent reads; when the drawing leaves anything out, such as an HTML comment (which
 GitHub hides too) or HTML it does not draw, the issue says so above its text. A comment GitHub
@@ -369,8 +394,10 @@ learns that its issue was closed elsewhere when its panel next opens.
 | --- | --- |
 | The list, when it opens, a filter changes or you refresh | `gh issue list --json number,title,state,labels,assignees,author,updatedAt,url --state open\|closed --limit 50`, with `--assignee @me`, `--author @me` or `--mention @me`, and `--search=<words>` |
 | New task's list, each time it shows a repository | the same, for open issues, with no filter |
+| Comment counts and the total, after either list when it has issues | `gh api graphql` asking each listed issue's `comments { totalCount }`, never what they say, and for a list that holds as many as it asked for, the `issueCount` of a search with the same filter (`repo:<owner>/<name> is:issue is:open\|closed`, `assignee:@me`, `author:@me` or `mentions:@me`, and the words) |
 | An issue you pick | `gh issue view <number> --json` with its body and comments as well |
 | A task's issue, when its panel opens | `gh issue view <number> --json` with the fields of the list |
+| Your login, to mark your own, the first time any of these has an issue to show | `gh api user --jq .login`, once while the app runs |
 
 Without `gh`, or for a repository that is not on GitHub or has issues turned off, the list is
 empty and says why, in `gh`'s words.
@@ -631,10 +658,13 @@ for its setup) is skipped and counted as missed.
 **Paused when it cannot go.** A schedule whose session is closed, whose task was removed or
 whose repository is gone, or whose new session cannot start (its agent or role is not there any
 more), pauses and says why, with a notification, once. Its run is not used up: fix what stopped
-it, such as reopening the session, and resume it. A one-off whose time passed while it was
-paused goes when it is resumed, marked as late, up to a day late; later than that it is marked
-missed. A session a run made and could not start is deleted again. Editing a schedule to go
-elsewhere takes such a pause off; a pause of yours stays until you resume it.
+it and resume it. For a closed session the list offers **Reopen and resume**, which does both. A
+one-off whose time passed while it was paused goes when it is resumed, marked as late, up to a
+day late; later than that it is marked missed. A session a run made and could not start is
+deleted again. Editing a schedule to go elsewhere takes such a pause off; a pause of yours stays
+until you resume it. The list marks each schedule's last run, and each run a watch started, in
+the colour of how it went: green went, blue waits its turn, sand was skipped or missed, red was
+not sent or failed.
 
 **Only while Swarmed runs.** Only the first app to arrive on the data directory sends schedules
 (the one that keeps house), so a prompt is never sent twice; when it quits, an app that arrived
@@ -732,8 +762,9 @@ is signed out or fails, the watch's last look says why, and the next look waits 
 ten minutes. The command line keeps watches and never looks.
 
 **Paused when it cannot go.** A watch whose session is closed, whose task was removed, or whose
-new session cannot start pauses and says why, with a notification, once. A session a watch made
-and could not start is deleted again. Editing a watch to send elsewhere takes such a pause off;
+new session cannot start pauses and says why, with a notification, once; for a closed session
+the list offers **Reopen and resume**. A session a watch made and could not start is deleted
+again. Editing a watch to send elsewhere takes such a pause off;
 a pause of yours, or one at its limit, stays until you resume it. A message a watch sent does
 not wake a snoozed session. Deleting a session or a repository deletes its watches, and so does
 removing a task, for the watches into it and its sessions. A task a watch that looks goes into is

@@ -8,8 +8,22 @@
 //! line prints it so; the window draws only the HTML GitHub allows, narrowed further, with its
 //! source a press away.
 //!
+//! Each issue listed or read says whether it is the user's own: assigned to them, or opened by
+//! them. That takes the user's login, which `gh api user` says once per run, when an issue is
+//! first asked for (`Core::github_login`, shared with the follower and the watches), never on a
+//! timer. Logins are compared whatever their case, as GitHub's are. Without a login (no `gh`,
+//! signed out, not on GitHub) no issue is the user's, and nothing fails for it.
+//!
+//! A list says how many comments each issue has, and how many issues its filter picks in all,
+//! beyond the most it holds; both are asked of GitHub in one query after the list, and when
+//! that fails the list is shown without them (`counts.rs`).
+//!
 //! A task records the number of the issue it was started for. Its pull request text then
 //! closes that issue ([`with_closes`]), so merging it closes the issue on GitHub.
+
+mod counts;
+
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,9 +31,13 @@ use crate::agent_setup::find_program;
 use crate::error::Error;
 use crate::merging::gh_words;
 use crate::pulls::{GhFailed, ask_gh};
+use crate::reviews::GitHubRepo;
 use crate::{Core, Result};
 
 /// What `gh issue list` is asked for, and `gh issue view` for a task's issue.
+///
+/// Never `comments`, which reads what every comment says only for a list to count them: the
+/// counts are asked for alone (`counts.rs`).
 const LIST_FIELDS: &str = "number,title,state,labels,assignees,author,updatedAt,url";
 
 /// What `gh issue view` is asked for when an issue is read whole.
@@ -111,6 +129,16 @@ pub struct Issue {
     pub author: String,
     /// When it last changed, as GitHub writes it (`2026-11-20T10:00:00Z`).
     pub updated_at: String,
+    /// Whether it is assigned to the user; false while their login is not known.
+    #[serde(default)]
+    pub assigned_to_me: bool,
+    /// Whether the user opened it; false while their login is not known.
+    #[serde(default)]
+    pub opened_by_me: bool,
+    /// How many comments it has; `None` when they could not be counted, as for a task's issue,
+    /// which is read without them.
+    #[serde(default)]
+    pub comment_count: Option<u32>,
 }
 
 /// One comment on an issue.
@@ -149,6 +177,10 @@ pub struct IssueList {
     /// Why there are none to show, when they could not be asked for: no `gh`, a repository
     /// that is not on GitHub or has no issues, no sign-in, in `gh`'s words.
     pub unavailable: Option<String>,
+    /// How many issues the filter picks in all, which may be more than the list holds; `None`
+    /// when that could not be read.
+    #[serde(default)]
+    pub total: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,7 +262,20 @@ fn issue(raw: RawIssue) -> Issue {
         assignees: raw.assignees.into_iter().map(|raw| raw.login).collect(),
         author: login(raw.author),
         updated_at: raw.updated_at,
+        // Told apart once the user's login is known (`mark_mine`).
+        assigned_to_me: false,
+        opened_by_me: false,
+        // Counted for a list (`count_comments`), or read whole for one issue.
+        comment_count: None,
     }
+}
+
+/// Marks `issue` as the user's where it is, whose login is `me`: assigned to them, opened by
+/// them. GitHub's logins are the same whatever their case.
+fn mark_mine(issue: &mut Issue, me: &str) {
+    let mine = |login: &str| !login.is_empty() && login.eq_ignore_ascii_case(me);
+    issue.assigned_to_me = issue.assignees.iter().any(|login| mine(login));
+    issue.opened_by_me = mine(&issue.author);
 }
 
 fn comment(raw: RawComment) -> IssueComment {
@@ -268,17 +313,25 @@ fn parse_one(json: &str) -> Result<Issue> {
 /// Reads what `gh issue view --json` printed, asked for [`VIEW_FIELDS`].
 fn parse_detail(json: &str) -> Result<IssueDetail> {
     let raw: RawDetail = serde_json::from_str(json)?;
+    let comments: Vec<IssueComment> = raw.comments.into_iter().map(comment).collect();
+    let mut issue = issue(raw.issue);
+    issue.comment_count = u32::try_from(comments.len()).ok();
     Ok(IssueDetail {
-        issue: issue(raw.issue),
+        issue,
         created_at: raw.created_at,
         body: raw.body,
-        comments: raw.comments.into_iter().map(comment).collect(),
+        comments,
     })
+}
+
+/// How many issues `gh` is asked to list for `filter`.
+fn limit_of(filter: &IssueFilter) -> u32 {
+    filter.limit.clamp(1, MAX_ISSUES_LISTED)
 }
 
 /// What `gh` is asked to list the issues `filter` picks.
 fn list_args(filter: &IssueFilter) -> Vec<String> {
-    let limit = filter.limit.clamp(1, MAX_ISSUES_LISTED);
+    let limit = limit_of(filter);
     let mut args: Vec<String> = ["issue", "list", "--json", LIST_FIELDS, "--state"]
         .map(String::from)
         .into();
@@ -357,7 +410,7 @@ const NO_GH: &str = "the GitHub CLI `gh` is not installed: https://cli.github.co
 
 impl Core {
     /// The issues of a repository that `filter` picks, through the user's own `gh`, the latest
-    /// changed first.
+    /// changed first, those that are the user's own marked so.
     ///
     /// Not an error when they cannot be asked for: without `gh`, in a repository that is not
     /// on GitHub or has issues turned off, or with `gh` signed out, the list is empty and
@@ -368,6 +421,7 @@ impl Core {
         let none = |why: String| IssueList {
             issues: Vec::new(),
             unavailable: Some(why),
+            total: None,
         };
         let Some(gh) = find_program("gh", &self.tool_dirs) else {
             return Ok(none(NO_GH.to_string()));
@@ -375,10 +429,16 @@ impl Core {
         let args = list_args(filter);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         match ask_gh(&gh, repo, &args).await {
-            Ok(printed) => Ok(IssueList {
-                issues: ordered(parse_list(&printed)?),
-                unavailable: None,
-            }),
+            Ok(printed) => {
+                let mut issues = ordered(parse_list(&printed)?);
+                self.mark_own(&gh, repo, &mut issues).await;
+                let total = count_comments(&gh, repo, filter, &mut issues).await;
+                Ok(IssueList {
+                    issues,
+                    unavailable: None,
+                    total,
+                })
+            }
             Err(GhFailed(said)) => Ok(none(gh_words(&said))),
         }
     }
@@ -388,8 +448,13 @@ impl Core {
     /// whatever `gh` says.
     pub async fn project_issue(&self, project: &str, number: u64) -> Result<IssueDetail> {
         let project = self.project(project)?;
-        let printed = self.ask_issue(project.repo()?, number, VIEW_FIELDS).await?;
-        parse_detail(&printed)
+        let repo = project.repo()?;
+        let gh = self.issue_gh()?;
+        let printed = ask_issue(&gh, repo, number, VIEW_FIELDS).await?;
+        let mut detail = parse_detail(&printed)?;
+        self.mark_own(&gh, repo, std::slice::from_mut(&mut detail.issue))
+            .await;
+        Ok(detail)
     }
 
     /// The issue a task was started for, read now: its title, and whether it is still open.
@@ -399,19 +464,89 @@ impl Core {
         let Some(number) = task.issue else {
             return Ok(None);
         };
-        let printed = self.ask_issue(project.repo()?, number, LIST_FIELDS).await?;
-        Ok(Some(parse_one(&printed)?))
+        let repo = project.repo()?;
+        let gh = self.issue_gh()?;
+        let printed = ask_issue(&gh, repo, number, LIST_FIELDS).await?;
+        let mut issue = parse_one(&printed)?;
+        self.mark_own(&gh, repo, std::slice::from_mut(&mut issue))
+            .await;
+        Ok(Some(issue))
     }
 
-    /// What `gh issue view` printed of issue `number` in `repo`, asked for `fields`.
-    async fn ask_issue(&self, repo: &std::path::Path, number: u64, fields: &str) -> Result<String> {
-        let gh = find_program("gh", &self.tool_dirs).ok_or_else(|| refused(NO_GH))?;
-        let number = number.to_string();
-        let args = ["issue", "view", &number, "--json", fields];
-        ask_gh(&gh, repo, &args)
-            .await
-            .map_err(|GhFailed(said)| refused(gh_words(&said)))
+    /// The user's `gh`, to read an issue with, or why there is none.
+    fn issue_gh(&self) -> Result<PathBuf> {
+        find_program("gh", &self.tool_dirs).ok_or_else(|| refused(NO_GH))
     }
+
+    /// Marks those of `issues` that are the user's, by their login as `gh` says it in `repo`.
+    /// The login is asked for only when there is an issue to mark, and once per run; without
+    /// it (signed out, say) none is marked.
+    async fn mark_own(&self, gh: &Path, repo: &Path, issues: &mut [Issue]) {
+        if issues.is_empty() {
+            return;
+        }
+        let Some(me) = self.github_login(gh, repo).await else {
+            return;
+        };
+        for issue in issues {
+            mark_mine(issue, &me);
+        }
+    }
+}
+
+/// Counts the comments of `issues`, listed for `filter` in `repo`, in one query, and returns how
+/// many issues `filter` picks in all. A list with fewer than it asked for holds them all, and
+/// GitHub's search is asked only for a full one. Whatever cannot be read stays `None`, the
+/// list as it is.
+async fn count_comments(
+    gh: &Path,
+    repo: &Path,
+    filter: &IssueFilter,
+    issues: &mut [Issue],
+) -> Option<u32> {
+    let listed = u32::try_from(issues.len()).ok()?;
+    let full = listed >= limit_of(filter);
+    let known = (!full).then_some(listed);
+    if issues.is_empty() {
+        return known;
+    }
+    let Some(github) = issues
+        .iter()
+        .find_map(|issue| GitHubRepo::of_issue_url(&issue.url))
+    else {
+        return known;
+    };
+    let numbers: Vec<u64> = issues.iter().map(|issue| issue.number).collect();
+    let owner = format!("owner={}", github.owner);
+    let name = format!("name={}", github.name);
+    let query = format!("query={}", counts::query(&numbers, full));
+    let search = format!("search={}", counts::search(&github, filter));
+    let mut graphql = vec!["graphql", "-f", &owner, "-f", &name, "-f", &query];
+    if full {
+        graphql.extend(["-f", &search]);
+    }
+    let args = github.api_args(&graphql);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let Ok(printed) = ask_gh(gh, repo, &args).await else {
+        return known;
+    };
+    let Ok(counted) = counts::counted(&printed) else {
+        return known;
+    };
+    for issue in issues {
+        issue.comment_count = counted.comments.get(&issue.number).copied();
+    }
+    // Search's index can trail the list a little: never fewer than are listed.
+    known.or_else(|| counted.total.map(|total| total.max(listed)))
+}
+
+/// What `gh issue view` printed of issue `number` in `repo`, asked for `fields`.
+async fn ask_issue(gh: &Path, repo: &Path, number: u64, fields: &str) -> Result<String> {
+    let number = number.to_string();
+    let args = ["issue", "view", &number, "--json", fields];
+    ask_gh(gh, repo, &args)
+        .await
+        .map_err(|GhFailed(said)| refused(gh_words(&said)))
 }
 
 #[cfg(test)]
@@ -445,7 +580,47 @@ mod tests {
         assert_eq!(issues[0].state, IssueState::Closed);
         assert_eq!(issues[0].author, "");
         assert_eq!(issues[1].labels, Vec::<String>::new());
+        // Counted after, by a query of their own.
+        assert!(issues.iter().all(|issue| issue.comment_count.is_none()));
+        assert!(!LIST_FIELDS.contains("comments"));
         assert!(parse_list("no issues match your search").is_err());
+    }
+
+    #[test]
+    fn the_users_own_issues_are_told_by_their_login_whatever_its_case() {
+        let mut issues = parse_list(LISTED).expect("parses");
+        // Not the user's until their login is known.
+        assert!(
+            issues
+                .iter()
+                .all(|issue| !issue.assigned_to_me && !issue.opened_by_me)
+        );
+        let marks = |issues: &[Issue]| -> Vec<(u64, bool, bool)> {
+            let mark = |issue: &Issue| (issue.number, issue.assigned_to_me, issue.opened_by_me);
+            issues.iter().map(mark).collect()
+        };
+        for issue in &mut issues {
+            mark_mine(issue, "ADA");
+        }
+        assert_eq!(
+            marks(&issues),
+            [(12, true, false), (9, false, false), (15, false, false)]
+        );
+        for issue in &mut issues {
+            mark_mine(issue, "Bob");
+        }
+        assert_eq!(
+            marks(&issues),
+            [(12, false, true), (9, false, false), (15, false, false)]
+        );
+        // An account that is gone is nobody's, the user's least of all.
+        mark_mine(&mut issues[1], "");
+        assert!(!issues[1].opened_by_me);
+        // Read without the marks: none is the user's.
+        let older = r#"{"number": 3, "title": "t", "state": "open", "url": "u", "labels": [],
+            "assignees": [], "author": "a", "updated_at": ""}"#;
+        let older: Issue = serde_json::from_str(older).expect("reads");
+        assert!(!older.assigned_to_me && !older.opened_by_me);
     }
 
     #[test]
@@ -465,6 +640,8 @@ mod tests {
         // Handed on as it is written: front ends draw it as text.
         assert!(detail.body.contains("<script>"));
         assert_eq!(detail.comments.len(), 2);
+        // Read whole, its comments are counted as they are read, the hidden one too.
+        assert_eq!(detail.issue.comment_count, Some(2));
         assert_eq!(detail.comments[0].body, "Same here");
         assert_eq!(detail.comments[0].hidden, None);
         assert_eq!(detail.comments[1].author, "spammer");

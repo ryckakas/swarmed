@@ -9,6 +9,8 @@ import {
     useState,
 } from "react";
 import {
+    type Box,
+    boundsWithin,
     type Choice,
     foundCount,
     type KeyAction,
@@ -44,6 +46,13 @@ export interface AutocompleteProps {
     choices: Choice[];
     /** Whether more choices are still being read: the list says so, under those there are. */
     loading?: boolean;
+    /** Called each time the list opens: to read the choices then, rather than before. */
+    onOpen?(): void;
+    /**
+     * What the list says under its choices where it says nothing else: why there are none,
+     * say. Never a choice.
+     */
+    note?: string;
     /** What the empty search box says. */
     placeholder?: string;
     says?: AutocompleteSays;
@@ -64,17 +73,14 @@ export interface AutocompleteProps {
  * knows nothing of what it chooses: the caller hands it the choices and hears which is taken.
  * Kept on an empty value no choice has, with a face of its own, it adds rather than chooses:
  * each choice taken is the caller's to keep, and the chip stays as it was (`VariantPicker`).
+ * Its list then opens on no choice, so Enter takes none until an arrow or typing picks one.
+ * Its caller may read the choices only as it opens (`onOpen`), and say meanwhile that they are
+ * being read (`loading`), as the merge dialog's reviewers are.
  */
 export function Autocomplete(props: AutocompleteProps) {
-    const [open, setOpen] = useState(false);
     const chip = useRef<HTMLButtonElement>(null);
+    const { open, show, close } = useOpen(chip, props.onOpen);
     const shown = shownLabel(props.choices, props.value);
-    const close = (refocus: boolean) => {
-        setOpen(false);
-        if (refocus) {
-            chip.current?.focus();
-        }
-    };
     const choose = (choice: Choice) => {
         close(true);
         if (choice.value !== props.value) {
@@ -97,11 +103,11 @@ export function Autocomplete(props: AutocompleteProps) {
                 // keyboard first, and open again with the click.
                 onMouseDown={(event) => open && event.preventDefault()}
                 // Closed from here, it hands the keyboard back as Esc does: the box that had it goes.
-                onClick={() => (open ? close(true) : setOpen(true))}
+                onClick={() => (open ? close(true) : show())}
                 onKeyDown={(event) => {
                     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                         event.preventDefault();
-                        setOpen(true);
+                        show();
                     }
                 }}
             >
@@ -112,6 +118,27 @@ export function Autocomplete(props: AutocompleteProps) {
     );
 }
 
+/**
+ * Whether the list is open, and opening and closing it: opening tells the caller once
+ * (`onOpen`), and closing may hand the keyboard back to the chip.
+ */
+function useOpen(chip: RefObject<HTMLButtonElement | null>, onOpen?: () => void) {
+    const [open, setOpen] = useState(false);
+    const show = () => {
+        if (!open) {
+            setOpen(true);
+            onOpen?.();
+        }
+    };
+    const close = (refocus: boolean) => {
+        setOpen(false);
+        if (refocus) {
+            chip.current?.focus();
+        }
+    };
+    return { open, show, close };
+}
+
 interface ChoiceListProps extends AutocompleteProps {
     chip: RefObject<HTMLButtonElement | null>;
     onChoose(choice: Choice): void;
@@ -120,7 +147,7 @@ interface ChoiceListProps extends AutocompleteProps {
 
 /**
  * The open list: the box to type in, what matches, and what it says when that is nothing.
- * Made anew each time it opens, so it opens with nothing typed, on the choice.
+ * Made anew each time it opens, so it opens with nothing typed, on the choice if one has it.
  */
 function ChoiceList(props: ChoiceListProps) {
     const { value, onChoose, onClose } = props;
@@ -201,6 +228,7 @@ function ChoiceList(props: ChoiceListProps) {
                 none={nothingFound(matches, query)}
                 count={query.trim() === "" ? null : foundCount(matches)}
                 says={props.says ?? SAYS}
+                note={props.note ?? ""}
             />
         </div>
     );
@@ -312,14 +340,16 @@ interface StatusProps {
     /** How many choices what is typed found; `null` with nothing typed. */
     count: number | null;
     says: AutocompleteSays;
+    /** What it says where it says nothing else. */
+    note: string;
 }
 
 /**
- * What the list says under its matches: that more are being read, or that nothing matches,
- * shown; and, for a screen reader alone, how many what is typed found.
+ * What the list says under its matches: that more are being read, that nothing matches, or
+ * its caller's note, shown; and, for a screen reader alone, how many what is typed found.
  */
-function Status({ loading, none, count, says }: StatusProps) {
-    const shown = (loading && says.loading) || (none && says.none) || "";
+function Status({ loading, none, count, says, note }: StatusProps) {
+    const shown = (loading && says.loading) || (none && says.none) || note;
     return (
         <p className="autocomplete-note" role="status" data-shown={shown !== ""}>
             {shown}
@@ -333,8 +363,26 @@ function Status({ loading, none, count, says }: StatusProps) {
 }
 
 /**
+ * The boxes around `element` that scroll or clip what overflows them, as a dialog's body does:
+ * the list keeps inside them, or they would scroll to show it, or hide it. None beyond the
+ * dialog it is in, which lies over everything, out of their reach.
+ */
+function clipsAround(element: HTMLElement): Box[] {
+    const clips: Box[] = [];
+    let box = element.parentElement;
+    while (box) {
+        if (getComputedStyle(box).overflowX !== "visible") {
+            clips.push(box.getBoundingClientRect());
+        }
+        box = box.tagName === "DIALOG" ? null : box.parentElement;
+    }
+    return clips;
+}
+
+/**
  * Where the open list goes, decided once it is drawn and before it shows: below its chip, or
- * above where there is more room, and as tall as there is room for.
+ * above where there is more room, and as tall as there is room for, inside the window and
+ * whatever around the chip clips it.
  */
 function usePlacement(
     chip: RefObject<HTMLButtonElement | null>,
@@ -343,11 +391,12 @@ function usePlacement(
     const [placement, setPlacement] = useState<Placement | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: placed once, as it opens
     useLayoutEffect(() => {
-        const from = chip.current?.getBoundingClientRect();
+        const from = chip.current;
         const width = box.current?.offsetWidth;
         if (from && width !== undefined) {
             const viewport = { width: window.innerWidth, height: window.innerHeight };
-            setPlacement(placementFor(from, viewport, width));
+            const bounds = boundsWithin(viewport, clipsAround(from));
+            setPlacement(placementFor(from.getBoundingClientRect(), bounds, width));
         }
     }, []);
     return placement;

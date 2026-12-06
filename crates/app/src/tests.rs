@@ -248,6 +248,44 @@ fn continued_at_reset(app: &App, id: &Value) {
     assert_eq!(continue_at(app), Some(json!(null)));
 }
 
+/// Goes on with session `id` once its agent stopped with an error, as the inbox's and the
+/// transcript's Go on do; refused before, while it has not.
+fn went_on(app: &App, id: &Value) {
+    let refused = app.invoke("session_go_on", json!({ "id": id }));
+    let said = refused.expect_err("it has not stopped with an error");
+    assert!(
+        said.as_str()
+            .is_some_and(|said| said.contains("has not stopped with an error")),
+        "{said}"
+    );
+    app.ok("session_send", json!({ "id": id, "text": "crash" }));
+    let failed = |e: &Value| e["type"] == "exited" && e["code"] == 1;
+    wait_for(app, id, "the agent's exit with an error", failed);
+    agent_gone(app, id);
+    app.ok("session_go_on", json!({ "id": id }));
+    let sent = |e: &Value| e["type"] == "user_message" && e["after_error"] == true;
+    wait_for(app, id, "the message that goes on", sent);
+    let answered =
+        |e: &Value| e["type"] == "text" && e["text"] == "echo: Continue where you stopped.";
+    wait_for(app, id, "the agent's answer", answered);
+}
+
+/// Waits until the agent of session `id` has gone from this process: the lock it held while it
+/// ran (`elsewhere.rs`) is free again. Its exit is recorded a moment before.
+fn agent_gone(app: &App, id: &Value) {
+    let lock = app.data_dir().join(format!("run/sessions/{id}.lock"));
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while Instant::now() < deadline {
+        let file = std::fs::File::open(&lock).expect("the run's lock");
+        if file.try_lock().is_ok() {
+            file.unlock().expect("lets go");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the agent of session {id} never went");
+}
+
 /// Turns Remote Control of session `id` on, as the session's header does, and off again.
 fn remote_control(app: &App, id: &Value) {
     app.ok("session_remote_control", json!({ "id": id, "on": true }));
@@ -352,12 +390,24 @@ fn the_ui_can_go_from_an_empty_app_to_an_answered_permission_request() {
     assert_eq!(result["is_error"], false);
     app.wait_for_event(id, "turn_done");
 
-    // The finished turn is unread until the UI says the user has seen it.
-    let unread =
-        |app: &App| app.ok("overview", json!({}))[0]["tasks"][1]["sessions"][0]["unread"].clone();
-    assert_eq!(unread(&app), true);
+    unread_until_marked_read(&app, id);
+}
+
+/// The finished turn of session `id`, the second task's first, is unread until the UI says the
+/// user has seen it; the overview says when the session was last active and since when it
+/// stands as it does, in seconds since 1970, and marking it read keeps the latter current.
+fn unread_until_marked_read(app: &App, id: &Value) {
+    let listed = || app.ok("overview", json!({}))[0]["tasks"][1]["sessions"][0].clone();
+    let since = |session: &Value| session["status_since"].as_i64().expect("a time");
+    let answered = listed();
+    assert_eq!(answered["unread"], true);
+    let active_at = answered["active_at"].as_i64().expect("a time");
+    assert!(active_at > 1_700_000_000, "{answered}");
+    assert!(since(&answered) > 1_700_000_000, "{answered}");
     app.ok("session_mark_read", json!({ "id": id }));
-    assert_eq!(unread(&app), false);
+    let read = listed();
+    assert_eq!(read["unread"], false);
+    assert!(since(&read) >= since(&answered), "{read}");
 }
 
 /// The first bytes of a PNG, which is all the core looks at, in base64.
@@ -879,6 +929,7 @@ fn the_ui_can_deny_interrupt_and_remove() {
     usage_asked(&app, id);
     remote_control(&app, id);
     continued_at_reset(&app, id);
+    went_on(&app, id);
     let size = json!({ "id": id, "cols": 80, "rows": 24 });
     assert_eq!(
         app.ok("terminal_open", size.clone()),
@@ -995,6 +1046,8 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
     );
     assert_eq!(listed["issues"], json!([]));
     assert!(listed["unavailable"].is_string(), "{listed}");
+    // How many the filter picks is not known either: never said as none.
+    assert_eq!(listed["total"], json!(null));
     let unread = app
         .invoke("project_issue", json!({ "project": "demo", "number": 12 }))
         .expect_err("nothing on GitHub to read");
@@ -1180,7 +1233,7 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
 }
 
 #[test]
-fn the_ui_can_ask_to_merge_a_tasks_pull_request() {
+fn the_ui_can_ask_to_merge_a_tasks_pull_request_and_for_a_review() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     let task = json!({ "project": "demo", "name": "one", "branch": null });
@@ -1202,6 +1255,19 @@ fn the_ui_can_ask_to_merge_a_tasks_pull_request() {
     let rules = app.invoke("project_merge_rules", json!({ "project": "demo" }));
     let rules = rules.expect_err("no repository on GitHub");
     assert!(!rules.to_string().contains("invalid args"), "{rules}");
+    // Asking for a review: who can be asked, and a reviewer asked, with nothing on GitHub.
+    let people = app.invoke("task_pull_reviewers", target.clone());
+    let people = people.expect_err("no pull request");
+    assert!(!people.to_string().contains("invalid args"), "{people}");
+    let ask = json!({ "project": "demo", "name": "one", "login": "octocat" });
+    let asked = app
+        .invoke("task_pull_ask_review", ask)
+        .expect_err("no pull request");
+    assert!(!asked.to_string().contains("invalid args"), "{asked}");
+    // What its failed checks reported: refused with nothing on GitHub to read it of.
+    let reported = app.invoke("task_pull_check_summaries", target.clone());
+    let reported = reported.expect_err("no pull request");
+    assert!(!reported.to_string().contains("invalid args"), "{reported}");
 }
 
 /// A task's files are listed folder by folder, and nothing above its worktree is.
@@ -2889,21 +2955,28 @@ fn the_ui_cannot_hand_on_a_conversation_in_which_nothing_was_said() {
 }
 
 #[test]
-fn the_ui_can_keep_a_prompt_and_drop_it() {
+fn the_ui_can_keep_a_prompt_move_it_and_drop_it() {
     let app = app();
     assert_eq!(app.ok("templates", json!({})), json!([]));
     let kept = app.ok(
         "template_save",
-        json!({ "name": "review", "text": "Review {{file}}." }),
+        json!({ "name": "review", "text": "Review {{file}}.", "label": "Review this" }),
     );
     assert_eq!(
         kept,
-        json!([{ "name": "review", "text": "Review {{file}}." }])
+        json!([{ "name": "review", "label": "Review this", "text": "Review {{file}}." }])
     );
     assert_eq!(app.ok("templates", json!({})), kept);
+    app.ok(
+        "template_save",
+        json!({ "name": "explain", "text": "Explain it.", "label": "" }),
+    );
+    let moved = app.ok("template_move", json!({ "name": "explain", "by": -1 }));
+    assert_eq!(moved[0]["name"], "explain");
+    assert_eq!(moved[0]["label"], "");
     assert_eq!(
         app.ok("template_remove", json!({ "name": "review" })),
-        json!([])
+        json!([{ "name": "explain", "label": "", "text": "Explain it." }])
     );
 }
 
@@ -2960,6 +3033,11 @@ fn the_ui_can_keep_an_action_as_it_holds_it_and_answer_a_proposal() {
     assert!(gone.is_err());
 }
 
+/// Why a schedule or a watch the UI read is paused, in words and as a kind.
+fn pause_of(item: &Value) -> Value {
+    json!([item["paused"], item["paused_kind"]])
+}
+
 #[test]
 fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
     let app = app();
@@ -2987,8 +3065,13 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
         kept[0]["where"],
         json!(format!("Session {session} (demo / one)"))
     );
+    // Where it goes in parts too, and as kinds what it says in words: none before a pause or
+    // a run.
+    let parts = json!({ "session_title": null, "repository": "demo", "task": "one" });
+    assert_eq!(kept[0]["target_parts"], parts);
     assert_eq!(kept[0]["next_at"], json!(later));
-    assert_eq!(kept[0]["paused"], json!(null));
+    assert_eq!(pause_of(&kept[0]), json!([null, null]));
+    assert_eq!(kept[0]["last_kind"], json!(null));
     assert_eq!(kept[0]["missed"], json!(0));
     let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
     let edited = json!({
@@ -2997,13 +3080,14 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
         "target": { "kind": "new_session", "task_id": task_id, "start": start },
     });
     let kept = app.ok("schedule_edit", json!({ "id": id, "schedule": edited }));
-    assert_eq!(kept[0]["where"], "A new session in demo / one");
+    let place = json!([kept[0]["where"], kept[0]["target_parts"]["task"]]);
+    assert_eq!(place, json!(["A new session in demo / one", "one"]));
     assert_eq!(kept[0]["rule"]["days"], json!(["mon", "thu"]));
     let paused = app.ok("schedule_pause", json!({ "id": id, "paused": true }));
-    assert_eq!(paused[0]["paused"], "Paused by you");
+    assert_eq!(pause_of(&paused[0]), json!(["Paused by you", "by_you"]));
     assert_eq!(paused[0]["next_at"], json!(null));
     let resumed = app.ok("schedule_pause", json!({ "id": id, "paused": false }));
-    assert_eq!(resumed[0]["paused"], json!(null));
+    assert_eq!(pause_of(&resumed[0]), json!([null, null]));
     app.ok("schedule_run_now", json!({ "id": id }));
     assert_eq!(app.ok("schedules", json!({})), resumed);
     // A repeating schedule may not start a new task each time.
@@ -3046,6 +3130,9 @@ fn the_ui_can_keep_edit_pause_and_remove_a_watch() {
         kept[0]["where"],
         json!(format!("Session {session} (demo / one)"))
     );
+    let parts = json!({ "session_title": null, "repository": "demo", "task": "one" });
+    let read = json!([kept[0]["target_parts"], kept[0]["paused_kind"]]);
+    assert_eq!(read, json!([parts, null]));
     assert_eq!(kept[0]["looked_at"], json!(null));
     assert_eq!(kept[0]["started"], json!([]));
     let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
@@ -3061,9 +3148,9 @@ fn the_ui_can_keep_edit_pause_and_remove_a_watch() {
     assert_eq!(kept[0]["looks_for"]["kind"], "failed_runs");
     assert_eq!(kept[0]["per_hour"], 5);
     let paused = app.ok("watch_pause", json!({ "id": id, "paused": true }));
-    assert_eq!(paused[0]["paused"], "Paused by you");
+    assert_eq!(pause_of(&paused[0]), json!(["Paused by you", "by_you"]));
     let resumed = app.ok("watch_pause", json!({ "id": id, "paused": false }));
-    assert_eq!(resumed[0]["paused"], json!(null));
+    assert_eq!(pause_of(&resumed[0]), json!([null, null]));
     assert_eq!(app.ok("watches", json!({})), resumed);
     // A place the kind lacks is refused.
     let wrong = json!({

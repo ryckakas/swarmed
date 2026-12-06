@@ -57,7 +57,8 @@ use crate::settings::{Layout, LimitWarnings, MAX_RULES_BYTES, MathShown, Setting
 use crate::store::Project;
 use crate::termconfig::terminal_schema;
 use crate::{
-    Core, NewSchedule, NewWatch, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup, lock,
+    Core, NewSchedule, NewWatch, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup,
+    Template, lock,
 };
 
 mod watching;
@@ -384,14 +385,13 @@ impl Core {
         match op {
             "list" => {
                 let kept = self.templates()?;
-                let lines: Vec<String> = kept
-                    .iter()
-                    .map(|prompt| format!("/{}: {}", prompt.name, prompt.text))
-                    .collect();
+                let lines: Vec<String> = kept.iter().map(prompt_line).collect();
                 Ok(listed(&lines, "No prompts are kept."))
             }
             "save" => {
-                self.template_save(name, asked.word("text"))?;
+                // Without a label, one the user gave the prompt stays.
+                let label = asked.has("label").then(|| asked.word("label"));
+                self.template_save(name, asked.word("text"), label)?;
                 Ok(format!(
                     "Kept the prompt. The user sends it by typing /{name}."
                 ))
@@ -876,6 +876,15 @@ fn listed(lines: &[String], none: &str) -> String {
         none.to_string()
     } else {
         lines.join("\n")
+    }
+}
+
+/// A kept prompt as an agent is told it: how it is sent, its label if it has one, and its text.
+fn prompt_line(prompt: &Template) -> String {
+    if prompt.label.is_empty() {
+        format!("/{}: {}", prompt.name, prompt.text)
+    } else {
+        format!("/{} (\"{}\"): {}", prompt.name, prompt.label, prompt.text)
     }
 }
 

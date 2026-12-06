@@ -7,6 +7,7 @@ import {
     type Item,
     imagesOf,
     type LimitItem,
+    latestExit,
     latestFailure,
     latestFilesRewind,
     latestLimit,
@@ -162,6 +163,7 @@ describe("toItems", () => {
                 kind: "notice",
                 tone: "error",
                 text: "The agent stopped with exit code 1.\nno such model",
+                exited: true,
             },
         ]);
     });
@@ -219,6 +221,15 @@ describe("toItems", () => {
             { kind: "user", atReset: true },
             { kind: "user", atReset: false },
         ]);
+    });
+
+    it("marks the message Swarmed sent when the user chose Go on after an error", () => {
+        const items = toItems([
+            { type: "user_message", text: "Continue where you stopped.", after_error: true },
+            { type: "user_message", text: "typed" },
+        ]);
+        expect(items).toMatchObject([{ kind: "user", afterError: true }, { kind: "user" }]);
+        expect(items[1]).not.toHaveProperty("afterError");
     });
 
     it("marks a message a schedule sent, and no typed one", () => {
@@ -1068,6 +1079,24 @@ describe("going on when a usage limit resets", () => {
         expect(latestLimit([limit(1, 50), peer])).toBeNull();
         expect(latestLimit([said(2), limit(3, 50)])).toBe(3);
         expect(latestLimit([said(2)])).toBeNull();
+    });
+
+    it("offers Go on under the latest exit with an error, until something is written", () => {
+        const exit = (key: number) => ({
+            kind: "notice" as const,
+            key,
+            tone: "error" as const,
+            text: "The agent stopped with exit code 1.",
+            exited: true as const,
+        });
+        const other = { kind: "notice" as const, key: 7, tone: "error" as const, text: "No." };
+        expect(latestExit([exit(1), exit(4)])).toBe(4);
+        expect(latestExit([exit(1), said(2)])).toBeNull();
+        expect(latestExit([exit(1), peer])).toBeNull();
+        expect(latestExit([said(2), exit(3)])).toBe(3);
+        // A notice of anything else offers nothing.
+        expect(latestExit([said(2), other])).toBeNull();
+        expect(latestExit([exit(1), other])).toBe(1);
     });
 
     it("offers the reset still to come, and says when it is set", () => {

@@ -15,13 +15,97 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **A task notification in your message is drawn as a card.** When you paste or type the
+  `<task-notification>` text Claude Code writes as background work ends, as you might from
+  claude.ai or the Claude app, the message shows how the task ended, its summary and the usage
+  it reports, instead of the raw tags. Its other fields and the text exactly as sent are under
+  **Details and raw text**, to read and copy. It is still your message, marked as before, and
+  nothing in it is acted on; text that is not a whole notification shows as it was.
+- **Your own issues are marked.** In a repository's Issues and on New task, an issue assigned
+  to you says "assigned to you" on its row and one you opened says "by you", in the accent
+  colour, and an issue you opened says "opened by you" at its head. `swarmed issue list` ends
+  each row with the same. Swarmed asks your `gh` for your GitHub login once while it runs, the
+  first time there is an issue to mark; signed out, or without `gh`, no issue is marked and
+  nothing else changes.
+- **Issues say how many comments they have, and a list how many issues there are in all.** In a
+  repository's Issues and on New task, each issue's row ends with its comment count, and the
+  count beside the heading, or New task's **All**, says how many issues the filter picks even
+  past the 50 a list holds, with a line under the list saying how many of them are listed.
+  `swarmed issue list` ends each row with the count and says the same under a list. The counts
+  come in one query of your `gh` after the list, never with what the comments say; when GitHub
+  cannot give them, the list is shown as before, without counts.
+- **The inbox says how long each session has waited.** In ⌘I, each session that asks, failed
+  or holds an unread answer says for how long ("20 min", "2h"), with since when in full under
+  the pointer. On New task, the sessions to pick up again after the ones that wait for you are
+  listed the one you worked in last first, across repositories, instead of in the sidebar's
+  order. `swarmed session list` ends each row with when the session was last active and how
+  long it has stood as it does. A session made by an older Swarmed on the same data counts from
+  its last activity until its status next changes.
+- **Saved prompts have a label and an order.** In Settings → Prompts, give a prompt a few words
+  as its label and move it up or down with the arrows. New task's chips show the first few in
+  that order, each by its label, or by `/name` when it has none, and the `/` list shows the
+  label beside the name. `swarmed prompt` lists, saves (`--label`), moves and removes them, and an
+  agent asked to keep a prompt can give it a label too. A prompt saved again or renamed keeps its
+  place; a new one goes last.
+- **Schedules and watches show how each run went at a glance, and a closed session is one click
+  from running again.** In Schedules and watches, a schedule's last run and each run a watch
+  started are marked in the colour of how they went: green went, blue waits its turn, sand was
+  skipped or missed, red was not sent or failed. One paused because its session was closed
+  offers **Reopen and resume**, and why one is paused is worded in your chosen style, as is the
+  line that says one was paused. `swarmed schedule list` and `swarmed watch list` say the same
+  as before.
+- **Ask for a review from the merge dialog.** While a pull request waits for an approving
+  review, **Ask for a review…** on its review row lists who can be asked: GitHub's suggested
+  reviewers first, then the people the repository can assign, found by typing part of a login or
+  a name, and marked when they are suggested or asked already. Choosing one asks them through
+  your own `gh`, as you; the row then says whom you asked, and if GitHub refuses, its own words
+  are shown. The list is read only when you open it, and always ends with opening the pull
+  request on GitHub instead. `swarmed task review` does the same from the terminal, and can ask a
+  team (`org/team`).
+- **Go on with a session that stopped with an error.** When an agent exits with an error, an
+  overloaded API say, **Go on** on its card in ⌘I, or under the line in the conversation that
+  says how it stopped, starts the agent again on the same conversation and tells it "Continue
+  where you stopped.". The message says it was sent when you chose Go on, never as typed by you.
+  It is refused for a closed session and while another Swarmed runs the session. `swarmed session
+  go-on` does the same from the terminal.
+- **Checks a branch rule requires are marked.** On a task's pull request, each check a rule of
+  the repository requires says "Required", and a build matrix says how many of its jobs are. The
+  merge dialog names the required checks that have not passed, or says no rule requires the ones
+  that failed, so you know before you force a merge whether GitHub will refuse it. `swarmed task
+  pull` ends a required check's line with `required`. It is read through your `gh` each time you
+  read the pull request (opening the task's panel or the merge dialog, merging, asking for a
+  review), never on a timer; until then a check says nothing either way.
+- **A failed check says what it reported.** Under "Test failed" on a task's pull request, and on
+  the failed check's row, Swarmed shows the line the check reported, such as "2 of 148 tests
+  failed in auth/session.test.ts": the check run's title or summary, else its first failure
+  annotation. Your `gh` reads it only when the panel shows the failure, once per commit, and
+  never on a timer; a line says so while it reads. It is shown as plain text, never kept, and
+  never sent to an agent: **Send to this session** puts in what it did before. A commit status
+  or another CI's check has none. `swarmed task pull --summaries` prints the same.
+
 ### Changed
 
+- **Saved prompts stay in the order you keep them in,** no longer sorted by name. A key
+  `templates.toml` does not know, or a prompt in it that cannot be read, now costs only itself
+  where it used to keep every prompt from being offered: it is named with the rest of what
+  Swarmed cannot understand, and written back as it was. A file that is not TOML is kept as
+  `templates.toml.unreadable` before a prompt is saved over it.
 - **Also run on… finds agents and models by typing.** On New task, the other agents and models
   to send the same prompt to are found by typing part of an agent's or a model's name, as
   branches are, instead of being scrolled through in one long menu. Each choice names its agent
   as well as its model, so the same model under two agents is told apart, and an agent's
   default says it is its default. Choosing one adds it over the box as before.
+
+### Fixed
+
+- **The count at the top of the sidebar opens what it counts.** It counts exactly what the
+  inbox lists, so it no longer says "1 unread" for a session whose agent is at work again, or
+  one in a task put away, and then opens an empty inbox. It leaves out the session on screen,
+  whose answer you read as the window comes forward, so a click on the count no longer makes it
+  vanish instead of opening the inbox. A session whose agent stopped with an error counts as
+  needing you, as the inbox lists it. The Dock's count is unchanged.
 
 ## [0.4.21] - 2026-12-06
 

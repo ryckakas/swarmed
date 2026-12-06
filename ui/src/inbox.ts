@@ -2,6 +2,7 @@
 // Pure, so it can be tested.
 
 import type { AgentEvent, Project, Session } from "./api/types";
+import { shortAge } from "./cleanup";
 import { type KeyHint, keyCaps, writtenHotkey } from "./hotkeys";
 import { questionsOf } from "./questions";
 import { snoozed } from "./snooze";
@@ -48,6 +49,28 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
 }
 
+/** What the count over the sidebar says, in the style's words for each part. */
+export interface InboxCount {
+    /** Sessions that wait for a decision, or whose agent failed: either way, the user's turn. */
+    needYou: number;
+    /** Sessions done with an answer nobody has looked at. */
+    unread: number;
+}
+
+/**
+ * What the count over the sidebar says, which opens the inbox: what `inbox` lists, so the two
+ * never disagree, but the session `onScreen`. The window that shows the count shows that session
+ * too, and marks it read as it comes forward (`readIfSeen` in `store.ts`): counted, a click on
+ * the count would bring the window forward, take the count away and land on nothing, or open an
+ * inbox with nothing in it. A session whose agent works on with its earlier answer unread is not
+ * counted, as the inbox does not list it; the Dock's count is another matter.
+ */
+export function inboxCount(projects: Project[], now: number, onScreen: number | null): InboxCount {
+    const items = inbox(projects, now).filter((item) => item.session.id !== onScreen);
+    const unread = items.filter((item) => item.kind === "unread").length;
+    return { needYou: items.length - unread, unread };
+}
+
 /**
  * The keys the inbox's footer lists, from the tables of shortcuts: moving and opening, and
  * allowing only where a row offers it.
@@ -67,9 +90,9 @@ export type PlacedSession = Omit<InboxItem, "kind">;
 
 /**
  * The sessions the new-task screen offers to go back to, `limit` at most: those that wait for
- * the user first, as the inbox lists them, then every other open one in the sidebar's order,
- * of tasks neither removed nor put away. One snoozed at `now` is left out. When each was last
- * active is not known yet (#639), so the sidebar's order stands in for it.
+ * the user first, as the inbox lists them, then every other open one of tasks neither removed nor
+ * put away, the one active last first, in the sidebar's order where two were active at once. One
+ * snoozed at `now` is left out.
  */
 export function pickUpSessions(projects: Project[], now: number, limit: number): PlacedSession[] {
     const waiting = inbox(projects, now);
@@ -83,7 +106,29 @@ export function pickUpSessions(projects: Project[], now: number, limit: number):
                     .map((session) => ({ session, project: project.name, task: task.name })),
             ),
     );
+    // A sort keeps the order of equals.
+    others.sort((one, other) => other.session.active_at - one.session.active_at);
     return [...waiting, ...others].slice(0, limit);
+}
+
+/**
+ * Since when a session has stood as it does, in seconds since 1970: when its status or unread
+ * flag last changed, or, where that is not known (a session an older Swarmed made), when it was
+ * last active.
+ */
+export function standsSince(session: Pick<Session, "status_since" | "active_at">): number {
+    return session.status_since ?? session.active_at;
+}
+
+/**
+ * How long an inbox row's session has waited, failed or held its answer at `now`, in
+ * milliseconds since 1970, in a few letters: "20 min", "2h".
+ */
+export function waitedSaid(
+    session: Pick<Session, "status_since" | "active_at">,
+    now: number,
+): string {
+    return shortAge(standsSince(session), now / 1000);
 }
 
 /** What a session that needs the user waits on, as its row in the inbox says it. */

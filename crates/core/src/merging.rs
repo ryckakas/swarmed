@@ -31,7 +31,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_setup::find_program;
 use crate::error::Error;
-use crate::pulls::{CheckOutcome, FIELDS, GhFailed, Pull, PullState, ask_gh, ask_gh_within, parse};
+use crate::pulls::{
+    CheckOutcome, GhFailed, Pull, PullState, ask_gh, ask_gh_within, view_on_demand,
+};
 use crate::store::{Project, Store, Task};
 use crate::{Core, Result, git, lock};
 
@@ -292,12 +294,13 @@ pub(crate) fn gh_words(said: &str) -> String {
     kept.join("\n").trim().to_string()
 }
 
-fn refused(why: impl Into<String>) -> Error {
+/// A refusal about a task's pull request, saying why.
+pub(crate) fn refused(why: impl Into<String>) -> Error {
     Error::Pull(why.into())
 }
 
 /// The user's `gh`, or why there is none.
-fn gh_in(tool_dirs: &[PathBuf]) -> Result<PathBuf> {
+pub(crate) fn gh_in(tool_dirs: &[PathBuf]) -> Result<PathBuf> {
     find_program("gh", tool_dirs)
         .ok_or_else(|| refused("the GitHub CLI `gh` is not installed: https://cli.github.com"))
 }
@@ -430,15 +433,16 @@ impl Core {
         })
     }
 
-    /// The pull request of the branch a task's worktree is on, read now and taken in.
-    async fn pull_now(&self, gh: &Path, task: &Task) -> Result<Pull> {
+    /// The pull request of the branch a task's worktree is on, read now and taken in, with
+    /// which checks a rule requires (`pulls::view_on_demand`).
+    pub(crate) async fn pull_now(&self, gh: &Path, task: &Task) -> Result<Pull> {
         let worktree = &task.worktree_path;
         let branch = git::current_branch(worktree).await?;
-        let branch = branch.ok_or_else(|| {
-            refused("this worktree is on no branch, which has no pull request to merge")
-        })?;
-        let printed = ask_gh(gh, worktree, &["pr", "view", &branch, "--json", FIELDS]).await;
-        let reading = parse(&printed.map_err(|GhFailed(said)| refused(gh_words(&said)))?)?;
+        let branch = branch
+            .ok_or_else(|| refused("this worktree is on no branch, so it has no pull request"))?;
+        let viewed = view_on_demand(gh, worktree, &branch).await;
+        let reading = viewed.map_err(|GhFailed(said)| refused(gh_words(&said)))?;
+        let reading = reading.reading()?;
         let read = reading.pull.clone();
         // What is kept keeps what GitHub has not worked out yet from the reading before.
         let kept = self.pull_take_in(task, Some(reading), None)?;
@@ -448,13 +452,15 @@ impl Core {
             .unwrap_or(read))
     }
 
-    /// Pull request `number` read again after a merge and taken in, which records the merge
-    /// once; nothing if `gh` gives no answer.
-    async fn pull_again(&self, gh: &Path, task: &Task, number: u64) -> Option<Pull> {
+    /// Pull request `number` read again after a merge or a reviewer asked for, and taken in,
+    /// which records a merge once; nothing if `gh` gives no answer. Which checks a rule
+    /// requires is read with it, as for [`Core::pull_now`].
+    pub(crate) async fn pull_again(&self, gh: &Path, task: &Task, number: u64) -> Option<Pull> {
         let number = number.to_string();
-        let args = ["pr", "view", &number, "--json", FIELDS];
-        let printed = ask_gh(gh, &task.worktree_path, &args).await.ok()?;
-        let reading = parse(&printed).ok()?;
+        let viewed = view_on_demand(gh, &task.worktree_path, &number)
+            .await
+            .ok()?;
+        let reading = viewed.reading().ok()?;
         let read = reading.pull.clone();
         let kept = self.pull_take_in(task, Some(reading), None).ok().flatten();
         Some(kept.map_or(read, |seen| seen.pull))
@@ -472,6 +478,8 @@ mod tests {
             workflow: None,
             outcome: *outcome,
             url: None,
+            required: None,
+            summary: None,
         };
         Pull {
             number: 142,

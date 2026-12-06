@@ -368,7 +368,8 @@ fn configure_tool() -> Value {
             that starts the dev server\", \"add a rule: never use em dashes\". Choose a `kind` \
             and an `op` (list, save, remove). \
             prompt: a text kept under `name` (lower-case, dashes) that the user sends again by \
-            typing /name; give `name` and `text`. \
+            typing /name; give `name` and `text`, and optionally `label`, a few words New task \
+            shows it by. \
             action: a button in the task panel that sends `text` to the agent or runs \
             `command` in the session's terminal; give `name`, optionally `icon`, and one of \
             the two; `everywhere` keeps it for every repository instead of this one. \
@@ -430,6 +431,7 @@ fn configure_properties() -> Value {
         "text": text("A prompt's text, an action's prompt, a rule, or what a schedule or watch sends."),
         "command": text("An action's shell command, or the status line's script."),
         "icon": text("One emoji shown before an action's name."),
+        "label": text("A prompt's label, a few words; empty takes it away."),
         "everywhere": {
             "type": "boolean",
             "description": "An action for every repository instead of this one.",

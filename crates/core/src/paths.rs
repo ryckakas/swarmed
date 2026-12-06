@@ -147,6 +147,12 @@ impl Paths {
         self.data_dir.join("mcp.toml")
     }
 
+    /// The file with the prompts the user keeps to send again.
+    #[must_use]
+    pub fn templates(&self) -> PathBuf {
+        self.data_dir.join("templates.toml")
+    }
+
     /// The file with the user's own preferences, such as their editor.
     #[must_use]
     pub fn settings(&self) -> PathBuf {

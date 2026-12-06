@@ -51,6 +51,8 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 ///   reports its calls, a sub-agent's for one written `sub:<id>`, then holds the turn open
 ///   until it is interrupted, as `slow` does; the calls are only reported, never made;
 /// - `fail`: ends the turn with an error;
+/// - `crash`: starts to answer, then exits with code 1 and says why on stderr, as an agent the
+///   API failed does; its session stops with an error;
 /// - `suggest: <text>`: replies as to plain text, then offers `<text>` as the next message;
 /// - `limit <percent>`: replies as to plain text, then reports, as Claude Code does after a
 ///   turn, that the 5-hour and weekly windows are that full;
@@ -490,10 +492,8 @@ impl Script {
             self.refuse(seconds.trim().parse().unwrap_or(0));
             return Next::Continue;
         }
-        if message == "fail" {
-            self.text("trying…");
-            self.emit(done(true, Some("it went wrong")));
-            return Next::Continue;
+        if let Some(next) = self.failed(message) {
+            return next;
         }
         if let Some(what) = message.strip_prefix("background ") {
             self.background(what);
@@ -540,6 +540,28 @@ impl Script {
             self.report_usage(message);
         }
         next
+    }
+
+    /// Fails as `message` asks: `fail` ends the turn with an error, and `crash` has the agent
+    /// exit with one, which ends it; `None` for any other message.
+    fn failed(&self, message: &str) -> Option<Next> {
+        let next = match message {
+            "fail" => {
+                self.text("trying…");
+                self.emit(done(true, Some("it went wrong")));
+                Next::Continue
+            }
+            "crash" => {
+                self.text("trying…");
+                self.emit(AgentEvent::Exited {
+                    code: Some(1),
+                    stderr: "API Error: 529 overloaded".to_string(),
+                });
+                Next::Stop
+            }
+            _ => return None,
+        };
+        Some(next)
     }
 
     /// Holds the turn open until it is interrupted, and ends it then.

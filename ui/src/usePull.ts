@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { api } from "./api";
 import type { Pull, Task } from "./api/types";
+import type { CheckReports } from "./checkReports";
 import { useStore } from "./store";
 
 /**
@@ -17,4 +18,25 @@ export function useReadPullOnce(project: string, { id, name }: Pick<Task, "id" |
     useEffect(() => {
         void loadPull(api, project, name, id);
     }, [project, id, name, loadPull]);
+}
+
+/**
+ * What a task's failed checks reported, at the head commit of `pull`: asked of the core once
+ * what shows it shows a failure not asked about at that commit (the task panel's card), never
+ * on a timer. Nothing while nothing was asked at it.
+ */
+export function useCheckReports(
+    project: string,
+    { id, name }: Pick<Task, "id" | "name">,
+    pull: Pull | null,
+): CheckReports | null {
+    const kept = useStore((state) => state.checkReports[id]);
+    const readCheckReports = useStore((state) => state.readCheckReports);
+    useEffect(() => {
+        // Asked again once a read ends, which asks only for a failure since.
+        if (pull !== null && kept?.reading !== true) {
+            void readCheckReports(api, project, name, id, pull);
+        }
+    }, [project, id, name, pull, kept, readCheckReports]);
+    return kept !== undefined && pull !== null && kept.head === pull.head ? kept : null;
 }

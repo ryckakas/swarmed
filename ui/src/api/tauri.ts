@@ -18,6 +18,7 @@ import type {
     BrowserSetup,
     BrowserState,
     BuiltinMcpView,
+    Check,
     Cleaned,
     Cleanup,
     CleanupRun,
@@ -45,6 +46,7 @@ import type {
     PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewerList,
     ReviewList,
     ReviewSent,
     ReviewWork,
@@ -107,7 +109,8 @@ export const tauriApi: Api = {
     actionMove: (project, name, by) => invoke<Action[]>("action_move", { project, name, by }),
     actionRemove: (project, name) => invoke<Action[]>("action_remove", { project, name }),
     templates: () => invoke<Template[]>("templates"),
-    templateSave: (name, text) => invoke<Template[]>("template_save", { name, text }),
+    templateSave: (name, text, label) => invoke<Template[]>("template_save", { name, text, label }),
+    templateMove: (name, by) => invoke<Template[]>("template_move", { name, by }),
     templateRemove: (name) => invoke<Template[]>("template_remove", { name }),
     schedules: () => invoke<Schedule[]>("schedules"),
     scheduleAdd: (schedule) => invoke<Schedule[]>("schedule_add", { schedule }),
@@ -221,6 +224,8 @@ export const tauriApi: Api = {
         invoke<Pull>("task_pull_create", { project, name, draft, asDraft }),
     taskPull: (project, name) => invoke<Pull | null>("task_pull", { project, name }),
     taskPullFailure: (project, name) => invoke<string>("task_pull_failure", { project, name }),
+    taskPullCheckSummaries: (project, name) =>
+        invoke<Check[]>("task_pull_check_summaries", { project, name }),
     taskPullOpen: (project, name, check) =>
         invoke<void>("task_pull_open", { project, name, check }),
     projectIssues: (project, filter) => invoke<IssueList>("project_issues", { project, filter }),
@@ -250,6 +255,10 @@ export const tauriApi: Api = {
         invoke<MergeReport>("task_pull_merge", { project, name, method, when, head }),
     taskPullAutoMergeOff: (project, name) =>
         invoke<MergeReport>("task_pull_auto_merge_off", { project, name }),
+    taskPullReviewers: (project, name) =>
+        invoke<ReviewerList>("task_pull_reviewers", { project, name }),
+    taskPullAskReview: (project, name, login) =>
+        invoke<Pull | null>("task_pull_ask_review", { project, name, login }),
     taskChanges: (project, name) => invoke<FileChange[]>("task_changes", { project, name }),
     taskDiff: (project, name, path) => invoke<FileDiff>("task_diff", { project, name, path }),
     sessionTurns: (id) => invoke<Turn[]>("session_turns", { id }),
@@ -411,6 +420,7 @@ export const tauriApi: Api = {
     sessionRemoteControl: (id, on) => invoke("session_remote_control", { id, on }),
     sessionContinueAtReset: (id) => invoke<number>("session_continue_at_reset", { id }),
     sessionContinueCancel: (id) => invoke("session_continue_cancel", { id }),
+    sessionGoOn: (id) => invoke("session_go_on", { id }),
     sessionRename: (id, title) => invoke<Session>("session_rename", { id, title }),
     sessionSetParent: (id, parent) => invoke<Session>("session_set_parent", { id, parent }),
     roles: () => invoke<RoleInfo[]>("roles"),

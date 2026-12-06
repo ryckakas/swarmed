@@ -15,6 +15,7 @@ import type {
     BrowserSetup,
     BrowserState,
     BuiltinMcpView,
+    Check,
     Cleaned,
     Cleanup,
     CleanupKind,
@@ -56,6 +57,7 @@ import type {
     PullUnderReview,
     QueuedMessage,
     Reachable,
+    ReviewerList,
     ReviewList,
     ReviewListKind,
     ReviewSent,
@@ -148,10 +150,15 @@ export interface Api {
     actionMove(project: string | null, name: string, by: number): Promise<Action[]>;
     /** Drops an action; returns what is then offered. */
     actionRemove(project: string | null, name: string): Promise<Action[]>;
-    /** The prompts the user keeps to send again, by name. */
+    /** The prompts the user keeps to send again, in the order the user keeps them in. */
     templates(): Promise<Template[]>;
-    /** Keeps a prompt, in place of the one of that name; returns them all. */
-    templateSave(name: string, text: string): Promise<Template[]>;
+    /**
+     * Keeps a prompt, in place of the one of that name and where it stands, with its label (empty
+     * for none); a new one goes last. Returns them all.
+     */
+    templateSave(name: string, text: string, label: string): Promise<Template[]>;
+    /** Moves a kept prompt `by` places among the others, earlier if negative; returns them all. */
+    templateMove(name: string, by: number): Promise<Template[]>;
     /** Drops a kept prompt; returns the rest. */
     templateRemove(name: string): Promise<Template[]>;
     /** The schedules, each with when it runs next and how its last run went. */
@@ -430,6 +437,12 @@ export interface Api {
      * read and send to an agent. Refused when none failed.
      */
     taskPullFailure(project: string, name: string): Promise<string>;
+    /**
+     * The failed checks of a task's pull request as last read, each with what it reported where
+     * that could be read (`summary`), through the user's own `gh`. Asked when the window shows a
+     * failure, never on a timer; never kept, never told to an agent.
+     */
+    taskPullCheckSummaries(project: string, name: string): Promise<Check[]>;
     /** Opens a task's pull request in the browser, or the details of its check `check`. */
     taskPullOpen(project: string, name: string, check: string | null): Promise<void>;
     /**
@@ -501,6 +514,16 @@ export interface Api {
     ): Promise<MergeReport>;
     /** Turns off the auto-merge of a task's pull request. */
     taskPullAutoMergeOff(project: string, name: string): Promise<MergeReport>;
+    /**
+     * Who can be asked to review a task's pull request: GitHub's suggestions first, then the
+     * people its repository can assign, without the user and its author. Asks GitHub now.
+     */
+    taskPullReviewers(project: string, name: string): Promise<ReviewerList>;
+    /**
+     * Asks `login` to review a task's pull request, through the user's own `gh`, and gives it as
+     * read again after, if it could be. Rejects with GitHub's refusal in its words.
+     */
+    taskPullAskReview(project: string, name: string, login: string): Promise<Pull | null>;
     taskChanges(project: string, name: string): Promise<FileChange[]>;
     /** One changed file's diff. */
     taskDiff(project: string, name: string, path: string): Promise<FileDiff>;
@@ -900,6 +923,13 @@ export interface Api {
     sessionContinueAtReset(id: number): Promise<number>;
     /** Cancels a session's going on by itself when a usage limit resets. */
     sessionContinueCancel(id: number): Promise<void>;
+    /**
+     * Goes on with a session whose agent stopped with an error: its agent is started again and
+     * told to continue where it stopped, a message recorded with `after_error`, never as typed.
+     * Refused unless the session's status is `errored`, for a closed session, and while another
+     * Swarmed runs it.
+     */
+    sessionGoOn(id: number): Promise<void>;
     /** Gives the session a title of the user's choosing. Every front end hears of it as an event. */
     sessionRename(id: number, title: string): Promise<Session>;
     /**

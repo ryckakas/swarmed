@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, Project, Session, Task } from "./api/types";
-import { errorSaid, inbox, inboxKeys, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
+import {
+    errorSaid,
+    inbox,
+    inboxCount,
+    inboxKeys,
+    pickUpSessions,
+    requestsSaid,
+    standsSince,
+    waitedSaid,
+    waitingOn,
+} from "./inbox";
 import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
@@ -10,7 +20,17 @@ const session = (
     status: Session["status"],
     unread = false,
     snoozedUntil = null as number | null,
-) => ({ id, status, unread, title: `s${id}`, snoozed_until: snoozedUntil }) as Session;
+    activeAt = 0,
+) =>
+    ({
+        id,
+        status,
+        unread,
+        title: `s${id}`,
+        snoozed_until: snoozedUntil,
+        active_at: activeAt,
+        status_since: activeAt,
+    }) as Session;
 const task = (
     name: string,
     sessions: Session[],
@@ -72,6 +92,50 @@ describe("inbox", () => {
     });
 });
 
+describe("inboxCount", () => {
+    const later = NOW / 1000 + 3600;
+    const projects = [
+        project("storefront", [
+            task("one", [
+                session(1, "idle", true),
+                session(2, "waiting"),
+                session(3, "errored", true),
+                // At work again on its own, with its earlier answer not looked at.
+                session(4, "working", true),
+            ]),
+            task("old", [session(5, "waiting"), session(6, "idle", true)], true),
+        ]),
+        project("fsum", [task("two", [session(7, "idle", true), session(8, "idle", true, later)])]),
+    ];
+
+    it("counts what the inbox lists, a failed agent as needing you", () => {
+        expect(inboxCount(projects, NOW, null)).toEqual({ needYou: 2, unread: 2 });
+        const listed = inbox(projects, NOW).length;
+        const { needYou, unread } = inboxCount(projects, NOW, null);
+        expect(needYou + unread).toBe(listed);
+    });
+
+    it("leaves out a busy session's unread flag, archived tasks and snoozed sessions", () => {
+        const busy = [project("p", [task("t", [session(4, "working", true)])])];
+        expect(inboxCount(busy, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        const old = [project("p", [task("t", [session(5, "waiting")], true)])];
+        expect(inboxCount(old, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        const asleep = [project("p", [task("t", [session(8, "idle", true, later)])])];
+        expect(inboxCount(asleep, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        expect(inboxCount(asleep, (later + 1) * 1000, null)).toEqual({ needYou: 0, unread: 1 });
+    });
+
+    it("leaves out the session on screen, whatever it waits for", () => {
+        expect(inboxCount(projects, NOW, 1)).toEqual({ needYou: 2, unread: 1 });
+        expect(inboxCount(projects, NOW, 2)).toEqual({ needYou: 1, unread: 2 });
+        expect(inboxCount(projects, NOW, 3)).toEqual({ needYou: 1, unread: 2 });
+        // With only the one on screen to read, there is no count to click.
+        const alone = [project("p", [task("t", [session(9, "idle", true)])])];
+        expect(inboxCount(alone, NOW, 9)).toEqual({ needYou: 0, unread: 0 });
+        expect(inboxCount(alone, NOW, 10)).toEqual({ needYou: 0, unread: 1 });
+    });
+});
+
 describe("pickUpSessions", () => {
     const later = NOW / 1000 + 3600;
     const projects = [
@@ -100,6 +164,39 @@ describe("pickUpSessions", () => {
         expect(ids(10)).not.toContain(5);
         expect(ids(10)).not.toContain(7);
         expect(ids(3)).toEqual([3, 6, 1]);
+    });
+
+    it("lists the rest by when each was last active, the latest first, across repositories", () => {
+        const at = (minutesAgo: number) => NOW / 1000 - minutesAgo * 60;
+        const across = [
+            project("storefront", [
+                task("one", [session(1, "idle", false, null, at(90)), session(2, "waiting")]),
+                task("two", [session(3, "idle", false, null, at(5))]),
+            ]),
+            project("fsum", [
+                task("three", [
+                    session(4, "working", false, null, at(30)),
+                    session(5, "idle", false, null, at(30)),
+                ]),
+            ]),
+        ];
+        const listed = pickUpSessions(across, NOW, 10).map((item) => item.session.id);
+        // What waits stays first; 4 and 5 were active at once, and keep the sidebar's order.
+        expect(listed).toEqual([2, 3, 4, 5, 1]);
+    });
+});
+
+describe("waitedSaid", () => {
+    it("says how long a session has stood as it does, in a few letters", () => {
+        const since = (minutesAgo: number) => NOW / 1000 - minutesAgo * 60;
+        expect(waitedSaid({ status_since: since(20), active_at: since(1) }, NOW)).toBe("20 min");
+        expect(waitedSaid({ status_since: since(125), active_at: since(1) }, NOW)).toBe("2h");
+    });
+
+    it("counts from when the session was last active where the core does not know", () => {
+        const older = { status_since: null, active_at: NOW / 1000 - 3 * 3600 };
+        expect(standsSince(older)).toBe(older.active_at);
+        expect(waitedSaid(older, NOW)).toBe("3h");
     });
 });
 

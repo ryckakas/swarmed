@@ -28,6 +28,13 @@ import type {
 import { problemOf } from "./branchPrefix";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
 import { CHATS } from "./chats";
+import {
+    answerBelongs,
+    type CheckReports,
+    reportsAsked,
+    reportsRead,
+    reportsToAsk,
+} from "./checkReports";
 import { CLAUDE } from "./claude";
 import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
@@ -63,7 +70,7 @@ import {
     type ReviewDraft,
     type ReviewView,
 } from "./reviewing";
-import type { ScheduleAsk } from "./schedules";
+import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
@@ -90,6 +97,7 @@ import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
 import type { WatchAsk } from "./watches";
+import { wordsFor } from "./wording";
 
 /** What can be shown over the window, from the menu bar or a shortcut, and closed again. */
 export type Banner = "about" | "shortcuts";
@@ -592,6 +600,22 @@ interface State {
     /** Asks again for a task's pull request. Not hearing back changes nothing. */
     loadPull(api: Api, project: string, task: string, taskId: number): Promise<void>;
     /**
+     * What each task's failed checks reported, by the task's id, as the window last asked the
+     * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
+     */
+    checkReports: Record<number, CheckReports>;
+    /**
+     * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked
+     * about at its head commit. Not hearing back says nothing more, and asks no more.
+     */
+    readCheckReports(
+        api: Api,
+        project: string,
+        task: string,
+        taskId: number,
+        pull: Pull,
+    ): Promise<void>;
+    /**
      * Puts a message about a task's failed checks, with the last lines of their logs, into
      * session `sessionId`'s message box after what is typed there, for the user to read and
      * send. Nothing is sent.
@@ -981,6 +1005,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
+        checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
         snoozing:
@@ -1775,7 +1800,8 @@ export const useStore = create<State>((set, get) => ({
         if (!findSession(get().projects, sessionId)?.unread) {
             return;
         }
-        set((state) => ({ projects: withRead(state.projects, sessionId) }));
+        const now = Math.floor(Date.now() / 1000);
+        set((state) => ({ projects: withRead(state.projects, sessionId, now) }));
         api.sessionMarkRead(sessionId).catch(get().report);
     },
     agentsVersion: 0,
@@ -1818,6 +1844,9 @@ export const useStore = create<State>((set, get) => ({
             set((state) => ({ pulls: { ...state.pulls, [taskId]: pull } }));
         }
     },
+    checkReports: {},
+    readCheckReports: (api, project, task, taskId, pull) =>
+        readCheckReports(api, project, task, taskId, pull),
     draftFailure: async (api, project, task, sessionId) => {
         const message = await api.taskPullFailure(project, task);
         set((state) => {
@@ -2012,6 +2041,33 @@ const stylesheetAnswers = answersInOrder();
 /** Every list of schedules, read or answered to a change, taken in the order asked. */
 const scheduleAnswers = answersInOrder();
 
+/**
+ * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked about
+ * at its head commit, and keeps the answer only if nothing was asked for the task since.
+ */
+async function readCheckReports(
+    api: Api,
+    project: string,
+    task: string,
+    taskId: number,
+    pull: Pull,
+) {
+    const kept = useStore.getState().checkReports[taskId];
+    if (!reportsToAsk(pull, kept)) {
+        return;
+    }
+    const asked = reportsAsked(pull, kept);
+    const keep = (reports: CheckReports) =>
+        useStore.setState((state) => ({
+            checkReports: { ...state.checkReports, [taskId]: reports },
+        }));
+    keep(asked);
+    const checks = await api.taskPullCheckSummaries(project, task).catch(() => null);
+    if (answerBelongs(useStore.getState().checkReports[taskId], asked)) {
+        keep(reportsRead(asked, checks));
+    }
+}
+
 /** Keeps the schedules `answer` gives, unless an answer asked for later was kept before it. */
 async function takeSchedules(answer: Promise<Schedule[]>) {
     const read = scheduleAnswers.ask();
@@ -2162,7 +2218,9 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
     } else if (heard.type === "schedule_paused" || heard.type === "watch_paused") {
-        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", heard.why);
+        const words = wordsFor(useStore.getState().settings?.style);
+        const why = whyPaused(heard.kind, heard.why, words);
+        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
         useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
     }
     return true;
@@ -2206,7 +2264,10 @@ function readWatchesIfShown(api: Api) {
     }
 }
 
-/** What the problem line says of a schedule or a watch, `what`, that paused by itself. */
+/**
+ * What the problem line says of a schedule or a watch, `what`, that paused by itself, for `why`
+ * as the user's style words it.
+ */
 function pausedSaid(what: "schedule" | "watch", why: string): string {
     return `A ${what} was paused: ${why.replace(/\.$/, "")}.`;
 }

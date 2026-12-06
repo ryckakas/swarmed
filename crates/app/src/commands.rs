@@ -21,16 +21,16 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     AccountUsage, Action, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
+    BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
     FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Guide, Issue,
     IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
     MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
     PickedElement, Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview,
     QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
-    ReviewWork, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
-    SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet, Task,
-    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
+    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
+    SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet,
+    Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
     TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
@@ -763,14 +763,22 @@ pub(crate) fn templates(core: CoreState<'_>) -> Command<Vec<Template>> {
     Ok(core.templates()?)
 }
 
-/// Keeps a prompt, in place of the one of that name if there is one.
+/// Keeps a prompt, in place of the one of that name if there is one, with its label; an empty
+/// one is none.
 #[tauri::command]
 pub(crate) fn template_save(
     core: CoreState<'_>,
     name: String,
     text: String,
+    label: String,
 ) -> Command<Vec<Template>> {
-    Ok(core.template_save(&name, &text)?)
+    Ok(core.template_save(&name, &text, Some(&label))?)
+}
+
+/// Moves a kept prompt `by` places among the others, earlier for a negative number.
+#[tauri::command]
+pub(crate) fn template_move(core: CoreState<'_>, name: String, by: i32) -> Command<Vec<Template>> {
+    Ok(core.template_move(&name, by)?)
 }
 
 /// Drops a kept prompt.
@@ -1117,6 +1125,17 @@ pub(crate) async fn task_pull_failure(
     Ok(core.task_pull_failure(&project, &name).await?)
 }
 
+/// The failed checks of a task's pull request, each with what it reported where that could be
+/// read: asked when the window shows the failure, never on a timer.
+#[tauri::command]
+pub(crate) async fn task_pull_check_summaries(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Vec<Check>> {
+    Ok(core.task_pull_check_summaries(&project, &name).await?)
+}
+
 /// The issues of a repository that `filter` picks, or why none could be listed.
 #[tauri::command]
 pub(crate) async fn project_issues(
@@ -1280,6 +1299,27 @@ pub(crate) async fn task_pull_auto_merge_off(
     name: String,
 ) -> Command<MergeReport> {
     Ok(core.task_pull_auto_merge_off(&project, &name).await?)
+}
+
+/// Who can be asked to review a task's pull request, read now.
+#[tauri::command]
+pub(crate) async fn task_pull_reviewers(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<ReviewerList> {
+    Ok(core.task_pull_reviewers(&project, &name).await?)
+}
+
+/// Asks `login` to review a task's pull request, and gives it as read again after.
+#[tauri::command]
+pub(crate) async fn task_pull_ask_review(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    login: String,
+) -> Command<Option<Pull>> {
+    Ok(core.task_pull_ask_review(&project, &name, &login).await?)
 }
 
 /// Opens a task's pull request in the browser, or the details of one of its checks.
@@ -2056,6 +2096,15 @@ pub(crate) fn session_continue_at_reset(core: CoreState<'_>, id: i64) -> Command
 #[tauri::command]
 pub(crate) fn session_continue_cancel(core: CoreState<'_>, id: i64) -> Command<()> {
     Ok(core.session_continue_cancel(id)?)
+}
+
+/// Goes on with a session whose agent stopped with an error: starts its agent again and tells
+/// it to continue.
+///
+/// Async so that it runs on the runtime the core spawns the agent's tasks on.
+#[tauri::command]
+pub(crate) async fn session_go_on(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.session_go_on(id, Auth::default())?)
 }
 
 #[tauri::command]

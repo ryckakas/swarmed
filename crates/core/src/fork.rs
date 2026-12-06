@@ -241,6 +241,7 @@ mod tests {
             text: text.to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,

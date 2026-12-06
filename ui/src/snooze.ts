@@ -40,10 +40,10 @@ const AFTER_WAKE_MS = 500;
 
 /**
  * Whether `event`, published with `status`, wakes its session from a snooze, as the core has it:
- * the user writing to it, a permission request or a question, or an error. A message another
- * session left (`from_session`), the one sent as a usage limit resets (`at_reset`) or one a
- * schedule or a watch sent (`scheduled`, `watched`) is not the user's, and wakes nothing; nor
- * does a turn that ends well.
+ * the user writing to it, or choosing Go on after an error (`after_error`), a permission
+ * request or a question, or an error. A message another session left (`from_session`), the one
+ * sent as a usage limit resets (`at_reset`) or one a schedule or a watch sent (`scheduled`,
+ * `watched`) is not the user's, and wakes nothing; nor does a turn that ends well.
  */
 export function wakesSnoozed(event: AgentEvent, status: SessionStatus | null): boolean {
     if (event.type === "user_message") {

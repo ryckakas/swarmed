@@ -5,11 +5,13 @@ import {
     ageOf,
     authorLetter,
     FIRST_FILTER,
+    issueComments,
     issueCount,
     issueLink,
     issueOpened,
     issuePrompt,
     issueSaid,
+    issuesBeyond,
     issuesCloseBeside,
     issuesRepository,
     issueTasks,
@@ -31,6 +33,9 @@ const issue = (number: number, title: string, more: Partial<Issue> = {}): Issue 
     assignees: [],
     author: "sam",
     updated_at: "2026-11-24T12:00:00Z",
+    assigned_to_me: false,
+    opened_by_me: false,
+    comment_count: null,
     ...more,
 });
 
@@ -125,18 +130,32 @@ describe("issuesRepository", () => {
 });
 
 describe("issueWhoAndWhen", () => {
+    const said = (one: Issue) =>
+        issueWhoAndWhen(one, NOW)
+            .map((part) => (part.yours ? `[${part.said}]` : part.said))
+            .join(" · ");
+
     it("says the author and when it changed, leaving number, labels and state to the row", () => {
         const closed = issue(9, "Old", {
             state: "closed",
             labels: ["bug"],
             updated_at: new Date((NOW - 3 * DAY) * 1000).toISOString(),
         });
-        expect(issueWhoAndWhen(closed, NOW)).toBe("sam · changed 3 days ago");
+        expect(said(closed)).toBe("sam · changed 3 days ago");
+    });
+
+    it("marks the user's own: by you in place of their login, and assigned to you", () => {
+        const assigned = issue(428, "Loops", { assignees: ["ada", "me"], assigned_to_me: true });
+        expect(said(assigned)).toBe("sam · [assigned to you] · changed yesterday");
+        const opened = issue(425, "VAT", { author: "me", opened_by_me: true });
+        expect(said(opened)).toBe("[by you] · changed yesterday");
+        const both = { ...opened, assigned_to_me: true };
+        expect(said(both)).toBe("[by you] · [assigned to you] · changed yesterday");
     });
 
     it("leaves out what it does not know", () => {
-        expect(issueWhoAndWhen(issue(9, "Gone", { author: "" }), NOW)).toBe("changed yesterday");
-        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toBeNull();
+        expect(said(issue(9, "Gone", { author: "" }))).toBe("changed yesterday");
+        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toEqual([]);
         expect(ageOf("not a time", NOW)).toBeNull();
     });
 });
@@ -152,6 +171,9 @@ describe("issueOpened", () => {
 
     it("says who opened it and when", () => {
         expect(issueOpened(detail({}), NOW)).toBe("opened by sam 2 days ago");
+        expect(issueOpened(detail({ author: "me", opened_by_me: true }), NOW)).toBe(
+            "opened by you 2 days ago",
+        );
     });
 
     it("names an account that is gone, and leaves out a time it was not given", () => {
@@ -175,10 +197,35 @@ describe("labelTone", () => {
 });
 
 describe("issueCount", () => {
-    it("says a count under the limit as it is, and one at it as possibly more", () => {
-        expect(issueCount(6, 50)).toBe("6");
-        expect(issueCount(0, 50)).toBe("0");
-        expect(issueCount(50, 50)).toBe("50+");
+    const listed = (count: number, total: number | null) => ({
+        issues: Array.from({ length: count }, (_, at) => issue(at + 1, `Issue ${at + 1}`)),
+        total,
+    });
+
+    it("says how many there are in all, past the most a list holds", () => {
+        expect(issueCount(listed(6, 6), 50)).toBe("6");
+        expect(issueCount(listed(50, 230), 50)).toBe("230");
+        expect(issueCount(listed(0, 0), 50)).toBe("0");
+    });
+
+    it("says a count GitHub did not give as listed, and one at the limit as possibly more", () => {
+        expect(issueCount(listed(6, null), 50)).toBe("6");
+        expect(issueCount(listed(50, null), 50)).toBe("50+");
+    });
+
+    it("says under a list when its filter picks more than it holds", () => {
+        expect(issuesBeyond(listed(50, 230))).toBe("50 of 230 listed; search to find the others");
+        expect(issuesBeyond(listed(6, 6))).toBeNull();
+        expect(issuesBeyond(listed(50, null))).toBeNull();
+    });
+});
+
+describe("issueComments", () => {
+    it("says how many comments an issue has, and nothing for none or a count not read", () => {
+        expect(issueComments(1)).toBe("1 comment");
+        expect(issueComments(4)).toBe("4 comments");
+        expect(issueComments(0)).toBe("");
+        expect(issueComments(null)).toBe("");
     });
 });
 

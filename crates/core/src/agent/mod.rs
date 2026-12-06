@@ -366,6 +366,11 @@ pub enum AgentEvent {
         /// recorded before this, and from every message typed.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         at_reset: bool,
+        /// Whether Swarmed sent it when the user chose to go on with the session after its
+        /// agent stopped with an error (`go_on.rs`): the user asked for it, but did not type
+        /// it. Absent from what was recorded before this, and from every message typed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_error: bool,
         /// The session whose agent left it (`send_message`, `peers.rs`), when another session
         /// wrote it rather than the user. Absent from what was recorded before this, and from
         /// the user's own, typed here or on claude.ai.
@@ -536,6 +541,9 @@ pub enum AgentEvent {
         schedule: i64,
         /// Why it was paused, in words.
         why: String,
+        /// Why it was paused, as a kind.
+        #[serde(default)]
+        kind: crate::PausedKind,
     },
     /// A watch paused by itself (`watches.rs`): it started as many runs within an hour as it
     /// may, or what it sends into is closed or gone, or its session could not start.
@@ -546,6 +554,9 @@ pub enum AgentEvent {
         watch: i64,
         /// Why it was paused, in words.
         why: String,
+        /// Why it was paused, as a kind.
+        #[serde(default)]
+        kind: crate::PausedKind,
     },
     /// What happened in the session's terminal since the agent's last turn, which the agent was
     /// given along with the user's message. Recorded by the core.

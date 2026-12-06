@@ -71,6 +71,7 @@ async fn a_turn_is_stored_published_and_names_the_session() {
             text: "hello there".into(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
@@ -2264,6 +2265,7 @@ async fn a_fork_starts_with_what_was_said_and_tells_its_agent_once() {
             text: "echo: what was it?".into(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
@@ -2495,6 +2497,8 @@ async fn a_worktree_moved_by_a_tool_is_noticed_and_one_moved_between_turns_is_to
         status: None,
         unread: None,
         background: None,
+        active_at: None,
+        status_since: None,
         event: moved,
         elsewhere: false,
     };
@@ -3112,6 +3116,7 @@ async fn a_waiting_message_told_now_is_taken_into_the_turn_and_recorded_where_it
         text: "a hint".to_string(),
         remote: false,
         at_reset: false,
+        after_error: false,
         from_session: None,
         scheduled: None,
         watched: None,
@@ -3192,6 +3197,10 @@ async fn configuration_swarmed_cannot_understand_stops_no_agent_and_is_named() {
         "[docs]\ncommand = \"docs\"\nenabled = true\ntimeout = 3\n",
     );
     write("skills.toml", "hidden = [\"own/one\"\n");
+    write(
+        "templates.toml",
+        "[[template]]\nname = \"review\"\ntext = \"Review it.\"\npinned = true\n",
+    );
 
     // The agent starts and answers: none of it stood in its way.
     let mut bus = core.subscribe();
@@ -3217,10 +3226,14 @@ async fn configuration_swarmed_cannot_understand_stops_no_agent_and_is_named() {
     );
     assert!(named("mcp.toml: ", "`docs.timeout`"), "{problems:?}");
     assert!(named("skills.toml: ", "not TOML"), "{problems:?}");
+    assert!(
+        named("templates.toml: ", "`template.pinned`"),
+        "{problems:?}"
+    );
     assert!(named("projects/demo.toml: ", "`later`"), "{problems:?}");
     assert!(
         named("projects/demo.toml: ", "`hooks.warmup`"),
         "{problems:?}"
     );
-    assert_eq!(problems.len(), 6, "{problems:?}");
+    assert_eq!(problems.len(), 7, "{problems:?}");
 }

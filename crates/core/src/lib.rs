@@ -23,6 +23,7 @@ mod browser;
 mod builtin_mcp;
 mod changes;
 mod chats;
+mod check_summaries;
 mod checkpoints;
 mod cleanup;
 mod clone;
@@ -41,6 +42,7 @@ mod following;
 mod fork;
 mod git;
 mod github_mentions;
+mod go_on;
 mod guides;
 mod handoff;
 mod helpers;
@@ -83,12 +85,14 @@ mod reach;
 mod remote;
 mod repolore;
 mod returned;
+mod reviewers;
 mod reviews;
 mod rewind;
 mod roles;
 mod schedules;
 mod search;
 pub mod secrets;
+mod session_times;
 mod sessions;
 mod settings;
 mod setups;
@@ -191,6 +195,7 @@ pub use pulls::{Check, CheckOutcome, Pull, PullState};
 pub use put_away::{DoneWhy, TaskDone, follow_put_away};
 pub use queue::QueuedMessage;
 pub use returned::{MAX_PER_RESULT, MAX_RETURNED_MB, Returned};
+pub use reviewers::{Reviewer, ReviewerList};
 pub use reviews::{
     CheckCounts, ConversationItem, DiffSide, FileViewed, LineComment, PullCommit, PullListKind,
     PullUnderReview, REVIEWS_LISTED, ReviewFile, ReviewList, ReviewListEntry, ReviewSent,
@@ -199,8 +204,8 @@ pub use reviews::{
 pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};
 pub use schedules::{
-    NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup, Weekday,
-    follow_schedules,
+    NewSchedule, PausedKind, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled,
+    SessionSetup, TargetParts, Weekday, follow_schedules,
 };
 pub use search::SearchHit;
 pub use secrets::ApiKeyInfo;

@@ -102,6 +102,7 @@
     .sidebar-bottom-button svg,
     .dialog-icon,
     .check-icon,
+    .pull-tile-required,
     .pull-number-mark,
     .find-box-icon,
     .issue-link svg,
@@ -120,6 +121,7 @@
     .running-dot,
     .measuring-dot,
     .schedule-dot,
+    .run-dot,
     .watch-started-icon
 ) {
     zoom: var(--icon-zoom, 1);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
-import type { Schedule, SessionSetup } from "./api/types";
+import type { PausedKind, RunKind, Schedule, SessionSetup } from "./api/types";
 import {
     clockOf,
     dayAndTime,
@@ -18,13 +18,16 @@ import {
     placesFor,
     repositoryChoices,
     ruleSaid,
+    runTone,
     type ScheduleForm,
     scheduledSaid,
     scheduleOf,
     sessionChoices,
+    sessionToReopen,
     taskChoices,
     timesSaid,
     whenSaid,
+    whyPaused,
     withDay,
     withWhen,
 } from "./schedules";
@@ -45,10 +48,13 @@ function schedule(change: Partial<Schedule>): Schedule {
         rule: { kind: "daily", time: "09:00" },
         target: { kind: "session", session_id: 7 },
         where: "Fix login (demo / one)",
+        target_parts: { session_title: "Fix login", repository: "demo", task: "one" },
         next_at: null,
         paused: null,
+        paused_kind: null,
         last_at: null,
         last: null,
+        last_kind: null,
         last_session: null,
         missed: 0,
         created_at: at(2026, 10, 1, 9, 0),
@@ -145,6 +151,76 @@ describe("a schedule's row", () => {
         const sooner = schedule({ id: 2, next_at: 100 });
         const paused = schedule({ id: 3, next_at: null });
         expect(inListOrder([paused, later, sooner]).map((one) => one.id)).toEqual([2, 1, 3]);
+    });
+});
+
+describe("what the core says as kinds", () => {
+    it("colours a run by how it went, and nothing before the first or of a newer kind", () => {
+        const tones: [RunKind, string | undefined][] = [
+            ["sent", "moss"],
+            ["started_session", "moss"],
+            ["started_task", "moss"],
+            ["queued", "busy"],
+            ["skipped", "sand"],
+            ["missed", "sand"],
+            ["passed_over", "sand"],
+            ["no_room", "sand"],
+            ["not_sent", "clay"],
+            ["failed", "clay"],
+            ["other", undefined],
+        ];
+        for (const [kind, tone] of tones) {
+            expect(runTone(kind), kind).toBe(tone);
+        }
+        expect(runTone(null)).toBeUndefined();
+    });
+
+    it("says a pause in the core's own words in the plain style", () => {
+        const plain = wordsFor("plain");
+        const said: [PausedKind, string][] = [
+            ["by_you", "Paused by you"],
+            ["session_closed", "Its session is closed"],
+            ["session_gone", "Its session is gone"],
+            ["task_removed", "Its task was removed"],
+            ["repository_gone", "Its repository is gone"],
+        ];
+        for (const [kind, why] of said) {
+            expect(whyPaused(kind, why, plain)).toBe(why);
+        }
+    });
+
+    it("says a pause in the user's style, and the core's words where they say more", () => {
+        const colony = wordsFor("colony");
+        expect(whyPaused("session_closed", "Its session is closed", colony)).toBe(
+            "Its spawn is closed",
+        );
+        expect(whyPaused("task_removed", "Its task was removed", colony)).toBe(
+            "Its brood was removed",
+        );
+        expect(whyPaused("repository_gone", "Its repository is gone", colony)).toBe(
+            "Its colony is gone",
+        );
+        // What stopped a start, and how many runs a limit allows, are in the words alone.
+        const failed = "It could not start its session: no agent `ghost`";
+        expect(whyPaused("start_failed", failed, colony)).toBe(failed);
+        const limit = "It reached its limit of 3 runs an hour";
+        expect(whyPaused("at_limit", limit, colony)).toBe(limit);
+        expect(whyPaused("other", "Asleep", colony)).toBe("Asleep");
+        expect(whyPaused(null, "Its session is closed", colony)).toBe("Its session is closed");
+    });
+
+    it("offers to reopen only the session whose closing paused it", () => {
+        const closed = schedule({ paused: "Its session is closed", paused_kind: "session_closed" });
+        expect(sessionToReopen(closed)).toBe(7);
+        const byYou = schedule({ paused: "Paused by you", paused_kind: "by_you" });
+        expect(sessionToReopen(byYou)).toBeNull();
+        expect(sessionToReopen(schedule({}))).toBeNull();
+        const newSession = schedule({
+            paused: "Its session is closed",
+            paused_kind: "session_closed",
+            target: { kind: "new_session", task_id: 3, start: START },
+        });
+        expect(sessionToReopen(newSession)).toBeNull();
     });
 });
 

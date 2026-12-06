@@ -97,13 +97,31 @@ function withBackground(projects: Project[], published: SessionEvent): Project[]
 }
 
 /**
+ * The tree with when the event says the session was last active, and since when it stands as it
+ * does, each if it says: a stored event, and one that changed its status or unread flag.
+ */
+function withTimes(projects: Project[], published: SessionEvent): Project[] {
+    const activeAt = published.active_at ?? null;
+    const since = published.status_since ?? null;
+    if (activeAt === null && since === null) {
+        return projects;
+    }
+    return mapSession(projects, published.session_id, (session) => ({
+        ...session,
+        active_at: activeAt ?? session.active_at,
+        status_since: since ?? session.status_since,
+    }));
+}
+
+/**
  * Applies what a published event means for the sidebar: the session's new status, what it has
- * running in the background, a snooze the core took off, and, for the first message of an
- * untitled session, the title the core has just given it.
+ * running in the background, when it was active and since when it stands so, a snooze the core
+ * took off, and, for the first message of an untitled session, the title the core has just given
+ * it.
  */
 export function applySessionEvent(tree: Project[], published: SessionEvent): Project[] {
     const { session_id: id, status, event } = published;
-    const projects = withBackground(tree, published);
+    const projects = withTimes(withBackground(tree, published), published);
     const change = rowChange(event);
     if (change !== null) {
         return mapSession(projects, id, change);
@@ -236,10 +254,13 @@ function unreadAfter(unread: boolean, published: SessionEvent): boolean {
     return unread || endsTurn(published);
 }
 
-/** The tree with one session marked as looked at. */
-export function withRead(projects: Project[], sessionId: number): Project[] {
+/**
+ * The tree with one session marked as looked at, at `now` in seconds since 1970: the core notes
+ * then as when it came to stand so, and publishes nothing of it.
+ */
+export function withRead(projects: Project[], sessionId: number, now: number): Project[] {
     return mapSession(projects, sessionId, (session) =>
-        session.unread ? { ...session, unread: false } : session,
+        session.unread ? { ...session, unread: false, status_since: now } : session,
     );
 }
 

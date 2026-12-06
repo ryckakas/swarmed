@@ -42,6 +42,8 @@ export type Item =
           remote: boolean;
           /** Whether Swarmed sent it by itself, as the usage limit that stopped the session reset. */
           atReset: boolean;
+          /** Whether Swarmed sent it because the user chose Go on after the agent stopped with an error. */
+          afterError?: true;
           /** The schedule that sent it, when it was due, and whether it went late; absent if typed. */
           scheduled?: Scheduled;
           /** What a watch saw that sent it, its title GitHub's: plain text only; absent if typed. */
@@ -151,7 +153,8 @@ export type Item =
           /** The tokens the session's own agent used in it, if the agent said. */
           tokens: Tokens | null;
       }
-    | { kind: "notice"; key: number; tone: "error" | "warning"; text: string }
+    /** Something went wrong; `exited` where the agent stopped with an error, which Go on carries on from. */
+    | { kind: "notice"; key: number; tone: "error" | "warning"; text: string; exited?: true }
     /**
      * A usage limit refused the turn, which stopped there: what it says, and when every limit
      * that refused it resets, in seconds since 1970, if said.
@@ -302,6 +305,7 @@ export function isFromSession(text: string): boolean {
 interface MessageFrom {
     remote: boolean;
     atReset: boolean;
+    afterError?: true;
     scheduled?: Scheduled;
     watched?: Watched;
 }
@@ -373,6 +377,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
             return messageItem(event.text, key, {
                 remote: event.remote === true,
                 atReset: event.at_reset === true,
+                ...(event.after_error === true ? { afterError: true as const } : {}),
                 ...(event.scheduled === undefined ? {} : { scheduled: event.scheduled }),
                 ...(event.watched === undefined ? {} : { watched: event.watched }),
             });
@@ -461,7 +466,7 @@ function exitNotice(event: Extract<AgentEvent, { type: "exited" }>, key: number)
     }
     const detail = event.stderr.trim();
     const text = `The agent stopped with exit code ${event.code}.${detail ? `\n${detail}` : ""}`;
-    return { kind: "notice", key, tone: "error", text } satisfies Item;
+    return { kind: "notice", key, tone: "error", text, exited: true } satisfies Item;
 }
 
 type Permission = Extract<Item, { kind: "permission" }>;
@@ -1056,13 +1061,28 @@ export function latestMerge(items: Item[]): number | null {
  * user's or another session's, went on already.
  */
 export function latestLimit(items: Item[]): number | null {
-    const at = items.findLastIndex((item) => item.kind === "limit");
+    return latestUnwritten(items, (item) => item.kind === "limit");
+}
+
+/** The key of the last item `wanted` picks, if nothing was written to the session after it. */
+function latestUnwritten(items: Item[], wanted: (item: Item) => boolean): number | null {
+    const at = items.findLastIndex(wanted);
     // A rewind since took the session back to before something written after it, or to
-    // before the limit's own turn.
+    // before the item's own turn.
     const writtenSince = items
         .slice(at + 1)
         .some((item) => item.kind === "user" || item.kind === "peer" || item.kind === "rewound");
     return at === -1 || writtenSince ? null : (items[at]?.key ?? null);
+}
+
+/**
+ * The line where the agent last stopped with an error, by its key, if nothing was written to
+ * the session since: only that one can offer to go on, and only while the session still stands
+ * errored. A message since, the user's, another session's or the one Go on sent, went on
+ * already, and a rewind took the session back.
+ */
+export function latestExit(items: Item[]): number | null {
+    return latestUnwritten(items, (item) => item.kind === "notice" && item.exited === true);
 }
 
 /** What a refused turn's line offers about going on by itself when its limit resets. */

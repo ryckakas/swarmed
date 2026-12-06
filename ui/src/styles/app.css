@@ -766,6 +766,21 @@ code {
     font-size: var(--text-sm);
 }
 
+/* What a failed check reported, a line each under what failed: anyone's text, drawn as text. */
+.pull-failure-report {
+    font-size: var(--text-sm);
+}
+
+.pull-failure-report-names {
+    color: var(--muted);
+}
+
+/* Said while what failed checks reported is read: what was read stays as it is. */
+.pull-failure-reading {
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
 .pull-failure-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1240,11 +1255,56 @@ code {
     white-space: nowrap;
 }
 
+/* A failed check's name with what it reported under it, cut to the row. */
+.pull-check-reported {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    padding: var(--space-1) 0;
+}
+
+.pull-check-report {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 400;
+}
+
 .pull-check-outcome {
     flex: none;
     color: var(--muted);
     font-size: var(--text-xs);
     font-weight: 400;
+}
+
+/* Where a rule of the repository requires a check, or jobs of a matrix: a quiet outlined tag
+   beside its name, in clay on a failed one, whose failure holds the merge back. */
+.pull-check-required {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.pull-check[data-outcome="failed"] .pull-check-required {
+    border-color: color-mix(in srgb, var(--clay) 45%, transparent);
+    color: var(--clay);
+}
+
+/* A matrix's job a rule requires: a dot after its values, which its tooltip words. */
+.pull-tile-required {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--muted);
 }
 
 /*
@@ -1447,20 +1507,10 @@ code {
     }
 }
 
+/* What asks for a review keeps its size at the end of the review's row. */
 .merge-ask {
+    display: inline-flex;
     flex: none;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--sky);
-    font: inherit;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.merge-ask:hover {
-    text-decoration: underline;
 }
 
 .merge-label {
@@ -6006,6 +6056,110 @@ code {
     color: var(--muted);
 }
 
+/*
+ * A task notification in what the user sent, drawn as a card (`TaskNotice.tsx`): how it ended
+ * and what it was on its first line, so that a folded message shows them, then what it is and
+ * the usage it reports, and its fields and the block as sent under a fold. Set like a paste,
+ * since it is the user's own words; no edge of a colour, which says who a message came from.
+ */
+.task-notice {
+    margin: var(--space-1) 0;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    white-space: normal;
+}
+
+.task-notice-head,
+.task-notice-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    margin: 0;
+}
+
+.task-notice-state {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 650;
+}
+
+.task-notice[data-state="completed"] .task-notice-state {
+    color: var(--moss);
+}
+
+.task-notice[data-state="failed"] .task-notice-state {
+    color: var(--clay);
+}
+
+.task-notice[data-state="stopped"] .task-notice-state {
+    color: var(--faint);
+}
+
+.task-notice-what {
+    min-width: 0;
+    color: var(--bright);
+    overflow-wrap: anywhere;
+}
+
+.task-notice-facts,
+.task-notice-more summary {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.task-notice-more summary {
+    cursor: default;
+}
+
+.task-notice-details {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--space-3);
+    margin: var(--space-1) 0;
+    font-size: var(--text-xs);
+}
+
+.task-notice-details dt {
+    color: var(--muted);
+}
+
+.task-notice-details dd {
+    margin: 0;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.task-notice-details code {
+    font-family: var(--font-mono);
+}
+
+.task-notice-raw pre {
+    max-height: 22rem;
+    margin: var(--space-1) 0 0;
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: auto;
+    color: var(--text);
+    font: 400 var(--text-xs) / 1.5 var(--font-mono);
+    white-space: pre-wrap;
+    user-select: text;
+}
+
+/*
+ * A card's fold opened in a message that is folded gives the message its full height while it
+ * is open: its fields would otherwise open out of sight, below the message's first lines.
+ */
+.said-body[data-folded="true"]:has(.task-notice-more[open]) {
+    max-height: none;
+    mask-image: none;
+}
+
 /* An address in what the user wrote, drawn as a reply's links are: it opens in the browser. */
 .said-link {
     color: var(--sky);
@@ -8484,8 +8638,12 @@ code {
     color: var(--clay);
 }
 
-/* A turn a usage limit refused: the line that says so, and what it offers under it. */
-.limit-line {
+/*
+ * A turn a usage limit refused, or the agent's exit with an error: the line that says so, and
+ * what it offers under it.
+ */
+.limit-line,
+.exit-line {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -8502,7 +8660,8 @@ code {
 .remote-line .link-button,
 .limit-continues .link-button,
 .watch-started .link-button,
-.schedule-went .link-button {
+.schedule-went .link-button,
+.schedule-notice .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -9554,6 +9713,11 @@ code {
     font-family: var(--font-mono);
 }
 
+/* A label is words, not a name to type. */
+.prompt-chip.prompt-chip-labelled {
+    font-family: inherit;
+}
+
 .prompt-chip:hover,
 .prompt-chip:focus-visible {
     border-color: var(--faint);
@@ -10278,6 +10442,15 @@ code {
     white-space: nowrap;
 }
 
+/* How long it has waited, failed or held its answer, at the row's end. */
+.inbox-age {
+    flex: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+}
+
 /* Which keys do what, at the footer's start. */
 
 /* Search across conversations: a box over what it found. */
@@ -10463,6 +10636,11 @@ code {
     font-size: var(--text-xs);
 }
 
+/* What says an issue is the user's own, in a list: "by you", "assigned to you". */
+.issue-yours {
+    color: var(--pollen);
+}
+
 /* A task started for the issue, by its name: a press opens it. */
 .issue-task {
     flex: none;
@@ -10489,6 +10667,15 @@ button.issue-task:focus-visible {
 .dialog .issues-note {
     margin: 0;
     padding: var(--space-3);
+}
+
+/* Under a list that holds fewer issues than its filter picks: how many, and how to find more. */
+.dialog .issues-beyond {
+    flex: none;
+    padding: var(--space-2) var(--space-3);
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-xs);
 }
 
 .issues-detail {
@@ -11516,7 +11703,41 @@ button.issue-task:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
-/* Why it is paused, in the core's words, which say nothing of how bad it is (#641). */
+/*
+ * How a run went, by its kind (#641): a dot before a schedule's last run, and a watch's run's
+ * mark, in the colour of how it went. Moss went, busy waits its turn, sand was passed over or
+ * missed, clay did not go. The words stay muted: they are the core's, as they are.
+ */
+:is(.schedule-last, .watch-started-run)[data-tone="moss"] {
+    --run-tone: var(--moss);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="busy"] {
+    --run-tone: var(--busy);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="sand"] {
+    --run-tone: var(--sand);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="clay"] {
+    --run-tone: var(--clay);
+}
+
+.run-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--space-2);
+    border-radius: 50%;
+    background: var(--run-tone, var(--muted));
+    vertical-align: 0.1em;
+}
+
+/*
+ * Why it is paused, in the user's words where its kind says it all, with a way to reopen the
+ * session whose closing paused it.
+ */
 .schedule-notice {
     padding: var(--space-2);
     border-radius: 6px;
@@ -11563,12 +11784,13 @@ button.issue-task:focus-visible {
     font-size: var(--text-xs);
 }
 
+/* In the colour of how the run went, where its row says (`--run-tone`). */
 .watch-started-icon {
     flex: none;
     width: 12px;
     height: 12px;
     fill: none;
-    stroke: var(--muted);
+    stroke: var(--run-tone, var(--muted));
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;

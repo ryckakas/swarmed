@@ -44,7 +44,9 @@ swarmed task push shop fix-login
 swarmed task switch shop fix-login                    # back to its own branch, or to one named
 swarmed task pr shop fix-login                        # through your own gh
 swarmed task pull shop fix-login --follow             # its checks, reviews and merge as they come
+swarmed task pull shop fix-login --summaries          # what each failed check reported
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
+swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
 swarmed task done shop fix-login                      # put away: agents and stack stopped, nothing deleted
 swarmed task done shop api --close-workers            # and close the sessions of other tasks that work for it
@@ -55,8 +57,11 @@ swarmed task rm shop fix-login                        # teardown hook, worktree 
 `issue list` lists a repository's open issues through your own `gh`, the latest changed first:
 `--mine` those assigned to you, `--created` those you opened, `--mentioned` those that mention
 you, `--closed` closed ones, `--search` words in GitHub's search syntax (`label:bug login`) and
-`--limit` how many. Without `gh`, or for a repository that is not on GitHub, it lists nothing and
-says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
+`--limit` how many. Each row ends with whether the issue is yours, "assigned to you" or "opened
+by you", by the login `gh api user` gives, then how many comments it has, left empty when GitHub
+could not count them. A list that holds fewer issues than the filter picks says so under it,
+"50 of 230 listed". Without `gh`, or for a repository that is not on GitHub, it lists nothing
+and says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
 `task new --issue 12` records that the task is for issue #12: the pull request text `task pr`
 and `task pr-message` write ends with `Closes #12`, so merging it closes the issue.
 
@@ -91,6 +96,13 @@ Without a method it takes the one last used for the repository. It refuses while
 past the repository's requirements, as only its admins can, and `--auto` has GitHub merge it
 once they are met (`--cancel-auto` takes that back). No branch is deleted: the task's goes with
 `task rm --delete-branch`.
+
+`task review shop fix-login octocat` asks octocat to review the task's pull request, through your
+own `gh` (`gh pr edit --add-reviewer`), then reads it again; a team is named as `org/team`. If
+GitHub refuses, its own words are printed. Without a login it lists who can be asked, a line
+each: login, name, and whether GitHub suggests them or they are asked already. GitHub's
+suggestions come first, then the people the repository can assign (the first hundred), without
+you and the pull request's author.
 
 `task browser` starts the task's own Chrome, or finds the one that runs, and prints where its
 DevTools endpoint answers (`http://127.0.0.1:<port>` and the browser's WebSocket), its tabs and
@@ -175,10 +187,10 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | Command | What it does |
 | --- | --- |
 | `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
-| `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`) and merge it (`task merge`) |
+| `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`), ask for a review (`task review`) and merge it (`task merge`) |
 | `issue` | list a repository's GitHub issues with filters, or print one with its comments, through your own `gh` |
 | `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |
-| `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends) |
+| `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, going on after an error, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends); go on with one whose agent stopped with an error (`go-on`, which starts its agent again, tells it to continue where it stopped, marked as sent because you chose to, and shows the turn) |
 | `environment` | list a project's environments; choose the default one new tasks are set up in |
 | `snapshot` | keep the files git ignores in a set-up task, for new tasks to start from; list them, saying which are behind the base branch |
 | `agents`, `agent` | list the agents sessions can run on; install and configure the others |
@@ -187,6 +199,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `rules` | print or replace the rules every agent is given |
 | `note` | print or replace the note on a project or a task |
 | `action` | manage the buttons of your own that send a prompt or run a command |
+| `prompt` | saved prompts: `list` them in their order, one line each with name, label and first line; `save` one (`--label` for the few words New task's chip shows it by, empty to take it away); `move` one (`--by`, negative for earlier); `remove` one. New task offers the first few as chips |
 | `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
 | `watch` | prompts started when something happens on GitHub: `add` one on a repository for failed runs (`--failed-runs`, with `--branch` or `--workflow`), new issues (`--issues`, with `--label`) or new pull requests (`--pulls`, with `--not-mine`), into a session (`--session`), a new session in one of its tasks (`--task TASK`) or a new task each time (`--new-task`), at most `--per-hour` runs an hour (3 unless set, 1 to 20), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with what it looks for, where, its limit, its last look, what it last started and why one is paused; `pause`, `resume` and `remove` one. Only the app looks, with your own `gh`: [Watches](configuration.md#watches) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |

@@ -69,6 +69,17 @@ export interface Session {
      * tool Claude Code offers only there. It has no transcript to show and takes no messages.
      */
     interactive: boolean;
+    /**
+     * When it was last active, in seconds since 1970: when its latest event was stored, or when
+     * it was made if it has none.
+     */
+    active_at: number;
+    /**
+     * When its status or unread flag last changed, in seconds since 1970: how long it has
+     * waited, failed or held an answer. `null` when not known, for a session an older Swarmed
+     * made (`sinceWhen` falls back on `active_at`).
+     */
+    status_since: number | null;
 }
 
 /**
@@ -262,6 +273,12 @@ export interface Issue {
     author: string;
     /** When it last changed, as GitHub writes it. */
     updated_at: string;
+    /** Whether it is assigned to the user; false while `gh` does not say who they are. */
+    assigned_to_me: boolean;
+    /** Whether the user opened it; false while `gh` does not say who they are. */
+    opened_by_me: boolean;
+    /** How many comments it has; `null` when GitHub could not count them, never shown as 0. */
+    comment_count: number | null;
 }
 
 /** One comment on an issue. */
@@ -288,6 +305,8 @@ export interface IssueList {
     issues: Issue[];
     /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
     unavailable: string | null;
+    /** How many issues the filter picks in all, which may be more than are listed; `null` when unread. */
+    total: number | null;
 }
 
 /** Which of a repository's pull requests to list for reviewing. */
@@ -551,6 +570,8 @@ export interface Action {
 /** A prompt kept to be sent again. `{{something}}` in its text marks a place to fill in. */
 export interface Template {
     name: string;
+    /** What New task's chip says in place of `/name`: a few words. Empty for none. */
+    label: string;
     text: string;
 }
 
@@ -581,19 +602,68 @@ export interface NewSchedule {
     target: ScheduleTarget;
 }
 
+/**
+ * Why a schedule or a watch is paused, as a kind (`schedules/kinds.rs`); `other` for a kind a
+ * newer Swarmed knows. `at_limit` is a watch's only.
+ */
+export type PausedKind =
+    | "by_you"
+    | "session_closed"
+    | "session_gone"
+    | "task_removed"
+    | "repository_gone"
+    | "start_failed"
+    | "at_limit"
+    | "other";
+
+/**
+ * How a run of a schedule or a watch went, as a kind; `other` for a kind a newer Swarmed knows.
+ * `no_room` and `passed_over` are a watch's only. How late it went is in the words alone.
+ */
+export type RunKind =
+    | "sent"
+    | "queued"
+    | "started_session"
+    | "started_task"
+    | "skipped"
+    | "failed"
+    | "missed"
+    | "not_sent"
+    | "no_room"
+    | "passed_over"
+    | "other";
+
+/**
+ * Where a schedule or a watch goes, in parts, as they are when it is read; each `null` where
+ * there is none or it is gone. A chat has a `task` (its name) and no `repository`.
+ */
+export interface TargetParts {
+    /** The session's title; `null` for one with no title yet, which is said by its number. */
+    session_title: string | null;
+    repository: string | null;
+    /** The task, or a chat by its name; `null` for a new task. */
+    task: string | null;
+}
+
 /** A schedule as the core keeps it (`schedules.rs`). */
 export interface Schedule extends NewSchedule {
     id: number;
     /** Where it goes, in words: "Fix login (demo / one)". */
     where: string;
+    /** Where it goes, in parts. */
+    target_parts: TargetParts;
     /** When it runs next, in seconds since 1970; `null` while paused, or a one-off that went. */
     next_at: number | null;
     /** Why it is paused, in words; `null` while it runs. */
     paused: string | null;
+    /** Why it is paused, as a kind; `null` while it runs. */
+    paused_kind: PausedKind | null;
     /** When it last came due or ran, in seconds since 1970, whether or not it went. */
     last_at: number | null;
     /** How the last run went, in words: "Sent", "Skipped: …", "Failed: …". */
     last: string | null;
+    /** How the last run went, as a kind; `null` before its first. */
+    last_kind: RunKind | null;
     /** The session the last run went to or started. */
     last_session: number | null;
     /** How many runs it missed, while no Swarmed ran or the previous run was still busy. */
@@ -655,6 +725,8 @@ export interface WatchRun {
     url: string;
     /** How it went, in words: "Sent", "Started task issue-12", "Failed: …". */
     went: string;
+    /** How it went, as a kind. */
+    went_kind: RunKind;
     session_id: number | null;
     task_id: number | null;
 }
@@ -666,8 +738,12 @@ export interface Watch extends NewWatch {
     project: string;
     /** Where it goes, in words: "A new task in storefront". */
     where: string;
+    /** Where it goes, in parts. */
+    target_parts: TargetParts;
     /** Why it is paused, in words; `null` while it looks. */
     paused: string | null;
+    /** Why it is paused, as a kind; `null` while it looks. */
+    paused_kind: PausedKind | null;
     /** When it last looked, in seconds since 1970; `null` before its first look. */
     looked_at: number | null;
     /** How its last look went, in words: "Took stock: …", "Nothing new", "Could not look: …". */
@@ -789,6 +865,18 @@ export interface Check {
     outcome: "passed" | "failed" | "running" | "skipped";
     /** Where its details are, if it said. */
     url: string | null;
+    /**
+     * Whether a rule of the repository requires it to pass before a merge, as read when the
+     * pull request was last read on demand (`gh pr checks --required`); `null` while that was
+     * not read, which says nothing either way.
+     */
+    required: boolean | null;
+    /**
+     * What a failed one reported, in one line of plain text, from its check run: only in what
+     * `taskPullCheckSummaries` answers, never in a pull request as read. Whoever runs CI on the
+     * repository writes it: drawn as text only, never as Markdown or HTML.
+     */
+    summary?: string;
 }
 
 /** The pull request of a task's branch, as the GitHub CLI reports it. */
@@ -848,6 +936,26 @@ export type MergeOutcome = "merged" | "queued" | "auto_merge" | "auto_merge_off"
 export interface MergeReport {
     outcome: MergeOutcome;
     pull: Pull | null;
+}
+
+/** Someone who can be asked to review a pull request. */
+export interface Reviewer {
+    /** Their GitHub login, which asking names. */
+    login: string;
+    /** The name they gave GitHub, if they gave one. */
+    name: string | null;
+    /** Whether GitHub suggests them for this pull request. */
+    suggested: boolean;
+    /** Whether they are asked already, and have not reviewed since. */
+    requested: boolean;
+}
+
+/** Who can be asked to review a pull request. */
+export interface ReviewerList {
+    /** GitHub's suggestions first, then the people the repository can assign, each once. */
+    people: Reviewer[];
+    /** Whether the repository can assign more people than were read: only the first hundred are. */
+    cut: boolean;
 }
 
 /** What changed on a task's pull request: who reviewed or commented, never what they wrote. */
@@ -1403,6 +1511,11 @@ export interface QueuedMessage {
     text: string;
     /** Whether Swarmed put it there by itself, when the usage limit that stopped the session reset. */
     at_reset?: boolean;
+    /**
+     * Whether Swarmed sent it when the user chose Go on after the agent stopped with an error,
+     * and it waits again because the agent never took it in.
+     */
+    after_error?: boolean;
     /** The schedule that put it there, if one did. */
     scheduled?: Scheduled;
     /** What a watch saw that put it there, if one did; `text` is the prompt as written. */
@@ -1836,16 +1949,18 @@ export interface AppShown {
 export type AgentEvent =
     /**
      * What the user wrote; `remote` when typed on claude.ai or in the Claude app, `at_reset`
-     * when Swarmed sent it by itself as the usage limit that stopped the session reset, and
-     * `from_session` the session whose agent left it (`send_message`), and `scheduled` the
-     * schedule that sent it; all absent for the user's own. Only the user's own wakes a snoozed
-     * session.
+     * when Swarmed sent it by itself as the usage limit that stopped the session reset,
+     * `after_error` when Swarmed sent it because the user chose Go on after the agent stopped
+     * with an error, `from_session` the session whose agent left it (`send_message`), and
+     * `scheduled` the schedule that sent it; all absent for the user's own. Only the user's
+     * own, and the one sent when they chose Go on, wake a snoozed session.
      */
     | {
           type: "user_message";
           text: string;
           remote?: boolean;
           at_reset?: boolean;
+          after_error?: boolean;
           from_session?: number;
           scheduled?: Scheduled;
           /** What a watch saw that sent it; `text` is then the prompt as written, unfilled. */
@@ -1931,12 +2046,12 @@ export type AgentEvent =
      * A schedule could not send, such as into a session that was closed, and was paused: `why`
      * says so. It belongs to no session: it comes with session id 0, and is never stored.
      */
-    | { type: "schedule_paused"; schedule: number; why: string }
+    | { type: "schedule_paused"; schedule: number; why: string; kind: PausedKind }
     /**
      * A watch paused by itself: at its limit for the hour, or what it sends into is closed or
      * gone. Like `schedule_paused`, it comes with session id 0, and is never stored.
      */
-    | { type: "watch_paused"; watch: number; why: string }
+    | { type: "watch_paused"; watch: number; why: string; kind: PausedKind }
     /**
      * What a Claude Code session heard changed the account's usage. It belongs to no session:
      * it comes with session id 0, and every session shows it.
@@ -2197,6 +2312,17 @@ export interface SessionEvent {
      * always says; events the window makes up itself leave it out.
      */
     background?: BackgroundCount | null;
+    /**
+     * When the session was last active after this event, in seconds since 1970, if the event
+     * was stored; `null` for one only shown. Events the window makes up itself leave it out.
+     */
+    active_at?: number | null;
+    /**
+     * When the session came to stand as it does after this event, in seconds since 1970, if
+     * its status or unread flag changed; `null` leaves the session's as it is. Events the window
+     * makes up itself leave it out.
+     */
+    status_since?: number | null;
     event: AgentEvent;
 }
 

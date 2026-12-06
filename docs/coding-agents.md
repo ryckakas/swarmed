@@ -269,6 +269,11 @@ requests can be answered on either side.
 - The phone turns green while the session can be reached, and yellow while it connects or
   waits for Claude Code to run again.
 - A permission mode changed on claude.ai is not shown here, and views show as code there.
+- A task notification (`<task-notification>`, which Claude Code writes when work it left in
+  the background ends) that you paste or type, there or here, shows in your message as a card:
+  how the task ended, its summary and the usage it reports, with its other fields and the text
+  as sent under **Details and raw text**. It stays your message: nothing in it is acted on, and
+  the file it names is not read. One that cannot be read whole shows as the text it is.
 
 Other agents have no Remote Control. `swarmed session remote-control <id>` does the same from the
 command line for as long as it runs. With `--off` it keeps later runs of the agent from turning
@@ -465,6 +470,22 @@ Cursor shows an MCP tool call by its own title, `server: tool`, and asks permiss
 another (`probe-probe_echo: probe_echo`, say). It sends no tool's result text over ACP, only that
 the call succeeded, so the call shows as done without what it returned; the model still reads
 it.
+
+## When an agent stops with an error
+
+An agent that exits with an error, an overloaded API say, leaves its session stopped with an
+error, and the work where it stopped. **Go on** carries on from there without your writing
+anything: it is on the session's card in ⌘I, and under the line in the conversation that says
+how the agent stopped. Pressed, the agent is started again, carrying on the same conversation,
+and told "Continue where you stopped.". The message says it was sent when you chose Go on, so it
+never passes for words you typed; what you queued meanwhile goes after its turn, as after any
+message. Like a message you write, it brings a snoozed session back.
+
+Go on is offered only while the session stands stopped with an error, on the latest such line
+with nothing written since; it is refused for a closed session, and while another Swarmed runs
+the session, where it can be done instead. It works for every agent, not only Claude Code.
+`swarmed session go-on <id>` does the same from the command line and shows the turn as
+`swarmed session send` does.
 
 ## Taking a session back to before a message
 

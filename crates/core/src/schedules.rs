@@ -48,7 +48,11 @@
 //!   house tells the user once ([`AgentEvent::SchedulePaused`], a notice). Its run is not used
 //!   up: resuming works its next time out from now, and a paused one-off whose time passed goes
 //!   then, late, up to a day late, and is missed past that. An edit that sends it elsewhere
-//!   takes off a pause Swarmed made; the user's own stays.
+//!   takes off a pause Swarmed made for its place; the user's own stays.
+//! - **Said in words, and as kinds and parts** (#641): why it is paused and how its last run
+//!   went, as words for the command line and the notices and as kinds for a window
+//!   (`kinds.rs`); where it goes, as words and as its parts ([`TargetParts`]), read as it is
+//!   listed.
 //! - **Run now** is the user's own ask: the house sends it within seconds, even while the last
 //!   run works and while it is paused; a one-off is done with once it went. Asked when a
 //!   repeating run is due, it is that run, which moves the schedule on and is not counted as
@@ -63,6 +67,7 @@
 //!   changing (`elsewhere.rs`).
 
 mod delivery;
+mod kinds;
 mod rows;
 mod sending;
 mod times;
@@ -79,31 +84,15 @@ use crate::error::{Error, Result};
 use crate::sessions::SessionOptions;
 use crate::store::Task;
 use crate::{Core, lock, roles};
+pub(crate) use kinds::{Pause, Ran, kind_read, lowered};
+pub use kinds::{PausedKind, RunKind};
 pub(crate) use rows::{columns_of, target_of};
-pub(crate) use sending::{Blocked, NewTaskPlan, Went, lowered};
+pub(crate) use sending::{Blocked, NewTaskPlan, Went};
 use times::LATE_LIMIT;
 pub(crate) use times::MAX_HOURS;
 
 /// The kind of configuration a change of the schedules is published as.
 const KIND: &str = "schedule";
-
-/// Why a schedule the user paused is paused.
-const PAUSED_BY_YOU: &str = "Paused by you";
-
-/// Why a schedule into a closed session is paused.
-const SESSION_CLOSED: &str = "Its session is closed";
-
-/// Why a schedule into a session that is not there any more is paused.
-const SESSION_GONE: &str = "Its session is gone";
-
-/// Why a schedule into a removed task, or a session of one, is paused.
-const TASK_REMOVED: &str = "Its task was removed";
-
-/// Why a schedule into a repository that is not there any more is paused.
-const REPOSITORY_GONE: &str = "Its repository is gone";
-
-/// Why a schedule whose new session could not start is paused, before what stopped it.
-const START_FAILED: &str = "It could not start its session";
 
 /// How a one-off resumed more than a day past its time went.
 const MISSED_WHILE_PAUSED: &str = "Missed: paused for more than a day past its time";
@@ -320,24 +309,42 @@ pub struct Schedule {
     /// Where, in words: "Fix login (demo / one)", "A new session in demo / one".
     #[serde(rename = "where")]
     pub place: String,
+    /// Where, in parts, as they are when it is read.
+    pub target_parts: TargetParts,
     /// When it runs next, in seconds since 1970; `None` while it is paused, and for a one-off
     /// that went or was missed.
     pub next_at: Option<i64>,
     /// Why it is paused, in words ("Paused by you", "Its session is closed"); `None` while it
     /// runs.
     pub paused: Option<String>,
+    /// Why it is paused, as a kind; `None` while it runs.
+    pub paused_kind: Option<PausedKind>,
     /// When it last came due or ran, in seconds since 1970, whether or not it went.
     pub last_at: Option<i64>,
     /// How its last run went, in words: "Sent", "Queued behind a turn", "Started session 42",
     /// "Sent 2 h late", "Skipped: the previous run is still busy", "Not sent: its session is
     /// closed", "Failed: …".
     pub last: Option<String>,
+    /// How its last run went, as a kind; `None` before its first.
+    pub last_kind: Option<RunKind>,
     /// The session its last run went to or started.
     pub last_session: Option<i64>,
     /// How many runs it missed or skipped.
     pub missed: u32,
     /// When it was made, in seconds since 1970.
     pub created_at: i64,
+}
+
+/// Where a schedule or a watch goes, in parts, as they are when it is read: for a front end to
+/// say it its own way. Each is `None` where there is none or it is gone: "Nowhere" in words.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TargetParts {
+    /// The session's title; `None` for one with no title yet, which is said by its number.
+    pub session_title: Option<String>,
+    /// The repository; `None` for a chat, which has none.
+    pub repository: Option<String>,
+    /// The task, or a chat by its name; `None` for a new task.
+    pub task: Option<String>,
 }
 
 /// Which run of a schedule sent a message, as it is recorded with the message.
@@ -424,17 +431,14 @@ impl Core {
 
     /// Gives schedule `id` a new prompt, time and place, refused as [`Core::schedule_add`]
     /// refuses them, and returns every schedule. It runs from now. A pause by the user stays;
-    /// one Swarmed made, its place closed or gone or its session unable to start, is taken off
-    /// by an edit that sends it elsewhere, since its reason no longer holds.
+    /// one Swarmed made for its place, closed or gone or its session unable to start, is taken
+    /// off by an edit that sends it elsewhere, since its reason no longer holds.
     pub fn schedule_edit(&self, id: i64, new: &NewSchedule) -> Result<Vec<Schedule>> {
         let old = self.schedule(id)?;
         self.schedule_checked(new)?;
         let next = first_from(&new.rule, seconds_now());
-        let by_swarmed = old
-            .paused
-            .as_deref()
-            .is_some_and(|why| why != PAUSED_BY_YOU);
-        let unpause = by_swarmed && old.target != new.target;
+        let for_place = old.paused_kind.is_some_and(PausedKind::for_place);
+        let unpause = for_place && old.target != new.target;
         if !self.store().schedule_update(id, new, next, unpause)? {
             return Err(Error::ScheduleNotFound(id));
         }
@@ -454,8 +458,8 @@ impl Core {
             (true, _) if done => return self.schedules(),
             (false, false) => return self.schedules(),
             (true, _) => {
-                self.store()
-                    .schedule_set_paused(id, Some(PAUSED_BY_YOU), None)?;
+                let by_you = Pause::of(PausedKind::ByYou);
+                self.store().schedule_set_paused(id, Some(&by_you), None)?;
             }
             (false, true) => self.schedule_resume(&schedule)?,
         }
@@ -474,8 +478,9 @@ impl Core {
                 .store()
                 .schedule_set_paused(schedule.id, None, Some(at)),
             ScheduleRule::Once { at } if at <= now => {
+                let missed = Ran::new(RunKind::Missed, MISSED_WHILE_PAUSED);
                 self.store()
-                    .schedule_missed_on_resume(schedule.id, now, MISSED_WHILE_PAUSED)
+                    .schedule_missed_on_resume(schedule.id, now, &missed)
             }
             _ => {
                 let next = first_from(&schedule.rule, now).ok_or(Error::SchedulePast)?;
@@ -601,10 +606,12 @@ impl Core {
         task.ok_or_else(|| Error::ScheduleNowhere(format!("task {id}")))
     }
 
-    /// `schedule` with where it goes in words.
+    /// `schedule` with where it goes in words and in parts.
     fn placed(&self, schedule: Schedule) -> Schedule {
+        let (place, target_parts) = self.target_shown(&schedule.target);
         Schedule {
-            place: self.target_said(&schedule.target),
+            place,
+            target_parts,
             ..schedule
         }
     }
@@ -612,42 +619,69 @@ impl Core {
     /// Where `target` goes, in words: "Fix login (demo / one)", "A new session in demo / one",
     /// "A new task in demo"; "Nowhere" for a place that is gone.
     pub(crate) fn target_said(&self, target: &ScheduleTarget) -> String {
-        let said = match target {
-            ScheduleTarget::Session { session_id } => self.session_said(*session_id),
-            ScheduleTarget::NewSession { task_id, .. } => self
-                .live_task(*task_id)
-                .ok()
-                .and_then(|task| self.task_place(&task))
-                .map(|place| format!("A new session in {place}")),
-            ScheduleTarget::NewTask { project_id, .. } => {
-                let project = self.store().project_by_id(*project_id).ok().flatten();
-                project.map(|project| format!("A new task in {}", project.name))
-            }
-        };
-        said.unwrap_or_else(|| "Nowhere".to_string())
+        self.target_shown(target).0
     }
 
-    /// Session `id` by its title, or its number, and where it is.
-    fn session_said(&self, id: i64) -> Option<String> {
+    /// Where `target` goes, in words, as [`Core::target_said`] says it, and in parts.
+    pub(crate) fn target_shown(&self, target: &ScheduleTarget) -> (String, TargetParts) {
+        let shown = match target {
+            ScheduleTarget::Session { session_id } => self.session_shown(*session_id),
+            ScheduleTarget::NewSession { task_id, .. } => {
+                let task = self.live_task(*task_id).ok();
+                task.and_then(|task| self.task_shown(&task))
+                    .map(|(place, parts)| (format!("A new session in {place}"), parts))
+            }
+            ScheduleTarget::NewTask { project_id, .. } => self.repository_shown(*project_id),
+        };
+        shown.unwrap_or_else(|| ("Nowhere".to_string(), TargetParts::default()))
+    }
+
+    /// A new task in repository `id`, in words and in parts.
+    fn repository_shown(&self, id: i64) -> Option<(String, TargetParts)> {
+        let project = self.store().project_by_id(id).ok()??;
+        let said = format!("A new task in {}", project.name);
+        let parts = TargetParts {
+            repository: Some(project.name),
+            ..TargetParts::default()
+        };
+        Some((said, parts))
+    }
+
+    /// Session `id` by its title, or its number, and where it is, in words and in parts.
+    fn session_shown(&self, id: i64) -> Option<(String, TargetParts)> {
         let session = self.session(id).ok()?;
         let task = self.store().task_by_id(session.task_id).ok()??;
-        let place = self.task_place(&task)?;
-        let title = if session.title.is_empty() {
-            format!("Session {id}")
+        let (place, parts) = self.task_shown(&task)?;
+        let (title, session_title) = if session.title.is_empty() {
+            (format!("Session {id}"), None)
         } else {
-            session.title
+            (session.title.clone(), Some(session.title))
         };
-        Some(format!("{title} ({place})"))
+        let parts = TargetParts {
+            session_title,
+            ..parts
+        };
+        Some((format!("{title} ({place})"), parts))
     }
 
-    /// Where `task` is, as the sidebar shows it: `repository / task`, or a chat's name.
-    fn task_place(&self, task: &Task) -> Option<String> {
+    /// Where `task` is, as the sidebar shows it: `repository / task`, or a chat's name; and in
+    /// parts.
+    fn task_shown(&self, task: &Task) -> Option<(String, TargetParts)> {
         let project = self.store().project_by_id(task.project_id).ok()??;
-        Some(if project.chats {
-            task.name.clone()
+        let (place, repository) = if project.chats {
+            (task.name.clone(), None)
         } else {
-            format!("{} / {}", project.name, task.name)
-        })
+            (
+                format!("{} / {}", project.name, task.name),
+                Some(project.name),
+            )
+        };
+        let parts = TargetParts {
+            session_title: None,
+            repository,
+            task: Some(task.name.clone()),
+        };
+        Some((place, parts))
     }
 }
 
@@ -726,6 +760,14 @@ mod tests {
         let once: ScheduleRule =
             serde_json::from_value(serde_json::json!({ "kind": "once", "at": 5 })).expect("reads");
         assert_eq!(once, ScheduleRule::Once { at: 5 });
+    }
+
+    #[test]
+    fn the_words_of_a_run_passed_over_say_its_kind() {
+        assert_eq!(RunKind::of_words(MISSED), RunKind::Missed);
+        assert_eq!(RunKind::of_words(MISSED_WHILE_PAUSED), RunKind::Missed);
+        assert_eq!(RunKind::of_words(SKIPPED), RunKind::Skipped);
+        assert_eq!(RunKind::of_words(delivery::UNREADABLE), RunKind::Failed);
     }
 
     #[test]

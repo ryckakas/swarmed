@@ -13,7 +13,8 @@
 //!   and each front end draws again when it comes. So no follower, timer or house is needed,
 //!   and a Swarmed that was not running at the time shows the session as soon as it starts.
 //! - **Back early when it needs the user.** Recording an event clears it ([`wakes`], from
-//!   `Store::record`) for a message the user writes, in Swarmed or on claude.ai, a permission
+//!   `Store::record`) for a message the user writes, in Swarmed or on claude.ai, or has Swarmed
+//!   send by choosing to go on after an error (`after_error`, `go_on.rs`), a permission
 //!   request (a question is one) and an exit with an error, as a message clears a mark. A
 //!   message another session left (`from_session`, `peers.rs`) does not, nor the one Swarmed
 //!   sends by itself when a usage limit resets (`at_reset`), nor one a schedule sends at its
@@ -50,8 +51,9 @@ use crate::sessions::{Session, SessionStatus};
 use crate::store::Store;
 
 /// Whether recording `event`, which leads to `status`, wakes its session: the user wrote to
-/// it, here or on claude.ai, its agent asks for a decision (or, an interactive helper, waits for
-/// the user in its terminal), or its agent stopped with an error.
+/// it, here or on claude.ai, or chose to go on after an error, its agent asks for a decision
+/// (or, an interactive helper, waits for the user in its terminal), or its agent stopped with
+/// an error.
 /// Each needs the user now, whatever time the snooze was for. A message another session left
 /// does not, nor the one Swarmed sends by itself when a usage limit resets, nor one a schedule
 /// sent at its time or a watch for what it saw: the user did not write any of them now.
@@ -119,6 +121,7 @@ mod tests {
             text: "go on".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
@@ -153,6 +156,7 @@ mod tests {
                 .to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: Some(4),
             scheduled: None,
             watched: None,
@@ -162,6 +166,7 @@ mod tests {
             text: "Continue where you stopped.".to_string(),
             remote: false,
             at_reset: true,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
@@ -172,6 +177,7 @@ mod tests {
             text: "Run the flaky tests.".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: Some(crate::Scheduled {
                 schedule: 3,
@@ -186,6 +192,7 @@ mod tests {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: Some(crate::Watched {
@@ -201,6 +208,20 @@ mod tests {
         assert!(wakes(&failed, status(&failed)));
         assert!(!wakes(&stopped, status(&stopped)));
         assert!(!wakes(&done, status(&done)));
+    }
+
+    #[test]
+    fn going_on_after_an_error_wakes_a_session_as_the_users_own_message_does() {
+        let gone_on = AgentEvent::UserMessage {
+            text: "Continue where you stopped.".to_string(),
+            remote: false,
+            at_reset: false,
+            after_error: true,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+        };
+        assert!(wakes(&gone_on, SessionStatus::after(&gone_on, false)));
     }
 
     #[test]
@@ -248,6 +269,7 @@ mod tests {
             text: "done with the tests".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: Some(4),
             scheduled: None,
             watched: None,
@@ -258,6 +280,7 @@ mod tests {
             text: "Continue where you stopped.".to_string(),
             remote: false,
             at_reset: true,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
@@ -282,6 +305,7 @@ mod tests {
             text: "go on".to_string(),
             remote: true,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,

@@ -11,14 +11,14 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, Core, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
-    SessionSettings, SettingsReach, nested_sessions,
+    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, SESSION_ENV, Scheduled, Session,
+    SessionEvent, SessionOptions, SessionSettings, SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::limits::{seconds_now, span};
+use crate::limits::{ago, seconds_now, span};
 use crate::{aside, say};
 
 /// How long a tool call's arguments may be when shown on one line.
@@ -67,7 +67,8 @@ pub(crate) enum SessionCommand {
     /// Continue a session with another turn.
     Send(SendArgs),
     /// List a task's sessions, each after the one it works for, with `for <id>` at the end of
-    /// the line of each that works for another, and then `role <role>` for each that has one.
+    /// the line of each that works for another, and then `role <role>` for each that has one,
+    /// and at the end when it was last active and how long it has stood as it does.
     List { project: String, task: String },
     /// Print everything a session has said and been told.
     Show { id: i64 },
@@ -223,6 +224,14 @@ pub(crate) enum SessionCommand {
         #[arg(long)]
         cancel: bool,
     },
+    /// Go on with a session whose agent stopped with an error: its agent is started again and
+    /// told to continue where it stopped, and the turn is shown as `send` shows one. The message
+    /// is recorded as sent because you chose to go on, not as typed.
+    GoOn {
+        id: i64,
+        #[arg(long, value_enum, default_value_t)]
+        auth: AuthMode,
+    },
     /// Take a session out of the lists. Its history is kept. The sessions that work for it stay
     /// open, which is said, unless asked to close them too.
     Close {
@@ -323,7 +332,8 @@ fn parent(value: &str) -> std::result::Result<Parent, String> {
 }
 
 /// Prints a task's sessions, each after the one it works for, which a column names after the
-/// columns there always were, then its role, then until when it is snoozed.
+/// columns there always were, then its role, then until when it is snoozed, then when it was
+/// last active, then how long it has stood as it does, where that is known.
 fn list(core: &Core, project: &str, task: &str) -> Result<()> {
     let sessions = core.sessions(project, task)?;
     let now = seconds_now();
@@ -339,8 +349,9 @@ fn list(core: &Core, project: &str, task: &str) -> Result<()> {
             .map_or_else(String::new, |role| format!("\trole {role}"));
         let snoozed = crate::snooze::snoozed_said(s, now)
             .map_or_else(String::new, |snoozed| format!("\t{snoozed}"));
+        let times = times_said(state, s.active_at, s.status_since, now);
         say(&format!(
-            "{}\t{state}\t{mode}\t{}{parent}{role}{snoozed}",
+            "{}\t{state}\t{mode}\t{}{parent}{role}{snoozed}{times}",
             s.id, s.title
         ));
     }
@@ -495,11 +506,7 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             say(&reach_said(id, core.session_settings_reach(id)?));
             Ok(())
         }
-        SessionCommand::Status { id } => {
-            let line = core.status_line(id).await?;
-            say(line.as_deref().unwrap_or("no status_command is set"));
-            Ok(())
-        }
+        SessionCommand::Status { id } => status_line(core, id).await,
         SessionCommand::Agent { id, agent } => {
             say(&core.session_set_agent(id, &agent)?.agent);
             Ok(())
@@ -523,10 +530,18 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             remote_control(core, id, off, auth).await
         }
         SessionCommand::ContinueAtReset { id, cancel } => continue_at_reset(core, id, cancel),
+        SessionCommand::GoOn { id, auth } => go_on(core, id, auth.resolve()?).await,
         SessionCommand::Close { id, with_workers } => closed(core, id, with_workers),
         SessionCommand::Delete { id } => Ok(core.session_delete(id)?),
         SessionCommand::Reopen { id } => reopened(core, id),
     }
+}
+
+/// Prints the line the user's `status_command` gives for a session, or that none is set.
+async fn status_line(core: &Core, id: i64) -> Result<()> {
+    let line = core.status_line(id).await?;
+    say(line.as_deref().unwrap_or("no status_command is set"));
+    Ok(())
 }
 
 /// Prints each kept turn of a session, oldest first: its message's number and first words,
@@ -693,6 +708,17 @@ fn continue_at_reset(core: &Core, id: i64, cancel: bool) -> Result<()> {
     Ok(())
 }
 
+/// Goes on with a session whose agent stopped with an error, says so, and shows the turn as
+/// [`run_turn`] does.
+async fn go_on(core: &Core, id: i64, auth: Auth) -> Result<()> {
+    let mut bus = core.subscribe();
+    core.session_go_on(id, auth)?;
+    say(&format!(
+        "goes on where it stopped: told \"{CONTINUE_MESSAGE}\""
+    ));
+    follow_turn(core, id, &mut bus).await
+}
+
 /// What is said of a session that goes on by itself at `at`.
 fn continues(at: i64, now: i64) -> String {
     let when = if at > now {
@@ -748,6 +774,17 @@ fn highlighted(core: &Core, id: i64, colour: Option<&str>) -> Result<()> {
 fn renamed(core: &Core, id: i64, title: &str) -> Result<()> {
     say(&core.session_rename(id, title)?.title);
     Ok(())
+}
+
+/// The columns that end a session's line in the list, at `now`: when it was last active, and
+/// how long it has been in `state` since `status_since`, where that is known (a session an
+/// older Swarmed made has none). All in seconds since 1970.
+fn times_said(state: &str, active_at: i64, status_since: Option<i64>, now: i64) -> String {
+    let active = format!("\tactive {}", ago(active_at, now));
+    let since = status_since.map_or_else(String::new, |since| {
+        format!("\t{state} for {}", span(now - since))
+    });
+    format!("{active}{since}")
 }
 
 /// What the list says a session is doing. An answer nobody has read yet says more than "idle".
@@ -1066,14 +1103,16 @@ fn refused(status: &str, raw: &Value) -> bool {
 }
 
 /// The line a message to the session is shown as, with where it came from if not from here:
-/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset,
-/// sent by a schedule at its time, late or not, or by a watch for what it saw on GitHub, by
-/// its number only: its title is anyone's to write.
+/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset or
+/// when the user chose to go on after an error, sent by a schedule at its time, late or not,
+/// or by a watch for what it saw on GitHub, by its number only: its title is anyone's to
+/// write.
 fn said(event: &AgentEvent) -> Option<String> {
     let AgentEvent::UserMessage {
         text,
         remote,
         at_reset,
+        after_error,
         scheduled,
         watched,
         ..
@@ -1084,6 +1123,7 @@ fn said(event: &AgentEvent) -> Option<String> {
     let from = match (remote, at_reset, scheduled) {
         (true, ..) => "[claude.ai] ".to_string(),
         (_, true, _) => "[sent at the limit's reset] ".to_string(),
+        _ if *after_error => "[sent when you chose to go on] ".to_string(),
         (.., Some(Scheduled { late: true, .. })) => "[scheduled, late] ".to_string(),
         (.., Some(_)) => "[scheduled] ".to_string(),
         _ => watched.as_ref().map_or_else(String::new, |watched| {
@@ -1390,6 +1430,16 @@ mod tests {
     }
 
     #[test]
+    fn the_list_ends_with_when_a_session_was_active_and_how_long_it_stood_so() {
+        let now = 1_800_000_000;
+        assert_eq!(
+            times_said("unread", now - 240, Some(now - 7980), now),
+            "\tactive 4m ago\tunread for 2h 13m"
+        );
+        assert_eq!(times_said("idle", now - 10, None, now), "\tactive just now");
+    }
+
+    #[test]
     fn what_runs_in_the_background_is_said_by_kind_and_nothing_is_not() {
         let said = |agents, commands| in_background(BackgroundCount { agents, commands });
         assert_eq!(
@@ -1620,6 +1670,7 @@ mod tests {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: Some(swarmed_core::Watched {
@@ -1633,6 +1684,23 @@ mod tests {
         assert_eq!(
             describe(&sent).as_deref(),
             Some("> [watch: issue #12] Look into {{issue.title}}")
+        );
+    }
+
+    #[test]
+    fn a_message_sent_on_going_on_after_an_error_says_so() {
+        let sent = AgentEvent::UserMessage {
+            text: "Continue where you stopped.".to_string(),
+            remote: false,
+            at_reset: false,
+            after_error: true,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+        };
+        assert_eq!(
+            describe(&sent).as_deref(),
+            Some("> [sent when you chose to go on] Continue where you stopped.")
         );
     }
 

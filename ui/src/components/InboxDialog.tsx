@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
-import type { AgentEvent } from "../api/types";
+import type { AgentEvent, Session } from "../api/types";
 import { placeName } from "../chats";
 import { matchHotkey } from "../hotkeys";
 import {
@@ -10,13 +10,17 @@ import {
     inbox,
     inboxKeys,
     requestsSaid,
+    standsSince,
     type WaitingOn,
+    waitedSaid,
     waitingOn,
 } from "../inbox";
 import { useStore } from "../store";
+import { useNow } from "../useNow";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
 import { Dialog } from "./Dialog";
+import { GoOnButton } from "./GoOnButton";
 import { HighlightDot } from "./Highlight";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
@@ -24,6 +28,9 @@ import { StatusMark } from "./StatusMark";
 
 /** What the keyboard moves among: the Open buttons of the cards, and the rows that open. */
 const TARGET = ".inbox-go";
+
+/** How often how long each session has waited is said again, while the inbox is open. */
+const AGES_EVERY = 30_000;
 
 /**
  * Up and down move between what opens a session, as in a list. The app's allow shortcut (⌘↩)
@@ -56,7 +63,8 @@ function onInboxKey(event: KeyboardEvent<HTMLElement>) {
 
 /**
  * Everything that waits for the user, in one list: sessions that ask for a decision, that
- * failed, or that hold an answer nobody has looked at. Choosing one opens it.
+ * failed, or that hold an answer nobody has looked at, each saying for how long. Choosing one
+ * opens it.
  */
 export function InboxDialog() {
     const open = useStore((state) => state.inboxOpen);
@@ -135,10 +143,11 @@ function Inbox() {
     return (
         <Dialog
             title={words.waitingForYou}
+            // What the count over the sidebar calls needing you: a failed agent as well.
             badge={
-                waiting.length > 0 && (
+                waiting.length + errored.length > 0 && (
                     <Pill tone="pollen" dot={true}>
-                        {words.needYou(waiting.length)}
+                        {words.needYou(waiting.length + errored.length)}
                     </Pill>
                 )
             }
@@ -230,7 +239,26 @@ function Named({ item }: { item: InboxItem }) {
             <span className="inbox-place">
                 {placeName(project, words)} / {task}
             </span>
+            <Waited session={session} />
         </>
+    );
+}
+
+/**
+ * How long a session has waited, failed or held its answer, in a few letters ("20 min"), with
+ * since when in full under the pointer.
+ */
+function Waited({ session }: { session: Session }) {
+    const now = useNow(true, AGES_EVERY);
+    const since = new Date(standsSince(session) * 1000);
+    return (
+        <time
+            className="inbox-age"
+            dateTime={since.toISOString()}
+            title={`Since ${since.toLocaleString()}`}
+        >
+            {waitedSaid(session, now)}
+        </time>
     );
 }
 
@@ -308,11 +336,12 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
 }
 
 /**
- * A session whose agent stopped with an error, and how it stopped. Going on from here waits
- * for the core to offer it (#643), so the card only opens it.
+ * A session whose agent stopped with an error, and how it stopped, with Go on, which has it
+ * carry on where it stopped and takes the card away once it works again, and Open.
  */
 function ErroredCard({ item, events }: { item: InboxItem; events: AgentEvent[] }) {
     const stopped = errorSaid(events);
+    const [problem, setProblem] = useState<string | null>(null);
     return (
         <div className="inbox-card" data-kind="errored">
             <div className="inbox-card-head">
@@ -322,8 +351,18 @@ function ErroredCard({ item, events }: { item: InboxItem; events: AgentEvent[] }
                 <code className="inbox-error" title={stopped?.all}>
                     {stopped?.line}
                 </code>
+                <GoOnButton
+                    sessionId={item.session.id}
+                    className="button button-primary inbox-go-on"
+                    onError={(error) => setProblem(said(error))}
+                />
                 <OpenButton item={item} />
             </div>
+            {problem && (
+                <p className="inbox-problem" role="alert">
+                    {problem}
+                </p>
+            )}
         </div>
     );
 }

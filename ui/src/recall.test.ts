@@ -108,6 +108,19 @@ describe("sentMessages", () => {
         expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
     });
 
+    it("leaves out what Swarmed sent when a limit reset or to go on after an error", () => {
+        const reset: AgentEvent = { type: "user_message", text: "Go on.", at_reset: true };
+        const afterError: AgentEvent = {
+            type: "user_message",
+            text: "Go on where you stopped.",
+            after_error: true,
+        };
+        expect(sentMessages([said("mine"), reset, afterError])).toEqual([draft("mine")]);
+        // Only flagged ones: the same words typed are the user's.
+        const typed: AgentEvent = { type: "user_message", text: "Go on.", at_reset: false };
+        expect(sentMessages([typed])).toEqual([draft("Go on.")]);
+    });
+
     it("leaves out the first message of a session another one started", () => {
         const events: AgentEvent[] = [
             { type: "text", text: "Starting." },

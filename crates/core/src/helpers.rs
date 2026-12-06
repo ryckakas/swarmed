@@ -313,6 +313,7 @@ impl Core {
             text: message,
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: Some(parent),
             scheduled: None,
             watched: None,

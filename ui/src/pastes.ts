@@ -1,13 +1,15 @@
 // A large paste, or a quote of the agent's reply, stands in the message box as one short token,
 // so the box stays readable and the token can be taken out again in one stroke. When the
 // message is sent, the token gives way to the text itself, wrapped in numbered tags that the
-// agent reads as what they are and the transcript finds again. Pure, except for the store that
-// remembers what each token stands for until its message is sent.
+// agent reads as what they are and the transcript finds again. A task notification in what was
+// typed or pasted is found again too, to be drawn as a card (`taskNotices.ts`). Pure, except
+// for the store that remembers what each token stands for until its message is sent.
 
 import { elementSpans } from "./elements";
 import { githubSpans } from "./githubMentions";
 import { splitAppContexts } from "./mcpApps";
 import { mentionSpans } from "./mentions";
+import { besideBlock, noticesApart, type TaskNotice } from "./taskNotices";
 
 /** From how many lines, or how many characters, a paste is put away behind a token. */
 const LARGE_LINES = 8;
@@ -189,48 +191,65 @@ export function tokensAgain(message: string, kept: Written = written): string {
     });
 }
 
-/** A piece of a sent message: what was typed, a paste with its number of lines, or a quote. */
+/**
+ * A piece of a sent message: what was typed, a paste with its number of lines, a quote, or a
+ * task notification, with the number of the paste it was in, `null` for one typed.
+ */
 export type MessagePart =
     | { kind: "text"; text: string }
     | { kind: "paste"; number: number; text: string; lines: number }
-    | { kind: "quote"; number: number; text: string };
+    | { kind: "quote"; number: number; text: string }
+    | { kind: "notice"; notice: TaskNotice; pasted: number | null };
 
 /**
  * A sent message taken apart into what was typed, what was pasted and what was quoted, in
- * order. A quote is shown as a block of its own, so the line break that put it on a line of
- * its own in the box is left out on either side of it.
+ * order, with any task notification in what was typed or pasted taken out of it as a part of
+ * its own (`pastedParts`). A quote is shown as a block of its own, so the line break that put
+ * it on a line of its own in the box is left out on either side of it.
  */
 export function messageParts(message: string): MessagePart[] {
     const parts: MessagePart[] = [];
     let from = 0;
     let afterQuote = false;
     const typed = (text: string) => {
-        if (text !== "") {
-            parts.push({ kind: "text", text });
+        for (const piece of noticesApart(text)) {
+            parts.push(piece.kind === "text" ? piece : { ...piece, pasted: null });
         }
     };
     for (const match of message.matchAll(BLOCK)) {
         const quote = match[1] === TAGS.quote;
         const before = message.slice(from, match.index);
-        typed(trimmedBeside(before, afterQuote, quote));
+        typed(besideBlock(before, afterQuote, quote));
         const number = Number(match[2]);
         const text = match[3] ?? "";
-        parts.push(
-            quote
-                ? { kind: "quote", number, text }
-                : { kind: "paste", number, text, lines: lineCount(text) },
-        );
+        if (quote) {
+            parts.push({ kind: "quote", number, text });
+        } else {
+            parts.push(...pastedParts(number, text));
+        }
         from = match.index + match[0].length;
         afterQuote = quote;
     }
-    typed(trimmedBeside(message.slice(from), afterQuote, false));
+    typed(besideBlock(message.slice(from), afterQuote, false));
     return parts;
 }
 
-/** Text between blocks, without the one line break that sets it apart from a quote. */
-function trimmedBeside(text: string, afterQuote: boolean, beforeQuote: boolean): string {
-    const start = afterQuote && text.startsWith("\n") ? 1 : 0;
-    const end =
-        beforeQuote && text.endsWith("\n") && text.length > start ? text.length - 1 : undefined;
-    return text.slice(start, end);
+/**
+ * A paste as parts: whole, unless task notifications are in it, which are then cards of their
+ * own that say they were pasted, with whatever else was pasted around them still a paste.
+ */
+function pastedParts(number: number, text: string): MessagePart[] {
+    const pieces = noticesApart(text);
+    if (pieces.every((piece) => piece.kind === "text")) {
+        return [{ kind: "paste", number, text, lines: lineCount(text) }];
+    }
+    return pieces.flatMap((piece): MessagePart[] => {
+        if (piece.kind === "notice") {
+            return [{ ...piece, pasted: number }];
+        }
+        const { text: rest } = piece;
+        return rest.trim() === ""
+            ? []
+            : [{ kind: "paste", number, text: rest, lines: lineCount(rest) }];
+    });
 }

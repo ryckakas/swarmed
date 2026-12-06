@@ -521,6 +521,26 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE tasks ADD COLUMN fetched_head TEXT;
 ",
+    // When a session's status or unread flag last changed, in seconds since 1970
+    // (`session_times.rs`): how long it has waited, failed or held an answer. A session from
+    // before is taken to stand as it does since its latest event, or since it was made. None
+    // for a session an older Swarmed makes, which does not know the column.
+    "
+    ALTER TABLE sessions ADD COLUMN status_since INTEGER;
+    UPDATE sessions SET status_since = COALESCE(
+        (SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e
+         WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1),
+        CAST(strftime('%s', sessions.created_at) AS INTEGER));
+",
+    // Why a schedule or a watch is paused, and how a run went, as kinds beside the words
+    // (`schedules/kinds.rs`), written with them. None on a row an older Swarmed wrote, whose
+    // kinds are read from its words.
+    "
+    ALTER TABLE schedules ADD COLUMN paused_kind TEXT;
+    ALTER TABLE schedules ADD COLUMN last_kind TEXT;
+    ALTER TABLE watches ADD COLUMN paused_kind TEXT;
+    ALTER TABLE watch_runs ADD COLUMN went_kind TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -1109,6 +1129,49 @@ Build it.
             ),
             3
         );
+    }
+
+    #[test]
+    fn a_store_made_before_takes_each_session_to_stand_so_since_its_latest_event() {
+        let mut conn = Connection::open_in_memory().expect("opens");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("sets");
+        // Every step before the one that adds the column.
+        let adds = |sql: &&str| sql.contains("ADD COLUMN status_since");
+        let before = MIGRATIONS.iter().position(adds).expect("there");
+        let plain = MIGRATIONS[..before]
+            .iter()
+            .filter(|sql| **sql != AUTOINCREMENT_IDS);
+        for sql in plain {
+            conn.execute_batch(sql).expect("migrates");
+        }
+        let version = i64::try_from(before).expect("a few migrations");
+        conn.pragma_update(None, "user_version", version)
+            .expect("sets");
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, repo_path) VALUES (1, 'demo', '/repo');
+             INSERT INTO tasks (id, project_id, name, branch, base_ref, worktree_path, slot)
+                 VALUES (3, 1, 'one', 'b', 'main', '/w', 1);
+             INSERT INTO sessions (id, task_id, supervision, created_at)
+                 VALUES (7, 3, 'ask', '2026-01-01 10:00:00'), (8, 3, 'ask', '2026-02-01 10:00:00');
+             INSERT INTO session_events (session_id, event, created_at)
+                 VALUES (7, '{}', '2026-01-02 10:00:00'), (7, '{}', '2026-01-03 10:00:00');",
+        )
+        .expect("test setup");
+
+        migrate(&mut conn).expect("migrates");
+        let since = |id: i64| -> i64 {
+            conn.query_row(
+                "SELECT status_since FROM sessions WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .expect("reads")
+        };
+        // 7 since its latest event, 2026-01-03 10:00 UTC; 8 has none, since it was made,
+        // 2026-02-01 10:00 UTC.
+        assert_eq!(since(7), 1_767_434_400);
+        assert_eq!(since(8), 1_769_940_000);
     }
 
     #[test]

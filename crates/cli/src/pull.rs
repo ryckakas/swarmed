@@ -1,11 +1,12 @@
-//! `swarmed task pull`: a task's pull request and its checks, once or followed.
+//! `swarmed task pull`: a task's pull request and its checks, once or followed, or what its
+//! failed checks reported.
 
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::Args;
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{CheckOutcome, Core, Pull, PullChange, SessionEvent, pull_wait};
+use swarmed_core::{Check, CheckOutcome, Core, Pull, PullChange, SessionEvent, pull_wait};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
@@ -29,8 +30,20 @@ fn print(pull: &Pull) {
         pull.number, pull.state, pull.title, pull.url
     )));
     for check in &pull.checks {
-        say(&printable(&format!("{:?}\t{}", check.outcome, check.name)));
+        say(&printable(&check_line(check)));
     }
+}
+
+/// A check in one line: how it came out, its name, and `required` where a rule of the
+/// repository requires it. Whether one is was read with the pull request; one not read says
+/// nothing either way.
+fn check_line(check: &Check) -> String {
+    let required = if check.required == Some(true) {
+        "\trequired"
+    } else {
+        ""
+    };
+    format!("{:?}\t{}{required}", check.outcome, check.name)
 }
 
 /// What `swarmed task pull` is given.
@@ -42,6 +55,10 @@ pub(crate) struct PullArgs {
     /// a review or a comment from someone else, a conflict, a merge or a close.
     #[arg(long)]
     follow: bool,
+    /// Print what each failed check reported instead, read now through `gh` from its check
+    /// run: its output, else its annotations. Never kept, and never told to an agent.
+    #[arg(long, conflicts_with = "follow")]
+    summaries: bool,
 }
 
 /// Prints a task's pull request and its checks, once, or follows it.
@@ -50,11 +67,36 @@ pub(crate) async fn run(core: &Core, args: &PullArgs) -> Result<()> {
         project,
         name,
         follow,
+        summaries,
     } = args;
     if *follow {
         self::follow(core, project, name).await
+    } else if *summaries {
+        self::summaries(core, project, name).await
     } else {
         show(core, project, name).await
+    }
+}
+
+/// Prints the failed checks of a task's pull request, each with what it reported where that
+/// could be read. Whoever runs CI on the repository writes that, so it does not reach the
+/// terminal as written.
+async fn summaries(core: &Core, project: &str, name: &str) -> Result<()> {
+    let failed = core.task_pull_check_summaries(project, name).await?;
+    if failed.is_empty() {
+        say("no check failed");
+    }
+    for check in &failed {
+        say(&printable(&summary_line(check)));
+    }
+    Ok(())
+}
+
+/// A failed check in one line: its name, then what it reported, if that was read.
+fn summary_line(check: &Check) -> String {
+    match &check.summary {
+        Some(summary) => format!("{}\t{summary}", check.name),
+        None => check.name.clone(),
     }
 }
 
@@ -185,5 +227,37 @@ mod tests {
             "pull request #7: comment from alice"
         );
         assert_eq!(changed(7, &PullChange::Merged), "pull request #7: merged");
+    }
+
+    #[test]
+    fn a_check_a_rule_requires_says_so() {
+        let mut check = Check {
+            name: "Test".to_string(),
+            workflow: Some("CI".to_string()),
+            outcome: CheckOutcome::Failed,
+            url: None,
+            required: None,
+            summary: None,
+        };
+        assert_eq!(check_line(&check), "Failed\tTest");
+        check.required = Some(false);
+        assert_eq!(check_line(&check), "Failed\tTest");
+        check.required = Some(true);
+        assert_eq!(check_line(&check), "Failed\tTest\trequired");
+    }
+
+    #[test]
+    fn a_failed_check_says_what_it_reported_where_that_was_read() {
+        let mut check = Check {
+            name: "Test".to_string(),
+            workflow: Some("CI".to_string()),
+            outcome: CheckOutcome::Failed,
+            url: None,
+            required: None,
+            summary: None,
+        };
+        assert_eq!(summary_line(&check), "Test");
+        check.summary = Some("2 of 148 tests failed".to_string());
+        assert_eq!(summary_line(&check), "Test\t2 of 148 tests failed");
     }
 }

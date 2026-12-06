@@ -5,7 +5,7 @@ import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { type PlacedSession, pickUpSessions } from "../inbox";
 import { FIRST_FILTER, issueCount } from "../issues";
-import { newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
+import { chipText, newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
@@ -17,9 +17,10 @@ import { StatusMark, useStatusLabel } from "./StatusMark";
 const LISTED = 3;
 
 /**
- * The user's saved prompts under the box, each a chip by its name: choosing one puts it in the
- * box as the `/` list would, its first place to fill in selected. The first few stand there;
- * "More…" shows the rest. Nothing while none is saved.
+ * The user's saved prompts under the box, each a chip by its label or else its name: choosing one
+ * puts it in the box as the `/` list would, its first place to fill in selected. The first few,
+ * in the order the user keeps them in, stand there; "More…" shows the rest. Nothing while none is
+ * saved.
  */
 export function PromptChips(props: { templates: Template[]; onChoose(text: string): void }) {
     const words = useWords();
@@ -36,11 +37,15 @@ export function PromptChips(props: { templates: Template[]; onChoose(text: strin
                 <button
                     key={template.name}
                     type="button"
-                    className="prompt-chip"
-                    title={`Puts it in the box: ${template.text}`}
+                    className={
+                        template.label.trim() === ""
+                            ? "prompt-chip"
+                            : "prompt-chip prompt-chip-labelled"
+                    }
+                    title={`/${template.name} puts it in the box: ${template.text}`}
                     onClick={() => props.onChoose(template.text)}
                 >
-                    /{template.name}
+                    {chipText(template)}
                 </button>
             ))}
             {props.templates.length > PROMPTS_SHOWN && (
@@ -94,7 +99,8 @@ function useFirstIssues(project: string): IssuesRead | null {
 export function RepositoryIssues({ project }: { project: string }) {
     const read = useFirstIssues(project);
     const showIssues = useStore((state) => state.showIssues);
-    const issues = read?.list?.unavailable === null ? read.list.issues : [];
+    const list = read?.list?.unavailable === null ? read.list : null;
+    const issues = list?.issues ?? [];
     return (
         <section className="new-task-section" aria-label={`Issues in ${project}`}>
             <div className="new-task-section-head">
@@ -107,13 +113,13 @@ export function RepositoryIssues({ project }: { project: string }) {
                     <IssuePaths />
                 </svg>
                 <h2>Issues in {project}</h2>
-                {issues.length > 0 && (
+                {list !== null && issues.length > 0 && (
                     <button
                         type="button"
                         className="new-task-section-all"
                         onClick={() => showIssues({ project, issue: null })}
                     >
-                        All {issueCount(issues.length, FIRST_FILTER.limit)}
+                        All {issueCount(list, FIRST_FILTER.limit)}
                     </button>
                 )}
             </div>
@@ -161,8 +167,8 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
 }
 
 /**
- * Sessions to go back to: those that wait for the user first, then the others in the sidebar's
- * order (`pickUpSessions`), each with its moving status mark. Nothing while there is none.
+ * Sessions to go back to: those that wait for the user first, then the others, the one active
+ * last first (`pickUpSessions`), each with its moving status mark. Nothing while there is none.
  */
 export function PickUp({ projects }: { projects: Project[] }) {
     const words = useWords();

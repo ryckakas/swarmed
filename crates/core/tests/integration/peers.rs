@@ -1000,6 +1000,27 @@ async fn an_agent_can_neither_write_nor_propose_the_users_stylesheet() {
 }
 
 #[tokio::test]
+async fn an_agent_labels_a_prompt_and_saving_it_again_keeps_the_label() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    let save = |args: serde_json::Value| configure(&socket, session.id, args);
+
+    let (ok, _) = save(serde_json::json!({ "kind": "prompt", "op": "save", "name": "review", "text": "Review it.", "label": "Review this" })).await;
+    assert!(ok);
+    // Saved again without a label, it keeps the one it has.
+    let (ok, _) = save(serde_json::json!({ "kind": "prompt", "op": "save", "name": "review", "text": "Review it again." })).await;
+    assert!(ok);
+    let (_, listed) = save(serde_json::json!({ "kind": "prompt", "op": "list" })).await;
+    assert_eq!(listed, "/review (\"Review this\"): Review it again.");
+    // An empty one takes it away.
+    let (ok, _) = save(serde_json::json!({ "kind": "prompt", "op": "save", "name": "review", "text": "Review it.", "label": "" })).await;
+    assert!(ok);
+    assert_eq!(core.templates().expect("reads")[0].label, "");
+}
+
+#[tokio::test]
 async fn an_agent_changes_what_is_harmless_at_once() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);

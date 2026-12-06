@@ -4,6 +4,7 @@ import {
     asksForReview,
     autoMergeChoice,
     choiceGone,
+    githubRefusal,
     githubRefused,
     heldBack,
     mergeable,
@@ -17,11 +18,16 @@ import {
     whenChoices,
 } from "./merging";
 
-const check = (name: string, outcome: Check["outcome"]): Check => ({
+const check = (
+    name: string,
+    outcome: Check["outcome"],
+    required: boolean | null = null,
+): Check => ({
     name,
     workflow: null,
     outcome,
     url: null,
+    required,
 });
 
 const pull = (more: Partial<Pull> = {}): Pull => ({
@@ -93,6 +99,32 @@ describe("whenChoices", () => {
         });
     });
 
+    it("says which failed checks a rule requires for a forced merge, where that was read", () => {
+        const force = (checks: Check[]) =>
+            whenChoices(pull({ checks }), rules(), "colony").find((c) => c.when === "force");
+        expect(force([check("Test", "failed", true), check("Lint", "failed", true)])).toEqual({
+            when: "force",
+            name: "Now, although checks failed",
+            said: "GitHub refuses it while Test, Lint failed: a rule of the colony requires them",
+            state: "open",
+        });
+        expect(force([check("Lint", "failed", false)])?.said).toBe(
+            "No rule of the colony requires Lint, which failed",
+        );
+        expect(force([check("Lint", "failed", null)])?.said).toBe(
+            "Only checks no rule of the colony requires may have failed",
+        );
+        // Merging now points to a forced merge only where GitHub would not refuse that too.
+        const now = (checks: Check[]) =>
+            whenChoices(pull({ checks }), rules(), "colony").find((c) => c.when === "now")?.said;
+        expect(now([check("Test", "failed", true)])).toBe(
+            "Not while a check a rule requires failed",
+        );
+        expect(now([check("Lint", "failed", false)])).toBe(
+            "Not while a check failed: choose the next one for that",
+        );
+    });
+
     it("never holds back merging now on what GitHub last said", () => {
         const blocked = whenChoices(pull({ merge_state: "blocked" }), rules(), "repository");
         expect(blocked.find((choice) => choice.when === "now")?.state).toBe("open");
@@ -129,6 +161,19 @@ describe("heldBack", () => {
         expect(heldBack(pull({ checks: [check("Test", "running")] }), "now")).toBeNull();
         const two = pull({ checks: [check("A", "failed"), check("B", "failed")] });
         expect(heldBack(two, "now")).toContain("2 checks failed");
+    });
+
+    it("names the failed checks a rule requires, or says none is, where that was read", () => {
+        const required = pull({
+            checks: [check("Test", "failed", true), check("Lint", "failed", false)],
+        });
+        expect(heldBack(required, "now", "colony")).toBe(
+            "2 checks failed, and a rule of the colony requires Test: GitHub refuses even a forced merge until it passes.",
+        );
+        const free = pull({ checks: [check("Lint", "failed", false)] });
+        expect(heldBack(free, "now")).toBe(
+            "A check failed. No rule of the repository requires it: choose “Now, although checks failed” to merge anyway.",
+        );
     });
 });
 
@@ -204,6 +249,16 @@ describe("mergeFacts", () => {
         ]);
     });
 
+    it("names the checks not passed that a rule requires on the checks' row", () => {
+        const checks = [check("Test", "running", true), check("Lint", "passed", true)];
+        const [row] = mergeFacts(pull({ checks, merge_state: null }));
+        expect(row?.said).toBe("1 of 2 checks passed, 1 running; a rule requires Test");
+        const free = [check("Lint", "failed", false), check("Test", "passed", true)];
+        expect(mergeFacts(pull({ checks: free }))[0]?.said).toBe(
+            "1 of 2 checks passed, 1 failed; no rule requires the one that failed",
+        );
+    });
+
     it("keeps an approval and a request for changes apart", () => {
         const approved = mergeFacts(pull({ review: "approved" }))[1];
         expect(approved).toMatchObject({ tone: "passed", title: "Approved" });
@@ -266,5 +321,20 @@ describe("githubRefused", () => {
             githubRefused("#412 moved on since it was read: its head is abc1234 now.", 412),
         ).toBeNull();
         expect(githubRefused("#41 was not merged: no", 412)).toBeNull();
+    });
+});
+
+describe("githubRefusal", () => {
+    it("titles a refusal to merge and one to ask for a review, and leaves the core's alone", () => {
+        expect(githubRefusal("#412 was not merged: Base branch was modified.", 412)).toEqual({
+            title: "GitHub refused to merge",
+            said: "Base branch was modified.",
+        });
+        const review = "pat-ext was not asked to review #412: GraphQL: Not a collaborator.";
+        expect(githubRefusal(review, 412)).toEqual({
+            title: "GitHub refused to ask pat-ext for a review",
+            said: "GraphQL: Not a collaborator.",
+        });
+        expect(githubRefusal("#412 is merged already", 412)).toBeNull();
     });
 });

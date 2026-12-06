@@ -162,12 +162,12 @@ impl Core {
             let told = self.settings()?.notifications;
             return Ok(told.then(|| removed_notice(project, task, *days, notes)));
         }
-        if let AgentEvent::SchedulePaused { schedule, why } = &event.event {
+        if let AgentEvent::SchedulePaused { schedule, why, .. } = &event.event {
             let told = self.settings()?.notifications;
             let place = self.schedule(*schedule).ok().map(|schedule| schedule.place);
             return Ok(told.then(|| paused_notice("Schedule", place.as_deref(), why)));
         }
-        if let AgentEvent::WatchPaused { watch, why } = &event.event {
+        if let AgentEvent::WatchPaused { watch, why, .. } = &event.event {
             let told = self.settings()?.notifications;
             let watch = self.watch(*watch).ok();
             let place =
@@ -248,6 +248,8 @@ mod tests {
             status,
             unread,
             background: None,
+            active_at: None,
+            status_since: None,
             event,
             elsewhere: false,
         }

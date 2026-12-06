@@ -470,6 +470,8 @@ pub(crate) mod tests {
             highlight: None,
             snoozed_until: None,
             interactive: false,
+            active_at: 0,
+            status_since: None,
         }
     }
 
@@ -585,6 +587,7 @@ pub(crate) mod tests {
             text: "go on".into(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,

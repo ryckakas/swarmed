@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
     Action, ChangeKind, Core, Environment, EnvironmentChoice, Error, NewTaskOptions, ProjectConfig,
-    RemoveOptions, SessionOptions, Settings, SetupStatus, SetupStop, StackState, hooks,
+    RemoveOptions, SessionOptions, Settings, SetupStatus, SetupStop, StackState, Template, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, git, write_config};
@@ -2694,32 +2694,94 @@ async fn an_actions_file_written_by_hand_is_read_and_a_slip_in_it_costs_one_butt
 }
 
 #[tokio::test]
-async fn prompts_are_kept_by_name_replaced_and_dropped() {
+async fn prompts_are_kept_by_name_in_their_order_replaced_and_dropped() {
     let fx = fixture();
     let core = core_with_project(&fx).await;
     assert_eq!(core.templates().expect("reads"), []);
 
-    core.template_save("review", "Review {{file}} for bugs.")
-        .expect("keeps");
-    core.template_save("explain", "  Explain this.  ")
+    core.template_save(
+        "review",
+        "Review {{file}} for bugs.",
+        Some("Review this strain"),
+    )
+    .expect("keeps");
+    core.template_save("explain", "  Explain this.  ", None)
         .expect("keeps");
     let kept = core.templates().expect("reads");
-    let names: Vec<_> = kept.iter().map(|template| template.name.as_str()).collect();
-    assert_eq!(names, ["explain", "review"]);
-    assert_eq!(kept[0].text, "Explain this.");
+    let names = |kept: &[Template]| -> Vec<String> {
+        kept.iter().map(|template| template.name.clone()).collect()
+    };
+    // Kept in the order they were saved in, not by name.
+    assert_eq!(names(&kept), ["review", "explain"]);
+    assert_eq!(kept[0].label, "Review this strain");
+    assert_eq!(kept[1].text, "Explain this.");
+    assert_eq!(kept[1].label, "");
 
+    // Saved again, it keeps its place, and its label unless it is given another.
     let replaced = core
-        .template_save("review", "Review it.\nSay \"done\".")
+        .template_save("review", "Review it.\nSay \"done\".", None)
         .expect("replaces");
-    assert_eq!(replaced.len(), 2);
-    assert_eq!(replaced[1].text, "Review it.\nSay \"done\".");
+    assert_eq!(names(&replaced), ["review", "explain"]);
+    assert_eq!(replaced[0].text, "Review it.\nSay \"done\".");
+    assert_eq!(replaced[0].label, "Review this strain");
+    let unlabelled = core
+        .template_save("review", "Review it.", Some(""))
+        .expect("replaces");
+    assert_eq!(unlabelled[0].label, "");
 
-    assert!(core.template_save("Not A Name", "x").is_err());
-    let empty = core.template_save("empty", "   ").expect_err("refused");
+    let moved = core.template_move("explain", -1).expect("moves");
+    assert_eq!(names(&moved), ["explain", "review"]);
+    let moved = core.template_move("explain", 5).expect("to the end");
+    assert_eq!(names(&moved), ["review", "explain"]);
+    assert!(core.template_move("missing", 1).is_err());
+
+    assert!(core.template_save("Not A Name", "x", None).is_err());
+    let empty = core
+        .template_save("empty", "   ", None)
+        .expect_err("refused");
     assert_eq!(empty.to_string(), "a prompt needs some text");
+    let long = "a label far too long to stand on one small chip under the box";
+    assert!(core.template_save("long", "x", Some(long)).is_err());
 
     assert_eq!(core.template_remove("review").expect("drops").len(), 1);
     assert_eq!(core.template_remove("review").expect("no error").len(), 1);
+}
+
+#[tokio::test]
+async fn prompts_a_newer_swarmed_wrote_cost_only_themselves_and_are_kept() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let file = fx.paths.data_dir.join("templates.toml");
+    let text = "[[template]]\nname = \"review\"\ntext = \"Review it.\"\npinned = true\n\n\
+                [[template]]\nname = \"later\"\ntext = { parts = [\"a\"] }\n";
+    std::fs::write(&file, text).expect("test setup");
+    let kept = core.templates().expect("reads");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].name, "review");
+
+    core.template_save("explain", "Explain it.", None)
+        .expect("keeps");
+    let written = std::fs::read_to_string(&file).expect("reads");
+    assert!(written.contains("pinned = true"), "{written}");
+    assert!(written.contains("name = \"later\""), "{written}");
+
+    // A file that is not TOML offers none, and is kept aside before it is written over.
+    std::fs::write(&file, "[[template]\nname = ").expect("test setup");
+    assert_eq!(core.templates().expect("reads"), []);
+    let problems = core.config_problems().expect("reads");
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.starts_with("templates.toml: the file is not TOML")),
+        "{problems:?}"
+    );
+    core.template_save("explain", "Explain it.", None)
+        .expect("keeps");
+    let aside = fx.paths.data_dir.join("templates.toml.unreadable");
+    assert_eq!(
+        std::fs::read_to_string(aside).expect("kept"),
+        "[[template]\nname = "
+    );
 }
 
 #[tokio::test]

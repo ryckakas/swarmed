@@ -417,6 +417,8 @@ async fn a_task_removed_by_itself_is_told_while_notifications_are_on() {
         status: None,
         unread: None,
         background: None,
+        active_at: None,
+        status_since: None,
         event: AgentEvent::TaskRemoved {
             project: "demo".to_string(),
             task: "one".to_string(),

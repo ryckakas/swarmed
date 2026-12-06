@@ -464,6 +464,10 @@ pub enum Error {
          nothing to wait for"
     )]
     NoLimitToWaitFor(i64),
+    /// Going on after an error is only for a session whose agent stopped with one, and has not
+    /// been sent anything since (`go_on.rs`).
+    #[error("session {0} has not stopped with an error: there is nothing to go on from")]
+    NotErrored(i64),
     /// No cloud task has this id.
     #[error("cloud task {0} not found")]
     CloudTaskNotFound(i64),

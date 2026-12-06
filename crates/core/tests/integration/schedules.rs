@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
-    Core, DoneWhy, Error, NewSchedule, NewTaskOptions, RemoveOptions, Schedule, ScheduleRule,
-    ScheduleTarget, Scheduled, Session, SessionEvent, SessionOptions, SessionSetup, Settings,
-    hooks,
+    Core, DoneWhy, Error, NewSchedule, NewTaskOptions, PausedKind, RemoveOptions, RunKind,
+    Schedule, ScheduleRule, ScheduleTarget, Scheduled, Session, SessionEvent, SessionOptions,
+    SessionSetup, Settings, TargetParts, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -150,6 +150,16 @@ async fn a_run_goes_into_an_idle_session_marked_as_the_schedules() {
         &into_session(id, "hello from a schedule", in_an_hour()),
     );
     assert_eq!(schedule.place, format!("Session {id} (demo / one)"));
+    // Said in parts too; a session with no title yet has none, and is said by its number.
+    assert_eq!(
+        schedule.target_parts,
+        TargetParts {
+            session_title: None,
+            repository: Some("demo".to_string()),
+            task: Some("one".to_string()),
+        }
+    );
+    assert_eq!((schedule.paused_kind, schedule.last_kind), (None, None));
     assert!(schedule.next_at.is_some_and(|at| at > now()));
     // Not yet due: nothing goes.
     assert_eq!(core.schedules_due().await.expect("looks"), None);
@@ -173,6 +183,7 @@ async fn a_run_goes_into_an_idle_session_marked_as_the_schedules() {
     // A one-off that went stays listed, with how it went and no time to come.
     assert_eq!(after.next_at, None);
     assert_eq!(after.last.as_deref(), Some("Sent"));
+    assert_eq!(after.last_kind, Some(RunKind::Sent));
     assert_eq!(after.last_session, Some(id));
     assert_eq!(core.schedules_due().await.expect("looks"), None);
 }
@@ -197,6 +208,7 @@ async fn a_run_waits_behind_a_busy_turn_and_the_next_is_skipped_while_it_waits()
     );
     let after = core.schedule(schedule.id).expect("kept");
     assert_eq!(after.last.as_deref(), Some("Queued behind a turn"));
+    assert_eq!(after.last_kind, Some(RunKind::Queued));
     assert!(after.next_at.is_some_and(|at| at > now()));
 
     // Due again while that message still waits: skipped, and counted.
@@ -207,6 +219,7 @@ async fn a_run_waits_behind_a_busy_turn_and_the_next_is_skipped_while_it_waits()
         after.last.as_deref(),
         Some("Skipped: the previous run is still busy")
     );
+    assert_eq!(after.last_kind, Some(RunKind::Skipped));
     assert_eq!(after.missed, 1);
     assert_eq!(core.session_queue(id).expect("reads").len(), 1);
 
@@ -241,6 +254,7 @@ async fn a_run_is_skipped_while_the_session_the_last_one_started_works() {
         first.last.as_deref(),
         Some(format!("Started session {started}").as_str())
     );
+    assert_eq!(first.last_kind, Some(RunKind::StartedSession));
 
     due_at(&fx, schedule.id, now());
     core.schedules_due().await.expect("runs");
@@ -267,6 +281,14 @@ async fn each_run_makes_a_new_session_in_its_task() {
         },
     );
     assert_eq!(schedule.place, "A new session in demo / one");
+    assert_eq!(
+        schedule.target_parts,
+        TargetParts {
+            session_title: None,
+            repository: Some("demo".to_string()),
+            task: Some("one".to_string()),
+        }
+    );
     let mut made = vec![];
     for _ in 0..2 {
         due_at(&fx, schedule.id, now());
@@ -306,6 +328,13 @@ async fn a_one_off_starts_a_new_task_and_a_repeating_one_may_not() {
     ));
     let schedule = added(&core, &new_task(in_an_hour()));
     assert_eq!(schedule.place, "A new task in demo");
+    assert_eq!(
+        schedule.target_parts,
+        TargetParts {
+            repository: Some("demo".to_string()),
+            ..TargetParts::default()
+        }
+    );
 
     let mut bus = core.subscribe();
     due_at(&fx, schedule.id, now());
@@ -316,6 +345,7 @@ async fn a_one_off_starts_a_new_task_and_a_repeating_one_may_not() {
         after.last.as_deref(),
         Some("Started task fix-the-login-redirect")
     );
+    assert_eq!(after.last_kind, Some(RunKind::StartedTask));
     assert_eq!(after.next_at, None);
     let (_, task) = core
         .task("demo", "fix-the-login-redirect")
@@ -347,11 +377,13 @@ async fn a_closed_session_pauses_its_schedule_and_says_so_once() {
     core.schedules_due().await.expect("runs");
     let after = core.schedule(schedule.id).expect("kept");
     assert_eq!(after.paused.as_deref(), Some("Its session is closed"));
+    assert_eq!(after.paused_kind, Some(PausedKind::SessionClosed));
     assert_eq!(after.next_at, None);
     assert_eq!(
         after.last.as_deref(),
         Some("Not sent: its session is closed")
     );
+    assert_eq!(after.last_kind, Some(RunKind::NotSent));
     // Asked to run again, it pauses no more: the user was told once.
     core.schedule_run_now(schedule.id).expect("asks");
     core.schedules_due().await.expect("runs");
@@ -365,7 +397,8 @@ async fn a_closed_session_pauses_its_schedule_and_says_so_once() {
         paused[0].event,
         AgentEvent::SchedulePaused {
             schedule: schedule.id,
-            why: "Its session is closed".to_string()
+            why: "Its session is closed".to_string(),
+            kind: PausedKind::SessionClosed,
         }
     );
     let notice = core.notice_for(&paused[0]).expect("words it");
@@ -381,7 +414,7 @@ async fn a_closed_session_pauses_its_schedule_and_says_so_once() {
     core.session_reopen(id).expect("reopens");
     core.schedule_pause(schedule.id, false).expect("resumes");
     let resumed = core.schedule(schedule.id).expect("kept");
-    assert_eq!(resumed.paused, None);
+    assert_eq!((resumed.paused, resumed.paused_kind), (None, None));
     assert!(resumed.next_at.is_some_and(|at| at > now()));
 }
 
@@ -423,6 +456,7 @@ async fn a_late_one_off_goes_said_to_be_late_until_a_day_late() {
     assert_eq!(run.due, due);
     let after = core.schedule(late.id).expect("kept");
     assert_eq!(after.last.as_deref(), Some("Sent 2 h late"));
+    assert_eq!(after.last_kind, Some(RunKind::Sent));
     idle(&core, id).await;
 
     let stale = added(&core, &into_session(id, "too late", in_an_hour()));
@@ -433,6 +467,7 @@ async fn a_late_one_off_goes_said_to_be_late_until_a_day_late() {
         after.last.as_deref(),
         Some("Missed: Swarmed was not running")
     );
+    assert_eq!(after.last_kind, Some(RunKind::Missed));
     assert_eq!((after.missed, after.next_at), (1, None));
     let sent: Vec<String> = core
         .session_events(id)
@@ -555,6 +590,7 @@ async fn a_live_schedule_keeps_its_idle_task_from_being_put_away_and_a_paused_on
     core.schedule_pause(schedule.id, true).expect("pauses");
     let paused = core.schedule(schedule.id).expect("kept");
     assert_eq!(paused.paused.as_deref(), Some("Paused by you"));
+    assert_eq!(paused.paused_kind, Some(PausedKind::ByYou));
     assert_eq!(paused.next_at, None);
     let put = core.tasks_put_away_due().await.expect("looks");
     assert_eq!(put, [("demo".into(), "one".into(), DoneWhy::Idle)]);
@@ -609,6 +645,49 @@ async fn a_schedule_that_cannot_run_is_refused() {
         core.schedule_remove(schedule.id),
         Err(Error::ScheduleNotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn an_older_swarmeds_pause_is_read_as_its_kind_and_an_edit_elsewhere_takes_one_for_its_place_off()
+ {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let closed = new_session(&core).id;
+    let open = new_session(&core).id;
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    // As an older Swarmed pauses them: words alone, no kind.
+    let pause = |id: i64, why: &str| {
+        db.execute(
+            "UPDATE schedules SET paused = ?2, next_at = NULL, last = ?3 WHERE id = ?1",
+            rusqlite::params![id, why, format!("Not sent: {why}")],
+        )
+        .expect("writes");
+    };
+    let for_place = added(&core, &into_session(closed, "one", hourly()));
+    pause(for_place.id, "Its session is closed");
+    let by_you = added(&core, &into_session(closed, "two", hourly()));
+    pause(by_you.id, "Paused by you");
+    let read = core.schedule(for_place.id).expect("kept");
+    assert_eq!(
+        (read.paused_kind, read.last_kind),
+        (Some(PausedKind::SessionClosed), Some(RunKind::NotSent))
+    );
+    assert_eq!(
+        core.schedule(by_you.id).expect("kept").paused_kind,
+        Some(PausedKind::ByYou)
+    );
+    // Sent elsewhere, the pause for its place no longer holds; the user's own stays.
+    let edited = core
+        .schedule_edit(for_place.id, &into_session(open, "one", hourly()))
+        .expect("edits");
+    let edited = edited.iter().find(|s| s.id == for_place.id).expect("kept");
+    assert_eq!((edited.paused.as_deref(), edited.paused_kind), (None, None));
+    assert!(edited.next_at.is_some());
+    let kept = core
+        .schedule_edit(by_you.id, &into_session(open, "two", hourly()))
+        .expect("edits");
+    let kept = kept.iter().find(|s| s.id == by_you.id).expect("kept");
+    assert_eq!(kept.paused_kind, Some(PausedKind::ByYou));
 }
 
 /// Calls the `configure` tool for `session` and returns whether it worked and what it said.
@@ -797,6 +876,10 @@ async fn a_one_off_whose_session_closed_goes_late_once_it_is_reopened_and_resume
         missed.last.as_deref(),
         Some("Missed: paused for more than a day past its time")
     );
+    assert_eq!(
+        (missed.paused_kind, missed.last_kind),
+        (None, Some(RunKind::Missed))
+    );
     assert_eq!(core.schedules_due().await.expect("looks"), None);
 }
 
@@ -830,6 +913,8 @@ async fn a_new_session_that_cannot_start_pauses_its_schedule_and_leaves_no_sessi
     let paused = core.schedule(schedule.id).expect("kept");
     let why = paused.paused.clone().expect("paused");
     assert!(why.starts_with("It could not start its session: "), "{why}");
+    assert_eq!(paused.paused_kind, Some(PausedKind::StartFailed));
+    assert_eq!(paused.last_kind, Some(RunKind::NotSent));
     assert_eq!(paused.next_at, None);
     assert!(
         paused
@@ -862,6 +947,7 @@ async fn a_schedule_into_a_removed_task_pauses_and_keeps_its_run() {
     core.schedules_due().await.expect("runs");
     let paused = core.schedule(schedule.id).expect("kept");
     assert_eq!(paused.paused.as_deref(), Some("Its task was removed"));
+    assert_eq!(paused.paused_kind, Some(PausedKind::TaskRemoved));
     assert_eq!(paused.missed, 0);
     assert_eq!(pauses(heard(&mut bus)).len(), 1);
     assert_eq!(core.session_events(id).expect("reads"), []);
@@ -1010,6 +1096,10 @@ async fn run_now_is_not_skipped_while_the_last_run_works_goes_while_paused_and_e
     assert_eq!(text, "while paused");
     let after = core.schedule(paused.id).expect("kept");
     assert_eq!(after.paused.as_deref(), Some("Paused by you"));
+    assert_eq!(
+        (after.paused_kind, after.last_kind),
+        (Some(PausedKind::ByYou), Some(RunKind::Sent))
+    );
     idle(&core, idle_one).await;
 
     // A one-off is done with once it went.

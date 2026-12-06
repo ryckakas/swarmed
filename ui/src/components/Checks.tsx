@@ -1,16 +1,20 @@
 import { type ReactNode, useState } from "react";
 import type { Check, Pull } from "../api/types";
+import { reportOf } from "../checkReports";
 import {
     CHECKS_SEARCHED_FROM,
     type CheckGroup,
     type CheckItem,
+    checkSaid,
     checksBar,
     checksMatching,
     countsInOrder,
     groupedChecks,
     groupSaid,
     pullTone,
+    requiredTag,
 } from "../pulls";
+import { useWords } from "../useWords";
 import { FindBox } from "./FindBox";
 
 /** An outcome in a word, as a count of checks says it: "2 running". */
@@ -66,6 +70,8 @@ interface ChecksProps {
     pull: Pull;
     /** How the checks stand, in a line: the fold's own words. */
     summary: string;
+    /** What failed checks reported, by their addresses, as far as it was read. */
+    reported: Record<string, string>;
     onOpen(name: string): void;
 }
 
@@ -76,7 +82,7 @@ interface ChecksProps {
  * matrix as tiles. A long list scrolls in a space of its own, so a repository with dozens of
  * checks does not push the rest of the panel out of sight.
  */
-export function Checks({ pull, summary, onOpen }: ChecksProps) {
+export function Checks({ pull, summary, reported, onOpen }: ChecksProps) {
     // Folded until the user says: the counts and the bar already tell what failed or runs.
     const [shown, setShown] = useState(false);
     const [outcome, setOutcome] = useState<Check["outcome"] | null>(null);
@@ -131,7 +137,9 @@ export function Checks({ pull, summary, onOpen }: ChecksProps) {
                     <span key={known} data-outcome={known} style={{ flexGrow: count }} />
                 ))}
             </div>
-            {shown && <CheckList pull={pull} outcome={narrowed} onOpen={onOpen} />}
+            {shown && (
+                <CheckList pull={pull} outcome={narrowed} reported={reported} onOpen={onOpen} />
+            )}
         </div>
     );
 }
@@ -188,11 +196,12 @@ function CheckFilters({ pull, narrowed, onNarrow }: FiltersProps) {
 interface ListProps {
     pull: Pull;
     outcome: Check["outcome"] | null;
+    reported: Record<string, string>;
     onOpen(name: string): void;
 }
 
 /** The checks by workflow, as narrowed, with a line to find one by name in a long list. */
-function CheckList({ pull, outcome, onOpen }: ListProps) {
+function CheckList({ pull, outcome, reported, onOpen }: ListProps) {
     const [typed, setTyped] = useState("");
     const groups = groupedChecks(checksMatching(pull.checks, outcome, typed));
     return (
@@ -212,6 +221,7 @@ function CheckList({ pull, outcome, onOpen }: ListProps) {
                         key={group.workflow ?? ""}
                         group={group}
                         named={groups.length > 1 || group.workflow !== null}
+                        reported={reported}
                         onOpen={onOpen}
                     />
                 ))}
@@ -225,11 +235,12 @@ interface GroupProps {
     group: CheckGroup;
     /** Whether its heading is drawn: checks of no workflow have none to give. */
     named: boolean;
+    reported: Record<string, string>;
     onOpen(name: string): void;
 }
 
 /** A workflow's checks under its name and how they stand. */
-function WorkflowGroup({ group, named, onOpen }: GroupProps) {
+function WorkflowGroup({ group, named, reported, onOpen }: GroupProps) {
     return (
         <section className="pull-check-group" aria-label={group.workflow ?? "Other checks"}>
             {named && group.workflow !== null && (
@@ -243,7 +254,7 @@ function WorkflowGroup({ group, named, onOpen }: GroupProps) {
             <ul>
                 {group.items.map((item) => (
                     <li key={itemKey(item)} className="pull-check-item">
-                        <ItemView item={item} onOpen={onOpen} />
+                        <ItemView item={item} reported={reported} onOpen={onOpen} />
                     </li>
                 ))}
             </ul>
@@ -258,15 +269,25 @@ function itemKey(item: CheckItem): string {
         : `matrix/${item.name}`;
 }
 
-function ItemView({ item, onOpen }: { item: CheckItem; onOpen(name: string): void }) {
+interface ItemProps {
+    item: CheckItem;
+    reported: Record<string, string>;
+    onOpen(name: string): void;
+}
+
+function ItemView({ item, reported, onOpen }: ItemProps) {
     if (item.kind === "check") {
-        return <CheckRow check={item.check} onOpen={onOpen} />;
+        return (
+            <CheckRow check={item.check} report={reportOf(item.check, reported)} onOpen={onOpen} />
+        );
     }
-    const { tone, said } = groupSaid(item.tiles.map((tile) => tile.check));
+    const checks = item.tiles.map((tile) => tile.check);
+    const { tone, said } = groupSaid(checks);
     return (
         <div className="pull-matrix">
             <p className="pull-matrix-head">
                 <span>{item.name}</span>
+                <RequiredTag checks={checks} />
                 <span className="pull-check-group-said" data-tone={tone}>
                     {said}
                 </span>
@@ -278,12 +299,15 @@ function ItemView({ item, onOpen }: { item: CheckItem; onOpen(name: string): voi
                         type="button"
                         className="pull-tile"
                         data-outcome={check.outcome}
-                        aria-label={`${check.name}, ${OUTCOMES[check.outcome]}`}
-                        title={`${check.name}: ${OUTCOMES[check.outcome]}. Opens its details`}
+                        aria-label={checkSaid(check)}
+                        title={tileTitle(check, reportOf(check, reported))}
                         onClick={() => onOpen(check.name)}
                     >
                         <OutcomeIcon outcome={check.outcome} />
                         <span className="pull-tile-label">{label}</span>
+                        {check.required === true && (
+                            <span className="pull-tile-required" aria-hidden="true" />
+                        )}
                     </button>
                 ))}
             </div>
@@ -292,25 +316,69 @@ function ItemView({ item, onOpen }: { item: CheckItem; onOpen(name: string): voi
 }
 
 /**
- * A check: its outcome as an icon, its name, the outcome in a word where the icon is not
- * enough, and Log where GitHub gave its details. The whole row opens them.
+ * Where a rule of the repository requires a check, or jobs of a matrix, a quiet tag that says
+ * so: read only when the pull request is read on demand, so a check not read says nothing.
  */
-function CheckRow({ check, onOpen }: { check: Check; onOpen(name: string): void }) {
+function RequiredTag({ checks }: { checks: Check[] }) {
+    const words = useWords();
+    const tag = requiredTag(checks);
+    if (tag === null) {
+        return null;
+    }
+    const them = checks.length === 1 ? "it" : "them";
+    return (
+        <span
+            className="pull-check-required"
+            title={`A rule of the ${words.terms.repository} requires ${them} to pass before a merge`}
+        >
+            {tag}
+        </span>
+    );
+}
+
+/** What pointing at a matrix's tile says: the check, what it reported if that was read. */
+function tileTitle(check: Check, report: string | null): string {
+    return report === null
+        ? `${checkSaid(check)}. Opens its details`
+        : `${checkSaid(check)}: ${report}. Opens its details`;
+}
+
+interface RowProps {
+    check: Check;
+    /** What it reported, for a failed one where that was read. */
+    report: string | null;
+    onOpen(name: string): void;
+}
+
+/**
+ * A check: its outcome as an icon, its name with what a failed one reported under it, Required
+ * where a rule requires it, the outcome in a word where the icon is not enough, and Log where
+ * GitHub gave its details. The whole row opens them.
+ */
+function CheckRow({ check, report, onOpen }: RowProps) {
     const word = ROW_WORDS[check.outcome];
     return (
         <button
             type="button"
             className="pull-check"
             data-outcome={check.outcome}
-            aria-label={`${check.name}, ${OUTCOMES[check.outcome]}`}
+            aria-label={checkSaid(check)}
             title={`Opens the details of ${check.name}`}
             onClick={() => onOpen(check.name)}
         >
             <OutcomeIcon outcome={check.outcome} />
-            <span className="pull-check-name">{check.name}</span>
+            {report === null ? (
+                <span className="pull-check-name">{check.name}</span>
+            ) : (
+                <span className="pull-check-reported">
+                    <span className="pull-check-name">{check.name}</span>
+                    <span className="pull-check-report" title={report}>
+                        {report}
+                    </span>
+                </span>
+            )}
+            <RequiredTag checks={[check]} />
             {word && <span className="pull-check-outcome">{word}</span>}
-            {/* Whether a rule requires it, and what a failed one reported, wait for the core
-                to read them (#644, #645). */}
             {check.url && <span className="pull-check-log">Log</span>}
         </button>
     );

@@ -33,7 +33,10 @@ export interface Words {
      * statuses. What is not named here, such as which tool runs, is shown as it is.
      */
     activity: Record<string, string[]>;
-    /** How many sessions wait for the user, in the strip over the tree. */
+    /**
+     * How many sessions wait for the user, in the count over the tree and the inbox's heading:
+     * for a decision, or because their agent failed (`inboxCount`).
+     */
     needYou: (count: number) => string;
     /** How many sessions hold an answer nobody has looked at. */
     unread: (count: number) => string;
@@ -53,6 +56,12 @@ export interface Words {
     snoozed: (count: number) => string;
     /** The button that wakes a snoozed session before its time. */
     wake: string;
+    /**
+     * The button that has a session whose agent stopped with an error carry on. It asks
+     * something of the user, as the error's own status does, so it stays plain in every
+     * style, and apart from `wake`, which is not about an error.
+     */
+    goOn: string;
     /** What handing work to a cloud agent is called, before "from <where>". */
     delegate: string;
     /** Taking a cloud task off the list, which leaves it running at its provider. */
@@ -362,6 +371,7 @@ const PLAIN: Words = {
     done: (count) => `${count} done`,
     snoozed: (count) => `${count} snoozed`,
     wake: "Wake",
+    goOn: "Go on",
     delegate: "Delegate to the cloud",
     forgetCloud: "Take off the list",
     usageLimits: "Usage limits",

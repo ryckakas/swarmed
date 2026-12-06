@@ -62,6 +62,9 @@
 //!   house tells the user once ([`AgentEvent::WatchPaused`], a notice). A `gh` that is not
 //!   there, signed out or failing is no error: the last look says why, in words, and the next
 //!   waits longer, doubling as `following.rs` does.
+//! - **Said in words, and as kinds and parts** (#641), as a schedule is: why it is paused and
+//!   how each run it started went, as words and as kinds (`schedules/kinds.rs`), and where it
+//!   goes, as words and as its parts. Its last look is said in words only.
 //! - **In the database, not a file** (`watches` and `watch_runs` in `store.rs`): a watch points
 //!   at sessions, tasks and a repository by id, and what it saw changes with each look.
 //!   Deleting the repository or a session deletes the watches on it through their keys;
@@ -90,7 +93,8 @@ use serde::{Deserialize, Serialize};
 use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
-use crate::{Core, ScheduleTarget};
+use crate::schedules::Pause;
+use crate::{Core, PausedKind, RunKind, ScheduleTarget, TargetParts};
 
 /// The kind of configuration a change of the watches is published as.
 const KIND: &str = "watch";
@@ -109,12 +113,6 @@ const ROUND: Duration = Duration::from_secs(15);
 
 /// How many of the runs a watch started its list shows, the latest first.
 const STARTED_LISTED: usize = 5;
-
-/// Why a watch the user paused is paused.
-const PAUSED_BY_YOU: &str = "Paused by you";
-
-/// How the reason a watch paused at its limit starts.
-const AT_LIMIT: &str = "It reached its limit of";
 
 /// What a watch looks for on GitHub, in its repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,6 +318,8 @@ pub struct WatchRun {
     pub url: String,
     /// How it went, in words: "Sent", "Started task issue-12", "Failed: …".
     pub went: String,
+    /// How it went, as a kind.
+    pub went_kind: RunKind,
     /// The session it went to or started, while it is there.
     pub session_id: Option<i64>,
     /// The task it started, while it is there.
@@ -344,10 +344,14 @@ pub struct Watch {
     /// Where, in words: "Fix login (demo / one)", "A new task in demo".
     #[serde(rename = "where")]
     pub place: String,
+    /// Where, in parts, as they are when it is read.
+    pub target_parts: TargetParts,
     /// How many runs it may start in any hour.
     pub per_hour: u32,
     /// Why it is paused, in words; `None` while it looks.
     pub paused: Option<String>,
+    /// Why it is paused, as a kind; `None` while it looks.
+    pub paused_kind: Option<PausedKind>,
     /// When it last looked, in seconds since 1970.
     pub looked_at: Option<i64>,
     /// How its last look went, in words: "Took stock", "Nothing new", "Issue #12: started task
@@ -397,7 +401,7 @@ impl Core {
         let old = self.watch(id)?;
         let new = self.watch_checked(new)?;
         let restock = old.looks_for != new.looks_for || old.project_id != new.project_id;
-        let for_place = old.paused.as_deref().is_some_and(paused_for_place);
+        let for_place = old.paused_kind.is_some_and(PausedKind::for_place);
         let unpause = for_place && old.target != new.target;
         if !self.store().watch_update(id, &new, restock, unpause)? {
             return Err(Error::WatchNotFound(id));
@@ -412,7 +416,10 @@ impl Core {
     pub fn watch_pause(&self, id: i64, paused: bool) -> Result<Vec<Watch>> {
         let watch = self.watch(id)?;
         match (paused, watch.paused.is_some()) {
-            (true, _) => self.store().watch_set_paused(id, Some(PAUSED_BY_YOU))?,
+            (true, _) => {
+                let by_you = Pause::of(PausedKind::ByYou);
+                self.store().watch_set_paused(id, Some(&by_you))?;
+            }
             (false, false) => return self.watches(),
             (false, true) => {
                 self.target_checked(&watch.target)?;
@@ -507,7 +514,8 @@ impl Core {
         ))
     }
 
-    /// `watch` with its repository's name, where it goes in words, and what it started.
+    /// `watch` with its repository's name, where it goes in words and in parts, and what it
+    /// started.
     fn watch_shown(&self, watch: Watch) -> Watch {
         let project = self.store().project_by_id(watch.project_id).ok().flatten();
         let project = project.map_or_default(|project| project.name);
@@ -515,19 +523,15 @@ impl Core {
             .store()
             .watch_runs_latest(watch.id, STARTED_LISTED)
             .unwrap_or_default();
+        let (place, target_parts) = self.target_shown(&watch.target);
         Watch {
             project,
-            place: self.target_said(&watch.target),
+            place,
+            target_parts,
             started,
             ..watch
         }
     }
-}
-
-/// Whether a watch paused for `why` was paused by Swarmed for its place: not by the user, and
-/// not at its limit.
-fn paused_for_place(why: &str) -> bool {
-    why != PAUSED_BY_YOU && !why.starts_with(AT_LIMIT)
 }
 
 /// Looks at watches as they come due, for a front end that stays.
@@ -621,8 +625,5 @@ mod tests {
             workflow: None,
         };
         assert!(matches!(broken.checked(), Err(Error::WatchInvalid(_))));
-        assert!(paused_for_place("Its session is closed"));
-        assert!(!paused_for_place(PAUSED_BY_YOU));
-        assert!(!paused_for_place("It reached its limit of 3 runs an hour"));
     }
 }

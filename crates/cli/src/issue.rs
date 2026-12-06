@@ -78,19 +78,55 @@ pub(crate) async fn run(core: &Core, command: IssueCommand) -> Result<()> {
     }
 }
 
-/// One line for an issue, its fields apart by tabs: number, state, title, labels.
+/// One line for an issue, its fields apart by tabs: number, state, title, labels, whether it is
+/// yours (`yours`), and how many comments it has (`comments`).
 fn row(issue: &Issue) -> String {
     let state = match issue.state {
         IssueState::Open => "open",
         IssueState::Closed => "closed",
     };
     let line = format!(
-        "#{}\t{state}\t{}\t{}",
+        "#{}\t{state}\t{}\t{}\t{}\t{}",
         issue.number,
         issue.title.replace('\t', " "),
-        issue.labels.join(", ")
+        issue.labels.join(", "),
+        yours(issue),
+        comments(issue.comment_count)
     );
     printable(&line)
+}
+
+/// How many comments an issue has, as its row says it: "1 comment", "4 comments", or nothing
+/// when GitHub could not count them, which is never said as none.
+fn comments(count: Option<u32>) -> String {
+    match count {
+        None => String::new(),
+        Some(1) => "1 comment".to_string(),
+        Some(count) => format!("{count} comments"),
+    }
+}
+
+/// What is said under a list that holds fewer issues than its filter picks: "50 of 230 listed".
+/// Nothing when it holds them all, or when how many there are could not be read.
+fn more(listed: usize, total: Option<u32>) -> Option<String> {
+    let total = total?;
+    (usize::try_from(total).ok()? > listed).then(|| {
+        format!("{listed} of {total} listed: --search finds the others, --limit lists up to 200")
+    })
+}
+
+/// Whether an issue is yours, as its row says it: "assigned to you", "opened by you", both, or
+/// nothing, as when `gh` does not say who you are.
+fn yours(issue: &Issue) -> String {
+    let marks = [
+        (issue.assigned_to_me, "assigned to you"),
+        (issue.opened_by_me, "opened by you"),
+    ];
+    let said: Vec<&str> = marks
+        .into_iter()
+        .filter_map(|(is, said)| is.then_some(said))
+        .collect();
+    said.join(", ")
 }
 
 async fn list(core: &Core, args: &ListArgs) -> Result<()> {
@@ -104,6 +140,9 @@ async fn list(core: &Core, args: &ListArgs) -> Result<()> {
     }
     for issue in &listed.issues {
         say(&row(issue));
+    }
+    if let Some(more) = more(listed.issues.len(), listed.total) {
+        aside(&more);
     }
     Ok(())
 }
@@ -166,7 +205,44 @@ mod tests {
             assignees: vec![],
             author: String::new(),
             updated_at: String::new(),
+            assigned_to_me: false,
+            opened_by_me: false,
+            comment_count: None,
         };
-        assert_eq!(row(&issue), "#12\tclosed\tLogin loops\tbug, ui");
+        assert_eq!(row(&issue), "#12\tclosed\tLogin loops\tbug, ui\t\t");
+        let yours = Issue {
+            labels: vec![],
+            assigned_to_me: true,
+            opened_by_me: true,
+            comment_count: Some(4),
+            ..issue.clone()
+        };
+        assert_eq!(
+            row(&yours),
+            "#12\tclosed\tLogin loops\t\tassigned to you, opened by you\t4 comments"
+        );
+        let opened = Issue {
+            opened_by_me: true,
+            ..issue
+        };
+        assert!(row(&opened).ends_with("\tbug, ui\topened by you\t"));
+    }
+
+    #[test]
+    fn a_count_not_read_is_never_said_as_none() {
+        assert_eq!(comments(None), "");
+        assert_eq!(comments(Some(0)), "0 comments");
+        assert_eq!(comments(Some(1)), "1 comment");
+        assert_eq!(comments(Some(12)), "12 comments");
+    }
+
+    #[test]
+    fn a_list_says_when_its_filter_picks_more_than_it_holds() {
+        assert_eq!(
+            more(50, Some(230)).as_deref(),
+            Some("50 of 230 listed: --search finds the others, --limit lists up to 200")
+        );
+        assert_eq!(more(6, Some(6)), None);
+        assert_eq!(more(50, None), None, "not read");
     }
 }

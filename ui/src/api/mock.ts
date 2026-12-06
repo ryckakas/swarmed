@@ -26,8 +26,9 @@ import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
 import { issuesApi } from "./mockIssues";
 import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
+import { sampleNotices } from "./mockNotices";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
-import { bringBack, putAwayApi } from "./mockPutAway";
+import { bringBack, putAwayApi, secondsNow } from "./mockPutAway";
 import { reviewsApi, writerOf } from "./mockReviews";
 import { rewindApi } from "./mockRewind";
 import {
@@ -40,7 +41,12 @@ import {
     sampleSupervision,
     sampleSupervisionChosen,
 } from "./mockRoles";
-import { MockSchedules, type ScheduleHost, schedulesApi } from "./mockSchedules";
+import {
+    MockSchedules,
+    SAMPLE_CLOSED_SESSION,
+    type ScheduleHost,
+    schedulesApi,
+} from "./mockSchedules";
 import { mockCheck } from "./mockScreenshot";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
@@ -135,7 +141,8 @@ import type {
 // refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
 // `long: <command>` runs a command the turn waits on until it is sent to the background or
 // stopped, `helper` starts an interactive helper waiting on a permission prompt in its
-// terminal (`mockHelpers.ts`), `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
+// terminal (`mockHelpers.ts`), `crash` has the agent exit with an error, which Go on carries
+// on from, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
@@ -159,7 +166,12 @@ import type {
 //   the model wrote into it in `<contemplator>` tags, folded above the reply.
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
-//   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
+//   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`): the
+//   card tags each check a rule requires, and the merge dialog names them. Once it failed, the
+//   card reads what it reported for a moment and then says it under what failed and on its row
+//   (`sampleSummaries`). Its
+//   merge dialog asks for a review from a list of sample people; GitHub refuses `pat-ext`,
+//   who is no collaborator, in its words. Its
 //   first message holds an address, a code span and two paths, one in the worktree that opens
 //   and one from home that does not. A session of it is at work, so a rewind there takes no
 //   files back (`mockRewind.ts`: a busy session is refused too).
@@ -167,8 +179,11 @@ import type {
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
 // - `invoice-export`'s first session answered with formulas in every form math is drawn from
-//   (`VAT_ANSWER`). Its second is idle with a sub-agent at work and a dev server left running;
-//   stopping them from the Background list changes its mark.
+//   (`VAT_ANSWER`), then was sent task notifications, drawn as cards (`mockNotices.ts`): one
+//   pasted in a message typed on claude.ai, one typed bare with words around it that reports
+//   the same task again, and one cut off that stays text. Its second is idle with a sub-agent
+//   at work and a dev server left running; stopping them from the Background list changes its
+//   mark.
 // - storefront's `staging` names `package-lock.json` as its dependency files, and its snapshot
 //   is behind the base (`BEHIND_SNAPSHOT`).
 // - A new task's setup (`mockSetups.ts`) is quick in storefront's `staging`, never shown on
@@ -176,7 +191,9 @@ import type {
 //   bonsai-lint, and killed the first time in fsum, then fine when run again.
 // - GitHub issues (`mockIssues.ts`): storefront's and bonsai-lint's, `shop-142` started for
 //   #142, #428's text with HTML GitHub draws and HTML it does not and one comment hidden on
-//   GitHub, and none for fsum, which is not on GitHub, with why. `#` offers: `mockGithub.ts`.
+//   GitHub, and none for fsum, which is not on GitHub, with why. Each counts its comments;
+//   storefront's 62 closed ones go past the 50 a list holds, so its head says the total.
+//   `#` offers: `mockGithub.ts`.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,
@@ -212,6 +229,12 @@ import type {
 //   until then, and wakes into the inbox by itself, with no reload. Snoozing is refused for a
 //   time already past, as the core refuses it; writing to a snoozed session, a permission
 //   request or question (`run:`, `ask`), an error and closing it wake it (`snoozeApi`).
+// - Each sample session was last active, and came to stand as it does, a while before the window
+//   opened (`SAMPLE_MINUTES_AGO`): the inbox says the redirect loop has waited 20 min and the
+//   Rust spec failed 2h ago, and the new-task screen lists the rest the one active last first.
+//   The Rust spec's Go on, on its inbox card and under its exit in the transcript, starts it
+//   again with the continue message, marked as sent because you chose it.
+//   What it does from then on moves both, as the core's events do; marking read moves the time.
 // - Schedules (`mockSchedules.ts`), listed by the button beside New task: a one-off due a
 //   minute after the window opens (`SAMPLE_ONE_OFF_SECONDS`), sent into invoice-export's "Why
 //   does the CSV export drop the VAT column?", which the scripted agent answers and the
@@ -323,7 +346,28 @@ const SAMPLE_QUESTIONS = [
 
 const SAMPLE_AGENTS: Record<number, string> = { 2: "codex", 4: "opencode" };
 
+/**
+ * How many minutes before the window opened each sample session was last active, and came to
+ * stand as it does: what the inbox says each has waited, failed or held an answer for, and what
+ * orders the rest on the new-task screen. One not listed was active as the window opened.
+ */
+const SAMPLE_MINUTES_AGO: Partial<Record<number, number>> = {
+    1: 20,
+    3: 45,
+    4: 120,
+    5: 180,
+    6: 26 * 60,
+    7: 5 * 60,
+    8: 90,
+    9: 30,
+    10: 12,
+    11: 8,
+    12: 15,
+    13: 48 * 60,
+};
+
 function session(id: number, taskId: number, title: string, status: SessionStatus): Session {
+    const at = secondsNow() - (SAMPLE_MINUTES_AGO[id] ?? 0) * 60;
     return {
         id,
         task_id: taskId,
@@ -353,6 +397,8 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         // Snoozed by `MockAgent` as the window opens, so that the sample data stays timeless.
         snoozed_until: null,
         interactive: false,
+        active_at: at,
+        status_since: at,
     };
 }
 
@@ -2104,6 +2150,7 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
             INIT,
             { type: "text", text: VAT_ANSWER },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.04, duration_ms: 9800 },
+            ...sampleNotices(),
         ];
     }
     if (sessionId === 1) {
@@ -2210,13 +2257,17 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
 
 type Listener = (event: SessionEvent) => void;
 
-/** What marks a message Swarmed sent by itself: at a usage limit's reset, or for a schedule. */
-type Marks = Pick<QueuedMessage, "at_reset" | "scheduled">;
+/**
+ * What marks a message Swarmed sent, not typed: by itself at a usage limit's reset or for a
+ * schedule, or when the user chose Go on after an error.
+ */
+type Marks = Pick<QueuedMessage, "at_reset" | "after_error" | "scheduled">;
 
 /** The marks a message is recorded with: only those it has, none for one the user typed. */
 function marked(marks: Marks): Marks {
     return {
         ...(marks.at_reset === true ? { at_reset: true } : {}),
+        ...(marks.after_error === true ? { after_error: true } : {}),
         ...(marks.scheduled === undefined ? {} : { scheduled: marks.scheduled }),
     };
 }
@@ -2301,8 +2352,8 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         draft: false,
         review: "approved",
         checks: [
-            { name: "Lint", workflow: "CI", outcome: "passed", url: null },
-            { name: "Test", workflow: "CI", outcome: "passed", url: null },
+            { name: "Lint", workflow: "CI", outcome: "passed", url: null, required: null },
+            { name: "Test", workflow: "CI", outcome: "passed", url: null, required: null },
         ],
         conflicts: false,
         head: "5d1f0c2a9e7b3d4c6f8a1b2c3d4e5f6a7b8c9d0e",
@@ -2318,7 +2369,9 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         state: "merged",
         draft: false,
         review: "approved",
-        checks: [{ name: "Unit tests", workflow: "CI", outcome: "passed", url: null }],
+        checks: [
+            { name: "Unit tests", workflow: "CI", outcome: "passed", url: null, required: true },
+        ],
         conflicts: false,
         head: "d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5",
         base: "main",
@@ -2348,7 +2401,7 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         state: "closed",
         draft: false,
         review: "changes_requested",
-        checks: [{ name: "Lint", workflow: "CI", outcome: "passed", url: null }],
+        checks: [{ name: "Lint", workflow: "CI", outcome: "passed", url: null, required: null }],
         conflicts: false,
         head: "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c",
         base: "main",
@@ -2369,6 +2422,28 @@ function withFailedCheck(pull: Pull): Pull {
     const failed = (check: Check): Check =>
         check.name === FAILING_CHECK ? { ...check, outcome: "failed" } : check;
     return { ...pull, checks: pull.checks.map(failed) };
+}
+
+/** How long reading what the sample's failed checks reported takes, so the card says it reads. */
+const SUMMARIES_READ_IN = 1200;
+
+/**
+ * The sample pull request's failed checks, each with what it reported, as the core reads it from
+ * their check runs: the failing check's test report; another with an address, the line GitHub
+ * gives a job whose step exited; one without, nothing.
+ */
+function sampleSummaries(pull: Pull): Check[] {
+    const failed = pull.checks.filter((check) => check.outcome === "failed");
+    return failed.map((check) => {
+        if (check.url === null) {
+            return check;
+        }
+        const summary =
+            check.name === FAILING_CHECK
+                ? "2 of 148 tests failed in auth/session.test.ts"
+                : "Process completed with exit code 1.";
+        return { ...check, summary };
+    });
 }
 
 /** What the core puts into the message box for a task's failed checks, with a sample log. */
@@ -2408,22 +2483,44 @@ function openPull(): Pull {
         state: "open",
         draft: false,
         review: "review_required",
+        // A rule requires Lint, the unit tests and the matrix's ubuntu jobs: the card tags
+        // them, and the merge dialog names those not passed.
         checks: [
             {
                 name: "Lint",
                 workflow: "CI",
                 outcome: "passed",
                 url: "https://github.com/example/storefront/runs/1",
+                required: true,
             },
             {
                 name: FAILING_CHECK,
                 workflow: "CI",
                 outcome: "running",
                 url: "https://github.com/example/storefront/runs/2",
+                required: true,
             },
-            { name: "chromium (1/2)", workflow: "E2E", outcome: "running", url: null },
-            { name: "chromium (2/2)", workflow: "E2E", outcome: "passed", url: null },
-            { name: "Deploy preview", workflow: null, outcome: "skipped", url: null },
+            {
+                name: "chromium (1/2)",
+                workflow: "E2E",
+                outcome: "running",
+                url: null,
+                required: false,
+            },
+            {
+                name: "chromium (2/2)",
+                workflow: "E2E",
+                outcome: "passed",
+                url: null,
+                required: false,
+            },
+            {
+                name: "Deploy preview",
+                workflow: null,
+                outcome: "skipped",
+                url: null,
+                required: false,
+            },
             // A matrix, as large repositories have: enough to need narrowing down.
             ...["18", "20", "22"].flatMap((node): Check[] =>
                 ["macos", "ubuntu"].map((system) => ({
@@ -2431,6 +2528,7 @@ function openPull(): Pull {
                     workflow: "CI",
                     outcome: "passed",
                     url: null,
+                    required: system === "ubuntu",
                 })),
             ),
         ],
@@ -2740,6 +2838,13 @@ class MockAgent {
         if (sleeper) {
             sleeper.snoozed_until = Math.floor(Date.now() / 1000) + SAMPLE_SNOOZE_SECONDS;
         }
+        // The session the sample's paused schedule goes into, closed: Reopen puts it back.
+        const { id, taskId, title } = SAMPLE_CLOSED_SESSION;
+        this.closedSessions.set(taskId, [session(id, taskId, title, "idle")]);
+        const home = this.tasks().find((task) => task.id === taskId);
+        if (home) {
+            home.closed = this.closed(taskId).length;
+        }
     }
 
     /** A task's pull request as the core last read it. */
@@ -2763,6 +2868,16 @@ class MockAgent {
             throw new Error(`\`${name}\` has no pull request`);
         }
         return sampleFailure(pull);
+    }
+
+    /** What a task's failed checks reported, read a moment after it is asked, as from GitHub. */
+    async pullCheckSummaries(name: string): Promise<Check[]> {
+        const pull = this.pullOf(name);
+        if (pull === null) {
+            throw new Error(`\`${name}\` has no pull request`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, SUMMARIES_READ_IN));
+        return sampleSummaries(pull);
     }
 
     /**
@@ -2819,8 +2934,8 @@ class MockAgent {
         // What the agent has in the background rides on what can change it, as in the core.
         const counts = event.type === "background" || event.type === "exited";
         const background = counts ? backgroundIn(sessionId, this.history(sessionId)) : null;
-        this.record(sessionId, event, status, background);
-        this.tell(sessionId, event, status, background);
+        const times = this.record(sessionId, event, status, background);
+        this.tell(sessionId, event, status, background, times);
         this.hearUsage(sessionId, event);
         this.followContinuation(sessionId, event);
         // A turn that ended well makes room for the next waiting message, as in the core.
@@ -2858,26 +2973,38 @@ class MockAgent {
     /**
      * Keeps what an event changes about its session, as the core does: the tree read again
      * must say what the events said, or a refresh would put a working session back to idle
-     * and take a new session's title away.
+     * and take a new session's title away. Says when the session was active, and when it came
+     * to stand as it does if the event changed that, as the core's events say it.
      */
     private record(
         sessionId: number,
         event: AgentEvent,
         status: SessionStatus | null,
         background: BackgroundCount | null,
-    ) {
+    ): Pick<SessionEvent, "active_at" | "status_since"> {
         const session = this.tasks()
             .flatMap((task) => task.sessions)
             .find((candidate) => candidate.id === sessionId);
         // A closed session is in no task any more; what is left of its turn changes nothing.
         if (!session) {
-            return;
+            return {};
         }
+        const stood = `${session.status} ${session.unread}`;
         session.status = status ?? session.status;
         session.background = background ?? session.background;
         if (wakesSnoozed(event, status)) {
             session.snoozed_until = null;
         }
+        this.recordRow(session, event);
+        const now = secondsNow();
+        const moved = `${session.status} ${session.unread}` !== stood;
+        session.active_at = now;
+        session.status_since = moved ? now : session.status_since;
+        return { active_at: now, status_since: moved ? now : null };
+    }
+
+    /** What an event sets on its session's row by itself, as the core keeps it. */
+    private recordRow(session: Session, event: AgentEvent) {
         if (event.type === "turn_done") {
             session.unread = true;
         } else if (event.type === "renamed") {
@@ -2886,7 +3013,9 @@ class MockAgent {
             session.continue_at = event.at;
         } else if (event.type === "user_message") {
             session.title = session.title === "" ? titleFrom(event.text) : session.title;
-            // Whoever writes to a session is back: it goes on now, not when a limit resets.
+            // Whoever writes to a session is back: it has seen the answer, and it goes on now,
+            // not when a limit resets.
+            session.unread = false;
             session.continue_at = null;
         }
     }
@@ -2922,6 +3051,27 @@ class MockAgent {
         }
         this.publish(id, { type: "continuation", at }, null);
         return at;
+    }
+
+    /**
+     * Goes on with a session whose agent stopped with an error, as the core does: refused for a
+     * closed session and one that did not stop with an error, else sent the continue message,
+     * marked as sent because the user chose Go on.
+     */
+    goOn(id: number) {
+        const session = this.openSession(id);
+        if (!session) {
+            const closed = this.keptSessions().some((kept) => kept.session.id === id);
+            throw new Error(
+                closed ? `session ${id} is closed: reopen it first` : `session ${id} not found`,
+            );
+        }
+        if (session.status !== "errored") {
+            throw new Error(
+                `session ${id} has not stopped with an error: there is nothing to go on from`,
+            );
+        }
+        this.send(id, CONTINUE_MESSAGE, { after_error: true });
     }
 
     /** Cancels a session's continuation, if it has one. */
@@ -2968,9 +3118,10 @@ class MockAgent {
         event: AgentEvent,
         status: SessionStatus | null,
         background: BackgroundCount | null = null,
+        times: Pick<SessionEvent, "active_at" | "status_since"> = {},
     ) {
         for (const listener of this.listeners) {
-            listener({ session_id: sessionId, status, background, event });
+            listener({ session_id: sessionId, status, background, ...times, event });
         }
     }
 
@@ -3307,7 +3458,15 @@ class MockAgent {
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
+            crash: () => this.crash(id),
         };
+    }
+
+    /** Has the session's agent exit with an error, as one the API failed does (`crash`). */
+    private crash(id: number) {
+        this.later(id, { type: "text", text: "trying…" }, "working");
+        const exited: AgentEvent = { type: "exited", code: 1, stderr: "API Error: 529 overloaded" };
+        this.later(id, exited, "errored", 2);
     }
 
     /**
@@ -3965,6 +4124,13 @@ class MockAgent {
         return this.projects.flatMap((project) => project.tasks);
     }
 
+    /** Notes that the user looked at a session: it is read, and stands so since now if it was not. */
+    markRead(id: number) {
+        if (this.configure(id, {}).unread) {
+            this.configure(id, { unread: false, status_since: secondsNow() });
+        }
+    }
+
     configure(id: number, settings: Partial<Session>): Session {
         const sessions = this.tasks().flatMap((task) => task.sessions);
         const found = sessions.find((candidate) => candidate.id === id);
@@ -4407,25 +4573,46 @@ function actionsApi(): Pick<Api, "actions" | "actionSave" | "actionMove" | "acti
     };
 }
 
-/** Kept prompts, held in memory, starting with two samples. */
-function templatesApi(): Pick<Api, "templates" | "templateSave" | "templateRemove"> {
+/** Kept prompts, held in memory in the order they are kept in, starting with two samples. */
+function templatesApi(): Pick<
+    Api,
+    "templates" | "templateSave" | "templateMove" | "templateRemove"
+> {
     let kept: Template[] = [
-        { name: "explain", text: "Explain how {{what}} works, briefly, with the files involved." },
         {
             name: "review",
+            label: "Review this strain",
             text: "Review the changes in this worktree for bugs. Do not change anything.",
         },
+        {
+            name: "explain",
+            label: "",
+            text: "Explain how {{what}} works, briefly, with the files involved.",
+        },
     ];
-    const sorted = () => [...kept].sort((a, b) => a.name.localeCompare(b.name));
+    const listed = () => [...kept];
     return {
-        templates: async () => sorted(),
-        templateSave: async (name, text) => {
-            kept = [...kept.filter((one) => one.name !== name), { name, text }];
-            return sorted();
+        templates: async () => listed(),
+        templateSave: async (name, text, label) => {
+            const saved = { name, label: label.trim(), text: text.trim() };
+            const at = kept.findIndex((one) => one.name === name);
+            kept = at < 0 ? [...kept, saved] : kept.map((one, i) => (i === at ? saved : one));
+            return listed();
+        },
+        templateMove: async (name, by) => {
+            const at = kept.findIndex((one) => one.name === name);
+            const moving = kept[at];
+            if (moving === undefined) {
+                throw new Error(`there is no prompt \`${name}\``);
+            }
+            const to = Math.min(Math.max(at + by, 0), kept.length - 1);
+            const rest = kept.filter((one) => one.name !== name);
+            kept = [...rest.slice(0, to), moving, ...rest.slice(to)];
+            return listed();
         },
         templateRemove: async (name) => {
             kept = kept.filter((one) => one.name !== name);
-            return sorted();
+            return listed();
         },
     };
 }
@@ -4877,6 +5064,7 @@ export function createMockApi(): Api {
         taskPullCreate: async () => agent.pullOpened(),
         taskPull: async (_project, name) => agent.pullOf(name),
         taskPullFailure: async (_project, name) => agent.pullFailure(name),
+        taskPullCheckSummaries: (_project, name) => agent.pullCheckSummaries(name),
         taskPullOpen: async () => undefined,
         ...mergeApi(agent),
         taskChanges: sampleChanges,
@@ -4961,9 +5149,7 @@ export function createMockApi(): Api {
         sessionQueueLetGo: async (id, message) => agent.letGoQueued(id, message),
         sessionSendQueued: async (id) => agent.sendQueued(id),
         sessionSendNow: async (id, message) => agent.sendNow(id, message),
-        sessionMarkRead: async (id) => {
-            agent.configure(id, { unread: false });
-        },
+        sessionMarkRead: async (id) => agent.markRead(id),
         sessionAllow: async (id, requestId) => agent.decide(id, requestId, true),
         sessionAnswer: async (id, requestId, answers) => agent.decide(id, requestId, true, answers),
         configAnswer: async (requestId, accepted) => agent.answerProposal(requestId, accepted),
@@ -5000,6 +5186,7 @@ export function createMockApi(): Api {
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),
         sessionContinueAtReset: async (id) => agent.continueAtReset(id),
         sessionContinueCancel: async (id) => agent.cancelContinuation(id),
+        sessionGoOn: async (id) => agent.goOn(id),
         sessionRename: async (id, title) => agent.rename(id, title),
         sessionSetParent: async (id, parent) => agent.setParent(id, parent),
         roles: async () => MOCK_ROLES,

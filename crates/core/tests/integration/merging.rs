@@ -1,30 +1,40 @@
 //! Merging a task's pull request, with a stand-in for the user's `gh`: only the head the user
 //! saw is merged, no branch is deleted, GitHub's refusals reach the user in its words, a merge
-//! queue is named as one, and auto-merge is set and taken back.
+//! queue is named as one, and auto-merge is set and taken back. And asking for a review from
+//! the merge dialog: who can be asked, read once asked for, and a reviewer asked.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
-    Core, MergeMethod, MergeOutcome, MergeWhen, NewTaskOptions, PullChange, PullState,
+    Core, MergeMethod, MergeOutcome, MergeWhen, NewTaskOptions, PullChange, PullState, Reviewer,
     SessionOptions, hooks,
 };
 
 use crate::common::{self, fixture};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A merge leaves
-/// the pull request as `after.json` says, unless `refusal` holds what GitHub says instead.
+/// the pull request as `after.json` says, unless `refusal` holds what GitHub says instead; so
+/// does asking for a reviewer, unless `review-refusal` does. The checks a rule requires are
+/// in `required.json`; without it, no rule requires any.
 const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 echo "$*" >> "$here/asked"
 case "$*" in
+  "api graphql "*suggestedReviewers*) cat "$here/reviewers.json" ;;
   "api graphql "*) cat "$here/rules.json" ;;
+  "pr edit "*)
+    if [ -f "$here/review-refusal" ]; then cat "$here/review-refusal" >&2; exit 1; fi
+    cp "$here/after.json" "$here/view.json" ;;
   "pr merge "*"--disable-auto") cp "$here/off.json" "$here/view.json" ;;
   "pr merge "*)
     if [ -f "$here/refusal" ]; then cat "$here/refusal" >&2; exit 1; fi
     cp "$here/after.json" "$here/view.json" ;;
   "pr view "*) cat "$here/view.json" ;;
+  "pr checks "*" --required --json name,workflow")
+    if [ -f "$here/required.json" ]; then cat "$here/required.json"
+    else echo "no required checks reported on the 'x' branch" >&2; exit 1; fi ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac
 "#;
@@ -156,6 +166,7 @@ async fn a_merge_passes_the_head_seen_deletes_no_branch_and_is_told_once() {
 
     let open = printed("OPEN", HEAD, "SUCCESS", "CLEAN", "");
     gh.reads(&open, &printed("MERGED", HEAD, "SUCCESS", "", ""));
+    gh.says("required.json", r#"[{"name": "Test", "workflow": "CI"}]"#);
     let report = core
         .task_pull_merge(
             "demo",
@@ -167,8 +178,13 @@ async fn a_merge_passes_the_head_seen_deletes_no_branch_and_is_told_once() {
         .await
         .expect("merges");
     assert_eq!(report.outcome, MergeOutcome::Merged);
-    assert_eq!(report.pull.map(|pull| pull.state), Some(PullState::Merged));
+    let after = report.pull.expect("read after");
+    assert_eq!(after.state, PullState::Merged);
+    // Read before and after, with which checks a rule requires.
+    assert_eq!(after.checks[0].required, Some(true));
     let asked = gh.asked();
+    let required = |a: &&String| a.starts_with("pr checks ") && a.contains("--required");
+    assert_eq!(asked.iter().filter(required).count(), 2, "{asked:?}");
     let merge = format!("pr merge 142 --squash --match-head-commit {HEAD}");
     assert!(asked.contains(&merge), "{asked:?}");
     assert!(!asked.iter().any(|call| call.contains("--delete-branch")));
@@ -320,4 +336,157 @@ async fn auto_merge_is_set_while_requirements_wait_and_taken_back() {
         .await
         .expect("off");
     assert!(!gh.asked().iter().any(|call| call.starts_with("pr merge")));
+}
+
+/// Who GitHub says can review #142: one suggested, who can be assigned too, one asked already,
+/// the author and the user.
+const REVIEWERS: &str = r#"{"data": {"viewer": {"login": "me"}, "repository": {
+    "pullRequest": {"author": {"login": "writer"},
+      "suggestedReviewers": [{"reviewer": {"login": "grace", "name": "Grace Hopper"}}],
+      "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "linus"}}]}},
+    "assignableUsers": {"totalCount": 4, "nodes": [{"login": "Grace", "name": "Grace Hopper"},
+      {"login": "linus", "name": null}, {"login": "writer", "name": "W"},
+      {"login": "me", "name": "Me"}]}}}}"#;
+
+#[tokio::test]
+async fn who_can_review_is_read_when_asked_each_person_once() {
+    let (scene, core) = scene().await;
+    let gh = &scene.gh;
+    // On the worktree's branch, so that the reading kept is known to be its pull request's.
+    let open = printed("OPEN", HEAD, "SUCCESS", "BLOCKED", "").replace(
+        r#""headRefName": "x""#,
+        &format!(r#""headRefName": "{}""#, scene.branch),
+    );
+    gh.reads(&open, &open);
+    gh.says("reviewers.json", REVIEWERS);
+    let list = core
+        .task_pull_reviewers("demo", "fix-login")
+        .await
+        .expect("listed");
+    let grace = Reviewer {
+        login: "grace".to_string(),
+        name: Some("Grace Hopper".to_string()),
+        suggested: true,
+        requested: false,
+    };
+    let linus = Reviewer {
+        login: "linus".to_string(),
+        name: None,
+        suggested: false,
+        requested: true,
+    };
+    assert_eq!(list.people, [grace, linus]);
+    assert!(!list.cut);
+    // The pull request is read first, with which checks a rule requires at the same time;
+    // then the repository its address names is asked.
+    let asked = gh.asked();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    let (read, rest) = asked.split_at(2);
+    assert!(read.iter().any(|a| a.starts_with("pr view ")), "{asked:?}");
+    assert!(
+        read.iter().any(|a| a.starts_with("pr checks ")),
+        "{asked:?}"
+    );
+    assert!(
+        rest[0].starts_with("api graphql -f owner=o -f name=r -F number=142 -f query=query("),
+        "{asked:?}"
+    );
+    // Read again, the pull request as it was read is enough.
+    core.task_pull_reviewers("demo", "fix-login")
+        .await
+        .expect("listed");
+    let asked = gh.asked();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].starts_with("api graphql "), "{asked:?}");
+    // GitHub's refusal is said in its words.
+    gh.says("reviewers.json", "");
+    std::fs::write(
+        gh.tools.join("gh"),
+        GH.replace(
+            r#"cat "$here/reviewers.json" ;;"#,
+            r#"echo "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)" >&2; exit 1 ;;"#,
+        ),
+    )
+    .expect("writes");
+    let refused = core
+        .task_pull_reviewers("demo", "fix-login")
+        .await
+        .expect_err("refused");
+    assert_eq!(
+        refused.to_string(),
+        "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)"
+    );
+}
+
+#[tokio::test]
+async fn a_reviewer_is_asked_and_the_pull_request_read_again() {
+    let (scene, core) = scene().await;
+    let gh = &scene.gh;
+    // Asked for a review, the pull request is read again: a check that failed meanwhile is
+    // said, once.
+    gh.reads(
+        &printed("OPEN", HEAD, "SUCCESS", "BLOCKED", ""),
+        &printed("OPEN", HEAD, "FAILURE", "BLOCKED", ""),
+    );
+    let after = core
+        .task_pull_ask_review("demo", "fix-login", "grace")
+        .await
+        .expect("asked");
+    let after = after.expect("read again");
+    assert_eq!(after.number, 142);
+    let asked = gh.asked();
+    let edit = asked
+        .iter()
+        .position(|call| call == "pr edit 142 --add-reviewer grace");
+    let again = asked
+        .iter()
+        .position(|call| call.starts_with("pr view 142 --json"));
+    assert!(edit.is_some() && again > edit, "{asked:?}");
+    let failed = PullChange::ChecksFailed {
+        checks: vec!["Test".to_string()],
+    };
+    assert_eq!(changes(&core, scene.session), std::slice::from_ref(&failed));
+    core.task_pull("demo", "fix-login").await.expect("reads");
+    assert_eq!(changes(&core, scene.session), [failed]);
+    gh.asked();
+
+    // GitHub's refusal, in its words; nothing is read again for it.
+    gh.says(
+        "review-refusal",
+        "X GraphQL: Reviews may only be requested from collaborators. One or more of the users \
+         or teams you specified is not a collaborator of the o/r repository. (requestReviews)\n",
+    );
+    let refused = core
+        .task_pull_ask_review("demo", "fix-login", "pat")
+        .await
+        .expect_err("refused");
+    assert_eq!(
+        refused.to_string(),
+        "pat was not asked to review #142: GraphQL: Reviews may only be requested from \
+         collaborators. One or more of the users or teams you specified is not a collaborator \
+         of the o/r repository. (requestReviews)"
+    );
+    let asked = gh.asked();
+    assert!(
+        !asked.iter().any(|call| call.starts_with("pr view 142")),
+        "{asked:?}"
+    );
+
+    // What could be taken for a flag never reaches `gh`.
+    let refused = core
+        .task_pull_ask_review("demo", "fix-login", "--repo=else/where")
+        .await
+        .expect_err("no login");
+    assert!(refused.to_string().contains("GitHub login"), "{refused}");
+    assert_eq!(gh.asked(), Vec::<String>::new());
+
+    // A pull request merged already has nobody asked.
+    let merged = printed("MERGED", HEAD, "SUCCESS", "", "");
+    gh.reads(&merged, &merged);
+    let refused = core
+        .task_pull_ask_review("demo", "fix-login", "grace")
+        .await
+        .expect_err("merged");
+    assert_eq!(refused.to_string(), "#142 is merged already");
+    assert!(!gh.asked().iter().any(|call| call.starts_with("pr edit")));
 }

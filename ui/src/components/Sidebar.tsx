@@ -7,6 +7,7 @@ import { CHATS, chatsOf, repositoriesOf } from "../chats";
 import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from "../cloud";
 import { taskTooltip } from "../environments";
 import { writtenHotkey } from "../hotkeys";
+import { inboxCount } from "../inbox";
 import {
     gripTitle,
     orderAttributes,
@@ -25,8 +26,6 @@ import { useStore } from "../store";
 import type { SubAgent } from "../subagents";
 import { listedUnder } from "../subagents";
 import {
-    countUnread,
-    countWaiting,
     findSession,
     foldedSummary,
     nestedSessions,
@@ -75,8 +74,8 @@ export function Sidebar() {
     const fresh = newVersion(update);
     // A snoozed session does not count until it wakes.
     const now = useStore((state) => state.snoozeNow);
-    const waiting = countWaiting(projects, now);
-    const unread = countUnread(projects, now);
+    const onScreen = useStore((state) => state.selectedSessionId);
+    const { needYou, unread } = inboxCount(projects, now, onScreen);
     const words = useStore((state) => wordsFor(state.settings?.style));
     const startDrag = useRowDrag(moveRow);
     const chats = chatsOf(projects);
@@ -103,14 +102,14 @@ export function Sidebar() {
                     </button>
                 )}
                 {words.overview && <span className="sidebar-name">{words.overview}</span>}
-                {waiting + unread > 0 && (
+                {needYou + unread > 0 && (
                     <button
                         type="button"
                         className="inbox-open"
                         title="List everything that waits for you"
                         onClick={() => showInbox(true)}
                     >
-                        {waiting > 0 && <span className="needs-you">{words.needYou(waiting)}</span>}
+                        {needYou > 0 && <span className="needs-you">{words.needYou(needYou)}</span>}
                         {unread > 0 && <span className="unread-count">{words.unread(unread)}</span>}
                     </button>
                 )}
