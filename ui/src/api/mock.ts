@@ -166,7 +166,8 @@ import type {
 //   the model wrote into it in `<contemplator>` tags, folded above the reply.
 // - `fix-login-redirect`'s pull request has a check running that fails 15 seconds after the
 //   window opens (`CHECK_FAILS_AFTER`), as the core's follower would say it (`pull_read`,
-//   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`). Its
+//   `pull_changed`), and a required check that holds a merge back (`mockMerging.ts`): the
+//   card tags each check a rule requires, and the merge dialog names them. Its
 //   merge dialog asks for a review from a list of sample people; GitHub refuses `pat-ext`,
 //   who is no collaborator, in its words. Its
 //   first message holds an address, a code span and two paths, one in the worktree that opens
@@ -2349,8 +2350,8 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         draft: false,
         review: "approved",
         checks: [
-            { name: "Lint", workflow: "CI", outcome: "passed", url: null },
-            { name: "Test", workflow: "CI", outcome: "passed", url: null },
+            { name: "Lint", workflow: "CI", outcome: "passed", url: null, required: null },
+            { name: "Test", workflow: "CI", outcome: "passed", url: null, required: null },
         ],
         conflicts: false,
         head: "5d1f0c2a9e7b3d4c6f8a1b2c3d4e5f6a7b8c9d0e",
@@ -2366,7 +2367,9 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         state: "merged",
         draft: false,
         review: "approved",
-        checks: [{ name: "Unit tests", workflow: "CI", outcome: "passed", url: null }],
+        checks: [
+            { name: "Unit tests", workflow: "CI", outcome: "passed", url: null, required: true },
+        ],
         conflicts: false,
         head: "d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5",
         base: "main",
@@ -2396,7 +2399,7 @@ const SAMPLE_PULLS: Record<string, () => Pull> = {
         state: "closed",
         draft: false,
         review: "changes_requested",
-        checks: [{ name: "Lint", workflow: "CI", outcome: "passed", url: null }],
+        checks: [{ name: "Lint", workflow: "CI", outcome: "passed", url: null, required: null }],
         conflicts: false,
         head: "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c",
         base: "main",
@@ -2456,22 +2459,44 @@ function openPull(): Pull {
         state: "open",
         draft: false,
         review: "review_required",
+        // A rule requires Lint, the unit tests and the matrix's ubuntu jobs: the card tags
+        // them, and the merge dialog names those not passed.
         checks: [
             {
                 name: "Lint",
                 workflow: "CI",
                 outcome: "passed",
                 url: "https://github.com/example/storefront/runs/1",
+                required: true,
             },
             {
                 name: FAILING_CHECK,
                 workflow: "CI",
                 outcome: "running",
                 url: "https://github.com/example/storefront/runs/2",
+                required: true,
             },
-            { name: "chromium (1/2)", workflow: "E2E", outcome: "running", url: null },
-            { name: "chromium (2/2)", workflow: "E2E", outcome: "passed", url: null },
-            { name: "Deploy preview", workflow: null, outcome: "skipped", url: null },
+            {
+                name: "chromium (1/2)",
+                workflow: "E2E",
+                outcome: "running",
+                url: null,
+                required: false,
+            },
+            {
+                name: "chromium (2/2)",
+                workflow: "E2E",
+                outcome: "passed",
+                url: null,
+                required: false,
+            },
+            {
+                name: "Deploy preview",
+                workflow: null,
+                outcome: "skipped",
+                url: null,
+                required: false,
+            },
             // A matrix, as large repositories have: enough to need narrowing down.
             ...["18", "20", "22"].flatMap((node): Check[] =>
                 ["macos", "ubuntu"].map((system) => ({
@@ -2479,6 +2504,7 @@ function openPull(): Pull {
                     workflow: "CI",
                     outcome: "passed",
                     url: null,
+                    required: system === "ubuntu",
                 })),
             ),
         ],

@@ -1,6 +1,7 @@
 //! Following the pull requests of tasks, with a stand-in for the user's `gh`: what changed is
 //! recorded once, in the session the user wrote to last, kept across a restart, asked for only
-//! by the Swarmed that keeps house, and let go once the worktree leaves the branch.
+//! by the Swarmed that keeps house, and let go once the worktree leaves the branch. Which checks
+//! a rule requires is read only when the pull request is read on demand, and kept.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,6 +24,9 @@ case "$*" in
   "pr view "*)
     if [ -f "$here/view.json" ]; then cat "$here/view.json"
     else echo "no pull requests found for branch \"$3\"" >&2; exit 1; fi ;;
+  "pr checks "*" --required --json name,workflow")
+    if [ -f "$here/required.json" ]; then cat "$here/required.json"
+    else echo "HTTP 502: Bad Gateway" >&2; exit 1; fi ;;
   "api user --jq .login") echo "me" ;;
   "run view 1 --job 2 --log-failed") printf 'Test\tRun tests\t\033[31mexpected 2, got 3\033[0m\n' ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
@@ -318,6 +322,54 @@ async fn a_pull_request_is_followed_and_what_changed_is_told_once() {
     assert_eq!(pull_of(&core), None);
     let views = |asked: Vec<String>| asked.iter().filter(|a| a.starts_with("pr view")).count();
     assert_eq!(views(gh.asked()), 1);
+}
+
+/// Which checks a rule requires is read with a reading the user asks for, never by the
+/// follower, whose readings keep it; and a change in it alone is no news.
+#[tokio::test]
+async fn which_checks_a_rule_requires_is_read_when_asked_and_kept() {
+    let (scene, core) = Scene::new().await;
+    let gh = &scene.gh;
+    let required_of = |pull: Option<swarmed_core::Pull>| pull.map(|pull| pull.checks[0].required);
+    gh.says(
+        "view.json",
+        &scene.printed("OPEN", "", "2026-11-24T10:00:00Z"),
+    );
+    gh.says("required.json", r#"[{"name": "Test", "workflow": "CI"}]"#);
+    let pull = core.task_pull("demo", "fix-login").await.expect("reads");
+    assert_eq!(required_of(pull), Some(Some(true)));
+    let asked = gh.asked();
+    let checks = format!("pr checks {} --required --json name,workflow", scene.branch);
+    assert!(asked.contains(&checks), "{asked:?}");
+
+    // The follower asks nothing of it, and keeps what was read; the failure is the news.
+    gh.lists(&[scene.printed("OPEN", "FAILURE", "2026-11-24T10:05:00Z")]);
+    core.pulls_follow().await.expect("follows");
+    let asked = gh.asked();
+    assert!(
+        !asked.iter().any(|a| a.starts_with("pr checks")),
+        "{asked:?}"
+    );
+    assert_eq!(required_of(pull_of(&core)), Some(Some(true)));
+    let failed = PullChange::ChecksFailed {
+        checks: vec!["Test".to_string()],
+    };
+    assert_eq!(changes(&core, scene.written), std::slice::from_ref(&failed));
+
+    // The rule changed: the next reading asked for says so, and that alone is no news.
+    gh.says(
+        "view.json",
+        &scene.printed("OPEN", "FAILURE", "2026-11-24T10:05:00Z"),
+    );
+    gh.says("required.json", "[]");
+    let pull = core.task_pull("demo", "fix-login").await.expect("reads");
+    assert_eq!(required_of(pull), Some(Some(false)));
+    assert_eq!(changes(&core, scene.written), std::slice::from_ref(&failed));
+    // A `gh pr checks` that fails keeps what was read, and the reading goes on.
+    gh.forgets("required.json");
+    let pull = core.task_pull("demo", "fix-login").await.expect("reads");
+    assert_eq!(required_of(pull), Some(Some(false)));
+    assert_eq!(changes(&core, scene.written), [failed]);
 }
 
 /// A task whose pull request merged before any Swarmed read it is not on the list of open

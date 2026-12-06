@@ -2,7 +2,15 @@
 
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull } from "./api/types";
 import { reviewRefused } from "./askReview";
-import { checksSummary, failedChecks, pullTone, reviewSaid } from "./pulls";
+import {
+    checkNames,
+    checksSummary,
+    failedChecks,
+    failedRule,
+    pullTone,
+    requiredSaid,
+    reviewSaid,
+} from "./pulls";
 import { capitalized } from "./wording";
 
 /** When to merge, as the dialog's choices name them. */
@@ -67,7 +75,8 @@ export function mergeSaid(pull: Pull, when: MergeWhen, method: MergeMethod): str
 
 /**
  * Why the main button is held back, if it is: a plain merge while checks failed points to a
- * forced one instead of asking again. `repository` is the style's word for one.
+ * forced one instead of asking again, saying which a rule requires where that was read, as
+ * GitHub refuses a forced merge past those. `repository` is the style's word for one.
  */
 export function heldBack(pull: Pull, when: MergeWhen, repository = "repository"): string | null {
     const failed = failedChecks(pull);
@@ -76,7 +85,48 @@ export function heldBack(pull: Pull, when: MergeWhen, repository = "repository")
     }
     const which = failed.length === 1 ? "A check failed" : `${failed.length} checks failed`;
     const them = failed.length === 1 ? "it" : "them";
-    return `${which}. Choose “${WHEN_NAMES.force}” to merge anyway, where no rule of the ${repository} requires ${them}.`;
+    const rule = failedRule(pull);
+    switch (rule.kind) {
+        case "required": {
+            const passes = rule.checks.length === 1 ? "it passes" : "they pass";
+            return `${which}, and a rule of the ${repository} requires ${checkNames(rule.checks)}: GitHub refuses even a forced merge until ${passes}.`;
+        }
+        case "none":
+            return `${which}. No rule of the ${repository} requires ${them}: choose “${WHEN_NAMES.force}” to merge anyway.`;
+        case "unknown":
+            return `${which}. Choose “${WHEN_NAMES.force}” to merge anyway, where no rule of the ${repository} requires ${them}.`;
+    }
+}
+
+/**
+ * What merging now comes to: held back while a check failed, and pointed to a forced merge
+ * unless a rule requires one that failed, which GitHub would refuse.
+ */
+function nowSaid(pull: Pull): string {
+    if (failedChecks(pull).length === 0) {
+        return "Merges it at once, or says why GitHub would not";
+    }
+    return failedRule(pull).kind === "required"
+        ? "Not while a check a rule requires failed"
+        : "Not while a check failed: choose the next one for that";
+}
+
+/**
+ * What merging although checks failed comes to: which failed checks a rule requires, where that
+ * was read, or that none is; else that only checks no rule requires may have failed.
+ */
+function forceSaid(pull: Pull, repository: string): string {
+    const rule = failedRule(pull);
+    switch (rule.kind) {
+        case "required": {
+            const them = rule.checks.length === 1 ? "it" : "them";
+            return `GitHub refuses it while ${checkNames(rule.checks)} failed: a rule of the ${repository} requires ${them}`;
+        }
+        case "none":
+            return `No rule of the ${repository} requires ${checkNames(rule.checks)}, which failed`;
+        case "unknown":
+            return `Only checks no rule of the ${repository} requires may have failed`;
+    }
 }
 
 /** Whether GitHub would merge it now, so that auto-merge would merge it at once. */
@@ -216,21 +266,8 @@ export function whenChoices(pull: Pull, rules: MergeRules, repository: string): 
     const auto = autoMergeChoice(pull, rules, repository);
     const choices: WhenChoice[] = [
         { when: "auto", name: WHEN_NAMES.auto, ...autoSaid(auto, pull) },
-        {
-            when: "now",
-            name: WHEN_NAMES.now,
-            said:
-                failedChecks(pull).length > 0
-                    ? "Not while a check failed: choose the next one for that"
-                    : "Merges it at once, or says why GitHub would not",
-            state: "open",
-        },
-        {
-            when: "force",
-            name: WHEN_NAMES.force,
-            said: `Only checks no rule of the ${repository} requires may have failed`,
-            state: "open",
-        },
+        { when: "now", name: WHEN_NAMES.now, said: nowSaid(pull), state: "open" },
+        { when: "force", name: WHEN_NAMES.force, said: forceSaid(pull, repository), state: "open" },
     ];
     if (rules.admin) {
         const said = `Skips every requirement of the ${repository}`;
@@ -362,18 +399,21 @@ function requirementFact(pull: Pull, repository: string): MergeFact | null {
 }
 
 /**
- * What stands between the pull request and a merge, a row each: its checks, its review, its
- * conflicts, and how GitHub's requirements stand (`requirementFact`). `repository` is the
- * style's word for one.
+ * What stands between the pull request and a merge, a row each: its checks, with which of those
+ * not passed a rule requires where that was read (`requiredSaid`), its review, its conflicts,
+ * and how GitHub's requirements stand (`requirementFact`). `repository` is the style's word for
+ * one.
  */
 export function mergeFacts(pull: Pull, repository = "repository"): MergeFact[] {
     const base = pull.base || "its base";
+    const required = requiredSaid(pull);
+    const checks = checksSummary(pull);
     const facts: MergeFact[] = [
         {
             key: "checks",
             tone: CHECK_TONES[pullTone(pull)],
             title: "Checks",
-            said: capitalized(checksSummary(pull)),
+            said: capitalized(required === null ? checks : `${checks}; ${required}`),
         },
         reviewFact(pull.review),
         pull.conflicts

@@ -3,6 +3,12 @@
 //! Swarmed holds no GitHub token: it asks the user's own `gh`, in the task's worktree, and shows
 //! what that says. Without `gh`, without a pull request, or in a repository that is not on
 //! GitHub, a task simply has none.
+//!
+//! Which checks a rule of the repository requires is not in what `gh pr view` prints. It is
+//! read only when the user reads the pull request ([`view_on_demand`]: the task's panel, the
+//! merge dialog, a merge, a review asked for), by `gh pr checks --required` beside
+//! `gh pr view`, never on the follower's timer. The follower's readings keep what was read
+//! (`following.rs`), and a check not read yet says nothing either way ([`Check::required`]).
 
 use std::path::Path;
 use std::time::Duration;
@@ -23,6 +29,13 @@ pub(crate) const GH_TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const FIELDS: &str = "number,title,url,state,isDraft,reviewDecision,\
                                  statusCheckRollup,headRefName,headRefOid,updatedAt,mergeable,\
                                  baseRefName,autoMergeRequest,mergeStateStatus,mergedAt";
+
+/// What `gh pr checks --required` is asked for: what tells its checks from each other.
+const REQUIRED_FIELDS: &str = "name,workflow";
+
+/// What `gh pr checks --required` says when no rule requires any check of the pull request,
+/// which is an answer, not a failure.
+const NONE_REQUIRED: &str = "no required checks reported";
 
 /// Where a pull request stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +74,11 @@ pub struct Check {
     pub outcome: CheckOutcome,
     /// Where its details are, if it said.
     pub url: Option<String>,
+    /// Whether a rule of the repository requires it to pass before a merge, as
+    /// `gh pr checks --required` said when the pull request was last read on demand; nothing
+    /// while that was not read. Absent from what was kept before this.
+    #[serde(default)]
+    pub required: Option<bool>,
 }
 
 /// The pull request of a task's branch.
@@ -214,6 +232,8 @@ fn check(raw: RawCheck) -> Check {
         workflow: (!raw.workflow_name.is_empty()).then_some(raw.workflow_name),
         outcome,
         url: (!url.is_empty()).then_some(url),
+        // Not in what `gh pr view` prints: read on demand ([`view_on_demand`]).
+        required: None,
     }
 }
 
@@ -333,6 +353,84 @@ pub(crate) fn parse_list(json: &str) -> Result<Vec<Reading>> {
     Ok(raw.into_iter().map(reading).collect())
 }
 
+/// A check a rule requires, as `gh pr checks --required --json` prints it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct RequiredCheck {
+    #[serde(default)]
+    name: String,
+    /// Empty for a commit status, which is a job of no workflow.
+    #[serde(default)]
+    workflow: String,
+}
+
+/// The checks a rule requires, from how `gh pr checks --required` answered: none when it says
+/// no rule requires any; nothing when it gave no answer that says, as an old `gh`, a network
+/// that failed or a pull request with no checks at all give.
+fn required_of(answer: std::result::Result<String, GhFailed>) -> Option<Vec<RequiredCheck>> {
+    match answer {
+        Ok(printed) => serde_json::from_str(&printed).ok(),
+        Err(GhFailed(said)) if said.contains(NONE_REQUIRED) => Some(Vec::new()),
+        Err(_) => None,
+    }
+}
+
+/// Marks each of `checks` required or not, by the checks a rule requires. They are matched by
+/// name and workflow, as `gh` tells its checks apart and a rule names a check: not by address,
+/// which two commit statuses may share (a coverage report's project and patch, say) while a
+/// rule requires only one.
+fn mark_required(checks: &mut [Check], required: &[RequiredCheck]) {
+    for check in checks {
+        let workflow = check.workflow.as_deref().unwrap_or_default();
+        let named = |row: &RequiredCheck| row.name == check.name && row.workflow == workflow;
+        check.required = Some(required.iter().any(named));
+    }
+}
+
+/// A pull request read on demand: what `gh pr view` printed, and the checks a rule requires
+/// if `gh pr checks --required` said.
+#[derive(Debug)]
+pub(crate) struct Viewed {
+    printed: String,
+    required: Option<Vec<RequiredCheck>>,
+}
+
+impl Viewed {
+    /// The reading, with each check marked required or not where that was read.
+    pub(crate) fn reading(&self) -> Result<Reading> {
+        let mut reading = parse(&self.printed)?;
+        if let Some(required) = &self.required {
+            mark_required(&mut reading.pull.checks, required);
+        }
+        Ok(reading)
+    }
+}
+
+/// Reads pull request `which`, its branch or its number, in `dir`, for a reading the user
+/// asked for: `gh pr view`, and at the same time `gh pr checks --required` for which of its
+/// checks a rule requires, so that asking takes no longer. Never for the follower, which reads
+/// on a timer and keeps what this read (`following.rs`). A `gh pr checks` that fails leaves
+/// it unsaid; only a `gh pr view` that fails fails the reading.
+pub(crate) async fn view_on_demand(
+    gh: &Path,
+    dir: &Path,
+    which: &str,
+) -> std::result::Result<Viewed, GhFailed> {
+    let view = ["pr", "view", which, "--json", FIELDS];
+    let checks = [
+        "pr",
+        "checks",
+        which,
+        "--required",
+        "--json",
+        REQUIRED_FIELDS,
+    ];
+    let (printed, required) = tokio::join!(ask_gh(gh, dir, &view), ask_gh(gh, dir, &checks));
+    Ok(Viewed {
+        printed: printed?,
+        required: required_of(required),
+    })
+}
+
 /// Why `gh` gave no answer: it is not there, took too long, could not be started, or said no,
 /// in its own words.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -427,7 +525,8 @@ impl Core {
     /// answer, the pull request as last read is given, if it is the branch's.
     ///
     /// What is read is taken in as the follower's readings are (`following.rs`): what changed
-    /// since the last reading is recorded, and every front end hears the reading.
+    /// since the last reading is recorded, and every front end hears the reading. Which checks
+    /// a rule requires is read with it (`view_on_demand`), as it is not on a timer.
     pub async fn task_pull(&self, project: &str, name: &str) -> Result<Option<Pull>> {
         let (_, task) = self.repo_task(project, name)?;
         // On no branch there is none to have a pull request.
@@ -440,11 +539,10 @@ impl Core {
         let Some(gh) = find_program("gh", &self.tool_dirs) else {
             return Ok(kept.map(|seen| seen.pull));
         };
-        let args = ["pr", "view", &branch, "--json", FIELDS];
-        let Ok(printed) = ask_gh(&gh, &task.worktree_path, &args).await else {
+        let Ok(viewed) = view_on_demand(&gh, &task.worktree_path, &branch).await else {
             return Ok(kept.map(|seen| seen.pull));
         };
-        let reading = parse(&printed)?;
+        let reading = viewed.reading()?;
         let seen = self.pull_take_in(&task, Some(reading), None)?;
         Ok(seen.map(|seen| seen.pull))
     }
@@ -522,6 +620,48 @@ mod tests {
         assert_eq!(pull.checks[0].workflow.as_deref(), Some("CI"));
         assert_eq!(pull.checks[5].workflow, None);
         assert_eq!(pull.checks[5].url.as_deref(), Some("https://cov.example/1"));
+    }
+
+    /// The checks of [`PRINTED`] read on demand, with `gh pr checks --required` answering
+    /// `answer`: each one's name and whether a rule requires it.
+    fn required_after(answer: std::result::Result<&str, &str>) -> Vec<(String, Option<bool>)> {
+        let answer = answer
+            .map(str::to_string)
+            .map_err(|said| GhFailed(said.to_string()));
+        let viewed = Viewed {
+            printed: PRINTED.to_string(),
+            required: required_of(answer),
+        };
+        let pull = viewed.reading().expect("parses").pull;
+        let named = |check: Check| (check.name, check.required);
+        pull.checks.into_iter().map(named).collect()
+    }
+
+    #[test]
+    fn which_checks_a_rule_requires_is_read_by_name_and_workflow() {
+        // `Test` is a job of no workflow here, so `CI`'s `Test` is not it; `coverage` is a
+        // commit status, whose workflow `gh` prints empty.
+        let printed = r#"[{"name": "Format and lint", "workflow": "CI"},
+            {"name": "Test", "workflow": "CI"}, {"name": "coverage", "workflow": ""}]"#;
+        let read = required_after(Ok(printed));
+        let required: Vec<&str> = (read.iter())
+            .filter(|(_, required)| *required == Some(true))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(required, ["Format and lint", "coverage"]);
+        assert!(read.iter().all(|(_, required)| required.is_some()));
+        // No rule requires any: each is said not to be.
+        let none = "no required checks reported on the 'fix-login' branch";
+        let read = required_after(Err(none));
+        assert!(read.iter().all(|(_, required)| *required == Some(false)));
+        // A `gh` that gave no answer, or one that cannot be read, says nothing either way.
+        for unsaid in [Err("HTTP 502"), Ok("not json")] {
+            let read = required_after(unsaid);
+            assert!(
+                read.iter().all(|(_, required)| required.is_none()),
+                "{read:?}"
+            );
+        }
     }
 
     #[test]

@@ -320,6 +320,7 @@ What it asks, and how often:
 | A repository none of whose tasks has one open | listed when the app starts, and when a turn ends or a worktree moves in one of its tasks; otherwise not at all |
 | When `gh` fails, a rate limit included | asked again after 30 seconds, then twice as long each time, up to 10 minutes |
 | Your GitHub login | once, so that your own reviews are not news to you (`gh api user`) |
+| Which checks a rule requires | only beside a reading you ask for (opening a task's panel, the merge dialog, a merge, asking for a review): `gh pr checks <branch> --required`, at the same time as `gh pr view`. Never on a timer: the readings above keep what it said |
 
 Only the first Swarmed to arrive on the data directory asks; a second one shows what the first
 read. Opening a task's panel asks once for its pull request, and `swarmed task pull --follow`
@@ -327,11 +328,15 @@ follows one task's from the terminal. A pull request is matched to a task by the
 worktree is on; following stops once it is merged or closed, when its task is removed, and
 when the worktree leaves the branch.
 
+A check a rule of the repository requires is marked **Required** in the task's panel, and a
+build matrix says how many of its jobs are; a check not read yet that way says nothing either way.
+
 **Merge…** in a task's panel merges its open pull request, as you, through the same `gh`. The
-dialog shows the branch it goes from and into, the commit it is at, a row each for its checks, its
-review and its conflicts, and how GitHub's requirements stand (a branch behind its base, and checks
-no rule requires that did not pass, each on a row of its own), and offers the methods the
-repository allows, starting on the one you used there last. **Ask for a review…** on the review's
+dialog shows the branch it goes from and into, the commit it is at, a row each for its checks
+(naming the ones not passed that a rule requires, or saying no rule requires the ones that
+failed), its review and its conflicts, and how GitHub's requirements stand (a branch behind its
+base, and checks no rule requires that did not pass, each on a row of its own), and offers the
+methods the repository allows, starting on the one you used there last. **Ask for a review…** on the review's
 row, while no review approved it, lists who can be asked, read from GitHub only once you open it:
 GitHub's suggested reviewers first, then the people the repository can assign (the first hundred),
 without you and the pull request's author, each marked when GitHub suggests them or they are asked

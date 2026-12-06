@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Args;
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{CheckOutcome, Core, Pull, PullChange, SessionEvent, pull_wait};
+use swarmed_core::{Check, CheckOutcome, Core, Pull, PullChange, SessionEvent, pull_wait};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
@@ -29,8 +29,20 @@ fn print(pull: &Pull) {
         pull.number, pull.state, pull.title, pull.url
     )));
     for check in &pull.checks {
-        say(&printable(&format!("{:?}\t{}", check.outcome, check.name)));
+        say(&printable(&check_line(check)));
     }
+}
+
+/// A check in one line: how it came out, its name, and `required` where a rule of the
+/// repository requires it. Whether one is was read with the pull request; one not read says
+/// nothing either way.
+fn check_line(check: &Check) -> String {
+    let required = if check.required == Some(true) {
+        "\trequired"
+    } else {
+        ""
+    };
+    format!("{:?}\t{}{required}", check.outcome, check.name)
 }
 
 /// What `swarmed task pull` is given.
@@ -185,5 +197,21 @@ mod tests {
             "pull request #7: comment from alice"
         );
         assert_eq!(changed(7, &PullChange::Merged), "pull request #7: merged");
+    }
+
+    #[test]
+    fn a_check_a_rule_requires_says_so() {
+        let mut check = Check {
+            name: "Test".to_string(),
+            workflow: Some("CI".to_string()),
+            outcome: CheckOutcome::Failed,
+            url: None,
+            required: None,
+        };
+        assert_eq!(check_line(&check), "Failed\tTest");
+        check.required = Some(false);
+        assert_eq!(check_line(&check), "Failed\tTest");
+        check.required = Some(true);
+        assert_eq!(check_line(&check), "Failed\tTest\trequired");
     }
 }

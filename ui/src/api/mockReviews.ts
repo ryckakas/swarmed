@@ -273,8 +273,8 @@ function said(author: string, body: string, hours: number, verdict: string | nul
 }
 
 const PASSED: Check[] = [
-    { name: "Lint", workflow: "CI", outcome: "passed", url: null },
-    { name: "Unit tests", workflow: "CI", outcome: "passed", url: null },
+    { name: "Lint", workflow: "CI", outcome: "passed", url: null, required: null },
+    { name: "Unit tests", workflow: "CI", outcome: "passed", url: null, required: null },
 ];
 
 function storefront(): SamplePull[] {
@@ -379,7 +379,13 @@ function storefront(): SamplePull[] {
             updated_at: hoursAgo(4),
             checks: [
                 ...PASSED,
-                { name: "chromium", workflow: "E2E", outcome: "running", url: null },
+                {
+                    name: "chromium",
+                    workflow: "E2E",
+                    outcome: "running",
+                    url: null,
+                    required: null,
+                },
             ],
         },
         {
@@ -443,7 +449,7 @@ function storefront(): SamplePull[] {
             updated_at: hoursAgo(2),
             checks: [
                 ...PASSED,
-                { name: "chromium", workflow: "E2E", outcome: "failed", url: null },
+                { name: "chromium", workflow: "E2E", outcome: "failed", url: null, required: null },
             ],
         },
     ];
