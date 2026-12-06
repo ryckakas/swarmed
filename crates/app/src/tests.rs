@@ -995,6 +995,8 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
     );
     assert_eq!(listed["issues"], json!([]));
     assert!(listed["unavailable"].is_string(), "{listed}");
+    // How many the filter picks is not known either: never said as none.
+    assert_eq!(listed["total"], json!(null));
     let unread = app
         .invoke("project_issue", json!({ "project": "demo", "number": 12 }))
         .expect_err("nothing on GitHub to read");

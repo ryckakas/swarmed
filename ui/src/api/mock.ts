@@ -180,7 +180,9 @@ import type {
 //   bonsai-lint, and killed the first time in fsum, then fine when run again.
 // - GitHub issues (`mockIssues.ts`): storefront's and bonsai-lint's, `shop-142` started for
 //   #142, #428's text with HTML GitHub draws and HTML it does not and one comment hidden on
-//   GitHub, and none for fsum, which is not on GitHub, with why. `#` offers: `mockGithub.ts`.
+//   GitHub, and none for fsum, which is not on GitHub, with why. Each counts its comments;
+//   storefront's 62 closed ones go past the 50 a list holds, so its head says the total.
+//   `#` offers: `mockGithub.ts`.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,

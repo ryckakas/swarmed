@@ -5,11 +5,13 @@ import {
     ageOf,
     authorLetter,
     FIRST_FILTER,
+    issueComments,
     issueCount,
     issueLink,
     issueOpened,
     issuePrompt,
     issueSaid,
+    issuesBeyond,
     issuesCloseBeside,
     issuesRepository,
     issueTasks,
@@ -33,6 +35,7 @@ const issue = (number: number, title: string, more: Partial<Issue> = {}): Issue 
     updated_at: "2026-11-24T12:00:00Z",
     assigned_to_me: false,
     opened_by_me: false,
+    comment_count: null,
     ...more,
 });
 
@@ -194,10 +197,35 @@ describe("labelTone", () => {
 });
 
 describe("issueCount", () => {
-    it("says a count under the limit as it is, and one at it as possibly more", () => {
-        expect(issueCount(6, 50)).toBe("6");
-        expect(issueCount(0, 50)).toBe("0");
-        expect(issueCount(50, 50)).toBe("50+");
+    const listed = (count: number, total: number | null) => ({
+        issues: Array.from({ length: count }, (_, at) => issue(at + 1, `Issue ${at + 1}`)),
+        total,
+    });
+
+    it("says how many there are in all, past the most a list holds", () => {
+        expect(issueCount(listed(6, 6), 50)).toBe("6");
+        expect(issueCount(listed(50, 230), 50)).toBe("230");
+        expect(issueCount(listed(0, 0), 50)).toBe("0");
+    });
+
+    it("says a count GitHub did not give as listed, and one at the limit as possibly more", () => {
+        expect(issueCount(listed(6, null), 50)).toBe("6");
+        expect(issueCount(listed(50, null), 50)).toBe("50+");
+    });
+
+    it("says under a list when its filter picks more than it holds", () => {
+        expect(issuesBeyond(listed(50, 230))).toBe("50 of 230 listed; search to find the others");
+        expect(issuesBeyond(listed(6, 6))).toBeNull();
+        expect(issuesBeyond(listed(50, null))).toBeNull();
+    });
+});
+
+describe("issueComments", () => {
+    it("says how many comments an issue has, and nothing for none or a count not read", () => {
+        expect(issueComments(1)).toBe("1 comment");
+        expect(issueComments(4)).toBe("4 comments");
+        expect(issueComments(0)).toBe("");
+        expect(issueComments(null)).toBe("");
     });
 });
 

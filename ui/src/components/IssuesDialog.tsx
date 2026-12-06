@@ -10,6 +10,7 @@ import {
     type IssuesTarget,
     issueCount,
     issueOpened,
+    issuesBeyond,
     issuesCloseBeside,
     issueTasks,
     STATE_CHOICES,
@@ -117,8 +118,8 @@ function Issues({ target }: { target: IssuesTarget }) {
 }
 
 /**
- * How many issues the list holds, beside the heading: "6 open", or "50+ open" at the most it
- * asks for, since the total is not read (#638). Nothing until there is a list.
+ * How many issues the filter picks, beside the heading: "6 open", or "230 open" past the most
+ * the list holds; "50+ open" when GitHub could not say. Nothing until there is a list.
  */
 function ListedCount({ list, filter }: { list: IssueList | null; filter: IssueFilter }) {
     if (list === null || list.unavailable !== null) {
@@ -126,7 +127,7 @@ function ListedCount({ list, filter }: { list: IssueList | null; filter: IssueFi
     }
     return (
         <span className="issues-count">
-            {issueCount(list.issues.length, filter.limit)} {filter.state}
+            {issueCount(list, filter.limit)} {filter.state}
         </span>
     );
 }
@@ -226,6 +227,7 @@ function IssueRows({ project, list, shown, reading, picked, onPick }: RowsProps)
     if (list.unavailable !== null) {
         return <p className="issues-note">No issues can be listed here: {list.unavailable}</p>;
     }
+    const beyond = issuesBeyond(list);
     return (
         <>
             {shown.length === 0 && (
@@ -242,6 +244,7 @@ function IssueRows({ project, list, shown, reading, picked, onPick }: RowsProps)
                     />
                 ))}
             </ul>
+            {beyond !== null && <p className="issues-note issues-beyond">{beyond}</p>}
         </>
     );
 }

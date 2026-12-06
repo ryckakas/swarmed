@@ -56,8 +56,10 @@ swarmed task rm shop fix-login                        # teardown hook, worktree 
 `--mine` those assigned to you, `--created` those you opened, `--mentioned` those that mention
 you, `--closed` closed ones, `--search` words in GitHub's search syntax (`label:bug login`) and
 `--limit` how many. Each row ends with whether the issue is yours, "assigned to you" or "opened
-by you", by the login `gh api user` gives. Without `gh`, or for a repository that is not on
-GitHub, it lists nothing and says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
+by you", by the login `gh api user` gives, then how many comments it has, left empty when GitHub
+could not count them. A list that holds fewer issues than the filter picks says so under it,
+"50 of 230 listed". Without `gh`, or for a repository that is not on GitHub, it lists nothing
+and says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
 `task new --issue 12` records that the task is for issue #12: the pull request text `task pr`
 and `task pr-message` write ends with `Closes #12`, so merging it closes the issue.
 

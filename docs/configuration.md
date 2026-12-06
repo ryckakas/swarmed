@@ -347,7 +347,10 @@ pull request read again. No branch is deleted; a merge queue is named as one.
 A repository's GitHub issues are read through the same `gh`, never on a timer: the issue
 button on the repository's row, or ⌘⇧I, lists them, and New task lists a repository's latest
 open ones under its box each time it shows that repository; picking one in the list reads it
-whole, with its comments. Anyone can write an issue, so it is drawn as GitHub draws it and no
+whole, with its comments. Each row says how many comments the issue has, and the count beside
+the heading how many issues the filter picks in all, even past the 50 the list holds, which a
+line under the list then says; when GitHub cannot say, the list shows no counts, and the
+heading "50+" for a full list. Anyone can write an issue, so it is drawn as GitHub draws it and no
 further: Markdown, and of its HTML only what formats text, such as a folded `<details>` or
 `<kbd>` keys, with no styles, scripts, frames or forms. Its labels are coloured by what they
 mean (a bug, an enhancement, a good first issue), never by GitHub's colours; a comment's author
@@ -371,6 +374,7 @@ learns that its issue was closed elsewhere when its panel next opens.
 | --- | --- |
 | The list, when it opens, a filter changes or you refresh | `gh issue list --json number,title,state,labels,assignees,author,updatedAt,url --state open\|closed --limit 50`, with `--assignee @me`, `--author @me` or `--mention @me`, and `--search=<words>` |
 | New task's list, each time it shows a repository | the same, for open issues, with no filter |
+| Comment counts and the total, after either list when it has issues | `gh api graphql` asking each listed issue's `comments { totalCount }`, never what they say, and for a list that holds as many as it asked for, the `issueCount` of a search with the same filter (`repo:<owner>/<name> is:issue is:open\|closed`, `assignee:@me`, `author:@me` or `mentions:@me`, and the words) |
 | An issue you pick | `gh issue view <number> --json` with its body and comments as well |
 | A task's issue, when its panel opens | `gh issue view <number> --json` with the fields of the list |
 | Your login, to mark your own, the first time any of these has an issue to show | `gh api user --jq .login`, once while the app runs |

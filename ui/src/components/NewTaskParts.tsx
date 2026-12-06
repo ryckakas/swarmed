@@ -94,7 +94,8 @@ function useFirstIssues(project: string): IssuesRead | null {
 export function RepositoryIssues({ project }: { project: string }) {
     const read = useFirstIssues(project);
     const showIssues = useStore((state) => state.showIssues);
-    const issues = read?.list?.unavailable === null ? read.list.issues : [];
+    const list = read?.list?.unavailable === null ? read.list : null;
+    const issues = list?.issues ?? [];
     return (
         <section className="new-task-section" aria-label={`Issues in ${project}`}>
             <div className="new-task-section-head">
@@ -107,13 +108,13 @@ export function RepositoryIssues({ project }: { project: string }) {
                     <IssuePaths />
                 </svg>
                 <h2>Issues in {project}</h2>
-                {issues.length > 0 && (
+                {list !== null && issues.length > 0 && (
                     <button
                         type="button"
                         className="new-task-section-all"
                         onClick={() => showIssues({ project, issue: null })}
                     >
-                        All {issueCount(issues.length, FIRST_FILTER.limit)}
+                        All {issueCount(list, FIRST_FILTER.limit)}
                     </button>
                 )}
             </div>
