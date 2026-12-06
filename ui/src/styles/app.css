@@ -10567,6 +10567,11 @@ code {
     font-size: var(--text-xs);
 }
 
+/* What says an issue is the user's own, in a list: "by you", "assigned to you". */
+.issue-yours {
+    color: var(--pollen);
+}
+
 /* A task started for the issue, by its name: a press opens it. */
 .issue-task {
     flex: none;

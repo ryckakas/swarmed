@@ -728,7 +728,8 @@ impl Core {
         Ok(())
     }
 
-    /// The user's login on GitHub, asked of `gh` once.
+    /// The user's login on GitHub, asked of `gh` once per run, when first needed: by the
+    /// follower, a watch, or the issues listed (`issues.rs`). Asked again while `gh` gives none.
     pub(crate) async fn github_login(&self, gh: &Path, dir: &Path) -> Option<String> {
         if let Some(me) = lock(&self.following.me).clone() {
             return Some(me);

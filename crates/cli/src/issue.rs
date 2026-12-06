@@ -78,19 +78,35 @@ pub(crate) async fn run(core: &Core, command: IssueCommand) -> Result<()> {
     }
 }
 
-/// One line for an issue, its fields apart by tabs: number, state, title, labels.
+/// One line for an issue, its fields apart by tabs: number, state, title, labels, and whether
+/// it is yours (`yours`).
 fn row(issue: &Issue) -> String {
     let state = match issue.state {
         IssueState::Open => "open",
         IssueState::Closed => "closed",
     };
     let line = format!(
-        "#{}\t{state}\t{}\t{}",
+        "#{}\t{state}\t{}\t{}\t{}",
         issue.number,
         issue.title.replace('\t', " "),
-        issue.labels.join(", ")
+        issue.labels.join(", "),
+        yours(issue)
     );
     printable(&line)
+}
+
+/// Whether an issue is yours, as its row says it: "assigned to you", "opened by you", both, or
+/// nothing, as when `gh` does not say who you are.
+fn yours(issue: &Issue) -> String {
+    let marks = [
+        (issue.assigned_to_me, "assigned to you"),
+        (issue.opened_by_me, "opened by you"),
+    ];
+    let said: Vec<&str> = marks
+        .into_iter()
+        .filter_map(|(is, said)| is.then_some(said))
+        .collect();
+    said.join(", ")
 }
 
 async fn list(core: &Core, args: &ListArgs) -> Result<()> {
@@ -166,7 +182,24 @@ mod tests {
             assignees: vec![],
             author: String::new(),
             updated_at: String::new(),
+            assigned_to_me: false,
+            opened_by_me: false,
         };
-        assert_eq!(row(&issue), "#12\tclosed\tLogin loops\tbug, ui");
+        assert_eq!(row(&issue), "#12\tclosed\tLogin loops\tbug, ui\t");
+        let yours = Issue {
+            labels: vec![],
+            assigned_to_me: true,
+            opened_by_me: true,
+            ..issue.clone()
+        };
+        assert_eq!(
+            row(&yours),
+            "#12\tclosed\tLogin loops\t\tassigned to you, opened by you"
+        );
+        let opened = Issue {
+            opened_by_me: true,
+            ..issue
+        };
+        assert!(row(&opened).ends_with("\tbug, ui\topened by you"));
     }
 }

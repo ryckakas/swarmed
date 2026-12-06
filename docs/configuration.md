@@ -351,7 +351,9 @@ whole, with its comments. Anyone can write an issue, so it is drawn as GitHub dr
 further: Markdown, and of its HTML only what formats text, such as a folded `<details>` or
 `<kbd>` keys, with no styles, scripts, frames or forms. Its labels are coloured by what they
 mean (a bug, an enhancement, a good first issue), never by GitHub's colours; a comment's author
-is a letter, since no picture is loaded from GitHub. An image in it is a link, never loaded, and
+is a letter, since no picture is loaded from GitHub. An issue assigned to you or opened by you
+says so on its row, "assigned to you" or "by you", told by your GitHub login, which `gh` gives
+once while the app runs; when it gives none, as signed out, no issue is marked. An image in it is a link, never loaded, and
 nothing in it is run or shown as a view. **Show source** shows the issue as written, which is
 what the agent reads; when the drawing leaves anything out, such as an HTML comment (which
 GitHub hides too) or HTML it does not draw, the issue says so above its text. A comment GitHub
@@ -371,6 +373,7 @@ learns that its issue was closed elsewhere when its panel next opens.
 | New task's list, each time it shows a repository | the same, for open issues, with no filter |
 | An issue you pick | `gh issue view <number> --json` with its body and comments as well |
 | A task's issue, when its panel opens | `gh issue view <number> --json` with the fields of the list |
+| Your login, to mark your own, the first time any of these has an issue to show | `gh api user --jq .login`, once while the app runs |
 
 Without `gh`, or for a repository that is not on GitHub or has issues turned off, the list is
 empty and says why, in `gh`'s words.

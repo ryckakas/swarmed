@@ -23,6 +23,12 @@ notice adds its line under Unreleased.
   it reports, instead of the raw tags. Its other fields and the text exactly as sent are under
   **Details and raw text**, to read and copy. It is still your message, marked as before, and
   nothing in it is acted on; text that is not a whole notification shows as it was.
+- **Your own issues are marked.** In a repository's Issues and on New task, an issue assigned
+  to you says "assigned to you" on its row and one you opened says "by you", in the accent
+  colour, and an issue you opened says "opened by you" at its head. `swarmed issue list` ends
+  each row with the same. Swarmed asks your `gh` for your GitHub login once while it runs, the
+  first time there is an issue to mark; signed out, or without `gh`, no issue is marked and
+  nothing else changes.
 
 ### Changed
 

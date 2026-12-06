@@ -262,6 +262,10 @@ export interface Issue {
     author: string;
     /** When it last changed, as GitHub writes it. */
     updated_at: string;
+    /** Whether it is assigned to the user; false while `gh` does not say who they are. */
+    assigned_to_me: boolean;
+    /** Whether the user opened it; false while `gh` does not say who they are. */
+    opened_by_me: boolean;
 }
 
 /** One comment on an issue. */

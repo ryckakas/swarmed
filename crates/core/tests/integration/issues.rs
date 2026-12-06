@@ -1,25 +1,30 @@
 //! A repository's GitHub issues, with a stand-in for the user's `gh`: listed with the filters
-//! and read whole, an empty list that says why when they cannot be asked for, a task that
-//! records the issue it is for, and pull request text that closes it.
+//! and read whole, the user's own marked by their login, an empty list that says why when they
+//! cannot be asked for, a task that records the issue it is for, and pull request text that
+//! closes it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use swarmed_core::agent::{FakeBackend, Namer, Naming};
 use swarmed_core::{
-    CHATS, Core, Error, IssueFilter, IssueState, IssueWho, NewTaskOptions, SessionOptions, hooks,
+    CHATS, Core, Error, Issue, IssueFilter, IssueState, IssueWho, NewTaskOptions, SessionOptions,
+    hooks,
 };
 
 use crate::common::{self, fixture};
 
 /// A `gh` that answers from files beside it and notes every call in `asked`. A file called
-/// `refusal` holds what it says instead, failing.
+/// `refusal` holds what it says instead, failing. Without a file called `login`, it is signed
+/// out for `gh api user`.
 const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 echo "$*" >> "$here/asked"
 if [ -f "$here/refusal" ]; then cat "$here/refusal" >&2; exit 1; fi
 case "$*" in
   "issue list "*) cat "$here/list.json" ;;
+  "api user --jq .login")
+    if [ -f "$here/login" ]; then cat "$here/login"; else echo "HTTP 401: Bad credentials" >&2; exit 1; fi ;;
   "issue view "*)
     file="$here/issue-$3.json"
     if [ -f "$file" ]; then cat "$file"; else echo "GraphQL: Could not resolve to an issue or pull request with the number of $3. (repository.issue)" >&2; exit 1; fi ;;
@@ -42,6 +47,10 @@ const ISSUE_12: &str = r#"{"number": 12, "title": "Login loops", "state": "CLOSE
     "assignees": [{"login": "ada"}], "author": {"login": "bob"},
     "body": "It loops.", "comments": [{"author": {"login": "ada"}, "body": "Same.",
     "createdAt": "2026-11-02T09:00:00Z"}]}"#;
+
+const ISSUE_14: &str = r#"{"number": 14, "title": "Dark mode", "state": "OPEN",
+    "url": "https://github.com/o/r/issues/14", "updatedAt": "2026-11-23T10:00:00Z",
+    "labels": [], "assignees": [], "author": {"login": "ada"}}"#;
 
 struct Gh {
     tools: PathBuf,
@@ -112,9 +121,11 @@ async fn issues_are_listed_with_the_filters_and_read_whole() {
     assert_eq!(numbers, [14, 12], "the latest changed first");
     assert_eq!(listed.issues[1].assignees, ["ada"]);
     let asked = gh.asked();
-    assert_eq!(asked.len(), 1);
+    // And the user's login, to mark their own, which this `gh` signed out does not give.
+    assert_eq!(asked.len(), 2, "{asked:?}");
     assert!(asked[0].starts_with("issue list --json "), "{asked:?}");
     assert!(asked[0].ends_with(" --state open --limit 50"), "{asked:?}");
+    assert_eq!(asked[1], "api user --jq .login");
 
     let mine = IssueFilter {
         who: IssueWho::Authored,
@@ -140,6 +151,62 @@ async fn issues_are_listed_with_the_filters_and_read_whole() {
         matches!(&missing, Err(Error::Issue(why)) if why.contains("Could not resolve to an issue")),
         "{missing:?}"
     );
+}
+
+#[tokio::test]
+async fn the_users_own_issues_are_marked_by_their_login() {
+    let (gh, core, _fx) = scene().await;
+    let marks = |issues: &[Issue]| -> Vec<(u64, bool, bool)> {
+        let mark = |issue: &Issue| (issue.number, issue.assigned_to_me, issue.opened_by_me);
+        issues.iter().map(mark).collect()
+    };
+    // An empty list has nothing to mark: the login is not asked for.
+    gh.says("list.json", "[]");
+    let listed = core
+        .project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    assert_eq!(listed.issues, Vec::new());
+    assert_eq!(gh.asked().len(), 1);
+
+    // Signed out of `gh api user`: no issue is the user's, and nothing fails.
+    gh.says("list.json", LIST);
+    let listed = core
+        .project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    assert_eq!(
+        marks(&listed.issues),
+        [(14, false, false), (12, false, false)]
+    );
+    gh.asked();
+
+    // Signed in, with the login in another case than GitHub's lists write it.
+    gh.says("login", "Ada\n");
+    let listed = core
+        .project_issues("demo", &IssueFilter::default())
+        .await
+        .expect("lists");
+    assert_eq!(
+        marks(&listed.issues),
+        [(14, false, true), (12, true, false)]
+    );
+    let detail = core.project_issue("demo", 12).await.expect("reads");
+    assert!(detail.issue.assigned_to_me && !detail.issue.opened_by_me);
+    gh.says("issue-14.json", ISSUE_14);
+    let for_issue = NewTaskOptions {
+        issue: Some(14),
+        ..NewTaskOptions::default()
+    };
+    core.task_new("demo", "dark", for_issue, &hooks::discard)
+        .await
+        .expect("makes the task");
+    let issue = core.task_issue("demo", "dark").await.expect("reads");
+    assert!(issue.expect("has one").opened_by_me);
+    // The login was asked for once, and kept.
+    let asked = gh.asked();
+    let logins = asked.iter().filter(|line| line.starts_with("api user"));
+    assert_eq!(logins.count(), 1, "{asked:?}");
 }
 
 #[tokio::test]
