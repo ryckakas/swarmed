@@ -11,13 +11,21 @@
 // still busy is skipped and counted as missed, and a one-off more than a day late is missed,
 // not sent: the core decides both, and the row says so.
 //
+// The core says why a schedule or a watch is paused, how a run went and where it goes in words,
+// and as kinds and parts beside them (#641). The window reads the kinds, never the words: it
+// colours a run by how it went (`runTone`), words a pause in the user's style where the kind
+// says it all (`whyPaused`), and offers to reopen a session whose closing paused one
+// (`sessionToReopen`). How late a run went, and what stopped a start, are in the words alone.
+//
 // A message a schedule sent carries `scheduled` (`AgentEvent`'s `user_message`): the transcript
 // says so over it (`scheduledSaid`), ↑ in the message box passes over it, as the user did not
 // type it, and it wakes no snoozed session.
 
 import type {
     NewSchedule,
+    PausedKind,
     Project,
+    RunKind,
     Schedule,
     Scheduled,
     ScheduleRule,
@@ -26,6 +34,7 @@ import type {
     Weekday,
 } from "./api/types";
 import { repositoriesOf } from "./chats";
+import type { PillTone } from "./components/Pill";
 import { fieldTime, timeOfField } from "./snooze";
 import { type Words, wordsFor } from "./wording";
 
@@ -162,6 +171,63 @@ export function lastSaid(schedule: Schedule, now: Date): string | null {
  */
 export function pausable(schedule: Schedule): boolean {
     return schedule.paused !== null || schedule.next_at !== null;
+}
+
+/**
+ * What a run looks like by how it went, as its kind says: moss went, busy waits its turn, sand
+ * was passed over or missed, clay did not go; none for a kind a newer Swarmed knows, and before
+ * the first run.
+ */
+export function runTone(kind: RunKind | null): PillTone | undefined {
+    return kind === null ? undefined : RUN_TONES[kind];
+}
+
+const RUN_TONES: Record<RunKind, PillTone | undefined> = {
+    sent: "moss",
+    started_session: "moss",
+    started_task: "moss",
+    queued: "busy",
+    skipped: "sand",
+    missed: "sand",
+    passed_over: "sand",
+    no_room: "sand",
+    not_sent: "clay",
+    failed: "clay",
+    other: undefined,
+};
+
+/**
+ * Why a schedule or a watch is paused, in the user's style: from its kind where that says it
+ * all, the core's words (`why`) where they say more, what stopped a start or how many runs a
+ * limit allows, or where the kind is a newer Swarmed's. In the plain style, the core's words.
+ */
+export function whyPaused(kind: PausedKind | null, why: string, words: Words): string {
+    switch (kind) {
+        case "by_you":
+            return "Paused by you";
+        case "session_closed":
+            return `Its ${words.session} is closed`;
+        case "session_gone":
+            return `Its ${words.session} is gone`;
+        case "task_removed":
+            return `Its ${words.terms.task} was removed`;
+        case "repository_gone":
+            return `Its ${words.terms.repository} is gone`;
+        default:
+            return why;
+    }
+}
+
+/**
+ * The session to reopen for a schedule or a watch paused because that session was closed, so
+ * that it can go again; `null` for any other pause, and for one that runs.
+ */
+export function sessionToReopen(paused: {
+    paused_kind: PausedKind | null;
+    target: ScheduleTarget;
+}): number | null {
+    const { paused_kind: kind, target } = paused;
+    return kind === "session_closed" && target.kind === "session" ? target.session_id : null;
 }
 
 /** How many runs a schedule missed, in words; `null` for none. */

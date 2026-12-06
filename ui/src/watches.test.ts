@@ -39,7 +39,9 @@ function watch(change: Partial<Watch> = {}): Watch {
         target: { kind: "new_task", project_id: 2, start: START },
         per_hour: 3,
         where: "A new task in bonsai-lint",
+        target_parts: { session_title: null, repository: "bonsai-lint", task: null },
         paused: null,
+        paused_kind: null,
         looked_at: null,
         look: null,
         started: [],
@@ -99,6 +101,7 @@ describe("what a watch looks for and did, in words", () => {
             title: "Add notes",
             url: "https://github.com/o/r/pull/7",
             went: "Started task pull-7",
+            went_kind: "started_task" as const,
             session_id: 3,
             task_id: 9,
         };

@@ -26,16 +26,16 @@ use std::time::Duration;
 use super::filling::filled;
 use super::items::{self, Item, LISTED, Mark};
 use super::rows::{Kept, Taken, Taking};
-use super::{AT_LIMIT, LOOK_EVERY, Watch, WatchFor, WatchRun, Watched, WatchedKind};
+use super::{LOOK_EVERY, Watch, WatchFor, WatchRun, Watched, WatchedKind};
 use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::agent_setup::find_program;
 use crate::error::Result;
 use crate::merging::gh_words;
 use crate::pulls::{GhFailed, ask_gh};
-use crate::schedules::{Blocked, NewTaskPlan, Went, lowered};
+use crate::schedules::{Blocked, NewTaskPlan, Pause, Ran, Went, lowered};
 use crate::sessions::{Origin, SessionOptions};
-use crate::{Core, ScheduleTarget, lock, pull_wait};
+use crate::{Core, RunKind, ScheduleTarget, lock, pull_wait};
 
 /// What a look that found `gh` missing says.
 const NO_GH: &str = "the GitHub CLI `gh` is not installed: https://cli.github.com";
@@ -221,14 +221,15 @@ fn watched_of(watch: i64, item: &Item) -> Watched {
 }
 
 /// What is kept of what starting `item` came to: `went`, now, with no session or task.
-fn run_of(item: &Item, went: &str) -> WatchRun {
+fn run_of(item: &Item, went: &Ran) -> WatchRun {
     WatchRun {
         at: seconds_now(),
         kind: item.kind,
         number: item.number,
         title: item.title.chars().take(TITLE_CHARS).collect(),
         url: item.url.clone(),
-        went: went.to_string(),
+        went: went.said.clone(),
+        went_kind: went.kind,
         session_id: None,
         task_id: None,
     }
@@ -285,8 +286,8 @@ impl Core {
         let watch = &kept.watch;
         match self.blocked(&watch.target) {
             Blocked::Waits => return Ok(false),
-            Blocked::Pause(why) => {
-                self.watch_paused_for(watch.id, &why)?;
+            Blocked::Pause(pause) => {
+                self.watch_paused_for(watch.id, &pause)?;
                 return Ok(true);
             }
             Blocked::No => {}
@@ -340,6 +341,7 @@ impl Core {
                 title: String::new(),
                 url: String::new(),
                 went: more_than_listed(),
+                went_kind: RunKind::PassedOver,
                 session_id: None,
                 task_id: None,
             };
@@ -458,9 +460,9 @@ impl Core {
         let said = capitalised(&item.kind.said(item.number));
         let since = seconds_now() - HOUR;
         if self.store().watch_runs_since(id, since)? >= per_hour {
-            let why = format!("{AT_LIMIT} {per_hour} runs an hour");
-            self.watch_paused_for(id, &why)?;
-            return Ok((left_at_limit(&said, more, &why), true));
+            let pause = Pause::at_limit(per_hour);
+            self.watch_paused_for(id, &pause)?;
+            return Ok((left_at_limit(&said, more, &pause.why), true));
         }
         let outcome = self.watch_start(starting, item).await?;
         Ok(outcome.said(&said))
@@ -486,7 +488,8 @@ impl Core {
         if let ScheduleTarget::NewTask { project_id, .. } = &taken.target
             && let Err(error) = self.room_for_a_task(*project_id, &starting.tasks)
         {
-            self.store().watch_ran(id, &run_of(item, NO_ROOM), false)?;
+            let refused = Ran::new(RunKind::NoRoom, NO_ROOM);
+            self.store().watch_ran(id, &run_of(item, &refused), false)?;
             return Ok(Outcome::Refused(error.to_string()));
         }
         let went = match &taken.target {
@@ -519,21 +522,21 @@ impl Core {
     /// Keeps what starting `item` for watch `id` came to, pausing the watch when its new
     /// session could not start.
     fn watch_ran(&self, id: i64, item: &Item, went: &Result<Went>) -> Result<Outcome> {
-        let (said, session, task) = match went {
-            Ok(went) => (went.said(None), went.session(), went.task()),
-            Err(error) => (format!("Failed: {error}"), None, None),
+        let (ran, session, task) = match went {
+            Ok(went) => (went.ran(None), went.session(), went.task()),
+            Err(error) => (Ran::failed(error), None, None),
         };
         let run = WatchRun {
             session_id: session,
             task_id: task,
-            ..run_of(item, &said)
+            ..run_of(item, &ran)
         };
         self.store().watch_ran(id, &run, true)?;
-        if let Ok(Went::Paused(why)) = went {
-            self.watch_paused_for(id, why)?;
-            return Ok(Outcome::Paused(lowered(why)));
+        if let Ok(Went::Paused(pause)) = went {
+            self.watch_paused_for(id, pause)?;
+            return Ok(Outcome::Paused(lowered(&pause.why)));
         }
-        Ok(Outcome::Went(said))
+        Ok(Outcome::Went(ran.said))
     }
 
     /// The pull request branch a new task for `item` checks out, and what its prompt says
@@ -563,13 +566,15 @@ impl Core {
         (Some(item.branch.clone()), None)
     }
 
-    /// Pauses watch `id` for `why`, telling the user once: when this is the pause that paused
-    /// it.
-    fn watch_paused_for(&self, id: i64, why: &str) -> Result<()> {
-        if self.store().watch_pause_if_running(id, why)? {
-            let why = why.to_string();
-            self.live
-                .publish_apart(AgentEvent::WatchPaused { watch: id, why });
+    /// Pauses watch `id` as `pause` says, telling the user once: when this is the pause that
+    /// paused it.
+    fn watch_paused_for(&self, id: i64, pause: &Pause) -> Result<()> {
+        if self.store().watch_pause_if_running(id, pause)? {
+            self.live.publish_apart(AgentEvent::WatchPaused {
+                watch: id,
+                why: pause.why.clone(),
+                kind: pause.kind,
+            });
         }
         self.watches_changed();
         Ok(())
@@ -614,6 +619,9 @@ mod tests {
             "Issue #1: sent; 2 failed run(s) on tasks' branches passed over"
         );
         assert_eq!(look_said(TOOK_STOCK, &[]), TOOK_STOCK);
+        // What is kept of what a look started says its kind in its words too.
+        assert_eq!(RunKind::of_words(NO_ROOM), RunKind::NoRoom);
+        assert_eq!(RunKind::of_words(&more_than_listed()), RunKind::PassedOver);
         assert_eq!(
             named(&Item::issue_for_tests(12, "Loops", "", "")).0,
             "issue-12"

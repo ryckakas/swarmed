@@ -10,6 +10,7 @@ import type {
     Guide,
     Project,
     SessionEvent,
+    Style,
 } from "./api/types";
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
@@ -1858,15 +1859,40 @@ describe("schedules", () => {
         expect(useStore.getState().schedules).toEqual(list.slice(1));
     });
 
-    it("say on the problem line that one was paused, and why", async () => {
+    /** Connects, in `style`, with nothing on the problem line; what hears, and the way back. */
+    async function heardIn(style: Style) {
         const { api, hear } = listening();
         const disconnect = connect(api);
         await settle();
-        useStore.setState({ problem: null });
-        hear(published(0, { type: "schedule_paused", schedule: 3, why: "Its session is closed" }));
+        const settings = useStore.getState().settings;
+        if (settings === null) {
+            throw new Error("the settings were read");
+        }
+        useStore.setState({ problem: null, settings: { ...settings, style } });
+        return {
+            hear,
+            done: () => {
+                useStore.setState({ settings });
+                disconnect();
+            },
+        };
+    }
+
+    it("say on the problem line that one was paused, and why", async () => {
+        const { hear, done } = await heardIn("plain");
+        const why = "Its session is closed";
+        hear(published(0, { type: "schedule_paused", schedule: 3, why, kind: "session_closed" }));
         expect(useStore.getState().problem).toBe("A schedule was paused: Its session is closed.");
         expect(useStore.getState().events[0]).toBeUndefined();
-        disconnect();
+        done();
+    });
+
+    it("say why one was paused in the user's style, as its kind says", async () => {
+        const { hear, done } = await heardIn("colony");
+        const why = "Its session is closed";
+        hear(published(0, { type: "watch_paused", watch: 2, why, kind: "session_closed" }));
+        expect(useStore.getState().problem).toBe("A watch was paused: Its spawn is closed.");
+        done();
     });
 });
 

@@ -41,7 +41,12 @@ import {
     sampleSupervision,
     sampleSupervisionChosen,
 } from "./mockRoles";
-import { MockSchedules, type ScheduleHost, schedulesApi } from "./mockSchedules";
+import {
+    MockSchedules,
+    SAMPLE_CLOSED_SESSION,
+    type ScheduleHost,
+    schedulesApi,
+} from "./mockSchedules";
 import { mockCheck } from "./mockScreenshot";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
@@ -2773,6 +2778,13 @@ class MockAgent {
         const sleeper = this.openSession(SAMPLE_SNOOZED);
         if (sleeper) {
             sleeper.snoozed_until = Math.floor(Date.now() / 1000) + SAMPLE_SNOOZE_SECONDS;
+        }
+        // The session the sample's paused schedule goes into, closed: Reopen puts it back.
+        const { id, taskId, title } = SAMPLE_CLOSED_SESSION;
+        this.closedSessions.set(taskId, [session(id, taskId, title, "idle")]);
+        const home = this.tasks().find((task) => task.id === taskId);
+        if (home) {
+            home.closed = this.closed(taskId).length;
         }
     }
 

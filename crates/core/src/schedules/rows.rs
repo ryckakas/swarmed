@@ -7,10 +7,17 @@
 //! that came first, leave nothing to take. The take returns the prompt, rule and place as the
 //! row holds them at that moment, and that is what is sent: an edit racing a run sends the old
 //! schedule or the new one, never the old prompt to the new place.
+//!
+//! Why it is paused and how its last run went are written as words and as kinds in the same
+//! statement, and the kinds read as `kinds.rs` says: from the words where an older Swarmed left
+//! none, or left one the words contradict.
 
 use rusqlite::{OptionalExtension, Row, params};
 
-use super::{NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup};
+use super::kinds::{Pause, PausedKind, Ran, RunKind, kind_read};
+use super::{
+    NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup, TargetParts,
+};
 use crate::agent::AgentEvent;
 use crate::error::Result;
 use crate::sessions::event_from_json;
@@ -32,7 +39,7 @@ pub(super) struct Taken<'a> {
     /// When it came due and was taken.
     pub(super) at: i64,
     /// How the run went, if that is known already: missed or skipped.
-    pub(super) last: Option<&'a str>,
+    pub(super) last: Option<&'a Ran>,
     /// How many runs it missed with this one.
     pub(super) missed: u32,
 }
@@ -66,7 +73,7 @@ pub(super) enum Took {
 
 const SCHEDULE_SELECT: &str = "SELECT id, prompt, rule, session_id, task_id, project_id, start, \
                                next_at, asked_at, paused, last_at, last, last_session, missed, \
-                               created_at FROM schedules";
+                               created_at, paused_kind, last_kind FROM schedules";
 
 /// What a take returns of the row it took.
 const TOOK: &str = "RETURNING prompt, rule, session_id, task_id, project_id, start";
@@ -119,16 +126,35 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
     let (Some(rule), Some(target)) = (rule, target) else {
         return Ok(None);
     };
+    let paused: Option<String> = row.get(9)?;
+    let paused_kind: Option<String> = row.get(15)?;
+    let paused_kind = paused.as_deref().map(|words| {
+        let kept = paused_kind.as_deref();
+        kind_read(kept, words, PausedKind::named, PausedKind::of_words)
+    });
+    let last: Option<String> = row.get(11)?;
+    let last_kind: Option<String> = row.get(16)?;
+    let last_kind = last.as_deref().map(|words| {
+        kind_read(
+            last_kind.as_deref(),
+            words,
+            RunKind::named,
+            RunKind::of_words,
+        )
+    });
     let schedule = Schedule {
         id: row.get(0)?,
         prompt: row.get(1)?,
         rule,
         target,
         place: String::new(),
+        target_parts: TargetParts::default(),
         next_at: row.get(7)?,
-        paused: row.get(9)?,
+        paused,
+        paused_kind,
         last_at: row.get(10)?,
-        last: row.get(11)?,
+        last,
+        last_kind,
         last_session: row.get(12)?,
         missed: u32::try_from(row.get::<_, i64>(13)?).unwrap_or(u32::MAX),
         created_at: row.get(14)?,
@@ -150,6 +176,13 @@ fn took_from_row(row: &Row<'_>) -> rusqlite::Result<Took> {
             target,
         }),
         _ => Took::Unreadable,
+    })
+}
+
+/// The columns a pause is kept in: its words and its kind's name; none for no pause.
+fn pause_columns(pause: Option<&Pause>) -> (Option<&str>, Option<&'static str>) {
+    pause.map_or((None, None), |pause| {
+        (Some(pause.why.as_str()), Some(pause.kind.name()))
     })
 }
 
@@ -227,7 +260,8 @@ impl Store {
             "UPDATE schedules SET prompt = ?2, rule = ?3, session_id = ?4, task_id = ?5, \
              project_id = ?6, start = ?7, \
              next_at = CASE WHEN paused IS NULL OR ?9 THEN ?8 ELSE NULL END, \
-             paused = CASE WHEN ?9 THEN NULL ELSE paused END WHERE id = ?1",
+             paused = CASE WHEN ?9 THEN NULL ELSE paused END, \
+             paused_kind = CASE WHEN ?9 THEN NULL ELSE paused_kind END WHERE id = ?1",
             params![
                 id,
                 new.prompt,
@@ -243,71 +277,93 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Pauses schedule `id` for `paused`, or with `None` lets it run from `next_at`.
+    /// Pauses schedule `id` as `paused` says, or with `None` lets it run from `next_at`.
     pub(super) fn schedule_set_paused(
         &self,
         id: i64,
-        paused: Option<&str>,
+        paused: Option<&Pause>,
         next_at: Option<i64>,
     ) -> Result<()> {
+        let (why, kind) = pause_columns(paused);
         self.conn.execute(
-            "UPDATE schedules SET paused = ?2, next_at = ?3 WHERE id = ?1",
-            params![id, paused, next_at],
+            "UPDATE schedules SET paused = ?2, paused_kind = ?3, next_at = ?4 WHERE id = ?1",
+            params![id, why, kind, next_at],
         )?;
         Ok(())
     }
 
     /// Takes the pause off schedule `id`, a one-off resumed more than a day past its time, and
     /// counts it as missed, at `at`, as `last` says.
-    pub(super) fn schedule_missed_on_resume(&self, id: i64, at: i64, last: &str) -> Result<()> {
+    pub(super) fn schedule_missed_on_resume(&self, id: i64, at: i64, last: &Ran) -> Result<()> {
         self.conn.execute(
-            "UPDATE schedules SET paused = NULL, next_at = NULL, last_at = ?2, last = ?3, \
-             missed = missed + 1 WHERE id = ?1",
-            params![id, at, last],
+            "UPDATE schedules SET paused = NULL, paused_kind = NULL, next_at = NULL, \
+             last_at = ?2, last = ?3, last_kind = ?4, missed = missed + 1 WHERE id = ?1",
+            params![id, at, last.said, last.kind.name()],
         )?;
         Ok(())
     }
 
-    /// Pauses schedule `id` for `why` if it runs, and says whether it did: one paused already
-    /// is left, so that the user is told once.
-    pub(super) fn schedule_pause_if_running(&self, id: i64, why: &str) -> Result<bool> {
+    /// Pauses schedule `id` as `pause` says if it runs, and says whether it did: one paused
+    /// already is left, so that the user is told once.
+    pub(super) fn schedule_pause_if_running(&self, id: i64, pause: &Pause) -> Result<bool> {
         let changed = self.conn.execute(
-            "UPDATE schedules SET paused = ?2, next_at = NULL WHERE id = ?1 AND paused IS NULL",
-            params![id, why],
+            "UPDATE schedules SET paused = ?2, paused_kind = ?3, next_at = NULL \
+             WHERE id = ?1 AND paused IS NULL",
+            params![id, pause.why, pause.kind.name()],
         )?;
         Ok(changed > 0)
     }
 
-    /// Pauses schedule `id` for `why` in place of its run due at `due`, which is not taken,
-    /// writing `last` as of `at`; says whether it did. One whose row moved on is left.
+    /// Pauses schedule `id` as `pause` says in place of its run due at `due`, which is not
+    /// taken, writing `last` as of `at`; says whether it did. One whose row moved on is left.
     pub(super) fn schedule_pause_due(
         &self,
         id: i64,
         due: i64,
-        why: &str,
-        (at, last): (i64, &str),
+        pause: &Pause,
+        (at, last): (i64, &Ran),
     ) -> Result<bool> {
         let changed = self.conn.execute(
-            "UPDATE schedules SET paused = ?3, next_at = NULL, last_at = ?4, last = ?5 \
-             WHERE id = ?1 AND next_at = ?2 AND paused IS NULL",
-            params![id, due, why, at, last],
+            "UPDATE schedules SET paused = ?3, paused_kind = ?4, next_at = NULL, last_at = ?5, \
+             last = ?6, last_kind = ?7 WHERE id = ?1 AND next_at = ?2 AND paused IS NULL",
+            params![
+                id,
+                due,
+                pause.why,
+                pause.kind.name(),
+                at,
+                last.said,
+                last.kind.name()
+            ],
         )?;
         Ok(changed > 0)
     }
 
-    /// Drops the run the user asked for at `asked` off schedule `id` and pauses it for `why`,
-    /// unless it is paused already, writing `last` as of `at`; says whether it was still asked.
+    /// Drops the run the user asked for at `asked` off schedule `id` and pauses it as `pause`
+    /// says, unless it is paused already, writing `last` as of `at`; says whether it was still
+    /// asked.
     pub(super) fn schedule_pause_asked(
         &self,
         id: i64,
         asked: i64,
-        why: &str,
-        (at, last): (i64, &str),
+        pause: &Pause,
+        (at, last): (i64, &Ran),
     ) -> Result<bool> {
+        // Every expression reads the row as it was: a pause there already stays, kind and all.
         let changed = self.conn.execute(
-            "UPDATE schedules SET asked_at = NULL, paused = COALESCE(paused, ?3), \
-             next_at = NULL, last_at = ?4, last = ?5 WHERE id = ?1 AND asked_at = ?2",
-            params![id, asked, why, at, last],
+            "UPDATE schedules SET asked_at = NULL, \
+             paused_kind = CASE WHEN paused IS NULL THEN ?4 ELSE paused_kind END, \
+             paused = COALESCE(paused, ?3), next_at = NULL, last_at = ?5, last = ?6, \
+             last_kind = ?7 WHERE id = ?1 AND asked_at = ?2",
+            params![
+                id,
+                asked,
+                pause.why,
+                pause.kind.name(),
+                at,
+                last.said,
+                last.kind.name()
+            ],
         )?;
         Ok(changed > 0)
     }
@@ -331,9 +387,12 @@ impl Store {
     ) -> Result<Took> {
         let sql = format!(
             "UPDATE schedules SET next_at = ?3, last_at = ?4, last = COALESCE(?5, last), \
-             missed = missed + ?6 WHERE id = ?1 AND next_at = ?2 AND paused IS NULL {TOOK}"
+             last_kind = COALESCE(?6, last_kind), missed = missed + ?7 \
+             WHERE id = ?1 AND next_at = ?2 AND paused IS NULL {TOOK}"
         );
-        let values = params![id, due, taken.next, taken.at, taken.last, taken.missed];
+        let last = taken.last.map(|last| last.said.as_str());
+        let kind = taken.last.map(|last| last.kind.name());
+        let values = params![id, due, taken.next, taken.at, last, kind, taken.missed];
         let took = self
             .conn
             .query_row(&sql, values, took_from_row)
@@ -366,11 +425,11 @@ impl Store {
     }
 
     /// Writes how schedule `id`'s run went, and the session it went to or started.
-    pub(super) fn schedule_ran(&self, id: i64, last: &str, session: Option<i64>) -> Result<()> {
+    pub(super) fn schedule_ran(&self, id: i64, last: &Ran, session: Option<i64>) -> Result<()> {
         self.conn.execute(
-            "UPDATE schedules SET last = ?2, last_session = COALESCE(?3, last_session) \
-             WHERE id = ?1",
-            params![id, last, session],
+            "UPDATE schedules SET last = ?2, last_kind = ?3, \
+             last_session = COALESCE(?4, last_session) WHERE id = ?1",
+            params![id, last.said, last.kind.name(), session],
         )?;
         Ok(())
     }
@@ -500,7 +559,7 @@ mod tests {
     fn a_pause_or_an_edit_that_came_first_leaves_the_run() {
         let (_dir, store, id) = with_a_schedule(1_000);
         store
-            .schedule_set_paused(id, Some("Paused by you"), None)
+            .schedule_set_paused(id, Some(&Pause::of(PausedKind::ByYou)), None)
             .expect("pauses");
         let paused = store.schedule_take_if_due(id, 1_000, &taken(4_600));
         assert_eq!(paused.expect("looks"), Took::Left);
@@ -556,7 +615,7 @@ mod tests {
     fn an_edit_that_moves_it_elsewhere_takes_a_pause_off_and_one_by_you_stays() {
         let (_dir, store, id) = with_a_schedule(1_000);
         store
-            .schedule_set_paused(id, Some("Its session is closed"), None)
+            .schedule_set_paused(id, Some(&Pause::of(PausedKind::SessionClosed)), None)
             .expect("pauses");
         let kept = store.schedule_kept(id).expect("reads").expect("there");
         let new = NewSchedule {
@@ -572,14 +631,74 @@ mod tests {
             row.schedule.paused.as_deref(),
             Some("Its session is closed")
         );
+        assert_eq!(row.schedule.paused_kind, Some(PausedKind::SessionClosed));
         assert_eq!(row.schedule.next_at, None);
         store
             .schedule_update(id, &new, Some(5_000), true)
             .expect("edits");
         let row = store.schedule_kept(id).expect("reads").expect("there");
         assert_eq!(
-            (row.schedule.paused, row.schedule.next_at),
-            (None, Some(5_000))
+            (
+                row.schedule.paused,
+                row.schedule.paused_kind,
+                row.schedule.next_at
+            ),
+            (None, None, Some(5_000))
         );
+    }
+
+    #[test]
+    fn a_row_an_older_swarmed_wrote_has_its_kinds_read_from_its_words() {
+        let (_dir, store, id) = with_a_schedule(1_000);
+        let kinds = |store: &Store| {
+            let row = store.schedule_kept(id).expect("reads").expect("there");
+            (row.schedule.paused_kind, row.schedule.last_kind)
+        };
+        assert_eq!(kinds(&store), (None, None), "none before a pause or a run");
+        // As an older Swarmed writes them: words alone.
+        store
+            .conn
+            .execute(
+                "UPDATE schedules SET paused = 'Its task was removed', \
+                 last = 'Started session 4, 2 h late' WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        assert_eq!(
+            kinds(&store),
+            (Some(PausedKind::TaskRemoved), Some(RunKind::StartedSession))
+        );
+        // Written here, with their kinds.
+        store
+            .schedule_set_paused(id, Some(&Pause::of(PausedKind::SessionClosed)), None)
+            .expect("pauses");
+        store
+            .schedule_ran(id, &Ran::failed(&"no such agent"), None)
+            .expect("writes");
+        assert_eq!(
+            kinds(&store),
+            (Some(PausedKind::SessionClosed), Some(RunKind::Failed))
+        );
+        // An older Swarmed writes new words over them, and leaves the kinds as they were.
+        store
+            .conn
+            .execute(
+                "UPDATE schedules SET paused = 'Paused by you', last = 'Sent' WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        assert_eq!(
+            kinds(&store),
+            (Some(PausedKind::ByYou), Some(RunKind::Sent))
+        );
+        // A newer Swarmed's words, which this one does not know, with a kind it does.
+        store
+            .conn
+            .execute(
+                "UPDATE schedules SET last = 'Echoed', last_kind = 'queued' WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        assert_eq!(kinds(&store).1, Some(RunKind::Queued));
     }
 }

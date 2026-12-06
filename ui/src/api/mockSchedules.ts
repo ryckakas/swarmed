@@ -4,13 +4,16 @@ import type { Api } from "./client";
 import type {
     AgentEvent,
     NewSchedule,
+    PausedKind,
     Project,
     QueuedMessage,
+    RunKind,
     Schedule,
     Scheduled,
     ScheduleRule,
     ScheduleTarget,
     SessionSetup,
+    TargetParts,
 } from "./types";
 
 // The sample's schedules, kept and fired as the core does it (`schedules.rs`): each has a timer
@@ -21,7 +24,8 @@ import type {
 // gone, or whose new session cannot start, is paused and told as `schedule_paused`, its run not
 // used up: a one-off resumed after its time goes then, up to a day late. Every change, and
 // every run, is told on session 0 as `config_changed` of kind `schedule`. What the core refuses
-// is refused here too, with its words.
+// is refused here too, with its words. Why one is paused and how its last run went are kept as
+// words and as kinds together, and where it goes as words and in parts, as the core keeps them.
 
 /** What the schedules need of the sample agent. */
 export interface ScheduleHost {
@@ -54,31 +58,66 @@ const DAY = 24 * HOUR;
 /** How late a run may be and still count as on time, in seconds, as the core's `GRACE`. */
 const GRACE = 10 * 60;
 
-const PAUSED_BY_YOU = "Paused by you";
-const SESSION_CLOSED = "Its session is closed";
+/** The pauses that say no more than their kind, in the core's words (`schedules/kinds.rs`). */
+const PAUSED_WORDS = {
+    by_you: "Paused by you",
+    session_closed: "Its session is closed",
+    session_gone: "Its session is gone",
+    task_removed: "Its task was removed",
+    repository_gone: "Its repository is gone",
+} as const satisfies Partial<Record<PausedKind, string>>;
+
 const START_FAILED = "It could not start its session";
+
+/** Why a schedule or a watch pauses, as the core says it: its kind, and its words. */
+export interface Pause {
+    kind: PausedKind;
+    why: string;
+}
+
+/** A pause of a kind that says no more than itself, in the core's words. */
+export function pauseOf(kind: keyof typeof PAUSED_WORDS): Pause {
+    return { kind, why: PAUSED_WORDS[kind] };
+}
+
+/** The pauses Swarmed made for a place, which an edit that sends it elsewhere takes off. */
+const FOR_PLACE = new Set<PausedKind>([
+    "session_closed",
+    "session_gone",
+    "task_removed",
+    "repository_gone",
+    "start_failed",
+]);
+
+/** Whether a pause of `kind` was made for a place, as the core's `PausedKind::for_place`. */
+export function pausedForPlace(kind: PausedKind | null): boolean {
+    return kind !== null && FOR_PLACE.has(kind);
+}
 
 /** A new session for a run could not be started; its message says why. */
 class StartFailed extends Error {}
 
-/** How a run that did not go because of `why` went, in words, as the core says it. */
-function notSent(why: string): string {
-    return `Not sent: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
+/** How a run that did not go because of `why` went, as the core says it. */
+function notSent(why: string): { last: string; last_kind: RunKind } {
+    return {
+        last: `Not sent: ${why.charAt(0).toLowerCase()}${why.slice(1)}`,
+        last_kind: "not_sent",
+    };
 }
 
 /** Why a run into `target` cannot go, as the core says it; `null` if it can. */
-function blockedBy(target: ScheduleTarget, host: ScheduleHost): string | null {
+function blockedBy(target: ScheduleTarget, host: ScheduleHost): Pause | null {
     if (target.kind === "session") {
         const state = host.sessionState(target.session_id);
         if (state === "open") {
             return null;
         }
-        return state === "closed" ? SESSION_CLOSED : "Its session is gone";
+        return pauseOf(state === "closed" ? "session_closed" : "session_gone");
     }
     if (targetRefusal(target, host) === null) {
         return null;
     }
-    return target.kind === "new_session" ? "Its task was removed" : "Its repository is gone";
+    return pauseOf(target.kind === "new_session" ? "task_removed" : "repository_gone");
 }
 
 /** How long after Run now the run goes: within seconds, as the core's clock looks. */
@@ -180,6 +219,38 @@ function targetRefusal(target: ScheduleTarget, host: ScheduleHost): string | nul
     return found ? null : `repository ${target.project_id} not found`;
 }
 
+/** Where a schedule or a watch goes, in words and in parts, as the core says it. */
+export function placeOf(
+    target: ScheduleTarget,
+    projects: Project[],
+): { where: string; target_parts: TargetParts } {
+    return { where: whereOf(target, projects), target_parts: partsOf(target, projects) };
+}
+
+/** Where a schedule goes, in parts, as the core says it; each `null` where it is gone. */
+function partsOf(target: ScheduleTarget, projects: Project[]): TargetParts {
+    const none: TargetParts = { session_title: null, repository: null, task: null };
+    const tasks = projects.flatMap((project) => project.tasks.map((task) => ({ project, task })));
+    const placed = ({ project, task }: (typeof tasks)[number]): TargetParts => ({
+        ...none,
+        repository: project.chats ? null : project.name,
+        task: task.name,
+    });
+    if (target.kind === "session") {
+        const home = tasks.find(({ task }) =>
+            task.sessions.some((one) => one.id === target.session_id),
+        );
+        const title = home?.task.sessions.find((one) => one.id === target.session_id)?.title;
+        return home ? { ...placed(home), session_title: title || null } : none;
+    }
+    if (target.kind === "new_session") {
+        const home = tasks.find(({ task }) => task.id === target.task_id);
+        return home ? placed(home) : none;
+    }
+    const project = projects.find((one) => one.id === target.project_id);
+    return { ...none, repository: project?.name ?? null };
+}
+
 /** Where a schedule goes, in words, as the core names it. */
 export function whereOf(target: ScheduleTarget, projects: Project[]): string {
     const tasks = projects.flatMap((project) => project.tasks.map((task) => ({ project, task })));
@@ -213,6 +284,13 @@ function lastWorkday(now: Date, time: string): number {
     return atTimeOn(day, time);
 }
 
+/** The session the sample's paused schedule goes into, closed: Reopen puts it back. */
+export const SAMPLE_CLOSED_SESSION = {
+    id: 14,
+    taskId: 6,
+    title: "Draft the release notes",
+} as const;
+
 /**
  * What the sample holds as the window opens: a one-off into "Why does the CSV export drop the
  * VAT column?", due a minute after load; a weekdays one at 09:00 into a new session of
@@ -220,7 +298,16 @@ function lastWorkday(now: Date, time: string): number {
  */
 export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
     const loaded = seconds(now.getTime());
-    const base = { last_at: null, last: null, last_session: null, missed: 0, paused: null };
+    const base = {
+        last_at: null,
+        last: null,
+        last_kind: null,
+        last_session: null,
+        missed: 0,
+        paused: null,
+        paused_kind: null,
+    };
+    const closedSession = pauseOf("session_closed");
     const oneOff: NewSchedule = {
         prompt: "Check whether the CSV export keeps the VAT column now, and say what changed.",
         rule: { kind: "once", at: loaded + SAMPLE_ONE_OFF_SECONDS },
@@ -234,14 +321,14 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
     const closed: NewSchedule = {
         prompt: "Write the release notes for what merged this week.",
         rule: { kind: "daily", time: "18:00" },
-        target: { kind: "session", session_id: 14 },
+        target: { kind: "session", session_id: SAMPLE_CLOSED_SESSION.id },
     };
     return [
         {
             ...base,
             ...oneOff,
             id: 1,
-            where: whereOf(oneOff.target, projects),
+            ...placeOf(oneOff.target, projects),
             next_at: nextAfter(oneOff.rule, loaded),
             created_at: loaded - DAY,
         },
@@ -249,10 +336,11 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
             ...base,
             ...weekdays,
             id: 2,
-            where: whereOf(weekdays.target, projects),
+            ...placeOf(weekdays.target, projects),
             next_at: nextAfter(weekdays.rule, loaded),
             last_at: lastWorkday(now, "09:00"),
             last: "Started session 11",
+            last_kind: "started_session",
             last_session: 11,
             missed: 2,
             created_at: loaded - 30 * DAY,
@@ -261,11 +349,18 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
             ...base,
             ...closed,
             id: 3,
-            where: "Draft the release notes (storefront / dark-mode)",
+            // Its session is closed, and the window's tree holds only those open.
+            where: `${SAMPLE_CLOSED_SESSION.title} (storefront / dark-mode)`,
+            target_parts: {
+                session_title: SAMPLE_CLOSED_SESSION.title,
+                repository: "storefront",
+                task: "dark-mode",
+            },
             next_at: null,
-            paused: SESSION_CLOSED,
+            paused: closedSession.why,
+            paused_kind: closedSession.kind,
             last_at: lastWorkday(now, "18:00"),
-            last: notSent(SESSION_CLOSED),
+            ...notSent(closedSession.why),
             created_at: loaded - 14 * DAY,
         },
     ];
@@ -296,11 +391,13 @@ export class MockSchedules {
         const schedule: Schedule = {
             ...made,
             id: this.nextId++,
-            where: whereOf(made.target, this.host.projects()),
+            ...placeOf(made.target, this.host.projects()),
             next_at: nextAfter(made.rule, now),
             paused: null,
+            paused_kind: null,
             last_at: null,
             last: null,
+            last_kind: null,
             last_session: null,
             missed: 0,
             created_at: now,
@@ -318,11 +415,12 @@ export class MockSchedules {
         const schedule = this.found(id);
         this.refuse(made);
         const moved = JSON.stringify(made.target) !== JSON.stringify(schedule.target);
-        if (moved && schedule.paused !== null && schedule.paused !== PAUSED_BY_YOU) {
+        if (moved && pausedForPlace(schedule.paused_kind)) {
             schedule.paused = null;
+            schedule.paused_kind = null;
         }
         Object.assign(schedule, made, {
-            where: whereOf(made.target, this.host.projects()),
+            ...placeOf(made.target, this.host.projects()),
             next_at: schedule.paused === null ? nextAfter(made.rule, seconds(Date.now())) : null,
         });
         this.arm(schedule);
@@ -337,7 +435,9 @@ export class MockSchedules {
         const schedule = this.found(id);
         const done = schedule.paused === null && schedule.next_at === null;
         if (paused && !done) {
-            schedule.paused = PAUSED_BY_YOU;
+            const byYou = pauseOf("by_you");
+            schedule.paused = byYou.why;
+            schedule.paused_kind = byYou.kind;
             schedule.next_at = null;
         } else if (!paused && schedule.paused !== null) {
             this.resume(schedule);
@@ -360,6 +460,7 @@ export class MockSchedules {
         const now = seconds(Date.now());
         const { rule } = schedule;
         schedule.paused = null;
+        schedule.paused_kind = null;
         if (rule.kind !== "once" || rule.at > now) {
             schedule.next_at = nextAfter(rule, now);
         } else if (now - rule.at <= DAY) {
@@ -369,6 +470,7 @@ export class MockSchedules {
             schedule.missed += 1;
             schedule.last_at = now;
             schedule.last = "Missed: paused for more than a day past its time";
+            schedule.last_kind = "missed";
         }
     }
 
@@ -396,9 +498,9 @@ export class MockSchedules {
         if (!schedule) {
             return;
         }
-        const why = blockedBy(schedule.target, this.host);
-        if (why !== null) {
-            this.pauseFor(schedule, why, schedule.paused === null);
+        const pause = blockedBy(schedule.target, this.host);
+        if (pause !== null) {
+            this.pauseFor(schedule, pause, schedule.paused === null);
             this.changed();
             return;
         }
@@ -469,9 +571,9 @@ export class MockSchedules {
             return;
         }
         // A place closed or gone pauses it before the run is taken: a one-off keeps its time.
-        const why = blockedBy(schedule.target, this.host);
-        if (why !== null) {
-            this.pauseFor(schedule, why, true);
+        const pause = blockedBy(schedule.target, this.host);
+        if (pause !== null) {
+            this.pauseFor(schedule, pause, true);
             this.changed();
             return;
         }
@@ -505,19 +607,24 @@ export class MockSchedules {
         if (!asked && this.stillBusy(schedule)) {
             schedule.missed += 1;
             schedule.last = "Skipped: the previous run is still busy";
+            schedule.last_kind = "skipped";
             return;
         }
         const scheduled: Scheduled = { schedule: schedule.id, due, late: false };
         try {
-            const { last, session } = await this.send(schedule, scheduled);
-            schedule.last = last;
-            schedule.last_session = session;
+            const { last, last_kind, session } = await this.send(schedule, scheduled);
+            Object.assign(schedule, { last, last_kind, last_session: session });
         } catch (error) {
             const why = error instanceof Error ? error.message : String(error);
             if (error instanceof StartFailed) {
-                this.pauseFor(schedule, `${START_FAILED}: ${why}`, true);
+                const startFailed = {
+                    kind: "start_failed",
+                    why: `${START_FAILED}: ${why}`,
+                } as const;
+                this.pauseFor(schedule, startFailed, true);
             } else {
                 schedule.last = `Failed: ${why}`;
+                schedule.last_kind = "failed";
             }
         }
     }
@@ -525,17 +632,21 @@ export class MockSchedules {
     private async send(
         schedule: Schedule,
         scheduled: Scheduled,
-    ): Promise<{ last: string; session: number }> {
+    ): Promise<{ last: string; last_kind: RunKind; session: number }> {
         const { prompt, target } = schedule;
         if (target.kind === "session") {
             const now = this.host.deliver(target.session_id, prompt, scheduled);
-            return { last: now ? "Sent" : "Queued behind a turn", session: target.session_id };
+            return {
+                last: now ? "Sent" : "Queued behind a turn",
+                last_kind: now ? "sent" : "queued",
+                session: target.session_id,
+            };
         }
         const session =
             target.kind === "new_session"
                 ? this.startSession(target.task_id, target.start, prompt, scheduled)
                 : await this.host.startTask(target.project_id, target.start, prompt, scheduled);
-        return { last: `Started session ${session}`, session };
+        return { last: `Started session ${session}`, last_kind: "started_session", session };
     }
 
     /** Starts a run's new session; one that cannot start says so as `StartFailed`. */
@@ -553,16 +664,21 @@ export class MockSchedules {
     }
 
     /**
-     * Pauses a schedule that cannot send, for `why`, and keeps that its run did not go; tells
-     * the windows when `told` says this pause is the one that paused it.
+     * Pauses a schedule that cannot send, as `pause` says, unless it is paused already, and
+     * keeps that its run did not go; tells the windows when `told` says this pause is the one
+     * that paused it.
      */
-    private pauseFor(schedule: Schedule, why: string, told: boolean) {
-        schedule.paused ??= why;
+    private pauseFor(schedule: Schedule, pause: Pause, told: boolean) {
+        if (schedule.paused === null) {
+            schedule.paused = pause.why;
+            schedule.paused_kind = pause.kind;
+        }
         schedule.next_at = null;
         schedule.last_at = seconds(Date.now());
-        schedule.last = notSent(why);
+        Object.assign(schedule, notSent(pause.why));
         if (told) {
-            this.host.announce({ type: "schedule_paused", schedule: schedule.id, why });
+            const { why, kind } = pause;
+            this.host.announce({ type: "schedule_paused", schedule: schedule.id, why, kind });
         }
     }
 }

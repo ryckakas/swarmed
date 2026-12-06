@@ -536,6 +536,9 @@ pub enum AgentEvent {
         schedule: i64,
         /// Why it was paused, in words.
         why: String,
+        /// Why it was paused, as a kind.
+        #[serde(default)]
+        kind: crate::PausedKind,
     },
     /// A watch paused by itself (`watches.rs`): it started as many runs within an hour as it
     /// may, or what it sends into is closed or gone, or its session could not start.
@@ -546,6 +549,9 @@ pub enum AgentEvent {
         watch: i64,
         /// Why it was paused, in words.
         why: String,
+        /// Why it was paused, as a kind.
+        #[serde(default)]
+        kind: crate::PausedKind,
     },
     /// What happened in the session's terminal since the agent's last turn, which the agent was
     /// given along with the user's message. Recorded by the core.

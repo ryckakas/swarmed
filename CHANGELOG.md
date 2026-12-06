@@ -49,6 +49,13 @@ notice adds its line under Unreleased.
   label beside the name. `swarmed prompt` lists, saves (`--label`), moves and removes them, and an
   agent asked to keep a prompt can give it a label too. A prompt saved again or renamed keeps its
   place; a new one goes last.
+- **Schedules and watches show how each run went at a glance, and a closed session is one click
+  from running again.** In Schedules and watches, a schedule's last run and each run a watch
+  started are marked in the colour of how they went: green went, blue waits its turn, sand was
+  skipped or missed, red was not sent or failed. One paused because its session was closed
+  offers **Reopen and resume**, and why one is paused is worded in your chosen style, as is the
+  line that says one was paused. `swarmed schedule list` and `swarmed watch list` say the same
+  as before.
 
 ### Changed
 

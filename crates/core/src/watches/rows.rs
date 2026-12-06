@@ -13,15 +13,19 @@
 //! What a watch started is kept with whether it counts toward its limit for the hour: an item
 //! refused for the repository's stacks, or a note that more appeared than one look reads,
 //! started nothing and does not.
+//!
+//! Why it is paused, and how each run went, are written as words and as kinds together, and
+//! the kinds read as `schedules/kinds.rs` says: from the words where an older Swarmed left
+//! none, or left one the words contradict.
 
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::items::Mark;
 use super::{NewWatch, Watch, WatchFor, WatchRun, WatchedKind};
-use crate::ScheduleTarget;
 use crate::error::Result;
-use crate::schedules::{columns_of, target_of};
+use crate::schedules::{Pause, columns_of, kind_read, target_of};
 use crate::store::Store;
+use crate::{PausedKind, RunKind, ScheduleTarget, TargetParts};
 
 /// A watch's row as this Swarmed reads it, with what only its looks need.
 #[derive(Debug, Clone)]
@@ -62,7 +66,7 @@ pub(super) struct Taken {
 
 const WATCH_SELECT: &str = "SELECT id, project_id, looks_for, prompt, session_id, task_id, \
                             new_task, start, per_hour, paused, seen, looked_at, look, failing, \
-                            created_at, seen_id FROM watches";
+                            created_at, seen_id, paused_kind FROM watches";
 
 /// What a take returns of the row it took.
 const TOOK: &str = "RETURNING prompt, session_id, task_id, new_task, project_id, start, per_hour";
@@ -97,6 +101,12 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
     let (Some(looks_for), Some(target)) = (looks_for, target(project_id, columns)) else {
         return Ok(None);
     };
+    let paused: Option<String> = row.get(9)?;
+    let paused_kind: Option<String> = row.get(16)?;
+    let paused_kind = paused.as_deref().map(|words| {
+        let kept = paused_kind.as_deref();
+        kind_read(kept, words, PausedKind::named, PausedKind::of_words)
+    });
     let watch = Watch {
         id: row.get(0)?,
         project_id,
@@ -105,8 +115,10 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
         prompt: row.get(3)?,
         target,
         place: String::new(),
+        target_parts: TargetParts::default(),
         per_hour: count(row.get(8)?),
-        paused: row.get(9)?,
+        paused,
+        paused_kind,
         looked_at: row.get(11)?,
         look: row.get(12)?,
         started: Vec::new(),
@@ -134,13 +146,22 @@ fn taken_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Taken>> {
 }
 
 fn run_from_row(row: &Row<'_>) -> rusqlite::Result<WatchRun> {
+    let went: String = row.get(5)?;
+    let went_kind: Option<String> = row.get(8)?;
+    let went_kind = kind_read(
+        went_kind.as_deref(),
+        &went,
+        RunKind::named,
+        RunKind::of_words,
+    );
     Ok(WatchRun {
         at: row.get(0)?,
         kind: WatchedKind::named(&row.get::<_, String>(1)?),
         number: u64::try_from(row.get::<_, i64>(2)?).unwrap_or_default(),
         title: row.get(3)?,
         url: row.get(4)?,
-        went: row.get(5)?,
+        went,
+        went_kind,
         session_id: row.get(6)?,
         task_id: row.get(7)?,
     })
@@ -218,7 +239,8 @@ impl Store {
              seen_id = CASE WHEN ?10 OR ?11 THEN NULL ELSE seen_id END, \
              looked_at = CASE WHEN ?10 OR ?11 THEN NULL ELSE looked_at END, \
              failing = CASE WHEN ?10 OR ?11 THEN 0 ELSE failing END, \
-             paused = CASE WHEN ?11 THEN NULL ELSE paused END WHERE id = ?1",
+             paused = CASE WHEN ?11 THEN NULL ELSE paused END, \
+             paused_kind = CASE WHEN ?11 THEN NULL ELSE paused_kind END WHERE id = ?1",
             params![
                 id,
                 new.project_id,
@@ -236,26 +258,28 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// Pauses watch `id` for `paused`, or with `None` lets it look again, soon, taking stock
-    /// first.
-    pub(super) fn watch_set_paused(&self, id: i64, paused: Option<&str>) -> Result<()> {
+    /// Pauses watch `id` as `paused` says, or with `None` lets it look again, soon, taking
+    /// stock first.
+    pub(super) fn watch_set_paused(&self, id: i64, paused: Option<&Pause>) -> Result<()> {
+        let why = paused.map(|pause| pause.why.as_str());
+        let kind = paused.map(|pause| pause.kind.name());
         self.conn.execute(
-            "UPDATE watches SET paused = ?2, \
+            "UPDATE watches SET paused = ?2, paused_kind = ?3, \
              seen = CASE WHEN ?2 IS NULL THEN NULL ELSE seen END, \
              seen_id = CASE WHEN ?2 IS NULL THEN NULL ELSE seen_id END, \
              looked_at = CASE WHEN ?2 IS NULL THEN NULL ELSE looked_at END, \
              failing = CASE WHEN ?2 IS NULL THEN 0 ELSE failing END WHERE id = ?1",
-            params![id, paused],
+            params![id, why, kind],
         )?;
         Ok(())
     }
 
-    /// Pauses watch `id` for `why` if it looks, and says whether it did: one paused already
-    /// is left, so that the user is told once.
-    pub(super) fn watch_pause_if_running(&self, id: i64, why: &str) -> Result<bool> {
+    /// Pauses watch `id` as `pause` says if it looks, and says whether it did: one paused
+    /// already is left, so that the user is told once.
+    pub(super) fn watch_pause_if_running(&self, id: i64, pause: &Pause) -> Result<bool> {
         let changed = self.conn.execute(
-            "UPDATE watches SET paused = ?2 WHERE id = ?1 AND paused IS NULL",
-            params![id, why],
+            "UPDATE watches SET paused = ?2, paused_kind = ?3 WHERE id = ?1 AND paused IS NULL",
+            params![id, pause.why, pause.kind.name()],
         )?;
         Ok(changed > 0)
     }
@@ -322,7 +346,7 @@ impl Store {
     pub(super) fn watch_ran(&self, id: i64, run: &WatchRun, counted: bool) -> Result<()> {
         self.conn.execute(
             "INSERT INTO watch_runs (watch_id, at, kind, number, title, url, went, session_id, \
-             task_id, counted) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             task_id, counted, went_kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 id,
                 run.at,
@@ -333,7 +357,8 @@ impl Store {
                 run.went,
                 run.session_id,
                 run.task_id,
-                counted
+                counted,
+                run.went_kind.name()
             ],
         )?;
         self.conn.execute(
@@ -357,8 +382,8 @@ impl Store {
     /// The last `n` runs watch `id` started, the latest first.
     pub(super) fn watch_runs_latest(&self, id: i64, n: usize) -> Result<Vec<WatchRun>> {
         let mut statement = self.conn.prepare(
-            "SELECT at, kind, number, title, url, went, session_id, task_id FROM watch_runs \
-             WHERE watch_id = ?1 ORDER BY id DESC LIMIT ?2",
+            "SELECT at, kind, number, title, url, went, session_id, task_id, went_kind \
+             FROM watch_runs WHERE watch_id = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let n = i64::try_from(n).unwrap_or(i64::MAX);
         let rows = statement.query_map(params![id, n], run_from_row)?;
@@ -508,7 +533,7 @@ mod tests {
             .watch_take(id, &taking(project, None, &raw, 12))
             .expect("takes");
         store
-            .watch_set_paused(id, Some("Paused by you"))
+            .watch_set_paused(id, Some(&Pause::of(PausedKind::ByYou)))
             .expect("pauses");
         let paused = store.watch_take(id, &taking(project, Some(12), &raw, 13));
         assert_eq!(paused.expect("looks"), None);
@@ -548,6 +573,7 @@ mod tests {
                 title: "t".to_string(),
                 url: String::new(),
                 went: "Sent".to_string(),
+                went_kind: RunKind::Sent,
                 session_id: None,
                 task_id: None,
             };
@@ -558,5 +584,47 @@ mod tests {
         let latest = store.watch_runs_latest(id, 100).expect("reads");
         assert_eq!(latest.len(), 25);
         assert_eq!(latest[0].at, 1_029);
+        assert_eq!(latest[0].went_kind, RunKind::Sent);
+    }
+
+    #[test]
+    fn a_row_an_older_swarmed_wrote_has_its_kinds_read_from_its_words() {
+        let (_dir, store, id, _, _) = with_a_watch();
+        // As an older Swarmed writes them: words alone.
+        store
+            .conn
+            .execute(
+                "UPDATE watches SET paused = 'It reached its limit of 3 runs an hour' \
+                 WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        store
+            .conn
+            .execute(
+                "INSERT INTO watch_runs (watch_id, at, kind, number, title, url, went) \
+                 VALUES (?1, 5, 'issue', 12, 't', '', 'Started task issue-12')",
+                params![id],
+            )
+            .expect("writes");
+        let watch = store.watch_kept(id).expect("reads").expect("there");
+        assert_eq!(watch.paused_kind, Some(PausedKind::AtLimit));
+        let runs = store.watch_runs_latest(id, 1).expect("reads");
+        assert_eq!(runs[0].went_kind, RunKind::StartedTask);
+        // Paused here, with its kind; an older Swarmed resumes it and leaves the kind.
+        store
+            .watch_set_paused(id, Some(&Pause::of(PausedKind::SessionClosed)))
+            .expect("pauses");
+        let watch = store.watch_kept(id).expect("reads").expect("there");
+        assert_eq!(watch.paused_kind, Some(PausedKind::SessionClosed));
+        store
+            .conn
+            .execute(
+                "UPDATE watches SET paused = NULL WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        let watch = store.watch_kept(id).expect("reads").expect("there");
+        assert_eq!((watch.paused, watch.paused_kind), (None, None));
     }
 }

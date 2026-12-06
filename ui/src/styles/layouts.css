@@ -120,6 +120,7 @@
     .running-dot,
     .measuring-dot,
     .schedule-dot,
+    .run-dot,
     .watch-started-icon
 ) {
     zoom: var(--icon-zoom, 1);
