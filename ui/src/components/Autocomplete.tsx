@@ -49,6 +49,11 @@ export interface AutocompleteProps {
     says?: AutocompleteSays;
     /** What the closed chip shows in place of the choice's label, such as `PickerFace`. */
     face?: ReactNode;
+    /**
+     * Whether what the chip shows is no choice, such as "Also run on…", which adds one and
+     * stays as it is: drawn dashed and quieter, as `Picker`'s `unset` is.
+     */
+    unset?: boolean;
 }
 
 /**
@@ -57,6 +62,8 @@ export interface AutocompleteProps {
  * ↑ and ↓ move in the list, Enter or a click chooses, and Esc or leaving it closes it with the
  * choice as it was. The list lies over what is around it, so nothing moves when it opens. It
  * knows nothing of what it chooses: the caller hands it the choices and hears which is taken.
+ * Kept on an empty value no choice has, with a face of its own, it adds rather than chooses:
+ * each choice taken is the caller's to keep, and the chip stays as it was (`VariantPicker`).
  */
 export function Autocomplete(props: AutocompleteProps) {
     const [open, setOpen] = useState(false);
@@ -82,8 +89,10 @@ export function Autocomplete(props: AutocompleteProps) {
                 className="picker autocomplete-chip"
                 aria-haspopup="listbox"
                 aria-expanded={open}
-                aria-label={`${props.label}: ${shown}`}
-                title={shown}
+                // Kept on nothing, as where it only adds, it is named by its label alone.
+                aria-label={shown ? `${props.label}: ${shown}` : props.label}
+                title={shown || props.label}
+                data-unset={props.unset || undefined}
                 // Pressed while open, the list closes here: it must not close on losing the
                 // keyboard first, and open again with the click.
                 onMouseDown={(event) => open && event.preventDefault()}

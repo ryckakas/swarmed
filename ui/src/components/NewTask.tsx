@@ -12,7 +12,7 @@ import type {
 } from "../api/types";
 import {
     type Variant,
-    variantChoices,
+    variantChoiceList,
     variantFrom,
     variantKey,
     variantLabel,
@@ -683,29 +683,30 @@ interface VariantsProps {
 }
 
 /**
- * The menu that adds another agent to run the same prompt on. Only where a new branch is made,
- * since each needs its own, or in a chat, where each is a chat of its own.
+ * What adds another agent to run the same prompt on: every agent with its default and each of
+ * its models, found by typing either name. Only where a new branch is made, since each needs
+ * its own, or in a chat, where each is a chat of its own. It only adds: its value is never a
+ * choice, so the chip stays "Also run on…", and each choice taken becomes one of the chips
+ * over the box (`VariantChips`), and leaves the list until that chip is taken off.
  */
 function VariantPicker(props: VariantsProps & { first: Variant }) {
     const words = useWords();
     const { agents, variants, onChange } = props;
-    const choices = variantChoices(agents, [props.first, ...variants]);
+    const choices = variantChoiceList(agents, [props.first, ...variants], words);
     if (!props.offered || choices.length === 0) {
         return null;
     }
+    const { agent, model } = words.terms;
     return (
-        <Picker
-            label={`Also run on another ${words.terms.agent} or ${words.terms.model}`}
-            unset={true}
+        <Autocomplete
+            label={`Also run on another ${agent} or ${model}`}
             value=""
-            onChange={(key) => key && onChange([...variants, variantFrom(key)])}
-            options={[
-                ["", words.alsoRunOn],
-                ...choices.map((choice): [string, string] => [
-                    variantKey(choice),
-                    variantLabel(choice, agents),
-                ]),
-            ]}
+            onChange={(key) => onChange([...variants, variantFrom(key)])}
+            choices={choices}
+            placeholder={`Find by ${agent} or ${model}`}
+            says={{ loading: "", none: `No ${agent} or ${model} matches` }}
+            face={words.alsoRunOn}
+            unset={true}
         />
     );
 }

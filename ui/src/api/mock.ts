@@ -8,6 +8,7 @@ import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { PLAN_TOOL } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
+import { CURSOR_MODELS, MORE_AGENTS } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
 import { browserApi, MockBrowsers } from "./mockBrowser";
@@ -230,6 +231,10 @@ import type {
 //   failed runs on main, paused by you. There is no GitHub here: they never look. A place the
 //   kind lacks, a limit outside 1 to 20, a place outside the repository and an empty prompt are
 //   refused, as the core refuses them.
+// - Agents (`mockAgents.ts`): beside Claude Code, Codex and OpenCode, Cursor and three set up
+//   by hand, Goose with 288 models from OpenRouter, so that "Also run on…" on the new-task
+//   screen has hundreds to search. Cursor offers Opus and Sonnet by the same names as Claude
+//   Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
 
 /** How long the sample's branches take to read, so that the list shows it is reading them. */
 const BRANCHES_READ = 600;
@@ -939,22 +944,7 @@ function setupApi(
 > {
     const hint = "To sign in, run its program in a terminal once.";
     // Cursor offers dozens: enough here for its list to start folded.
-    const offered: Record<string, string[]> = {
-        cursor: [
-            "auto",
-            "grok-4.7",
-            "grok-4.7-fast",
-            "gpt-6.2-sol",
-            "gpt-6.2-astra",
-            "gpt-6.1-sol",
-            "gemini-3.8-pro",
-            "gemini-3.8-flash",
-            "composer-2",
-            "deepseek-v4.1",
-            "kimi-k3",
-            "qwen-4-coder",
-        ],
-    };
+    const offered: Record<string, string[]> = { cursor: CURSOR_MODELS };
     const setups: AgentSetup[] = [
         {
             id: "claude",
@@ -4799,6 +4789,7 @@ export function createMockApi(): Api {
                 sends_to_background: false,
                 usage: null,
             },
+            ...MORE_AGENTS,
         ],
         // A browser gives no paths, so the sample hands out two that look real.
         pickFiles: async () => [
