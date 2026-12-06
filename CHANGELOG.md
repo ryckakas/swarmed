@@ -106,6 +106,10 @@ notice adds its line under Unreleased.
   whose answer you read as the window comes forward, so a click on the count no longer makes it
   vanish instead of opening the inbox. A session whose agent stopped with an error counts as
   needing you, as the inbox lists it. The Dock's count is unchanged.
+- **New task's issues card no longer pops in.** While Swarmed asks GitHub for a repository's
+  issues, the card stands at its full size with placeholder rows and says "Asking GitHub…", and
+  the issues take their place without moving anything on the screen. When there are none, or
+  they cannot be listed, the card keeps the same size and says why.
 
 ## [0.4.21] - 2026-12-06
 

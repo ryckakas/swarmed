@@ -281,6 +281,9 @@ into one feature's details has them moved to that module.
   word and a highlight the user's (`marks.rs`, `highlights.rs`): colours are names each theme
   draws, never values; a mark never stands in for the status, and no agent sets a highlight.
 - **Figures being refreshed are never dimmed** (the user's choice): a line beside them says so.
+- **What is read or takes a while holds its room while it loads** (the user's rule): a skeleton
+  where the content will be (`Skeleton.tsx`), or room kept at the content's size, so nothing
+  flickers, pops in or moves what is around it when it arrives.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
