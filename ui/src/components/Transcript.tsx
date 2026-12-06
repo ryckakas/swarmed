@@ -20,6 +20,7 @@ import {
     continueOffer,
     type Item,
     type LimitItem,
+    latestExit,
     latestFailure,
     latestFilesRewind,
     latestLimit,
@@ -47,6 +48,7 @@ import { SentContexts } from "./AppContexts";
 import { ConfigProposal } from "./ConfigProposal";
 import { CopyButton } from "./Copyable";
 import { FileChips } from "./FileChips";
+import { GoOnButton } from "./GoOnButton";
 import { HtmlView } from "./HtmlView";
 import { ForkIcon } from "./IconButton";
 import { Markdown } from "./Markdown";
@@ -99,6 +101,7 @@ export function Transcript(props: Props) {
     const lastMove = useMemo(() => latestMove(items), [items]);
     const lastFailure = useMemo(() => latestFailure(items), [items]);
     const lastLimit = useMemo(() => latestLimit(items), [items]);
+    const lastExit = useMemo(() => latestExit(items), [items]);
     const lastMerge = useMemo(() => latestMerge(items), [items]);
     const lastFilesRewind = useMemo(() => latestFilesRewind(items), [items]);
     const sendsFrom = working && sendsToBackground ? sessionId : null;
@@ -129,6 +132,7 @@ export function Transcript(props: Props) {
                                 latest={[
                                     lastMove,
                                     lastLimit,
+                                    lastExit,
                                     lastFailure,
                                     lastMerge,
                                     lastFilesRewind,
@@ -245,7 +249,8 @@ interface ItemProps {
     place: string;
     /**
      * Whether this is the conversation's latest move of the worktree, or the line of its latest
-     * turn a usage limit refused, with nothing written since: only those offer something.
+     * turn a usage limit refused or of its agent's latest exit with an error, with nothing
+     * written since: only those offer something.
      */
     latest: boolean;
     /** The session whose calls' work can be sent to the background now; `null` for none. */
@@ -406,7 +411,9 @@ function ItemView(props: ItemProps) {
         case "role":
             return <p className="aside regrouped-line">{roleChangedSaid(item, words)}</p>;
         case "notice":
-            return (
+            return item.exited ? (
+                <ExitLine sessionId={sessionId} item={item} latest={latest} />
+            ) : (
                 <p className={`notice-line notice-${item.tone}`} role="alert">
                     {item.text}
                 </p>
@@ -433,6 +440,7 @@ function UserSaid(props: {
         <div className="said">
             {item.remote && <p className="said-from">Typed on claude.ai</p>}
             {item.atReset && <p className="said-from">Sent by itself when the usage limit reset</p>}
+            {item.afterError && <p className="said-from">Sent when you chose {words.goOn}</p>}
             {item.scheduled && (
                 <p className="said-from">{scheduledSaid(item.scheduled, new Date())}</p>
             )}
@@ -622,6 +630,33 @@ function LimitLine(props: { sessionId: number; item: LimitItem; latest: boolean 
                         Cancel
                     </button>
                 </p>
+            )}
+        </div>
+    );
+}
+
+/**
+ * Where the agent stopped with an error, and how. The latest such line, with nothing written
+ * since, offers Go on while the session still stands errored: started again elsewhere, or
+ * stopped again since, it has nothing to go on from here.
+ */
+function ExitLine(props: {
+    sessionId: number;
+    item: Extract<Item, { kind: "notice" }>;
+    latest: boolean;
+}) {
+    const { sessionId, item, latest } = props;
+    const errored = useStore(
+        (state) => findSession(state.projects, sessionId)?.status === "errored",
+    );
+    const report = useStore((state) => state.report);
+    return (
+        <div className="exit-line">
+            <p className={`notice-line notice-${item.tone}`} role="alert">
+                {item.text}
+            </p>
+            {latest && errored && (
+                <GoOnButton sessionId={sessionId} className="button" onError={report} />
             )}
         </div>
     );

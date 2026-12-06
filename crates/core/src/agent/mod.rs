@@ -366,6 +366,11 @@ pub enum AgentEvent {
         /// recorded before this, and from every message typed.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         at_reset: bool,
+        /// Whether Swarmed sent it when the user chose to go on with the session after its
+        /// agent stopped with an error (`go_on.rs`): the user asked for it, but did not type
+        /// it. Absent from what was recorded before this, and from every message typed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        after_error: bool,
         /// The session whose agent left it (`send_message`, `peers.rs`), when another session
         /// wrote it rather than the user. Absent from what was recorded before this, and from
         /// the user's own, typed here or on claude.ai.

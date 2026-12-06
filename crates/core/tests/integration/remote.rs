@@ -104,6 +104,7 @@ async fn what_is_typed_on_claude_ai_is_recorded_as_the_users_and_answered_here()
             text: "from my phone".into(),
             remote: true,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,

@@ -65,6 +65,11 @@ pub struct QueuedMessage {
     /// reset, as the user asked it to. Absent from what the user wrote.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_reset: bool,
+    /// Whether Swarmed sent it when the user chose to go on after the session's agent stopped
+    /// with an error (`go_on.rs`), and it waits again because the agent never took it in.
+    /// Absent from what the user wrote.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_error: bool,
     /// The session whose agent left it (`peers.rs`), while this one was busy. Absent from what
     /// the user wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -88,6 +93,7 @@ impl QueuedMessage {
     fn origin(&self) -> Origin {
         Origin {
             at_reset: self.at_reset,
+            after_error: self.after_error,
             from_session: self.from_session,
             scheduled: self.scheduled,
             watched: self.watched.clone(),
@@ -104,7 +110,8 @@ enum Sender {
     /// A schedule or a watch of the user's.
     Schedule,
     Watch,
-    /// The user: what they wrote, changed, or had Swarmed send when a usage limit reset.
+    /// The user: what they wrote, changed, or had Swarmed send when a usage limit reset or
+    /// when they chose to go on after an error.
     User,
 }
 
@@ -336,6 +343,7 @@ impl Queues {
             id,
             text: text.to_string(),
             at_reset: origin.at_reset,
+            after_error: origin.after_error,
             from_session: origin.from_session,
             scheduled: origin.scheduled,
             watched: origin.watched,
@@ -369,6 +377,7 @@ impl Queues {
             message.text = text.to_string();
             // The user's own words now, whatever put the message there.
             message.at_reset = false;
+            message.after_error = false;
             message.from_session = None;
             message.scheduled = None;
             message.watched = None;

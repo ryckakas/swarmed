@@ -102,6 +102,8 @@ describe("a snoozed session", () => {
         const typed = { type: "user_message" as const, text: "and now?" };
         expect(wakesSnoozed(typed, "working")).toBe(true);
         expect(wakesSnoozed({ ...typed, remote: true }, "working")).toBe(true);
+        // Go on after an error is the user's choice now, though they did not type it.
+        expect(wakesSnoozed({ ...typed, after_error: true }, "working")).toBe(true);
         // Another session's message and the one sent as a limit resets are not the user's.
         expect(wakesSnoozed({ ...typed, from_session: 9 }, "working")).toBe(false);
         expect(wakesSnoozed({ ...typed, at_reset: true }, "working")).toBe(false);

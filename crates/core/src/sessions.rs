@@ -2059,6 +2059,9 @@ pub(crate) enum ClosedBy {
 pub(crate) struct Origin {
     /// Swarmed sent it by itself, when the usage limit that stopped the session reset.
     pub(crate) at_reset: bool,
+    /// Swarmed sent it when the user chose to go on after the agent stopped with an error
+    /// (`go_on.rs`).
+    pub(crate) after_error: bool,
     /// The session whose agent left it, if another session wrote it (`peers.rs`).
     pub(crate) from_session: Option<i64>,
     /// The schedule that sent it at its time, if one did (`schedules.rs`).
@@ -2133,6 +2136,7 @@ pub(crate) fn send_text(
         text: typed.to_string(),
         remote: false,
         at_reset: origin.at_reset,
+        after_error: origin.after_error,
         from_session: origin.from_session,
         scheduled: origin.scheduled,
         watched: origin.watched,
@@ -3343,6 +3347,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                     text: told.typed,
                     remote: false,
                     at_reset: false,
+                    after_error: false,
                     from_session: told.origin.from_session,
                     scheduled: told.origin.scheduled,
                     watched: told.origin.watched,
@@ -3358,6 +3363,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 text,
                 remote: true,
                 at_reset: false,
+                after_error: false,
                 from_session: None,
                 scheduled: None,
                 watched: None,

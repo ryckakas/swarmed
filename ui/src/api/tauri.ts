@@ -417,6 +417,7 @@ export const tauriApi: Api = {
     sessionRemoteControl: (id, on) => invoke("session_remote_control", { id, on }),
     sessionContinueAtReset: (id) => invoke<number>("session_continue_at_reset", { id }),
     sessionContinueCancel: (id) => invoke("session_continue_cancel", { id }),
+    sessionGoOn: (id) => invoke("session_go_on", { id }),
     sessionRename: (id, title) => invoke<Session>("session_rename", { id, title }),
     sessionSetParent: (id, parent) => invoke<Session>("session_set_parent", { id, parent }),
     roles: () => invoke<RoleInfo[]>("roles"),

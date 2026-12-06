@@ -141,7 +141,8 @@ import type {
 // refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
 // `long: <command>` runs a command the turn waits on until it is sent to the background or
 // stopped, `helper` starts an interactive helper waiting on a permission prompt in its
-// terminal (`mockHelpers.ts`), `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
+// terminal (`mockHelpers.ts`), `crash` has the agent exit with an error, which Go on carries
+// on from, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
@@ -228,6 +229,8 @@ import type {
 // - Each sample session was last active, and came to stand as it does, a while before the window
 //   opened (`SAMPLE_MINUTES_AGO`): the inbox says the redirect loop has waited 20 min and the
 //   Rust spec failed 2h ago, and the new-task screen lists the rest the one active last first.
+//   The Rust spec's Go on, on its inbox card and under its exit in the transcript, starts it
+//   again with the continue message, marked as sent because you chose it.
 //   What it does from then on moves both, as the core's events do; marking read moves the time.
 // - Schedules (`mockSchedules.ts`), listed by the button beside New task: a one-off due a
 //   minute after the window opens (`SAMPLE_ONE_OFF_SECONDS`), sent into invoice-export's "Why
@@ -2251,13 +2254,17 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
 
 type Listener = (event: SessionEvent) => void;
 
-/** What marks a message Swarmed sent by itself: at a usage limit's reset, or for a schedule. */
-type Marks = Pick<QueuedMessage, "at_reset" | "scheduled">;
+/**
+ * What marks a message Swarmed sent, not typed: by itself at a usage limit's reset or for a
+ * schedule, or when the user chose Go on after an error.
+ */
+type Marks = Pick<QueuedMessage, "at_reset" | "after_error" | "scheduled">;
 
 /** The marks a message is recorded with: only those it has, none for one the user typed. */
 function marked(marks: Marks): Marks {
     return {
         ...(marks.at_reset === true ? { at_reset: true } : {}),
+        ...(marks.after_error === true ? { after_error: true } : {}),
         ...(marks.scheduled === undefined ? {} : { scheduled: marks.scheduled }),
     };
 }
@@ -2986,6 +2993,27 @@ class MockAgent {
         return at;
     }
 
+    /**
+     * Goes on with a session whose agent stopped with an error, as the core does: refused for a
+     * closed session and one that did not stop with an error, else sent the continue message,
+     * marked as sent because the user chose Go on.
+     */
+    goOn(id: number) {
+        const session = this.openSession(id);
+        if (!session) {
+            const closed = this.keptSessions().some((kept) => kept.session.id === id);
+            throw new Error(
+                closed ? `session ${id} is closed: reopen it first` : `session ${id} not found`,
+            );
+        }
+        if (session.status !== "errored") {
+            throw new Error(
+                `session ${id} has not stopped with an error: there is nothing to go on from`,
+            );
+        }
+        this.send(id, CONTINUE_MESSAGE, { after_error: true });
+    }
+
     /** Cancels a session's continuation, if it has one. */
     cancelContinuation(id: number) {
         if (this.openSession(id)?.continue_at != null) {
@@ -3370,7 +3398,15 @@ class MockAgent {
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
+            crash: () => this.crash(id),
         };
+    }
+
+    /** Has the session's agent exit with an error, as one the API failed does (`crash`). */
+    private crash(id: number) {
+        this.later(id, { type: "text", text: "trying…" }, "working");
+        const exited: AgentEvent = { type: "exited", code: 1, stderr: "API Error: 529 overloaded" };
+        this.later(id, exited, "errored", 2);
     }
 
     /**
@@ -5089,6 +5125,7 @@ export function createMockApi(): Api {
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),
         sessionContinueAtReset: async (id) => agent.continueAtReset(id),
         sessionContinueCancel: async (id) => agent.cancelContinuation(id),
+        sessionGoOn: async (id) => agent.goOn(id),
         sessionRename: async (id, title) => agent.rename(id, title),
         sessionSetParent: async (id, parent) => agent.setParent(id, parent),
         roles: async () => MOCK_ROLES,

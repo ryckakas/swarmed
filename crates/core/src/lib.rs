@@ -41,6 +41,7 @@ mod following;
 mod fork;
 mod git;
 mod github_mentions;
+mod go_on;
 mod guides;
 mod handoff;
 mod helpers;

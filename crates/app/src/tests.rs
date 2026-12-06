@@ -248,6 +248,44 @@ fn continued_at_reset(app: &App, id: &Value) {
     assert_eq!(continue_at(app), Some(json!(null)));
 }
 
+/// Goes on with session `id` once its agent stopped with an error, as the inbox's and the
+/// transcript's Go on do; refused before, while it has not.
+fn went_on(app: &App, id: &Value) {
+    let refused = app.invoke("session_go_on", json!({ "id": id }));
+    let said = refused.expect_err("it has not stopped with an error");
+    assert!(
+        said.as_str()
+            .is_some_and(|said| said.contains("has not stopped with an error")),
+        "{said}"
+    );
+    app.ok("session_send", json!({ "id": id, "text": "crash" }));
+    let failed = |e: &Value| e["type"] == "exited" && e["code"] == 1;
+    wait_for(app, id, "the agent's exit with an error", failed);
+    agent_gone(app, id);
+    app.ok("session_go_on", json!({ "id": id }));
+    let sent = |e: &Value| e["type"] == "user_message" && e["after_error"] == true;
+    wait_for(app, id, "the message that goes on", sent);
+    let answered =
+        |e: &Value| e["type"] == "text" && e["text"] == "echo: Continue where you stopped.";
+    wait_for(app, id, "the agent's answer", answered);
+}
+
+/// Waits until the agent of session `id` has gone from this process: the lock it held while it
+/// ran (`elsewhere.rs`) is free again. Its exit is recorded a moment before.
+fn agent_gone(app: &App, id: &Value) {
+    let lock = app.data_dir().join(format!("run/sessions/{id}.lock"));
+    let deadline = Instant::now() + WAIT_LIMIT;
+    while Instant::now() < deadline {
+        let file = std::fs::File::open(&lock).expect("the run's lock");
+        if file.try_lock().is_ok() {
+            file.unlock().expect("lets go");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the agent of session {id} never went");
+}
+
 /// Turns Remote Control of session `id` on, as the session's header does, and off again.
 fn remote_control(app: &App, id: &Value) {
     app.ok("session_remote_control", json!({ "id": id, "on": true }));
@@ -891,6 +929,7 @@ fn the_ui_can_deny_interrupt_and_remove() {
     usage_asked(&app, id);
     remote_control(&app, id);
     continued_at_reset(&app, id);
+    went_on(&app, id);
     let size = json!({ "id": id, "cols": 80, "rows": 24 });
     assert_eq!(
         app.ok("terminal_open", size.clone()),

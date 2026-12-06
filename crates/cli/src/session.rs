@@ -11,8 +11,8 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, Core, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
-    SessionSettings, SettingsReach, nested_sessions,
+    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, SESSION_ENV, Scheduled, Session,
+    SessionEvent, SessionOptions, SessionSettings, SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -223,6 +223,14 @@ pub(crate) enum SessionCommand {
         /// Cancel it instead: the session no longer goes on by itself.
         #[arg(long)]
         cancel: bool,
+    },
+    /// Go on with a session whose agent stopped with an error: its agent is started again and
+    /// told to continue where it stopped, and the turn is shown as `send` shows one. The message
+    /// is recorded as sent because you chose to go on, not as typed.
+    GoOn {
+        id: i64,
+        #[arg(long, value_enum, default_value_t)]
+        auth: AuthMode,
     },
     /// Take a session out of the lists. Its history is kept. The sessions that work for it stay
     /// open, which is said, unless asked to close them too.
@@ -498,11 +506,7 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             say(&reach_said(id, core.session_settings_reach(id)?));
             Ok(())
         }
-        SessionCommand::Status { id } => {
-            let line = core.status_line(id).await?;
-            say(line.as_deref().unwrap_or("no status_command is set"));
-            Ok(())
-        }
+        SessionCommand::Status { id } => status_line(core, id).await,
         SessionCommand::Agent { id, agent } => {
             say(&core.session_set_agent(id, &agent)?.agent);
             Ok(())
@@ -526,10 +530,18 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             remote_control(core, id, off, auth).await
         }
         SessionCommand::ContinueAtReset { id, cancel } => continue_at_reset(core, id, cancel),
+        SessionCommand::GoOn { id, auth } => go_on(core, id, auth.resolve()?).await,
         SessionCommand::Close { id, with_workers } => closed(core, id, with_workers),
         SessionCommand::Delete { id } => Ok(core.session_delete(id)?),
         SessionCommand::Reopen { id } => reopened(core, id),
     }
+}
+
+/// Prints the line the user's `status_command` gives for a session, or that none is set.
+async fn status_line(core: &Core, id: i64) -> Result<()> {
+    let line = core.status_line(id).await?;
+    say(line.as_deref().unwrap_or("no status_command is set"));
+    Ok(())
 }
 
 /// Prints each kept turn of a session, oldest first: its message's number and first words,
@@ -694,6 +706,17 @@ fn continue_at_reset(core: &Core, id: i64, cancel: bool) -> Result<()> {
     let at = core.session_continue_at_reset(id)?;
     say(&continues(at, seconds_now()));
     Ok(())
+}
+
+/// Goes on with a session whose agent stopped with an error, says so, and shows the turn as
+/// [`run_turn`] does.
+async fn go_on(core: &Core, id: i64, auth: Auth) -> Result<()> {
+    let mut bus = core.subscribe();
+    core.session_go_on(id, auth)?;
+    say(&format!(
+        "goes on where it stopped: told \"{CONTINUE_MESSAGE}\""
+    ));
+    follow_turn(core, id, &mut bus).await
 }
 
 /// What is said of a session that goes on by itself at `at`.
@@ -1080,14 +1103,16 @@ fn refused(status: &str, raw: &Value) -> bool {
 }
 
 /// The line a message to the session is shown as, with where it came from if not from here:
-/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset,
-/// sent by a schedule at its time, late or not, or by a watch for what it saw on GitHub, by
-/// its number only: its title is anyone's to write.
+/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset or
+/// when the user chose to go on after an error, sent by a schedule at its time, late or not,
+/// or by a watch for what it saw on GitHub, by its number only: its title is anyone's to
+/// write.
 fn said(event: &AgentEvent) -> Option<String> {
     let AgentEvent::UserMessage {
         text,
         remote,
         at_reset,
+        after_error,
         scheduled,
         watched,
         ..
@@ -1098,6 +1123,7 @@ fn said(event: &AgentEvent) -> Option<String> {
     let from = match (remote, at_reset, scheduled) {
         (true, ..) => "[claude.ai] ".to_string(),
         (_, true, _) => "[sent at the limit's reset] ".to_string(),
+        _ if *after_error => "[sent when you chose to go on] ".to_string(),
         (.., Some(Scheduled { late: true, .. })) => "[scheduled, late] ".to_string(),
         (.., Some(_)) => "[scheduled] ".to_string(),
         _ => watched.as_ref().map_or_else(String::new, |watched| {
@@ -1644,6 +1670,7 @@ mod tests {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
             at_reset: false,
+            after_error: false,
             from_session: None,
             scheduled: None,
             watched: Some(swarmed_core::Watched {
@@ -1657,6 +1684,23 @@ mod tests {
         assert_eq!(
             describe(&sent).as_deref(),
             Some("> [watch: issue #12] Look into {{issue.title}}")
+        );
+    }
+
+    #[test]
+    fn a_message_sent_on_going_on_after_an_error_says_so() {
+        let sent = AgentEvent::UserMessage {
+            text: "Continue where you stopped.".to_string(),
+            remote: false,
+            at_reset: false,
+            after_error: true,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+        };
+        assert_eq!(
+            describe(&sent).as_deref(),
+            Some("> [sent when you chose to go on] Continue where you stopped.")
         );
     }
 

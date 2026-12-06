@@ -2087,6 +2087,15 @@ pub(crate) fn session_continue_cancel(core: CoreState<'_>, id: i64) -> Command<(
     Ok(core.session_continue_cancel(id)?)
 }
 
+/// Goes on with a session whose agent stopped with an error: starts its agent again and tells
+/// it to continue.
+///
+/// Async so that it runs on the runtime the core spawns the agent's tasks on.
+#[tauri::command]
+pub(crate) async fn session_go_on(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.session_go_on(id, Auth::default())?)
+}
+
 #[tauri::command]
 pub(crate) fn session_rename(core: CoreState<'_>, id: i64, title: String) -> Command<Session> {
     Ok(core.session_rename(id, &title)?)
