@@ -33,6 +33,22 @@ describe("Autocomplete", () => {
         expect(drawn("")).toContain(">As the theme has it</button>");
     });
 
+    it("says under the pointer what its caller asks, else the choice's label", () => {
+        expect(drawn("m")).toContain('title="Medium"');
+        const titled = renderToStaticMarkup(
+            createElement(Autocomplete, {
+                label: "Size",
+                value: "m",
+                onChange: () => {},
+                choices: SIZES,
+                face: "Med…",
+                title: "Medium, as the theme draws it",
+            }),
+        );
+        expect(titled).toContain('title="Medium, as the theme draws it"');
+        expect(titled).toContain('aria-label="Size: Medium"');
+    });
+
     it("is a button, which sends no form it is in", () => {
         expect(drawn("s")).toContain('type="button"');
     });

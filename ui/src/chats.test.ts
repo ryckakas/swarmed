@@ -163,6 +163,7 @@ describe("branchShown", () => {
         expect(branchShown("", "", "origin/main", wordsFor("colony"))).toEqual({
             prefix: "New strain from",
             name: "origin/main",
+            title: "New strain from origin/main",
         });
     });
 
@@ -170,14 +171,26 @@ describe("branchShown", () => {
         expect(branchShown("fix-login", "", "origin/main", wordsFor("plain"))).toEqual({
             prefix: "Branch",
             name: "fix-login",
+            title: "fix-login",
         });
     });
 
-    it("names no base while the branches are read, for the chip to hold its room", () => {
+    it("names no base while the branches are read, and says so under the pointer", () => {
         expect(branchShown("", "", null, wordsFor("plain"))).toEqual({
             prefix: "New branch from",
             name: null,
+            title: "Reading the branches…",
         });
+    });
+
+    it("names a branch whole under the pointer, however much of it the chip's room shows", () => {
+        const plain = wordsFor("plain");
+        expect(branchShown("", "", "upstream/release-2026", plain).title).toBe(
+            "New branch from upstream/release-2026",
+        );
+        expect(branchShown("shop-118-invoices", "", "origin/main", plain).title).toBe(
+            "shop-118-invoices",
+        );
     });
 });
 

@@ -59,6 +59,11 @@ export interface AutocompleteProps {
     /** What the closed chip shows in place of the choice's label, such as `PickerFace`. */
     face?: ReactNode;
     /**
+     * What the chip says under the pointer in place of the choice's label, such as the whole of
+     * a name its face cuts short. A native tooltip: laid over the page, it moves nothing.
+     */
+    title?: string;
+    /**
      * Whether what the chip shows is no choice, such as "Also run on…", which adds one and
      * stays as it is: drawn dashed and quieter, as `Picker`'s `unset` is.
      */
@@ -97,7 +102,7 @@ export function Autocomplete(props: AutocompleteProps) {
                 aria-expanded={open}
                 // Kept on nothing, as where it only adds, it is named by its label alone.
                 aria-label={shown ? `${props.label}: ${shown}` : props.label}
-                title={shown || props.label}
+                title={props.title ?? (shown || props.label)}
                 data-unset={props.unset || undefined}
                 // Pressed while open, the list closes here: it must not close on losing the
                 // keyboard first, and open again with the click.

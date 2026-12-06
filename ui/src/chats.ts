@@ -68,21 +68,25 @@ export const BRANCH_ROOM = `${BRANCH_FITS.length}ch`;
 
 /**
  * What the branch chip of the new-task view shows of the choice `value`: a quiet word for what
- * it is, then the branch, in its room (`BRANCH_ROOM`). A new branch, `newBranch`, is said as made
- * from `base`, which is `null` while the branches are read: so is the name then, drawn as a
- * skeleton that fills the same room.
+ * it is, then the branch, in its room (`BRANCH_ROOM`), and under the pointer (`title`) the
+ * branch's whole name, however much of it the room shows. A new branch, `newBranch`, is said as
+ * made from `base`, whole under the pointer; `base` is `null` while the branches are read: so
+ * is the name then, drawn as a skeleton that fills the same room, and the pointer finds what
+ * the chip waits for.
  */
 export function branchShown(
     value: string,
     newBranch: string,
     base: string | null,
     words: Words,
-): { prefix: string; name: string | null } {
-    const { branch } = words.terms;
+): { prefix: string; name: string | null; title: string } {
+    const { branch, branches } = words.terms;
     if (value === newBranch) {
-        return { prefix: `New ${branch} from`, name: base };
+        const prefix = `New ${branch} from`;
+        const title = base === null ? `Reading the ${branches}…` : `${prefix} ${base}`;
+        return { prefix, name: base, title };
     }
-    return { prefix: branch.charAt(0).toUpperCase() + branch.slice(1), name: value };
+    return { prefix: branch.charAt(0).toUpperCase() + branch.slice(1), name: value, title: value };
 }
 
 /** The branches a new task can start from, once read, and whether they are still being read. */

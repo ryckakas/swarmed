@@ -511,9 +511,10 @@ interface RepositoryPickersProps {
 /**
  * What only a task in a repository is asked: the branch it starts from, found by typing part of
  * its name, and its environment. The chip draws the branch in the same room whatever it is
- * (`BRANCH_ROOM`), cut short if longer and read whole in its title and name. While the branches
- * are read, a skeleton fills that room where the base will be (`branchShown`), and the chip's
- * name and the list say "the default branch".
+ * (`BRANCH_ROOM`), cut short if longer, and names it whole under the pointer and in its name.
+ * While the branches are read, a skeleton fills that room where the base will be, the pointer
+ * finds that they are being read (`branchShown`), and the chip's name and the list say "the
+ * default branch".
  */
 function RepositoryPickers(props: RepositoryPickersProps) {
     const words = useWords();
@@ -536,6 +537,7 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                     loading={loading}
                     placeholder={`Find a ${branch}`}
                     says={{ loading: `Reading the ${branches}…`, none: `No ${branch} matches` }}
+                    title={shown.title}
                     face={
                         <PickerFace
                             icon={<BranchPaths />}
