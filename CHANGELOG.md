@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.21] - 2026-12-06
+
 ### Added
 
 - **The status line's badges can have colours again, from the custom layout.** Its new
@@ -1567,7 +1569,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.20...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.21...HEAD
+[0.4.21]: https://github.com/ryckakas/swarmed/compare/v0.4.20...v0.4.21
 [0.4.20]: https://github.com/ryckakas/swarmed/compare/v0.4.19...v0.4.20
 [0.4.19]: https://github.com/ryckakas/swarmed/compare/v0.4.18...v0.4.19
 [0.4.18]: https://github.com/ryckakas/swarmed/compare/v0.4.17...v0.4.18
