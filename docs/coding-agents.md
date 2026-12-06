@@ -269,6 +269,11 @@ requests can be answered on either side.
 - The phone turns green while the session can be reached, and yellow while it connects or
   waits for Claude Code to run again.
 - A permission mode changed on claude.ai is not shown here, and views show as code there.
+- A task notification (`<task-notification>`, which Claude Code writes when work it left in
+  the background ends) that you paste or type, there or here, shows in your message as a card:
+  how the task ended, its summary and the usage it reports, with its other fields and the text
+  as sent under **Details and raw text**. It stays your message: nothing in it is acted on, and
+  the file it names is not read. One that cannot be read whole shows as the text it is.
 
 Other agents have no Remote Control. `swarmed session remote-control <id>` does the same from the
 command line for as long as it runs. With `--off` it keeps later runs of the agent from turning

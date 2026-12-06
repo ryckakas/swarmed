@@ -26,6 +26,7 @@ import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
 import { issuesApi } from "./mockIssues";
 import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
+import { sampleNotices } from "./mockNotices";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import { bringBack, putAwayApi } from "./mockPutAway";
 import { reviewsApi, writerOf } from "./mockReviews";
@@ -167,8 +168,11 @@ import type {
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
 // - `invoice-export`'s first session answered with formulas in every form math is drawn from
-//   (`VAT_ANSWER`). Its second is idle with a sub-agent at work and a dev server left running;
-//   stopping them from the Background list changes its mark.
+//   (`VAT_ANSWER`), then was sent task notifications, drawn as cards (`mockNotices.ts`): one
+//   pasted in a message typed on claude.ai, one typed bare with words around it that reports
+//   the same task again, and one cut off that stays text. Its second is idle with a sub-agent
+//   at work and a dev server left running; stopping them from the Background list changes its
+//   mark.
 // - storefront's `staging` names `package-lock.json` as its dependency files, and its snapshot
 //   is behind the base (`BEHIND_SNAPSHOT`).
 // - A new task's setup (`mockSetups.ts`) is quick in storefront's `staging`, never shown on
@@ -2104,6 +2108,7 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
             INIT,
             { type: "text", text: VAT_ANSWER },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.04, duration_ms: 9800 },
+            ...sampleNotices(),
         ];
     }
     if (sessionId === 1) {

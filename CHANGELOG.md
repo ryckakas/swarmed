@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **A task notification in your message is drawn as a card.** When you paste or type the
+  `<task-notification>` text Claude Code writes as background work ends, as you might from
+  claude.ai or the Claude app, the message shows how the task ended, its summary and the usage
+  it reports, instead of the raw tags. Its other fields and the text exactly as sent are under
+  **Details and raw text**, to read and copy. It is still your message, marked as before, and
+  nothing in it is acted on; text that is not a whole notification shows as it was.
+
 ### Changed
 
 - **Also run on… finds agents and models by typing.** On New task, the other agents and models

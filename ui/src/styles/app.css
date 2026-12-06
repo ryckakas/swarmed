@@ -6006,6 +6006,110 @@ code {
     color: var(--muted);
 }
 
+/*
+ * A task notification in what the user sent, drawn as a card (`TaskNotice.tsx`): how it ended
+ * and what it was on its first line, so that a folded message shows them, then what it is and
+ * the usage it reports, and its fields and the block as sent under a fold. Set like a paste,
+ * since it is the user's own words; no edge of a colour, which says who a message came from.
+ */
+.task-notice {
+    margin: var(--space-1) 0;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    white-space: normal;
+}
+
+.task-notice-head,
+.task-notice-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    margin: 0;
+}
+
+.task-notice-state {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 650;
+}
+
+.task-notice[data-state="completed"] .task-notice-state {
+    color: var(--moss);
+}
+
+.task-notice[data-state="failed"] .task-notice-state {
+    color: var(--clay);
+}
+
+.task-notice[data-state="stopped"] .task-notice-state {
+    color: var(--faint);
+}
+
+.task-notice-what {
+    min-width: 0;
+    color: var(--bright);
+    overflow-wrap: anywhere;
+}
+
+.task-notice-facts,
+.task-notice-more summary {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.task-notice-more summary {
+    cursor: default;
+}
+
+.task-notice-details {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px var(--space-3);
+    margin: var(--space-1) 0;
+    font-size: var(--text-xs);
+}
+
+.task-notice-details dt {
+    color: var(--muted);
+}
+
+.task-notice-details dd {
+    margin: 0;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.task-notice-details code {
+    font-family: var(--font-mono);
+}
+
+.task-notice-raw pre {
+    max-height: 22rem;
+    margin: var(--space-1) 0 0;
+    padding: var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: auto;
+    color: var(--text);
+    font: 400 var(--text-xs) / 1.5 var(--font-mono);
+    white-space: pre-wrap;
+    user-select: text;
+}
+
+/*
+ * A card's fold opened in a message that is folded gives the message its full height while it
+ * is open: its fields would otherwise open out of sight, below the message's first lines.
+ */
+.said-body[data-folded="true"]:has(.task-notice-more[open]) {
+    max-height: none;
+    mask-image: none;
+}
+
 /* An address in what the user wrote, drawn as a reply's links are: it opens in the browser. */
 .said-link {
     color: var(--sky);
