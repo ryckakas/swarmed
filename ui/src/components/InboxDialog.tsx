@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "../api";
-import type { AgentEvent } from "../api/types";
+import type { AgentEvent, Session } from "../api/types";
 import { placeName } from "../chats";
 import { matchHotkey } from "../hotkeys";
 import {
@@ -10,10 +10,13 @@ import {
     inbox,
     inboxKeys,
     requestsSaid,
+    standsSince,
     type WaitingOn,
+    waitedSaid,
     waitingOn,
 } from "../inbox";
 import { useStore } from "../store";
+import { useNow } from "../useNow";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
 import { Dialog } from "./Dialog";
@@ -24,6 +27,9 @@ import { StatusMark } from "./StatusMark";
 
 /** What the keyboard moves among: the Open buttons of the cards, and the rows that open. */
 const TARGET = ".inbox-go";
+
+/** How often how long each session has waited is said again, while the inbox is open. */
+const AGES_EVERY = 30_000;
 
 /**
  * Up and down move between what opens a session, as in a list. The app's allow shortcut (⌘↩)
@@ -56,7 +62,8 @@ function onInboxKey(event: KeyboardEvent<HTMLElement>) {
 
 /**
  * Everything that waits for the user, in one list: sessions that ask for a decision, that
- * failed, or that hold an answer nobody has looked at. Choosing one opens it.
+ * failed, or that hold an answer nobody has looked at, each saying for how long. Choosing one
+ * opens it.
  */
 export function InboxDialog() {
     const open = useStore((state) => state.inboxOpen);
@@ -231,7 +238,26 @@ function Named({ item }: { item: InboxItem }) {
             <span className="inbox-place">
                 {placeName(project, words)} / {task}
             </span>
+            <Waited session={session} />
         </>
+    );
+}
+
+/**
+ * How long a session has waited, failed or held its answer, in a few letters ("20 min"), with
+ * since when in full under the pointer.
+ */
+function Waited({ session }: { session: Session }) {
+    const now = useNow(true, AGES_EVERY);
+    const since = new Date(standsSince(session) * 1000);
+    return (
+        <time
+            className="inbox-age"
+            dateTime={since.toISOString()}
+            title={`Since ${since.toLocaleString()}`}
+        >
+            {waitedSaid(session, now)}
+        </time>
     );
 }
 

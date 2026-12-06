@@ -13,7 +13,7 @@ use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 
-use crate::account_usage::UsageHeard;
+use crate::account_usage::{UsageHeard, seconds_now};
 use crate::agent::{
     AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
@@ -281,6 +281,13 @@ pub struct Session {
     /// a terminal of the session's own that the user watches and answers, for a tool Claude
     /// Code offers only there. It has no conversation Swarmed can show or send to.
     pub interactive: bool,
+    /// When it was last active, in seconds since 1970: when its latest event was stored, or
+    /// when it was made if it has none (`session_times.rs`).
+    pub active_at: i64,
+    /// When its status or unread flag last changed, in seconds since 1970: how long it has
+    /// waited, failed or held an answer (`session_times.rs`). `None` when not known, for a
+    /// session an older Swarmed made.
+    pub status_since: Option<i64>,
 }
 
 /// What can be changed about a session after it was created.
@@ -331,9 +338,14 @@ pub struct SessionOptions {
     pub interactive: bool,
 }
 
+/// Every reading of a session. The last column is when it was last active, from its latest
+/// event, one seek down the events' index (`session_times.rs`).
 const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model, supervision, status, agent, effort, unread, spawned_by, fast, mark_colour, mark_label, \
      setup_prompt IS NOT NULL, pinned, continue_at, background_agents, background_commands, \
-     highlight, spawned, role, snoozed_until, interactive FROM sessions";
+     highlight, spawned, role, snoozed_until, interactive, status_since, \
+     COALESCE((SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e \
+               WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1), \
+              CAST(strftime('%s', sessions.created_at) AS INTEGER)) FROM sessions";
 
 /// What an agent's guidance tells of besides its task and the user's settings.
 #[derive(Debug, Clone, Copy)]
@@ -391,7 +403,21 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         role: row.get(21)?,
         snoozed_until: row.get(22)?,
         interactive: row.get(23)?,
+        status_since: row.get(24)?,
+        active_at: row.get(25)?,
     })
+}
+
+/// What storing an event changed on its session's row ([`Store::record`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Recorded {
+    /// When it was stored, in seconds since 1970: the session was active then.
+    pub(crate) at: i64,
+    /// When the session came to stand as it does, if the event changed its status or its
+    /// unread flag.
+    pub(crate) status_since: Option<i64>,
+    /// What its agent has running in the background, if the event could change that.
+    pub(crate) background: Option<BackgroundCount>,
 }
 
 impl Store {
@@ -399,9 +425,10 @@ impl Store {
         let title = options.title.clone().unwrap_or_default();
         let agent = options.agent.clone().unwrap_or_else(|| CLAUDE.to_string());
         self.conn.execute(
-            // At the end of its task's sessions.
+            // At the end of its task's sessions, standing as it does since it was made.
             "INSERT INTO sessions (task_id, title, model, supervision, agent, effort, fast, \
-             role, interactive, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
+             role, interactive, status_since, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
+             ?8, ?9, CAST(strftime('%s', 'now') AS INTEGER), \
              (SELECT COALESCE(MAX(position), 0) + 1 FROM sessions WHERE task_id = ?1))",
             params![
                 task_id,
@@ -415,30 +442,8 @@ impl Store {
                 options.interactive
             ],
         )?;
-        Ok(Session {
-            id: self.conn.last_insert_rowid(),
-            task_id,
-            agent,
-            title,
-            agent_session_id: None,
-            model: options.model.clone(),
-            supervision: options.supervision,
-            effort: options.effort,
-            status: SessionStatus::Idle,
-            unread: false,
-            parent: None,
-            spawned: false,
-            role: options.role.clone(),
-            fast: options.fast,
-            mark: None,
-            waits_for_setup: false,
-            pinned: false,
-            continue_at: None,
-            background: BackgroundCount::default(),
-            highlight: None,
-            snoozed_until: None,
-            interactive: options.interactive,
-        })
+        // Read back as every reading is, the times as the store keeps them.
+        self.session_by_id(self.conn.last_insert_rowid())
     }
 
     /// Keeps `prompt` as the message session `id` waits to send until its task is set up, with
@@ -586,7 +591,7 @@ impl Store {
 
     /// Puts every session that counts as busy back to idle, but those in `except`, and says
     /// how many there were.
-    fn sessions_settle(&self, except: &[i64]) -> Result<usize> {
+    pub(crate) fn sessions_settle(&self, except: &[i64]) -> Result<usize> {
         let mut statement = self
             .conn
             .prepare("SELECT id FROM sessions WHERE status IN ('working', 'waiting')")?;
@@ -594,10 +599,8 @@ impl Store {
         let busy = busy.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut settled = 0;
         for id in busy.into_iter().filter(|id| !except.contains(id)) {
-            settled += self.conn.execute(
-                "UPDATE sessions SET status = 'idle' WHERE id = ?1",
-                params![id],
-            )?;
+            let idle = self.session_set_standing(id, Some(SessionStatus::Idle), None)?;
+            settled += usize::from(idle.is_some());
         }
         Ok(settled)
     }
@@ -648,11 +651,12 @@ impl Store {
 
     /// Closes session `id`, and keeps who did, if that is known. A snooze goes with it: a
     /// closed session is out of sight anyway, and one reopened is reopened to be seen.
-    fn session_close(&self, id: i64, by: Option<ClosedBy>) -> Result<()> {
+    pub(crate) fn session_close(&self, id: i64, by: Option<ClosedBy>) -> Result<()> {
         let by = by.map(|by| serde_json::to_string(&by)).transpose()?;
+        self.session_set_standing(id, Some(SessionStatus::Idle), None)?;
         self.conn.execute(
-            "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP, status = 'idle', \
-             snoozed_until = NULL, closed_by = ?2 WHERE id = ?1",
+            "UPDATE sessions SET closed_at = CURRENT_TIMESTAMP, snoozed_until = NULL, \
+             closed_by = ?2 WHERE id = ?1",
             params![id, by],
         )?;
         Ok(())
@@ -834,22 +838,23 @@ impl Store {
         self.background_refresh(session_id).map(Some)
     }
 
-    /// Stores an event and applies what it means for the session's row. Says what the
-    /// session's agent has running in the background, if the event changed that.
+    /// Stores an event and applies what it means for the session's row, and says what that
+    /// changed there.
     pub(crate) fn record(
         &self,
         session_id: i64,
         event: &AgentEvent,
         status: Option<SessionStatus>,
         unread: Option<bool>,
-    ) -> Result<Option<BackgroundCount>> {
+    ) -> Result<Recorded> {
+        let at = seconds_now();
         self.keep(session_id, event)?;
-        if let Some(status) = status {
-            self.conn.execute(
-                "UPDATE sessions SET status = ?2 WHERE id = ?1",
-                params![session_id, status.as_str()],
-            )?;
-        }
+        // Whoever writes to a session has seen where it stood.
+        let unread = match event {
+            AgentEvent::UserMessage { .. } => Some(false),
+            _ => unread.filter(|unread| *unread),
+        };
+        let status_since = self.session_set_standing(session_id, status, unread)?;
         if snooze::wakes(event, status) {
             self.snooze_write(session_id, None)?;
         }
@@ -860,21 +865,20 @@ impl Store {
                 "UPDATE sessions SET agent_session_id = ?2 WHERE id = ?1",
                 params![session_id, agent_session_id],
             )?,
-            // Whoever writes to a session has seen where it stood, and starts something new:
-            // a mark was about what came before, and it goes on now, not when a limit resets.
+            // Writing starts something new: a mark was about what came before, and it goes on
+            // now, not when a limit resets.
             AgentEvent::UserMessage { text, .. } => self.conn.execute(
-                "UPDATE sessions SET unread = 0, mark_colour = NULL, mark_label = '', \
-                 continue_at = NULL, title = CASE WHEN title = '' THEN ?2 ELSE title END \
-                 WHERE id = ?1",
+                "UPDATE sessions SET mark_colour = NULL, mark_label = '', continue_at = NULL, \
+                 title = CASE WHEN title = '' THEN ?2 ELSE title END WHERE id = ?1",
                 params![session_id, title_from(text)],
-            )?,
-            _ if unread == Some(true) => self.conn.execute(
-                "UPDATE sessions SET unread = 1 WHERE id = ?1",
-                params![session_id],
             )?,
             _ => 0,
         };
-        self.background_after(session_id, event)
+        Ok(Recorded {
+            at,
+            status_since,
+            background: self.background_after(session_id, event)?,
+        })
     }
 
     /// Starts session `to` with a copy of `events`, said in session `from`, and marks where
@@ -894,8 +898,9 @@ impl Store {
             self.record(to, event, None, None)?;
         }
         self.record(to, &AgentEvent::Forked { from }, None, None)?;
+        self.session_set_standing(to, None, Some(false))?;
         self.conn.execute(
-            "UPDATE sessions SET unread = 0, title = ?2 WHERE id = ?1",
+            "UPDATE sessions SET title = ?2 WHERE id = ?1",
             params![to, title],
         )?;
         Ok(())
@@ -1004,9 +1009,8 @@ impl Store {
         Ok(usize::try_from(count).unwrap_or(0))
     }
 
-    fn session_mark_read(&self, id: i64) -> Result<()> {
-        self.conn
-            .execute("UPDATE sessions SET unread = 0 WHERE id = ?1", params![id])?;
+    pub(crate) fn session_mark_read(&self, id: i64) -> Result<()> {
+        self.session_set_standing(id, None, Some(false))?;
         Ok(())
     }
 
@@ -2280,6 +2284,13 @@ pub struct SessionEvent {
     /// What the session's agent has running in the background after this event, if the event
     /// could change that: a report of something left running, or the agent's end.
     pub background: Option<BackgroundCount>,
+    /// When the session was last active after this event, in seconds since 1970, if the event
+    /// was stored: then (`session_times.rs`). An event only shown leaves it.
+    pub active_at: Option<i64>,
+    /// When the session came to stand as it does after this event, in seconds since 1970, if
+    /// the event says: its status or its unread flag changed then (`session_times.rs`). `None`
+    /// leaves what front ends have.
+    pub status_since: Option<i64>,
     /// What happened.
     pub event: AgentEvent,
     /// Whether another Swarmed process on the same data stored the event, and this one only
@@ -2717,12 +2728,15 @@ impl Live {
         }
         // What it says it left running is kept as any report is: the count follows the
         // history, whichever run wrote it.
-        let background = if shown_only(&event) {
-            None
+        let (background, active_at) = if shown_only(&event) {
+            (None, None)
         } else {
             let store = lock(store);
-            store.keep(session_id, &event).ok();
-            store.background_after(session_id, &event).ok().flatten()
+            let kept = store.keep(session_id, &event).ok().map(|()| seconds_now());
+            (
+                store.background_after(session_id, &event).ok().flatten(),
+                kept,
+            )
         };
         // What it heard of the account's usage is as true as what the run in its place hears.
         let usage = self.usage.hear(store, session_id, &event);
@@ -2733,6 +2747,8 @@ impl Live {
                 status: None,
                 unread: None,
                 background,
+                active_at,
+                status_since: None,
                 event,
                 elsewhere: false,
             })
@@ -2771,6 +2787,8 @@ impl Live {
             status: None,
             unread: None,
             background: None,
+            active_at: None,
+            status_since: None,
             event,
             elsewhere: false,
         };
@@ -2801,9 +2819,11 @@ impl Live {
         let stored = if shown_only(&event) {
             Ok(None)
         } else {
-            lock(store).record(session_id, &event, status, unread)
+            lock(store)
+                .record(session_id, &event, status, unread)
+                .map(Some)
         };
-        let background = stored.as_ref().ok().copied().flatten();
+        let recorded = stored.as_ref().ok().copied().flatten();
         let usage = self.usage.hear(store, session_id, &event);
         // An error only means nobody is subscribed right now.
         self.bus
@@ -2811,7 +2831,9 @@ impl Live {
                 session_id,
                 status,
                 unread,
-                background,
+                background: recorded.and_then(|recorded| recorded.background),
+                active_at: recorded.map(|recorded| recorded.at),
+                status_since: recorded.and_then(|recorded| recorded.status_since),
                 event,
                 elsewhere: false,
             })

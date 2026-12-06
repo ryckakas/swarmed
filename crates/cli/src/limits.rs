@@ -119,7 +119,7 @@ fn money(minor: u64, currency: &str, decimals: u32) -> String {
 }
 
 /// How long ago `at` was: `just now`, or `4m ago`, `2h 13m ago`, `5d 3h ago`.
-fn ago(at: i64, now: i64) -> String {
+pub(crate) fn ago(at: i64, now: i64) -> String {
     if now - at < 60 {
         "just now".to_string()
     } else {

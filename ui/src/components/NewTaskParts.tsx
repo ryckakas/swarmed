@@ -162,8 +162,8 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
 }
 
 /**
- * Sessions to go back to: those that wait for the user first, then the others in the sidebar's
- * order (`pickUpSessions`), each with its moving status mark. Nothing while there is none.
+ * Sessions to go back to: those that wait for the user first, then the others, the one active
+ * last first (`pickUpSessions`), each with its moving status mark. Nothing while there is none.
  */
 export function PickUp({ projects }: { projects: Project[] }) {
     const words = useWords();

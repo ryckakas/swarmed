@@ -94,7 +94,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [Sub-agents and work left running](coding-agents.md#sub-agents-and-work-left-running).
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
   marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
-  everything that waits, says what each asks, and allows a plain tool request from the list (⌘↩).
+  everything that waits, says what each asks and for how long, and allows a plain tool request
+  from the list (⌘↩).
 - **Pin what you keep.** The pin on a row, or ⌘D, keeps a repository, a task or a session
   above the rest of its list. A pinned session is not closed or deleted, and a pinned task, or
   one with a pinned session, is not put away or removed: not by you, an agent, a rule or

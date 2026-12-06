@@ -447,6 +447,25 @@ export function age(since: number, now: number): string {
     return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
 }
 
+/**
+ * How long it has been since a moment, in seconds since 1970, in a few letters for a row: "now",
+ * "20 min", "2h", then in the units `age` says it in, "3 days".
+ */
+export function shortAge(since: number, now: number): string {
+    const minutes = Math.floor(Math.max(0, now - since) / 60);
+    if (minutes < 1) {
+        return "now";
+    }
+    if (minutes < 60) {
+        return `${minutes} min`;
+    }
+    if (minutes < 24 * 60) {
+        return `${Math.floor(minutes / 60)}h`;
+    }
+    const [count, unit] = ageIn(Math.floor(minutes / (24 * 60)));
+    return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
 /** A number of days, in the largest unit that keeps it more than one. */
 function ageIn(days: number): [number, string] {
     if (days < 14) {

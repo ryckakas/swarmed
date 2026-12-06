@@ -352,12 +352,24 @@ fn the_ui_can_go_from_an_empty_app_to_an_answered_permission_request() {
     assert_eq!(result["is_error"], false);
     app.wait_for_event(id, "turn_done");
 
-    // The finished turn is unread until the UI says the user has seen it.
-    let unread =
-        |app: &App| app.ok("overview", json!({}))[0]["tasks"][1]["sessions"][0]["unread"].clone();
-    assert_eq!(unread(&app), true);
+    unread_until_marked_read(&app, id);
+}
+
+/// The finished turn of session `id`, the second task's first, is unread until the UI says the
+/// user has seen it; the overview says when the session was last active and since when it
+/// stands as it does, in seconds since 1970, and marking it read keeps the latter current.
+fn unread_until_marked_read(app: &App, id: &Value) {
+    let listed = || app.ok("overview", json!({}))[0]["tasks"][1]["sessions"][0].clone();
+    let since = |session: &Value| session["status_since"].as_i64().expect("a time");
+    let answered = listed();
+    assert_eq!(answered["unread"], true);
+    let active_at = answered["active_at"].as_i64().expect("a time");
+    assert!(active_at > 1_700_000_000, "{answered}");
+    assert!(since(&answered) > 1_700_000_000, "{answered}");
     app.ok("session_mark_read", json!({ "id": id }));
-    assert_eq!(unread(&app), false);
+    let read = listed();
+    assert_eq!(read["unread"], false);
+    assert!(since(&read) >= since(&answered), "{read}");
 }
 
 /// The first bytes of a PNG, which is all the core looks at, in base64.

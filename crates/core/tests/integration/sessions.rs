@@ -2495,6 +2495,8 @@ async fn a_worktree_moved_by_a_tool_is_noticed_and_one_moved_between_turns_is_to
         status: None,
         unread: None,
         background: None,
+        active_at: None,
+        status_since: None,
         event: moved,
         elsewhere: false,
     };

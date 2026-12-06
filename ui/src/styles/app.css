@@ -10382,6 +10382,15 @@ code {
     white-space: nowrap;
 }
 
+/* How long it has waited, failed or held its answer, at the row's end. */
+.inbox-age {
+    flex: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+}
+
 /* Which keys do what, at the footer's start. */
 
 /* Search across conversations: a box over what it found. */
