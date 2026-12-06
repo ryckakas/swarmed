@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { AgentInfo, FileChange } from "./api/types";
+import { matchingChoices } from "./autocomplete";
 import {
     compared,
     totals,
+    type Variant,
+    variantChoiceLabel,
+    variantChoiceList,
     variantChoices,
     variantFrom,
     variantKey,
     variantLabel,
     variantNames,
 } from "./broadcast";
+import { wordsFor } from "./wording";
 
 const agents: AgentInfo[] = [
     {
@@ -30,6 +35,18 @@ const agents: AgentInfo[] = [
         usage: null,
     },
 ];
+/** An agent with no models, no default of Swarmed's and no usage reader. */
+function agent(id: string, name: string): AgentInfo {
+    return {
+        id,
+        name,
+        models: [],
+        default_model: null,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: null,
+    };
+}
 const change = (
     path: string,
     added: number | null = 1,
@@ -69,6 +86,8 @@ describe("variants", () => {
         );
         expect(variantLabel({ agent: "codex", model: "" }, agents)).toBe("Codex");
         expect(variantLabel({ agent: "other", model: "" }, agents)).toBe("other");
+        // Claude Code's short names by their labels, as the model menu shows them.
+        expect(variantLabel({ agent: "claude", model: "opus" }, agents)).toBe("Claude Code, Opus");
     });
 
     it("names the variants' tasks after the first one, without clashes", () => {
@@ -81,6 +100,86 @@ describe("variants", () => {
             "fix-login-codex",
             "fix-login-codex-2",
             "fix-login-claude-2",
+        ]);
+    });
+});
+
+describe("adding variants", () => {
+    const plain = wordsFor("plain");
+    // Cursor offers a model by Claude Code's name for it, and Swarmed picks OpenCode's default.
+    const many: AgentInfo[] = [
+        ...agents,
+        { ...agent("cursor", "Cursor"), models: ["opus", "gpt-6.2-sol"] },
+        {
+            ...agent("opencode", "OpenCode"),
+            models: ["openrouter/openai/gpt-5.6", "openrouter/google/gemini-3-pro"],
+            default_model: "openrouter/openai/gpt-5.6",
+        },
+    ];
+    const first: Variant = { agent: "claude", model: "" };
+    const labels = (taken: Variant[], query = "") =>
+        matchingChoices(variantChoiceList(many, taken, plain), query).map((choice) => choice.label);
+
+    it("names every choice by its agent and its model, and each default as one", () => {
+        expect(labels([first])).toEqual([
+            "Claude Code, Opus",
+            "Claude Code, Sonnet",
+            "Codex, default model",
+            "Codex, gpt-6.2-sol",
+            "Cursor, default model",
+            "Cursor, Opus",
+            "Cursor, gpt-6.2-sol",
+            "OpenCode, default model (openrouter/openai/gpt-5.6)",
+            "OpenCode, openrouter/openai/gpt-5.6",
+            "OpenCode, openrouter/google/gemini-3-pro",
+        ]);
+    });
+
+    it("says the default in the style's words", () => {
+        const swarm = wordsFor("swarm");
+        expect(variantChoiceLabel({ agent: "codex", model: "" }, many, swarm)).toBe(
+            `Codex, default ${swarm.terms.model}`,
+        );
+        expect(variantChoiceLabel({ agent: "gone", model: "" }, many, plain)).toBe(
+            "gone, default model",
+        );
+    });
+
+    it("keeps each choice's value the variant it adds", () => {
+        const choices = variantChoiceList(many, [first], plain);
+        const cursor = choices.find((choice) => choice.label === "Cursor, Opus");
+        expect(variantFrom(cursor?.value ?? "")).toEqual({ agent: "cursor", model: "opus" });
+        // None is the empty value the picker keeps, which adds nothing.
+        expect(choices.every((choice) => choice.value !== "")).toBe(true);
+    });
+
+    it("is found by the agent's name or the model's, in any case", () => {
+        expect(labels([first], "CURSOR")).toEqual([
+            "Cursor, default model",
+            "Cursor, Opus",
+            "Cursor, gpt-6.2-sol",
+        ]);
+        // A model two agents offer is told apart by the agent.
+        expect(labels([first], "opus")).toEqual(["Claude Code, Opus", "Cursor, Opus"]);
+        expect(labels([first], " Gemini ")).toEqual(["OpenCode, openrouter/google/gemini-3-pro"]);
+        expect(labels([first], "default").length).toBe(3);
+        expect(labels([first], "mistral")).toEqual([]);
+    });
+
+    it("leaves out the first task's and those added, and offers one again once taken off", () => {
+        const added: Variant[] = [
+            { agent: "cursor", model: "opus" },
+            { agent: "codex", model: "" },
+        ];
+        const offered = labels([first, ...added]);
+        expect(offered).not.toContain("Claude Code, default model");
+        expect(offered).not.toContain("Cursor, Opus");
+        expect(offered).not.toContain("Codex, default model");
+        // Cursor's Opus taken off, it is offered again, where it was.
+        expect(labels([first, { agent: "codex", model: "" }], "cursor")).toEqual([
+            "Cursor, default model",
+            "Cursor, Opus",
+            "Cursor, gpt-6.2-sol",
         ]);
     });
 });

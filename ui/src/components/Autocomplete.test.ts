@@ -36,4 +36,23 @@ describe("Autocomplete", () => {
     it("is a button, which sends no form it is in", () => {
         expect(drawn("s")).toContain('type="button"');
     });
+
+    it("only adds when kept on nothing: named by its label, with its own face, drawn unset", () => {
+        const adding = renderToStaticMarkup(
+            createElement(Autocomplete, {
+                label: "Also run on another agent or model",
+                value: "",
+                onChange: () => {},
+                choices: SIZES.filter((choice) => choice.value !== ""),
+                face: "Also run on…",
+                unset: true,
+            }),
+        );
+        expect(adding).toContain('aria-label="Also run on another agent or model"');
+        expect(adding).toContain('title="Also run on another agent or model"');
+        expect(adding).toContain('data-unset="true"');
+        expect(adding).toContain(">Also run on…</button>");
+        // A chip that chooses is drawn as one.
+        expect(drawn("m")).not.toContain("data-unset");
+    });
 });

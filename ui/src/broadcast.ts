@@ -2,7 +2,10 @@
 // two tasks changed. Pure, so it can be tested.
 
 import type { AgentInfo, FileChange } from "./api/types";
+import type { Choice } from "./autocomplete";
+import { modelLabel } from "./components/options";
 import { uniqueTaskName } from "./tree";
+import type { Words } from "./wording";
 
 /** One more agent to run the same prompt on, and the model to run it with. */
 export interface Variant {
@@ -22,10 +25,27 @@ export function variantFrom(key: string): Variant {
     return { agent, model };
 }
 
-/** A variant as it is shown: "Codex, gpt-6.2-sol", or the agent's name alone for its default. */
+/**
+ * A variant as it is shown: "Codex, gpt-6.2-sol", the model by its label where it has one
+ * ("Claude Code, Opus"), or the agent's name alone for its default.
+ */
 export function variantLabel(variant: Variant, agents: AgentInfo[]): string {
     const name = agents.find((agent) => agent.id === variant.agent)?.name ?? variant.agent;
-    return variant.model ? `${name}, ${variant.model}` : name;
+    return variant.model ? `${name}, ${modelLabel(variant.model)}` : name;
+}
+
+/**
+ * A variant as the list to add one from names it: always with its agent, since two agents may
+ * offer a model of the same name, so that typing either finds it; an agent's default said to
+ * be its default, with the model Swarmed runs it on where Swarmed chooses one.
+ */
+export function variantChoiceLabel(variant: Variant, agents: AgentInfo[], words: Words): string {
+    if (variant.model) {
+        return variantLabel(variant, agents);
+    }
+    const agent = agents.find((candidate) => candidate.id === variant.agent);
+    const own = `${agent?.name ?? variant.agent}, default ${words.terms.model}`;
+    return agent?.default_model ? `${own} (${modelLabel(agent.default_model)})` : own;
 }
 
 /**
@@ -37,6 +57,17 @@ export function variantChoices(agents: AgentInfo[], taken: Variant[]): Variant[]
     return agents
         .flatMap((agent) => ["", ...agent.models].map((model) => ({ agent: agent.id, model })))
         .filter((variant) => !used.has(variantKey(variant)));
+}
+
+/**
+ * `variantChoices` as an autocomplete's choices: each variant by its key, which `variantFrom`
+ * reads back, and named as `variantChoiceLabel` names it.
+ */
+export function variantChoiceList(agents: AgentInfo[], taken: Variant[], words: Words): Choice[] {
+    return variantChoices(agents, taken).map((variant) => ({
+        value: variantKey(variant),
+        label: variantChoiceLabel(variant, agents, words),
+    }));
 }
 
 /**

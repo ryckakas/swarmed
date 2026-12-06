@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Also run on… finds agents and models by typing.** On New task, the other agents and models
+  to send the same prompt to are found by typing part of an agent's or a model's name, as
+  branches are, instead of being scrolled through in one long menu. Each choice names its agent
+  as well as its model, so the same model under two agents is told apart, and an agent's
+  default says it is its default. Choosing one adds it over the box as before.
+
 ## [0.4.21] - 2026-12-06
 
 ### Added
