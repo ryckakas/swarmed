@@ -70,7 +70,8 @@ function reducedMotion(): boolean {
  * detached, which pauses it. Unfolded, it pauses when its screen loses the keyboard (a click
  * into the box, another window) or the window is hidden, which the game hears itself. It goes
  * on only when the player says so, never by being shown again: coming back to New brood with it
- * unfolded finds it paused, and the keyboard left in the box.
+ * unfolded finds it paused, and the keyboard left in the box. The run outlasts the app's run too:
+ * the game keeps it on this machine, and after a restart it comes back paused, as here.
  *
  * Its code is in `game/`, walled off from the app and reached only through a lazy `import()`,
  * so it costs nothing until New brood shows it.

@@ -9403,9 +9403,9 @@ code {
 }
 
 /*
- * Swarmed, the game (`GameLauncher.tsx`): its mascot over New brood's heading and, unfolded
- * under it, the game. Both canvases hold their room from the start, so the game's code arriving
- * moves nothing, and draw their pixels square and sharp. The pointer changes only colours.
+ * Swarmed, the game (`GameLauncher.tsx`): its mascot centred over New brood's heading and,
+ * unfolded under it, the game. Both canvases hold their room from the start, so the game's code
+ * arriving moves nothing, and draw their pixels square and sharp. The pointer changes only colours.
  */
 .game {
     display: flex;
@@ -9413,9 +9413,14 @@ code {
     gap: var(--space-2);
 }
 
+/*
+ * Centred by its margins, which give way when the column is narrower than the strip: it then runs
+ * off to the right, where the pane scrolls, rather than half under the sidebar.
+ */
 .game-mascot {
     align-self: flex-start;
     display: block;
+    margin-inline: auto;
     padding: var(--space-1);
     border: 1px solid transparent;
     border-radius: 8px;

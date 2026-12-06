@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { introFrame, introStart, strikeTime } from "./intro";
-import { INTRO, MASCOT } from "./tuning";
+import { type IntroFrame, introFrame, introStart, strikeTime } from "./intro";
+import { HERO, INTRO, MASCOT, SKITTER } from "./tuning";
+
+/** The trooper centred in the strip, and the skitters to its right, bursting in the right half. */
+function expectCentred(frame: IntroFrame): void {
+    const middle = MASCOT.width / 2;
+    expect(frame.hero.x + HERO.width / 2).toBe(middle);
+    for (const skitter of frame.skitters) {
+        expect(skitter.x).toBeGreaterThanOrEqual(frame.hero.x + HERO.width);
+    }
+    for (const burst of frame.bursts) {
+        expect(burst.x).toBeGreaterThan(middle);
+        expect(burst.x + SKITTER.width / 2).toBeLessThanOrEqual(MASCOT.width);
+    }
+}
 
 describe("intro", () => {
     it("ends by its length, with every skitter struck and burst before then", () => {
@@ -27,6 +40,13 @@ describe("intro", () => {
             for (const bolt of frame.bolts) {
                 expect(bolt.x).toBeLessThan(MASCOT.width);
             }
+        }
+    });
+
+    it("stands the trooper in the middle, the swarm coming and bursting to its right", () => {
+        const frames = Array.from({ length: 241 }, (_, index) => introFrame(index / 100));
+        for (const frame of [...frames, introFrame(INTRO.length)]) {
+            expectCentred(frame);
         }
     });
 

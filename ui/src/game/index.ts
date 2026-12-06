@@ -15,6 +15,7 @@
 
 import { loadBest } from "./best";
 import { createGame } from "./game";
+import { loadRun } from "./run";
 import { MASCOT as MASCOT_SIZE, SCREEN as SCREEN_SIZE } from "./tuning";
 import { newWorld } from "./world";
 
@@ -22,8 +23,9 @@ export { playIntro } from "./intro";
 
 /** A game drawn into a canvas the launcher hands it. */
 export interface Game {
-    /** Draws into `canvas` (320×180 backing store) and listens to its keys, focus and the
-     *  document's visibility. Shows the paused screen, or the title before a first start. */
+    /** Draws into `canvas` (320×180 backing store) and listens to its keys, focus, the
+     *  document's visibility and the page going. Shows the paused screen, or the title before a
+     *  first start. */
     attach(canvas: HTMLCanvasElement): void;
     /** Pauses, stops drawing and drops every listener. Safe to call when detached. */
     detach(): void;
@@ -33,9 +35,13 @@ export interface Game {
 
 let one: Game | null = null;
 
-/** The one game of this app run: it keeps its state when its canvas goes, paused. */
+/**
+ * The one game of this app run: it keeps its state when its canvas goes, paused, and across
+ * restarts in `localStorage` (`run.ts`). It starts from the run kept there, paused, when there is
+ * one, and at the title otherwise.
+ */
 export function theGame(): Game {
-    one ??= createGame(newWorld(Math.floor(Math.random() * 2 ** 32), loadBest()));
+    one ??= createGame(loadRun() ?? newWorld(Math.floor(Math.random() * 2 ** 32), loadBest()));
     return one;
 }
 

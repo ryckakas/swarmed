@@ -28,7 +28,8 @@ notice adds its line under Unreleased.
   opens. Click it to unfold a sideways shooter: waves of swarmers, power-ups for health, a better
   weapon and a shield, and a boss at the end of each level. Arrows or WASD move, Space fires, P
   pauses. It pauses by itself when you fold it, click into the box, switch windows or start a
-  task, and goes on only when you say so. Your best score is kept on this machine.
+  task, and goes on only when you say so. Your best score and the game in progress are kept on
+  this machine: after a restart, the game comes back where you left it, paused.
 
 ## [0.4.20] - 2026-12-05
 

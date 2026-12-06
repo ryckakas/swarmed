@@ -14,6 +14,12 @@ export const MASCOT = { width: 160, height: 24 } as const;
 /** The fixed-step frame loop: 60 updates a second, and the most steps one frame runs. */
 export const LOOP = { step: 1 / 60, maxSteps: 8 } as const;
 
+/**
+ * How often a running game is saved (`run.ts`), in seconds of play: quitting in the middle of play
+ * loses at most this much. It is saved whenever it stops running, too.
+ */
+export const RUN = { saveEvery: 2 } as const;
+
 /** The band at the top holding the score, pips and best. Nothing plays under it. */
 export const HUD = {
     height: 10,
@@ -240,7 +246,8 @@ export const STARS = { count: 48, slowest: 6, fastest: 30, seed: 635, bright: 0.
 /** The mascot intro: its length and timeline. */
 export const INTRO = {
     length: 2.4,
-    heroX: 4,
+    /** The trooper stands in the middle of the strip, so the mascot is centred where shown. */
+    heroX: (MASCOT.width - HERO.width) / 2,
     heroY: 4,
     enterX: 164,
     skitterY: 7,
