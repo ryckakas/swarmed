@@ -47,10 +47,11 @@ export function recallDirection(
 /**
  * The messages the user sent to a session, newest first, as they typed them: a skill's call as
  * `/name …`, not what it expanded to, what it mentions as tokens, and attached
- * files apart from the text. A message another session left, or one a schedule or a watch
- * sent, is not the user's and is left out, and the same message sent again right after itself is
- * offered once. So is the first message of a session another one started (`spawned`):
- * the core records what that session's agent wrote, and what it added, as the first message.
+ * files apart from the text. A message another session left, or one Swarmed sent (for a schedule
+ * or a watch, when a usage limit reset, or to go on after an error), is not the user's words and
+ * is left out, and the same message sent again right after itself is offered once. So is the
+ * first message of a session another one started (`spawned`): the core records what that
+ * session's agent wrote, and what it added, as the first message.
  */
 export function sentMessages(events: AgentEvent[], spawned = false): Draft[] {
     const first = spawned ? events.findIndex((event) => event.type === "user_message") : -1;
@@ -59,7 +60,9 @@ export function sentMessages(events: AgentEvent[], spawned = false): Draft[] {
         const typed =
             event.type === "user_message" &&
             event.scheduled === undefined &&
-            event.watched === undefined;
+            event.watched === undefined &&
+            event.at_reset !== true &&
+            event.after_error !== true;
         if (!typed || isFromSession(event.text)) {
             continue;
         }

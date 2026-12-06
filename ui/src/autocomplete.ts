@@ -56,15 +56,14 @@ export function shownLabel(choices: Choice[], value: string): string {
 /**
  * Which of `matches` the arrows start on: with nothing typed, the one chosen, so the list
  * opens where the choice is; with something typed, the first it found, so that Enter takes it
- * rather than a choice offered whatever is typed. `-1`, none, where what is typed found
- * nothing: Enter then takes nothing, and only an arrow reaches what is always offered.
+ * rather than a choice offered whatever is typed. `-1`, none, where nothing typed and no
+ * choice has the value, as in a list that only adds (or while the choice is still being read),
+ * and where what is typed found nothing: Enter then takes nothing, however the choices arrive,
+ * until an arrow, the pointer or typing picks one, so that it never asks or adds by itself.
  */
 export function startingActive(matches: Choice[], query: string, value: string): number {
     if (wanted(query) === "") {
-        return Math.max(
-            matches.findIndex((choice) => choice.value === value),
-            0,
-        );
+        return matches.findIndex((choice) => choice.value === value);
     }
     return matches.findIndex((choice) => !choice.always);
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ON_GITHUB, reviewerChoices } from "./askReview";
 import {
     boundsWithin,
     type Choice,
@@ -103,7 +104,39 @@ describe("startingActive", () => {
     it("opens on the choice, with nothing typed", () => {
         expect(startingActive(ZONES, "", "Europe/Vilnius")).toBe(2);
         expect(startingActive(ZONES, "", "")).toBe(0);
-        expect(startingActive(ZONES, "", "gone")).toBe(0);
+    });
+
+    it("opens on nothing where no choice has the value, so Enter takes nothing", () => {
+        expect(startingActive(ZONES, "", "gone")).toBe(-1);
+        expect(keyAction("Enter", ZONES, startingActive(ZONES, "", "gone"))).toEqual({
+            kind: "nothing",
+        });
+    });
+
+    it("stays on nothing in a list that only adds as its choices arrive, until an arrow", () => {
+        // The reviewers' list: opened while the people are read, with only GitHub's row.
+        const reading = reviewerChoices(null, "pull request");
+        expect(startingActive(reading, "", "")).toBe(-1);
+        const read = reviewerChoices(
+            {
+                people: [
+                    { login: "mira-k", name: null, suggested: true, requested: false },
+                    { login: "ole", name: null, suggested: false, requested: false },
+                ],
+                cut: false,
+            },
+            "pull request",
+        );
+        const active = startingActive(read, "", "");
+        expect(active).toBe(-1);
+        expect(keyAction("Enter", read, active)).toEqual({ kind: "nothing" });
+        // ↓ reaches the first person, ↑ the last row, opening the pull request on GitHub.
+        expect(keyAction("ArrowDown", read, active)).toEqual({ kind: "move", active: 0 });
+        expect(keyAction("Enter", read, 0)).toEqual({ kind: "choose", choice: read[0] });
+        expect(keyAction("ArrowUp", read, active)).toEqual({ kind: "move", active: 2 });
+        expect(read[2]?.value).toBe(ON_GITHUB);
+        // Typed, it starts on the first found, as in any list.
+        expect(startingActive(matchingChoices(read, "ole"), "ole", "")).toBe(0);
     });
 
     it("moves to the first match found once something is typed, past what is always offered", () => {
