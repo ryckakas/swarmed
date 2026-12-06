@@ -17,6 +17,7 @@ use std::time::Duration;
 use rusqlite::params;
 use serde::Serialize;
 
+use crate::account_usage::seconds_now;
 use crate::agent::{AgentCommand, AgentEvent, BackgroundState};
 use crate::error::Result;
 use crate::sessions::{SessionEvent, event_from_json};
@@ -166,6 +167,8 @@ impl Core {
                 status: None,
                 unread: None,
                 background: Some(left),
+                active_at: Some(seconds_now()),
+                status_since: None,
                 event,
                 elsewhere: false,
             };

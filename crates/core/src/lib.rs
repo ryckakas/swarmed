@@ -89,6 +89,7 @@ mod roles;
 mod schedules;
 mod search;
 pub mod secrets;
+mod session_times;
 mod sessions;
 mod settings;
 mod setups;

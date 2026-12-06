@@ -69,6 +69,17 @@ export interface Session {
      * tool Claude Code offers only there. It has no transcript to show and takes no messages.
      */
     interactive: boolean;
+    /**
+     * When it was last active, in seconds since 1970: when its latest event was stored, or when
+     * it was made if it has none.
+     */
+    active_at: number;
+    /**
+     * When its status or unread flag last changed, in seconds since 1970: how long it has
+     * waited, failed or held an answer. `null` when not known, for a session an older Swarmed
+     * made (`sinceWhen` falls back on `active_at`).
+     */
+    status_since: number | null;
 }
 
 /**
@@ -2205,6 +2216,17 @@ export interface SessionEvent {
      * always says; events the window makes up itself leave it out.
      */
     background?: BackgroundCount | null;
+    /**
+     * When the session was last active after this event, in seconds since 1970, if the event
+     * was stored; `null` for one only shown. Events the window makes up itself leave it out.
+     */
+    active_at?: number | null;
+    /**
+     * When the session came to stand as it does after this event, in seconds since 1970, if
+     * its status or unread flag changed; `null` leaves the session's as it is. Events the window
+     * makes up itself leave it out.
+     */
+    status_since?: number | null;
     event: AgentEvent;
 }
 

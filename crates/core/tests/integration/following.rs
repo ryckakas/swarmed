@@ -209,6 +209,8 @@ async fn says_a_failure(scene: &Scene, core: &Core, failed: &PullChange) {
         status: None,
         unread: None,
         background: None,
+        active_at: None,
+        status_since: None,
         event: AgentEvent::PullChanged {
             number: 142,
             url: "https://github.com/o/r/pull/142".to_string(),

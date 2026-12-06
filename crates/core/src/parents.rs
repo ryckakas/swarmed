@@ -470,6 +470,8 @@ pub(crate) mod tests {
             highlight: None,
             snoozed_until: None,
             interactive: false,
+            active_at: 0,
+            status_since: None,
         }
     }
 

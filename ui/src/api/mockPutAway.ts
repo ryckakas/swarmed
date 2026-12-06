@@ -3,7 +3,7 @@
 
 import { deepestFirst, descendantsElsewhere, type KeptSession } from "../closing";
 import type { Api } from "./client";
-import type { Project, Settings, Task } from "./types";
+import type { Project, Session, Settings, Task } from "./types";
 
 /** What putting a sample task away needs of the rest of the mock. */
 export interface PutAwayHost {
@@ -17,9 +17,20 @@ export interface PutAwayHost {
     kept(): KeptSession[];
 }
 
-/** Seconds since 1970, as the core counts when a task was put away. */
-function secondsNow(): number {
+/** Seconds since 1970, as the core counts when a task was put away or a session came to stand. */
+export function secondsNow(): number {
     return Math.floor(Date.now() / 1000);
+}
+
+/**
+ * Puts a session whose agent was stopped back to idle, as the core does: a stopped agent asks
+ * nothing and works on nothing, and a failure still shows. It stands so since now if it changed.
+ */
+function settle(session: Session) {
+    if (session.status !== "errored" && session.status !== "idle") {
+        session.status = "idle";
+        session.status_since = secondsNow();
+    }
 }
 
 /** Brings a put away task back to the others, as anything that works on it again does. */
@@ -62,10 +73,7 @@ export function putAwayApi(
             const close = host.settings().put_away_closes_sessions;
             for (const session of [...task.sessions]) {
                 host.stop(session.id);
-                // A stopped agent asks nothing and works on nothing; a failure still shows.
-                if (session.status !== "errored") {
-                    session.status = "idle";
-                }
+                settle(session);
                 if (close) {
                     host.close(session.id);
                 }

@@ -36,6 +36,13 @@ notice adds its line under Unreleased.
   `swarmed issue list` ends each row with the count and says the same under a list. The counts
   come in one query of your `gh` after the list, never with what the comments say; when GitHub
   cannot give them, the list is shown as before, without counts.
+- **The inbox says how long each session has waited.** In ⌘I, each session that asks, failed
+  or holds an unread answer says for how long ("20 min", "2h"), with since when in full under
+  the pointer. On New task, the sessions to pick up again after the ones that wait for you are
+  listed the one you worked in last first, across repositories, instead of in the sidebar's
+  order. `swarmed session list` ends each row with when the session was last active and how
+  long it has stood as it does. A session made by an older Swarmed on the same data counts from
+  its last activity until its status next changes.
 
 ### Changed
 

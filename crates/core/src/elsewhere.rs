@@ -45,7 +45,7 @@ use crate::agent::{AgentEvent, Auth};
 use crate::error::{Error, Result};
 use crate::paths::Paths;
 use crate::sessions::{
-    Live, SessionEvent, SessionStatus, event_from_json, leaves_something_to_read, track,
+    Live, Session, SessionEvent, SessionStatus, event_from_json, leaves_something_to_read, track,
 };
 use crate::store::Store;
 use crate::{Core, lock};
@@ -193,6 +193,27 @@ impl Store {
             hash_row(row, columns, hasher)?;
         }
         Ok(())
+    }
+}
+
+/// How a session's row stands once another process stored its events: what the last of them
+/// is published with.
+#[derive(Debug, Clone, Copy)]
+struct Stands {
+    status: SessionStatus,
+    unread: bool,
+    active_at: i64,
+    status_since: Option<i64>,
+}
+
+impl Stands {
+    fn of(session: &Session) -> Self {
+        Self {
+            status: session.status,
+            unread: session.unread,
+            active_at: session.active_at,
+            status_since: session.status_since,
+        }
     }
 }
 
@@ -422,11 +443,12 @@ impl Core {
     }
 
     /// Publishes events another process stored, in order. The last of each session's carries
-    /// the status and unread state its row has now, and so does an answer handed back, which
-    /// is unread or not by what that process knew of work left in the background. A report of
-    /// something left running, or the end of an agent, carries what the session has running
-    /// in the background, worked out again here and kept on its row: a Swarmed that does not
-    /// know that count stores the reports all the same.
+    /// the status and unread state its row has now, when it was last active and since when it
+    /// stands so (`session_times.rs`), and an answer handed back carries the unread state,
+    /// which is unread or not by what that process knew of work left in the background. A
+    /// report of something left running, or the end of an agent, carries what the session has
+    /// running in the background, worked out again here and kept on its row: a Swarmed that
+    /// does not know that count stores the reports all the same.
     fn pass_on(&self, events: Vec<(i64, AgentEvent)>) {
         let last: HashMap<i64, usize> = events
             .iter()
@@ -434,7 +456,7 @@ impl Core {
             .map(|(at, (session, _))| (*session, at))
             .collect();
         let mut rows = HashMap::new();
-        let read = |id: i64| self.session(id).ok().map(|row| (row.status, row.unread));
+        let read = |id: i64| self.session(id).ok().map(|row| Stands::of(&row));
         let mut row = |id: i64| *rows.entry(id).or_insert_with(|| read(id));
         for (at, (session_id, event)) in events.into_iter().enumerate() {
             let (status, unread) = self.elsewhere.after(session_id, &event);
@@ -442,17 +464,16 @@ impl Core {
             let stands = (is_last || leaves_something_to_read(&event))
                 .then(|| row(session_id))
                 .flatten();
-            let status = match stands {
-                Some((now, _)) if is_last => Some(now),
-                _ => status,
-            };
-            let unread = stands.map_or(unread, |(_, unread_now)| Some(unread_now));
+            let now = stands.filter(|_| is_last);
+            let unread = stands.map_or(unread, |stands| Some(stands.unread));
             let background = self.store().background_after(session_id, &event);
             let published = SessionEvent {
                 session_id,
-                status,
+                status: now.map_or(status, |now| Some(now.status)),
                 unread,
                 background: background.ok().flatten(),
+                active_at: now.map(|now| now.active_at),
+                status_since: now.and_then(|now| now.status_since),
                 event,
                 elsewhere: true,
             };

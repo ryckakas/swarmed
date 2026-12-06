@@ -18,7 +18,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::limits::{seconds_now, span};
+use crate::limits::{ago, seconds_now, span};
 use crate::{aside, say};
 
 /// How long a tool call's arguments may be when shown on one line.
@@ -67,7 +67,8 @@ pub(crate) enum SessionCommand {
     /// Continue a session with another turn.
     Send(SendArgs),
     /// List a task's sessions, each after the one it works for, with `for <id>` at the end of
-    /// the line of each that works for another, and then `role <role>` for each that has one.
+    /// the line of each that works for another, and then `role <role>` for each that has one,
+    /// and at the end when it was last active and how long it has stood as it does.
     List { project: String, task: String },
     /// Print everything a session has said and been told.
     Show { id: i64 },
@@ -323,7 +324,8 @@ fn parent(value: &str) -> std::result::Result<Parent, String> {
 }
 
 /// Prints a task's sessions, each after the one it works for, which a column names after the
-/// columns there always were, then its role, then until when it is snoozed.
+/// columns there always were, then its role, then until when it is snoozed, then when it was
+/// last active, then how long it has stood as it does, where that is known.
 fn list(core: &Core, project: &str, task: &str) -> Result<()> {
     let sessions = core.sessions(project, task)?;
     let now = seconds_now();
@@ -339,8 +341,9 @@ fn list(core: &Core, project: &str, task: &str) -> Result<()> {
             .map_or_else(String::new, |role| format!("\trole {role}"));
         let snoozed = crate::snooze::snoozed_said(s, now)
             .map_or_else(String::new, |snoozed| format!("\t{snoozed}"));
+        let times = times_said(state, s.active_at, s.status_since, now);
         say(&format!(
-            "{}\t{state}\t{mode}\t{}{parent}{role}{snoozed}",
+            "{}\t{state}\t{mode}\t{}{parent}{role}{snoozed}{times}",
             s.id, s.title
         ));
     }
@@ -748,6 +751,17 @@ fn highlighted(core: &Core, id: i64, colour: Option<&str>) -> Result<()> {
 fn renamed(core: &Core, id: i64, title: &str) -> Result<()> {
     say(&core.session_rename(id, title)?.title);
     Ok(())
+}
+
+/// The columns that end a session's line in the list, at `now`: when it was last active, and
+/// how long it has been in `state` since `status_since`, where that is known (a session an
+/// older Swarmed made has none). All in seconds since 1970.
+fn times_said(state: &str, active_at: i64, status_since: Option<i64>, now: i64) -> String {
+    let active = format!("\tactive {}", ago(active_at, now));
+    let since = status_since.map_or_else(String::new, |since| {
+        format!("\t{state} for {}", span(now - since))
+    });
+    format!("{active}{since}")
 }
 
 /// What the list says a session is doing. An answer nobody has read yet says more than "idle".
@@ -1387,6 +1401,16 @@ mod tests {
         let said = left_open(7, &[9, 11, 12]).expect("said");
         assert!(said.starts_with("3 sessions still work for session 7, open: 9, 11 and 12."));
         assert_eq!(ids_said(&[4, 7]), "4 and 7");
+    }
+
+    #[test]
+    fn the_list_ends_with_when_a_session_was_active_and_how_long_it_stood_so() {
+        let now = 1_800_000_000;
+        assert_eq!(
+            times_said("unread", now - 240, Some(now - 7980), now),
+            "\tactive 4m ago\tunread for 2h 13m"
+        );
+        assert_eq!(times_said("idle", now - 10, None, now), "\tactive just now");
     }
 
     #[test]

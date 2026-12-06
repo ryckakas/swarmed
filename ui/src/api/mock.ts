@@ -28,7 +28,7 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
-import { bringBack, putAwayApi } from "./mockPutAway";
+import { bringBack, putAwayApi, secondsNow } from "./mockPutAway";
 import { reviewsApi, writerOf } from "./mockReviews";
 import { rewindApi } from "./mockRewind";
 import {
@@ -218,6 +218,10 @@ import type {
 //   until then, and wakes into the inbox by itself, with no reload. Snoozing is refused for a
 //   time already past, as the core refuses it; writing to a snoozed session, a permission
 //   request or question (`run:`, `ask`), an error and closing it wake it (`snoozeApi`).
+// - Each sample session was last active, and came to stand as it does, a while before the window
+//   opened (`SAMPLE_MINUTES_AGO`): the inbox says the redirect loop has waited 20 min and the
+//   Rust spec failed 2h ago, and the new-task screen lists the rest the one active last first.
+//   What it does from then on moves both, as the core's events do; marking read moves the time.
 // - Schedules (`mockSchedules.ts`), listed by the button beside New task: a one-off due a
 //   minute after the window opens (`SAMPLE_ONE_OFF_SECONDS`), sent into invoice-export's "Why
 //   does the CSV export drop the VAT column?", which the scripted agent answers and the
@@ -329,7 +333,28 @@ const SAMPLE_QUESTIONS = [
 
 const SAMPLE_AGENTS: Record<number, string> = { 2: "codex", 4: "opencode" };
 
+/**
+ * How many minutes before the window opened each sample session was last active, and came to
+ * stand as it does: what the inbox says each has waited, failed or held an answer for, and what
+ * orders the rest on the new-task screen. One not listed was active as the window opened.
+ */
+const SAMPLE_MINUTES_AGO: Partial<Record<number, number>> = {
+    1: 20,
+    3: 45,
+    4: 120,
+    5: 180,
+    6: 26 * 60,
+    7: 5 * 60,
+    8: 90,
+    9: 30,
+    10: 12,
+    11: 8,
+    12: 15,
+    13: 48 * 60,
+};
+
 function session(id: number, taskId: number, title: string, status: SessionStatus): Session {
+    const at = secondsNow() - (SAMPLE_MINUTES_AGO[id] ?? 0) * 60;
     return {
         id,
         task_id: taskId,
@@ -359,6 +384,8 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         // Snoozed by `MockAgent` as the window opens, so that the sample data stays timeless.
         snoozed_until: null,
         interactive: false,
+        active_at: at,
+        status_since: at,
     };
 }
 
@@ -2826,8 +2853,8 @@ class MockAgent {
         // What the agent has in the background rides on what can change it, as in the core.
         const counts = event.type === "background" || event.type === "exited";
         const background = counts ? backgroundIn(sessionId, this.history(sessionId)) : null;
-        this.record(sessionId, event, status, background);
-        this.tell(sessionId, event, status, background);
+        const times = this.record(sessionId, event, status, background);
+        this.tell(sessionId, event, status, background, times);
         this.hearUsage(sessionId, event);
         this.followContinuation(sessionId, event);
         // A turn that ended well makes room for the next waiting message, as in the core.
@@ -2865,26 +2892,38 @@ class MockAgent {
     /**
      * Keeps what an event changes about its session, as the core does: the tree read again
      * must say what the events said, or a refresh would put a working session back to idle
-     * and take a new session's title away.
+     * and take a new session's title away. Says when the session was active, and when it came
+     * to stand as it does if the event changed that, as the core's events say it.
      */
     private record(
         sessionId: number,
         event: AgentEvent,
         status: SessionStatus | null,
         background: BackgroundCount | null,
-    ) {
+    ): Pick<SessionEvent, "active_at" | "status_since"> {
         const session = this.tasks()
             .flatMap((task) => task.sessions)
             .find((candidate) => candidate.id === sessionId);
         // A closed session is in no task any more; what is left of its turn changes nothing.
         if (!session) {
-            return;
+            return {};
         }
+        const stood = `${session.status} ${session.unread}`;
         session.status = status ?? session.status;
         session.background = background ?? session.background;
         if (wakesSnoozed(event, status)) {
             session.snoozed_until = null;
         }
+        this.recordRow(session, event);
+        const now = secondsNow();
+        const moved = `${session.status} ${session.unread}` !== stood;
+        session.active_at = now;
+        session.status_since = moved ? now : session.status_since;
+        return { active_at: now, status_since: moved ? now : null };
+    }
+
+    /** What an event sets on its session's row by itself, as the core keeps it. */
+    private recordRow(session: Session, event: AgentEvent) {
         if (event.type === "turn_done") {
             session.unread = true;
         } else if (event.type === "renamed") {
@@ -2893,7 +2932,9 @@ class MockAgent {
             session.continue_at = event.at;
         } else if (event.type === "user_message") {
             session.title = session.title === "" ? titleFrom(event.text) : session.title;
-            // Whoever writes to a session is back: it goes on now, not when a limit resets.
+            // Whoever writes to a session is back: it has seen the answer, and it goes on now,
+            // not when a limit resets.
+            session.unread = false;
             session.continue_at = null;
         }
     }
@@ -2975,9 +3016,10 @@ class MockAgent {
         event: AgentEvent,
         status: SessionStatus | null,
         background: BackgroundCount | null = null,
+        times: Pick<SessionEvent, "active_at" | "status_since"> = {},
     ) {
         for (const listener of this.listeners) {
-            listener({ session_id: sessionId, status, background, event });
+            listener({ session_id: sessionId, status, background, ...times, event });
         }
     }
 
@@ -3970,6 +4012,13 @@ class MockAgent {
 
     private tasks() {
         return this.projects.flatMap((project) => project.tasks);
+    }
+
+    /** Notes that the user looked at a session: it is read, and stands so since now if it was not. */
+    markRead(id: number) {
+        if (this.configure(id, {}).unread) {
+            this.configure(id, { unread: false, status_since: secondsNow() });
+        }
     }
 
     configure(id: number, settings: Partial<Session>): Session {
@@ -4968,9 +5017,7 @@ export function createMockApi(): Api {
         sessionQueueLetGo: async (id, message) => agent.letGoQueued(id, message),
         sessionSendQueued: async (id) => agent.sendQueued(id),
         sessionSendNow: async (id, message) => agent.sendNow(id, message),
-        sessionMarkRead: async (id) => {
-            agent.configure(id, { unread: false });
-        },
+        sessionMarkRead: async (id) => agent.markRead(id),
         sessionAllow: async (id, requestId) => agent.decide(id, requestId, true),
         sessionAnswer: async (id, requestId, answers) => agent.decide(id, requestId, true, answers),
         configAnswer: async (requestId, accepted) => agent.answerProposal(requestId, accepted),

@@ -248,6 +248,8 @@ mod tests {
             status,
             unread,
             background: None,
+            active_at: None,
+            status_since: None,
             event,
             elsewhere: false,
         }

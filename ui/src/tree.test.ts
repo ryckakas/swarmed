@@ -332,6 +332,24 @@ describe("applySessionEvent", () => {
         expect(applySessionEvent(before, published(null))).toBe(before);
     });
 
+    it("takes when the session was active, and since when it stands so, where the core says", () => {
+        const before = sampleProjects();
+        const was = findSession(before, 1);
+        const stored = { ...published(null), active_at: 1_800_000_000, status_since: null };
+        const active = findSession(applySessionEvent(before, stored), 1);
+        expect(active?.active_at).toBe(1_800_000_000);
+        expect(active?.status_since).toBe(was?.status_since);
+        const changed = { ...published("working"), active_at: 1_800_000_060 };
+        const moved = applySessionEvent(before, { ...changed, status_since: 1_800_000_060 });
+        expect(findSession(moved, 1)).toMatchObject({
+            status: "working",
+            active_at: 1_800_000_060,
+            status_since: 1_800_000_060,
+        });
+        // An event only shown, or one the window made up, says neither.
+        expect(applySessionEvent(before, { ...published(null), active_at: null })).toBe(before);
+    });
+
     it("is unread when the core says a turn handed something back, and only then", () => {
         const done = (unread: boolean | null | undefined): SessionEvent => {
             const event: SessionEvent = {
@@ -347,8 +365,15 @@ describe("applySessionEvent", () => {
             };
             return unread === undefined ? event : { ...event, unread };
         };
-        const read = withRead(sampleProjects(), 1);
+        const read = withRead(sampleProjects(), 1, NOW / 1000);
         expect(findSession(applySessionEvent(read, done(true)), 1)?.unread).toBe(true);
+        // Reading what was unread changes how it stands, then; a read one keeps its time.
+        const answered = applySessionEvent(read, done(true));
+        expect(findSession(withRead(answered, 1, 1_800_000_000), 1)?.status_since).toBe(
+            1_800_000_000,
+        );
+        const again = withRead(read, 1, 1_800_000_000);
+        expect(findSession(again, 1)?.status_since).toBe(findSession(read, 1)?.status_since);
         // A turn that ends while sub-agents work on in the background hands nothing back yet.
         expect(findSession(applySessionEvent(read, done(null)), 1)?.unread).toBe(false);
         // The sample data's own events say nothing, and any turn's end counts.
@@ -471,7 +496,7 @@ describe("unread sessions", () => {
         expect(findSession(answered, 3)?.unread).toBe(true);
         expect(countUnread(answered, NOW)).toBe(countUnread(before, NOW) + 1);
 
-        expect(findSession(withRead(answered, 3), 3)?.unread).toBe(false);
+        expect(findSession(withRead(answered, 3, NOW / 1000), 3)?.unread).toBe(false);
         const written = applySessionEvent(answered, {
             session_id: 3,
             status: "working",

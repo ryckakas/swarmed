@@ -1775,7 +1775,8 @@ export const useStore = create<State>((set, get) => ({
         if (!findSession(get().projects, sessionId)?.unread) {
             return;
         }
-        set((state) => ({ projects: withRead(state.projects, sessionId) }));
+        const now = Math.floor(Date.now() / 1000);
+        set((state) => ({ projects: withRead(state.projects, sessionId, now) }));
         api.sessionMarkRead(sessionId).catch(get().report);
     },
     agentsVersion: 0,

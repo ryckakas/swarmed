@@ -21,6 +21,7 @@ import {
     runOfKind,
     runProblem,
     runSaid,
+    shortAge,
     shownAtRisk,
     tickedKeys,
     toggledTick,
@@ -441,6 +442,18 @@ describe("age", () => {
         expect(age(NOW - 14 * DAY, NOW)).toBe("2 weeks ago");
         expect(age(NOW - 90 * DAY, NOW)).toBe("3 months ago");
         expect(age(NOW - 800 * DAY, NOW)).toBe("2 years ago");
+    });
+});
+
+describe("shortAge", () => {
+    it("says how long it has been in a few letters, in the largest unit that fits", () => {
+        expect(shortAge(NOW - 59, NOW)).toBe("now");
+        expect(shortAge(NOW + 60, NOW)).toBe("now");
+        expect(shortAge(NOW - 20 * 60, NOW)).toBe("20 min");
+        expect(shortAge(NOW - 2 * 3600 - 59 * 60, NOW)).toBe("2h");
+        expect(shortAge(NOW - DAY, NOW)).toBe("1 day");
+        expect(shortAge(NOW - 3 * DAY, NOW)).toBe("3 days");
+        expect(shortAge(NOW - 14 * DAY, NOW)).toBe("2 weeks");
     });
 });
 
