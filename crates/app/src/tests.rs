@@ -1194,7 +1194,7 @@ fn the_ui_can_commit_a_tasks_work_and_is_told_what_cannot_be_published() {
 }
 
 #[test]
-fn the_ui_can_ask_to_merge_a_tasks_pull_request() {
+fn the_ui_can_ask_to_merge_a_tasks_pull_request_and_for_a_review() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     let task = json!({ "project": "demo", "name": "one", "branch": null });
@@ -1216,6 +1216,15 @@ fn the_ui_can_ask_to_merge_a_tasks_pull_request() {
     let rules = app.invoke("project_merge_rules", json!({ "project": "demo" }));
     let rules = rules.expect_err("no repository on GitHub");
     assert!(!rules.to_string().contains("invalid args"), "{rules}");
+    // Asking for a review: who can be asked, and a reviewer asked, with nothing on GitHub.
+    let people = app.invoke("task_pull_reviewers", target.clone());
+    let people = people.expect_err("no pull request");
+    assert!(!people.to_string().contains("invalid args"), "{people}");
+    let ask = json!({ "project": "demo", "name": "one", "login": "octocat" });
+    let asked = app
+        .invoke("task_pull_ask_review", ask)
+        .expect_err("no pull request");
+    assert!(!asked.to_string().contains("invalid args"), "{asked}");
 }
 
 /// A task's files are listed folder by folder, and nothing above its worktree is.

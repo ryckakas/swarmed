@@ -1447,20 +1447,10 @@ code {
     }
 }
 
+/* What asks for a review keeps its size at the end of the review's row. */
 .merge-ask {
+    display: inline-flex;
     flex: none;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--sky);
-    font: inherit;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.merge-ask:hover {
-    text-decoration: underline;
 }
 
 .merge-label {

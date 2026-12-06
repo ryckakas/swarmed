@@ -1,6 +1,7 @@
 // What the merge dialog offers and says, for a task's pull request. Pure, so it can be tested.
 
 import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull } from "./api/types";
+import { reviewRefused } from "./askReview";
 import { checksSummary, failedChecks, pullTone, reviewSaid } from "./pulls";
 import { capitalized } from "./wording";
 
@@ -172,6 +173,27 @@ export function mergeProblem(said: string): string {
 export function githubRefused(problem: string, number: number): string | null {
     const said = `#${number} was not merged: `;
     return problem.startsWith(said) ? problem.slice(said.length) : null;
+}
+
+/** GitHub's refusal as the dialog's card says it: what it refused, then its own words. */
+export interface Refusal {
+    title: string;
+    said: string;
+}
+
+/**
+ * GitHub's refusal, to merge or to ask for a review, as the dialog's card says it. Nothing
+ * where the refusal is the core's own.
+ */
+export function githubRefusal(problem: string, number: number): Refusal | null {
+    const merge = githubRefused(problem, number);
+    if (merge !== null) {
+        return { title: "GitHub refused to merge", said: merge };
+    }
+    const review = reviewRefused(problem, number);
+    return (
+        review && { title: `GitHub refused to ask ${review.login} for a review`, said: review.said }
+    );
 }
 
 /** One of the dialog's choices of when to merge, and whether it can be chosen now. */

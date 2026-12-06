@@ -143,7 +143,7 @@ export interface Placement {
     above: boolean;
     /** Lined up with the chip's right edge rather than its left, where the left would run off. */
     alignEnd: boolean;
-    /** The height there is room for, in pixels, between the chip and the window's edge. */
+    /** The height there is room for, in pixels, between the chip and the edge it keeps inside. */
     room: number;
 }
 
@@ -162,19 +162,34 @@ export interface Box {
 }
 
 /**
- * Where a list `width` wide opens from a chip at `chip` in a window `viewport` big: below it
- * if it fits there, as menus do, otherwise on the side with more room; and from the chip's left
- * edge unless that would run off the window's right. It lies over what is around it, so
- * nothing moves when it opens.
+ * What the list must keep inside: the window `viewport` big, cut down to each of `clips`, the
+ * boxes around the chip that scroll or clip what overflows them, such as a dialog's body, which
+ * would otherwise scroll to show the list or hide it.
  */
-export function placementFor(
-    chip: Box,
-    viewport: { width: number; height: number },
-    width: number,
-): Placement {
-    const below = viewport.height - chip.bottom - MARGIN;
-    const over = chip.top - MARGIN;
+export function boundsWithin(viewport: { width: number; height: number }, clips: Box[]): Box {
+    const whole: Box = { top: 0, left: 0, right: viewport.width, bottom: viewport.height };
+    return clips.reduce(
+        (bounds, clip) => ({
+            top: Math.max(bounds.top, clip.top),
+            left: Math.max(bounds.left, clip.left),
+            right: Math.min(bounds.right, clip.right),
+            bottom: Math.min(bounds.bottom, clip.bottom),
+        }),
+        whole,
+    );
+}
+
+/**
+ * Where a list `width` wide opens from a chip at `chip`, kept inside `bounds` (`boundsWithin`):
+ * below it if it fits there, as menus do, otherwise on the side with more room; and from the
+ * chip's left edge unless that would run off the right of them. It lies over what is around
+ * it, so nothing moves when it opens.
+ */
+export function placementFor(chip: Box, bounds: Box, width: number): Placement {
+    const below = bounds.bottom - chip.bottom - MARGIN;
+    const over = chip.top - bounds.top - MARGIN;
     const above = below < ENOUGH && over > below;
-    const alignEnd = chip.left + width > viewport.width - MARGIN && chip.right - width >= MARGIN;
+    const alignEnd =
+        chip.left + width > bounds.right - MARGIN && chip.right - width >= bounds.left + MARGIN;
     return { above, alignEnd, room: Math.max(above ? over : below, 0) };
 }

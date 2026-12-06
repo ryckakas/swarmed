@@ -45,6 +45,7 @@ swarmed task switch shop fix-login                    # back to its own branch, 
 swarmed task pr shop fix-login                        # through your own gh
 swarmed task pull shop fix-login --follow             # its checks, reviews and merge as they come
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
+swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
 swarmed task done shop fix-login                      # put away: agents and stack stopped, nothing deleted
 swarmed task done shop api --close-workers            # and close the sessions of other tasks that work for it
@@ -94,6 +95,13 @@ Without a method it takes the one last used for the repository. It refuses while
 past the repository's requirements, as only its admins can, and `--auto` has GitHub merge it
 once they are met (`--cancel-auto` takes that back). No branch is deleted: the task's goes with
 `task rm --delete-branch`.
+
+`task review shop fix-login octocat` asks octocat to review the task's pull request, through your
+own `gh` (`gh pr edit --add-reviewer`), then reads it again; a team is named as `org/team`. If
+GitHub refuses, its own words are printed. Without a login it lists who can be asked, a line
+each: login, name, and whether GitHub suggests them or they are asked already. GitHub's
+suggestions come first, then the people the repository can assign (the first hundred), without
+you and the pull request's author.
 
 `task browser` starts the task's own Chrome, or finds the one that runs, and prints where its
 DevTools endpoint answers (`http://127.0.0.1:<port>` and the browser's WebSocket), its tabs and
@@ -178,7 +186,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | Command | What it does |
 | --- | --- |
 | `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
-| `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`) and merge it (`task merge`) |
+| `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`), ask for a review (`task review`) and merge it (`task merge`) |
 | `issue` | list a repository's GitHub issues with filters, or print one with its comments, through your own `gh` |
 | `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |
 | `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends) |

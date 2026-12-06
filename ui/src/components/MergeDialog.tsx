@@ -1,11 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { MergeMethod, MergeOutcome, MergeRules, MergeWhen, Pull, Task } from "../api/types";
+import type {
+    MergeMethod,
+    MergeOutcome,
+    MergeRules,
+    MergeWhen,
+    Pull,
+    ReviewerList,
+    Task,
+} from "../api/types";
+import { askedSaid, ON_GITHUB, reviewerChoices, reviewersNote } from "../askReview";
 import {
     asksForReview,
     choiceGone,
     type FactTone,
-    githubRefused,
+    githubRefusal,
     heldBack,
     METHOD_NAMES,
     type MergeFact,
@@ -24,6 +33,7 @@ import { putAwayDoes } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
 import { useWords } from "../useWords";
+import { Autocomplete } from "./Autocomplete";
 import { Dialog } from "./Dialog";
 import { PutAwayButton } from "./PutAway";
 import { Segmented } from "./Segmented";
@@ -93,22 +103,82 @@ function useHeadBranch(project: string, name: string): string | null {
     return branch;
 }
 
-/** Asks one thing at a time: busy meanwhile, and what went wrong kept to be said. */
+/**
+ * Asks one thing at a time: busy meanwhile, saying what it does, and what went wrong kept to be
+ * said.
+ */
 function useAsking() {
-    const [busy, setBusy] = useState(false);
+    const [doing, setDoing] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const run = async (asked: () => Promise<void>) => {
-        setBusy(true);
+    const run = async (saying: string, asked: () => Promise<void>) => {
+        setDoing(saying);
         setProblem(null);
         try {
             await asked();
         } catch (error) {
             setProblem(said(error));
         } finally {
-            setBusy(false);
+            setDoing(null);
         }
     };
-    return { busy, problem, setProblem, run };
+    return { busy: doing !== null, doing, problem, setProblem, run };
+}
+
+/**
+ * Who can be asked to review the pull request, read each time the list of them opens, never
+ * before: the latest answer is kept, and why it could not be read, if it could not.
+ */
+function useReviewers(project: string, name: string) {
+    const [list, setList] = useState<ReviewerList | null>(null);
+    const [reading, setReading] = useState(false);
+    const [unread, setUnread] = useState<string | null>(null);
+    // Only the answer to the latest reading is taken, and none once the dialog is gone.
+    const latest = useRef(0);
+    useEffect(() => {
+        const asked = latest;
+        return () => {
+            asked.current += 1;
+        };
+    }, []);
+    const read = () => {
+        latest.current += 1;
+        const mine = latest.current;
+        const current = () => latest.current === mine;
+        setReading(true);
+        setUnread(null);
+        api.taskPullReviewers(project, name)
+            .then((found) => current() && setList(found))
+            .catch((error: unknown) => current() && setUnread(said(error)))
+            .finally(() => current() && setReading(false));
+    };
+    return { list, reading, unread, read };
+}
+
+/**
+ * Asks someone to review the pull request, as the dialog's other questions are asked, one at a
+ * time; or opens it on GitHub, to ask there. Gives whom the user asked from here, in order.
+ */
+function useAskForReview(
+    project: string,
+    task: Task,
+    asking: Pick<ReturnType<typeof useAsking>, "busy" | "run">,
+) {
+    const report = useStore((state) => state.report);
+    const [asked, setAsked] = useState<string[]>([]);
+    const askForReview = (login: string) => {
+        if (login === ON_GITHUB) {
+            void api.taskPullOpen(project, task.name, null).catch(report);
+            return;
+        }
+        if (asking.busy) {
+            return;
+        }
+        void asking.run(`Asking ${login} to review…`, async () => {
+            await api.taskPullAskReview(project, task.name, login);
+            setAsked((before) => (before.includes(login) ? before : [...before, login]));
+        });
+    };
+    return { asked, askForReview };
 }
 
 /** A merge, drawn as its branches: one leaving the line and coming back into it. */
@@ -130,25 +200,23 @@ const MERGE_ICON = (
  */
 export function MergeDialog({ project, task, opened, onClose }: Props) {
     const words = useWords();
-    const report = useStore((state) => state.report);
     const pull = usePull(task) ?? opened;
-    const { busy, problem, setProblem, run } = useAsking();
+    const { busy, doing, problem, setProblem, run } = useAsking();
     const { rules, method, setMethod } = useMergeRules(project, task, setProblem);
     const branch = useHeadBranch(project, task.name);
     const [when, setWhen] = useState<MergeWhen>("now");
     const [done, setDone] = useState<Done | null>(null);
+    const { asked, askForReview } = useAskForReview(project, task, { busy, run });
 
     const merge = (chosen: MergeMethod) =>
-        run(async () => {
-            const asked = await api.taskPullMerge(project, task.name, chosen, when, pull.head);
-            setDone({ outcome: asked.outcome, pull: asked.pull ?? pull, method: chosen });
+        run("Merging…", async () => {
+            const read = await api.taskPullMerge(project, task.name, chosen, when, pull.head);
+            setDone({ outcome: read.outcome, pull: read.pull ?? pull, method: chosen });
         });
     const autoOff = () =>
-        run(async () => {
+        run("Turning off auto-merge…", async () => {
             await api.taskPullAutoMergeOff(project, task.name);
         });
-    // Until a reviewer can be asked for from here (#642), the pull request opens on GitHub.
-    const askForReview = () => void api.taskPullOpen(project, task.name, null).catch(report);
 
     const title = `Merge ${words.terms.pullRequest} #${pull.number}`;
     if (done) {
@@ -160,7 +228,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
     const choices = rules ? whenChoices(pull, rules, repository) : [];
     const chosen = choices.find((choice) => choice.when === when);
     const held = heldBack(pull, when, repository) ?? choiceGone(chosen);
-    const refusedBy = problem === null ? null : githubRefused(problem, pull.number);
+    const refusedBy = problem === null ? null : githubRefusal(problem, pull.number);
     return (
         <Dialog
             title={title}
@@ -174,9 +242,7 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             // What the main button does, or why it is held back, where scrolling cannot hide it.
             aside={
                 method && (
-                    <p className="merge-said">
-                        {held ?? (busy ? "Merging…" : mergeSaid(pull, when, method))}
-                    </p>
+                    <p className="merge-said">{held ?? doing ?? mergeSaid(pull, when, method)}</p>
                 )
             }
             actions={
@@ -191,7 +257,11 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             }
         >
             <Branches pull={pull} branch={branch} />
-            <Facts pull={pull} onAsk={askForReview} />
+            <Facts
+                pull={pull}
+                asked={asked}
+                ask={<ReviewerPicker project={project} task={task} onAsk={askForReview} />}
+            />
             {rules !== null && (
                 <MergeChoices
                     rules={rules}
@@ -207,16 +277,16 @@ export function MergeDialog({ project, task, opened, onClose }: Props) {
             {rules === null && problem === null && (
                 <p className="merge-note">Reading what the {repository} allows…</p>
             )}
-            {refusedBy !== null && <GitHubRefused said={refusedBy} />}
+            {refusedBy !== null && <GitHubRefused {...refusedBy} />}
         </Dialog>
     );
 }
 
 /**
- * GitHub's refusal, in its own words, on a card of its own: brought into view as it comes, at
- * the end of the choices it answers.
+ * GitHub's refusal, to merge or to ask for a review, in its own words, on a card of its own:
+ * brought into view as it comes, at the end of the choices it answers.
  */
-function GitHubRefused({ said }: { said: string }) {
+function GitHubRefused({ title, said }: { title: string; said: string }) {
     const card = useRef<HTMLDivElement>(null);
     useEffect(() => {
         card.current?.scrollIntoView({ block: "nearest" });
@@ -228,7 +298,7 @@ function GitHubRefused({ said }: { said: string }) {
                 <path d="M6 6l4 4M10 6l-4 4" />
             </svg>
             <span className="merge-refused-text">
-                <span className="merge-refused-title">GitHub refused to merge</span>
+                <span className="merge-refused-title">{title}</span>
                 <span className="merge-refused-said">In its words: “{said}”</span>
             </span>
         </div>
@@ -411,12 +481,21 @@ function ToneShape({ tone }: { tone: FactTone }) {
     }
 }
 
+interface FactsProps {
+    pull: Pull;
+    /** Whom the user asked to review from the dialog, which the review's row says. */
+    asked: string[];
+    /** What asks for a review, in the review's row while one is wanted. */
+    ask: ReactNode;
+}
+
 /**
  * What stands between the pull request and a merge, a row each: checks with their bar, the
  * review with a way to ask for one, conflicts, and GitHub's requirements where it said.
  */
-function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
+function Facts({ pull, asked, ask }: FactsProps) {
     const words = useWords();
+    const wanted = asksForReview(pull.review);
     return (
         <ul className="merge-facts">
             {mergeFacts(pull, words.terms.repository).map((fact) => (
@@ -424,7 +503,11 @@ function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
                     <FactMark fact={fact} />
                     <span className="merge-fact-text">
                         <span className="merge-fact-title">{fact.title}</span>
-                        <span className="merge-fact-said">{fact.said}</span>
+                        <span className="merge-fact-said">
+                            {fact.key === "review" && wanted && asked.length > 0
+                                ? askedSaid(asked)
+                                : fact.said}
+                        </span>
                     </span>
                     {fact.key === "checks" && (
                         <span className="merge-bar" aria-hidden="true">
@@ -437,19 +520,35 @@ function Facts({ pull, onAsk }: { pull: Pull; onAsk(): void }) {
                             ))}
                         </span>
                     )}
-                    {fact.key === "review" && asksForReview(pull.review) && (
-                        <button
-                            type="button"
-                            className="merge-ask"
-                            title={`Opens the ${words.terms.pullRequest} on GitHub, to ask a reviewer there`}
-                            onClick={onAsk}
-                        >
-                            Ask on GitHub <span aria-hidden="true">↗</span>
-                        </button>
-                    )}
+                    {fact.key === "review" && wanted && <span className="merge-ask">{ask}</span>}
                 </li>
             ))}
         </ul>
+    );
+}
+
+/**
+ * Whom to ask for a review: the people GitHub names, read as the list opens and found by login
+ * or name, and the pull request on GitHub, to ask there, whatever is typed. It only adds: the
+ * chip stays as it is, and the review's row says who was asked.
+ */
+function ReviewerPicker(props: { project: string; task: Task; onAsk(login: string): void }) {
+    const words = useWords();
+    const { list, reading, unread, read } = useReviewers(props.project, props.task.name);
+    return (
+        <Autocomplete
+            label="Ask for a review"
+            value=""
+            onChange={props.onAsk}
+            choices={reviewerChoices(list, words.terms.pullRequest)}
+            loading={reading}
+            onOpen={read}
+            note={reviewersNote(list, unread)}
+            placeholder="Find by login or name"
+            says={{ loading: "Reading who can be asked…", none: "Nobody matches" }}
+            face="Ask for a review…"
+            unset={true}
+        />
     );
 }
 

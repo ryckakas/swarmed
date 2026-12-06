@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    boundsWithin,
     type Choice,
     foundCount,
     keyAction,
@@ -164,7 +165,7 @@ describe("labelParts", () => {
 });
 
 describe("placementFor", () => {
-    const viewport = { width: 1200, height: 800 };
+    const viewport = { top: 0, left: 0, right: 1200, bottom: 800 };
     const chip = (top: number, left = 100) => ({
         top,
         bottom: top + 24,
@@ -189,16 +190,42 @@ describe("placementFor", () => {
     });
 
     it("stays below with too little room either way, where there is more of it", () => {
-        const short = { width: 1200, height: 300 };
+        const short = { ...viewport, bottom: 300 };
         expect(placementFor(chip(100), short, 320).above).toBe(false);
     });
 
     it("lines up with the chip's right edge where its left would run off the window", () => {
         expect(placementFor(chip(300, 1000), viewport, 320).alignEnd).toBe(true);
         // Not where lining it up on the right would run off the other side instead.
-        expect(placementFor(chip(300, 50), { width: 1100, height: 800 }, 1090).alignEnd).toBe(
+        expect(placementFor(chip(300, 50), { ...viewport, right: 1100 }, 1090).alignEnd).toBe(
             false,
         );
+    });
+
+    it("keeps inside a box that clips it, as a dialog's body, as it keeps inside the window", () => {
+        const body = { top: 150, left: 40, right: 640, bottom: 600 };
+        // Its left edge would run off the body's right, though not the window's.
+        const placed = placementFor(chip(300, 450), body, 320);
+        expect(placed).toEqual({ above: false, alignEnd: true, room: 600 - 324 - 12 });
+        expect(placementFor(chip(500, 450), body, 320)).toMatchObject({
+            above: true,
+            room: 500 - 150 - 12,
+        });
+    });
+});
+
+describe("boundsWithin", () => {
+    it("is the window cut down to every box that clips", () => {
+        const window = { width: 1200, height: 800 };
+        expect(boundsWithin(window, [])).toEqual({ top: 0, left: 0, right: 1200, bottom: 800 });
+        const dialog = { top: 100, left: 300, right: 900, bottom: 900 };
+        const body = { top: 150, left: 280, right: 880, bottom: 700 };
+        expect(boundsWithin(window, [body, dialog])).toEqual({
+            top: 150,
+            left: 300,
+            right: 880,
+            bottom: 700,
+        });
     });
 });
 
