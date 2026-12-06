@@ -7,9 +7,12 @@ import {
     ageOf,
     authorLetter,
     FIRST_FILTER,
+    type IssueRowsShown,
     type IssuesTarget,
     issueCount,
     issueOpened,
+    issueRowsShown,
+    issuesAsking,
     issuesBeyond,
     issuesCloseBeside,
     issueTasks,
@@ -17,6 +20,7 @@ import {
     shownIssues,
     WHO_CHOICES,
 } from "../issues";
+import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
@@ -26,9 +30,13 @@ import { IssueLabels, IssuePaths, IssueRowLine, IssueStateIcon } from "./IssueLa
 import { UntrustedMarkdown } from "./Markdown";
 import { Pill } from "./Pill";
 import { Segmented } from "./Segmented";
+import { Skeleton } from "./Skeleton";
 
 /** How long typing in the search box has to pause before GitHub is asked, in milliseconds. */
 const PAUSE_MS = 450;
+
+/** How many skeleton rows hold the list's room while GitHub is asked: more than fit, cut off. */
+const SKELETON_ROWS = 8;
 
 /**
  * A repository's GitHub issues, opened from its row in the sidebar or the keyboard: the
@@ -64,6 +72,10 @@ function Issues({ target }: { target: IssuesTarget }) {
         return () => clearTimeout(timer);
     }, [typed]);
     const shown = list ? shownIssues(list.issues, typed) : [];
+    // Words typed are sent to GitHub once typing pauses: while it is asked or about to be, the
+    // list does not say that none matches.
+    const rows = issueRowsShown(list, shown.length, reading || typed !== filter.search);
+    const asking = issuesAsking(list, reading);
     const chosen = pickedIssue(picked, shown, detail);
     const start = () => chosen && startFromIssue(project, chosen);
     return (
@@ -71,9 +83,9 @@ function Issues({ target }: { target: IssuesTarget }) {
             title={`Issues of ${project}`}
             icon={<IssuePaths />}
             iconTone="moss"
-            badge={<ListedCount list={list} filter={filter} />}
+            badge={<ListedCount list={list} filter={filter} reading={reading} />}
             // While GitHub is asked again the list stays as it is, never dimmed: this says so.
-            {...(reading && list !== null ? { subtitle: "Asking GitHub again…" } : {})}
+            {...(asking === null ? {} : { subtitle: asking })}
             headActions={
                 <IconButton label="Refresh" onClick={read}>
                     <ReloadIcon />
@@ -103,6 +115,7 @@ function Issues({ target }: { target: IssuesTarget }) {
                     <IssueRows
                         project={project}
                         list={list}
+                        rows={rows}
                         shown={shown}
                         reading={reading}
                         picked={picked}
@@ -119,9 +132,18 @@ function Issues({ target }: { target: IssuesTarget }) {
 
 /**
  * How many issues the filter picks, beside the heading: "6 open", or "230 open" past the most
- * the list holds; "50+ open" when GitHub could not say. Nothing until there is a list.
+ * the list holds; "50+ open" when GitHub could not say. A skeleton in its place until GitHub
+ * first answers.
  */
-function ListedCount({ list, filter }: { list: IssueList | null; filter: IssueFilter }) {
+function ListedCount(props: { list: IssueList | null; filter: IssueFilter; reading: boolean }) {
+    const { list, filter } = props;
+    if (list === null && props.reading) {
+        return (
+            <span className="issues-count">
+                <Skeleton width="6ch" />
+            </span>
+        );
+    }
     if (list === null || list.unavailable !== null) {
         return null;
     }
@@ -212,17 +234,26 @@ function Filters({ filter, onFilter, typed, onTyped }: FiltersProps) {
 interface RowsProps {
     project: string;
     list: IssueList | null;
+    /** What the list shows (`issueRowsShown`). */
+    rows: IssueRowsShown;
     shown: Issue[];
     reading: boolean;
     picked: number | null;
     onPick(number: number): void;
 }
 
-/** The issues listed, each its state, its title and what it is about on a line under it. */
-function IssueRows({ project, list, shown, reading, picked, onPick }: RowsProps) {
+/**
+ * The issues listed, each its state, its title and what it is about on a line under it. While
+ * GitHub is asked and nothing it gave matches yet, skeleton rows as tall as issue rows stand in
+ * the list's place, so that the issues take it without anything popping in.
+ */
+function IssueRows({ project, list, rows, shown, reading, picked, onPick }: RowsProps) {
     const repository = useStore((state) => state.projects.find((one) => one.name === project));
+    if (rows === "reading") {
+        return <SkeletonRows />;
+    }
     if (list === null) {
-        return <p className="issues-note">{reading ? "Asking GitHub…" : ""}</p>;
+        return <p className="issues-note" />;
     }
     if (list.unavailable !== null) {
         return <p className="issues-note">No issues can be listed here: {list.unavailable}</p>;
@@ -230,9 +261,7 @@ function IssueRows({ project, list, shown, reading, picked, onPick }: RowsProps)
     const beyond = issuesBeyond(list);
     return (
         <>
-            {shown.length === 0 && (
-                <p className="issues-note">{reading ? "Asking GitHub…" : "No issue matches."}</p>
-            )}
+            {rows === "none" && <p className="issues-note">No issue matches.</p>}
             <ul className="issues-list" aria-busy={reading}>
                 {shown.map((issue) => (
                     <IssueRow
@@ -246,6 +275,34 @@ function IssueRows({ project, list, shown, reading, picked, onPick }: RowsProps)
             </ul>
             {beyond !== null && <p className="issues-note issues-beyond">{beyond}</p>}
         </>
+    );
+}
+
+/** Rows as tall as an issue's, with a label, in the list's place while GitHub is asked. */
+function SkeletonRows() {
+    return (
+        <ul className="issues-list issues-list-skeleton" aria-busy={true}>
+            {Array.from({ length: SKELETON_ROWS }, (_, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
+                <li key={at} className="issue-item" aria-hidden="true">
+                    <span className="issue-row">
+                        <Skeleton className="issue-state-icon skeleton-dot" />
+                        <span className="issue-row-text">
+                            <span className="issue-row-title">
+                                <Skeleton width={skeletonWidth(at, 62, 9)} />
+                            </span>
+                            <span className="issue-row-line">
+                                <Skeleton width="4ch" />
+                                <Pill>
+                                    <Skeleton width={skeletonWidth(at, 4, 1, "ch")} />
+                                </Pill>
+                                <Skeleton width={skeletonWidth(at, 30, 8)} />
+                            </span>
+                        </span>
+                    </span>
+                </li>
+            ))}
+        </ul>
     );
 }
 

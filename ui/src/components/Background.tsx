@@ -5,6 +5,7 @@ import { stopOffered } from "../background";
 import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
+import { Skeleton } from "./Skeleton";
 
 // Drawn by the terminal's own code, loaded when first wanted, as the session's terminal is.
 const BackgroundOutput = lazy(async () => {
@@ -51,11 +52,14 @@ interface Props {
     onChanged(): void;
 }
 
-/** The list of what was left running, each with how it stands and a way to stop it. */
+/**
+ * The list of what was left running, each with how it stands and a way to stop it. Until it is
+ * first read, a skeleton row stands where the first will be.
+ */
 export function Background({ tasks, onChanged }: Props) {
     const words = useWords();
     if (tasks === null) {
-        return <p className="changes-note">Reading…</p>;
+        return <SkeletonRow />;
     }
     if (typeof tasks === "string") {
         return <p className="changes-note changes-error">{tasks}</p>;
@@ -69,6 +73,47 @@ export function Background({ tasks, onChanged }: Props) {
                 <Row key={`${task.session_id}-${task.task_id}`} task={task} onChanged={onChanged} />
             ))}
         </ul>
+    );
+}
+
+/** A row as tall as one with what it is and how it stands, in the list's place while it is read. */
+function SkeletonRow() {
+    return (
+        <ul className="background-list" aria-busy={true}>
+            <li className="background-row">
+                <p className="unseen">Reading…</p>
+                <p className="background-what" aria-hidden="true">
+                    <Skeleton width="62%" />
+                </p>
+                {/* Each in a span of its own, so that the line is a line of words tall. */}
+                <p className="background-facts" aria-hidden="true">
+                    <span>
+                        <Skeleton width="7ch" />
+                    </span>
+                    <span>
+                        <Skeleton width="7ch" />
+                    </span>
+                    <span>
+                        <Skeleton width="18ch" />
+                    </span>
+                </p>
+            </li>
+        </ul>
+    );
+}
+
+/**
+ * The terminal's room, at its size, while its code loads the first time: a line of what was
+ * printed stands in it, so nothing under it moves when the terminal comes.
+ */
+function OutputRoom() {
+    return (
+        <div className="background-output" aria-busy={true}>
+            <p className="unseen">Reading…</p>
+            <div className="background-output-terminal">
+                <Skeleton width="58%" />
+            </div>
+        </div>
     );
 }
 
@@ -130,7 +175,7 @@ function Row({ task, onChanged }: { task: BackgroundTask; onChanged(): void }) {
                 </button>
             )}
             {showing && (
-                <Suspense fallback={<p className="changes-note">Reading…</p>}>
+                <Suspense fallback={<OutputRoom />}>
                     <BackgroundOutput task={task} />
                 </Suspense>
             )}

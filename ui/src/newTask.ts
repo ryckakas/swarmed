@@ -1,9 +1,59 @@
 // What the new-task screen shows around its box: the saved prompts offered as chips, what one
-// does to the text already typed, and the keys listed at its foot. Pure, so it can be tested.
+// does to the text already typed, the issues card under it and the keys listed at its foot. Pure,
+// so it can be tested.
 
-import type { Template } from "./api/types";
+import type { Issue, IssueList, Template } from "./api/types";
 import { HOTKEYS, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
 import { uncapitalized, type Words } from "./wording";
+
+/** How many issues, and how many sessions to go back to, the screen lists under the box. */
+export const LISTED = 3;
+
+/** A repository's first issues as read for the screen, or why they could not be. */
+export type IssuesRead = { project: string } & ({ list: IssueList } | { problem: string });
+
+/**
+ * What the issues card under the box shows: skeleton rows while GitHub is asked, the first
+ * `LISTED` issues once it answers, or why there are none. Each is drawn in the same room, so
+ * nothing on the screen moves when the answer comes.
+ */
+export type IssuesCard =
+    | { kind: "loading" }
+    | { kind: "issues"; list: IssueList; issues: Issue[] }
+    | { kind: "empty" }
+    | { kind: "unavailable"; why: string }
+    | { kind: "failed"; problem: string };
+
+/** What the issues card shows for what was read: loading while nothing is yet (`null`). */
+export function issuesCard(read: IssuesRead | null): IssuesCard {
+    if (read === null) {
+        return { kind: "loading" };
+    }
+    if ("problem" in read) {
+        return { kind: "failed", problem: read.problem };
+    }
+    const { list } = read;
+    if (list.unavailable !== null) {
+        return { kind: "unavailable", why: list.unavailable };
+    }
+    const issues = list.issues.slice(0, LISTED);
+    return issues.length === 0 ? { kind: "empty" } : { kind: "issues", list, issues };
+}
+
+/** What the issues card says in place of its issues; `null` while it lists them or asks. */
+export function issuesNote(card: IssuesCard): string | null {
+    switch (card.kind) {
+        case "loading":
+        case "issues":
+            return null;
+        case "empty":
+            return "No open issues.";
+        case "unavailable":
+            return `No issues can be listed here: ${card.why}`;
+        case "failed":
+            return `The issues could not be read: ${card.problem}`;
+    }
+}
 
 /** How many saved prompts stand under the box before "More…" shows the rest. */
 export const PROMPTS_SHOWN = 4;

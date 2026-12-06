@@ -10,6 +10,7 @@ import type {
     LineComment,
     Project,
     PullUnderReview,
+    ReviewList,
     ReviewListEntry,
     ReviewListKind,
     ReviewThread,
@@ -35,6 +36,27 @@ export const EMPTY_LISTS: Record<ReviewListKind, string> = {
     mine: "None of yours is open.",
     open: "No pull request is open.",
 };
+
+/**
+ * What a list of pull requests shows: skeleton rows in its place while GitHub is asked for it
+ * (`reading`), its pull requests, why none can be listed, that it holds none, or nothing where
+ * reading it failed, which was reported (`failed`): nothing is asked then, so nothing moves.
+ */
+export type ReviewRowsShown = "reading" | "failed" | "unavailable" | "empty" | "rows";
+
+/** What the list shows of `list`, `null` until GitHub answers for its tab. */
+export function reviewRowsShown(
+    list: Pick<ReviewList, "unavailable" | "pulls"> | null,
+    reading: boolean,
+): ReviewRowsShown {
+    if (list === null) {
+        return reading ? "reading" : "failed";
+    }
+    if (list.unavailable !== null) {
+        return "unavailable";
+    }
+    return list.pulls.length === 0 ? "empty" : "rows";
+}
 
 /** The tab of a pull request that is shown: what it says, an agent's guide to it, or its files. */
 export type ReviewTab = "conversation" | "guide" | "files";

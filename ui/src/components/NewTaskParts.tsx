@@ -1,20 +1,30 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Issue, IssueList, Project, Template } from "../api/types";
+import type { Issue, Project, Template } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { type PlacedSession, pickUpSessions } from "../inbox";
 import { FIRST_FILTER, issueCount } from "../issues";
-import { chipText, newTaskKeys, PROMPTS_SHOWN, promptsShown } from "../newTask";
+import {
+    chipText,
+    type IssuesCard,
+    type IssuesRead,
+    issuesCard,
+    issuesNote,
+    LISTED,
+    newTaskKeys,
+    PROMPTS_SHOWN,
+    promptsShown,
+} from "../newTask";
+import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
 import { IssuePaths, IssueRowLine } from "./IssueLabels";
 import { KeyLine } from "./KeyLine";
+import { Pill } from "./Pill";
+import { Skeleton } from "./Skeleton";
 import { StatusMark, useStatusLabel } from "./StatusMark";
-
-/** How many issues, and how many sessions to go back to, the screen lists under the box. */
-const LISTED = 3;
 
 /**
  * The user's saved prompts under the box, each a chip by its label or else its name: choosing one
@@ -62,13 +72,6 @@ export function PromptChips(props: { templates: Template[]; onChoose(text: strin
     );
 }
 
-/** A repository's first issues as read for the screen, or why they could not be. */
-interface IssuesRead {
-    project: string;
-    list: IssueList | null;
-    problem: string | null;
-}
-
 /**
  * The repository's open issues, read from GitHub once each time the screen shows the
  * repository, never again on a timer; `null` while they are read.
@@ -78,11 +81,8 @@ function useFirstIssues(project: string): IssuesRead | null {
     useEffect(() => {
         let current = true;
         api.projectIssues(project, FIRST_FILTER)
-            .then((list) => current && setRead({ project, list, problem: null }))
-            .catch(
-                (error: unknown) =>
-                    current && setRead({ project, list: null, problem: problemOf(error) }),
-            );
+            .then((list) => current && setRead({ project, list }))
+            .catch((error: unknown) => current && setRead({ project, problem: problemOf(error) }));
         return () => {
             current = false;
         };
@@ -94,15 +94,18 @@ function useFirstIssues(project: string): IssuesRead | null {
 /**
  * The repository's latest open issues beside the box: choosing one puts a prompt about it in
  * the box, for the user to read and send, as "Start" in the Issues view does. "All" opens that
- * view. Titles are anyone's words, shown as plain text.
+ * view. Titles are anyone's words, shown as plain text. While GitHub is asked, the card stands
+ * at its full size with skeleton rows and says so where "All" will be, so that nothing pops in.
  */
 export function RepositoryIssues({ project }: { project: string }) {
-    const read = useFirstIssues(project);
+    const card = issuesCard(useFirstIssues(project));
     const showIssues = useStore((state) => state.showIssues);
-    const list = read?.list?.unavailable === null ? read.list : null;
-    const issues = list?.issues ?? [];
     return (
-        <section className="new-task-section" aria-label={`Issues in ${project}`}>
+        <section
+            className="new-task-section"
+            aria-label={`Issues in ${project}`}
+            aria-busy={card.kind === "loading"}
+        >
             <div className="new-task-section-head">
                 <svg
                     className="new-task-section-icon"
@@ -113,51 +116,85 @@ export function RepositoryIssues({ project }: { project: string }) {
                     <IssuePaths />
                 </svg>
                 <h2>Issues in {project}</h2>
-                {list !== null && issues.length > 0 && (
+                {card.kind === "loading" && (
+                    <span className="new-task-section-asking">Asking GitHub…</span>
+                )}
+                {card.kind === "issues" && (
                     <button
                         type="button"
                         className="new-task-section-all"
                         onClick={() => showIssues({ project, issue: null })}
                     >
-                        All {issueCount(list, FIRST_FILTER.limit)}
+                        All {issueCount(card.list, FIRST_FILTER.limit)}
                     </button>
                 )}
             </div>
-            {issues.length > 0 ? (
-                <div className="new-task-list">
-                    {issues.slice(0, LISTED).map((issue) => (
-                        <IssueStart key={issue.number} project={project} issue={issue} />
-                    ))}
-                </div>
-            ) : (
-                <p className="new-task-section-note">{issuesNote(read)}</p>
-            )}
+            <IssuesRoom project={project} card={card} />
         </section>
     );
 }
 
-/** What the issues section says in place of a list: while asking, why there is none, or none. */
-function issuesNote(read: IssuesRead | null): string {
-    if (read === null) {
-        return "Asking GitHub…";
-    }
-    if (read.problem !== null) {
-        return `The issues could not be read: ${read.problem}`;
-    }
-    const unavailable = read.list?.unavailable ?? null;
-    return unavailable === null
-        ? "No open issues."
-        : `No issues can be listed here: ${unavailable}`;
+/** How wide a skeleton row draws its title and the parts of its line, a little apart row by row. */
+function skeletonWidths(at: number) {
+    return {
+        title: skeletonWidth(at, 58, 7),
+        label: skeletonWidth(at, 4, 1, "ch"),
+        line: skeletonWidth(at, 28, 7),
+    };
 }
 
-/** One issue, which puts a prompt about it in the box when chosen. */
+/**
+ * The card's rows, in a room as tall as `LISTED` issue rows: skeleton rows stand in it while
+ * GitHub is asked, and stay, unseen, under what takes their place, holding the room. The issues
+ * then fill it from the top, or a note says why there are none, so the card keeps its size.
+ */
+function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
+    const note = issuesNote(card);
+    return (
+        <div className="new-task-list new-task-room" data-state={card.kind}>
+            <div className="new-task-room-skeleton" aria-hidden="true">
+                {Array.from({ length: LISTED }, (_, at) => skeletonWidths(at)).map((widths, at) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
+                    <div key={at} className="new-task-item new-task-item-skeleton">
+                        <span className="new-task-item-title">
+                            <Skeleton width={widths.title} />
+                        </span>
+                        <span className="new-task-item-line">
+                            <Skeleton width="3ch" />
+                            {/* As tall as a label, which most rows have, so none grows the room. */}
+                            <Pill>
+                                <Skeleton width={widths.label} />
+                            </Pill>
+                            <Skeleton width={widths.line} />
+                        </span>
+                    </div>
+                ))}
+            </div>
+            {card.kind === "issues" && (
+                <div className="new-task-room-rows">
+                    {card.issues.map((issue) => (
+                        <IssueStart key={issue.number} project={project} issue={issue} />
+                    ))}
+                </div>
+            )}
+            {note !== null && <p className="new-task-room-note">{note}</p>}
+        </div>
+    );
+}
+
+/**
+ * One issue, which puts a prompt about it in the box when chosen. Its title and the line under
+ * it keep to one line each, as tall as a skeleton row. The whole title shows under the pointer
+ * at the head of the button's own hint, as a hint on the title would cover the button's; the
+ * line under it stays cut short, as "All" opens the Issues view, which shows it whole.
+ */
 function IssueStart({ project, issue }: { project: string; issue: Issue }) {
     const startFromIssue = useStore((state) => state.startFromIssue);
     return (
         <button
             type="button"
             className="new-task-item"
-            title={`Puts a prompt about #${issue.number} in the box, for you to read and send`}
+            title={`${issue.title}. Puts a prompt about #${issue.number} in the box, for you to read and send`}
             onClick={() => startFromIssue(project, issue)}
         >
             <span className="new-task-item-title">{issue.title}</span>

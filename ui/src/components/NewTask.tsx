@@ -19,6 +19,7 @@ import {
     variantNames,
 } from "../broadcast";
 import {
+    BRANCH_ROOM,
     type BranchesRead,
     branchAsked,
     branchChoiceList,
@@ -73,6 +74,7 @@ import {
 import { Picker, PickerFace } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
+import { Skeleton } from "./Skeleton";
 
 /** The value of the branch choice that means "create a new branch". */
 const NEW_BRANCH = "";
@@ -508,14 +510,18 @@ interface RepositoryPickersProps {
 
 /**
  * What only a task in a repository is asked: the branch it starts from, found by typing part of
- * its name, and its environment.
+ * its name, and its environment. The chip draws the branch in the same room whatever it is
+ * (`BRANCH_ROOM`), cut short if longer, and names it whole under the pointer and in its name.
+ * While the branches are read, a skeleton fills that room where the base will be, the pointer
+ * finds that they are being read (`branchShown`), and the chip's name and the list say "the
+ * default branch".
  */
 function RepositoryPickers(props: RepositoryPickersProps) {
     const words = useWords();
     const { choices, loading } = props.branches;
     const { branch, branches } = words.terms;
     const base = choices?.base ?? `the default ${branch}`;
-    const shown = branchShown(props.branch, NEW_BRANCH, base, words);
+    const shown = branchShown(props.branch, NEW_BRANCH, loading ? null : base, words);
     return (
         <>
             {props.branchOffered && (
@@ -531,12 +537,14 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                     loading={loading}
                     placeholder={`Find a ${branch}`}
                     says={{ loading: `Reading the ${branches}…`, none: `No ${branch} matches` }}
+                    title={shown.title}
                     face={
                         <PickerFace
                             icon={<BranchPaths />}
                             prefix={shown.prefix}
-                            shown={shown.name}
+                            shown={shown.name ?? <Skeleton width={BRANCH_ROOM} />}
                             mono={true}
+                            width={BRANCH_ROOM}
                         />
                     }
                 />

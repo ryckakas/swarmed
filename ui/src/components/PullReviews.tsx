@@ -17,10 +17,12 @@ import {
     REVIEW_LISTS,
     type ReviewDraft,
     type ReviewTab,
+    reviewRowsShown,
     reviewUnsent,
     verdictSaid,
     withoutReview,
 } from "../reviewing";
+import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { BackIcon, IconButton, ReloadIcon } from "./IconButton";
@@ -29,6 +31,10 @@ import { ProgressBar } from "./ProgressBar";
 import { PullFiles } from "./PullFiles";
 import { PullGuide } from "./PullGuide";
 import { SendReviewDialog } from "./SendReviewDialog";
+import { Skeleton } from "./Skeleton";
+
+/** How many skeleton rows hold a list's room while GitHub is asked: more than fit, cut off. */
+const SKELETON_ROWS = 8;
 
 /**
  * A repository's pull requests, in the centre in place of a session: three lists on one side
@@ -63,6 +69,7 @@ export function PullReviews({ project }: { project: string }) {
                     <ListRows
                         kind={view.kind}
                         list={list.list}
+                        reading={list.reading}
                         picked={view.picked}
                         onPick={(picked) => setReviewView(project, { picked })}
                     />
@@ -136,22 +143,31 @@ function ListTabs({ kind, onKind }: { kind: ReviewListKind; onKind(kind: ReviewL
 interface RowsProps {
     kind: ReviewListKind;
     list: ReviewList | null;
+    reading: boolean;
     picked: number | null;
     onPick(number: number): void;
 }
 
-/** The pull requests of a list, each its title and what it stands at on one line under it. */
-function ListRows({ kind, list, picked, onPick }: RowsProps) {
+/**
+ * The pull requests of a list, each its title and what it stands at on one line under it. While
+ * GitHub is asked for the list, skeleton rows as tall as its rows stand in its place, so that the
+ * pull requests take it without anything popping in (`reviewRowsShown`).
+ */
+function ListRows({ kind, list, reading, picked, onPick }: RowsProps) {
     const now = Date.now() / 1000;
+    const shown = reviewRowsShown(list, reading);
+    if (shown === "reading") {
+        return <SkeletonRows />;
+    }
     if (list === null) {
-        return <p className="reviews-note">Asking GitHub…</p>;
+        return <p className="reviews-note" />;
     }
     if (list.unavailable !== null) {
         return (
             <p className="reviews-note">No pull requests can be listed here: {list.unavailable}</p>
         );
     }
-    if (list.pulls.length === 0) {
+    if (shown === "empty") {
         return <p className="reviews-note">{EMPTY_LISTS[kind]}</p>;
     }
     return (
@@ -175,6 +191,37 @@ function ListRows({ kind, list, picked, onPick }: RowsProps) {
                 ))}
             </ul>
         </>
+    );
+}
+
+/**
+ * Rows as tall as a list's, a title over two lines beside what it stands at, in the list's place
+ * while GitHub is asked; the head's bar says it is asked.
+ */
+function SkeletonRows() {
+    return (
+        <ul className="issues-list issues-list-skeleton reviews-list" aria-busy={true}>
+            {Array.from({ length: SKELETON_ROWS }, (_, at) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
+                <li key={at} aria-hidden="true">
+                    <span className="issue-row">
+                        <span className="issue-row-title">
+                            <Skeleton width="100%" />
+                            <Skeleton width={skeletonWidth(at, 40, 15)} />
+                        </span>
+                        {/* Each in a span of its own, so that each is a line of words tall. */}
+                        <span className="issue-row-line">
+                            <span className="reviews-skeleton-line">
+                                <Skeleton width={skeletonWidth(at, 90, -10)} />
+                            </span>
+                            <span className="reviews-skeleton-line">
+                                <Skeleton width={skeletonWidth(at, 50, 10)} />
+                            </span>
+                        </span>
+                    </span>
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -494,11 +541,16 @@ async function workOn(
     await draftIntoTask(project, work.task, message);
 }
 
-/** A list as GitHub last gave it, `null` before the first answer, and whether it is asked. */
+/**
+ * A list as GitHub last gave it, `null` before the first answer, and whether it is asked: from
+ * the moment its tab is chosen, before the reading starts, until GitHub answers for that tab.
+ */
 function useReviewList(project: string, kind: ReviewListKind, asked: number) {
     const report = useStore((state) => state.report);
     const [read, setRead] = useState<{ kind: ReviewListKind; list: ReviewList } | null>(null);
     const [reading, setReading] = useState(true);
+    // The list whose reading ended last, answered or failed.
+    const [ended, setEnded] = useState<ReviewListKind | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: asked exists to trigger a reading
     useEffect(() => {
         let current = true;
@@ -506,13 +558,18 @@ function useReviewList(project: string, kind: ReviewListKind, asked: number) {
         api.projectReviewList(project, kind)
             .then((list) => current && setRead({ kind, list }))
             .catch((error: unknown) => current && report(error))
-            .finally(() => current && setReading(false));
+            .finally(() => {
+                if (current) {
+                    setReading(false);
+                    setEnded(kind);
+                }
+            });
         return () => {
             current = false;
         };
     }, [project, kind, asked, report]);
     // Another list's pull requests are never shown under this one's tab.
-    return { list: read?.kind === kind ? read.list : null, reading };
+    return { list: read?.kind === kind ? read.list : null, reading: reading || ended !== kind };
 }
 
 /** A pull request as read: what was read of it, why it could not be, and whether it is asked. */

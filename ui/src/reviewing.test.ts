@@ -17,6 +17,7 @@ import {
     lineKeys,
     pullTaskBase,
     pullWorkMessage,
+    reviewRowsShown,
     reviewUnsent,
     sendRefusal,
     threadsAt,
@@ -409,5 +410,35 @@ describe("latestSession", () => {
         expect(latestSession(projects, "storefront", "fix-login-redirect")?.id).toBe(2);
         expect(latestSession(projects, "storefront", "shop-142")).toBeNull();
         expect(latestSession(projects, "storefront", "nowhere")).toBeNull();
+    });
+});
+
+describe("reviewRowsShown", () => {
+    const entry: ReviewListEntry = {
+        number: 7,
+        title: "Cart",
+        author: "mira",
+        head: "mira/cart",
+        base: "main",
+        draft: false,
+        review: null,
+        updated_at: "not a date",
+        checks: null,
+    };
+
+    it("stands skeleton rows in the list until GitHub answers for its tab", () => {
+        expect(reviewRowsShown(null, true)).toBe("reading");
+    });
+
+    it("shows nothing moving where reading failed: nothing is asked any more", () => {
+        expect(reviewRowsShown(null, false)).toBe("failed");
+    });
+
+    it("says why none can be listed, that there are none, or shows them", () => {
+        expect(reviewRowsShown({ unavailable: "not on GitHub", pulls: [] }, false)).toBe(
+            "unavailable",
+        );
+        expect(reviewRowsShown({ unavailable: null, pulls: [] }, false)).toBe("empty");
+        expect(reviewRowsShown({ unavailable: null, pulls: [entry] }, true)).toBe("rows");
     });
 });

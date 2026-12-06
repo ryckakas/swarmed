@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Template } from "./api/types";
+import type { Issue, IssueList, Template } from "./api/types";
 import {
     chipText,
+    issuesCard,
+    issuesNote,
+    LISTED,
     newTaskKeys,
     PROMPTS_SHOWN,
     promptsShown,
@@ -100,5 +103,58 @@ describe("newTaskKeys", () => {
     it("says sending starts a chat where there is no repository", () => {
         expect(newTaskKeys(wordsFor("plain"), true)[0]?.does).toBe("new chat");
         expect(newTaskKeys(wordsFor("plain"), false)[0]?.does).toBe("new task");
+    });
+});
+
+describe("issuesCard", () => {
+    const issue = (number: number): Issue => ({
+        number,
+        title: `Issue ${number}`,
+        state: "open",
+        url: `https://github.com/o/r/issues/${number}`,
+        labels: [],
+        assignees: [],
+        author: "sam",
+        updated_at: "2026-11-24T12:00:00Z",
+        assigned_to_me: false,
+        opened_by_me: false,
+        comment_count: null,
+    });
+    const list = (issues: Issue[], unavailable: string | null = null): IssueList => ({
+        issues,
+        unavailable,
+        total: unavailable === null ? issues.length : null,
+    });
+    const read = (answer: IssueList) => issuesCard({ project: "shop", list: answer });
+
+    it("is loading until GitHub answers, and says nothing in place of its rows meanwhile", () => {
+        expect(issuesCard(null)).toEqual({ kind: "loading" });
+        expect(issuesNote({ kind: "loading" })).toBeNull();
+    });
+
+    it("lists the first few issues, and says nothing in their place", () => {
+        const many = list(Array.from({ length: LISTED + 2 }, (_, at) => issue(at + 1)));
+        const card = read(many);
+        expect(card).toEqual({ kind: "issues", list: many, issues: many.issues.slice(0, LISTED) });
+        expect(issuesNote(card)).toBeNull();
+        expect(read(list([issue(7)]))).toMatchObject({ issues: [issue(7)] });
+    });
+
+    it("says there are none when the list comes back empty", () => {
+        const card = read(list([]));
+        expect(card).toEqual({ kind: "empty" });
+        expect(issuesNote(card)).toBe("No open issues.");
+    });
+
+    it("says why none can be listed, in gh's words", () => {
+        const card = read(list([], "not on GitHub"));
+        expect(card).toEqual({ kind: "unavailable", why: "not on GitHub" });
+        expect(issuesNote(card)).toBe("No issues can be listed here: not on GitHub");
+    });
+
+    it("says why the read failed", () => {
+        const card = issuesCard({ project: "shop", problem: "HTTP 502" });
+        expect(card).toEqual({ kind: "failed", problem: "HTTP 502" });
+        expect(issuesNote(card)).toBe("The issues could not be read: HTTP 502");
     });
 });

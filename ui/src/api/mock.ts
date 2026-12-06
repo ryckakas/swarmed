@@ -248,6 +248,9 @@ import type {
 //   measured in time.
 // - New task in storefront offers its many existing branches to start on, read only after
 //   `BRANCHES_READ`, to search among (`STOREFRONT_BRANCHES`); the other repositories have none.
+//   fsum's base is `origin/master` (`SAMPLE_BASES`), the longest the branch chip shows whole;
+//   the others' is `origin/main`, and storefront's longer branches, such as
+//   `shop-118-invoices`, are cut short in the chip.
 // - Watches (`mockWatches.ts`), listed with the schedules: one on bonsai-lint's issues labelled
 //   `bug`, which started the task `issue-57` from issue #57 (its first message is marked
 //   "Started by a watch", the prompt as written with its places), and one on storefront's
@@ -261,6 +264,9 @@ import type {
 
 /** How long the sample's branches take to read, so that the list shows it is reading them. */
 const BRANCHES_READ = 600;
+
+/** The base a new branch is made from in each sample repository, where not `origin/main`. */
+const SAMPLE_BASES: Record<string, string> = { fsum: "origin/master" };
 
 /** storefront's branches a new task can start on: many, under prefixes, in mixed case. */
 const STOREFRONT_BRANCHES = [
@@ -5029,7 +5035,7 @@ export function createMockApi(): Api {
         branchChoices: async (projectName) => {
             await new Promise((done) => setTimeout(done, BRANCHES_READ));
             return {
-                base: "origin/main",
+                base: SAMPLE_BASES[projectName] ?? "origin/main",
                 existing: projectName === "storefront" ? STOREFRONT_BRANCHES : [],
             };
         },

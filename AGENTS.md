@@ -171,8 +171,9 @@ into one feature's details has them moved to that module.
   `parents.rs`. A new way to start or reach a session goes through them. A plain message never
   starts a closed one: only an explicit reopen (`send_message` with `reopen`), by the session it
   works for and whose agent started it, does.
-- **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` holds the same
-  roles and table, and a test keeps them together: change both. Only the user sets a role.
+- **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` and the
+  dictionary's `ROLES_FOR` (`wording.ts`) hold the same roles and table, and tests keep them
+  together: change all three. Only the user sets a role.
 - **Agents keep to the task's branch.** Every agent is told it already works in an isolated
   worktree, to make no other branch, worktree or clone, and to start a task for work that needs
   one (`publish::worktree_instructions`). `docs/coding-agents.md` has to agree.
@@ -281,6 +282,9 @@ into one feature's details has them moved to that module.
   word and a highlight the user's (`marks.rs`, `highlights.rs`): colours are names each theme
   draws, never values; a mark never stands in for the status, and no agent sets a highlight.
 - **Figures being refreshed are never dimmed** (the user's choice): a line beside them says so.
+- **What is read or takes a while holds its room while it loads** (the user's rule): a skeleton
+  where the content will be (`Skeleton.tsx`), or room kept at the content's size, so nothing
+  flickers, pops in or moves what is around it when it arrives.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.

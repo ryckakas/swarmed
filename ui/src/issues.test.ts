@@ -10,7 +10,9 @@ import {
     issueLink,
     issueOpened,
     issuePrompt,
+    issueRowsShown,
     issueSaid,
+    issuesAsking,
     issuesBeyond,
     issuesCloseBeside,
     issuesRepository,
@@ -267,5 +269,45 @@ describe("issuesCloseBeside", () => {
         expect(issuesCloseBeside(FIRST_FILTER, "login")).toBe(false);
         expect(issuesCloseBeside({ ...FIRST_FILTER, who: "assigned" }, "")).toBe(false);
         expect(issuesCloseBeside({ ...FIRST_FILTER, state: "closed" }, "")).toBe(false);
+    });
+});
+
+describe("issueRowsShown", () => {
+    const listed = { unavailable: null };
+
+    it("stands skeleton rows in the list until GitHub first answers", () => {
+        expect(issueRowsShown(null, 0, true)).toBe("reading");
+    });
+
+    it("shows nothing moving where the first reading failed: nothing is asked any more", () => {
+        expect(issueRowsShown(null, 0, false)).toBe("failed");
+    });
+
+    it("shows the issues that match, even while GitHub is asked again", () => {
+        expect(issueRowsShown(listed, 3, true)).toBe("rows");
+        expect(issueRowsShown(listed, 3, false)).toBe("rows");
+    });
+
+    it("says none matches only once GitHub has answered for what is typed", () => {
+        expect(issueRowsShown(listed, 0, true)).toBe("reading");
+        expect(issueRowsShown(listed, 0, false)).toBe("none");
+    });
+
+    it("says why none can be listed", () => {
+        expect(issueRowsShown({ unavailable: "not on GitHub" }, 0, true)).toBe("unavailable");
+    });
+});
+
+describe("issuesAsking", () => {
+    const list = { issues: [], unavailable: null, total: 0 };
+
+    it("says GitHub is asked the first time, and again beside what the list held", () => {
+        expect(issuesAsking(null, true)).toBe("Asking GitHub…");
+        expect(issuesAsking(list, true)).toBe("Asking GitHub again…");
+    });
+
+    it("says nothing once it answered", () => {
+        expect(issuesAsking(null, false)).toBeNull();
+        expect(issuesAsking(list, false)).toBeNull();
     });
 });
