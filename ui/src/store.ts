@@ -2041,7 +2041,6 @@ const stylesheetAnswers = answersInOrder();
 /** Every list of schedules, read or answered to a change, taken in the order asked. */
 const scheduleAnswers = answersInOrder();
 
-/** Keeps the schedules `answer` gives, unless an answer asked for later was kept before it. */
 /**
  * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked about
  * at its head commit, and keeps the answer only if nothing was asked for the task since.
@@ -2069,6 +2068,7 @@ async function readCheckReports(
     }
 }
 
+/** Keeps the schedules `answer` gives, unless an answer asked for later was kept before it. */
 async function takeSchedules(answer: Promise<Schedule[]>) {
     const read = scheduleAnswers.ask();
     const schedules = await answer;

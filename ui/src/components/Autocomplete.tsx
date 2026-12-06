@@ -73,6 +73,7 @@ export interface AutocompleteProps {
  * knows nothing of what it chooses: the caller hands it the choices and hears which is taken.
  * Kept on an empty value no choice has, with a face of its own, it adds rather than chooses:
  * each choice taken is the caller's to keep, and the chip stays as it was (`VariantPicker`).
+ * Its list then opens on no choice, so Enter takes none until an arrow or typing picks one.
  * Its caller may read the choices only as it opens (`onOpen`), and say meanwhile that they are
  * being read (`loading`), as the merge dialog's reviewers are.
  */
@@ -146,7 +147,7 @@ interface ChoiceListProps extends AutocompleteProps {
 
 /**
  * The open list: the box to type in, what matches, and what it says when that is nothing.
- * Made anew each time it opens, so it opens with nothing typed, on the choice.
+ * Made anew each time it opens, so it opens with nothing typed, on the choice if one has it.
  */
 function ChoiceList(props: ChoiceListProps) {
     const { value, onChoose, onClose } = props;
