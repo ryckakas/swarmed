@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Check, Project, Pull } from "./api/types";
 import {
+    checkNames,
+    checkSaid,
     checksBar,
     checksMatching,
     checksSummary,
     countsInOrder,
+    failedRule,
     failureSaid,
     groupedChecks,
     groupSaid,
@@ -17,15 +20,23 @@ import {
     pullsOf,
     pullTone,
     pullTooltip,
+    requiredSaid,
+    requiredTag,
     reviewSaid,
     withMessage,
 } from "./pulls";
 
-const check = (name: string, outcome: Check["outcome"], url: string | null = null): Check => ({
+const check = (
+    name: string,
+    outcome: Check["outcome"],
+    url: string | null = null,
+    required: boolean | null = null,
+): Check => ({
     name,
     workflow: null,
     outcome,
     url,
+    required,
 });
 const pull = (checks: Check[], more: Partial<Pull> = {}): Pull => ({
     number: 12,
@@ -178,6 +189,7 @@ describe("the list of checks", () => {
         workflow,
         outcome,
         url: null,
+        required: null,
     });
     const checks = [
         check("Lint", "passed"),
@@ -243,6 +255,7 @@ describe("grouped checks", () => {
         workflow,
         outcome,
         url: null,
+        required: null,
     });
     const sample = [
         job("Lint", "passed", "CI"),
@@ -324,5 +337,48 @@ describe("grouped checks", () => {
         const kept = checksMatching(sample, null, "chromium");
         expect(kept.map((one) => one.name)).toEqual(["chromium (1/2)", "chromium (2/2)"]);
         expect(checksMatching(sample, "failed", "")).toHaveLength(1);
+    });
+});
+
+describe("which checks a rule requires", () => {
+    const required = (name: string, outcome: Check["outcome"], is: boolean | null) =>
+        check(name, outcome, null, is);
+
+    it("is said of the checks that failed only where it was read", () => {
+        const test = required("Test", "failed", true);
+        const lint = required("Lint", "failed", false);
+        const docs = required("Docs", "failed", null);
+        expect(failedRule(pull([test, lint, docs]))).toEqual({ kind: "required", checks: [test] });
+        expect(failedRule(pull([lint, required("Lint", "failed", false)]))).toMatchObject({
+            kind: "none",
+        });
+        // One that failed was not read, and none read is required: nothing is known for sure.
+        expect(failedRule(pull([lint, docs]))).toEqual({ kind: "unknown" });
+        expect(failedRule(pull([required("Test", "passed", true)]))).toEqual({ kind: "unknown" });
+        expect(checkNames([test, test, lint])).toBe("Test, Lint");
+    });
+
+    it("names the required ones not passed, or says none that failed is required", () => {
+        const running = required("Test", "running", true);
+        const failing = required("Lint", "failed", false);
+        expect(requiredSaid(pull([running, failing]))).toBe("a rule requires Test");
+        expect(requiredSaid(pull([failing]))).toBe("no rule requires the one that failed");
+        expect(requiredSaid(pull([failing, required("Docs", "failed", false)]))).toBe(
+            "no rule requires the 2 that failed",
+        );
+        // Passed, or not read: nothing to say.
+        expect(requiredSaid(pull([required("Test", "passed", true)]))).toBeNull();
+        expect(requiredSaid(pull([required("Test", "failed", null)]))).toBeNull();
+    });
+
+    it("tags a required check, and a matrix by how many of its jobs are", () => {
+        const ubuntu = required("Build (ubuntu)", "passed", true);
+        const macos = required("Build (macos)", "passed", false);
+        expect(requiredTag([ubuntu])).toBe("Required");
+        expect(requiredTag([ubuntu, macos])).toBe("1 required");
+        expect(requiredTag([ubuntu, { ...macos, required: true }])).toBe("Required");
+        expect(requiredTag([macos, required("Build (windows)", "passed", null)])).toBeNull();
+        expect(checkSaid(ubuntu)).toBe("Build (ubuntu), passed, required");
+        expect(checkSaid(macos)).toBe("Build (macos), passed");
     });
 });

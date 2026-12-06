@@ -865,6 +865,12 @@ export interface Check {
     outcome: "passed" | "failed" | "running" | "skipped";
     /** Where its details are, if it said. */
     url: string | null;
+    /**
+     * Whether a rule of the repository requires it to pass before a merge, as read when the
+     * pull request was last read on demand (`gh pr checks --required`); `null` while that was
+     * not read, which says nothing either way.
+     */
+    required: boolean | null;
 }
 
 /** The pull request of a task's branch, as the GitHub CLI reports it. */

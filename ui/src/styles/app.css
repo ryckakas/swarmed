@@ -1247,6 +1247,34 @@ code {
     font-weight: 400;
 }
 
+/* Where a rule of the repository requires a check, or jobs of a matrix: a quiet outlined tag
+   beside its name, in clay on a failed one, whose failure holds the merge back. */
+.pull-check-required {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.pull-check[data-outcome="failed"] .pull-check-required {
+    border-color: color-mix(in srgb, var(--clay) 45%, transparent);
+    color: var(--clay);
+}
+
+/* A matrix's job a rule requires: a dot after its values, which its tooltip words. */
+.pull-tile-required {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-left: auto;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
 /*
  * Merging a pull request (MergeDialog.tsx): where it goes, a card of rows for what stands
  * between it and a merge, then when and how to merge.

@@ -70,6 +70,13 @@ notice adds its line under Unreleased.
   where you stopped.". The message says it was sent when you chose Go on, never as typed by you.
   It is refused for a closed session and while another Swarmed runs the session. `swarmed session
   go-on` does the same from the terminal.
+- **Checks a branch rule requires are marked.** On a task's pull request, each check a rule of
+  the repository requires says "Required", and a build matrix says how many of its jobs are. The
+  merge dialog names the required checks that have not passed, or says no rule requires the ones
+  that failed, so you know before you force a merge whether GitHub will refuse it. `swarmed task
+  pull` ends a required check's line with `required`. It is read through your `gh` each time you
+  read the pull request (opening the task's panel or the merge dialog, merging, asking for a
+  review), never on a timer; until then a check says nothing either way.
 
 ### Changed
 

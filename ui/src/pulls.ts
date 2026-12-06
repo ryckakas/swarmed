@@ -87,6 +87,75 @@ export function failedChecks(pull: Pull): Check[] {
     return pull.checks.filter((check) => check.outcome === "failed");
 }
 
+/** The names of `checks`, each once, in their order: "Test, Lint". */
+export function checkNames(checks: Check[]): string {
+    return [...new Set(checks.map((check) => check.name))].join(", ");
+}
+
+/**
+ * The failed checks as far as it was read whether a rule of the repository requires them: those
+ * it requires, where one does; all of them, where no rule requires any of them; or `unknown`
+ * while none failed, or one that failed was not read and none read is required.
+ */
+export type FailedRule =
+    | { kind: "required"; checks: Check[] }
+    | { kind: "none"; checks: Check[] }
+    | { kind: "unknown" };
+
+/** Whether a rule requires the checks that failed, as far as that was read. */
+export function failedRule(pull: Pick<Pull, "checks">): FailedRule {
+    const failed = pull.checks.filter((check) => check.outcome === "failed");
+    const required = failed.filter((check) => check.required === true);
+    if (required.length > 0) {
+        return { kind: "required", checks: required };
+    }
+    if (failed.length > 0 && failed.every((check) => check.required === false)) {
+        return { kind: "none", checks: failed };
+    }
+    return { kind: "unknown" };
+}
+
+/**
+ * What the rules make of the checks that have not passed, where that was read, as the merge
+ * dialog's row of checks says it after their counts: "a rule requires Test" for those failed or
+ * running that a rule requires, "no rule requires the one that failed" where none that failed
+ * is. Nothing while nothing is known for sure.
+ */
+export function requiredSaid(pull: Pick<Pull, "checks">): string | null {
+    const unfinished = pull.checks.filter(
+        (check) => check.required === true && ["failed", "running"].includes(check.outcome),
+    );
+    if (unfinished.length > 0) {
+        return `a rule requires ${checkNames(unfinished)}`;
+    }
+    const rule = failedRule(pull);
+    if (rule.kind !== "none") {
+        return null;
+    }
+    const count = rule.checks.length;
+    return count === 1
+        ? "no rule requires the one that failed"
+        : `no rule requires the ${count} that failed`;
+}
+
+/**
+ * The tag a check, or a build matrix's jobs, carry where a rule requires them: "Required" for one
+ * check or every job, "2 required" for some of them. Nothing where none is, or it was not read.
+ */
+export function requiredTag(checks: Check[]): string | null {
+    const required = checks.filter((check) => check.required === true).length;
+    if (required === 0) {
+        return null;
+    }
+    return required === checks.length ? "Required" : `${required} required`;
+}
+
+/** A check as a screen reader and its tooltip name it: "Test, failed, required". */
+export function checkSaid(check: Check): string {
+    const required = check.required === true ? ", required" : "";
+    return `${check.name}, ${check.outcome}${required}`;
+}
+
 /** What the reviewers decided, as a chip says it: `review_required` is "Review required". */
 export function reviewSaid(review: string): string {
     return capitalized(review.replaceAll("_", " ").toLowerCase());

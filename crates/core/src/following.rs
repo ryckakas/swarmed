@@ -30,6 +30,10 @@
 //!   is published apart as [`AgentEvent::PullRead`], for the badges.
 //! - **Stops** for a pull request that was merged or closed, a removed task, and a worktree
 //!   that left the branch: its reading is let go then, as the badge follows the branch.
+//! - **Which checks a rule requires is never asked on the timer**: only a reading the user
+//!   asks for reads it (`pulls::view_on_demand`). The follower's readings carry it over from
+//!   the one kept, check by check ([`step`]), and a change in it alone is no news: it is not a
+//!   change to the pull request.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -329,9 +333,27 @@ fn latest_said(remarks: &Remarks, since: &str) -> String {
         .to_string()
 }
 
+/// Carries over from `was` whether a rule requires each check of `now` that this reading did
+/// not say of: only a reading on demand asks (`pulls::view_on_demand`), and the follower's keep
+/// what it said. A rule names a check by its name, so a later run of it, at a commit pushed
+/// since, is required as the one before was.
+fn carry_required(was: &Pull, now: &mut Pull) {
+    let unread = now
+        .checks
+        .iter_mut()
+        .filter(|check| check.required.is_none());
+    for check in unread {
+        let same = |old: &&Check| old.name == check.name && old.workflow == check.workflow;
+        let known = was.checks.iter().filter(same).find_map(|old| old.required);
+        check.required = known;
+    }
+}
+
 /// What a reading comes to, compared with the last one of the same pull request: what to keep,
 /// and what changed. `remarks` is who reviewed and commented, read with the user's login, if
-/// they were read. The first reading of a pull request takes stock and says nothing.
+/// they were read. The first reading of a pull request takes stock and says nothing. Which
+/// checks a rule requires is carried over where the reading did not say ([`carry_required`]),
+/// and is never news.
 pub(crate) fn step(
     old: Option<&Seen>,
     reading: Reading,
@@ -364,6 +386,7 @@ pub(crate) fn step(
     if pull.merge_state.is_none() && old.head == head {
         pull.merge_state.clone_from(&old.pull.merge_state);
     }
+    carry_required(&old.pull, &mut pull);
     let mut news: Vec<PullChange> = state_news(old.pull.state, pull.state).into_iter().collect();
     if pull.state == PullState::Open {
         news.extend(check_news(&old.pull, &pull, old.head == head));
@@ -1039,6 +1062,7 @@ mod tests {
             workflow: None,
             outcome,
             url: None,
+            required: None,
         }
     }
 
@@ -1133,6 +1157,62 @@ mod tests {
         assert!(seen.pull.conflicts);
         assert_eq!(news, []);
         assert_eq!(step(Some(&seen), conflicting, None).1, []);
+    }
+
+    /// Which of `pull`'s checks a rule requires, by name.
+    fn required(pull: &Pull) -> Vec<(&str, Option<bool>)> {
+        (pull.checks.iter())
+            .map(|check| (check.name.as_str(), check.required))
+            .collect()
+    }
+
+    #[test]
+    fn which_checks_a_rule_requires_is_carried_over_and_is_no_news() {
+        use CheckOutcome::{Failed, Passed};
+        let mut asked = reading(open(&[("Test", Passed), ("Lint", Passed)]), "a", T0);
+        asked.pull.checks[0].required = Some(true);
+        asked.pull.checks[1].required = Some(false);
+        let (seen, _) = step(None, asked.clone(), None);
+        // The follower's reading does not say: what was read is kept, and nothing is news.
+        let followed = reading(open(&[("Test", Passed), ("Lint", Passed)]), "a", T0);
+        let (seen, news) = step(Some(&seen), followed, None);
+        assert_eq!(news, []);
+        assert_eq!(
+            required(&seen.pull),
+            [("Test", Some(true)), ("Lint", Some(false))]
+        );
+        // A push runs the checks again: a rule names a check, so its new run is required too.
+        // A check not read yet says nothing either way.
+        let pushed = open(&[("Test", Failed), ("Lint", Passed), ("Docs", Passed)]);
+        let (seen, news) = step(Some(&seen), reading(pushed, "b", T1), None);
+        let checks = vec!["Test".to_string()];
+        assert_eq!(news, [PullChange::ChecksFailed { checks }]);
+        let carried = [("Test", Some(true)), ("Lint", Some(false)), ("Docs", None)];
+        assert_eq!(required(&seen.pull), carried);
+        // Read on demand again, what it says replaces what was kept, and is still no news.
+        let mut again = reading(open(&[("Test", Failed), ("Lint", Passed)]), "b", T1);
+        again.pull.checks[1].required = Some(true);
+        let (seen, news) = step(Some(&seen), again, None);
+        assert_eq!(news, []);
+        assert_eq!(
+            required(&seen.pull),
+            [("Test", Some(true)), ("Lint", Some(true))]
+        );
+        // Another workflow's job of the same name is a check of its own.
+        let mut other = check("Test", Passed);
+        other.workflow = Some("Nightly".to_string());
+        let theirs = pull(PullState::Open, vec![other]);
+        let (seen, _) = step(Some(&seen), reading(theirs, "b", T1), None);
+        assert_eq!(required(&seen.pull), [("Test", None)]);
+    }
+
+    #[test]
+    fn a_reading_kept_before_checks_said_whether_they_are_required_is_read() {
+        let kept = r#"{"pull": {"number": 142, "title": "t", "url": "u", "state": "open",
+            "draft": false, "review": null, "checks": [{"name": "Test", "workflow": "CI",
+            "outcome": "passed", "url": null}]}, "branch": "fix-login", "head": "a"}"#;
+        let seen = seen_from(kept).expect("an older reading is read");
+        assert_eq!(seen.pull.checks[0].required, None);
     }
 
     #[test]
