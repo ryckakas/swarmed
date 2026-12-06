@@ -33,7 +33,10 @@ export interface Words {
      * statuses. What is not named here, such as which tool runs, is shown as it is.
      */
     activity: Record<string, string[]>;
-    /** How many sessions wait for the user, in the strip over the tree. */
+    /**
+     * How many sessions wait for the user, in the count over the tree and the inbox's heading:
+     * for a decision, or because their agent failed (`inboxCount`).
+     */
     needYou: (count: number) => string;
     /** How many sessions hold an answer nobody has looked at. */
     unread: (count: number) => string;

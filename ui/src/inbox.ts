@@ -48,6 +48,28 @@ export function inbox(projects: Project[], now: number): InboxItem[] {
     return INBOX_KINDS.flatMap((kind) => items.filter((item) => item.kind === kind));
 }
 
+/** What the count over the sidebar says, in the style's words for each part. */
+export interface InboxCount {
+    /** Sessions that wait for a decision, or whose agent failed: either way, the user's turn. */
+    needYou: number;
+    /** Sessions done with an answer nobody has looked at. */
+    unread: number;
+}
+
+/**
+ * What the count over the sidebar says, which opens the inbox: what `inbox` lists, so the two
+ * never disagree, but the session `onScreen`. The window that shows the count shows that session
+ * too, and marks it read as it comes forward (`readIfSeen` in `store.ts`): counted, a click on
+ * the count would bring the window forward, take the count away and land on nothing, or open an
+ * inbox with nothing in it. A session whose agent works on with its earlier answer unread is not
+ * counted, as the inbox does not list it; the Dock's count is another matter.
+ */
+export function inboxCount(projects: Project[], now: number, onScreen: number | null): InboxCount {
+    const items = inbox(projects, now).filter((item) => item.session.id !== onScreen);
+    const unread = items.filter((item) => item.kind === "unread").length;
+    return { needYou: items.length - unread, unread };
+}
+
 /**
  * The keys the inbox's footer lists, from the tables of shortcuts: moving and opening, and
  * allowing only where a row offers it.

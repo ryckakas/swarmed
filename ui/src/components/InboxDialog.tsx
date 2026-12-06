@@ -135,10 +135,11 @@ function Inbox() {
     return (
         <Dialog
             title={words.waitingForYou}
+            // What the count over the sidebar calls needing you: a failed agent as well.
             badge={
-                waiting.length > 0 && (
+                waiting.length + errored.length > 0 && (
                     <Pill tone="pollen" dot={true}>
-                        {words.needYou(waiting.length)}
+                        {words.needYou(waiting.length + errored.length)}
                     </Pill>
                 )
             }

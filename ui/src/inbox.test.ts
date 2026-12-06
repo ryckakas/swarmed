@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, Project, Session, Task } from "./api/types";
-import { errorSaid, inbox, inboxKeys, pickUpSessions, requestsSaid, waitingOn } from "./inbox";
+import {
+    errorSaid,
+    inbox,
+    inboxCount,
+    inboxKeys,
+    pickUpSessions,
+    requestsSaid,
+    waitingOn,
+} from "./inbox";
 import { PLAN_TOOL } from "./transcript";
 
 const NOW = Date.UTC(2026, 10, 28, 12);
@@ -69,6 +77,50 @@ describe("inbox", () => {
 
     it("is empty when nothing waits", () => {
         expect(inbox([], NOW)).toEqual([]);
+    });
+});
+
+describe("inboxCount", () => {
+    const later = NOW / 1000 + 3600;
+    const projects = [
+        project("storefront", [
+            task("one", [
+                session(1, "idle", true),
+                session(2, "waiting"),
+                session(3, "errored", true),
+                // At work again on its own, with its earlier answer not looked at.
+                session(4, "working", true),
+            ]),
+            task("old", [session(5, "waiting"), session(6, "idle", true)], true),
+        ]),
+        project("fsum", [task("two", [session(7, "idle", true), session(8, "idle", true, later)])]),
+    ];
+
+    it("counts what the inbox lists, a failed agent as needing you", () => {
+        expect(inboxCount(projects, NOW, null)).toEqual({ needYou: 2, unread: 2 });
+        const listed = inbox(projects, NOW).length;
+        const { needYou, unread } = inboxCount(projects, NOW, null);
+        expect(needYou + unread).toBe(listed);
+    });
+
+    it("leaves out a busy session's unread flag, archived tasks and snoozed sessions", () => {
+        const busy = [project("p", [task("t", [session(4, "working", true)])])];
+        expect(inboxCount(busy, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        const old = [project("p", [task("t", [session(5, "waiting")], true)])];
+        expect(inboxCount(old, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        const asleep = [project("p", [task("t", [session(8, "idle", true, later)])])];
+        expect(inboxCount(asleep, NOW, null)).toEqual({ needYou: 0, unread: 0 });
+        expect(inboxCount(asleep, (later + 1) * 1000, null)).toEqual({ needYou: 0, unread: 1 });
+    });
+
+    it("leaves out the session on screen, whatever it waits for", () => {
+        expect(inboxCount(projects, NOW, 1)).toEqual({ needYou: 2, unread: 1 });
+        expect(inboxCount(projects, NOW, 2)).toEqual({ needYou: 1, unread: 2 });
+        expect(inboxCount(projects, NOW, 3)).toEqual({ needYou: 1, unread: 2 });
+        // With only the one on screen to read, there is no count to click.
+        const alone = [project("p", [task("t", [session(9, "idle", true)])])];
+        expect(inboxCount(alone, NOW, 9)).toEqual({ needYou: 0, unread: 0 });
+        expect(inboxCount(alone, NOW, 10)).toEqual({ needYou: 0, unread: 1 });
     });
 });
 

@@ -23,6 +23,15 @@ notice adds its line under Unreleased.
   as well as its model, so the same model under two agents is told apart, and an agent's
   default says it is its default. Choosing one adds it over the box as before.
 
+### Fixed
+
+- **The count at the top of the sidebar opens what it counts.** It counts exactly what the
+  inbox lists, so it no longer says "1 unread" for a session whose agent is at work again, or
+  one in a task put away, and then opens an empty inbox. It leaves out the session on screen,
+  whose answer you read as the window comes forward, so a click on the count no longer makes it
+  vanish instead of opening the inbox. A session whose agent stopped with an error counts as
+  needing you, as the inbox lists it. The Dock's count is unchanged.
+
 ## [0.4.21] - 2026-12-06
 
 ### Added
