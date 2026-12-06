@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.22] - 2026-12-06
+
 ### Added
 
 - **A task notification in your message is drawn as a card.** When you paste or type the
@@ -106,15 +108,18 @@ notice adds its line under Unreleased.
   whose answer you read as the window comes forward, so a click on the count no longer makes it
   vanish instead of opening the inbox. A session whose agent stopped with an error counts as
   needing you, as the inbox lists it. The Dock's count is unchanged.
+- **The up arrow offers only what you typed.** The message Swarmed sends when a usage limit
+  resets, or when you choose Go on, is no longer recalled into the box as if you had typed it.
 - **New task's issues card no longer pops in.** While Swarmed asks GitHub for a repository's
   issues, the card stands at its full size with placeholder rows and says "Asking GitHub…", and
   the issues take their place without moving anything on the screen. When there are none, or
-  they cannot be listed, the card keeps the same size and says why.
+  they cannot be listed, the card keeps the same size and says why. An issue's long title keeps
+  to one line and shows in full under the pointer, so the card no longer grows.
 - **More places hold their room while they load.** New task's branch chip, the Issues view, the
   pull request lists, the Background tab, the terminal of what a command printed and the
   built-in MCP servers show placeholders at the size of what comes, so nothing jumps or rewraps
-  when it arrives. On New task, an issue's long title keeps to one line and shows in full under
-  the pointer, so the card no longer grows.
+  when it arrives. The branch chip keeps one width whatever branch it shows: a longer name is
+  cut short, and shows in full under the pointer.
 - **The Swarm dictionary explains the castes and many more of the swarm's words.** Settings →
   Swarm dictionary now has Caste and the four castes (Queen, Broodkeeper, Worker and Sentinel),
   each with its plain role and what it is for, found by its sidebar short form too, such as
@@ -1678,7 +1683,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.21...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.22...HEAD
+[0.4.22]: https://github.com/ryckakas/swarmed/compare/v0.4.21...v0.4.22
 [0.4.21]: https://github.com/ryckakas/swarmed/compare/v0.4.20...v0.4.21
 [0.4.20]: https://github.com/ryckakas/swarmed/compare/v0.4.19...v0.4.20
 [0.4.19]: https://github.com/ryckakas/swarmed/compare/v0.4.18...v0.4.19
