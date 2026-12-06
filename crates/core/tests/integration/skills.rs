@@ -364,6 +364,7 @@ async fn a_skill_called_by_name_is_listed_and_sent_with_what_it_says() {
         text: "/deploy to staging".to_string(),
         remote: false,
         at_reset: false,
+        after_error: false,
         from_session: None,
         scheduled: None,
         watched: None,

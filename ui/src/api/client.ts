@@ -916,6 +916,13 @@ export interface Api {
     sessionContinueAtReset(id: number): Promise<number>;
     /** Cancels a session's going on by itself when a usage limit resets. */
     sessionContinueCancel(id: number): Promise<void>;
+    /**
+     * Goes on with a session whose agent stopped with an error: its agent is started again and
+     * told to continue where it stopped, a message recorded with `after_error`, never as typed.
+     * Refused unless the session's status is `errored`, for a closed session, and while another
+     * Swarmed runs it.
+     */
+    sessionGoOn(id: number): Promise<void>;
     /** Gives the session a title of the user's choosing. Every front end hears of it as an event. */
     sessionRename(id: number, title: string): Promise<Session>;
     /**

@@ -64,6 +64,12 @@ notice adds its line under Unreleased.
   are shown. The list is read only when you open it, and always ends with opening the pull
   request on GitHub instead. `swarmed task review` does the same from the terminal, and can ask a
   team (`org/team`).
+- **Go on with a session that stopped with an error.** When an agent exits with an error, an
+  overloaded API say, **Go on** on its card in ⌘I, or under the line in the conversation that
+  says how it stopped, starts the agent again on the same conversation and tells it "Continue
+  where you stopped.". The message says it was sent when you chose Go on, never as typed by you.
+  It is refused for a closed session and while another Swarmed runs the session. `swarmed session
+  go-on` does the same from the terminal.
 
 ### Changed
 

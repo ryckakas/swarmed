@@ -8578,8 +8578,12 @@ code {
     color: var(--clay);
 }
 
-/* A turn a usage limit refused: the line that says so, and what it offers under it. */
-.limit-line {
+/*
+ * A turn a usage limit refused, or the agent's exit with an error: the line that says so, and
+ * what it offers under it.
+ */
+.limit-line,
+.exit-line {
     display: flex;
     flex-direction: column;
     align-items: flex-start;

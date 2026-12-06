@@ -1499,6 +1499,11 @@ export interface QueuedMessage {
     text: string;
     /** Whether Swarmed put it there by itself, when the usage limit that stopped the session reset. */
     at_reset?: boolean;
+    /**
+     * Whether Swarmed sent it when the user chose Go on after the agent stopped with an error,
+     * and it waits again because the agent never took it in.
+     */
+    after_error?: boolean;
     /** The schedule that put it there, if one did. */
     scheduled?: Scheduled;
     /** What a watch saw that put it there, if one did; `text` is the prompt as written. */
@@ -1932,16 +1937,18 @@ export interface AppShown {
 export type AgentEvent =
     /**
      * What the user wrote; `remote` when typed on claude.ai or in the Claude app, `at_reset`
-     * when Swarmed sent it by itself as the usage limit that stopped the session reset, and
-     * `from_session` the session whose agent left it (`send_message`), and `scheduled` the
-     * schedule that sent it; all absent for the user's own. Only the user's own wakes a snoozed
-     * session.
+     * when Swarmed sent it by itself as the usage limit that stopped the session reset,
+     * `after_error` when Swarmed sent it because the user chose Go on after the agent stopped
+     * with an error, `from_session` the session whose agent left it (`send_message`), and
+     * `scheduled` the schedule that sent it; all absent for the user's own. Only the user's
+     * own, and the one sent when they chose Go on, wake a snoozed session.
      */
     | {
           type: "user_message";
           text: string;
           remote?: boolean;
           at_reset?: boolean;
+          after_error?: boolean;
           from_session?: number;
           scheduled?: Scheduled;
           /** What a watch saw that sent it; `text` is then the prompt as written, unfilled. */

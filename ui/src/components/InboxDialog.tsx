@@ -20,6 +20,7 @@ import { useNow } from "../useNow";
 import { useWords } from "../useWords";
 import { capitalized, wordsFor } from "../wording";
 import { Dialog } from "./Dialog";
+import { GoOnButton } from "./GoOnButton";
 import { HighlightDot } from "./Highlight";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
@@ -335,11 +336,12 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
 }
 
 /**
- * A session whose agent stopped with an error, and how it stopped. Going on from here waits
- * for the core to offer it (#643), so the card only opens it.
+ * A session whose agent stopped with an error, and how it stopped, with Go on, which has it
+ * carry on where it stopped and takes the card away once it works again, and Open.
  */
 function ErroredCard({ item, events }: { item: InboxItem; events: AgentEvent[] }) {
     const stopped = errorSaid(events);
+    const [problem, setProblem] = useState<string | null>(null);
     return (
         <div className="inbox-card" data-kind="errored">
             <div className="inbox-card-head">
@@ -349,8 +351,18 @@ function ErroredCard({ item, events }: { item: InboxItem; events: AgentEvent[] }
                 <code className="inbox-error" title={stopped?.all}>
                     {stopped?.line}
                 </code>
+                <GoOnButton
+                    sessionId={item.session.id}
+                    className="button button-primary inbox-go-on"
+                    onError={(error) => setProblem(said(error))}
+                />
                 <OpenButton item={item} />
             </div>
+            {problem && (
+                <p className="inbox-problem" role="alert">
+                    {problem}
+                </p>
+            )}
         </div>
     );
 }

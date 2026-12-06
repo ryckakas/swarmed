@@ -471,6 +471,22 @@ another (`probe-probe_echo: probe_echo`, say). It sends no tool's result text ov
 the call succeeded, so the call shows as done without what it returned; the model still reads
 it.
 
+## When an agent stops with an error
+
+An agent that exits with an error, an overloaded API say, leaves its session stopped with an
+error, and the work where it stopped. **Go on** carries on from there without your writing
+anything: it is on the session's card in ⌘I, and under the line in the conversation that says
+how the agent stopped. Pressed, the agent is started again, carrying on the same conversation,
+and told "Continue where you stopped.". The message says it was sent when you chose Go on, so it
+never passes for words you typed; what you queued meanwhile goes after its turn, as after any
+message. Like a message you write, it brings a snoozed session back.
+
+Go on is offered only while the session stands stopped with an error, on the latest such line
+with nothing written since; it is refused for a closed session, and while another Swarmed runs
+the session, where it can be done instead. It works for every agent, not only Claude Code.
+`swarmed session go-on <id>` does the same from the command line and shows the turn as
+`swarmed session send` does.
+
 ## Taking a session back to before a message
 
 **Edit from here**, the arrow turning back that shows over a message you sent while the pointer is

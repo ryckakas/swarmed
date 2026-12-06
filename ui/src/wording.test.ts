@@ -137,6 +137,13 @@ describe("pickWord", () => {
         }
     });
 
+    it("says Go on after an error in every style, apart from waking a snoozed session", () => {
+        for (const style of ["plain", "swarm", "colony"] as const) {
+            expect(wordsFor(style).goOn).toBe("Go on");
+            expect(wordsFor(style).goOn).not.toBe(wordsFor(style).wake);
+        }
+    });
+
     it("puts the right article before a name", () => {
         expect(withArticle("Environment")).toBe("an environment");
         expect(withArticle("Spawning pool")).toBe("a spawning pool");
