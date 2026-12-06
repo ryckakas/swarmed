@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import codingAgents from "../../docs/coding-agents.md?raw";
 import {
     activityWords,
+    capitalized,
     dictionary,
     pickWord,
     searchTerms,
@@ -192,6 +194,96 @@ describe("dictionary", () => {
         expect(searchTerms(terms, "github").map((term) => term.swarm)).toContain("Offering");
         expect(searchTerms(terms, "  ")).toEqual(terms);
         expect(searchTerms(terms, "zzz")).toEqual([]);
+    });
+
+    it("explains the castes in both of the swarm's styles", () => {
+        for (const style of ["swarm", "colony"] as const) {
+            expect(named(style)).toMatchObject({
+                Caste: "Role",
+                Queen: "Architect",
+                Broodkeeper: "Planner",
+                Worker: "Implementer",
+                Sentinel: "Reviewer",
+            });
+        }
+    });
+
+    it("says what each caste is for as the roles table of the docs does", () => {
+        const rows = [...codingAgents.matchAll(/^\| `(\w+)` \| (.+) \|$/gm)].filter(([, name]) =>
+            ["architect", "planner", "implementer", "reviewer"].includes(name ?? ""),
+        );
+        expect(rows).toHaveLength(4);
+        const terms = dictionary("colony");
+        for (const [, name = "", what = ""] of rows) {
+            const role = terms.find((term) => term.plain.toLowerCase() === name);
+            expect(role?.meaning.startsWith(`${capitalized(what)}.`)).toBe(true);
+        }
+    });
+
+    it("finds a caste by its name, its plain name or the short form on its row", () => {
+        const terms = dictionary("swarm");
+        const found = (query: string) => searchTerms(terms, query).map((term) => term.swarm);
+        expect(found("queen")).toContain("Queen");
+        expect(found("brood")).toContain("Broodkeeper");
+        expect(found("worker")).toContain("Worker");
+        expect(found("GUARD")).toContain("Sentinel");
+        expect(found("planner")).toContain("Broodkeeper");
+        expect(found("Reviewer")).toContain("Sentinel");
+        // Where the short form is not the name, the entry says so.
+        expect(terms.find((term) => term.swarm === "Sentinel")?.meaning).toContain("“guard”");
+        expect(terms.find((term) => term.swarm === "Queen")?.meaning).not.toContain("“queen”");
+    });
+
+    it("explains the states, relations and actions of each style, and only there", () => {
+        const swarm = named("swarm");
+        expect(swarm).toMatchObject({
+            Serves: "Works for",
+            "Serving it": "Working for it",
+            "Sent out by": "Started by",
+            "Split this spawn": "Fork this conversation",
+            "Split from here": "Fork from here",
+            "Rewind to here": "Edit from here",
+            "Terminate spawn": "Close session",
+            "Pool thriving": "Stack running",
+            Culled: "Stopped",
+            "Gestating, Digesting, Brooding": "Thinking",
+            Evolve: "Update",
+            Spin: "Generate",
+        });
+        expect(swarm.Hunger).toBeUndefined();
+        expect(swarm.Rouse).toBeUndefined();
+        expect(named("colony")).toMatchObject({
+            Hunger: "Usage",
+            "Hunger limits": "Usage limits",
+            "Borrowed biomass": "Extra usage",
+            Sealed: "Done",
+            Hibernating: "Snoozed",
+            Rouse: "Wake",
+            Burrowed: "Closed",
+            Unburrow: "Reopen",
+        });
+    });
+
+    it("explains each thing a word stands for", () => {
+        const plainOf = (word: string) =>
+            dictionary("colony")
+                .filter((term) => term.swarm === word)
+                .map((term) => term.plain);
+        // A session deleted, and something left running stopped.
+        expect(plainOf("Cull")).toEqual(["Delete", "Stop"]);
+        expect(plainOf("Foraging")).toEqual(["At work", "Running"]);
+        expect(plainOf("Returned")).toEqual(["Done", "Finished"]);
+        // A change in a commit, and a task put away.
+        expect(plainOf("Sealed")).toEqual(["Committed", "Done"]);
+        const incubating = searchTerms(dictionary("colony"), "incubating");
+        expect(incubating.map((term) => term.plain)).toEqual(["Setting up", "Working"]);
+    });
+
+    it("never lists one word for one thing twice", () => {
+        for (const style of ["swarm", "colony"] as const) {
+            const keys = dictionary(style).map((term) => `${term.swarm}-${term.plain}`);
+            expect(new Set(keys).size).toBe(keys.length);
+        }
     });
 });
 

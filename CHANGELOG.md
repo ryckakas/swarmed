@@ -115,6 +115,14 @@ notice adds its line under Unreleased.
   built-in MCP servers show placeholders at the size of what comes, so nothing jumps or rewraps
   when it arrives. On New task, an issue's long title keeps to one line and shows in full under
   the pointer, so the card no longer grows.
+- **The Swarm dictionary explains the castes and the rest of the swarm's words.** Settings →
+  Swarm dictionary now has Caste and the four castes (Queen, Broodkeeper, Worker and Sentinel),
+  each with its plain role and what it is for, found by its sidebar short form too, such as
+  "guard". It also explains the words it left out: usage (Hunger, Borrowed biomass), what a
+  session or something left running is doing (Foraging, Returned, Culled), the stack's states,
+  Serves and Serving it, Sealed, Hibernating and Rouse, Split this spawn, Rewind to here and
+  more. A word that stands for two things, such as Cull for deleting a session and for stopping
+  what was left running, is explained for each.
 
 ## [0.4.21] - 2026-12-06
 

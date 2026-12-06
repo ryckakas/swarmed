@@ -796,11 +796,77 @@ export interface Term {
 }
 
 /**
- * Every word the swarm's styles may call something otherwise, by where it is found in `Words`,
- * with what it is. The dictionary is made from these and the words themselves, so a word
- * renamed here is renamed there too.
+ * One entry of the dictionary: where its word is found in `Words`, and what it is, in plain
+ * words. A meaning that names one of the style's own words, such as a caste's short form, is
+ * made from them, so it follows a rename too.
  */
-const ENTRIES: [pick: (words: Words) => string, meaning: string][] = [
+type Entry = [pick: (words: Words) => string, meaning: string | ((words: Words) => string)];
+
+/**
+ * What each built-in role is for, word for word as `roles.rs` and the roles table of
+ * `docs/coding-agents.md` say it, which a test holds this to. The window has the core's roles
+ * only once they are read, and the dictionary is made from the words alone, so it keeps a copy.
+ */
+const ROLES_FOR: [name: string, what: string][] = [
+    [
+        "architect",
+        "shapes a whole feature across tasks: splits it into parts, each one task, one branch and one pull request, and starts a planner for each",
+    ],
+    [
+        "planner",
+        "plans one part inside one task, hands every change to implementers in its worktree, and checks what they report against the plan",
+    ],
+    [
+        "implementer",
+        "builds the part it was given and nothing beside it, and reports back when done or stuck",
+    ],
+    [
+        "reviewer",
+        "reads and reviews what it is pointed at, changes nothing itself, and reports its findings or hands their fixes to implementers",
+    ],
+];
+
+/**
+ * A role's entry: what it is for, and the short form a sidebar row shows, where that is more
+ * than its name.
+ */
+function roleEntry([name, what]: [string, string]): Entry {
+    return [
+        (w) => w.role(name),
+        (w) => {
+            const short = w.roleShort(name);
+            const shown =
+                short === w.role(name).toLowerCase()
+                    ? ""
+                    : ` A sidebar row shows it as “${short}”.`;
+            return `${capitalized(what)}.${shown}`;
+        },
+    ];
+}
+
+/** The word of a count alone: "2 sealed" as "sealed". */
+function uncounted(say: (count: number) => string): string {
+    return say(1).replace(/^1 /, "");
+}
+
+/** What stands before a session's number: "Sent out by spawn 3" as "Sent out by". */
+function beforeSession(say: (id: number) => string): string {
+    return say(1).split(" ").slice(0, -2).join(" ");
+}
+
+/** A button's first word, what it does: "Spin a commit message" as "Spin". */
+function verb(label: string): string {
+    return label.split(" ")[0] ?? label;
+}
+
+/**
+ * Every word the swarm's styles may call something otherwise, by where it is found in `Words`,
+ * with what it is: things, castes, states and actions, but not every sentence, plural or form
+ * of a word. The dictionary is made from these and the words themselves, so a word renamed
+ * here is renamed there too. A word that stands for two things, such as Cull, has an entry for
+ * each, by its plain word.
+ */
+const ENTRIES: Entry[] = [
     [(w) => w.overview || "Overview", "Everything Swarmed works on, in the sidebar."],
     [(w) => w.terms.repository, "A git repository you added to Swarmed."],
     [(w) => w.terms.task, "A piece of work, on a branch and in a worktree of its own."],
@@ -813,6 +879,8 @@ const ENTRIES: [pick: (words: Words) => string, meaning: string][] = [
     [(w) => w.terms.branch, "A task's git branch."],
     [(w) => w.terms.baseBranch, "The branch a task starts from, and is compared with."],
     [(w) => w.terms.commit, "A git commit, and committing."],
+    // Apart from the commit, as the colony also calls tasks put away sealed.
+    [(w) => w.terms.committed, "Changes that are in a git commit."],
     [(w) => w.terms.push, "Pushing a branch to the remote, such as GitHub."],
     [(w) => w.terms.pullRequest, "A pull request on GitHub."],
     [(w) => w.terms.agent, "A coding agent: Claude Code, Codex, OpenCode and the like."],
@@ -824,30 +892,97 @@ const ENTRIES: [pick: (words: Words) => string, meaning: string][] = [
     [(w) => w.changes, "What a task changed."],
     [(w) => w.files, "A task's files."],
     [(w) => w.environment, "How a new task is set up."],
+    [(w) => w.ownSetup, "A task set up with no environment, by the repository's own setup."],
     [(w) => w.snapshot, "What a task's setup made, kept for new tasks to start from."],
     [(w) => w.actions, "Buttons of your own, on every task."],
     [(w) => w.settings, "Swarmed's settings."],
     [(w) => w.shortcuts, "The keyboard shortcuts."],
     [(w) => w.turns, "An agent's work on one message."],
-    [(w) => w.archiveSession, "Closing a session, keeping its conversation."],
-    [(w) => w.deleteSession, "Deleting a session and its conversation for good."],
     [(w) => w.fast, "An agent's fast mode."],
     [(w) => w.versionName("").trim(), "The installed version of Swarmed."],
+    [(w) => verb(w.update.install), "Updating Swarmed to a newer version."],
+    [(w) => w.update.check, "Looking for a newer version of Swarmed."],
+    // Castes, and how sessions stand to one another.
+    [(w) => w.roleMenu, "What a session's agent is for, and the rules it keeps to."],
+    ...ROLES_FOR.map(roleEntry),
+    [(w) => w.worksForHeading, "The session this one works for, and reports back to."],
+    [(w) => w.workingFor, "The sessions that work for this one."],
+    [(w) => beforeSession(w.startedBy), "The session that started this one."],
+    // What a session and its agent are doing.
     [(w) => w.status.idle.join(", "), "A session waiting for your next message."],
     [(w) => w.status.working.join(", "), "A session whose agent is at work."],
     [(w) => w.status.unread.join(", "), "A session with a reply you have not read."],
+    [(w) => activityWords(w, "Starting").join(", "), "An agent starting up."],
+    [(w) => activityWords(w, "Thinking").join(", "), "An agent thinking."],
+    [(w) => activityWords(w, "Writing").join(", "), "An agent writing its answer."],
+    [(w) => activityWords(w, "Presenting its plan").join(", "), "An agent showing its plan."],
+    [(w) => w.settingUp("").replace("…", "").trim(), "A new task being named and set up."],
+    // Sub-agents, and what sessions left running.
+    [(w) => w.subAgentWorking, "A sub-agent still at its work."],
+    [(w) => w.subAgentDone, "A sub-agent that finished and handed back its answer."],
+    [(w) => w.backgroundState.running, "A command or agent left running, still at work."],
+    [(w) => w.backgroundState.completed, "A command or agent left running, which finished."],
+    [(w) => w.backgroundState.stopped, "A command or agent left running, which was stopped."],
+    [(w) => w.stopBackground, "Stopping a command or agent a session left running."],
+    // A task's stack, which its environment starts.
+    [(w) => w.stack.stopped, "A task's stack, which its environment starts, is not running."],
+    [(w) => w.stack.starting, "A task's stack, which its environment starts, is starting."],
+    [(w) => w.stack.running, "A task's stack, which its environment starts, is running."],
+    // Sessions and tasks put aside, and brought back.
+    [
+        (w) => w.closeSession,
+        "Ending a session and taking it out of the sidebar, its conversation kept or deleted.",
+    ],
+    [(w) => w.archiveSession, "Closing a session, keeping its conversation."],
+    [(w) => w.deleteSession, "Deleting a session and its conversation for good."],
+    [(w) => uncounted(w.closed), "A task's closed sessions, folded under it."],
+    [(w) => w.reopen, "Putting a closed session back."],
+    [(w) => uncounted(w.snoozed), "A task's snoozed sessions, folded under it until they wake."],
+    [(w) => w.wake, "Waking a snoozed session before its time."],
+    [(w) => uncounted(w.done), "A repository's tasks that were put away, folded under it."],
+    // A conversation, and starting another from it.
+    [(w) => w.forkAll, "Starting a new session from all of this one, on the same agent."],
+    [
+        (w) => w.forkHere,
+        "Starting a new session from one message on: that message and everything said after it.",
+    ],
+    [
+        (w) => w.editHere,
+        "Taking a session back to before a message, its files too if you choose, to send it again.",
+    ],
+    [
+        (w) => w.backToShell,
+        "Ending the Claude Code opened in a session's terminal, to show its shell again.",
+    ],
+    // Changes, and what an agent writes for them.
+    [(w) => w.expandAll, "Unfolding every changed file at once."],
+    [(w) => w.collapseAll, "Folding every changed file at once."],
+    [
+        (w) => verb(w.writeMessage),
+        "Having an agent write a commit message, or a pull request's title and description.",
+    ],
+    // The cloud, and what the agents use up.
+    [(w) => w.delegate, "Handing work to an agent in the cloud."],
+    [(w) => w.forgetCloud, "Taking a cloud task off the list, which leaves it running there."],
+    [(w) => w.usage, "How much of your plan the agents used, from a session's header."],
+    [(w) => w.usageLimits, "The agent's usage windows, and how much of each is used."],
+    [(w) => w.extraUsage, "Usage billed beyond your plan."],
+    [(w) => w.askAgain, "Asking Claude Code for the usage figures again."],
 ];
 
-/** What the swarm's words in a style mean, those that differ from the plain ones, A to Z. */
+/**
+ * What the swarm's words in a style mean, those that differ from the plain ones, A to Z, and
+ * a word that stands for two things by its plain words.
+ */
 export function dictionary(style: Style | undefined): Term[] {
     const words = wordsFor(style);
     return ENTRIES.map(([pick, meaning]) => ({
         swarm: capitalized(pick(words)),
         plain: capitalized(pick(PLAIN)),
-        meaning,
+        meaning: typeof meaning === "string" ? meaning : meaning(words),
     }))
         .filter((term) => term.swarm !== term.plain)
-        .sort((a, b) => a.swarm.localeCompare(b.swarm));
+        .sort((a, b) => a.swarm.localeCompare(b.swarm) || a.plain.localeCompare(b.plain));
 }
 
 /** The terms with what was typed in either word or in what they mean, ignoring case. */
