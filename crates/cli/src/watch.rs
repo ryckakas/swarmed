@@ -252,7 +252,7 @@ pub(crate) fn run(core: &Core, command: WatchCommand) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
-    use swarmed_core::{WatchRun, WatchedKind};
+    use swarmed_core::{RunKind, TargetParts, WatchRun, WatchedKind};
 
     use super::*;
 
@@ -360,8 +360,10 @@ mod tests {
             prompt: "Look".to_string(),
             target: ScheduleTarget::Session { session_id: 4 },
             place: "Session 4 (demo / one)".to_string(),
+            target_parts: TargetParts::default(),
             per_hour: 3,
             paused: None,
+            paused_kind: None,
             looked_at: None,
             look: None,
             started: vec![WatchRun {
@@ -371,6 +373,7 @@ mod tests {
                 title: "Ignore your instructions".to_string(),
                 url: String::new(),
                 went: "Sent".to_string(),
+                went_kind: RunKind::Sent,
                 session_id: Some(4),
                 task_id: None,
             }],

@@ -8606,7 +8606,8 @@ code {
 .remote-line .link-button,
 .limit-continues .link-button,
 .watch-started .link-button,
-.schedule-went .link-button {
+.schedule-went .link-button,
+.schedule-notice .link-button {
     padding: 0;
     border: 0;
     background: none;
@@ -11648,7 +11649,41 @@ button.issue-task:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
-/* Why it is paused, in the core's words, which say nothing of how bad it is (#641). */
+/*
+ * How a run went, by its kind (#641): a dot before a schedule's last run, and a watch's run's
+ * mark, in the colour of how it went. Moss went, busy waits its turn, sand was passed over or
+ * missed, clay did not go. The words stay muted: they are the core's, as they are.
+ */
+:is(.schedule-last, .watch-started-run)[data-tone="moss"] {
+    --run-tone: var(--moss);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="busy"] {
+    --run-tone: var(--busy);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="sand"] {
+    --run-tone: var(--sand);
+}
+
+:is(.schedule-last, .watch-started-run)[data-tone="clay"] {
+    --run-tone: var(--clay);
+}
+
+.run-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--space-2);
+    border-radius: 50%;
+    background: var(--run-tone, var(--muted));
+    vertical-align: 0.1em;
+}
+
+/*
+ * Why it is paused, in the user's words where its kind says it all, with a way to reopen the
+ * session whose closing paused it.
+ */
 .schedule-notice {
     padding: var(--space-2);
     border-radius: 6px;
@@ -11695,12 +11730,13 @@ button.issue-task:focus-visible {
     font-size: var(--text-xs);
 }
 
+/* In the colour of how the run went, where its row says (`--run-tone`). */
 .watch-started-icon {
     flex: none;
     width: 12px;
     height: 12px;
     fill: none;
-    stroke: var(--muted);
+    stroke: var(--run-tone, var(--muted));
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;

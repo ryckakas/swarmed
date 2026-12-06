@@ -1,12 +1,13 @@
 import { lookingForSaid, MOST_PER_HOUR, PLACES, unknownPlaces } from "../watches";
 import type { Api } from "./client";
-import { whereOf } from "./mockSchedules";
+import { pausedForPlace, pauseOf, placeOf } from "./mockSchedules";
 import type { AgentEvent, NewWatch, Project, ScheduleTarget, Watch, Watched } from "./types";
 
 // The sample's watches, kept as the core keeps them (`watches.rs`). There is no GitHub here, so
 // they never look: each keeps the look the sample gives it. What the core refuses is refused
 // here too, with its words, and every change is told on session 0 as `config_changed` of kind
-// `watch`. A watch resumed takes stock again, as the core's does.
+// `watch`. A watch resumed takes stock again, as the core's does. Why one is paused and how a
+// run went are kept as words and as kinds, and where it goes as words and in parts.
 
 /** What the watches need of the sample agent. */
 export interface WatchHost {
@@ -20,7 +21,6 @@ export interface WatchHost {
 const MINUTE = 60;
 const DAY = 24 * 60 * MINUTE;
 
-const PAUSED_BY_YOU = "Paused by you";
 const TOOK_STOCK = "Took stock: what is there now starts nothing";
 
 /** The sample task a watch started, and its session. */
@@ -69,8 +69,9 @@ export function sampleWatches(projects: Project[], now: Date): Watch[] {
             ...bugs,
             id: 1,
             project: "bonsai-lint",
-            where: whereOf(bugs.target, projects),
+            ...placeOf(bugs.target, projects),
             paused: null,
+            paused_kind: null,
             looked_at: loaded - 3 * MINUTE,
             look: "Nothing new",
             started: [
@@ -81,6 +82,7 @@ export function sampleWatches(projects: Project[], now: Date): Watch[] {
                     title: SAMPLE_WATCHED.title,
                     url: SAMPLE_WATCHED.url,
                     went: `Started task ${SAMPLE_WATCHED_TASK.name}`,
+                    went_kind: "started_task",
                     session_id: SAMPLE_WATCHED_TASK.session,
                     task_id: SAMPLE_WATCHED_TASK.id,
                 },
@@ -91,8 +93,9 @@ export function sampleWatches(projects: Project[], now: Date): Watch[] {
             ...failed,
             id: 2,
             project: "storefront",
-            where: whereOf(failed.target, projects),
-            paused: PAUSED_BY_YOU,
+            ...placeOf(failed.target, projects),
+            paused: pauseOf("by_you").why,
+            paused_kind: "by_you",
             looked_at: loaded - 2 * DAY,
             look: "Nothing new",
             started: [],
@@ -166,8 +169,9 @@ export class MockWatches {
             ...made,
             id: this.nextId++,
             project: this.projectName(made.project_id),
-            where: whereOf(made.target, this.host.projects()),
+            ...placeOf(made.target, this.host.projects()),
             paused: null,
+            paused_kind: null,
             looked_at: null,
             look: null,
             started: [],
@@ -188,11 +192,12 @@ export class MockWatches {
             lookingForSaid(made.looks_for) !== lookingForSaid(watch.looks_for) ||
             made.project_id !== watch.project_id;
         const moved = JSON.stringify(made.target) !== JSON.stringify(watch.target);
-        const forPlace = watch.paused !== null && watch.paused !== PAUSED_BY_YOU;
+        const unpause = moved && pausedForPlace(watch.paused_kind);
         Object.assign(watch, made, {
             project: this.projectName(made.project_id),
-            where: whereOf(made.target, this.host.projects()),
-            paused: forPlace && moved ? null : watch.paused,
+            ...placeOf(made.target, this.host.projects()),
+            paused: unpause ? null : watch.paused,
+            paused_kind: unpause ? null : watch.paused_kind,
         });
         if (restock) {
             watch.looked_at = null;
@@ -205,13 +210,16 @@ export class MockWatches {
     pause(id: number, paused: boolean): Watch[] {
         const watch = this.found(id);
         if (paused) {
-            watch.paused = PAUSED_BY_YOU;
+            const byYou = pauseOf("by_you");
+            watch.paused = byYou.why;
+            watch.paused_kind = byYou.kind;
         } else if (watch.paused !== null) {
             const target = watch.target;
             if (target.kind === "session" && this.host.sessionState(target.session_id) !== "open") {
                 throw new Error(`session ${target.session_id} is closed`);
             }
             watch.paused = null;
+            watch.paused_kind = null;
             watch.looked_at = seconds(Date.now());
             watch.look = TOOK_STOCK;
         } else {

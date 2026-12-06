@@ -2981,6 +2981,11 @@ fn the_ui_can_keep_an_action_as_it_holds_it_and_answer_a_proposal() {
     assert!(gone.is_err());
 }
 
+/// Why a schedule or a watch the UI read is paused, in words and as a kind.
+fn pause_of(item: &Value) -> Value {
+    json!([item["paused"], item["paused_kind"]])
+}
+
 #[test]
 fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
     let app = app();
@@ -3008,8 +3013,13 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
         kept[0]["where"],
         json!(format!("Session {session} (demo / one)"))
     );
+    // Where it goes in parts too, and as kinds what it says in words: none before a pause or
+    // a run.
+    let parts = json!({ "session_title": null, "repository": "demo", "task": "one" });
+    assert_eq!(kept[0]["target_parts"], parts);
     assert_eq!(kept[0]["next_at"], json!(later));
-    assert_eq!(kept[0]["paused"], json!(null));
+    assert_eq!(pause_of(&kept[0]), json!([null, null]));
+    assert_eq!(kept[0]["last_kind"], json!(null));
     assert_eq!(kept[0]["missed"], json!(0));
     let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
     let edited = json!({
@@ -3018,13 +3028,14 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
         "target": { "kind": "new_session", "task_id": task_id, "start": start },
     });
     let kept = app.ok("schedule_edit", json!({ "id": id, "schedule": edited }));
-    assert_eq!(kept[0]["where"], "A new session in demo / one");
+    let place = json!([kept[0]["where"], kept[0]["target_parts"]["task"]]);
+    assert_eq!(place, json!(["A new session in demo / one", "one"]));
     assert_eq!(kept[0]["rule"]["days"], json!(["mon", "thu"]));
     let paused = app.ok("schedule_pause", json!({ "id": id, "paused": true }));
-    assert_eq!(paused[0]["paused"], "Paused by you");
+    assert_eq!(pause_of(&paused[0]), json!(["Paused by you", "by_you"]));
     assert_eq!(paused[0]["next_at"], json!(null));
     let resumed = app.ok("schedule_pause", json!({ "id": id, "paused": false }));
-    assert_eq!(resumed[0]["paused"], json!(null));
+    assert_eq!(pause_of(&resumed[0]), json!([null, null]));
     app.ok("schedule_run_now", json!({ "id": id }));
     assert_eq!(app.ok("schedules", json!({})), resumed);
     // A repeating schedule may not start a new task each time.
@@ -3067,6 +3078,9 @@ fn the_ui_can_keep_edit_pause_and_remove_a_watch() {
         kept[0]["where"],
         json!(format!("Session {session} (demo / one)"))
     );
+    let parts = json!({ "session_title": null, "repository": "demo", "task": "one" });
+    let read = json!([kept[0]["target_parts"], kept[0]["paused_kind"]]);
+    assert_eq!(read, json!([parts, null]));
     assert_eq!(kept[0]["looked_at"], json!(null));
     assert_eq!(kept[0]["started"], json!([]));
     let start = json!({ "agent": null, "model": null, "supervision": "ask", "effort": null });
@@ -3082,9 +3096,9 @@ fn the_ui_can_keep_edit_pause_and_remove_a_watch() {
     assert_eq!(kept[0]["looks_for"]["kind"], "failed_runs");
     assert_eq!(kept[0]["per_hour"], 5);
     let paused = app.ok("watch_pause", json!({ "id": id, "paused": true }));
-    assert_eq!(paused[0]["paused"], "Paused by you");
+    assert_eq!(pause_of(&paused[0]), json!(["Paused by you", "by_you"]));
     let resumed = app.ok("watch_pause", json!({ "id": id, "paused": false }));
-    assert_eq!(resumed[0]["paused"], json!(null));
+    assert_eq!(pause_of(&resumed[0]), json!([null, null]));
     assert_eq!(app.ok("watches", json!({})), resumed);
     // A place the kind lacks is refused.
     let wrong = json!({

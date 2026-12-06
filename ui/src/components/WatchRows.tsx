@@ -1,7 +1,9 @@
 import { api } from "../api";
-import type { Watch, WatchRun } from "../api/types";
+import type { PausedKind, ScheduleTarget, Watch, WatchRun } from "../api/types";
 import { labelTone } from "../issues";
+import { runTone, sessionToReopen, whyPaused } from "../schedules";
 import { useStore } from "../store";
+import { useWords } from "../useWords";
 import {
     ISSUES_LABELLED,
     itemSaid,
@@ -18,6 +20,8 @@ interface RowProps {
     watch: Watch;
     now: Date;
     onPause(): void;
+    /** Reopens session `session`, whose closing paused it, and resumes it. */
+    onReopen(session: number): void;
     onEdit(): void;
     onRemove(): void;
 }
@@ -29,7 +33,7 @@ interface RowProps {
  * its last look, what it started, and what can be done with it. What GitHub said of an item is
  * drawn as plain text, never as Markdown.
  */
-export function WatchRow({ watch, now, onPause, onEdit, onRemove }: RowProps) {
+export function WatchRow({ watch, now, onPause, onReopen, onEdit, onRemove }: RowProps) {
     const { id, paused } = watch;
     return (
         <li className="schedule-row" data-paused={paused === null ? undefined : ""}>
@@ -44,7 +48,7 @@ export function WatchRow({ watch, now, onPause, onEdit, onRemove }: RowProps) {
                     <LookingFor watch={watch} /> in {watch.project} → {watch.where} · at most{" "}
                     {watch.per_hour} an hour
                 </p>
-                {paused !== null && <p className="schedule-notice">{paused}</p>}
+                <PausedNotice paused={watch} label={`watch ${id}`} onReopen={onReopen} />
                 <p className="schedule-went">{lookSaid(watch, now)}</p>
                 {watch.started.length > 0 && <Started watch={watch} now={now} />}
             </div>
@@ -110,10 +114,57 @@ function WatchPrompt({ prompt }: { prompt: string }) {
     );
 }
 
+/** What a schedule or a watch says of its pause: why, in words and as a kind, and where to. */
+interface Paused {
+    paused: string | null;
+    paused_kind: PausedKind | null;
+    target: ScheduleTarget;
+}
+
+/**
+ * Why a schedule or a watch is paused, worded in the user's style where its kind says it all;
+ * one paused because its session was closed offers to reopen that session and resume, which is
+ * what makes it go again. Nothing while it runs. `label` names it for a screen reader.
+ */
+export function PausedNotice({
+    paused,
+    label,
+    onReopen,
+}: {
+    paused: Paused;
+    label: string;
+    onReopen(session: number): void;
+}) {
+    const words = useWords();
+    if (paused.paused === null) {
+        return null;
+    }
+    const session = sessionToReopen(paused);
+    return (
+        <p className="schedule-notice">
+            {whyPaused(paused.paused_kind, paused.paused, words)}
+            {session !== null && (
+                <>
+                    {" "}
+                    <button
+                        type="button"
+                        className="link-button"
+                        aria-label={`${words.reopen} the session of ${label}, and resume it`}
+                        onClick={() => onReopen(session)}
+                    >
+                        {words.reopen} and resume
+                    </button>
+                </>
+            )}
+        </p>
+    );
+}
+
 /**
  * What a watch started, the latest first: each on a line of its own with what it saw by its
- * number and title, when and how it went, and a way to its session while there is one. All of
- * it is said when pointed at, where the line has too little room.
+ * number and title, when and how it went, its mark in the colour of how it went, and a way to
+ * its session while there is one. All of it is said when pointed at, where the line has too
+ * little room.
  */
 function Started({ watch, now }: { watch: Watch; now: Date }) {
     return (
@@ -124,6 +175,7 @@ function Started({ watch, now }: { watch: Watch; now: Date }) {
                     <li
                         key={`${run.at}-${run.kind}-${run.number}`}
                         className="watch-started-run"
+                        data-tone={runTone(run.went_kind)}
                         title={runSaid(run, now)}
                     >
                         <svg className="watch-started-icon" viewBox="0 0 16 16" aria-hidden="true">

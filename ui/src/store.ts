@@ -63,7 +63,7 @@ import {
     type ReviewDraft,
     type ReviewView,
 } from "./reviewing";
-import type { ScheduleAsk } from "./schedules";
+import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
@@ -90,6 +90,7 @@ import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
 import type { WatchAsk } from "./watches";
+import { wordsFor } from "./wording";
 
 /** What can be shown over the window, from the menu bar or a shortcut, and closed again. */
 export type Banner = "about" | "shortcuts";
@@ -2163,7 +2164,9 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
     } else if (heard.type === "schedule_paused" || heard.type === "watch_paused") {
-        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", heard.why);
+        const words = wordsFor(useStore.getState().settings?.style);
+        const why = whyPaused(heard.kind, heard.why, words);
+        const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
         useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
     }
     return true;
@@ -2207,7 +2210,10 @@ function readWatchesIfShown(api: Api) {
     }
 }
 
-/** What the problem line says of a schedule or a watch, `what`, that paused by itself. */
+/**
+ * What the problem line says of a schedule or a watch, `what`, that paused by itself, for `why`
+ * as the user's style words it.
+ */
 function pausedSaid(what: "schedule" | "watch", why: string): string {
     return `A ${what} was paused: ${why.replace(/\.$/, "")}.`;
 }

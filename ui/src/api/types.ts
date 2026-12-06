@@ -602,19 +602,68 @@ export interface NewSchedule {
     target: ScheduleTarget;
 }
 
+/**
+ * Why a schedule or a watch is paused, as a kind (`schedules/kinds.rs`); `other` for a kind a
+ * newer Swarmed knows. `at_limit` is a watch's only.
+ */
+export type PausedKind =
+    | "by_you"
+    | "session_closed"
+    | "session_gone"
+    | "task_removed"
+    | "repository_gone"
+    | "start_failed"
+    | "at_limit"
+    | "other";
+
+/**
+ * How a run of a schedule or a watch went, as a kind; `other` for a kind a newer Swarmed knows.
+ * `no_room` and `passed_over` are a watch's only. How late it went is in the words alone.
+ */
+export type RunKind =
+    | "sent"
+    | "queued"
+    | "started_session"
+    | "started_task"
+    | "skipped"
+    | "failed"
+    | "missed"
+    | "not_sent"
+    | "no_room"
+    | "passed_over"
+    | "other";
+
+/**
+ * Where a schedule or a watch goes, in parts, as they are when it is read; each `null` where
+ * there is none or it is gone. A chat has a `task` (its name) and no `repository`.
+ */
+export interface TargetParts {
+    /** The session's title; `null` for one with no title yet, which is said by its number. */
+    session_title: string | null;
+    repository: string | null;
+    /** The task, or a chat by its name; `null` for a new task. */
+    task: string | null;
+}
+
 /** A schedule as the core keeps it (`schedules.rs`). */
 export interface Schedule extends NewSchedule {
     id: number;
     /** Where it goes, in words: "Fix login (demo / one)". */
     where: string;
+    /** Where it goes, in parts. */
+    target_parts: TargetParts;
     /** When it runs next, in seconds since 1970; `null` while paused, or a one-off that went. */
     next_at: number | null;
     /** Why it is paused, in words; `null` while it runs. */
     paused: string | null;
+    /** Why it is paused, as a kind; `null` while it runs. */
+    paused_kind: PausedKind | null;
     /** When it last came due or ran, in seconds since 1970, whether or not it went. */
     last_at: number | null;
     /** How the last run went, in words: "Sent", "Skipped: …", "Failed: …". */
     last: string | null;
+    /** How the last run went, as a kind; `null` before its first. */
+    last_kind: RunKind | null;
     /** The session the last run went to or started. */
     last_session: number | null;
     /** How many runs it missed, while no Swarmed ran or the previous run was still busy. */
@@ -676,6 +725,8 @@ export interface WatchRun {
     url: string;
     /** How it went, in words: "Sent", "Started task issue-12", "Failed: …". */
     went: string;
+    /** How it went, as a kind. */
+    went_kind: RunKind;
     session_id: number | null;
     task_id: number | null;
 }
@@ -687,8 +738,12 @@ export interface Watch extends NewWatch {
     project: string;
     /** Where it goes, in words: "A new task in storefront". */
     where: string;
+    /** Where it goes, in parts. */
+    target_parts: TargetParts;
     /** Why it is paused, in words; `null` while it looks. */
     paused: string | null;
+    /** Why it is paused, as a kind; `null` while it looks. */
+    paused_kind: PausedKind | null;
     /** When it last looked, in seconds since 1970; `null` before its first look. */
     looked_at: number | null;
     /** How its last look went, in words: "Took stock: …", "Nothing new", "Could not look: …". */
@@ -1952,12 +2007,12 @@ export type AgentEvent =
      * A schedule could not send, such as into a session that was closed, and was paused: `why`
      * says so. It belongs to no session: it comes with session id 0, and is never stored.
      */
-    | { type: "schedule_paused"; schedule: number; why: string }
+    | { type: "schedule_paused"; schedule: number; why: string; kind: PausedKind }
     /**
      * A watch paused by itself: at its limit for the hour, or what it sends into is closed or
      * gone. Like `schedule_paused`, it comes with session id 0, and is never stored.
      */
-    | { type: "watch_paused"; watch: number; why: string }
+    | { type: "watch_paused"; watch: number; why: string; kind: PausedKind }
     /**
      * What a Claude Code session heard changed the account's usage. It belongs to no session:
      * it comes with session id 0, and every session shows it.

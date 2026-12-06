@@ -532,6 +532,15 @@ const MIGRATIONS: &[&str] = &[
          WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1),
         CAST(strftime('%s', sessions.created_at) AS INTEGER));
 ",
+    // Why a schedule or a watch is paused, and how a run went, as kinds beside the words
+    // (`schedules/kinds.rs`), written with them. None on a row an older Swarmed wrote, whose
+    // kinds are read from its words.
+    "
+    ALTER TABLE schedules ADD COLUMN paused_kind TEXT;
+    ALTER TABLE schedules ADD COLUMN last_kind TEXT;
+    ALTER TABLE watches ADD COLUMN paused_kind TEXT;
+    ALTER TABLE watch_runs ADD COLUMN went_kind TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

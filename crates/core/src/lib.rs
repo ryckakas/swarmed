@@ -200,8 +200,8 @@ pub use reviews::{
 pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};
 pub use schedules::{
-    NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup, Weekday,
-    follow_schedules,
+    NewSchedule, PausedKind, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled,
+    SessionSetup, TargetParts, Weekday, follow_schedules,
 };
 pub use search::SearchHit;
 pub use secrets::ApiKeyInfo;

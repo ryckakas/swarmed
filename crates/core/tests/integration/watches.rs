@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use swarmed_core::agent::{AgentEvent, FakeBackend, Supervision};
 use swarmed_core::{
-    Core, Error, NewTaskOptions, NewWatch, RemoveOptions, ScheduleTarget, SessionEvent,
-    SessionOptions, SessionSetup, Watch, WatchFor, Watched, WatchedKind, hooks,
+    Core, Error, NewTaskOptions, NewWatch, PausedKind, RemoveOptions, RunKind, ScheduleTarget,
+    SessionEvent, SessionOptions, SessionSetup, TargetParts, Watch, WatchFor, Watched, WatchedKind,
+    hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -178,6 +179,15 @@ async fn the_first_look_takes_stock_and_a_new_issue_starts_once() {
     let target = ScheduleTarget::Session { session_id: id };
     let watch = added(&core, &watch_for(&core, issues(), prompt, target));
     assert_eq!(watch.place, format!("Session {id} (demo / one)"));
+    assert_eq!(
+        watch.target_parts,
+        TargetParts {
+            session_title: None,
+            repository: Some("demo".to_string()),
+            task: Some("one".to_string()),
+        }
+    );
+    assert_eq!(watch.paused_kind, None);
     assert_eq!((watch.looked_at, watch.look.as_deref()), (None, None));
 
     // The first look takes stock: what is there starts nothing.
@@ -230,6 +240,10 @@ async fn the_first_look_takes_stock_and_a_new_issue_starts_once() {
     assert_eq!(
         (after.started[0].number, after.started[0].session_id),
         (11, Some(id))
+    );
+    assert_eq!(
+        (after.started[0].went.as_str(), after.started[0].went_kind),
+        ("Sent", RunKind::Sent)
     );
     assert_eq!(after.look.as_deref(), Some("Issue #11: sent"));
 
@@ -442,6 +456,8 @@ async fn past_its_limit_a_watch_pauses_once_and_resuming_takes_stock() {
     assert_eq!(core.session(session).expect("there").title, "Issue #22");
     let why = "It reached its limit of 2 runs an hour";
     assert_eq!(after.paused.as_deref(), Some(why));
+    assert_eq!(after.paused_kind, Some(PausedKind::AtLimit));
+    assert_eq!(after.started[0].went_kind, RunKind::StartedSession);
     let first = after.started[1].session_id.expect("a session");
     assert_eq!(
         after.look.expect("said"),
@@ -456,6 +472,14 @@ async fn past_its_limit_a_watch_pauses_once_and_resuming_takes_stock() {
         .collect();
     assert_eq!(paused.len(), 1, "{paused:?}");
     assert_eq!(paused[0].session_id, 0);
+    assert_eq!(
+        paused[0].event,
+        AgentEvent::WatchPaused {
+            watch: watch.id,
+            why: why.to_string(),
+            kind: PausedKind::AtLimit,
+        }
+    );
     let notice = core
         .notice_for(&paused[0])
         .expect("words it")
@@ -471,7 +495,7 @@ async fn past_its_limit_a_watch_pauses_once_and_resuming_takes_stock() {
     core.watch_pause(watch.id, false).expect("resumes");
     core.watches_due().await.expect("looks");
     let resumed = core.watch(watch.id).expect("kept");
-    assert_eq!(resumed.paused, None);
+    assert_eq!((resumed.paused, resumed.paused_kind), (None, None));
     assert_eq!(resumed.started.len(), 2);
     assert_eq!(
         resumed.look.as_deref(),
@@ -500,6 +524,14 @@ async fn a_new_task_records_its_issue_and_one_is_refused_past_max_stacks() {
     core.watches_due().await.expect("looks");
     let after = core.watch(watch.id).expect("kept");
     assert_eq!(after.started[0].went, "Started task issue-12");
+    assert_eq!(after.started[0].went_kind, RunKind::StartedTask);
+    assert_eq!(
+        after.target_parts,
+        TargetParts {
+            repository: Some("demo".to_string()),
+            ..TargetParts::default()
+        }
+    );
     let (_, task) = core.task("demo", "issue-12").expect("started");
     assert_eq!(task.issue, Some(12), "its pull request closes the issue");
     assert_eq!(after.started[0].task_id, Some(task.id));
@@ -532,6 +564,7 @@ async fn a_new_task_records_its_issue_and_one_is_refused_past_max_stacks() {
             "Not started: the repository runs as many stacks as it may"
         )
     );
+    assert_eq!(after.started[0].went_kind, RunKind::NoRoom);
     assert_eq!(after.started[0].task_id, None);
     let look = after.look.expect("said");
     assert!(
@@ -659,7 +692,10 @@ async fn a_full_page_of_new_items_says_more_may_have_been_passed_over() {
     let after = core.watch(watch.id).expect("kept");
     let more = "Passed over: more appeared since the last look than one look lists (20)";
     assert!(
-        after.started.iter().any(|run| run.went == more),
+        after
+            .started
+            .iter()
+            .any(|run| run.went == more && run.went_kind == RunKind::PassedOver),
         "{after:?}"
     );
     let look = after.look.expect("said");

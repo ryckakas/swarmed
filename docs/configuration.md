@@ -641,10 +641,13 @@ for its setup) is skipped and counted as missed.
 **Paused when it cannot go.** A schedule whose session is closed, whose task was removed or
 whose repository is gone, or whose new session cannot start (its agent or role is not there any
 more), pauses and says why, with a notification, once. Its run is not used up: fix what stopped
-it, such as reopening the session, and resume it. A one-off whose time passed while it was
-paused goes when it is resumed, marked as late, up to a day late; later than that it is marked
-missed. A session a run made and could not start is deleted again. Editing a schedule to go
-elsewhere takes such a pause off; a pause of yours stays until you resume it.
+it and resume it. For a closed session the list offers **Reopen and resume**, which does both. A
+one-off whose time passed while it was paused goes when it is resumed, marked as late, up to a
+day late; later than that it is marked missed. A session a run made and could not start is
+deleted again. Editing a schedule to go elsewhere takes such a pause off; a pause of yours stays
+until you resume it. The list marks each schedule's last run, and each run a watch started, in
+the colour of how it went: green went, blue waits its turn, sand was skipped or missed, red was
+not sent or failed.
 
 **Only while Swarmed runs.** Only the first app to arrive on the data directory sends schedules
 (the one that keeps house), so a prompt is never sent twice; when it quits, an app that arrived
@@ -742,8 +745,9 @@ is signed out or fails, the watch's last look says why, and the next look waits 
 ten minutes. The command line keeps watches and never looks.
 
 **Paused when it cannot go.** A watch whose session is closed, whose task was removed, or whose
-new session cannot start pauses and says why, with a notification, once. A session a watch made
-and could not start is deleted again. Editing a watch to send elsewhere takes such a pause off;
+new session cannot start pauses and says why, with a notification, once; for a closed session
+the list offers **Reopen and resume**. A session a watch made and could not start is deleted
+again. Editing a watch to send elsewhere takes such a pause off;
 a pause of yours, or one at its limit, stays until you resume it. A message a watch sent does
 not wake a snoozed session. Deleting a session or a repository deletes its watches, and so does
 removing a task, for the watches into it and its sessions. A task a watch that looks goes into is

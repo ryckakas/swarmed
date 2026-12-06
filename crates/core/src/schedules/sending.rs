@@ -19,10 +19,8 @@
 
 use std::sync::Arc;
 
-use super::{
-    REPOSITORY_GONE, SESSION_CLOSED, SESSION_GONE, START_FAILED, ScheduleTarget, SessionSetup,
-    TASK_REMOVED,
-};
+use super::kinds::{Pause, PausedKind, Ran, RunKind};
+use super::{ScheduleTarget, SessionSetup};
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
@@ -42,7 +40,7 @@ pub(crate) enum Blocked {
     /// It can.
     No,
     /// Its place is closed or gone, or its session cannot start: the sender pauses, why.
-    Pause(String),
+    Pause(Pause),
     /// Another Swarmed sets its task up: it stays due, for a later look.
     Waits,
 }
@@ -66,38 +64,38 @@ pub(crate) enum Went {
         session: i64,
     },
     /// Nowhere: the sender is to be paused, why.
-    Paused(String),
-}
-
-/// `why`, a reason that starts a sentence, inside one: "Its session is closed" is "its session
-/// is closed".
-pub(crate) fn lowered(why: &str) -> String {
-    let mut chars = why.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_lowercase().chain(chars).collect()
-    })
-}
-
-/// How a run that did not go because of `why` went, in words.
-pub(crate) fn not_sent(why: &str) -> String {
-    format!("Not sent: {}", lowered(why))
+    Paused(Pause),
 }
 
 impl Went {
-    /// How it went, in words, with how late it went if it did.
-    pub(crate) fn said(&self, late: Option<&str>) -> String {
+    /// How it went, its kind and in words, with how late it went if it did.
+    pub(crate) fn ran(&self, late: Option<&str>) -> Ran {
         let said = match self {
             Self::Sent(_) => {
-                return late.map_or_else(|| "Sent".to_string(), |late| format!("Sent {late} late"));
+                let said =
+                    late.map_or_else(|| "Sent".to_string(), |late| format!("Sent {late} late"));
+                return Ran::new(RunKind::Sent, said);
             }
-            Self::Paused(why) => return not_sent(why),
+            Self::Paused(pause) => return pause.not_sent(),
             Self::Queued(_) => "Queued behind a turn".to_string(),
             Self::Started(id) => format!("Started session {id}"),
             Self::StartedTask { name, .. } => format!("Started task {name}"),
         };
-        match late {
+        let said = match late {
             Some(late) => format!("{said}, {late} late"),
             None => said,
+        };
+        Ran::new(self.kind(), said)
+    }
+
+    /// How it went, as a kind.
+    const fn kind(&self) -> RunKind {
+        match self {
+            Self::Sent(_) => RunKind::Sent,
+            Self::Queued(_) => RunKind::Queued,
+            Self::Started(_) => RunKind::StartedSession,
+            Self::StartedTask { .. } => RunKind::StartedTask,
+            Self::Paused(_) => RunKind::NotSent,
         }
     }
 
@@ -147,7 +145,7 @@ impl Core {
     /// Whether a task with a session as `start` says can be started in repository `id`.
     fn repository_blocked(&self, id: i64, start: &SessionSetup) -> Blocked {
         if !matches!(self.store().project_by_id(id), Ok(Some(_))) {
-            return Blocked::Pause(REPOSITORY_GONE.to_string());
+            return Blocked::Pause(Pause::of(PausedKind::RepositoryGone));
         }
         self.start_blocked(start)
     }
@@ -155,13 +153,13 @@ impl Core {
     /// Whether session `id` can be written to: there, open, and in a task not removed.
     fn session_blocked(&self, id: i64) -> Blocked {
         let Ok(session) = self.session(id) else {
-            return Blocked::Pause(SESSION_GONE.to_string());
+            return Blocked::Pause(Pause::of(PausedKind::SessionGone));
         };
         if self.store().session_is_closed(id).unwrap_or(false) {
-            return Blocked::Pause(SESSION_CLOSED.to_string());
+            return Blocked::Pause(Pause::of(PausedKind::SessionClosed));
         }
         if self.live_task(session.task_id).is_err() {
-            return Blocked::Pause(TASK_REMOVED.to_string());
+            return Blocked::Pause(Pause::of(PausedKind::TaskRemoved));
         }
         Blocked::No
     }
@@ -169,7 +167,7 @@ impl Core {
     /// Whether a session as `start` says can be made in task `task_id` now.
     fn task_blocked(&self, task_id: i64, start: &SessionSetup) -> Blocked {
         let Ok(task) = self.live_task(task_id) else {
-            return Blocked::Pause(TASK_REMOVED.to_string());
+            return Blocked::Pause(Pause::of(PausedKind::TaskRemoved));
         };
         if matches!(self.setting_up(&task), Some(SettingUp::Elsewhere)) {
             return Blocked::Waits;
@@ -181,7 +179,7 @@ impl Core {
     fn start_blocked(&self, start: &SessionSetup) -> Blocked {
         match self.setup_checked(start) {
             Ok(()) => Blocked::No,
-            Err(error) => Blocked::Pause(format!("{START_FAILED}: {error}")),
+            Err(error) => Blocked::Pause(Pause::start_failed(&error)),
         }
     }
 
@@ -256,7 +254,7 @@ impl Core {
             Err(error) => {
                 // An error only means it is gone already.
                 self.session_delete(session.id).ok();
-                Ok(Went::Paused(format!("{START_FAILED}: {error}")))
+                Ok(Went::Paused(Pause::start_failed(&error)))
             }
         }
     }
@@ -353,21 +351,56 @@ impl Core {
 mod tests {
     use super::*;
 
+    use crate::schedules::kinds::lowered;
+
+    /// How `went` went, in words, with its kind read back from them.
+    fn said(went: &Went, late: Option<&str>) -> (String, RunKind, RunKind) {
+        let ran = went.ran(late);
+        let read = RunKind::of_words(&ran.said);
+        (ran.said, ran.kind, read)
+    }
+
     #[test]
-    fn a_run_is_said_as_it_went() {
-        assert_eq!(Went::Sent(4).said(None), "Sent");
-        assert_eq!(Went::Sent(4).said(Some("2 h")), "Sent 2 h late");
-        assert_eq!(Went::Queued(4).said(None), "Queued behind a turn");
-        assert_eq!(Went::Started(42).said(None), "Started session 42");
+    fn a_run_is_said_as_it_went_in_words_that_say_its_kind() {
+        let sent = RunKind::Sent;
+        assert_eq!(said(&Went::Sent(4), None), ("Sent".into(), sent, sent));
+        let late = said(&Went::Sent(4), Some("2 h"));
+        assert_eq!(late, ("Sent 2 h late".into(), sent, sent));
+        let queued = RunKind::Queued;
+        let said_queued = said(&Went::Queued(4), Some("1 h"));
+        assert_eq!(
+            said_queued,
+            ("Queued behind a turn, 1 h late".into(), queued, queued)
+        );
+        let started = RunKind::StartedSession;
+        let said_started = said(&Went::Started(42), None);
+        assert_eq!(
+            said_started,
+            ("Started session 42".into(), started, started)
+        );
         let task = Went::StartedTask {
             name: "fix-login".to_string(),
             task: 7,
             session: 43,
         };
-        assert_eq!(task.said(Some("3 h")), "Started task fix-login, 3 h late");
+        let new_task = RunKind::StartedTask;
+        let said_task = said(&task, Some("3 h"));
+        assert_eq!(
+            said_task,
+            (
+                "Started task fix-login, 3 h late".into(),
+                new_task,
+                new_task
+            )
+        );
         assert_eq!((task.session(), task.task()), (Some(43), Some(7)));
-        let paused = Went::Paused(SESSION_CLOSED.to_string());
-        assert_eq!(paused.said(None), "Not sent: its session is closed");
+        let paused = Went::Paused(Pause::of(PausedKind::SessionClosed));
+        let not_sent = RunKind::NotSent;
+        let said_paused = said(&paused, None);
+        assert_eq!(
+            said_paused,
+            ("Not sent: its session is closed".into(), not_sent, not_sent)
+        );
         assert_eq!((paused.session(), paused.task()), (None, None));
         assert_eq!(lowered(""), "");
     }

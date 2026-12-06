@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Schedule, Watch } from "../api/types";
-import { inListOrder, lastSaid, missedSaid, pausable, timesSaid } from "../schedules";
+import { inListOrder, lastSaid, missedSaid, pausable, runTone, timesSaid } from "../schedules";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { Dialog } from "./Dialog";
 import { ClockIcon, PlusIcon } from "./IconButton";
 import { type Removal, RemoveAutomationDialog } from "./RemoveAutomationDialog";
-import { OpenSession, WatchRow } from "./WatchRows";
+import { OpenSession, PausedNotice, WatchRow } from "./WatchRows";
 
 /** What Run now says of when the run goes, as the core runs it. */
 const RUN_NOW_SAID = "Goes within seconds while Swarmed runs.";
@@ -25,9 +25,11 @@ const CLOCK_MS = 60_000;
  * and what it started, with Pause or Resume, Edit and Remove (`WatchRows`). Add opens the editor (`ScheduleDialog`,
  * `WatchDialog`) and Remove asks for confirmation over this list.
  *
- * Why a schedule is paused, how its last run went and where it goes come from the core as
- * sentences, so nothing here is coloured by what they say: that waits for the core to say them
- * as kinds too (#641).
+ * Why a schedule or a watch is paused, and how a run went, come from the core as words and as
+ * kinds (#641): the window reads the kinds. A pause is worded in the user's style where its kind
+ * says it all, and one because its session was closed offers to reopen that session and resume
+ * (`PausedNotice`); a run is marked in the colour of how it went, its words as the core says
+ * them, since they hold how late it went or what stopped it.
  */
 export function SchedulesDialog() {
     const open = useStore((state) => state.schedulesOpen);
@@ -94,6 +96,8 @@ function ScheduleList({ onProblem, onRemove }: SectionProps) {
             (error: unknown) => onProblem(String(error)),
         );
     const listed = inListOrder(schedules ?? []);
+    const reopen = (schedule: Schedule, session: number) =>
+        void took(reopened(session, () => api.schedulePause(schedule.id, false)));
     return (
         <section className="schedules-section" aria-label="Schedules">
             <SectionHead
@@ -128,6 +132,7 @@ function ScheduleList({ onProblem, onRemove }: SectionProps) {
                                     )
                                 }
                                 onRunNow={() => void runNow(schedule.id)}
+                                onReopen={(session) => reopen(schedule, session)}
                                 onEdit={() => askToSchedule({ editing: schedule, fromBox: null })}
                                 onRemove={() => onRemove("schedule", schedule)}
                             />
@@ -156,6 +161,8 @@ function WatchList({ onProblem, onRemove }: SectionProps) {
             (error: unknown) => onProblem(String(error)),
         );
     const listed = watches ?? [];
+    const reopen = (watch: Watch, session: number) =>
+        void took(reopened(session, () => api.watchPause(watch.id, false)));
     return (
         <section className="schedules-section" aria-label="Watches">
             <SectionHead
@@ -185,6 +192,7 @@ function WatchList({ onProblem, onRemove }: SectionProps) {
                                 onPause={() =>
                                     void took(api.watchPause(watch.id, watch.paused === null))
                                 }
+                                onReopen={(session) => reopen(watch, session)}
                                 onEdit={() => askToWatch({ editing: watch })}
                                 onRemove={() => onRemove("watch", watch)}
                             />
@@ -194,6 +202,16 @@ function WatchList({ onProblem, onRemove }: SectionProps) {
             )}
         </section>
     );
+}
+
+/**
+ * Reopens session `id`, closed, which paused a schedule or a watch, reads the tree again for it,
+ * and then resumes what it paused (`resume`): what that answers. Either refused says why.
+ */
+async function reopened<T>(id: number, resume: () => Promise<T>): Promise<T> {
+    await api.sessionReopen(id);
+    void useStore.getState().refresh(api).catch(useStore.getState().report);
+    return resume();
 }
 
 interface SectionHeadProps {
@@ -237,6 +255,8 @@ interface RowProps {
     ranNow: boolean;
     onPause(): void;
     onRunNow(): void;
+    /** Reopens session `session`, whose closing paused it, and resumes it. */
+    onReopen(session: number): void;
     onEdit(): void;
     onRemove(): void;
 }
@@ -245,7 +265,7 @@ interface RowProps {
  * One schedule: a dot for whether it runs, what it sends and where, when it runs and when next,
  * why it is paused, how its last run went and what it missed, and what can be done with it.
  */
-function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
+function ScheduleRow({ schedule, now, ranNow, onReopen, ...actions }: RowProps) {
     const { prompt, paused } = schedule;
     return (
         <li className="schedule-row" data-paused={paused === null ? undefined : ""}>
@@ -260,7 +280,11 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
                 </p>
                 <p className="schedule-where">{schedule.where}</p>
                 <p className="schedule-went">{timesSaid(schedule, now)}</p>
-                {paused !== null && <p className="schedule-notice">{paused}</p>}
+                <PausedNotice
+                    paused={schedule}
+                    label={`schedule ${schedule.id}`}
+                    onReopen={onReopen}
+                />
                 <LastRun schedule={schedule} now={now} />
                 {ranNow && (
                     <p className="schedule-went" aria-live="polite">
@@ -274,9 +298,9 @@ function ScheduleRow({ schedule, now, ranNow, ...actions }: RowProps) {
 }
 
 /**
- * How a schedule's last run went, with a way to the session it went to, and what it missed, on
- * one line; nothing before its first run with none missed. Plain words whatever they say: the
- * core says them as sentences only (#641).
+ * How a schedule's last run went, marked in the colour of how it went, with a way to the
+ * session it went to, and what it missed, on one line; nothing before its first run with none
+ * missed. The words are the core's, which say how late it went or what stopped it.
  */
 function LastRun({ schedule, now }: { schedule: Schedule; now: Date }) {
     const last = lastSaid(schedule, now);
@@ -285,8 +309,10 @@ function LastRun({ schedule, now }: { schedule: Schedule; now: Date }) {
     if (last === null && missed === null) {
         return null;
     }
+    const tone = last === null ? undefined : runTone(schedule.last_kind);
     return (
-        <p className="schedule-went">
+        <p className="schedule-went schedule-last" data-tone={tone}>
+            {tone !== undefined && <span className="run-dot" aria-hidden="true" />}
             {last}
             {last !== null && lastSession !== null && (
                 <>
@@ -318,7 +344,7 @@ function ScheduleButtons({
     onRunNow,
     onEdit,
     onRemove,
-}: Omit<RowProps, "now" | "ranNow">) {
+}: Omit<RowProps, "now" | "ranNow" | "onReopen">) {
     const { id, paused } = schedule;
     return (
         <span className="schedule-buttons">

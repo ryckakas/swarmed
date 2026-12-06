@@ -18,8 +18,9 @@ use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 
+use super::kinds::{Pause, Ran, RunKind};
 use super::rows::{Asking, Kept, Taken, Took};
-use super::sending::{Blocked, NewTaskPlan, Went, not_sent};
+use super::sending::{Blocked, NewTaskPlan, Went};
 use super::times::{self, GRACE, Run};
 use super::{MISSED, SKIPPED, Schedule, ScheduleTarget, Scheduled};
 use crate::Core;
@@ -28,11 +29,11 @@ use crate::error::Result;
 use crate::sessions::{Origin, is_busy_status};
 
 /// How a run whose schedule a newer Swarmed changed, as it was taken, went.
-const UNREADABLE: &str = "Failed: a newer Swarmed changed this schedule as it ran";
+pub(super) const UNREADABLE: &str = "Failed: a newer Swarmed changed this schedule as it ran";
 
 /// What a run passed over writes: the schedule's next time, when, how it went, and how many
 /// runs it missed with it.
-type PassedOver<'a> = (Option<i64>, i64, &'a str, u32);
+type PassedOver = (Option<i64>, i64, Ran, u32);
 
 impl Core {
     /// Runs `kept`, read at `now` as due or asked for, and says whether it did anything: a run
@@ -54,27 +55,29 @@ impl Core {
         let (late, next) = match times::run_of(&schedule.rule, due, now, &TimeZone::system()) {
             // A missed run sends nothing, wherever it goes.
             Run::Missed { count, next } => {
-                self.pass_over(schedule.id, due, (next, now, MISSED, count))?;
+                let missed = Ran::new(RunKind::Missed, MISSED);
+                self.pass_over(schedule.id, due, (next, now, missed, count))?;
                 return Ok(true);
             }
             Run::Goes { late, next } => (late, next),
         };
         match self.blocked(&schedule.target) {
             Blocked::Waits => return Ok(false),
-            Blocked::Pause(why) => {
+            Blocked::Pause(pause) => {
                 let paused = self.store().schedule_pause_due(
                     schedule.id,
                     due,
-                    &why,
-                    (now, &not_sent(&why)),
+                    &pause,
+                    (now, &pause.not_sent()),
                 )?;
-                self.told_paused(schedule.id, paused, &why);
+                self.told_paused(schedule.id, paused, &pause);
                 return Ok(true);
             }
             Blocked::No => {}
         }
         if self.previous_busy(schedule) {
-            self.pass_over(schedule.id, due, (next, now, SKIPPED, 1))?;
+            let skipped = Ran::new(RunKind::Skipped, SKIPPED);
+            self.pass_over(schedule.id, due, (next, now, skipped, 1))?;
             return Ok(true);
         }
         let taken = Taken {
@@ -97,12 +100,12 @@ impl Core {
 
     /// Takes the run due at `due` off schedule `id`, moved on as `passed` says, and sends
     /// nothing.
-    fn pass_over(&self, id: i64, due: i64, passed: PassedOver<'_>) -> Result<()> {
+    fn pass_over(&self, id: i64, due: i64, passed: PassedOver) -> Result<()> {
         let (next, at, last, missed) = passed;
         let taken = Taken {
             next,
             at,
-            last: Some(last),
+            last: Some(&last),
             missed,
         };
         if self.store().schedule_take_if_due(id, due, &taken)? != Took::Left {
@@ -122,8 +125,8 @@ impl Core {
     ) -> Result<bool> {
         match self.blocked(&schedule.target) {
             Blocked::Waits => return Ok(false),
-            Blocked::Pause(why) => {
-                self.pause_asked(schedule, asked, &why, now)?;
+            Blocked::Pause(pause) => {
+                self.pause_asked(schedule, asked, &pause, now)?;
                 return Ok(true);
             }
             Blocked::No => {}
@@ -152,29 +155,31 @@ impl Core {
     }
 
     /// Drops the run the user asked for at `asked` off `schedule`, whose place is closed or
-    /// gone, and pauses it for `why`, telling the user if it was not paused already.
-    fn pause_asked(&self, schedule: &Schedule, asked: i64, why: &str, now: i64) -> Result<()> {
-        let last = not_sent(why);
+    /// gone, and pauses it as `pause` says, telling the user if it was not paused already.
+    fn pause_asked(&self, schedule: &Schedule, asked: i64, pause: &Pause, now: i64) -> Result<()> {
+        let last = pause.not_sent();
         let dropped = self
             .store()
-            .schedule_pause_asked(schedule.id, asked, why, (now, &last))?;
+            .schedule_pause_asked(schedule.id, asked, pause, (now, &last))?;
         if dropped && schedule.paused.is_none() {
-            self.told_paused(schedule.id, true, why);
+            self.told_paused(schedule.id, true, pause);
         } else if dropped {
             self.schedules_changed();
         }
         Ok(())
     }
 
-    /// Tells every front end that schedule `id` was paused for `why`, once: when `paused`
-    /// says this pause is the one that paused it.
-    fn told_paused(&self, id: i64, paused: bool, why: &str) {
+    /// Tells every front end that schedule `id` was paused as `pause` says, once: when
+    /// `paused` says this pause is the one that paused it.
+    fn told_paused(&self, id: i64, paused: bool, pause: &Pause) {
         if !paused {
             return;
         }
-        let why = why.to_string();
-        self.live
-            .publish_apart(AgentEvent::SchedulePaused { schedule: id, why });
+        self.live.publish_apart(AgentEvent::SchedulePaused {
+            schedule: id,
+            why: pause.why.clone(),
+            kind: pause.kind,
+        });
         self.schedules_changed();
     }
 
@@ -190,7 +195,8 @@ impl Core {
         let run = match took {
             Took::Left => return Ok(()),
             Took::Unreadable => {
-                self.store().schedule_ran(schedule.id, UNREADABLE, None)?;
+                let failed = Ran::new(RunKind::Failed, UNREADABLE);
+                self.store().schedule_ran(schedule.id, &failed, None)?;
                 self.schedules_changed();
                 return Ok(());
             }
@@ -204,8 +210,8 @@ impl Core {
         let went = self.schedule_deliver(&run, scheduled).await;
         let late = scheduled.late.then(|| times::lateness(now - scheduled.due));
         let (last, session) = match went {
-            Ok(went) => (went.said(late.as_deref()), went.session()),
-            Err(error) => (format!("Failed: {error}"), None),
+            Ok(went) => (went.ran(late.as_deref()), went.session()),
+            Err(error) => (Ran::failed(&error), None),
         };
         self.store().schedule_ran(schedule.id, &last, session)?;
         self.schedules_changed();
@@ -238,9 +244,9 @@ impl Core {
                     .await?
             }
         };
-        if let Went::Paused(why) = &went {
-            let paused = self.store().schedule_pause_if_running(schedule.id, why)?;
-            self.told_paused(schedule.id, paused, why);
+        if let Went::Paused(pause) = &went {
+            let paused = self.store().schedule_pause_if_running(schedule.id, pause)?;
+            self.told_paused(schedule.id, paused, pause);
         }
         Ok(went)
     }
