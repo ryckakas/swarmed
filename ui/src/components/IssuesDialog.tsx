@@ -72,8 +72,8 @@ function Issues({ target }: { target: IssuesTarget }) {
         return () => clearTimeout(timer);
     }, [typed]);
     const shown = list ? shownIssues(list.issues, typed) : [];
-    // Words typed are sent to GitHub once typing pauses: until it answers for them, the list
-    // never says that none matches.
+    // Words typed are sent to GitHub once typing pauses: while it is asked or about to be, the
+    // list does not say that none matches.
     const rows = issueRowsShown(list, shown.length, reading || typed !== filter.search);
     const asking = issuesAsking(list, reading);
     const chosen = pickedIssue(picked, shown, detail);

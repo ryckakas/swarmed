@@ -171,8 +171,9 @@ into one feature's details has them moved to that module.
   `parents.rs`. A new way to start or reach a session goes through them. A plain message never
   starts a closed one: only an explicit reopen (`send_message` with `reopen`), by the session it
   works for and whose agent started it, does.
-- **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` holds the same
-  roles and table, and a test keeps them together: change both. Only the user sets a role.
+- **Roles are told and documented alike** (`roles.rs`): `docs/coding-agents.md` and the
+  dictionary's `ROLES_FOR` (`wording.ts`) hold the same roles and table, and tests keep them
+  together: change all three. Only the user sets a role.
 - **Agents keep to the task's branch.** Every agent is told it already works in an isolated
   worktree, to make no other branch, worktree or clone, and to start a task for work that needs
   one (`publish::worktree_instructions`). `docs/coding-agents.md` has to agree.

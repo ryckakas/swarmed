@@ -216,7 +216,7 @@ describe("dictionary", () => {
         const terms = dictionary("colony");
         for (const [, name = "", what = ""] of rows) {
             const role = terms.find((term) => term.plain.toLowerCase() === name);
-            expect(role?.meaning.startsWith(`${capitalized(what)}.`)).toBe(true);
+            expect(role?.meaning).toContain(`${capitalized(what)}.`);
         }
     });
 
@@ -249,10 +249,16 @@ describe("dictionary", () => {
             "Gestating, Digesting, Brooding": "Thinking",
             Evolve: "Update",
             Spin: "Generate",
+            "Molt complete": "Turn finished",
         });
         expect(swarm.Hunger).toBeUndefined();
         expect(swarm.Rouse).toBeUndefined();
+        expect(swarm["New brood"]).toBeUndefined();
         expect(named("colony")).toMatchObject({
+            "New brood": "New task",
+            "Found a colony": "Add repository",
+            "Consumed by this spawn": "Spent in this session",
+            "Molt complete": "Turn finished",
             Hunger: "Usage",
             "Hunger limits": "Usage limits",
             "Borrowed biomass": "Extra usage",

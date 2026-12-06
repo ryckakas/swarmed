@@ -109,6 +109,7 @@ function SkeletonRow() {
 function OutputRoom() {
     return (
         <div className="background-output" aria-busy={true}>
+            <p className="unseen">Reading…</p>
             <div className="background-output-terminal">
                 <Skeleton width="58%" />
             </div>

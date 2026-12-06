@@ -869,7 +869,9 @@ function verb(label: string): string {
 const ENTRIES: Entry[] = [
     [(w) => w.overview || "Overview", "Everything Swarmed works on, in the sidebar."],
     [(w) => w.terms.repository, "A git repository you added to Swarmed."],
+    [(w) => w.addRepository, "Adding a git repository to Swarmed."],
     [(w) => w.terms.task, "A piece of work, on a branch and in a worktree of its own."],
+    [(w) => w.startTask, "Starting a new task."],
     [(w) => w.chats, "Where the chats are listed: sessions with no repository."],
     [(w) => w.chat, "A session with no repository, in a folder of its own."],
     [(w) => w.session, "A conversation with an agent, in a task."],
@@ -898,6 +900,7 @@ const ENTRIES: Entry[] = [
     [(w) => w.settings, "Swarmed's settings."],
     [(w) => w.shortcuts, "The keyboard shortcuts."],
     [(w) => w.turns, "An agent's work on one message."],
+    [(w) => w.turnDone, "A turn that finished, as its end reads in the conversation."],
     [(w) => w.fast, "An agent's fast mode."],
     [(w) => w.versionName("").trim(), "The installed version of Swarmed."],
     [(w) => verb(w.update.install), "Updating Swarmed to a newer version."],
@@ -916,7 +919,7 @@ const ENTRIES: Entry[] = [
     [(w) => activityWords(w, "Thinking").join(", "), "An agent thinking."],
     [(w) => activityWords(w, "Writing").join(", "), "An agent writing its answer."],
     [(w) => activityWords(w, "Presenting its plan").join(", "), "An agent showing its plan."],
-    [(w) => w.settingUp("").replace("…", "").trim(), "A new task being named and set up."],
+    [(w) => w.settingUp("").replace("…", "").trim(), "A new task being set up."],
     // Sub-agents, and what sessions left running.
     [(w) => w.subAgentWorking, "A sub-agent still at its work."],
     [(w) => w.subAgentDone, "A sub-agent that finished and handed back its answer."],
@@ -967,7 +970,8 @@ const ENTRIES: Entry[] = [
     [(w) => w.usage, "How much of your plan the agents used, from a session's header."],
     [(w) => w.usageLimits, "The agent's usage windows, and how much of each is used."],
     [(w) => w.extraUsage, "Usage billed beyond your plan."],
-    [(w) => w.askAgain, "Asking Claude Code for the usage figures again."],
+    [(w) => w.spentHere, "What a session has spent in all, across every run of its agent."],
+    [(w) => w.askAgain, "Asking the session's agent for the usage figures again."],
 ];
 
 /**

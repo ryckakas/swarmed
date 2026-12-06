@@ -203,7 +203,7 @@ export function issueCount(list: Pick<IssueList, "issues" | "total">, limit: num
  * What the Issues view's list shows: skeleton rows while GitHub is asked and none of what it
  * gave matches yet (`reading`), the issues (`rows`), why none can be listed, that none matches,
  * or nothing where the first reading failed, which was reported (`failed`). `asking` is whether
- * GitHub is asked or about to be, for words typed: "none" is never said before it answers.
+ * GitHub is asked or about to be, for words typed: "none" is not said meanwhile.
  */
 export type IssueRowsShown = "reading" | "failed" | "unavailable" | "none" | "rows";
 

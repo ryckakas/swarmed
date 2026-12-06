@@ -184,7 +184,9 @@ function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
 
 /**
  * One issue, which puts a prompt about it in the box when chosen. Its title and the line under
- * it keep to one line each, as tall as a skeleton row; the whole title shows under the pointer.
+ * it keep to one line each, as tall as a skeleton row. The whole title shows under the pointer
+ * at the head of the button's own hint, as a hint on the title would cover the button's; the
+ * line under it stays cut short, as "All" opens the Issues view, which shows it whole.
  */
 function IssueStart({ project, issue }: { project: string; issue: Issue }) {
     const startFromIssue = useStore((state) => state.startFromIssue);
@@ -192,12 +194,10 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
         <button
             type="button"
             className="new-task-item"
-            title={`Puts a prompt about #${issue.number} in the box, for you to read and send`}
+            title={`${issue.title}. Puts a prompt about #${issue.number} in the box, for you to read and send`}
             onClick={() => startFromIssue(project, issue)}
         >
-            <span className="new-task-item-title" title={issue.title}>
-                {issue.title}
-            </span>
+            <span className="new-task-item-title">{issue.title}</span>
             <IssueRowLine issue={issue} className="new-task-item-line" />
         </button>
     );

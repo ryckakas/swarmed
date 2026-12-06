@@ -9963,9 +9963,6 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.new-task-item-place {
     color: var(--muted);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
