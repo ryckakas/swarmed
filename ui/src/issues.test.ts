@@ -31,6 +31,8 @@ const issue = (number: number, title: string, more: Partial<Issue> = {}): Issue 
     assignees: [],
     author: "sam",
     updated_at: "2026-11-24T12:00:00Z",
+    assigned_to_me: false,
+    opened_by_me: false,
     ...more,
 });
 
@@ -125,18 +127,32 @@ describe("issuesRepository", () => {
 });
 
 describe("issueWhoAndWhen", () => {
+    const said = (one: Issue) =>
+        issueWhoAndWhen(one, NOW)
+            .map((part) => (part.yours ? `[${part.said}]` : part.said))
+            .join(" · ");
+
     it("says the author and when it changed, leaving number, labels and state to the row", () => {
         const closed = issue(9, "Old", {
             state: "closed",
             labels: ["bug"],
             updated_at: new Date((NOW - 3 * DAY) * 1000).toISOString(),
         });
-        expect(issueWhoAndWhen(closed, NOW)).toBe("sam · changed 3 days ago");
+        expect(said(closed)).toBe("sam · changed 3 days ago");
+    });
+
+    it("marks the user's own: by you in place of their login, and assigned to you", () => {
+        const assigned = issue(428, "Loops", { assignees: ["ada", "me"], assigned_to_me: true });
+        expect(said(assigned)).toBe("sam · [assigned to you] · changed yesterday");
+        const opened = issue(425, "VAT", { author: "me", opened_by_me: true });
+        expect(said(opened)).toBe("[by you] · changed yesterday");
+        const both = { ...opened, assigned_to_me: true };
+        expect(said(both)).toBe("[by you] · [assigned to you] · changed yesterday");
     });
 
     it("leaves out what it does not know", () => {
-        expect(issueWhoAndWhen(issue(9, "Gone", { author: "" }), NOW)).toBe("changed yesterday");
-        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toBeNull();
+        expect(said(issue(9, "Gone", { author: "" }))).toBe("changed yesterday");
+        expect(issueWhoAndWhen(issue(9, "Bare", { author: "", updated_at: "" }), NOW)).toEqual([]);
         expect(ageOf("not a time", NOW)).toBeNull();
     });
 });
@@ -152,6 +168,9 @@ describe("issueOpened", () => {
 
     it("says who opened it and when", () => {
         expect(issueOpened(detail({}), NOW)).toBe("opened by sam 2 days ago");
+        expect(issueOpened(detail({ author: "me", opened_by_me: true }), NOW)).toBe(
+            "opened by you 2 days ago",
+        );
     });
 
     it("names an account that is gone, and leaves out a time it was not given", () => {

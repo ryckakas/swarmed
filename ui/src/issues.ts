@@ -137,20 +137,35 @@ export function ageOf(at: string, now: number): string | null {
     return Number.isNaN(moment) ? null : age(moment / 1000, now);
 }
 
-/**
- * Who opened an issue and when it last changed, as a list says it after the issue's number and
- * labels: "sam · changed today"; `null` when it knows neither. Its state is its icon.
- */
-export function issueWhoAndWhen(issue: Issue, now: number): string | null {
-    const changed = ageOf(issue.updated_at, now);
-    const parts = [issue.author || null, changed && `changed ${changed}`];
-    const said = parts.filter((part) => part !== null).join(" · ");
-    return said === "" ? null : said;
+/** One part of what a list says of an issue, and whether it says the issue is the user's. */
+export interface IssueRowPart {
+    said: string;
+    yours: boolean;
 }
 
-/** Who opened an issue and when, as its header says it: "opened by sam 3 days ago". */
+/**
+ * Who opened an issue, whether it is assigned to the user, and when it last changed, as a list
+ * says it after the issue's number and labels: "sam · assigned to you · changed today", or "by
+ * you" for one the user opened. Nothing it does not know. Its state is its icon.
+ */
+export function issueWhoAndWhen(issue: Issue, now: number): IssueRowPart[] {
+    const changed = ageOf(issue.updated_at, now);
+    const who = issue.opened_by_me ? "by you" : issue.author;
+    const parts: IssueRowPart[] = [
+        { said: who, yours: issue.opened_by_me },
+        { said: issue.assigned_to_me ? "assigned to you" : "", yours: true },
+        { said: changed === null ? "" : `changed ${changed}`, yours: false },
+    ];
+    return parts.filter((part) => part.said !== "");
+}
+
+/**
+ * Who opened an issue and when, as its header says it: "opened by sam 3 days ago", or "opened by
+ * you" for one the user opened.
+ */
 export function issueOpened(issue: IssueDetail, now: number): string {
-    const by = issue.author === "" ? "a deleted account" : issue.author;
+    const author = issue.author === "" ? "a deleted account" : issue.author;
+    const by = issue.opened_by_me ? "you" : author;
     const when = ageOf(issue.created_at, now);
     return when === null ? `opened by ${by}` : `opened by ${by} ${when}`;
 }

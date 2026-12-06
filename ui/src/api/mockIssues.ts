@@ -1,6 +1,7 @@
 // The sample repositories' GitHub issues, as the core reads them through `gh` (`issues.rs`):
 // storefront has a handful, one of them its task `shop-142`'s, bonsai-lint three, one of them
-// what the sample watch started its task `issue-57` for, and fsum is not
+// what the sample watch started its task `issue-57` for, a few of each assigned to the user or
+// opened by them (`YOU`), and fsum is not
 // on GitHub, so its list is empty and says why. One issue's text holds HTML GitHub draws, HTML
 // it does not, an HTML comment and an image, to check what the window draws of issue text, and
 // that it says when it leaves something out.
@@ -29,7 +30,9 @@ interface SampleIssue extends IssueDetail {
 
 function sample(
     project: string,
-    issue: Omit<Issue, "url" | "updated_at"> & { hours: number },
+    issue: Omit<Issue, "url" | "updated_at" | "assigned_to_me" | "opened_by_me"> & {
+        hours: number;
+    },
     body: string,
     extra: Partial<SampleIssue> = {},
 ): SampleIssue {
@@ -38,6 +41,9 @@ function sample(
         ...rest,
         url: `https://github.com/example/${project}/issues/${issue.number}`,
         updated_at: hoursAgo(hours),
+        // As the core tells them, by the login `gh api user` gives.
+        assigned_to_me: issue.assignees.includes(YOU),
+        opened_by_me: issue.author === YOU,
         created_at: hoursAgo(hours + 24 * 9),
         body,
         comments: [],
@@ -267,8 +273,8 @@ function listed(issue: SampleIssue): Issue {
 function picked(issue: SampleIssue, filter: IssueFilter): boolean {
     const whose = {
         anyone: true,
-        assigned: issue.assignees.includes(YOU),
-        authored: issue.author === YOU,
+        assigned: issue.assigned_to_me,
+        authored: issue.opened_by_me,
         mentioned: issue.mentions.includes(YOU),
     }[filter.who];
     return whose && issue.state === filter.state;

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { Issue, IssueState } from "../api/types";
 import { issueWhoAndWhen, labelTone } from "../issues";
 import { Pill } from "./Pill";
@@ -19,11 +20,12 @@ export function IssueLabels({ labels }: { labels: string[] }) {
 }
 
 /**
- * What a list says of an issue under its title: its number, its labels, then who opened it and
- * when it last changed, "#428 · bug · sam · changed today".
+ * What a list says of an issue under its title: its number, its labels, then who opened it,
+ * whether it is assigned to the user and when it last changed, "#428 · bug · sam · assigned to
+ * you · changed today". What says the issue is the user's own stands out in the accent.
  */
 export function IssueRowLine({ issue, className }: { issue: Issue; className: string }) {
-    const said = issueWhoAndWhen(issue, Date.now() / 1000);
+    const parts = issueWhoAndWhen(issue, Date.now() / 1000);
     return (
         <span className={className}>
             <span className="mono">#{issue.number}</span>
@@ -33,12 +35,12 @@ export function IssueRowLine({ issue, className }: { issue: Issue; className: st
                     <IssueLabels labels={issue.labels} />
                 </>
             )}
-            {said && (
-                <>
+            {parts.map((part) => (
+                <Fragment key={part.said}>
                     <span aria-hidden="true">·</span>
-                    <span>{said}</span>
-                </>
-            )}
+                    <span className={part.yours ? "issue-yours" : undefined}>{part.said}</span>
+                </Fragment>
+            ))}
         </span>
     );
 }
