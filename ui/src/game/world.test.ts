@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { enemyFrom, hpOf, pointsFor } from "./enemies";
 import { pressEdge } from "./hazards";
 import { type Input, noInput } from "./input";
-import { clearChance, dropChance } from "./pickups";
+import { clearChance, dropChance, dropKind } from "./pickups";
 import { seeded } from "./rng";
 import { beamBox } from "./supers";
 import {
@@ -502,6 +502,12 @@ describe("world", () => {
         expect(clears[0]).toBe(1);
         expect(clears).toEqual([...clears].sort((a, b) => b - a));
         expect(clears.at(-1)).toBeGreaterThan(0);
+    });
+
+    it("drops every kind of power-up that has a weight, the barrier too", () => {
+        const rng = seeded(1);
+        const kinds = new Set(Array.from({ length: 2000 }, () => dropKind(rng)));
+        expect([...kinds].sort()).toEqual(Object.keys(PICKUP.weights).sort());
     });
 
     it("ends the run at 0 pips", () => {
