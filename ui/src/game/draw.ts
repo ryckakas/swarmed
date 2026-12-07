@@ -19,6 +19,7 @@
  * bursts red from the hero.
  */
 
+import { barrierFront } from "./combat";
 import { rankOf, sizeOf, telling } from "./enemies";
 import { type Align, GLYPH, writeText } from "./font";
 import { pressEdge } from "./hazards";
@@ -289,7 +290,8 @@ function fromMiddle(segment: number): number {
 
 /**
  * The barrier's plate before the hero's nose: a segment for each hit it can still take, each with
- * a bright outer edge, the ends set back so the plate bows out.
+ * a bright outer edge, the ends set back so the plate bows out. At the right edge it stays on
+ * screen, over the hero's nose.
  */
 function drawBarrier(context: CanvasRenderingContext2D, hero: Hero): void {
     const standing = BARRIER_LAST.slice(0, hero.barrier);
@@ -297,7 +299,7 @@ function drawBarrier(context: CanvasRenderingContext2D, hero: Hero): void {
     const top =
         Math.round(hero.y) +
         Math.round((HERO.height - BARRIER.hits * step + BARRIER.segmentGap) / 2);
-    const front = Math.round(hero.x) + HERO.width + BARRIER.gap;
+    const front = Math.round(barrierFront(hero));
     for (const segment of standing) {
         const end = segment === 0 || segment === BARRIER.hits - 1;
         const x = front - (end ? BARRIER.curve : 0);

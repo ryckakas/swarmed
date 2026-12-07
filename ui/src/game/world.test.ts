@@ -343,6 +343,18 @@ describe("world", () => {
         expect(world.bursts.at(-1)?.kind).toBe("hero");
     });
 
+    it("keeps the barrier's burst on screen with the hero at the right edge", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.barrier = BARRIER.hits;
+        world.hero.x = heroRight();
+        spit(world);
+        expect(world.hero.barrier).toBe(BARRIER.hits - 1);
+        expect(world.bursts.map((one) => [one.kind, one.x])).toEqual([
+            ["barrier", SCREEN.width - BARRIER.depth / 2],
+        ]);
+    });
+
     it("blocks hits behind the timed shield without touching the barrier", () => {
         const world = playing();
         bystander(world);

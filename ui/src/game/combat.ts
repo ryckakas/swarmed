@@ -104,12 +104,17 @@ export function hurt(world: World): void {
     }
 }
 
+/**
+ * Where the barrier's plate stands in front of `hero`: the left edge of its middle segment, kept on
+ * screen when the hero is at the right edge.
+ */
+export function barrierFront(hero: Hero): number {
+    return Math.min(hero.x + HERO.width + BARRIER.gap, SCREEN.width - BARRIER.depth);
+}
+
 /** The middle of the barrier's plate, in front of `hero`. */
 function barrierMiddle(hero: Hero): Place {
-    return {
-        x: hero.x + HERO.width + BARRIER.gap + BARRIER.depth / 2,
-        y: hero.y + HERO.height / 2,
-    };
+    return { x: barrierFront(hero) + BARRIER.depth / 2, y: hero.y + HERO.height / 2 };
 }
 
 /** Drops a power-up of the generator's pick, centred on `middle`, kept on screen. */
