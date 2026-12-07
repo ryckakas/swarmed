@@ -192,6 +192,7 @@ interface Drifting {
     readonly lead: number;
     readonly gap: number;
     readonly largeShare: number;
+    readonly margin: number;
     readonly small: { readonly height: number };
     readonly large: { readonly height: number };
 }
@@ -215,9 +216,8 @@ function driftLine(
 ): { size: Bulk; x: number; y: number }[] {
     return Array.from({ length: count }, (_, index) => {
         const size: Bulk = random(rng) < kind.largeShare ? "large" : "small";
-        const margin = kind === HUSK ? HUSK.margin : 0;
-        const top = HUD.height + margin;
-        const bottom = SCREEN.height - margin - kind[size].height;
+        const top = HUD.height + kind.margin;
+        const bottom = SCREEN.height - kind.margin - kind[size].height;
         return {
             size,
             x: SCREEN.width + kind.lead + index * kind.gap,

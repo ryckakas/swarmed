@@ -361,6 +361,7 @@ export const MIST = {
     lead: 60,
     gap: 130,
     largeShare: 0.5,
+    margin: 0,
     small: { width: 56, height: 36 },
     large: { width: 84, height: 52 },
 } as const;
