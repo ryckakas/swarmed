@@ -165,6 +165,21 @@ describe("world", () => {
         expect(world.score).toBe(pointsFor("skitter", 1));
     });
 
+    it("loses mites, skitters and stingers that touch the hero, and keeps the rest", () => {
+        const rammers: EnemyKind[] = ["mite", "skitter", "stinger"];
+        const kinds: EnemyKind[] = [...rammers, "spitter", "carapace", "hatcher"];
+        for (const kind of kinds) {
+            const world = playing();
+            bystander(world);
+            const { x, y } = world.hero;
+            world.enemies.push(enemyAt(kind, x, y));
+            step(world, noInput(), DT);
+            expect(world.hero.pips, kind).toBe(HERO.pips - 1);
+            const kept = world.enemies.some((enemy) => enemy.kind === kind);
+            expect(kept, kind).toBe(!rammers.includes(kind));
+        }
+    });
+
     it("bursts a killed hatcher into mites", () => {
         const world = playing();
         bystander(world);
