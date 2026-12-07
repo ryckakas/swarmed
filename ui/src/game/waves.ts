@@ -1,11 +1,13 @@
 /**
  * A level's plan: four waves of the swarm and then the boss, and how a wave enters.
  *
- * A wave's size is `12 + 5·wave + 6·(level−1)`, wave counted from 1. Quantity over quality: most
- * of every wave is the swarm's many, mites and skitters, and the tough kinds take their shares
- * (`MIX`) as they come in: spitters from the start, carapaces from level 2, stingers from level 3
- * and hatchers from level 4, each a little more level on level and wave on wave. The formula holds
- * for every level, so after the third level's boss the levels only grow.
+ * A wave's size is `12 + 5·wave + 6·(level−1)`, wave counted from 1, less 2 for each level it
+ * comes before level 3, so the first two levels ease in. Quantity over quality: most of every wave
+ * is the swarm's many, mites and skitters, and the tough kinds take their shares (`MIX`) as they
+ * come in: spitters from the start (but for level 1's first wave), carapaces from level 2,
+ * stingers from level 3 and hatchers from level 4, each a little more level on level and wave on
+ * wave. From level 3 the formula alone holds, so after the third level's boss the levels only
+ * grow.
  *
  * A wave enters in groups of one kind, a group every 1.1 s, as many as the kind's `group`: mites in
  * a buzzing cloud, the others in a formation picked by the run's generator, a line, a V or a sine
@@ -51,7 +53,8 @@ const TOUGH = ["spitter", "carapace", "stinger", "hatcher"] as const;
 
 /** How many come in wave `wave` (from 1) of `level` (from 1). */
 export function waveSize(level: number, wave: number): number {
-    return WAVE.base + WAVE.perWaveSize * wave + WAVE.perLevelSize * (level - 1);
+    const ease = WAVE.ease * Math.max(0, WAVE.easeUntil - level);
+    return WAVE.base + WAVE.perWaveSize * wave + WAVE.perLevelSize * (level - 1) - ease;
 }
 
 /** The share of a wave a tough kind takes. */

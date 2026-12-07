@@ -307,15 +307,16 @@ export const BOSS = {
  * Power-ups: drop chances, drift, what each gives and how often each drops.
  *
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
- * level on, never under `dropLeast`. A cleared wave drops one for sure on level 1, `clearFalloff`
- * less likely each level on, never under `clearLeast`. `weights` share out what drops.
+ * level on, never under `dropLeast`: generous on the first levels, as scarce as ever by level 3
+ * and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely each
+ * level on, never under `clearLeast`. `weights` share out what drops.
  */
 export const PICKUP = {
     width: 8,
     height: 8,
     speed: 30,
-    dropChance: 0.04,
-    dropFalloff: 0.7,
+    dropChance: 0.06,
+    dropFalloff: 0.57,
     dropLeast: 0.008,
     clearFalloff: 0.15,
     clearLeast: 0.35,
@@ -384,12 +385,18 @@ export const PRESS = {
     stripe: 4,
 } as const;
 
-/** Waves: size by `base + perWaveSize·wave + perLevelSize·(level−1)`, released in timed groups. */
+/**
+ * Waves: size by `base + perWaveSize·wave + perLevelSize·(level−1)`, released in timed groups.
+ * The first levels ease in: a wave is `ease` smaller for each level it comes before `easeUntil`,
+ * and from that level on the formula alone holds.
+ */
 export const WAVE = {
     perLevel: 4,
     base: 12,
     perWaveSize: 5,
     perLevelSize: 6,
+    ease: 2,
+    easeUntil: 3,
     groupGap: 1.1,
     firstGap: 1,
     spacing: 14,
@@ -416,11 +423,12 @@ export interface Share {
 /**
  * The kind mix by level and wave. The tough kinds take their shares of a wave's size; the many,
  * mites and skitters, take the rest, `mites` of it mites. Quantity over quality: the tough kinds
- * together never take more than two in five.
+ * together never take more than two in five. Spitters, whose acid is what hurts most, start few
+ * and grow fast level on level: none in level 1's first wave, and from level 3 as many as ever.
  */
 export const MIX = {
     mites: 0.45,
-    spitter: { from: 1, base: 0.08, perLevel: 0.02, perWave: 0.02, most: 0.14 },
+    spitter: { from: 1, base: 0.04, perLevel: 0.04, perWave: 0.02, most: 0.14 },
     carapace: { from: 2, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.1 },
     stinger: { from: 3, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.08 },
     hatcher: { from: 4, base: 0.03, perLevel: 0.01, perWave: 0.01, most: 0.06 },

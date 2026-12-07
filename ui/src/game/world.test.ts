@@ -24,6 +24,7 @@ import {
     WAVE,
 } from "./tuning";
 import type { Enemy, EnemyKind, PickupKind, World } from "./types";
+import { TOP_TIER } from "./weapons";
 import { heroRight, isRunning, newWorld, press, step } from "./world";
 
 const DT = LOOP.step;
@@ -53,6 +54,12 @@ function run(world: World, input: Input, steps: number): void {
     for (let index = 0; index < steps; index += 1) {
         step(world, input, DT);
     }
+}
+
+/** Puts a power-up of `kind` on the hero and steps once, so it is taken. */
+function take(world: World, kind: PickupKind): void {
+    world.pickups.push({ kind, x: world.hero.x, y: world.hero.y });
+    step(world, noInput(), DT);
 }
 
 /** An enemy that never comes, so a wave is not cleared under a test. */
@@ -225,20 +232,42 @@ describe("world", () => {
     it("heals up to 5 pips and raises the weapon up to tier 4", () => {
         const world = playing();
         bystander(world);
-        const take = (kind: PickupKind) => {
-            world.pickups.push({ kind, x: world.hero.x, y: world.hero.y });
-            step(world, noInput(), DT);
-        };
         world.hero.pips = 2;
-        take("heal");
+        take(world, "heal");
         expect(world.hero.pips).toBe(4);
-        take("heal");
+        take(world, "heal");
         expect(world.hero.pips).toBe(5);
         for (let index = 0; index < 5; index += 1) {
-            take("weapon");
+            take(world, "weapon");
         }
         expect(world.hero.tier).toBe(4);
         expect(world.score).toBeGreaterThan(0);
+    });
+
+    it("only heals below full health, even when the heal fills it", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = HERO.pips - 1;
+        world.hero.tier = 2;
+        take(world, "heal");
+        expect([world.hero.pips, world.hero.tier, world.score]).toEqual([HERO.pips, 2, 0]);
+    });
+
+    it("raises the weapon a tier instead of healing at full health", () => {
+        const world = playing();
+        bystander(world);
+        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, 1]);
+        take(world, "heal");
+        expect([world.hero.pips, world.hero.tier, world.score]).toEqual([HERO.pips, 2, 0]);
+    });
+
+    it("scores as a maxed weapon does for a heal at full health and the top tier", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = TOP_TIER;
+        take(world, "heal");
+        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, TOP_TIER]);
+        expect(world.score).toBe(PICKUP.maxedPoints);
     });
 
     it("never takes the weapon below its first tier", () => {

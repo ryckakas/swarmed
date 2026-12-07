@@ -28,6 +28,10 @@ notice adds its line under Unreleased.
   load of homing rockets. Power-ups drop less often in later levels, and a hit now costs a weapon
   upgrade as well as health, but every level starts with full health. Losing says "You've got
   swarmed". A game kept from an earlier version starts over.
+- **Swarmed, the game, eases you in.** The first two levels send smaller waves with fewer
+  acid-spitters, none at all in the very first wave, and drop power-ups more often; from level 3
+  on it is as tough as before. A health power-up taken at full health upgrades your weapon
+  instead of going to waste.
 
 ## [0.4.22] - 2026-12-06
 

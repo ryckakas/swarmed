@@ -5,10 +5,11 @@
  * its kind's `drop`, so the many drop seldom and the tough more often; a cleared wave drops one
  * where its last enemy fell, for sure on level 1 and less likely each level on (`clearDrops`).
  *
- * Heal gives two pips, up to five; Weapon raises the tier, and scores instead once it is at the
- * top; Shield blocks every hit for 6 s; Speed makes the hero faster for 8 s. The super weapons
- * last a while or a number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking
- * one fills it, and puts away the other.
+ * Heal gives two pips, up to five, and at full health raises the weapon instead, as Weapon does, so
+ * none goes to waste; Weapon raises the tier, and scores instead once it is at the top; Shield
+ * blocks every hit for 6 s; Speed makes the hero faster for 8 s. The super weapons last a while or
+ * a number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and
+ * puts away the other.
  */
 
 import { type Rng, random } from "./rng";
@@ -61,14 +62,13 @@ export function dropKind(rng: Rng): PickupKind {
 export function applyPickup(hero: Hero, kind: PickupKind): number {
     switch (kind) {
         case "heal":
+            if (hero.pips >= HERO.pips) {
+                return upgrade(hero);
+            }
             hero.pips = Math.min(HERO.pips, hero.pips + PICKUP.heal);
             return 0;
         case "weapon":
-            if (hero.tier >= TOP_TIER) {
-                return PICKUP.maxedPoints;
-            }
-            hero.tier += 1;
-            return 0;
+            return upgrade(hero);
         case "shield":
             hero.shield = PICKUP.shield;
             return 0;
@@ -79,6 +79,15 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
             hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
             return 0;
     }
+}
+
+/** Raises the hero's weapon a tier; returns the points it scores instead once at the top. */
+function upgrade(hero: Hero): number {
+    if (hero.tier >= TOP_TIER) {
+        return PICKUP.maxedPoints;
+    }
+    hero.tier += 1;
+    return 0;
 }
 
 /** How much of a super weapon is left, from 1 when taken to 0. */
