@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.23] - 2026-12-07
+
 ### Changed
 
 - **Swarmed, the game, is more of a swarm.** Waves are bigger from the first level on, mostly
@@ -31,9 +33,10 @@ notice adds its line under Unreleased.
   Losing says "You've got swarmed". A game kept from an earlier version starts over.
 - **Swarmed, the game, has a barrier power-up.** It puts a blue plate in front of your trooper
   that takes three hits for you, each costing neither health nor a weapon upgrade, and it lasts
-  until it breaks, from level to level; the top bar shows what is left of it. A health power-up
-  repairs a damaged barrier first, and a barrier taken while yours is whole scores points
-  instead. The shield that blocks everything for a few seconds is still there too.
+  until it breaks, from level to level; the top bar shows what is left of it. While it is
+  damaged, a health power-up mends one hit of it and nothing more, and a barrier taken while
+  yours is whole scores points instead. The shield that blocks everything for a few seconds is
+  still there too.
 
 ## [0.4.22] - 2026-12-06
 
@@ -1703,7 +1706,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.22...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.23...HEAD
+[0.4.23]: https://github.com/ryckakas/swarmed/compare/v0.4.22...v0.4.23
 [0.4.22]: https://github.com/ryckakas/swarmed/compare/v0.4.21...v0.4.22
 [0.4.21]: https://github.com/ryckakas/swarmed/compare/v0.4.20...v0.4.21
 [0.4.20]: https://github.com/ryckakas/swarmed/compare/v0.4.19...v0.4.20
