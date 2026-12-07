@@ -25,9 +25,9 @@ notice adds its line under Unreleased.
   faster each level, and from level 3 a press closes in from behind during her fight. The swarm
   grows tougher level on level, and its colour shows how tough: blue, gold, red, then magenta.
   New power-ups: a speed boost, a beam that burns through a whole line for a few seconds, and a
-  load of homing rockets. Power-ups drop less often in later levels, but every level now starts
-  with full health. Losing says "You've got swarmed". A game kept from an earlier version starts
-  over.
+  load of homing rockets. Power-ups drop less often in later levels, and a hit now costs a weapon
+  upgrade as well as health, but every level starts with full health. Losing says "You've got
+  swarmed". A game kept from an earlier version starts over.
 
 ## [0.4.22] - 2026-12-06
 

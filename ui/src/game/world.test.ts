@@ -203,16 +203,19 @@ describe("world", () => {
         expect(world.best).toBe(SKITTER.points);
     });
 
-    it("costs one pip on contact, then leaves the hero untouchable for a while", () => {
+    it("costs a pip and a weapon tier on contact, then leaves the hero untouchable a while", () => {
         const world = playing();
         bystander(world);
+        world.hero.tier = 3;
         const { x, y } = world.hero;
         world.enemies.push(enemyAt("carapace", x, y));
         step(world, noInput(), DT);
         expect(world.hero.pips).toBe(HERO.pips - 1);
+        expect(world.hero.tier).toBe(2);
         expect(world.hero.invulnerable).toBeGreaterThan(0);
         run(world, noInput(), 10);
         expect(world.hero.pips).toBe(HERO.pips - 1);
+        expect(world.hero.tier).toBe(2);
         world.enemies = [];
         bystander(world);
         run(world, noInput(), Math.ceil(HERO.invulnerable / DT));
@@ -238,9 +241,19 @@ describe("world", () => {
         expect(world.score).toBeGreaterThan(0);
     });
 
+    it("never takes the weapon below its first tier", () => {
+        const world = playing();
+        bystander(world);
+        expect(world.hero.tier).toBe(1);
+        world.globs.push({ x: world.hero.x + 4, y: world.hero.y + 4, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips - 1, 1]);
+    });
+
     it("blocks hits behind a shield", () => {
         const world = playing();
         bystander(world);
+        world.hero.tier = 3;
         world.pickups.push({ kind: "shield", x: world.hero.x, y: world.hero.y });
         step(world, noInput(), DT);
         expect(world.hero.shield).toBeGreaterThan(0);
@@ -248,7 +261,7 @@ describe("world", () => {
         world.enemies.push(enemyAt("carapace", x, y));
         world.globs.push({ x: x + 4, y: y + 4, vx: 0, vy: 0 });
         run(world, noInput(), 5);
-        expect(world.hero.pips).toBe(HERO.pips);
+        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, 3]);
     });
 
     it("burns everything in the beam's line, through to a husk, while fire is held", () => {

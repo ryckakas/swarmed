@@ -76,13 +76,17 @@ export function strikeBoss(world: World, damage: number): void {
     }
 }
 
-/** Costs the hero a pip, unless shielded or still blinking from the last hit. */
+/**
+ * Costs the hero a pip and a weapon tier, never below the first, unless shielded or still blinking
+ * from the last hit.
+ */
 export function hurt(world: World): void {
     const hero = world.hero;
     if (hero.invulnerable > 0 || hero.shield > 0 || world.phase !== "playing") {
         return;
     }
     hero.pips -= 1;
+    hero.tier = Math.max(1, hero.tier - 1);
     hero.invulnerable = HERO.invulnerable;
     burst(world, middleOf(hero, HERO), "hero");
     if (hero.pips <= 0) {
