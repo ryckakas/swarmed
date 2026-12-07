@@ -350,9 +350,9 @@ export const ROCKET = {
 /**
  * Mists, from level 4: banks of fog drifting across, which hide the swarm. Nothing in them is
  * harmed and nothing stops in them: the hero, the swarm and every shot pass through. But the swarm
- * is drawn under them, so what waits inside cannot be seen; the hero, shots, bursts and the marks
- * of a dart about to come show over them. They come as husks do: one a wave at level `from`, one
- * more every other wave and every level on, up to `most`, one behind another.
+ * is drawn under them, so what waits inside cannot be seen; husks, power-ups, the hero, shots,
+ * bursts and the marks of a dart about to come show over them. They come as husks do: one a wave
+ * at level `from`, one more every other wave and every level on, up to `most`, one behind another.
  */
 export const MIST = {
     from: 4,

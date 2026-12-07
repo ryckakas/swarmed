@@ -7,7 +7,8 @@
  * and sits on the app's own background.
  *
  * Each of the swarm is drawn in its resilience rank's colours (`sprites.ts`). Mists are drawn over
- * the swarm, hiding it, and under everything else. A dart about to come (a stinger telling, the
+ * the swarm, hiding it, and under everything else: husks and power-ups show through them, as the
+ * swarm passes behind a husk. A dart about to come (a stinger telling, the
  * Brood Mother winding up a charge) draws a dashed red line along its way, over any mist, so the
  * hero sees where. The HUD shows a super weapon and a speed boost as their power-up's
  * picture beside a bar of what is left of them.
@@ -119,12 +120,6 @@ function drawSky(context: CanvasRenderingContext2D, time: number): void {
 
 function drawScene(context: CanvasRenderingContext2D, world: World, art: Art): void {
     drawPress(context, world);
-    for (const husk of world.husks) {
-        blit(context, art.plain[huskSprite(husk)], husk.x, husk.y);
-    }
-    for (const pickup of world.pickups) {
-        blit(context, art.plain[pickup.kind], pickup.x, pickup.y);
-    }
     for (const enemy of world.enemies) {
         const sheet = enemy.flash > 0 ? art.white : sheetOf(art, enemy.rank);
         blit(context, sheet[enemySprite(enemy)], enemy.x, enemy.y);
@@ -133,9 +128,15 @@ function drawScene(context: CanvasRenderingContext2D, world: World, art: Art): v
         const sheet = world.boss.flash > 0 ? art.white : sheetOf(art, rankOf(world.level));
         blit(context, sheet.broodMother, world.boss.x, world.boss.y);
     }
-    // Over the swarm, which they hide; under all the hero must see.
+    // Over the swarm, which they hide; under all the hero must see, husks and power-ups too.
     for (const mist of world.mists) {
         blit(context, art.plain[mist.size === "large" ? "mistLarge" : "mistSmall"], mist.x, mist.y);
+    }
+    for (const husk of world.husks) {
+        blit(context, art.plain[huskSprite(husk)], husk.x, husk.y);
+    }
+    for (const pickup of world.pickups) {
+        blit(context, art.plain[pickup.kind], pickup.x, pickup.y);
     }
     drawTells(context, world);
     drawShots(context, world, art);
