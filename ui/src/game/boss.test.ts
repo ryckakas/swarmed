@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { angerOf, attacksOf, chargeSpeedOf, fan, moveBoss, newBoss } from "./boss";
-import { BOSS, LOOP } from "./tuning";
+import { BOSS, HERO, LOOP } from "./tuning";
 import type { Boss, BossMode, Deeds } from "./types";
 import { newWorld } from "./world";
 
@@ -76,7 +76,7 @@ describe("the Brood Mother", () => {
         expect(boss.x).toBeGreaterThan(before);
         watch(boss, 2, BOSS.windup / 2 + LOOP.step);
         expect(boss.mode).toBe("charge");
-        expect(boss.y + BOSS.height / 2).toBeCloseTo(hero.y + 8, 0);
+        expect(boss.y + BOSS.height / 2).toBeCloseTo(hero.y + HERO.height / 2, 0);
         const { modes, furthest } = watch(boss, 2, 10);
         expect(furthest).toBe(BOSS.chargeTo);
         expect(modes.has("back")).toBe(true);
