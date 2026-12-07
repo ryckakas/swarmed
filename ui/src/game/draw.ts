@@ -11,7 +11,12 @@
  * swarm passes behind a husk. A dart about to come (a stinger telling, the Brood Mother winding up
  * a charge) draws a dashed red line along its way, over any mist, so the hero sees where. The HUD
  * shows a super weapon and a speed boost as their power-up's picture beside a bar of what is left
- * of them.
+ * of them, and the barrier as its picture beside a segment for each hit it can still take.
+ *
+ * The timed shield is a box all round the hero; the barrier is a blue plate bowed out before its
+ * nose, a segment for each hit left, losing its ends first and its middle last. Both blink with the
+ * hero after a hit, and a hit on the barrier bursts blue from the plate where a hit on the hero
+ * bursts red from the hero.
  */
 
 import { rankOf, sizeOf, telling } from "./enemies";
@@ -24,6 +29,7 @@ import { beamBox } from "./supers";
 import { scoreText, TEXT } from "./text";
 import {
     ANIMATION,
+    BARRIER,
     BEAM,
     BOSS,
     BURST,
@@ -51,6 +57,7 @@ const COLOUR = {
     accent: PALETTE.y ?? "#ffff00",
     danger: PALETTE.r ?? "#ff0000",
     shield: PALETTE.t ?? "#00ffff",
+    barrier: PALETTE.b ?? "#4fc3f7",
     flame: PALETTE.o ?? "#ff8800",
     bar: PALETTE.s ?? "#888888",
     speed: PALETTE.b ?? "#4fc3f7",
@@ -62,6 +69,7 @@ const BURST_COLOURS: Readonly<Record<BurstKind, readonly string[]>> = {
     swarm: [COLOUR.text, PALETTE.l ?? COLOUR.text, PALETTE.m ?? COLOUR.text],
     acid: [COLOUR.text, PALETTE.G ?? COLOUR.text, PALETTE.D ?? COLOUR.text],
     hero: [COLOUR.text, COLOUR.danger, COLOUR.flame],
+    barrier: [COLOUR.text, COLOUR.barrier, PALETTE.F ?? COLOUR.barrier],
     boss: [COLOUR.text, COLOUR.accent, PALETTE.l ?? COLOUR.text, PALETTE.G ?? COLOUR.text],
     blast: [COLOUR.text, COLOUR.accent, COLOUR.flame, COLOUR.danger],
     spark: [COLOUR.text, PALETTE.g ?? COLOUR.text],
@@ -72,6 +80,7 @@ const BURST_REACH: Readonly<Record<BurstKind, number>> = {
     swarm: BURST.reach,
     acid: BURST.reach,
     hero: BURST.reach,
+    barrier: BURST.barrierReach,
     boss: BURST.bossReach,
     blast: BURST.blastReach,
     spark: BURST.sparkReach,
@@ -235,8 +244,8 @@ function drawBeam(context: CanvasRenderingContext2D, world: World): void {
 }
 
 /**
- * Draws the hero, blinking while untouchable, with its jet flame, shot flash and shield, and
- * streaks behind it while it is boosted.
+ * Draws the hero, blinking while untouchable, with its jet flame, shot flash, barrier and shield,
+ * and streaks behind it while it is boosted.
  */
 export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: number, art: Art) {
     const blinkedOut = Math.floor(hero.invulnerable * ANIMATION.blink) % 2 === 1;
@@ -251,6 +260,7 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
     if (hero.flash > 0) {
         drawMuzzle(context, hero.x, hero.y);
     }
+    drawBarrier(context, hero);
     if (hero.shield > 0) {
         const pad = LAYOUT.shieldPad;
         context.strokeStyle = COLOUR.shield;
@@ -261,6 +271,41 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
             HERO.width + pad * 2 - 1,
             HERO.height + pad * 2 - 1,
         );
+    }
+}
+
+/**
+ * The barrier's segments (by index, from the top) in the order they stand longest: the middle,
+ * then outwards, the lower before the upper. With `left` hits left, the first `left` stand.
+ */
+const BARRIER_LAST: readonly number[] = Array.from(
+    { length: BARRIER.hits },
+    (_, index) => index,
+).sort((a, b) => fromMiddle(a) - fromMiddle(b) || b - a);
+
+function fromMiddle(segment: number): number {
+    return Math.abs(segment - (BARRIER.hits - 1) / 2);
+}
+
+/**
+ * The barrier's plate before the hero's nose: a segment for each hit it can still take, each with
+ * a bright outer edge, the ends set back so the plate bows out.
+ */
+function drawBarrier(context: CanvasRenderingContext2D, hero: Hero): void {
+    const standing = BARRIER_LAST.slice(0, hero.barrier);
+    const step = BARRIER.segment + BARRIER.segmentGap;
+    const top =
+        Math.round(hero.y) +
+        Math.round((HERO.height - BARRIER.hits * step + BARRIER.segmentGap) / 2);
+    const front = Math.round(hero.x) + HERO.width + BARRIER.gap;
+    for (const segment of standing) {
+        const end = segment === 0 || segment === BARRIER.hits - 1;
+        const x = front - (end ? BARRIER.curve : 0);
+        const y = top + segment * step;
+        context.fillStyle = COLOUR.barrier;
+        context.fillRect(x, y, BARRIER.depth, BARRIER.segment);
+        context.fillStyle = COLOUR.text;
+        context.fillRect(x + BARRIER.depth - 1, y, 1, BARRIER.segment);
     }
 }
 
@@ -325,6 +370,9 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
         blit(context, image, HUD.pipsX + pip * HUD.pipGap, top);
     }
     drawTier(context, world.hero.tier);
+    if (world.hero.barrier > 0) {
+        drawBarrierBar(context, art.plain.barrier, world.hero.barrier);
+    }
     write(context, hudMiddle(world), SCREEN.width / 2, top, COLOUR.muted, "centre");
     const special = world.hero.special;
     if (special) {
@@ -353,11 +401,26 @@ function drawTimer(
     share: number,
 ): void {
     blit(context, image, x, HUD.iconY);
-    const left = x + PICKUP.width + 2;
+    const left = x + PICKUP.width + HUD.iconGap;
     context.fillStyle = COLOUR.bar;
     context.fillRect(left, HUD.timerY, HUD.timerBar, HUD.barHeight);
     context.fillStyle = COLOUR.accent;
     context.fillRect(left, HUD.timerY, Math.ceil(HUD.timerBar * share), HUD.barHeight);
+}
+
+/** The barrier's picture in the HUD, beside a segment for each hit it takes, `left` of them lit. */
+function drawBarrierBar(
+    context: CanvasRenderingContext2D,
+    image: CanvasImageSource,
+    left: number,
+): void {
+    blit(context, image, HUD.barrierX, HUD.iconY);
+    const first = HUD.barrierX + PICKUP.width + HUD.iconGap;
+    for (let segment = 0; segment < BARRIER.hits; segment += 1) {
+        context.fillStyle = segment < left ? COLOUR.barrier : COLOUR.bar;
+        const x = first + segment * (HUD.barrierBar + HUD.barrierGap);
+        context.fillRect(x, HUD.timerY, HUD.barrierBar, HUD.barHeight);
+    }
 }
 
 function drawTier(context: CanvasRenderingContext2D, tier: number): void {

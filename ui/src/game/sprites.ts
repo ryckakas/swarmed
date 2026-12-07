@@ -200,6 +200,18 @@ const SHIELD: Sprite = [
     "...kk...",
 ];
 
+/** The barrier: its plate as the hero wears it, three segments bowed out, one for each hit. */
+const BARRIER: Sprite = [
+    ".kkkkkk.",
+    "kssbwssk",
+    "kssssssk",
+    "ksssbwsk",
+    "ksssbwsk",
+    "kssssssk",
+    "kssbwssk",
+    ".kkkkkk.",
+];
+
 const SPEED: Sprite = [
     ".kkkkkk.",
     "kwoowook",
@@ -272,6 +284,7 @@ export const SPRITES = {
     heal: HEAL,
     weapon: WEAPON,
     shield: SHIELD,
+    barrier: BARRIER,
     speed: SPEED,
     beam: BEAM,
     rockets: ROCKETS,

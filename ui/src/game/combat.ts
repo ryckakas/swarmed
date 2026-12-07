@@ -2,13 +2,14 @@
  * What hurts what, shared by the hero's weapons and the swarm's: a strike on one of the swarm or
  * on the boss, a kill and what it leaves, a hit on the hero, and the score, bursts and drops they
  * make. Every way of dealing damage (bolts, the beam, rockets) strikes through here, so a kill
- * scores, bursts and drops the same whatever made it.
+ * scores, bursts and drops the same whatever made it, and every way of being hurt (acid, contact,
+ * husks, the boss) goes through `hurt`, so the shield and the barrier take each alike.
  */
 
 import { dropOf, enemyFrom, pointsFor, remainsOf, sizeOf } from "./enemies";
 import { dropKind, drops } from "./pickups";
-import { BURST, FLASH, HERO, HUD, PICKUP, SCREEN } from "./tuning";
-import type { BurstKind, Enemy, Place, World } from "./types";
+import { BARRIER, BURST, FLASH, HERO, HUD, PICKUP, SCREEN } from "./tuning";
+import type { BurstKind, Enemy, Hero, Place, World } from "./types";
 
 /** A box's size. */
 export interface Size {
@@ -21,6 +22,7 @@ const BURST_LIFE: Readonly<Record<BurstKind, number>> = {
     swarm: BURST.life,
     acid: BURST.life,
     hero: BURST.life,
+    barrier: BURST.barrierLife,
     boss: BURST.bossLife,
     blast: BURST.blastLife,
     spark: BURST.sparkLife,
@@ -77,21 +79,37 @@ export function strikeBoss(world: World, damage: number): void {
 }
 
 /**
- * Costs the hero a pip and a weapon tier, never below the first, unless shielded or still blinking
- * from the last hit.
+ * A hit on the hero. The timed shield, or the blink after the last hit, blocks it outright, the
+ * barrier untouched. Else it costs the barrier a hit while the barrier stands, and nothing more;
+ * once the barrier is gone, it costs a pip and a weapon tier, never below the first. Either way the
+ * hero blinks, untouchable, for `HERO.invulnerable`, so a cluster of globs costs one hit, not one
+ * each.
  */
 export function hurt(world: World): void {
     const hero = world.hero;
     if (hero.invulnerable > 0 || hero.shield > 0 || world.phase !== "playing") {
         return;
     }
+    hero.invulnerable = HERO.invulnerable;
+    if (hero.barrier > 0) {
+        hero.barrier -= 1;
+        burst(world, barrierMiddle(hero), "barrier");
+        return;
+    }
     hero.pips -= 1;
     hero.tier = Math.max(1, hero.tier - 1);
-    hero.invulnerable = HERO.invulnerable;
     burst(world, middleOf(hero, HERO), "hero");
     if (hero.pips <= 0) {
         world.phase = "over";
     }
+}
+
+/** The middle of the barrier's plate, in front of `hero`. */
+function barrierMiddle(hero: Hero): Place {
+    return {
+        x: hero.x + HERO.width + BARRIER.gap + BARRIER.depth / 2,
+        y: hero.y + HERO.height / 2,
+    };
 }
 
 /** Drops a power-up of the generator's pick, centred on `middle`, kept on screen. */

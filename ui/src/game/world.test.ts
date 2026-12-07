@@ -6,6 +6,7 @@ import { clearChance, dropChance } from "./pickups";
 import { seeded } from "./rng";
 import { beamBox } from "./supers";
 import {
+    BARRIER,
     BEAM,
     BOSS,
     GLOB,
@@ -60,6 +61,23 @@ function run(world: World, input: Input, steps: number): void {
 function take(world: World, kind: PickupKind): void {
     world.pickups.push({ kind, x: world.hero.x, y: world.hero.y });
     step(world, noInput(), DT);
+}
+
+/** Puts an acid glob on the hero and steps once, so it hits. */
+function spit(world: World): void {
+    world.globs.push({ x: world.hero.x + 4, y: world.hero.y + 4, vx: 0, vy: 0 });
+    step(world, noInput(), DT);
+}
+
+/** Steps until the blink after a hit is over. */
+function recover(world: World): void {
+    run(world, noInput(), Math.ceil(HERO.invulnerable / DT) + 1);
+    expect(world.hero.invulnerable).toBe(0);
+}
+
+/** The hero's barrier, pips and weapon tier. */
+function standing(world: World): number[] {
+    return [world.hero.barrier, world.hero.pips, world.hero.tier];
 }
 
 /** An enemy that never comes, so a wave is not cleared under a test. */
@@ -291,6 +309,99 @@ describe("world", () => {
         world.globs.push({ x: x + 4, y: y + 4, vx: 0, vy: 0 });
         run(world, noInput(), 5);
         expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, 3]);
+    });
+
+    it("takes a hit on the barrier at no cost to the pips or the weapon", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 3;
+        expect(world.hero.barrier).toBe(0);
+        take(world, "barrier");
+        expect(standing(world)).toEqual([BARRIER.hits, HERO.pips, 3]);
+        // Struck three times in one frame, the barrier takes one hit, then the hero blinks.
+        const { x, y } = world.hero;
+        world.enemies.push(enemyAt("carapace", x, y), enemyAt("carapace", x + 2, y + 2));
+        world.husks.push({ size: "small", x, y });
+        step(world, noInput(), DT);
+        expect(standing(world)).toEqual([BARRIER.hits - 1, HERO.pips, 3]);
+        expect(world.hero.invulnerable).toBeGreaterThan(0);
+        expect(world.bursts.map((one) => one.kind)).toEqual(["barrier"]);
+    });
+
+    it("breaks the barrier on its third hit, and the next costs a pip and a tier", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 3;
+        take(world, "barrier");
+        for (let hit = 1; hit <= BARRIER.hits; hit += 1) {
+            spit(world);
+            expect(standing(world)).toEqual([BARRIER.hits - hit, HERO.pips, 3]);
+            recover(world);
+        }
+        spit(world);
+        expect(standing(world)).toEqual([0, HERO.pips - 1, 2]);
+        expect(world.bursts.at(-1)?.kind).toBe("hero");
+    });
+
+    it("blocks hits behind the timed shield without touching the barrier", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 3;
+        take(world, "barrier");
+        take(world, "shield");
+        const { x, y } = world.hero;
+        world.enemies.push(enemyAt("carapace", x, y));
+        spit(world);
+        run(world, noInput(), 5);
+        expect(standing(world)).toEqual([BARRIER.hits, HERO.pips, 3]);
+        expect(world.hero.invulnerable).toBe(0);
+    });
+
+    it("repairs a damaged barrier with a heal, a hit at a time, and leaves the pips alone", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = 2;
+        world.hero.barrier = 1;
+        take(world, "heal");
+        expect(standing(world)).toEqual([2, 2, 1]);
+        take(world, "heal");
+        expect(standing(world)).toEqual([BARRIER.hits, 2, 1]);
+    });
+
+    it("heals as before with the barrier full: pips, and at full pips the weapon", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = 3;
+        world.hero.barrier = BARRIER.hits;
+        take(world, "heal");
+        expect(standing(world)).toEqual([BARRIER.hits, 5, 1]);
+        take(world, "heal");
+        expect(standing(world)).toEqual([BARRIER.hits, 5, 2]);
+        expect(world.score).toBe(0);
+    });
+
+    it("fills the barrier again with a second one", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.barrier = 1;
+        take(world, "barrier");
+        expect(world.hero.barrier).toBe(BARRIER.hits);
+    });
+
+    it("keeps the barrier into the next level, and starts a new run without one", () => {
+        const world = playing();
+        const boss = bossIn(world);
+        boss.hp = 1;
+        world.hero.barrier = 2;
+        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        expect([world.level, world.phase]).toEqual([2, "banner"]);
+        run(world, noInput(), Math.ceil(LEVEL.banner / DT) + 1);
+        expect(world.phase).toBe("playing");
+        expect(world.hero.barrier).toBe(2);
+        world.phase = "over";
+        press(world, "confirm");
+        expect(world.hero.barrier).toBe(0);
     });
 
     it("burns everything in the beam's line, through to a husk, while fire is held", () => {

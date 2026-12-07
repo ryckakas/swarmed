@@ -20,7 +20,12 @@ export const LOOP = { step: 1 / 60, maxSteps: 8 } as const;
  */
 export const RUN = { saveEvery: 2 } as const;
 
-/** The band at the top holding the score, pips and best. Nothing plays under it. */
+/**
+ * The band at the top holding the score, pips and best. Nothing plays under it. A super weapon, a
+ * speed boost and the barrier show as their power-up's picture with their bar `iconGap` after it;
+ * the barrier's, after the weapon's tier, is a segment for each hit it can take, `barrierBar` wide
+ * and `barrierGap` apart.
+ */
 export const HUD = {
     height: 10,
     top: 2,
@@ -32,6 +37,9 @@ export const HUD = {
     tierBar: 2,
     tierGap: 1,
     tierLow: 3,
+    barrierX: 101,
+    barrierBar: 3,
+    barrierGap: 1,
     barWidth: 120,
     barHeight: 3,
     barTop: 12,
@@ -40,6 +48,7 @@ export const HUD = {
     timerBar: 20,
     timerY: 4,
     iconY: 1,
+    iconGap: 2,
 } as const;
 
 /** Where the screens put their words and pictures, and how big their titles are. */
@@ -309,7 +318,8 @@ export const BOSS = {
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
  * level on, never under `dropLeast`: generous on the first levels, as scarce as ever by level 3
  * and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely each
- * level on, never under `clearLeast`. `weights` share out what drops.
+ * level on, never under `clearLeast`. `weights` share out what drops: they are relative, and the
+ * barrier, which lasts until broken, drops least often.
  */
 export const PICKUP = {
     width: 8,
@@ -324,8 +334,25 @@ export const PICKUP = {
     shield: 6,
     boost: 8,
     maxedPoints: 250,
-    weights: { heal: 0.3, weapon: 0.28, shield: 0.12, speed: 0.1, beam: 0.1, rockets: 0.1 },
+    weights: {
+        heal: 0.3,
+        weapon: 0.28,
+        shield: 0.12,
+        barrier: 0.08,
+        speed: 0.1,
+        beam: 0.1,
+        rockets: 0.1,
+    },
 } as const;
+
+/**
+ * The barrier, a power-up that lasts until broken: a plate in front of the hero that takes `hits`
+ * hits in its place. A hit costs it one and nothing else, and leaves the hero blinking as any hit
+ * does. It is drawn as a segment for each hit left, `segment` tall and `segmentGap` apart, `depth`
+ * wide and `gap` past the hero's right edge, the ends set back by `curve` so it bows out, clear of
+ * the shield's box (`LAYOUT.shieldPad`).
+ */
+export const BARRIER = { hits: 3, gap: 5, depth: 2, segment: 4, segmentGap: 1, curve: 1 } as const;
 
 /**
  * The beam, a super weapon of `time` seconds: while fire is held it takes the volley's place and
@@ -440,9 +467,13 @@ export const MIX = {
  */
 export const LEVEL = { banner: 2.2, victoryAfter: 3 } as const;
 
-/** A kill's burst of pixels, a boss's, a rocket's and a shot's spark on a husk. */
+/**
+ * A kill's burst of pixels, a boss's, a rocket's, a shot's spark on a husk and a hit on the
+ * barrier.
+ */
 export const BURST = {
     life: 0.35,
+    barrierLife: 0.3,
     bossLife: 0.8,
     blastLife: 0.45,
     sparkLife: 0.15,
@@ -451,6 +482,7 @@ export const BURST = {
     bossReach: 30,
     blastReach: ROCKET.blast,
     sparkReach: 3,
+    barrierReach: 7,
 } as const;
 
 /** The scrolling stars behind the play. */

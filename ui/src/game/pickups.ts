@@ -6,19 +6,30 @@
  * where its last enemy fell, for sure on level 1 and less likely each level on (`clearDrops`).
  *
  * Heal gives two pips, up to five, and at full health raises the weapon instead, as Weapon does, so
- * none goes to waste; Weapon raises the tier, and scores instead once it is at the top; Shield
- * blocks every hit for 6 s; Speed makes the hero faster for 8 s. The super weapons last a while or
- * a number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and
- * puts away the other.
+ * none goes to waste; but while a barrier stands damaged, it repairs the barrier by one hit
+ * instead, whatever the pips. Weapon raises the tier, and scores instead once it is at the top;
+ * Shield blocks every hit for 6 s; Barrier puts up a plate that takes 3 hits in the hero's place
+ * and lasts until they are taken, from level to level (taking another fills it again); Speed
+ * makes the hero faster for 8 s. The super weapons last a while or a number of shots
+ * (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and puts away the
+ * other.
  */
 
 import { type Rng, random } from "./rng";
-import { BEAM, HERO, PICKUP, ROCKET } from "./tuning";
+import { BARRIER, BEAM, HERO, PICKUP, ROCKET } from "./tuning";
 import type { Hero, PickupKind, SuperKind } from "./types";
 import { TOP_TIER } from "./weapons";
 
 /** The power-ups, in the order their weights are read. */
-const KINDS: readonly PickupKind[] = ["heal", "weapon", "shield", "speed", "beam", "rockets"];
+const KINDS: readonly PickupKind[] = [
+    "heal",
+    "weapon",
+    "shield",
+    "barrier",
+    "speed",
+    "beam",
+    "rockets",
+];
 
 /** What a super weapon holds when taken: seconds of the beam, or rockets. */
 const FULL: Readonly<Record<SuperKind, number>> = { beam: BEAM.time, rockets: ROCKET.count };
@@ -62,15 +73,14 @@ export function dropKind(rng: Rng): PickupKind {
 export function applyPickup(hero: Hero, kind: PickupKind): number {
     switch (kind) {
         case "heal":
-            if (hero.pips >= HERO.pips) {
-                return upgrade(hero);
-            }
-            hero.pips = Math.min(HERO.pips, hero.pips + PICKUP.heal);
-            return 0;
+            return heal(hero);
         case "weapon":
             return upgrade(hero);
         case "shield":
             hero.shield = PICKUP.shield;
+            return 0;
+        case "barrier":
+            hero.barrier = BARRIER.hits;
             return 0;
         case "speed":
             hero.boost = PICKUP.boost;
@@ -79,6 +89,22 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
             hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
             return 0;
     }
+}
+
+/**
+ * Repairs a damaged barrier by one hit; else heals, or at full health raises the weapon. Returns
+ * the points it scores.
+ */
+function heal(hero: Hero): number {
+    if (hero.barrier > 0 && hero.barrier < BARRIER.hits) {
+        hero.barrier += 1;
+        return 0;
+    }
+    if (hero.pips >= HERO.pips) {
+        return upgrade(hero);
+    }
+    hero.pips = Math.min(HERO.pips, hero.pips + PICKUP.heal);
+    return 0;
 }
 
 /** Raises the hero's weapon a tier; returns the points it scores instead once at the top. */
