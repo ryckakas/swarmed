@@ -277,7 +277,7 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
 
 /**
  * The barrier's segments (by index, from the top) in the order they stand longest: the middle,
- * then outwards, the lower before the upper. With `left` hits left, the first `left` stand.
+ * then outwards, the lower before the upper. With n hits left, the first n stand.
  */
 const BARRIER_LAST: readonly number[] = Array.from(
     { length: BARRIER.hits },
@@ -410,16 +410,16 @@ function drawTimer(
     context.fillRect(left, HUD.timerY, Math.ceil(HUD.timerBar * share), HUD.barHeight);
 }
 
-/** The barrier's picture in the HUD, beside a segment for each hit it takes, `left` of them lit. */
+/** The barrier's picture in the HUD, beside a segment for each hit it takes, `hits` of them lit. */
 function drawBarrierBar(
     context: CanvasRenderingContext2D,
     image: CanvasImageSource,
-    left: number,
+    hits: number,
 ): void {
     blit(context, image, HUD.barrierX, HUD.iconY);
     const first = HUD.barrierX + PICKUP.width + HUD.iconGap;
     for (let segment = 0; segment < BARRIER.hits; segment += 1) {
-        context.fillStyle = segment < left ? COLOUR.barrier : COLOUR.bar;
+        context.fillStyle = segment < hits ? COLOUR.barrier : COLOUR.bar;
         const x = first + segment * (HUD.barrierBar + HUD.barrierGap);
         context.fillRect(x, HUD.timerY, HUD.barrierBar, HUD.barHeight);
     }
