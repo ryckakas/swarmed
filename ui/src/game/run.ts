@@ -9,7 +9,9 @@
  *
  * What a version cannot read costs only itself. Reading goes through `readRun`, which checks the
  * version and every field the game relies on: a save that is corrupt, of another shape or of
- * another version reads as nothing, and the game starts at its title. Storage may be missing or
+ * another version reads as nothing, and the game starts at its title. Version 2 added the new
+ * kinds, ranks, super weapons, the speed boost, husks, mists and the press, so a run saved before
+ * them is let go. Storage may be missing or
  * refuse (a private window, a full disk): every access is in a try, as `best.ts`'s are, and the run
  * then lives on only in memory.
  */
@@ -18,18 +20,24 @@ import { loadBest, saveBest } from "./best";
 import type {
     Boss,
     BossMode,
+    Bulk,
     Burst,
     BurstKind,
     Enemy,
     EnemyKind,
     Hero,
+    Husk,
+    Mist,
     Path,
     Phase,
     Pickup,
     PickupKind,
     Place,
+    Press,
     Shot,
     Spawn,
+    Special,
+    SuperKind,
     World,
 } from "./types";
 import { pause } from "./world";
@@ -39,7 +47,7 @@ const KEY = "swarmed.game.run";
  * The saved run's shape. Change the shape of `World` (or of anything in it), raise the version: a
  * save of the old shape is then ignored rather than read wrong.
  */
-const VERSION = 1;
+const VERSION = 2;
 
 /** The run kept, paused, with the best from `best.ts`; null when there is none to restore. */
 export function loadRun(): World | null {
@@ -140,6 +148,15 @@ const PLACE: Shape<Place> = { x: isNumber, y: isNumber };
 
 const isShot = record<Shot>({ ...PLACE, vx: isNumber, vy: isNumber });
 
+const isSuperKind = oneOf<SuperKind>({ beam: true, rockets: true });
+
+const isSpecial = record<Special>({
+    kind: isSuperKind,
+    left: isNumber,
+    cooldown: isNumber,
+    firing: isBoolean,
+});
+
 const isHero = record<Hero>({
     ...PLACE,
     pips: isCount,
@@ -147,15 +164,25 @@ const isHero = record<Hero>({
     cooldown: isNumber,
     invulnerable: isNumber,
     shield: isNumber,
+    boost: isNumber,
     flash: isNumber,
+    special: nullable(isSpecial),
 });
 
-const isEnemyKind = oneOf<EnemyKind>({ skitter: true, spitter: true, carapace: true });
+const isEnemyKind = oneOf<EnemyKind>({
+    mite: true,
+    skitter: true,
+    spitter: true,
+    carapace: true,
+    stinger: true,
+    hatcher: true,
+});
 const isPath = oneOf<Path>({ straight: true, sine: true });
 
 const isEnemy = record<Enemy>({
     ...PLACE,
     kind: isEnemyKind,
+    rank: isCount,
     baseY: isNumber,
     hp: isNumber,
     age: isNumber,
@@ -170,6 +197,7 @@ const isSpawn = record<Spawn>({
     ...PLACE,
     at: isNumber,
     kind: isEnemyKind,
+    rank: isCount,
     path: isPath,
     phase: isNumber,
 });
@@ -179,21 +207,43 @@ const isBoss = record<Boss>({
     baseY: isNumber,
     hp: isNumber,
     maxHp: isNumber,
-    mode: oneOf<BossMode>({ enter: true, idle: true, charge: true, back: true }),
+    mode: oneOf<BossMode>({ enter: true, idle: true, windup: true, charge: true, back: true }),
     timer: isNumber,
     attack: isNumber,
     bob: isNumber,
     flash: isNumber,
 });
 
+const isPress = record<Press>({ time: isNumber, reach: isNumber });
+
+const isBulk = oneOf<Bulk>({ small: true, large: true });
+
+const isHusk = record<Husk>({ ...PLACE, size: isBulk });
+
+const isMist = record<Mist>({ ...PLACE, size: isBulk });
+
 const isPickup = record<Pickup>({
     ...PLACE,
-    kind: oneOf<PickupKind>({ heal: true, weapon: true, shield: true }),
+    kind: oneOf<PickupKind>({
+        heal: true,
+        weapon: true,
+        shield: true,
+        speed: true,
+        beam: true,
+        rockets: true,
+    }),
 });
 
 const isBurst = record<Burst>({
     ...PLACE,
-    kind: oneOf<BurstKind>({ swarm: true, acid: true, hero: true, boss: true }),
+    kind: oneOf<BurstKind>({
+        swarm: true,
+        acid: true,
+        hero: true,
+        boss: true,
+        blast: true,
+        spark: true,
+    }),
     age: isNumber,
     life: isNumber,
 });
@@ -219,10 +269,14 @@ const SAVED = record<Saved>({
     score: isCount,
     hero: isHero,
     bolts: list(isShot),
+    rockets: list(isShot),
     globs: list(isShot),
     enemies: list(isEnemy),
     queue: list(isSpawn),
     boss: nullable(isBoss),
+    press: nullable(isPress),
+    husks: list(isHusk),
+    mists: list(isMist),
     pickups: list(isPickup),
     bursts: list(isBurst),
     lastKill: nullable(record<Place>(PLACE)),

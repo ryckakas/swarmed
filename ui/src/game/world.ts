@@ -8,8 +8,12 @@
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
- * level's banner shows and the hero gets two pips back. After level 3's boss a victory screen;
- * Enter carries on into bigger levels. No pips left is game over.
+ * level's banner shows and the hero's pips are filled again. After level 3's boss a victory
+ * screen; Enter carries on into bigger levels. No pips left is game over ("You've got swarmed").
+ *
+ * The hero flies across the whole screen. What hurts and what kills is in `combat.ts`, the super
+ * weapons in `supers.ts`, and the husks and the press that stand in the way and the mists that
+ * hide the swarm in `hazards.ts`.
  *
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
  * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
@@ -17,15 +21,38 @@
  */
 
 import { moveBoss, newBoss } from "./boss";
-import { enemyFrom, escaped, moveEnemy, pointsFor, sizeOf } from "./enemies";
+import {
+    burst,
+    clamp,
+    dropAt,
+    hurt,
+    middleOf,
+    overlaps,
+    type Size,
+    score,
+    strike,
+    strikeBoss,
+} from "./combat";
+import { enemyFrom, escaped, moveEnemy, rams, sizeOf } from "./enemies";
+import {
+    blockShots,
+    huskAt,
+    moveHusks,
+    moveMists,
+    movePress,
+    newPress,
+    pressEdge,
+} from "./hazards";
 import type { Action, Input } from "./input";
-import { applyPickup, dropKind, drops } from "./pickups";
+import { applyPickup, clearDrops } from "./pickups";
 import { seeded } from "./rng";
-import { BOLT, BOSS, BURST, FLASH, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
-import type { BurstKind, Enemy, Place, Shot, World } from "./types";
-import { type Entry, levelPlan, spawnQueue } from "./waves";
+import { burstRockets, fireSpecial, moveRockets } from "./supers";
+import { BOLT, BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
+import type { Deeds, Shot, World } from "./types";
+import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
 import { tierOf, volley } from "./weapons";
 
+export { overlaps } from "./combat";
 export type { World } from "./types";
 
 /** A world on the title screen, with its generator seeded by `seed` and the best so far. */
@@ -107,13 +134,19 @@ function freshRun(): Omit<World, "phase" | "best" | "rng"> {
             cooldown: 0,
             invulnerable: 0,
             shield: 0,
+            boost: 0,
             flash: 0,
+            special: null,
         },
         bolts: [],
+        rockets: [],
         globs: [],
         enemies: [],
         queue: [],
         boss: null,
+        press: null,
+        husks: [],
+        mists: [],
         pickups: [],
         bursts: [],
         lastKill: null,
@@ -131,9 +164,10 @@ function showBanner(world: World): void {
     world.wave = 0;
 }
 
+/** On to the next level, with the hero's pips filled again. */
 function nextLevel(world: World): void {
     world.level += 1;
-    world.hero.pips = Math.min(HERO.pips, world.hero.pips + LEVEL.heal);
+    world.hero.pips = HERO.pips;
     showBanner(world);
 }
 
@@ -141,6 +175,7 @@ function stepBanner(world: World, input: Input, dt: number): void {
     world.time += dt;
     moveHero(world, input, dt);
     moveShots(world, dt);
+    moveRockets(world, dt);
     movePickups(world, dt);
     takePickups(world);
     ageBursts(world, dt);
@@ -156,21 +191,31 @@ function startEntry(world: World): void {
     world.waveTime = 0;
     if (entry.kind === "boss") {
         world.boss = newBoss(world.level);
+        world.press = newPress(world.level);
         world.queue = [];
     } else {
-        world.queue = spawnQueue(entry.counts, world.rng);
+        world.queue = spawnQueue(entry, world.rng);
+        world.husks.push(...huskLine(entry.level, entry.wave, world.rng));
+        world.mists.push(...mistLine(entry.level, entry.wave, world.rng));
     }
 }
 
 function stepPlay(world: World, input: Input, dt: number): void {
     world.time += dt;
     world.waveTime += dt;
+    movePress(world, dt);
     moveHero(world, input, dt);
     release(world);
     moveShots(world, dt);
+    moveRockets(world, dt);
     moveSwarm(world, dt);
     moveTheBoss(world, dt);
+    moveHusks(world, dt);
+    moveMists(world, dt);
     movePickups(world, dt);
+    fireSpecial(world, input, dt);
+    blockShots(world);
+    burstRockets(world);
     hitSwarm(world);
     hitBoss(world);
     hitHero(world);
@@ -184,22 +229,25 @@ function moveHero(world: World, input: Input, dt: number): void {
     const dx = Number(input.right) - Number(input.left);
     const dy = Number(input.down) - Number(input.up);
     const scale = dx !== 0 && dy !== 0 ? Math.SQRT1_2 : 1;
-    hero.x = clamp(hero.x + dx * scale * HERO.speed * dt, 0, heroRight());
-    hero.y = clamp(hero.y + dy * scale * HERO.speed * dt, HUD.height, SCREEN.height - HERO.height);
+    const speed = HERO.speed * (hero.boost > 0 ? HERO.boost : 1) * scale * dt;
+    hero.x = clamp(hero.x + dx * speed, pressEdge(world.press), heroRight());
+    hero.y = clamp(hero.y + dy * speed, HUD.height, SCREEN.height - HERO.height);
     hero.cooldown = Math.max(0, hero.cooldown - dt);
     hero.invulnerable = Math.max(0, hero.invulnerable - dt);
     hero.shield = Math.max(0, hero.shield - dt);
+    hero.boost = Math.max(0, hero.boost - dt);
     hero.flash = Math.max(0, hero.flash - dt);
-    if (input.fire && hero.cooldown <= 0) {
+    // The beam takes the volley's place while it lasts.
+    if (input.fire && hero.cooldown <= 0 && hero.special?.kind !== "beam") {
         world.bolts.push(...volley(hero));
         hero.cooldown = tierOf(hero.tier).cooldown;
         hero.flash = HERO.flash;
     }
 }
 
-/** The furthest right the hero's left edge goes: the hero keeps to the left part. */
+/** The furthest right the hero's left edge goes: the right edge, as the hero flies anywhere. */
 export function heroRight(): number {
-    return SCREEN.width * HERO.zone - HERO.width;
+    return SCREEN.width - HERO.width;
 }
 
 function release(world: World): void {
@@ -217,7 +265,7 @@ function moveShots(world: World, dt: number): void {
 }
 
 /** Moves a shot; whether it is still on screen. */
-function fly(shot: Shot, dt: number, size: { width: number; height: number }): boolean {
+function fly(shot: Shot, dt: number, size: Size): boolean {
     shot.x += shot.vx * dt;
     shot.y += shot.vy * dt;
     return (
@@ -229,20 +277,21 @@ function fly(shot: Shot, dt: number, size: { width: number; height: number }): b
 }
 
 function moveSwarm(world: World, dt: number): void {
+    const deeds: Deeds = { globs: [], brood: [] };
     for (const enemy of world.enemies) {
-        const glob = moveEnemy(enemy, world.hero, dt);
-        if (glob) {
-            world.globs.push(glob);
-        }
+        moveEnemy(enemy, world.hero, dt, deeds);
     }
     world.enemies = world.enemies.filter((enemy) => !escaped(enemy));
+    world.globs.push(...deeds.globs);
+    world.enemies.push(...deeds.brood.map((spawn) => enemyFrom(spawn, world.rng)));
 }
 
 function moveTheBoss(world: World, dt: number): void {
     if (!world.boss) {
         return;
     }
-    const deeds = moveBoss(world.boss, world.level, world.hero, dt);
+    const wall = pressEdge(world.press);
+    const deeds = moveBoss(world.boss, world.level, world.hero, dt, wall);
     world.globs.push(...deeds.globs);
     world.enemies.push(...deeds.brood.map((spawn) => enemyFrom(spawn, world.rng)));
 }
@@ -260,27 +309,12 @@ function hitSwarm(world: World): void {
         if (!enemy) {
             return true;
         }
-        enemy.hp -= BOLT.damage;
-        enemy.flash = FLASH;
-        if (enemy.hp <= 0) {
-            kill(world, enemy);
-        }
+        strike(world, enemy, BOLT.damage);
         return false;
     });
 }
 
-function kill(world: World, enemy: Enemy): void {
-    world.enemies = world.enemies.filter((one) => one !== enemy);
-    const size = sizeOf(enemy.kind);
-    const middle = { x: enemy.x + size.width / 2, y: enemy.y + size.height / 2 };
-    score(world, pointsFor(enemy.kind));
-    burst(world, middle, enemy.kind === "spitter" ? "acid" : "swarm");
-    world.lastKill = middle;
-    if (drops(world.rng)) {
-        dropAt(world, middle);
-    }
-}
-
+/** Strikes the boss with the bolts that hit her, and ends her once she has nothing left. */
 function hitBoss(world: World): void {
     const boss = world.boss;
     if (!boss) {
@@ -290,8 +324,7 @@ function hitBoss(world: World): void {
         if (boss.hp <= 0 || !overlaps(bolt, BOLT, boss, BOSS)) {
             return true;
         }
-        boss.hp -= BOLT.damage;
-        boss.flash = FLASH;
+        strikeBoss(world, BOLT.damage);
         return false;
     });
     if (boss.hp <= 0) {
@@ -305,14 +338,18 @@ function bossDown(world: World): void {
         return;
     }
     score(world, BOSS.pointsPerLevel * world.level);
-    burst(world, { x: boss.x + BOSS.width / 2, y: boss.y + BOSS.height / 2 }, "boss");
+    burst(world, middleOf(boss, BOSS), "boss");
     for (const enemy of world.enemies) {
         burst(world, enemy, "swarm");
     }
     world.boss = null;
+    world.press = null;
     world.enemies = [];
     world.globs = [];
     world.bolts = [];
+    world.rockets = [];
+    world.husks = [];
+    world.mists = [];
     if (world.level === LEVEL.victoryAfter) {
         world.phase = "victory";
     } else {
@@ -327,7 +364,7 @@ function hitHero(world: World): void {
     );
     for (const enemy of touching) {
         hurt(world);
-        if (enemy.kind === "skitter") {
+        if (rams(enemy.kind)) {
             world.enemies = world.enemies.filter((one) => one !== enemy);
             burst(world, enemy, "swarm");
         }
@@ -335,24 +372,13 @@ function hitHero(world: World): void {
     if (world.boss && overlaps(hero, HERO, world.boss, BOSS)) {
         hurt(world);
     }
+    if (huskAt(world.husks, hero, HERO)) {
+        hurt(world);
+    }
     const hits = world.globs.filter((glob) => overlaps(hero, HERO, glob, GLOB));
     if (hits.length > 0) {
         world.globs = world.globs.filter((glob) => !hits.includes(glob));
         hurt(world);
-    }
-}
-
-/** Costs the hero a pip, unless shielded or still blinking from the last hit. */
-function hurt(world: World): void {
-    const hero = world.hero;
-    if (hero.invulnerable > 0 || hero.shield > 0 || world.phase !== "playing") {
-        return;
-    }
-    hero.pips -= 1;
-    hero.invulnerable = HERO.invulnerable;
-    burst(world, { x: hero.x + HERO.width / 2, y: hero.y + HERO.height / 2 }, "hero");
-    if (hero.pips <= 0) {
-        world.phase = "over";
     }
 }
 
@@ -364,6 +390,10 @@ function takePickups(world: World): void {
     world.pickups = world.pickups.filter((pickup) => !taken.includes(pickup));
 }
 
+/**
+ * Starts the next entry once a wave has sent all it had and none of it is left, dropping a
+ * power-up where its last fell, as likely as the level gives.
+ */
 function checkCleared(world: World): void {
     const entry = entryOf(world);
     if (world.phase !== "playing" || entry.kind !== "wave") {
@@ -372,27 +402,11 @@ function checkCleared(world: World): void {
     if (world.queue.length > 0 || world.enemies.length > 0) {
         return;
     }
-    dropAt(world, world.lastKill ?? { x: SCREEN.width * HERO.zone, y: SCREEN.height / 2 });
+    if (clearDrops(world.rng, world.level)) {
+        dropAt(world, world.lastKill ?? { x: SCREEN.width / 2, y: SCREEN.height / 2 });
+    }
     world.wave += 1;
     startEntry(world);
-}
-
-function dropAt(world: World, middle: Place): void {
-    world.pickups.push({
-        kind: dropKind(world.rng),
-        x: clamp(middle.x - PICKUP.width / 2, 0, SCREEN.width - PICKUP.width),
-        y: clamp(middle.y - PICKUP.height / 2, HUD.height, SCREEN.height - PICKUP.height),
-    });
-}
-
-function score(world: World, points: number): void {
-    world.score += points;
-    world.best = Math.max(world.best, world.score);
-}
-
-function burst(world: World, middle: Place, kind: BurstKind): void {
-    const life = kind === "boss" ? BURST.bossLife : BURST.life;
-    world.bursts.push({ x: middle.x, y: middle.y, kind, age: 0, life });
 }
 
 function ageBursts(world: World, dt: number): void {
@@ -400,23 +414,4 @@ function ageBursts(world: World, dt: number): void {
         one.age += dt;
     }
     world.bursts = world.bursts.filter((one) => one.age < one.life);
-}
-
-/** Whether two boxes, each by its top left corner and size, overlap. */
-export function overlaps(
-    a: Place,
-    aSize: { readonly width: number; readonly height: number },
-    b: Place,
-    bSize: { readonly width: number; readonly height: number },
-): boolean {
-    return (
-        a.x < b.x + bSize.width &&
-        b.x < a.x + aSize.width &&
-        a.y < b.y + bSize.height &&
-        b.y < a.y + aSize.height
-    );
-}
-
-function clamp(value: number, low: number, high: number): number {
-    return Math.max(low, Math.min(high, value));
 }

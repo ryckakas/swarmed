@@ -1,8 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { enemyFrom } from "./enemies";
+import { enemyFrom, hpOf, pointsFor } from "./enemies";
+import { pressEdge } from "./hazards";
 import { type Input, noInput } from "./input";
+import { clearChance, dropChance } from "./pickups";
 import { seeded } from "./rng";
-import { BOSS, HERO, HUD, LEVEL, LOOP, SCREEN, SKITTER, WAVE } from "./tuning";
+import { beamBox } from "./supers";
+import {
+    BEAM,
+    BOSS,
+    GLOB,
+    HATCHER,
+    HERO,
+    HUD,
+    HUSK,
+    LEVEL,
+    LOOP,
+    MIST,
+    PICKUP,
+    PRESS,
+    ROCKET,
+    SCREEN,
+    SKITTER,
+    WAVE,
+} from "./tuning";
 import type { Enemy, EnemyKind, PickupKind, World } from "./types";
 import { heroRight, isRunning, newWorld, press, step } from "./world";
 
@@ -21,8 +41,8 @@ function playing(seed = 1): World {
     return world;
 }
 
-function enemyAt(kind: EnemyKind, x: number, y: number): Enemy {
-    return enemyFrom({ at: 0, kind, x, y, path: "straight", phase: 0 }, seeded(3));
+function enemyAt(kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
+    return enemyFrom({ at: 0, kind, rank, x, y, path: "straight", phase: 0 }, seeded(3));
 }
 
 function held(keys: Partial<Input>): Input {
@@ -40,6 +60,7 @@ function bystander(world: World): void {
     world.queue.push({
         at: 1e9,
         kind: "carapace",
+        rank: 0,
         x: SCREEN.width,
         y: 90,
         path: "straight",
@@ -75,7 +96,7 @@ describe("world", () => {
         expect(world.queue.length).toBeGreaterThan(0);
     });
 
-    it("keeps the hero in bounds, in the left part of the screen", () => {
+    it("lets the hero fly across the whole screen, and keeps it on it", () => {
         const world = playing();
         bystander(world);
         run(world, held({ left: true, up: true }), 600);
@@ -83,8 +104,23 @@ describe("world", () => {
         expect(world.hero.y).toBe(HUD.height);
         run(world, held({ right: true, down: true }), 600);
         expect(world.hero.x).toBe(heroRight());
-        expect(world.hero.x + HERO.width).toBeLessThanOrEqual(SCREEN.width * HERO.zone);
+        expect(world.hero.x + HERO.width).toBe(SCREEN.width);
         expect(world.hero.y).toBe(SCREEN.height - HERO.height);
+    });
+
+    it("flies faster under a speed boost, until it runs out", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.x = 0;
+        run(world, held({ right: true }), 30);
+        const plain = world.hero.x;
+        world.hero.x = 0;
+        world.pickups.push({ kind: "speed", x: 0, y: world.hero.y });
+        step(world, noInput(), DT);
+        run(world, held({ right: true }), 30);
+        expect(world.hero.x).toBeCloseTo(plain * HERO.boost, 5);
+        run(world, noInput(), Math.ceil(PICKUP.boost / DT));
+        expect(world.hero.boost).toBe(0);
     });
 
     it("fires each tier's pattern", () => {
@@ -110,6 +146,35 @@ describe("world", () => {
         step(world, held({ fire: true }), DT);
         step(world, held({ fire: true }), DT);
         expect(world.bolts).toHaveLength(1);
+    });
+
+    it("makes units of a higher rank tougher and worth more", () => {
+        expect([0, 1, 2, 3, 4].map((rank) => hpOf("skitter", rank))).toEqual([1, 2, 2, 3, 3]);
+        expect([0, 1, 4].map((rank) => hpOf("carapace", rank))).toEqual([6, 9, 18]);
+        expect(pointsFor("spitter", 2)).toBeGreaterThan(pointsFor("spitter", 0));
+        const world = playing();
+        bystander(world);
+        const { x, y } = world.hero;
+        world.enemies.push(enemyAt("skitter", x + 60, y + HERO.muzzleY - SKITTER.height / 2, 1));
+        world.bolts.push({ x: x + 60, y: y + HERO.muzzleY, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toHaveLength(1);
+        world.bolts.push({ x: x + 60, y: y + HERO.muzzleY, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toEqual([]);
+        expect(world.score).toBe(pointsFor("skitter", 1));
+    });
+
+    it("bursts a killed hatcher into mites", () => {
+        const world = playing();
+        bystander(world);
+        const hatcher = enemyAt("hatcher", 200, 80);
+        hatcher.hp = 1;
+        world.enemies.push(hatcher);
+        world.bolts.push({ x: 202, y: 85, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        const mites = world.enemies.filter((enemy) => enemy.kind === "mite");
+        expect(mites).toHaveLength(HATCHER.burst);
     });
 
     it("kills a skitter with a bolt and scores it", () => {
@@ -169,6 +234,106 @@ describe("world", () => {
         world.globs.push({ x: x + 4, y: y + 4, vx: 0, vy: 0 });
         run(world, noInput(), 5);
         expect(world.hero.pips).toBe(HERO.pips);
+    });
+
+    it("burns everything in the beam's line, through to a husk, while fire is held", () => {
+        const world = playing();
+        bystander(world);
+        world.pickups.push({ kind: "beam", x: world.hero.x, y: world.hero.y });
+        step(world, noInput(), DT);
+        expect(world.hero.special?.kind).toBe("beam");
+        const line = world.hero.y + HERO.muzzleY - SKITTER.height / 2;
+        world.enemies.push(enemyAt("skitter", 120, line), enemyAt("skitter", 260, line));
+        world.husks.push({ size: "large", x: 200, y: line - 4 });
+        const box = beamBox(world.hero, world.husks);
+        expect(box.x + box.width).toBe(200);
+        world.hero.cooldown = 1;
+        world.globs.push({ x: 150, y: world.hero.y + HERO.muzzleY - 1, vx: 0, vy: 0 });
+        step(world, held({ fire: true }), DT);
+        expect(world.enemies).toHaveLength(1);
+        expect(world.enemies[0]?.x).toBeGreaterThan(200);
+        expect(world.globs).toEqual([]);
+        expect(world.bolts).toEqual([]);
+        run(world, noInput(), Math.ceil(BEAM.time / DT));
+        expect(world.hero.special).toBeNull();
+    });
+
+    it("launches a limited number of homing rockets, only with something to hit", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.special = { kind: "rockets", left: 2, cooldown: 0, firing: false };
+        run(world, held({ fire: true }), 30);
+        expect(world.rockets).toEqual([]);
+        expect(world.hero.special?.left).toBe(2);
+        world.enemies.push(enemyAt("carapace", 200, 20), enemyAt("carapace", 214, 20));
+        run(world, held({ fire: true }), Math.ceil((ROCKET.cooldown * 2) / DT));
+        expect(world.hero.special).toBeNull();
+        run(world, noInput(), 120);
+        expect(world.rockets).toEqual([]);
+        expect(world.enemies.filter((enemy) => enemy.kind === "carapace")).toEqual([]);
+    });
+
+    it("stops shots on husks, which nothing breaks and which hurt to touch", () => {
+        const world = playing();
+        bystander(world);
+        const husk = { size: "small" as const, x: 150, y: 60 };
+        world.husks.push(husk);
+        world.bolts.push({ x: 140, y: 63, vx: 300, vy: 0 });
+        world.globs.push({ x: 166, y: 63, vx: -GLOB.speed, vy: 0 });
+        run(world, noInput(), 10);
+        expect([world.bolts, world.globs]).toEqual([[], []]);
+        expect(world.husks).toHaveLength(1);
+        expect(husk.x).toBeLessThan(150);
+        world.hero.x = husk.x;
+        world.hero.y = husk.y;
+        step(world, noInput(), DT);
+        expect(world.hero.pips).toBe(HERO.pips - 1);
+        run(world, noInput(), Math.ceil((150 + HUSK.small.width) / HUSK.speed / DT) + 1);
+        expect(world.husks).toEqual([]);
+    });
+
+    it("brings husks with the waves only from level 3", () => {
+        for (const level of [1, 2, 3]) {
+            const world = playing();
+            world.level = level;
+            step(world, noInput(), DT);
+            expect(world.husks.length > 0, String(level)).toBe(level >= HUSK.from);
+        }
+    });
+
+    it("brings mists from level 4, which hurt and stop nothing as they drift by", () => {
+        for (const level of [3, 4]) {
+            const world = playing();
+            world.level = level;
+            step(world, noInput(), DT);
+            expect(world.mists.length > 0, String(level)).toBe(level >= MIST.from);
+        }
+        const world = playing();
+        bystander(world);
+        const mist = { size: "large" as const, x: 100, y: 40 };
+        world.mists.push(mist);
+        world.hero.x = 110;
+        world.hero.y = 50;
+        world.enemies.push(enemyAt("carapace", 150, 60));
+        world.bolts.push({ x: 120, y: 66, vx: 300, vy: 0 });
+        step(world, noInput(), DT);
+        expect(world.hero.pips).toBe(HERO.pips);
+        expect(world.enemies[0]?.hp).toBe(hpOf("carapace", 0));
+        run(world, noInput(), 10);
+        expect(world.enemies[0]?.hp).toBeLessThan(hpOf("carapace", 0));
+        expect(mist.x).toBeLessThan(100);
+        run(world, noInput(), Math.ceil((100 + MIST.large.width) / MIST.speed / DT) + 1);
+        expect(world.mists).toEqual([]);
+    });
+
+    it("drops fewer power-ups in higher levels", () => {
+        const kills = [1, 2, 3, 5, 8].map((level) => dropChance(level, 1));
+        expect(kills).toEqual([...kills].sort((a, b) => b - a));
+        expect(kills[0]).toBe(PICKUP.dropChance);
+        const clears = [1, 2, 3, 5, 8].map(clearChance);
+        expect(clears[0]).toBe(1);
+        expect(clears).toEqual([...clears].sort((a, b) => b - a));
+        expect(clears.at(-1)).toBeGreaterThan(0);
     });
 
     it("ends the run at 0 pips", () => {
@@ -235,22 +400,46 @@ describe("world", () => {
         expect(world.boss?.hp).toBe(BOSS.hpPerLevel);
     });
 
-    it("clears the level when the boss is beaten and starts the next", () => {
+    it("clears the level when the boss is beaten and starts the next, with full pips", () => {
         const world = playing();
         const boss = bossIn(world);
         boss.hp = 1;
-        world.hero.pips = 2;
+        world.hero.pips = 1;
         world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
         step(world, noInput(), DT);
         expect(world.boss).toBeNull();
         expect(world.score).toBe(BOSS.pointsPerLevel);
         expect(world.level).toBe(2);
         expect(world.phase).toBe("banner");
-        expect(world.hero.pips).toBe(2 + LEVEL.heal);
+        expect(world.hero.pips).toBe(HERO.pips);
         run(world, noInput(), Math.ceil(LEVEL.banner / DT) + 1);
         expect(world.phase).toBe("playing");
         expect(world.wave).toBe(0);
         expect(world.queue.length).toBeGreaterThan(0);
+    });
+
+    it("brings the press into boss fights from level 3, pushing the hero, gone with the boss", () => {
+        for (const level of [2, 3]) {
+            const world = playing();
+            world.level = level;
+            bossIn(world);
+            expect(world.press !== null, String(level)).toBe(level >= PRESS.from);
+        }
+        const world = playing();
+        world.level = PRESS.from;
+        const boss = bossIn(world);
+        world.hero.x = 0;
+        boss.hp = 1e6;
+        world.hero.shield = 1e6;
+        run(world, noInput(), Math.round(PRESS.period / 2 / DT));
+        const edge = pressEdge(world.press);
+        expect(edge).toBeGreaterThan(SCREEN.width * PRESS.reach * 0.9);
+        expect(world.hero.x).toBe(edge);
+        run(world, held({ left: true }), 10);
+        expect(world.hero.x).toBeGreaterThanOrEqual(pressEdge(world.press));
+        boss.hp = 0;
+        step(world, noInput(), DT);
+        expect(world.press).toBeNull();
     });
 
     it("shows victory after level 3's boss, and Enter carries on", () => {

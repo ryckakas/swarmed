@@ -125,7 +125,8 @@ describe("the run kept between app runs", () => {
         expect(readRun(saved)).not.toBeNull();
         const hero = world.hero as Record<string, unknown>;
         const broken: unknown[] = [
-            { ...saved, version: 2 },
+            { ...saved, version: 1 },
+            { ...saved, version: 3 },
             { world },
             { ...saved, world: null },
             { ...saved, world: [] },
@@ -142,6 +143,9 @@ describe("the run kept between app runs", () => {
             { ...saved, world: { ...world, boss: { x: 1 } } },
             { ...saved, world: { ...world, hero: { ...hero, pips: undefined } } },
             { ...saved, world: { ...world, hero: { ...hero, tier: 1.5 } } },
+            { ...saved, world: { ...world, hero: { ...hero, special: { kind: "laser" } } } },
+            { ...saved, world: { ...world, husks: [{ x: 1, y: 2, size: "huge" }] } },
+            { ...saved, world: { ...world, press: { time: 1 } } },
         ];
         for (const value of broken) {
             expect(readRun(value), JSON.stringify(value).slice(0, 80)).toBeNull();
