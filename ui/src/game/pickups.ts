@@ -1,28 +1,60 @@
 /**
  * Power-ups: when they drop and what they give.
  *
- * A kill drops one about one time in sixteen, and every cleared wave drops one where its last
- * enemy fell, so a run never goes long without help. Heal gives two pips, up to five; Weapon
- * raises the tier, and scores instead once it is at the top; Shield blocks every hit for 6 s.
+ * Drops grow scarcer level on level. A kill drops one at the level's chance (`dropChance`) times
+ * its kind's `drop`, so the many drop seldom and the tough more often; a cleared wave drops one
+ * where its last enemy fell, for sure on level 1 and less likely each level on (`clearDrops`).
+ *
+ * Heal gives two pips, up to five; Weapon raises the tier, and scores instead once it is at the
+ * top; Shield blocks every hit for 6 s; Speed makes the hero faster for 8 s. The super weapons
+ * last a while or a number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking
+ * one fills it, and puts away the other.
  */
 
 import { type Rng, random } from "./rng";
-import { HERO, PICKUP } from "./tuning";
-import type { Hero, PickupKind } from "./types";
+import { BEAM, HERO, PICKUP, ROCKET } from "./tuning";
+import type { Hero, PickupKind, SuperKind } from "./types";
 import { TOP_TIER } from "./weapons";
 
-/** Whether a kill drops a power-up. */
-export function drops(rng: Rng): boolean {
-    return random(rng) < PICKUP.dropChance;
+/** The power-ups, in the order their weights are read. */
+const KINDS: readonly PickupKind[] = ["heal", "weapon", "shield", "speed", "beam", "rockets"];
+
+/** What a super weapon holds when taken: seconds of the beam, or rockets. */
+const FULL: Readonly<Record<SuperKind, number>> = { beam: BEAM.time, rockets: ROCKET.count };
+
+/** The chance a kill of `drop` (its kind's) drops a power-up on `level`. */
+export function dropChance(level: number, drop: number): number {
+    const chance = PICKUP.dropChance * PICKUP.dropFalloff ** (level - 1);
+    return Math.max(PICKUP.dropLeast, chance) * drop;
 }
 
-/** Which power-up drops. */
+/** Whether a kill of `drop` (its kind's) on `level` drops a power-up. */
+export function drops(rng: Rng, level: number, drop: number): boolean {
+    return random(rng) < dropChance(level, drop);
+}
+
+/** The chance a cleared wave on `level` drops a power-up. */
+export function clearChance(level: number): number {
+    return Math.max(PICKUP.clearLeast, 1 - PICKUP.clearFalloff * (level - 1));
+}
+
+/** Whether a cleared wave on `level` drops a power-up. */
+export function clearDrops(rng: Rng, level: number): boolean {
+    return random(rng) < clearChance(level);
+}
+
+/** Which power-up drops, by `PICKUP.weights`. */
 export function dropKind(rng: Rng): PickupKind {
-    const draw = random(rng);
-    if (draw < PICKUP.healWeight) {
-        return "heal";
+    const weights = PICKUP.weights;
+    const total = KINDS.reduce((sum, kind) => sum + weights[kind], 0);
+    let draw = random(rng) * total;
+    for (const kind of KINDS) {
+        draw -= weights[kind];
+        if (draw < 0) {
+            return kind;
+        }
     }
-    return draw < PICKUP.healWeight + PICKUP.weaponWeight ? "weapon" : "shield";
+    return "heal";
 }
 
 /** Gives the hero what `kind` gives; returns the points it scores. */
@@ -40,7 +72,16 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
         case "shield":
             hero.shield = PICKUP.shield;
             return 0;
+        case "speed":
+            hero.boost = PICKUP.boost;
+            return 0;
         default:
+            hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
             return 0;
     }
+}
+
+/** How much of a super weapon is left, from 1 when taken to 0. */
+export function specialShare(kind: SuperKind, left: number): number {
+    return Math.max(0, Math.min(1, left / FULL[kind]));
 }

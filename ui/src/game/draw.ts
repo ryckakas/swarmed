@@ -5,14 +5,38 @@
  * the same picture every time and the stars stand still with it. The game has its own night sky
  * whatever the app's theme, as a game screen does; the mascot strip (`intro.ts`) is clear instead,
  * and sits on the app's own background.
+ *
+ * Each of the swarm is drawn in its resilience rank's colours (`sprites.ts`). Mists are drawn over
+ * the swarm, hiding it, and under everything else: husks and power-ups show through them, as the
+ * swarm passes behind a husk. A dart about to come (a stinger telling, the Brood Mother winding up
+ * a charge) draws a dashed red line along its way, over any mist, so the hero sees where. The HUD
+ * shows a super weapon and a speed boost as their power-up's picture beside a bar of what is left
+ * of them.
  */
 
+import { rankOf, sizeOf, telling } from "./enemies";
 import { type Align, GLYPH, writeText } from "./font";
+import { pressEdge } from "./hazards";
+import { specialShare } from "./pickups";
 import { random, seeded } from "./rng";
-import { type Art, PALETTE, type SpriteName } from "./sprites";
+import { type Art, PALETTE, type SpriteName, sheetOf } from "./sprites";
+import { beamBox } from "./supers";
 import { scoreText, TEXT } from "./text";
-import { ANIMATION, BURST, HERO, HUD, LAYOUT, SCREEN, STARS, WAVE } from "./tuning";
-import type { Burst, BurstKind, Enemy, Hero, World } from "./types";
+import {
+    ANIMATION,
+    BEAM,
+    BOSS,
+    BURST,
+    HERO,
+    HUD,
+    LAYOUT,
+    PICKUP,
+    PRESS,
+    SCREEN,
+    STARS,
+    WAVE,
+} from "./tuning";
+import type { Burst, BurstKind, Enemy, Hero, Husk, World } from "./types";
 import { TOP_TIER } from "./weapons";
 
 const COLOUR = {
@@ -29,6 +53,9 @@ const COLOUR = {
     shield: PALETTE.t ?? "#00ffff",
     flame: PALETTE.o ?? "#ff8800",
     bar: PALETTE.s ?? "#888888",
+    speed: PALETTE.b ?? "#4fc3f7",
+    press: "#1b2036",
+    pressEdge: "#2c3352",
 } as const;
 
 const BURST_COLOURS: Readonly<Record<BurstKind, readonly string[]>> = {
@@ -36,6 +63,18 @@ const BURST_COLOURS: Readonly<Record<BurstKind, readonly string[]>> = {
     acid: [COLOUR.text, PALETTE.G ?? COLOUR.text, PALETTE.D ?? COLOUR.text],
     hero: [COLOUR.text, COLOUR.danger, COLOUR.flame],
     boss: [COLOUR.text, COLOUR.accent, PALETTE.l ?? COLOUR.text, PALETTE.G ?? COLOUR.text],
+    blast: [COLOUR.text, COLOUR.accent, COLOUR.flame, COLOUR.danger],
+    spark: [COLOUR.text, PALETTE.g ?? COLOUR.text],
+};
+
+/** How far each kind of burst flies out. */
+const BURST_REACH: Readonly<Record<BurstKind, number>> = {
+    swarm: BURST.reach,
+    acid: BURST.reach,
+    hero: BURST.reach,
+    boss: BURST.bossReach,
+    blast: BURST.blastReach,
+    spark: BURST.sparkReach,
 };
 
 interface Star {
@@ -80,42 +119,132 @@ function drawSky(context: CanvasRenderingContext2D, time: number): void {
 }
 
 function drawScene(context: CanvasRenderingContext2D, world: World, art: Art): void {
+    drawPress(context, world);
+    for (const enemy of world.enemies) {
+        const sheet = enemy.flash > 0 ? art.white : sheetOf(art, enemy.rank);
+        blit(context, sheet[enemySprite(enemy)], enemy.x, enemy.y);
+    }
+    if (world.boss) {
+        const sheet = world.boss.flash > 0 ? art.white : sheetOf(art, rankOf(world.level));
+        blit(context, sheet.broodMother, world.boss.x, world.boss.y);
+    }
+    // Over the swarm, which they hide; under all the hero must see, husks and power-ups too.
+    for (const mist of world.mists) {
+        blit(context, art.plain[mist.size === "large" ? "mistLarge" : "mistSmall"], mist.x, mist.y);
+    }
+    for (const husk of world.husks) {
+        blit(context, art.plain[huskSprite(husk)], husk.x, husk.y);
+    }
     for (const pickup of world.pickups) {
         blit(context, art.plain[pickup.kind], pickup.x, pickup.y);
     }
-    for (const enemy of world.enemies) {
-        const name = enemySprite(enemy);
-        blit(context, (enemy.flash > 0 ? art.white : art.plain)[name], enemy.x, enemy.y);
-    }
-    if (world.boss) {
-        const sheet = world.boss.flash > 0 ? art.white : art.plain;
-        blit(context, sheet.broodMother, world.boss.x, world.boss.y);
-    }
-    for (const glob of world.globs) {
-        blit(context, art.plain.glob, glob.x, glob.y);
-    }
-    for (const bolt of world.bolts) {
-        blit(context, art.plain.bolt, bolt.x, bolt.y);
-    }
+    drawTells(context, world);
+    drawShots(context, world, art);
+    drawBeam(context, world);
     drawHero(context, world.hero, world.time, art);
     for (const burst of world.bursts) {
         drawBurst(context, burst);
     }
 }
 
-/** The sprite an enemy shows now: skitters run on two frames. */
-function enemySprite(enemy: Enemy): SpriteName {
-    if (enemy.kind !== "skitter") {
-        return enemy.kind;
+function drawShots(context: CanvasRenderingContext2D, world: World, art: Art): void {
+    for (const glob of world.globs) {
+        blit(context, art.plain.glob, glob.x, glob.y);
     }
-    return Math.floor(enemy.age * ANIMATION.legs) % 2 === 0 ? "skitterA" : "skitterB";
+    for (const bolt of world.bolts) {
+        blit(context, art.plain.bolt, bolt.x, bolt.y);
+    }
+    for (const rocket of world.rockets) {
+        blit(context, art.plain.rocket, rocket.x, rocket.y);
+    }
 }
 
-/** Draws the hero, blinking while untouchable, with its jet flame, shot flash and shield. */
+function huskSprite(husk: Husk): SpriteName {
+    return husk.size === "large" ? "huskLarge" : "huskSmall";
+}
+
+/** The sprite an enemy shows now: skitters run and mites beat their wings, on two frames. */
+function enemySprite(enemy: Enemy): SpriteName {
+    const first = Math.floor(enemy.age * ANIMATION.legs) % 2 === 0;
+    switch (enemy.kind) {
+        case "skitter":
+            return first ? "skitterA" : "skitterB";
+        case "mite":
+            return first ? "miteA" : "miteB";
+        default:
+            return enemy.kind;
+    }
+}
+
+/** The press: a dark wall from the left edge to its face, the face striped in warning colours. */
+function drawPress(context: CanvasRenderingContext2D, world: World): void {
+    const edge = Math.round(pressEdge(world.press));
+    if (edge <= 0) {
+        return;
+    }
+    const height = SCREEN.height - HUD.height;
+    context.fillStyle = COLOUR.press;
+    context.fillRect(0, HUD.height, edge, height);
+    const face = Math.min(edge, PRESS.face);
+    for (let y = HUD.height; y < SCREEN.height; y += PRESS.stripe) {
+        const odd = Math.floor((y - HUD.height) / PRESS.stripe) % 2 === 1;
+        context.fillStyle = odd ? COLOUR.pressEdge : COLOUR.accent;
+        context.fillRect(edge - face, y, face, Math.min(PRESS.stripe, SCREEN.height - y));
+    }
+}
+
+/** A dashed red line along the way of each dart about to come: a stinger's, the boss's charge. */
+function drawTells(context: CanvasRenderingContext2D, world: World): void {
+    for (const enemy of world.enemies.filter(telling)) {
+        const size = sizeOf(enemy.kind);
+        dashes(context, 0, enemy.x, enemy.y + size.height / 2);
+    }
+    const boss = world.boss;
+    if (boss?.mode === "windup") {
+        dashes(context, pressEdge(world.press), boss.x, boss.y + BOSS.height / 2);
+    }
+}
+
+/** A dashed line at height `y` from `from` to `to`, its dashes still on the ground. */
+function dashes(context: CanvasRenderingContext2D, from: number, to: number, y: number): void {
+    const step = LAYOUT.tellDash + LAYOUT.tellGap;
+    context.fillStyle = COLOUR.danger;
+    for (let x = Math.ceil(from / step) * step; x < to; x += step) {
+        context.fillRect(x, Math.round(y), Math.min(LAYOUT.tellDash, to - x), 1);
+    }
+}
+
+/**
+ * The beam, while it burns: a white core in red, flickering, to where it ends. Only in play: it
+ * burns only there, and `firing` stays as play left it through a banner or the victory screen.
+ */
+function drawBeam(context: CanvasRenderingContext2D, world: World): void {
+    const special = world.hero.special;
+    if (world.phase !== "playing" || special?.kind !== "beam" || !special.firing) {
+        return;
+    }
+    const box = beamBox(world.hero, world.husks);
+    const x = Math.round(box.x);
+    const y = Math.round(box.y);
+    const width = Math.round(box.width);
+    const wide = Math.floor(world.time * ANIMATION.flicker) % 2 === 0;
+    context.fillStyle = COLOUR.danger;
+    context.fillRect(x, wide ? y - 1 : y, width, wide ? BEAM.height + 2 : BEAM.height);
+    context.fillStyle = COLOUR.text;
+    context.fillRect(x, y + Math.floor(BEAM.height / 2), width, 1);
+}
+
+/**
+ * Draws the hero, blinking while untouchable, with its jet flame, shot flash and shield, and
+ * streaks behind it while it is boosted.
+ */
 export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: number, art: Art) {
     const blinkedOut = Math.floor(hero.invulnerable * ANIMATION.blink) % 2 === 1;
     if (hero.invulnerable > 0 && blinkedOut) {
         return;
+    }
+    if (hero.boost > 0) {
+        drawTrail(context, hero, time);
     }
     drawFlame(context, hero.x, hero.y, time);
     blit(context, art.plain.hero, hero.x, hero.y);
@@ -132,6 +261,17 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
             HERO.width + pad * 2 - 1,
             HERO.height + pad * 2 - 1,
         );
+    }
+}
+
+/** Speed streaks behind a boosted hero, flickering in length with `time`. */
+function drawTrail(context: CanvasRenderingContext2D, hero: Hero, time: number): void {
+    const length = HERO.trail + (Math.floor(time * ANIMATION.flicker) % 2) * 2;
+    const left = Math.round(hero.x) - length - 1;
+    const top = Math.round(hero.y);
+    context.fillStyle = COLOUR.speed;
+    for (const row of [3, 8, 12]) {
+        context.fillRect(left, top + row, length, 1);
     }
 }
 
@@ -161,7 +301,7 @@ export function drawBurst(context: CanvasRenderingContext2D, burst: Burst): void
     const progress = burst.age / burst.life;
     const colours = BURST_COLOURS[burst.kind];
     const colour = colours[Math.floor(progress * colours.length)] ?? COLOUR.text;
-    const reach = progress * (burst.kind === "boss" ? BURST.bossReach : BURST.reach);
+    const reach = progress * BURST_REACH[burst.kind];
     const size = LAYOUT.burstSize;
     context.fillStyle = colour;
     for (let piece = 0; piece < BURST.pieces; piece += 1) {
@@ -186,11 +326,38 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
     }
     drawTier(context, world.hero.tier);
     write(context, hudMiddle(world), SCREEN.width / 2, top, COLOUR.muted, "centre");
+    const special = world.hero.special;
+    if (special) {
+        drawTimer(
+            context,
+            art.plain[special.kind],
+            HUD.superX,
+            specialShare(special.kind, special.left),
+        );
+    }
+    if (world.hero.boost > 0) {
+        drawTimer(context, art.plain.speed, HUD.boostX, world.hero.boost / PICKUP.boost);
+    }
     const best = `${TEXT.best} ${scoreText(world.best)}`;
     write(context, best, SCREEN.width - HUD.side, top, COLOUR.muted, "right");
     if (world.boss) {
         drawBossBar(context, world.boss.hp / world.boss.maxHp);
     }
+}
+
+/** A power-up's picture at `x` in the HUD, beside a bar of the `share` of it left. */
+function drawTimer(
+    context: CanvasRenderingContext2D,
+    image: CanvasImageSource,
+    x: number,
+    share: number,
+): void {
+    blit(context, image, x, HUD.iconY);
+    const left = x + PICKUP.width + 2;
+    context.fillStyle = COLOUR.bar;
+    context.fillRect(left, HUD.timerY, HUD.timerBar, HUD.barHeight);
+    context.fillStyle = COLOUR.accent;
+    context.fillRect(left, HUD.timerY, Math.ceil(HUD.timerBar * share), HUD.barHeight);
 }
 
 function drawTier(context: CanvasRenderingContext2D, tier: number): void {

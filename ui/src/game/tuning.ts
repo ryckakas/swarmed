@@ -35,6 +35,11 @@ export const HUD = {
     barWidth: 120,
     barHeight: 3,
     barTop: 12,
+    superX: 200,
+    boostX: 236,
+    timerBar: 20,
+    timerY: 4,
+    iconY: 1,
 } as const;
 
 /** Where the screens put their words and pictures, and how big their titles are. */
@@ -58,18 +63,24 @@ export const LAYOUT = {
     shieldPad: 3,
     stripPad: 4,
     burstSize: 2,
+    tellDash: 3,
+    tellGap: 3,
 } as const;
 
 /** How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs. */
 export const ANIMATION = { blink: 10, flicker: 20, legs: 8 } as const;
 
-/** The hero: size, speed, health pips and how long a hit leaves it untouchable. */
+/**
+ * The hero: size, speed (times `boost` under a speed power-up), health pips and how long a hit
+ * leaves it untouchable. It flies across the whole screen, but for what the press takes.
+ */
 export const HERO = {
     width: 16,
     height: 16,
     speed: 100,
+    boost: 1.6,
+    trail: 6,
     startX: 24,
-    zone: 0.6,
     pips: 5,
     invulnerable: 1.2,
     muzzleX: 15,
@@ -95,9 +106,9 @@ export interface Tier {
 
 /** Weapon tiers 1 to 4: single bolt, twin bolts, 3-way spread, 5-way faster spread. */
 export const TIERS: readonly Tier[] = [
-    { cooldown: 0.24, speed: 260, shots: [{ dy: 0, angle: 0 }] },
+    { cooldown: 0.2, speed: 260, shots: [{ dy: 0, angle: 0 }] },
     {
-        cooldown: 0.22,
+        cooldown: 0.2,
         speed: 260,
         shots: [
             { dy: -3, angle: 0 },
@@ -105,7 +116,7 @@ export const TIERS: readonly Tier[] = [
         ],
     },
     {
-        cooldown: 0.22,
+        cooldown: 0.2,
         speed: 260,
         shots: [
             { dy: 0, angle: -0.2 },
@@ -126,6 +137,27 @@ export const TIERS: readonly Tier[] = [
     },
 ];
 
+/*
+ * Every kind of the swarm has a `group`, the most of it that enter together, and a `drop`, what a
+ * kill of it multiplies the level's drop chance by: the many drop seldom, the tough more often.
+ */
+
+/**
+ * Mite: the swarm's least, tiny, buzzing in clouds and homing a little; gone on what it touches.
+ */
+export const MITE = {
+    width: 6,
+    height: 5,
+    hp: 1,
+    points: 5,
+    speed: 62,
+    homing: 8,
+    sineAmplitude: 5,
+    sineSpeed: 7,
+    group: 12,
+    drop: 0.3,
+} as const;
+
 /** Skitter: small, fast, homes a little on the hero's height. */
 export const SKITTER = {
     width: 8,
@@ -136,6 +168,8 @@ export const SKITTER = {
     homing: 28,
     sineAmplitude: 14,
     sineSpeed: 3,
+    group: 6,
+    drop: 0.6,
 } as const;
 
 /** Spitter: flies in to a spot at the right, hovers on a sine path and spits acid. */
@@ -149,7 +183,9 @@ export const SPITTER = {
     hoverMax: 0.86,
     sineAmplitude: 22,
     sineSpeed: 1.6,
-    spitEvery: 2,
+    spitEvery: 2.4,
+    group: 4,
+    drop: 1.5,
 } as const;
 
 /** Carapace: slow and armoured, from level 2. */
@@ -161,7 +197,77 @@ export const CARAPACE = {
     speed: 20,
     sineAmplitude: 8,
     sineSpeed: 1,
+    group: 3,
+    drop: 2.5,
 } as const;
+
+/**
+ * Stinger, from level 3: flies in to a spot at the right, lines up on the hero's height for `aim`
+ * seconds (and up to `aimJitter` more), holds still for the last `tell` of it, then darts across
+ * the whole screen; gone on what it touches.
+ */
+export const STINGER = {
+    width: 12,
+    height: 8,
+    hp: 3,
+    points: 40,
+    speed: 60,
+    hoverMin: 0.7,
+    hoverMax: 0.92,
+    aim: 1.4,
+    aimJitter: 0.6,
+    tell: 0.45,
+    track: 40,
+    dashSpeed: 230,
+    group: 3,
+    drop: 1.5,
+} as const;
+
+/**
+ * Hatcher, from level 4: an egg sac drifting slowly across, hatching `hatch` mites every
+ * `hatchEvery` seconds once on screen and bursting into `burst` more when killed.
+ */
+export const HATCHER = {
+    width: 14,
+    height: 14,
+    hp: 8,
+    points: 80,
+    speed: 14,
+    sineAmplitude: 10,
+    sineSpeed: 0.8,
+    hatchEvery: 3.2,
+    hatch: 2,
+    burst: 4,
+    spread: 6,
+    group: 2,
+    drop: 2.5,
+} as const;
+
+/**
+ * Husks, from level 3: the empty shells of old hives, drifting slowly across. Nothing breaks them:
+ * they stop bolts, rockets, the beam and acid alike, and touching one costs a pip. A wave of level
+ * `from` brings one, and one more every other wave and every level on, up to `most`, the first
+ * `lead` past the right edge and each next `gap` further, so they come in one by one.
+ */
+export const HUSK = {
+    from: 3,
+    most: 4,
+    speed: 16,
+    lead: 40,
+    gap: 90,
+    largeShare: 0.4,
+    margin: 4,
+    small: { width: 12, height: 10 },
+    large: { width: 20, height: 16 },
+} as const;
+
+/**
+ * Resilience: a unit of rank `r` has its kind's health and `hpGrowth` of it more per rank, rounded.
+ * A level's units are of rank `level − 1`, up to `top`, and from a level's second wave a share of
+ * each wave, `promotePerWave` more each wave, comes one rank up. The rank is the unit's colour
+ * (`sprites.ts`), the boss's too.
+ */
+export const RANK = { top: 4, hpGrowth: 0.5, promotePerWave: 0.12 } as const;
 
 /** The acid globs the swarm spits. */
 export const GLOB = { width: 4, height: 4, speed: 80 } as const;
@@ -184,61 +290,160 @@ export const BOSS = {
     fanSpread: 1.2,
     brood: 3,
     broodSpacing: 12,
-    chargeFrom: 3,
-    chargeSpeed: 170,
-    chargeReach: 120,
-    returnSpeed: 70,
+    chargeFrom: 2,
+    windup: 0.6,
+    windupReach: 10,
+    aimSpeed: 110,
+    chargeSpeed: 150,
+    chargePerLevel: 0.15,
+    chargeMost: 1.9,
+    chargeTo: 0,
+    returnSpeed: 90,
     angerAt: [0.66, 0.33],
     anger: [1, 1.4, 1.8],
 } as const;
 
-/** Power-ups: drop chance, drift, and what each gives. */
+/**
+ * Power-ups: drop chances, drift, what each gives and how often each drops.
+ *
+ * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
+ * level on, never under `dropLeast`. A cleared wave drops one for sure on level 1, `clearFalloff`
+ * less likely each level on, never under `clearLeast`. `weights` share out what drops.
+ */
 export const PICKUP = {
     width: 8,
     height: 8,
     speed: 30,
-    dropChance: 0.06,
+    dropChance: 0.04,
+    dropFalloff: 0.7,
+    dropLeast: 0.008,
+    clearFalloff: 0.15,
+    clearLeast: 0.35,
     heal: 2,
     shield: 6,
+    boost: 8,
     maxedPoints: 250,
-    healWeight: 0.4,
-    weaponWeight: 0.4,
+    weights: { heal: 0.3, weapon: 0.28, shield: 0.12, speed: 0.1, beam: 0.1, rockets: 0.1 },
 } as const;
 
-/** Waves: size by `base + perWave·wave + perLevel·(level−1)`, released in timed groups. */
+/**
+ * The beam, a super weapon of `time` seconds: while fire is held it takes the volley's place and
+ * burns everything in its line to the right edge, `damage` every `tick`, acid globs too.
+ */
+export const BEAM = { time: 7, tick: 0.05, damage: 1, height: 3 } as const;
+
+/**
+ * The rockets, a super weapon of `count` shots: while fire is held one leaves beside the volley
+ * every `cooldown`, when there is something to hit, homes on the nearest of the swarm and bursts
+ * on what it touches, hurting all within `blast`.
+ */
+export const ROCKET = {
+    count: 14,
+    cooldown: 0.35,
+    width: 6,
+    height: 3,
+    speed: 150,
+    turn: 5,
+    damage: 3,
+    bossDamage: 8,
+    blast: 18,
+} as const;
+
+/**
+ * Mists, from level 4: banks of fog drifting across, which hide the swarm. Nothing in them is
+ * harmed and nothing stops in them: the hero, the swarm and every shot pass through. But the swarm
+ * is drawn under them, so what waits inside cannot be seen; husks, power-ups, the hero, shots,
+ * bursts and the marks of a dart about to come show over them. They come as husks do: one a wave
+ * at level `from`, one more every other wave and every level on, up to `most`, one behind another.
+ */
+export const MIST = {
+    from: 4,
+    most: 3,
+    speed: 20,
+    lead: 60,
+    gap: 130,
+    largeShare: 0.5,
+    margin: 0,
+    small: { width: 56, height: 36 },
+    large: { width: 84, height: 52 },
+} as const;
+
+/**
+ * The press, in boss fights from level `from`: a wall that comes in from the back (the left edge)
+ * and keeps moving back and forth, every `period` seconds, out to `reach` of the screen's width
+ * and `perLevel` more each level on, up to `most`. It pushes the hero before it, and the Brood
+ * Mother's charge stops at it, so there is less room to dodge. `face` and `stripe` are its look.
+ */
+export const PRESS = {
+    from: 3,
+    reach: 0.3,
+    perLevel: 0.05,
+    most: 0.45,
+    period: 6,
+    face: 3,
+    stripe: 4,
+} as const;
+
+/** Waves: size by `base + perWaveSize·wave + perLevelSize·(level−1)`, released in timed groups. */
 export const WAVE = {
     perLevel: 4,
-    base: 6,
-    perWaveSize: 3,
-    perLevelSize: 4,
-    groupSize: 5,
-    groupGap: 1.6,
+    base: 12,
+    perWaveSize: 5,
+    perLevelSize: 6,
+    groupGap: 1.1,
     firstGap: 1,
     spacing: 14,
     vDepth: 10,
     vSpread: 12,
     sinePhase: 0.8,
+    cloudDepth: 36,
+    cloudHeight: 44,
     enterX: 8,
     margin: 8,
 } as const;
 
-/** The kind mix by level and wave: shares of a wave's size. */
+/**
+ * A tough kind's share of a wave: from level `from`, growing by level and by wave, up to `most`.
+ */
+export interface Share {
+    readonly from: number;
+    readonly base: number;
+    readonly perLevel: number;
+    readonly perWave: number;
+    readonly most: number;
+}
+
+/**
+ * The kind mix by level and wave. The tough kinds take their shares of a wave's size; the many,
+ * mites and skitters, take the rest, `mites` of it mites. Quantity over quality: the tough kinds
+ * together never take more than two in five.
+ */
 export const MIX = {
-    spitterBase: 0.12,
-    spitterPerLevel: 0.04,
-    spitterPerWave: 0.03,
-    spitterMax: 0.4,
-    carapaceFrom: 2,
-    carapacePerLevel: 0.08,
-    carapacePerWave: 0.02,
-    carapaceMax: 0.3,
+    mites: 0.45,
+    spitter: { from: 1, base: 0.08, perLevel: 0.02, perWave: 0.02, most: 0.14 },
+    carapace: { from: 2, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.1 },
+    stinger: { from: 3, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.08 },
+    hatcher: { from: 4, base: 0.03, perLevel: 0.01, perWave: 0.01, most: 0.06 },
+} as const satisfies { mites: number } & Record<string, number | Share>;
+
+/**
+ * Between levels: the banner's time and the level whose boss wins. Each level starts with full
+ * pips.
+ */
+export const LEVEL = { banner: 2.2, victoryAfter: 3 } as const;
+
+/** A kill's burst of pixels, a boss's, a rocket's and a shot's spark on a husk. */
+export const BURST = {
+    life: 0.35,
+    bossLife: 0.8,
+    blastLife: 0.45,
+    sparkLife: 0.15,
+    pieces: 8,
+    reach: 10,
+    bossReach: 30,
+    blastReach: ROCKET.blast,
+    sparkReach: 3,
 } as const;
-
-/** Between levels: the banner's time, the pips it gives and the level whose boss wins. */
-export const LEVEL = { banner: 2.2, heal: 2, victoryAfter: 3 } as const;
-
-/** A kill's burst of pixels. */
-export const BURST = { life: 0.35, bossLife: 0.8, pieces: 8, reach: 10, bossReach: 30 } as const;
 
 /** The scrolling stars behind the play. */
 export const STARS = { count: 48, slowest: 6, fastest: 30, seed: 635, bright: 0.25 } as const;

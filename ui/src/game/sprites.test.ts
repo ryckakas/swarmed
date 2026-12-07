@@ -1,19 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { FONT, GLYPH, hasGlyph, textWidth } from "./font";
-import { CLEAR, PALETTE, SPRITES, sizeOfSprite } from "./sprites";
+import {
+    BODY,
+    CLEAR,
+    PALETTE,
+    RANK_COLOURS,
+    rankPalette,
+    recolour,
+    SPRITES,
+    sizeOfSprite,
+} from "./sprites";
 import { NUMBER_CHARACTERS, scoreText, TEXT } from "./text";
 import {
     BOLT,
     BOSS,
     CARAPACE,
     GLOB,
+    HATCHER,
     HERO,
+    HUSK,
     LAYOUT,
     MASCOT,
+    MIST,
+    MITE,
     PICKUP,
+    RANK,
+    ROCKET,
     SCREEN,
     SKITTER,
     SPITTER,
+    STINGER,
 } from "./tuning";
 
 describe("sprites", () => {
@@ -34,21 +50,57 @@ describe("sprites", () => {
     it("are the sizes the game plays them at", () => {
         const expected = {
             hero: HERO,
+            miteA: MITE,
+            miteB: MITE,
             skitterA: SKITTER,
             skitterB: SKITTER,
             spitter: SPITTER,
             carapace: CARAPACE,
+            stinger: STINGER,
+            hatcher: HATCHER,
             broodMother: BOSS,
+            huskSmall: HUSK.small,
+            huskLarge: HUSK.large,
+            mistSmall: MIST.small,
+            mistLarge: MIST.large,
             glob: GLOB,
             bolt: BOLT,
+            rocket: ROCKET,
             heal: PICKUP,
             weapon: PICKUP,
             shield: PICKUP,
+            speed: PICKUP,
+            beam: PICKUP,
+            rockets: PICKUP,
         } as const;
         for (const [name, size] of Object.entries(expected)) {
             const sprite = SPRITES[name as keyof typeof expected];
             expect(sizeOfSprite(sprite), name).toEqual({ width: size.width, height: size.height });
         }
+    });
+});
+
+describe("rank colours", () => {
+    it("are one for each rank, the first the kinds' own", () => {
+        expect(RANK_COLOURS).toHaveLength(RANK.top + 1);
+        expect(RANK_COLOURS[0]).toBeNull();
+        expect(rankPalette(0)).toBe(PALETTE);
+    });
+
+    it("repaint only a body, each rank in colours of its own", () => {
+        const palettes = RANK_COLOURS.map((_, rank) => rankPalette(rank));
+        for (const name of Object.keys(PALETTE)) {
+            const colours = new Set(palettes.map((palette) => palette[name]));
+            expect(colours.size, name).toBe(BODY.includes(name) ? palettes.length : 1);
+        }
+    });
+
+    it("keep a colour's lightness in the rank's hue", () => {
+        expect(recolour("#ffffff", { hue: 0, saturation: 1 })).toBe("#ffffff");
+        expect(recolour("#000000", { hue: 120, saturation: 1 })).toBe("#000000");
+        expect(recolour("#808080", { hue: 0, saturation: 1 })).toBe("#ff0101");
+        expect(recolour("#ff0000", { hue: 120, saturation: 1 })).toBe("#00ff00");
+        expect(recolour("#ff0000", { hue: 240, saturation: 0 })).toBe("#808080");
     });
 });
 

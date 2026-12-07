@@ -208,9 +208,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [The custom layout](configuration.md#the-custom-layout) and
   [Your own stylesheet](configuration.md#your-own-stylesheet).
 - **Swarmed, the game.** With swarm words, a pixel trooper over New task's heading fights off a
-  few swarmers each time it opens. Click it to play: a sideways shooter of waves, power-ups and a
-  boss each level, with arrows or WASD to move, Space to fire and P to pause. It pauses by itself
-  when you fold it, type in the box or leave New task, and goes on only when you say so.
+  few swarmers each time it opens. Click it to play: a sideways shooter of swarming waves,
+  power-ups and super weapons, and a boss each level, with obstacles, mist and a closing press in
+  later levels, and the swarm's colour showing how tough it has grown. Arrows or WASD move, Space
+  fires and P pauses. It pauses by itself when you fold it, type in the box or leave New task,
+  and goes on only when you say so.
 - **Your own setup.** The terminal and the status line, buttons that send a prompt or run a
   command, saved prompts (after a `/`, and as chips under New task's box, the first few in the
   order you keep them in, each by a label of your own or its name), rules for every agent,

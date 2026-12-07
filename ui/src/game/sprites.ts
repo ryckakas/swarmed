@@ -2,10 +2,16 @@
  * The game's pixel art, as rows of characters and one palette, baked to canvases once.
  *
  * Each character of a row is one pixel, named in `PALETTE`; `.` is clear. Art in code means no
- * image files and nothing the window's policy could refuse. The Brood Mother is too large to draw
- * by hand pixel by pixel, so `broodMother()` paints her from shapes into the same rows, then
- * outlines her as the others are. The places in her shapes are art, as the rows are, so they
- * stay here and not in `tuning.ts`, which holds what plays.
+ * image files and nothing the window's policy could refuse. The Brood Mother, the husks and the
+ * mists are too large or too many to draw by hand pixel by pixel, so `broodMother()`, `husk()` and
+ * `mist()` paint them from shapes into the same rows, and outline the first two as the others are;
+ * a mist has no outline, only a dithered rim. The places in their shapes are art, as the rows are,
+ * so they stay here and not in `tuning.ts`, which holds what plays.
+ *
+ * A unit's resilience rank is its colour: rank 0 shows its kind's own, and each rank up repaints
+ * its body (`BODY`), keeping each pixel's lightness, in the rank's colour (`RANK_COLOURS`): blue,
+ * gold, red, then magenta. Outlines, eyes and teeth keep theirs, so every kind still reads as
+ * itself. Each rank is baked once, as a sheet of its own.
  *
  * All the art is original: a trooper with a jet pack, and a swarm in the app's brood words.
  */
@@ -28,7 +34,32 @@ export const PALETTE: Readonly<Record<string, string>> = {
     t: "#5ce1e6",
     c: "#7a4e34",
     C: "#c78b5a",
+    a: "#e8a33c",
+    A: "#9c5d1a",
+    f: "#2b3354",
+    F: "#3b4570",
 };
+
+/** The palette characters a rank repaints: a unit's body, never its outline, eyes or teeth. */
+export const BODY = "mlpGDcCaA";
+
+/** A rank's colour: the hue (degrees) and saturation (0 to 1) its body is repainted in. */
+export interface RankColour {
+    readonly hue: number;
+    readonly saturation: number;
+}
+
+/**
+ * Each resilience rank's colour, from rank 0, the kinds' own: blue, gold, red, then magenta. None
+ * is grey, which is the husks' alone, so an obstacle never reads as one of the swarm.
+ */
+export const RANK_COLOURS: readonly (RankColour | null)[] = [
+    null,
+    { hue: 210, saturation: 0.72 },
+    { hue: 44, saturation: 0.92 },
+    { hue: 356, saturation: 0.8 },
+    { hue: 318, saturation: 0.85 },
+];
 
 /** The character for a clear pixel. */
 export const CLEAR = ".";
@@ -68,6 +99,38 @@ const SKITTER_A: Sprite = [
 
 const SKITTER_B: Sprite = [...SKITTER_A.slice(0, 6), ".k.k.k.k", "k.k.k.k."];
 
+const MITE_A: Sprite = ["..gg..", ".kllk.", "kwmmlk", ".kmmk.", "..kk.."];
+
+const MITE_B: Sprite = ["......", ".kllk.", "kwmmlk", ".kmmk.", "..gg.."];
+
+const STINGER: Sprite = [
+    "......gg.gg.",
+    ".......ggg..",
+    "...kkkkkkkk.",
+    "..kraaAaAaAk",
+    "wwkaaaAaAaAk",
+    "..kkaaAaAaAk",
+    "...kkkkkkkk.",
+    "....k.k.k...",
+];
+
+const HATCHER: Sprite = [
+    "....kkkkkk....",
+    "..kkmmmmmmkk..",
+    ".kmmllmmmmmmk.",
+    ".kmlllmmGmmmk.",
+    "kmmllmmGGGmmmk",
+    "kmmlmmmmGmmGmk",
+    "kmGmmmmmmmGGGk",
+    "kGGGmmGmmmmGmk",
+    "kmGmmGGGmmmmmk",
+    "kmmmmmGmmmGmmk",
+    ".kmmmmmmmGGGk.",
+    ".kpmmmmmmmGpk.",
+    "..kkppmmppkk..",
+    "....kkkkkk....",
+];
+
 const SPITTER: Sprite = [
     "....kkkk....",
     "..kkGGGGkk..",
@@ -102,6 +165,8 @@ const GLOB: Sprite = [".GG.", "GwGG", "GGGD", ".DD."];
 
 const BOLT: Sprite = ["oyyyyw", "oyyyyw"];
 
+const ROCKET: Sprite = [".gggr.", "ogggrr", ".gggr."];
+
 const HEAL: Sprite = [
     ".kkkkkk.",
     "kwwrrwwk",
@@ -135,23 +200,81 @@ const SHIELD: Sprite = [
     "...kk...",
 ];
 
+const SPEED: Sprite = [
+    ".kkkkkk.",
+    "kwoowook",
+    "kowoowok",
+    "koowoowk",
+    "koowoowk",
+    "kowoowok",
+    "kwoowook",
+    ".kkkkkk.",
+];
+
+const BEAM: Sprite = [
+    ".kkkkkk.",
+    "kssssssk",
+    "kssssssk",
+    "krrrrrrk",
+    "kwwwwwwk",
+    "krrrrrrk",
+    "kssssssk",
+    ".kkkkkk.",
+];
+
+const ROCKETS: Sprite = [
+    ".kkkkkk.",
+    "kssssssk",
+    "kssssssk",
+    "ksgggrsk",
+    "kogggrrk",
+    "ksgggrsk",
+    "kssssssk",
+    ".kkkkkk.",
+];
+
 const PIP: Sprite = ["rr.rr", "rrrrr", ".rrr.", "..r.."];
 
 const PIP_EMPTY: Sprite = PIP.map((row) => row.replaceAll("r", "s"));
 
+/**
+ * A mist's puffs (`mist()`), declared before the sprites are painted: centre and radii, as shares
+ * of its width and height.
+ */
+const PUFFS = [
+    [0.28, 0.6, 0.28, 0.38],
+    [0.52, 0.42, 0.32, 0.4],
+    [0.76, 0.6, 0.24, 0.36],
+] as const;
+
+/** Where a mist's dithered rim begins, by depth into its nearest puff. */
+const MIST_RIM = 0.72;
+
 /** Every sprite, by name. */
 export const SPRITES = {
     hero: HERO,
+    miteA: MITE_A,
+    miteB: MITE_B,
     skitterA: SKITTER_A,
     skitterB: SKITTER_B,
     spitter: SPITTER,
     carapace: CARAPACE,
+    stinger: STINGER,
+    hatcher: HATCHER,
     broodMother: broodMother(),
+    huskSmall: husk(12, 10),
+    huskLarge: husk(20, 16),
+    mistSmall: mist(56, 36),
+    mistLarge: mist(84, 52),
     glob: GLOB,
     bolt: BOLT,
+    rocket: ROCKET,
     heal: HEAL,
     weapon: WEAPON,
     shield: SHIELD,
+    speed: SPEED,
+    beam: BEAM,
+    rockets: ROCKETS,
     pip: PIP,
     pipEmpty: PIP_EMPTY,
 } as const;
@@ -247,6 +370,66 @@ function isLeg(x: number, y: number): boolean {
     return far <= 6 && legs.some((leg) => x === leg - Math.floor(far / 2));
 }
 
+/**
+ * A husk, `width`×`height`: a lumpy grey shell, lit from the top left, pitted with the dark
+ * cells of the hive it was.
+ */
+export function husk(width: number, height: number): Sprite {
+    const rows = Array.from({ length: height }, (_, y) =>
+        Array.from({ length: width }, (_, x) => huskPixel(x, y, width, height)).join(""),
+    );
+    return outline(rows);
+}
+
+function huskPixel(x: number, y: number, width: number, height: number): string {
+    const rx = width / 2 - 1;
+    const ry = height / 2 - 1;
+    const dx = (x + 0.5 - width / 2) / rx;
+    const dy = (y + 0.5 - height / 2) / ry;
+    // Lumps: the edge comes in by up to a seventh, three times round.
+    const edge = 1 - (Math.sin(3 * Math.atan2(dy, dx) + 1) + 1) / 14;
+    if (dx * dx + dy * dy > edge * edge) {
+        return CLEAR;
+    }
+    const row = Math.floor(y / 4);
+    if (y % 4 >= 2 && (x + (row % 2) * 3) % 6 < 2) {
+        return "k";
+    }
+    return dx + dy < -0.6 ? "g" : "s";
+}
+
+/**
+ * A mist, `width`×`height`: three overlapping puffs of fog, each lit on its rounded top, the rim
+ * dithered so it thins out at the edge rather than ending in a line.
+ */
+export function mist(width: number, height: number): Sprite {
+    return Array.from({ length: height }, (_, y) =>
+        Array.from({ length: width }, (_, x) => mistPixel(x, y, width, height)).join(""),
+    );
+}
+
+function mistPixel(x: number, y: number, width: number, height: number): string {
+    const depth = mistDepth(x, y, width, height);
+    if (depth > 1) {
+        return CLEAR;
+    }
+    if (depth > MIST_RIM) {
+        return (x + y) % 2 === 0 ? "f" : CLEAR;
+    }
+    // Lit along its top: the body's edge is a little way above.
+    const above = mistDepth(x, y - Math.round(height * 0.18), width, height);
+    return above > MIST_RIM ? "F" : "f";
+}
+
+/** How deep (`x`, `y`) is in a mist's nearest puff: 0 at a puff's centre, 1 at its edge. */
+function mistDepth(x: number, y: number, width: number, height: number): number {
+    const u = (x + 0.5) / width;
+    const v = (y + 0.5) / height;
+    return Math.min(
+        ...PUFFS.map(([cx, cy, rx, ry]) => ((u - cx) / rx) ** 2 + ((v - cy) / ry) ** 2),
+    );
+}
+
 function inEllipse(x: number, y: number, cx: number, cy: number, rx: number, ry: number): boolean {
     const dx = (x + 0.5 - cx) / rx;
     const dy = (y + 0.5 - cy) / ry;
@@ -270,11 +453,45 @@ export function sizeOfSprite(sprite: Sprite): { width: number; height: number } 
     return { width: sprite[0]?.length ?? 0, height: sprite.length };
 }
 
-/**
- * Paints `sprite` into a new canvas, each pixel in its palette colour, or in `tint` for every
- * coloured pixel when given (a struck enemy's white flash).
- */
-export function bake(sprite: Sprite, tint?: string): HTMLCanvasElement {
+/** The palette of rank `rank`: its body repainted in the rank's colour, the rest as it is. */
+export function rankPalette(rank: number): Readonly<Record<string, string>> {
+    const colour = RANK_COLOURS[rank] ?? null;
+    if (!colour) {
+        return PALETTE;
+    }
+    return Object.fromEntries(
+        Object.entries(PALETTE).map(([name, hex]) => [
+            name,
+            BODY.includes(name) ? recolour(hex, colour) : hex,
+        ]),
+    );
+}
+
+/** `hex` (`#rrggbb`) with its lightness kept, in the hue and saturation of `colour`. */
+export function recolour(hex: string, colour: RankColour): string {
+    const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+    const lightness = (Math.max(r ?? 0, g ?? 0, b ?? 0) + Math.min(r ?? 0, g ?? 0, b ?? 0)) / 2;
+    const reach = colour.saturation * Math.min(lightness, 1 - lightness);
+    const channel = (n: number) => {
+        const k = (n + colour.hue / 30) % 12;
+        const value = lightness - reach * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(value * 255)
+            .toString(16)
+            .padStart(2, "0");
+    };
+    return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+/** Every palette character in white, for a struck enemy's flash. */
+const WHITE: Readonly<Record<string, string>> = Object.fromEntries(
+    Object.keys(PALETTE).map((name) => [name, PALETTE.w ?? "#ffffff"]),
+);
+
+/** Paints `sprite` into a new canvas, each pixel in its colour in `palette`. */
+export function bake(
+    sprite: Sprite,
+    palette: Readonly<Record<string, string>> = PALETTE,
+): HTMLCanvasElement {
     const { width, height } = sizeOfSprite(sprite);
     const canvas = document.createElement("canvas");
     canvas.width = width;
@@ -284,7 +501,7 @@ export function bake(sprite: Sprite, tint?: string): HTMLCanvasElement {
         return canvas;
     }
     for (const [y, row] of sprite.entries()) {
-        paintRow(context, row, y, tint);
+        paintRow(context, row, y, palette);
     }
     return canvas;
 }
@@ -293,38 +510,48 @@ function paintRow(
     context: CanvasRenderingContext2D,
     row: string,
     y: number,
-    tint: string | undefined,
+    palette: Readonly<Record<string, string>>,
 ): void {
     for (let x = 0; x < row.length; x += 1) {
-        const colour = PALETTE[row.charAt(x)];
+        const colour = palette[row.charAt(x)];
         if (colour) {
-            context.fillStyle = tint ?? colour;
+            context.fillStyle = colour;
             context.fillRect(x, y, 1, 1);
         }
     }
 }
 
-/** Every sprite baked, and a white copy of each for flashes. */
+/** Every sprite baked once. */
+export type Sheet = Readonly<Record<SpriteName, HTMLCanvasElement>>;
+
+/** Every sprite baked: as drawn, in white for flashes, and in each rank's colours. */
 export interface Art {
-    readonly plain: Readonly<Record<SpriteName, HTMLCanvasElement>>;
-    readonly white: Readonly<Record<SpriteName, HTMLCanvasElement>>;
+    readonly plain: Sheet;
+    readonly white: Sheet;
+    /** By rank, from 0: `ranks[0]` is `plain`. */
+    readonly ranks: readonly Sheet[];
 }
 
 let baked: Art | null = null;
 
 /** The art, baked on first use and kept for the app run. */
 export function art(): Art {
-    baked ??= {
-        plain: bakeAll(),
-        white: bakeAll(PALETTE.w),
-    };
+    if (!baked) {
+        const plain = bakeAll(PALETTE);
+        const ranks = RANK_COLOURS.map((colour, rank) =>
+            colour ? bakeAll(rankPalette(rank)) : plain,
+        );
+        baked = { plain, white: bakeAll(WHITE), ranks };
+    }
     return baked;
 }
 
-function bakeAll(tint?: string): Record<SpriteName, HTMLCanvasElement> {
+/** The sheet a unit of `rank` is drawn from. */
+export function sheetOf(pictures: Art, rank: number): Sheet {
+    return pictures.ranks[rank] ?? pictures.plain;
+}
+
+function bakeAll(palette: Readonly<Record<string, string>>): Sheet {
     const names = Object.keys(SPRITES) as SpriteName[];
-    return Object.fromEntries(names.map((name) => [name, bake(SPRITES[name], tint)])) as Record<
-        SpriteName,
-        HTMLCanvasElement
-    >;
+    return Object.fromEntries(names.map((name) => [name, bake(SPRITES[name], palette)])) as Sheet;
 }

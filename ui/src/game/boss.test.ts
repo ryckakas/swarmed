@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { angerOf, attacksOf, type Deeds, fan, moveBoss, newBoss } from "./boss";
-import { BOSS, LOOP } from "./tuning";
-import type { Boss, BossMode } from "./types";
+import { angerOf, attacksOf, chargeSpeedOf, fan, moveBoss, newBoss } from "./boss";
+import { BOSS, HERO, LOOP } from "./tuning";
+import type { Boss, BossMode, Deeds } from "./types";
 import { newWorld } from "./world";
 
 const hero = newWorld(1, 0).hero;
@@ -15,17 +15,32 @@ function settled(level: number, share = 1): Boss {
     return boss;
 }
 
-/** The modes a boss goes through in `seconds` of steps, and what she sent out. */
-function watch(boss: Boss, level: number, seconds: number): { modes: Set<BossMode>; deeds: Deeds } {
+/** What a boss went through in `seconds` of steps: her modes, how far left she got, her deeds. */
+function watch(
+    boss: Boss,
+    level: number,
+    seconds: number,
+    wall = 0,
+): { modes: Set<BossMode>; furthest: number; deeds: Deeds } {
     const modes = new Set<BossMode>();
     const deeds: Deeds = { globs: [], brood: [] };
+    let furthest = boss.x;
     for (let index = 0; index < seconds / LOOP.step; index += 1) {
-        const step = moveBoss(boss, level, hero, LOOP.step);
+        const step = moveBoss(boss, level, hero, LOOP.step, wall);
         deeds.globs.push(...step.globs);
         deeds.brood.push(...step.brood);
         modes.add(boss.mode);
+        furthest = Math.min(furthest, boss.x);
     }
-    return { modes, deeds };
+    return { modes, furthest, deeds };
+}
+
+/** A settled boss of `level` about to begin her charge's windup. */
+function aboutToCharge(level: number): Boss {
+    const boss = settled(level);
+    boss.attack = attacksOf(level).indexOf("charge");
+    boss.timer = 0;
+    return boss;
 }
 
 describe("the Brood Mother", () => {
@@ -40,28 +55,45 @@ describe("the Brood Mother", () => {
         ]);
     });
 
-    it("charges from level 3, and never before", () => {
+    it("charges from level 2, and never before", () => {
         expect(attacksOf(1)).not.toContain("charge");
-        expect(attacksOf(2)).not.toContain("charge");
+        expect(attacksOf(2)).toContain("charge");
         expect(attacksOf(3)).toContain("charge");
-        expect(watch(settled(2), 2, 30).modes.has("charge")).toBe(false);
-        const { modes, deeds } = watch(settled(3), 3, 30);
-        expect([...modes].sort()).toEqual(["back", "charge", "idle"]);
+        expect(watch(settled(1), 1, 30).modes.has("charge")).toBe(false);
+        const { modes, deeds } = watch(settled(2), 2, 30);
+        expect([...modes].sort()).toEqual(["back", "charge", "idle", "windup"]);
         expect(deeds.globs.length).toBeGreaterThan(0);
         expect(deeds.brood.length).toBeGreaterThan(0);
         expect(deeds.brood.length % BOSS.brood).toBe(0);
     });
 
-    it("comes back to her place after a charge", () => {
-        const boss = settled(3);
-        boss.attack = attacksOf(3).indexOf("charge");
-        boss.timer = 0;
-        watch(boss, 3, LOOP.step);
+    it("winds up, lining up on the hero, charges across the whole screen and comes back", () => {
+        const boss = aboutToCharge(2);
+        watch(boss, 2, LOOP.step);
+        expect(boss.mode).toBe("windup");
+        const before = boss.x;
+        watch(boss, 2, BOSS.windup / 2);
+        expect(boss.x).toBeGreaterThan(before);
+        watch(boss, 2, BOSS.windup / 2 + LOOP.step);
         expect(boss.mode).toBe("charge");
-        const { modes } = watch(boss, 3, 6);
+        expect(boss.y + BOSS.height / 2).toBeCloseTo(hero.y + HERO.height / 2, 0);
+        const { modes, furthest } = watch(boss, 2, 10);
+        expect(furthest).toBe(BOSS.chargeTo);
         expect(modes.has("back")).toBe(true);
         expect(boss.mode).toBe("idle");
         expect(boss.x).toBe(BOSS.restX);
+    });
+
+    it("charges faster level on level, up to a cap", () => {
+        const speeds = [2, 3, 4, 6, 20].map(chargeSpeedOf);
+        expect(speeds).toEqual([...speeds].sort((a, b) => a - b));
+        expect(speeds[1]).toBeGreaterThan(speeds[0] ?? 0);
+        expect(speeds.at(-1)).toBe(BOSS.chargeSpeed * BOSS.chargeMost);
+    });
+
+    it("stops her charge at the press", () => {
+        const { furthest } = watch(aboutToCharge(3), 3, 10, 100);
+        expect(furthest).toBe(100);
     });
 
     it("drifts in from the right edge, then settles", () => {

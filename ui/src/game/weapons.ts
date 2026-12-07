@@ -2,8 +2,9 @@
  * The hero's weapon tiers and the volley each fires.
  *
  * Tiers go from 1 to 4: a single bolt, twin bolts, a 3-way spread and a faster 5-way spread
- * (`TIERS` in `tuning.ts`). A weapon power-up raises the tier by one; a hit never lowers it, so a
- * good run stays good.
+ * (`TIERS` in `tuning.ts`). A weapon power-up raises the tier by one, and a hit that costs a pip
+ * lowers it by one (`hurt` in `combat.ts`), never below the first: what a hit costs is the upgrades
+ * as well as the health.
  */
 
 import { BOLT, HERO, TIERS, type Tier } from "./tuning";

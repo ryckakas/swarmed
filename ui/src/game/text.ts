@@ -19,7 +19,7 @@ export const TEXT = {
     sector: "SECTOR",
     wave: "WAVE",
     boss: "BROOD MOTHER",
-    over: "GAME OVER",
+    over: "YOU'VE GOT SWARMED",
     again: "ENTER TO TRY AGAIN",
     victory: "THE BROOD IS BROKEN!",
     carryOn: "ENTER TO FIGHT ON",

@@ -10,17 +10,23 @@ import type { Rng } from "./rng";
 /** Where a run is: the title before a first start, a level's banner, play, its end. */
 export type Phase = "title" | "banner" | "playing" | "over" | "victory";
 
-/** The swarm's kinds, apart from the boss. */
-export type EnemyKind = "skitter" | "spitter" | "carapace";
+/**
+ * The swarm's kinds, apart from the boss: mites and skitters are its many, spitters and carapaces
+ * its few, and stingers (from level 3) and hatchers (from level 4) come in later levels.
+ */
+export type EnemyKind = "mite" | "skitter" | "spitter" | "carapace" | "stinger" | "hatcher";
 
 /** How an enemy's height moves as it comes: straight on, or along a sine wave. */
 export type Path = "straight" | "sine";
 
-/** What a power-up gives. */
-export type PickupKind = "heal" | "weapon" | "shield";
+/** A super weapon: the beam lasts a while, the rockets a number of shots. */
+export type SuperKind = "beam" | "rockets";
 
-/** What the boss is doing. */
-export type BossMode = "enter" | "idle" | "charge" | "back";
+/** What a power-up gives: the plain ones, or a super weapon. */
+export type PickupKind = "heal" | "weapon" | "shield" | "speed" | SuperKind;
+
+/** What the boss is doing: a charge is wound up first, so the hero sees it coming. */
+export type BossMode = "enter" | "idle" | "windup" | "charge" | "back";
 
 /** A thing on screen, by its top left corner. */
 export interface Place {
@@ -28,10 +34,22 @@ export interface Place {
     y: number;
 }
 
-/** A shot: the hero's bolts and the swarm's acid globs. */
+/** A shot: the hero's bolts and rockets, and the swarm's acid globs. */
 export interface Shot extends Place {
     vx: number;
     vy: number;
+}
+
+/**
+ * The super weapon the hero holds: `left` is seconds for the beam and rockets for the rockets,
+ * `cooldown` the time to the beam's next burn or the next rocket, and `firing` whether the beam
+ * burns now, for drawing it.
+ */
+export interface Special {
+    kind: SuperKind;
+    left: number;
+    cooldown: number;
+    firing: boolean;
 }
 
 /** The player's trooper. */
@@ -41,12 +59,15 @@ export interface Hero extends Place {
     cooldown: number;
     invulnerable: number;
     shield: number;
+    boost: number;
     flash: number;
+    special: Special | null;
 }
 
-/** One of the swarm. */
+/** One of the swarm, of resilience `rank` (0 to `RANK.top`), which its colour shows. */
 export interface Enemy extends Place {
     kind: EnemyKind;
+    rank: number;
     baseY: number;
     hp: number;
     age: number;
@@ -61,6 +82,7 @@ export interface Enemy extends Place {
 export interface Spawn extends Place {
     at: number;
     kind: EnemyKind;
+    rank: number;
     path: Path;
     phase: number;
 }
@@ -77,19 +99,44 @@ export interface Boss extends Place {
     flash: number;
 }
 
+/** The press of a boss fight: a wall from the left edge, moving back and forth out to `reach`. */
+export interface Press {
+    time: number;
+    reach: number;
+}
+
+/** How big a husk or a mist is. */
+export type Bulk = "small" | "large";
+
+/** A husk: an obstacle drifting left that nothing breaks. */
+export interface Husk extends Place {
+    size: Bulk;
+}
+
+/** A mist: a bank of fog drifting left, hiding the swarm in it. */
+export interface Mist extends Place {
+    size: Bulk;
+}
+
 /** A power-up drifting left. */
 export interface Pickup extends Place {
     kind: PickupKind;
 }
 
 /** What a burst of pixels is the end of, which picks its colours. */
-export type BurstKind = "swarm" | "acid" | "hero" | "boss";
+export type BurstKind = "swarm" | "acid" | "hero" | "boss" | "blast" | "spark";
 
 /** A burst of pixels where something died or was hit. */
 export interface Burst extends Place {
     kind: BurstKind;
     age: number;
     life: number;
+}
+
+/** What a step of the swarm or the boss sends out: acid globs, and more of the swarm. */
+export interface Deeds {
+    globs: Shot[];
+    brood: Spawn[];
 }
 
 /** One run of the game, and the screen it is on. */
@@ -105,10 +152,14 @@ export interface World {
     best: number;
     hero: Hero;
     bolts: Shot[];
+    rockets: Shot[];
     globs: Shot[];
     enemies: Enemy[];
     queue: Spawn[];
     boss: Boss | null;
+    press: Press | null;
+    husks: Husk[];
+    mists: Mist[];
     pickups: Pickup[];
     bursts: Burst[];
     lastKill: Place | null;

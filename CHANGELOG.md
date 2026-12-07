@@ -15,6 +15,20 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Swarmed, the game, is more of a swarm.** Waves are bigger from the first level on, mostly
+  small fry: tiny mites in buzzing clouds and skitters. Later levels bring stingers that line up
+  and dart across the screen (a dashed red line warns where), hatchers that spawn more mites, husks
+  that nothing breaks and that block every shot, and mist that hides what flies inside it. The
+  trooper flies across the whole screen. The Brood Mother charges across all of it from level 2,
+  faster each level, and from level 3 a press closes in from behind during her fight. The swarm
+  grows tougher level on level, and its colour shows how tough: blue, gold, red, then magenta.
+  New power-ups: a speed boost, a beam that burns through a whole line for a few seconds, and a
+  load of homing rockets. Power-ups drop less often in later levels, and a hit now costs a weapon
+  upgrade as well as health, but every level starts with full health. Losing says "You've got
+  swarmed". A game kept from an earlier version starts over.
+
 ## [0.4.22] - 2026-12-06
 
 ### Added
