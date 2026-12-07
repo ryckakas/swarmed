@@ -14,7 +14,7 @@
  * them with her too.
  *
  * The press comes in the boss fights from level 3: a wall from the left edge, the hero's back,
- * that keeps moving out and back on a smooth beat (`pressEdge`), out to a third of the screen and
+ * that keeps moving out and back on a smooth beat (`pressEdge`), out to 30% of the screen and
  * further each level on. The hero cannot fly into it and is pushed before it, and the Brood
  * Mother's charge stops at its face, so her attacks leave less room to dodge. It does not hurt.
  * It goes when she does.
