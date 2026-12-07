@@ -20,7 +20,12 @@ export const LOOP = { step: 1 / 60, maxSteps: 8 } as const;
  */
 export const RUN = { saveEvery: 2 } as const;
 
-/** The band at the top holding the score, pips and best. Nothing plays under it. */
+/**
+ * The band at the top holding the score, pips and best. Nothing plays under it. A super weapon, a
+ * speed boost and the barrier show as their power-up's picture with their bar `iconGap` after it;
+ * the barrier's, after the weapon's tier, is a segment for each hit it can take, `barrierBar` wide
+ * and `barrierGap` apart.
+ */
 export const HUD = {
     height: 10,
     top: 2,
@@ -32,6 +37,9 @@ export const HUD = {
     tierBar: 2,
     tierGap: 1,
     tierLow: 3,
+    barrierX: 101,
+    barrierBar: 3,
+    barrierGap: 1,
     barWidth: 120,
     barHeight: 3,
     barTop: 12,
@@ -40,6 +48,7 @@ export const HUD = {
     timerBar: 20,
     timerY: 4,
     iconY: 1,
+    iconGap: 2,
 } as const;
 
 /** Where the screens put their words and pictures, and how big their titles are. */
@@ -307,15 +316,17 @@ export const BOSS = {
  * Power-ups: drop chances, drift, what each gives and how often each drops.
  *
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
- * level on, never under `dropLeast`. A cleared wave drops one for sure on level 1, `clearFalloff`
- * less likely each level on, never under `clearLeast`. `weights` share out what drops.
+ * level on, never under `dropLeast`: generous on the first levels, as scarce as ever by level 3
+ * and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely each
+ * level on, never under `clearLeast`. `weights` share out what drops, and add up to 1, so each is
+ * its kind's share: heal and weapon the most, the barrier, speed and the super weapons the least.
  */
 export const PICKUP = {
     width: 8,
     height: 8,
     speed: 30,
-    dropChance: 0.04,
-    dropFalloff: 0.7,
+    dropChance: 0.06,
+    dropFalloff: 0.57,
     dropLeast: 0.008,
     clearFalloff: 0.15,
     clearLeast: 0.35,
@@ -323,8 +334,25 @@ export const PICKUP = {
     shield: 6,
     boost: 8,
     maxedPoints: 250,
-    weights: { heal: 0.3, weapon: 0.28, shield: 0.12, speed: 0.1, beam: 0.1, rockets: 0.1 },
+    weights: {
+        heal: 0.3,
+        weapon: 0.28,
+        shield: 0.1,
+        barrier: 0.08,
+        speed: 0.08,
+        beam: 0.08,
+        rockets: 0.08,
+    },
 } as const;
+
+/**
+ * The barrier, a power-up that lasts until broken: a plate in front of the hero that takes `hits`
+ * hits in its place. A hit costs it one and nothing else, and leaves the hero blinking as any hit
+ * does. It is drawn as a segment for each hit left, `segment` tall and `segmentGap` apart, `depth`
+ * wide and `gap` past the hero's right edge, the ends set back by `curve` so it bows out, clear of
+ * the shield's box (`LAYOUT.shieldPad`).
+ */
+export const BARRIER = { hits: 3, gap: 5, depth: 2, segment: 4, segmentGap: 1, curve: 1 } as const;
 
 /**
  * The beam, a super weapon of `time` seconds: while fire is held it takes the volley's place and
@@ -384,12 +412,18 @@ export const PRESS = {
     stripe: 4,
 } as const;
 
-/** Waves: size by `base + perWaveSize·wave + perLevelSize·(level−1)`, released in timed groups. */
+/**
+ * Waves: size by `base + perWaveSize·wave + perLevelSize·(level−1)`, released in timed groups.
+ * The first levels ease in: a wave is `ease` smaller for each level it comes before `easeUntil`,
+ * and from that level on the formula alone holds.
+ */
 export const WAVE = {
     perLevel: 4,
     base: 12,
     perWaveSize: 5,
     perLevelSize: 6,
+    ease: 2,
+    easeUntil: 3,
     groupGap: 1.1,
     firstGap: 1,
     spacing: 14,
@@ -416,11 +450,12 @@ export interface Share {
 /**
  * The kind mix by level and wave. The tough kinds take their shares of a wave's size; the many,
  * mites and skitters, take the rest, `mites` of it mites. Quantity over quality: the tough kinds
- * together never take more than two in five.
+ * together never take more than two in five. Spitters, whose acid is what hurts most, start few
+ * and grow fast level on level: none in level 1's first wave, and from level 3 as many as ever.
  */
 export const MIX = {
     mites: 0.45,
-    spitter: { from: 1, base: 0.08, perLevel: 0.02, perWave: 0.02, most: 0.14 },
+    spitter: { from: 1, base: 0.04, perLevel: 0.04, perWave: 0.02, most: 0.14 },
     carapace: { from: 2, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.1 },
     stinger: { from: 3, base: 0.05, perLevel: 0.02, perWave: 0.01, most: 0.08 },
     hatcher: { from: 4, base: 0.03, perLevel: 0.01, perWave: 0.01, most: 0.06 },
@@ -432,9 +467,13 @@ export const MIX = {
  */
 export const LEVEL = { banner: 2.2, victoryAfter: 3 } as const;
 
-/** A kill's burst of pixels, a boss's, a rocket's and a shot's spark on a husk. */
+/**
+ * A kill's burst of pixels, a boss's, a rocket's, a shot's spark on a husk and a hit on the
+ * barrier.
+ */
 export const BURST = {
     life: 0.35,
+    barrierLife: 0.3,
     bossLife: 0.8,
     blastLife: 0.45,
     sparkLife: 0.15,
@@ -443,6 +482,7 @@ export const BURST = {
     bossReach: 30,
     blastReach: ROCKET.blast,
     sparkReach: 3,
+    barrierReach: 7,
 } as const;
 
 /** The scrolling stars behind the play. */

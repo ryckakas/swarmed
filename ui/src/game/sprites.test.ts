@@ -12,12 +12,14 @@ import {
 } from "./sprites";
 import { NUMBER_CHARACTERS, scoreText, TEXT } from "./text";
 import {
+    BARRIER,
     BOLT,
     BOSS,
     CARAPACE,
     GLOB,
     HATCHER,
     HERO,
+    HUD,
     HUSK,
     LAYOUT,
     MASCOT,
@@ -31,6 +33,7 @@ import {
     SPITTER,
     STINGER,
 } from "./tuning";
+import { TOP_TIER } from "./weapons";
 
 describe("sprites", () => {
     it("have rows of one length, in palette characters only", () => {
@@ -69,6 +72,7 @@ describe("sprites", () => {
             heal: PICKUP,
             weapon: PICKUP,
             shield: PICKUP,
+            barrier: PICKUP,
             speed: PICKUP,
             beam: PICKUP,
             rockets: PICKUP,
@@ -136,5 +140,24 @@ describe("font", () => {
         }
         expect(textWidth(TEXT.victory, LAYOUT.victoryScale)).toBeLessThanOrEqual(SCREEN.width);
         expect(MASCOT.width).toBeLessThan(SCREEN.width);
+    });
+});
+
+describe("layout", () => {
+    it("draws the barrier's plate clear of the shield's box, a pixel between them", () => {
+        // The box's right line is `shieldPad - 1` past the hero; the plate's ends start after it.
+        expect(BARRIER.gap - BARRIER.curve).toBeGreaterThan(LAYOUT.shieldPad);
+    });
+
+    it("leaves the barrier's place in the HUD clear, between the tier and the middle's words", () => {
+        const tierEnd = HUD.tierX + TOP_TIER * (HUD.tierBar + HUD.tierGap) - HUD.tierGap;
+        const step = HUD.barrierBar + HUD.barrierGap;
+        const first = HUD.barrierX + PICKUP.width + HUD.iconGap;
+        const barrierEnd = first + BARRIER.hits * step - HUD.barrierGap;
+        expect(HUD.barrierX).toBeGreaterThan(tierEnd);
+        for (const middle of [`${TEXT.sector} 99 ${TEXT.wave} 4/4`, TEXT.boss]) {
+            const left = Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2);
+            expect(barrierEnd, middle).toBeLessThan(left);
+        }
     });
 });

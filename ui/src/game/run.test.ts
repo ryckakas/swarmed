@@ -126,7 +126,9 @@ describe("the run kept between app runs", () => {
         const hero = world.hero as Record<string, unknown>;
         const broken: unknown[] = [
             { ...saved, version: 1 },
-            { ...saved, version: 3 },
+            { ...saved, version: 2 },
+            { ...saved, version: 4 },
+            { ...saved, version: "3" },
             { world },
             { ...saved, world: null },
             { ...saved, world: [] },
@@ -143,6 +145,9 @@ describe("the run kept between app runs", () => {
             { ...saved, world: { ...world, boss: { x: 1 } } },
             { ...saved, world: { ...world, hero: { ...hero, pips: undefined } } },
             { ...saved, world: { ...world, hero: { ...hero, tier: 1.5 } } },
+            { ...saved, world: { ...world, hero: { ...hero, barrier: undefined } } },
+            { ...saved, world: { ...world, hero: { ...hero, barrier: -1 } } },
+            { ...saved, world: { ...world, pickups: [{ x: 1, y: 2, kind: "wall" }] } },
             { ...saved, world: { ...world, hero: { ...hero, special: { kind: "laser" } } } },
             { ...saved, world: { ...world, husks: [{ x: 1, y: 2, size: "huge" }] } },
             { ...saved, world: { ...world, press: { time: 1 } } },
@@ -152,6 +157,17 @@ describe("the run kept between app runs", () => {
         }
         const { lastKill: _lastKill, ...missing } = world;
         expect(readRun({ ...saved, world: missing })).toBeNull();
+    });
+
+    it("keeps the barrier", () => {
+        const world = inPlay();
+        world.hero.barrier = 2;
+        world.pickups.push({ kind: "barrier", x: 200, y: 40 });
+        saveRun(world);
+        expect(savedIn(kept).version).toBe(3);
+        const back = loadRun();
+        expect(back?.hero.barrier).toBe(2);
+        expect(back?.pickups.at(-1)?.kind).toBe("barrier");
     });
 
     it("never throws without storage, or with storage that refuses", () => {

@@ -18,16 +18,22 @@ notice adds its line under Unreleased.
 ### Changed
 
 - **Swarmed, the game, is more of a swarm.** Waves are bigger from the first level on, mostly
-  small fry: tiny mites in buzzing clouds and skitters. Later levels bring stingers that line up
-  and dart across the screen (a dashed red line warns where), hatchers that spawn more mites, husks
-  that nothing breaks and that block every shot, and mist that hides what flies inside it. The
-  trooper flies across the whole screen. The Brood Mother charges across all of it from level 2,
-  faster each level, and from level 3 a press closes in from behind during her fight. The swarm
-  grows tougher level on level, and its colour shows how tough: blue, gold, red, then magenta.
-  New power-ups: a speed boost, a beam that burns through a whole line for a few seconds, and a
-  load of homing rockets. Power-ups drop less often in later levels, and a hit now costs a weapon
-  upgrade as well as health, but every level starts with full health. Losing says "You've got
-  swarmed". A game kept from an earlier version starts over.
+  small fry: tiny mites in buzzing clouds and skitters, and no acid-spitters in the very first
+  wave. Later levels bring stingers that line up and dart across the screen (a dashed red line
+  warns where), hatchers that spawn more mites, husks that nothing breaks and that block every
+  shot, and mist that hides what flies inside it. The trooper flies across the whole screen. The
+  Brood Mother charges across all of it from level 2, faster each level, and from level 3 a press
+  closes in from behind during her fight. The swarm grows tougher level on level, and its colour
+  shows how tough: blue, gold, red, then magenta. New power-ups: a speed boost, a beam that burns
+  through a whole line for a few seconds, and a load of homing rockets. Power-ups drop less often
+  in later levels, and a hit now costs a weapon upgrade as well as health, but every level starts
+  with full health, and a health power-up taken at full health upgrades your weapon instead.
+  Losing says "You've got swarmed". A game kept from an earlier version starts over.
+- **Swarmed, the game, has a barrier power-up.** It puts a blue plate in front of your trooper
+  that takes three hits for you, each costing neither health nor a weapon upgrade, and it lasts
+  until it breaks, from level to level; the top bar shows what is left of it. A health power-up
+  repairs a damaged barrier first, and a barrier taken while yours is whole scores points
+  instead. The shield that blocks everything for a few seconds is still there too.
 
 ## [0.4.22] - 2026-12-06
 

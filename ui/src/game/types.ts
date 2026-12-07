@@ -22,8 +22,11 @@ export type Path = "straight" | "sine";
 /** A super weapon: the beam lasts a while, the rockets a number of shots. */
 export type SuperKind = "beam" | "rockets";
 
-/** What a power-up gives: the plain ones, or a super weapon. */
-export type PickupKind = "heal" | "weapon" | "shield" | "speed" | SuperKind;
+/**
+ * What a power-up gives: the plain ones, or a super weapon. The shield is timed; the barrier lasts
+ * until broken.
+ */
+export type PickupKind = "heal" | "weapon" | "shield" | "barrier" | "speed" | SuperKind;
 
 /** What the boss is doing: a charge is wound up first, so the hero sees it coming. */
 export type BossMode = "enter" | "idle" | "windup" | "charge" | "back";
@@ -52,13 +55,18 @@ export interface Special {
     firing: boolean;
 }
 
-/** The player's trooper. */
+/**
+ * The player's trooper. `shield` is the seconds the timed shield has left, `barrier` the hits the
+ * barrier in front of it can still take (0 for none), and `invulnerable` the seconds it blinks,
+ * untouchable, after a hit.
+ */
 export interface Hero extends Place {
     pips: number;
     tier: number;
     cooldown: number;
     invulnerable: number;
     shield: number;
+    barrier: number;
     boost: number;
     flash: number;
     special: Special | null;
@@ -124,7 +132,7 @@ export interface Pickup extends Place {
 }
 
 /** What a burst of pixels is the end of, which picks its colours. */
-export type BurstKind = "swarm" | "acid" | "hero" | "boss" | "blast" | "spark";
+export type BurstKind = "swarm" | "acid" | "hero" | "barrier" | "boss" | "blast" | "spark";
 
 /** A burst of pixels where something died or was hit. */
 export interface Burst extends Place {

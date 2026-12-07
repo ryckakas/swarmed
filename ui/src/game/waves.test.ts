@@ -53,8 +53,18 @@ describe("waves", () => {
         }
         const firsts = levels.map((level) => waveSize(level, 1));
         expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
-        expect(waveSize(1, 1)).toBe(17);
-        expect(waveSize(2, 3)).toBe(33);
+        expect(waveSize(1, 1)).toBe(13);
+        expect(waveSize(2, 3)).toBe(31);
+        expect(waveSize(3, 1)).toBe(29);
+    });
+
+    it("ease in over the first levels, with no spitters in the first wave", () => {
+        const formula = (level: number, wave: number) =>
+            WAVE.base + WAVE.perWaveSize * wave + WAVE.perLevelSize * (level - 1);
+        const eased = [1, 2, 3, 4, 7].map((level) => formula(level, 1) - waveSize(level, 1));
+        expect(eased).toEqual([2 * WAVE.ease, WAVE.ease, 0, 0, 0]);
+        expect(waveCounts(1, 1).spitter).toBe(0);
+        expect(waveCounts(1, WAVE.perLevel).spitter).toBeGreaterThan(0);
     });
 
     it("are mostly the swarm's many, mites and skitters, from the first level on", () => {

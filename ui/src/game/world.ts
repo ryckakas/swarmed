@@ -8,8 +8,9 @@
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
- * level's banner shows and the hero's pips are filled again. After level 3's boss a victory
- * screen; Enter carries on into bigger levels. No pips left is game over ("You've got swarmed").
+ * level's banner shows and the hero's pips are filled again, its barrier kept as it is. After level
+ * 3's boss a victory screen; Enter carries on into bigger levels. No pips left is game over
+ * ("You've got swarmed"), and a new run starts with no barrier.
  *
  * The hero flies across the whole screen. What hurts and what kills is in `combat.ts`, the super
  * weapons in `supers.ts`, and the husks and the press that stand in the way and the mists that
@@ -133,6 +134,7 @@ function freshRun(): Omit<World, "phase" | "best" | "rng"> {
             cooldown: 0,
             invulnerable: 0,
             shield: 0,
+            barrier: 0,
             boost: 0,
             flash: 0,
             special: null,
@@ -163,7 +165,7 @@ function showBanner(world: World): void {
     world.wave = 0;
 }
 
-/** On to the next level, with the hero's pips filled again. */
+/** On to the next level, with the hero's pips filled again and its barrier as it was. */
 function nextLevel(world: World): void {
     world.level += 1;
     world.hero.pips = HERO.pips;

@@ -11,8 +11,9 @@
  * version and every field the game relies on: a save that is corrupt, of another shape or of
  * another version reads as nothing, and the game starts at its title. Version 2 added the new
  * kinds, ranks, super weapons, the speed boost, husks, mists and the press, so a run saved before
- * them is let go. Storage may be missing or refuse (a private window, a full disk): every access is
- * in a try, as `best.ts`'s are, and the run then lives on only in memory.
+ * them is let go; version 3 added the barrier, and a run saved before it is let go the same way.
+ * Storage may be missing or refuse (a private window, a full disk): every access is in a try, as
+ * `best.ts`'s are, and the run then lives on only in memory.
  */
 
 import { loadBest, saveBest } from "./best";
@@ -46,7 +47,7 @@ const KEY = "swarmed.game.run";
  * The saved run's shape. Change the shape of `World` (or of anything in it), raise the version: a
  * save of the old shape is then ignored rather than read wrong.
  */
-const VERSION = 2;
+const VERSION = 3;
 
 /** The run kept, paused, with the best from `best.ts`; null when there is none to restore. */
 export function loadRun(): World | null {
@@ -163,6 +164,7 @@ const isHero = record<Hero>({
     cooldown: isNumber,
     invulnerable: isNumber,
     shield: isNumber,
+    barrier: isCount,
     boost: isNumber,
     flash: isNumber,
     special: nullable(isSpecial),
@@ -227,6 +229,7 @@ const isPickup = record<Pickup>({
         heal: true,
         weapon: true,
         shield: true,
+        barrier: true,
         speed: true,
         beam: true,
         rockets: true,
@@ -239,6 +242,7 @@ const isBurst = record<Burst>({
         swarm: true,
         acid: true,
         hero: true,
+        barrier: true,
         boss: true,
         blast: true,
         spark: true,
