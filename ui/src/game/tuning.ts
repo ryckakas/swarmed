@@ -318,8 +318,8 @@ export const BOSS = {
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
  * level on, never under `dropLeast`: generous on the first levels, as scarce as ever by level 3
  * and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely each
- * level on, never under `clearLeast`. `weights` share out what drops: they are relative, and the
- * barrier, which lasts until broken, drops least often.
+ * level on, never under `clearLeast`. `weights` share out what drops, and add up to 1, so each is
+ * its kind's share: heal and weapon the most, the barrier, speed and the super weapons the least.
  */
 export const PICKUP = {
     width: 8,
@@ -337,11 +337,11 @@ export const PICKUP = {
     weights: {
         heal: 0.3,
         weapon: 0.28,
-        shield: 0.12,
+        shield: 0.1,
         barrier: 0.08,
-        speed: 0.1,
-        beam: 0.1,
-        rockets: 0.1,
+        speed: 0.08,
+        beam: 0.08,
+        rockets: 0.08,
     },
 } as const;
 

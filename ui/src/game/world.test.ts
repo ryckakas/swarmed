@@ -518,6 +518,11 @@ describe("world", () => {
         expect(clears.at(-1)).toBeGreaterThan(0);
     });
 
+    it("shares out drops by weights that add up to 1", () => {
+        const total = Object.values(PICKUP.weights).reduce((sum, weight) => sum + weight, 0);
+        expect(total).toBeCloseTo(1, 10);
+    });
+
     it("drops every kind of power-up that has a weight, the barrier too", () => {
         const rng = seeded(1);
         const kinds = new Set(Array.from({ length: 2000 }, () => dropKind(rng)));
