@@ -52,7 +52,6 @@ import type { Deeds, Shot, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
 import { tierOf, volley } from "./weapons";
 
-export { overlaps } from "./combat";
 export type { World } from "./types";
 
 /** A world on the title screen, with its generator seeded by `seed` and the best so far. */

@@ -15,8 +15,6 @@ import { angleTo, globAt, rankOf } from "./enemies";
 import { BOSS, HERO, HUD, SCREEN, SKITTER } from "./tuning";
 import type { Boss, Deeds, Hero, Shot, Spawn } from "./types";
 
-export type { Deeds } from "./types";
-
 /** What the boss does in turn. */
 export type Attack = "fan" | "brood" | "charge";
 
