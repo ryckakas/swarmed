@@ -214,10 +214,13 @@ function dashes(context: CanvasRenderingContext2D, from: number, to: number, y: 
     }
 }
 
-/** The beam, while it burns: a white core in red, flickering, to where it ends. */
+/**
+ * The beam, while it burns: a white core in red, flickering, to where it ends. Only in play: it
+ * burns only there, and `firing` stays as play left it through a banner or the victory screen.
+ */
 function drawBeam(context: CanvasRenderingContext2D, world: World): void {
     const special = world.hero.special;
-    if (special?.kind !== "beam" || !special.firing) {
+    if (world.phase !== "playing" || special?.kind !== "beam" || !special.firing) {
         return;
     }
     const box = beamBox(world.hero, world.husks);
