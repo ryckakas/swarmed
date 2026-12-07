@@ -141,7 +141,9 @@ describe("font", () => {
         expect(textWidth(TEXT.victory, LAYOUT.victoryScale)).toBeLessThanOrEqual(SCREEN.width);
         expect(MASCOT.width).toBeLessThan(SCREEN.width);
     });
+});
 
+describe("layout", () => {
     it("draws the barrier's plate clear of the shield's box, a pixel between them", () => {
         // The box's right line is `shieldPad - 1` past the hero; the plate's ends start after it.
         expect(BARRIER.gap - BARRIER.curve).toBeGreaterThan(LAYOUT.shieldPad);
