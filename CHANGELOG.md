@@ -31,9 +31,9 @@ notice adds its line under Unreleased.
   Losing says "You've got swarmed". A game kept from an earlier version starts over.
 - **Swarmed, the game, has a barrier power-up.** It puts a blue plate in front of your trooper
   that takes three hits for you, each costing neither health nor a weapon upgrade, and it lasts
-  until it breaks, from level to level; the top bar shows what is left of it. A
-  health power-up repairs a damaged barrier first. The shield that blocks everything for a few
-  seconds is still there too.
+  until it breaks, from level to level; the top bar shows what is left of it. A health power-up
+  repairs a damaged barrier first, and a barrier taken while yours is whole scores points
+  instead. The shield that blocks everything for a few seconds is still there too.
 
 ## [0.4.22] - 2026-12-06
 

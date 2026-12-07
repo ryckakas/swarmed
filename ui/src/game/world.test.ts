@@ -380,12 +380,14 @@ describe("world", () => {
         expect(world.score).toBe(0);
     });
 
-    it("fills the barrier again with a second one", () => {
+    it("fills the barrier again with a second one, and scores for one taken while it is whole", () => {
         const world = playing();
         bystander(world);
         world.hero.barrier = 1;
         take(world, "barrier");
-        expect(world.hero.barrier).toBe(BARRIER.hits);
+        expect([world.hero.barrier, world.score]).toEqual([BARRIER.hits, 0]);
+        take(world, "barrier");
+        expect([world.hero.barrier, world.score]).toEqual([BARRIER.hits, PICKUP.maxedPoints]);
     });
 
     it("keeps the barrier into the next level, and starts a new run without one", () => {

@@ -9,8 +9,8 @@
  * none goes to waste; but while a barrier stands damaged, it repairs the barrier by one hit
  * instead, whatever the pips. Weapon raises the tier, and scores instead once it is at the top;
  * Shield blocks every hit for 6 s; Barrier puts up a plate that takes 3 hits in the hero's place
- * and lasts until they are taken, from level to level (taking another fills it again); Speed
- * makes the hero faster for 8 s. The super weapons last a while or a number of shots
+ * and lasts until they are taken, from level to level: taking another fills it again, and scores
+ * instead while it is whole, as Weapon does at the top tier; Speed makes the hero faster for 8 s. The super weapons last a while or a number of shots
  * (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and puts away the
  * other.
  */
@@ -80,8 +80,7 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
             hero.shield = PICKUP.shield;
             return 0;
         case "barrier":
-            hero.barrier = BARRIER.hits;
-            return 0;
+            return fillBarrier(hero);
         case "speed":
             hero.boost = PICKUP.boost;
             return 0;
@@ -104,6 +103,15 @@ function heal(hero: Hero): number {
         return upgrade(hero);
     }
     hero.pips = Math.min(HERO.pips, hero.pips + PICKUP.heal);
+    return 0;
+}
+
+/** Fills the hero's barrier; returns the points it scores instead while the barrier is whole. */
+function fillBarrier(hero: Hero): number {
+    if (hero.barrier >= BARRIER.hits) {
+        return PICKUP.maxedPoints;
+    }
+    hero.barrier = BARRIER.hits;
     return 0;
 }
 
