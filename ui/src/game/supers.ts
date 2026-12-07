@@ -94,7 +94,9 @@ function targetsOf(world: World): Place[] {
     return [...swarm, ...boss];
 }
 
-/** Moves the rockets on by `dt`, each turning toward the nearest target, and lets go of the gone. */
+/**
+ * Moves the rockets on by `dt`, each turning toward the nearest target, and lets go of the gone.
+ */
 export function moveRockets(world: World, dt: number): void {
     if (world.rockets.length === 0) {
         return;

@@ -11,9 +11,8 @@
  * version and every field the game relies on: a save that is corrupt, of another shape or of
  * another version reads as nothing, and the game starts at its title. Version 2 added the new
  * kinds, ranks, super weapons, the speed boost, husks, mists and the press, so a run saved before
- * them is let go. Storage may be missing or
- * refuse (a private window, a full disk): every access is in a try, as `best.ts`'s are, and the run
- * then lives on only in memory.
+ * them is let go. Storage may be missing or refuse (a private window, a full disk): every access is
+ * in a try, as `best.ts`'s are, and the run then lives on only in memory.
  */
 
 import { loadBest, saveBest } from "./best";

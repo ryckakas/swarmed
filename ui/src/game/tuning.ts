@@ -142,7 +142,9 @@ export const TIERS: readonly Tier[] = [
  * kill of it multiplies the level's drop chance by: the many drop seldom, the tough more often.
  */
 
-/** Mite: the swarm's least, tiny, buzzing in clouds and homing a little; gone on what it touches. */
+/**
+ * Mite: the swarm's least, tiny, buzzing in clouds and homing a little; gone on what it touches.
+ */
 export const MITE = {
     width: 6,
     height: 5,
@@ -400,7 +402,9 @@ export const WAVE = {
     margin: 8,
 } as const;
 
-/** A tough kind's share of a wave: from level `from`, growing by level and by wave, up to `most`. */
+/**
+ * A tough kind's share of a wave: from level `from`, growing by level and by wave, up to `most`.
+ */
 export interface Share {
     readonly from: number;
     readonly base: number;
@@ -422,7 +426,10 @@ export const MIX = {
     hatcher: { from: 4, base: 0.03, perLevel: 0.01, perWave: 0.01, most: 0.06 },
 } as const satisfies { mites: number } & Record<string, number | Share>;
 
-/** Between levels: the banner's time and the level whose boss wins. Each level starts with full pips. */
+/**
+ * Between levels: the banner's time and the level whose boss wins. Each level starts with full
+ * pips.
+ */
 export const LEVEL = { banner: 2.2, victoryAfter: 3 } as const;
 
 /** A kill's burst of pixels, a boss's, a rocket's and a shot's spark on a husk. */

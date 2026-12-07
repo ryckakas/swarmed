@@ -5,8 +5,8 @@
  * Husks come with the waves from level 3 (`huskLine` in `waves.ts`) and drift slowly left until
  * they leave. They stop every shot: bolts and acid globs end on them in a spark, rockets burst on
  * them (`supers.ts`) and the beam ends at the first in its line. Touching one costs the hero a pip.
- * The swarm flies past them, behind them on screen. They are not of the wave: a wave is cleared with husks still about,
- * and the next wave's join them. A beaten boss takes them with her.
+ * The swarm flies past them, behind them on screen. They are not of the wave: a wave is cleared
+ * with husks still about, and the next wave's join them. A beaten boss takes them with her.
  *
  * Mists come with the waves from level 4 and drift left a little faster. They touch nothing: all
  * pass through them unharmed. They only hide: the swarm is drawn under them (`draw.ts`), so the

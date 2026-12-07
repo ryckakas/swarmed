@@ -433,7 +433,7 @@ describe("world", () => {
         expect(world.queue.length).toBeGreaterThan(0);
     });
 
-    it("brings the press into boss fights from level 3, pushing the hero, gone with the boss", () => {
+    it("brings the press to boss fights from level 3, pushing the hero, gone with her", () => {
         for (const level of [2, 3]) {
             const world = playing();
             world.level = level;

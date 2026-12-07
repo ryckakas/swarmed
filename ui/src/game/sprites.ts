@@ -4,9 +4,9 @@
  * Each character of a row is one pixel, named in `PALETTE`; `.` is clear. Art in code means no
  * image files and nothing the window's policy could refuse. The Brood Mother, the husks and the
  * mists are too large or too many to draw by hand pixel by pixel, so `broodMother()`, `husk()` and
- * `mist()` paint them from shapes into the same rows, and outline the first two as the others
- * are; a mist has no outline, only a dithered rim. The places in their shapes are
- * art, as the rows are, so they stay here and not in `tuning.ts`, which holds what plays.
+ * `mist()` paint them from shapes into the same rows, and outline the first two as the others are;
+ * a mist has no outline, only a dithered rim. The places in their shapes are art, as the rows are,
+ * so they stay here and not in `tuning.ts`, which holds what plays.
  *
  * A unit's resilience rank is its colour: rank 0 shows its kind's own, and each rank up repaints
  * its body (`BODY`), keeping each pixel's lightness, in the rank's colour (`RANK_COLOURS`): blue,
@@ -237,7 +237,10 @@ const PIP: Sprite = ["rr.rr", "rrrrr", ".rrr.", "..r.."];
 
 const PIP_EMPTY: Sprite = PIP.map((row) => row.replaceAll("r", "s"));
 
-/** A mist's puffs (`mist()`), declared before the sprites are painted: centre and radii, as shares of its width and height. */
+/**
+ * A mist's puffs (`mist()`), declared before the sprites are painted: centre and radii, as shares
+ * of its width and height.
+ */
 const PUFFS = [
     [0.28, 0.6, 0.28, 0.38],
     [0.52, 0.42, 0.32, 0.4],

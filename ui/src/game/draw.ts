@@ -8,10 +8,10 @@
  *
  * Each of the swarm is drawn in its resilience rank's colours (`sprites.ts`). Mists are drawn over
  * the swarm, hiding it, and under everything else: husks and power-ups show through them, as the
- * swarm passes behind a husk. A dart about to come (a stinger telling, the
- * Brood Mother winding up a charge) draws a dashed red line along its way, over any mist, so the
- * hero sees where. The HUD shows a super weapon and a speed boost as their power-up's
- * picture beside a bar of what is left of them.
+ * swarm passes behind a husk. A dart about to come (a stinger telling, the Brood Mother winding up
+ * a charge) draws a dashed red line along its way, over any mist, so the hero sees where. The HUD
+ * shows a super weapon and a speed boost as their power-up's picture beside a bar of what is left
+ * of them.
  */
 
 import { rankOf, sizeOf, telling } from "./enemies";
