@@ -126,9 +126,9 @@ describe("the run kept between app runs", () => {
         const hero = world.hero as Record<string, unknown>;
         const broken: unknown[] = [
             { ...saved, version: 1 },
+            { ...saved, version: 2 },
             { ...saved, version: 4 },
             { ...saved, version: "3" },
-            { ...saved, version: 2, world: null },
             { world },
             { ...saved, world: null },
             { ...saved, world: [] },
@@ -159,7 +159,7 @@ describe("the run kept between app runs", () => {
         expect(readRun({ ...saved, world: missing })).toBeNull();
     });
 
-    it("keeps the barrier, and reads a run kept before it as one without", () => {
+    it("keeps the barrier", () => {
         const world = inPlay();
         world.hero.barrier = 2;
         world.pickups.push({ kind: "barrier", x: 200, y: 40 });
@@ -168,14 +168,6 @@ describe("the run kept between app runs", () => {
         const back = loadRun();
         expect(back?.hero.barrier).toBe(2);
         expect(back?.pickups.at(-1)?.kind).toBe("barrier");
-        // A run of version 2, the last before the barrier: its hero has none, and plays on so.
-        const { barrier: _barrier, ...before } = world.hero;
-        const old = { version: 2, world: { ...savedIn(kept).world, hero: before, pickups: [] } };
-        kept.set(KEY, JSON.stringify(old));
-        const upgraded = loadRun();
-        expect(upgraded?.hero.barrier).toBe(0);
-        expect({ ...upgraded?.hero, barrier: 2 }).toEqual(world.hero);
-        expect(readRun({ ...old, world: { ...old.world, hero: null } })).toBeNull();
     });
 
     it("never throws without storage, or with storage that refuses", () => {
