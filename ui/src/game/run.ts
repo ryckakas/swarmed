@@ -3,7 +3,8 @@
  * outlasts quitting or reloading Swarmed and comes back where it was, paused.
  *
  * Saved is `{ version, world }` as JSON, leaving the best out: that is `best.ts`'s, and a run
- * restored takes it from there. A run on the title or over is not one to come back to: saving it
+ * restored takes it from there. The sounds asked for and not yet played are left out too: a run
+ * comes back silent. A run on the title or over is not one to come back to: saving it
  * clears what was kept, and reading one gives nothing. The victory screen is kept, since the player
  * carries on from it.
  *
@@ -80,7 +81,7 @@ export function saveRun(world: World): void {
         clearRun();
         return;
     }
-    const { best: _best, ...kept } = world;
+    const { best: _best, cues: _cues, ...kept } = world;
     try {
         globalThis.localStorage.setItem(KEY, JSON.stringify({ version: VERSION, world: kept }));
     } catch {
@@ -99,14 +100,14 @@ export function clearRun(): void {
 
 /**
  * The run in `value`, as `saveRun` wrote it, with its own score as its best until the kept one is
- * added; null for anything else: another version, a field missing or of the wrong type, or a run
- * on the title or over.
+ * added, and no sounds to play; null for anything else: another version, a field missing or of the
+ * wrong type, or a run on the title or over.
  */
 export function readRun(value: unknown): World | null {
     if (!(isObject(value) && value.version === VERSION && isSaved(value.world))) {
         return null;
     }
-    return { ...value.world, best: value.world.score };
+    return { ...value.world, best: value.world.score, cues: [] };
 }
 
 /** Whether a value passes. */
@@ -258,8 +259,8 @@ const KEPT: Record<Exclude<Phase, "title" | "over">, true> = {
     victory: true,
 };
 
-/** A saved world: every field but the best, which is not saved. */
-type Saved = Omit<World, "best">;
+/** A saved world: every field but the best and the cues, which are not saved. */
+type Saved = Omit<World, "best" | "cues">;
 
 const SAVED = record<Saved>({
     phase: oneOf(KEPT),

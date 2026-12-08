@@ -17,6 +17,8 @@
  * nose, a segment for each hit left, losing its ends first and its middle last. Both blink with the
  * hero after a hit, and a hit on the barrier bursts blue from the plate where a hit on the hero
  * bursts red from the hero.
+ *
+ * The title and the paused screen say whether the sound is on, and that M turns it off and on.
  */
 
 import { barrierFront } from "./combat";
@@ -26,7 +28,7 @@ import { pressEdge } from "./hazards";
 import { specialShare } from "./pickups";
 import { random, seeded } from "./rng";
 import { type Art, PALETTE, type SpriteName, sheetOf } from "./sprites";
-import { beamBox } from "./supers";
+import { beamBox, beaming } from "./supers";
 import { scoreText, TEXT } from "./text";
 import {
     ANIMATION,
@@ -106,16 +108,24 @@ function makeStars(): Star[] {
     }));
 }
 
-/** Draws `world` as it stands: its scene, the HUD and the screen over it. */
-export function drawWorld(context: CanvasRenderingContext2D, world: World, art: Art): void {
+/**
+ * Draws `world` as it stands: its scene, the HUD and the screen over it, saying whether the sound
+ * is `on` where the screen has its keys.
+ */
+export function drawWorld(
+    context: CanvasRenderingContext2D,
+    world: World,
+    art: Art,
+    sound: boolean,
+): void {
     drawSky(context, world.time);
     if (world.phase === "title") {
-        drawTitle(context, world, art);
+        drawTitle(context, world, art, sound);
         return;
     }
     drawScene(context, world, art);
     drawHud(context, world, art);
-    drawScreen(context, world);
+    drawScreen(context, world, sound);
 }
 
 function drawSky(context: CanvasRenderingContext2D, time: number): void {
@@ -224,13 +234,9 @@ function dashes(context: CanvasRenderingContext2D, from: number, to: number, y: 
     }
 }
 
-/**
- * The beam, while it burns: a white core in red, flickering, to where it ends. Only in play: it
- * burns only there, and `firing` stays as play left it through a banner or the victory screen.
- */
+/** The beam, while it burns (`beaming`): a white core in red, flickering, to where it ends. */
 function drawBeam(context: CanvasRenderingContext2D, world: World): void {
-    const special = world.hero.special;
-    if (world.phase !== "playing" || special?.kind !== "beam" || !special.firing) {
+    if (!beaming(world)) {
         return;
     }
     const box = beamBox(world.hero, world.husks);
@@ -455,12 +461,14 @@ function drawBossBar(context: CanvasRenderingContext2D, share: number): void {
     context.fillRect(left, HUD.barTop, Math.ceil(HUD.barWidth * Math.max(0, share)), HUD.barHeight);
 }
 
-function drawScreen(context: CanvasRenderingContext2D, world: World): void {
+function drawScreen(context: CanvasRenderingContext2D, world: World, sound: boolean): void {
     if (world.paused) {
+        const soundY = LAYOUT.subheadingY + LAYOUT.lineGap;
         dim(context);
-        strip(context, LAYOUT.subheadingY);
+        strip(context, soundY);
         heading(context, TEXT.paused, COLOUR.text);
         subheading(context, TEXT.resume, COLOUR.accent);
+        write(context, soundLine(sound), SCREEN.width / 2, soundY, COLOUR.muted, "centre");
         return;
     }
     switch (world.phase) {
@@ -514,7 +522,12 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
     write(context, next, middle, tallyEnd(), COLOUR.accent, "centre");
 }
 
-function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art): void {
+/** What the screens say of the sound: whether it is on, and that M turns it off and on. */
+function soundLine(sound: boolean): string {
+    return sound ? TEXT.soundOn : TEXT.soundOff;
+}
+
+function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art, sound: boolean) {
     const middle = SCREEN.width / 2;
     writeText(context, TEXT.title, {
         x: middle,
@@ -526,7 +539,7 @@ function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art): v
     write(context, TEXT.tagline, middle, LAYOUT.taglineY, COLOUR.muted, "centre");
     drawParade(context, art);
     write(context, TEXT.start, middle, LAYOUT.startY, COLOUR.text, "centre");
-    const keys = [TEXT.move, TEXT.fire, TEXT.pause];
+    const keys = [TEXT.move, TEXT.fire, TEXT.pause, soundLine(sound)];
     for (const [index, line] of keys.entries()) {
         write(context, line, middle, LAYOUT.keysY + index * LAYOUT.lineGap, COLOUR.muted, "centre");
     }

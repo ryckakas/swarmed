@@ -9,8 +9,9 @@
  * means the game can be changed, or taken out, without touching anything else.
  *
  * Inside, the rules are pure and DOM-free (`world.ts` and what it uses), so Vitest plays them
- * through; drawing (`draw.ts`), the frame loop (`loop.ts`) and listening to keys (`game.ts`) are
- * the thin layer that touches the page.
+ * through; drawing (`draw.ts`), the frame loop (`loop.ts`), listening to keys (`game.ts`) and
+ * playing sound (`audio.ts`) are the thin layer that touches the page. Sounds are made in code
+ * too (`synth.ts`, `sounds.ts`), so the game ships no assets.
  */
 
 import { loadBest } from "./best";
@@ -31,6 +32,15 @@ export interface Game {
     detach(): void;
     /** Pauses a running game; does nothing otherwise. Never resumes by itself. */
     pause(): void;
+    /** Whether the sound is on: until the player mutes it, by M or `setSound`. */
+    readonly sound: boolean;
+    /**
+     * Turns the sound on or off, as M does, keeping the choice on this machine. Turning it on
+     * from a click is what lets a browser play it, as a key in the game does.
+     */
+    setSound(on: boolean): void;
+    /** Calls `listener` whenever the sound is turned on or off, either way; returns a stop. */
+    watchSound(listener: () => void): () => void;
 }
 
 let one: Game | null = null;

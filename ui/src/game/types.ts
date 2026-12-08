@@ -141,6 +141,42 @@ export interface Burst extends Place {
     life: number;
 }
 
+/**
+ * A sound the rules ask for, named for what happened: the hero's weapons (`fire`, `rocket`,
+ * `blast`), the swarm struck and killed (`hit`; `pop` for the small, `splat` for a spitter,
+ * `crunch` for the big), what the swarm does (`spit`, `tell` as a stinger lines up, `hatch`), the
+ * Brood Mother (`roar` as she comes, `thud` when struck, `windup` before a charge, `fall`), the
+ * hero hurt (`hurt`; `clang` on the barrier, `shatter` as it breaks), power-ups (`drop` as one
+ * appears, `pickup`, `power` for a super weapon), and the run (`sector`, `over`, `victory`,
+ * `pause`, `resume`).
+ */
+export type Cue =
+    | "fire"
+    | "rocket"
+    | "blast"
+    | "hit"
+    | "pop"
+    | "splat"
+    | "crunch"
+    | "spit"
+    | "tell"
+    | "hatch"
+    | "roar"
+    | "thud"
+    | "windup"
+    | "fall"
+    | "hurt"
+    | "clang"
+    | "shatter"
+    | "drop"
+    | "pickup"
+    | "power"
+    | "sector"
+    | "over"
+    | "victory"
+    | "pause"
+    | "resume";
+
 /** What a step of the swarm or the boss sends out: acid globs, and more of the swarm. */
 export interface Deeds {
     globs: Shot[];
@@ -172,4 +208,9 @@ export interface World {
     bursts: Burst[];
     lastKill: Place | null;
     rng: Rng;
+    /**
+     * The sounds asked for since the game last took them (`takeCues`), in order. Only what is
+     * heard: nothing in the rules reads them, and a saved run leaves them out.
+     */
+    cues: Cue[];
 }

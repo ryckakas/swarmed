@@ -8,8 +8,20 @@
  * (`preventDefault`), which stops them scrolling New brood.
  */
 
-/** What a key does in the game. `halt` is Escape, which pauses but never resumes. */
-export type Action = "up" | "down" | "left" | "right" | "fire" | "pause" | "halt" | "confirm";
+/**
+ * What a key does in the game. `halt` is Escape, which pauses but never resumes; `sound` is M,
+ * which turns the sound off and on.
+ */
+export type Action =
+    | "up"
+    | "down"
+    | "left"
+    | "right"
+    | "fire"
+    | "pause"
+    | "halt"
+    | "confirm"
+    | "sound";
 
 /** The actions held down while their key is, the rest pressed once. */
 export type Held = "up" | "down" | "left" | "right" | "fire";
@@ -40,6 +52,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
     Escape: "halt",
     Enter: "confirm",
     NumpadEnter: "confirm",
+    KeyM: "sound",
 };
 
 /** The game's action for `key`, or null for a key the game leaves to the page. */
@@ -52,7 +65,7 @@ export function actionFor(key: KeyLike): Action | null {
 
 /** Whether `action` is held rather than pressed once. */
 export function isHeld(action: Action): action is Held {
-    return action !== "pause" && action !== "halt" && action !== "confirm";
+    return action !== "pause" && action !== "halt" && action !== "confirm" && action !== "sound";
 }
 
 /** Nothing held. */

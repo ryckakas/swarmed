@@ -485,6 +485,13 @@ export const BURST = {
     barrierReach: 7,
 } as const;
 
+/**
+ * The game's sound as it is played (`audio.ts`): how loud, as a share of full scale; the most
+ * sounds at once, past which a new one is let go; how long the beam's hum takes to fade in and out;
+ * and how many seconds of silence before the sound rests, costing nothing until the next.
+ */
+export const SOUND = { volume: 0.5, voices: 16, fade: 0.03, rest: 4 } as const;
+
 /** The scrolling stars behind the play. */
 export const STARS = { count: 48, slowest: 6, fastest: 30, seed: 635, bright: 0.25 } as const;
 

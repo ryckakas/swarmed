@@ -1,4 +1,12 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+    type RefObject,
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 import {
     GAME_KEYS,
     gameScale,
@@ -8,7 +16,7 @@ import {
     takesKeyboard,
 } from "../gameLauncher";
 import { useStore } from "../store";
-import { IconButton } from "./IconButton";
+import { IconButton, MutedIcon, SoundIcon } from "./IconButton";
 import { KeyLine } from "./KeyLine";
 
 type GameModule = typeof import("../game");
@@ -72,6 +80,9 @@ function reducedMotion(): boolean {
  * on only when the player says so, never by being shown again: coming back to New brood with it
  * unfolded finds it paused, and the keyboard left in the box. The run outlasts the app's run too:
  * the game keeps it on this machine, and after a restart it comes back paused, as here.
+ *
+ * The panel's head lists the game's keys and holds a button that mutes its sound, as M does in
+ * the game; the game keeps the choice and tells the button of a change by M (`watchSound`).
  *
  * Its code is in `game/`, walled off from the app and reached only through a lazy `import()`,
  * so it costs nothing until New brood shows it.
@@ -173,6 +184,7 @@ function Panel({ game, asked, mascot, onFold }: PanelProps) {
             <div className="game-panel-head">
                 <span className="game-panel-title">Swarmed</span>
                 <KeyLine hints={GAME_KEYS} />
+                <SoundButton game={game} />
                 <IconButton label="Fold Swarmed away" onClick={onFold}>
                     <path d="M4 8h8" />
                 </IconButton>
@@ -184,12 +196,41 @@ function Panel({ game, asked, mascot, onFold }: PanelProps) {
                     width={SCREEN_SIZE.width}
                     height={SCREEN_SIZE.height}
                     tabIndex={0}
-                    aria-label="Swarmed: arrows or WASD move, Space fires, P pauses"
+                    aria-label="Swarmed: arrows or WASD move, Space fires, P pauses, M turns the sound off and on"
                     style={{ width: SCREEN_SIZE.width * scale }}
                 />
             </div>
         </section>
     );
+}
+
+/**
+ * Mutes the game's sound, and shows whether it is muted, M in the game included. A click leaves
+ * the keyboard with the game, so muting does not pause it. Until the game's code arrives it holds
+ * its place, showing the sound on and doing nothing.
+ */
+function SoundButton({ game }: { game: GameModule | null }) {
+    const playing = game?.theGame() ?? null;
+    const watch = useCallback(
+        (listener: () => void) => playing?.watchSound(listener) ?? noStop,
+        [playing],
+    );
+    const sound = useSyncExternalStore(watch, () => playing?.sound ?? true);
+    return (
+        <IconButton
+            label="Mute Swarmed"
+            pressed={!sound}
+            disabled={!playing}
+            keepFocus
+            onClick={() => playing?.setSound(!sound)}
+        >
+            {sound ? <SoundIcon /> : <MutedIcon />}
+        </IconButton>
+    );
+}
+
+function noStop(): void {
+    // Nothing was watched.
 }
 
 /** The whole-number scale the game is drawn at, for the width of `stage` and the window's height. */

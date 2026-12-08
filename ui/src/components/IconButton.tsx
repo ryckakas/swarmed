@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 interface Props {
     /** What the button does. Read by screen readers and shown when the pointer rests on it. */
@@ -10,11 +10,24 @@ interface Props {
     disabled?: boolean;
     /** For a button that turns something on and off: whether it is on. */
     pressed?: boolean;
+    /**
+     * Whether a click leaves the keyboard where it was, rather than taking it: for a button beside
+     * something that stops when it loses the keyboard, as the game pauses.
+     */
+    keepFocus?: boolean;
     children: ReactNode;
 }
 
 /** A button that is only an icon. Its label is its tooltip. */
-export function IconButton({ label, onClick, danger = false, disabled, pressed, children }: Props) {
+export function IconButton({
+    label,
+    onClick,
+    danger = false,
+    disabled,
+    pressed,
+    keepFocus = false,
+    children,
+}: Props) {
     return (
         <button
             type="button"
@@ -23,6 +36,7 @@ export function IconButton({ label, onClick, danger = false, disabled, pressed, 
             aria-pressed={pressed}
             title={label}
             disabled={disabled}
+            onMouseDown={keepFocus ? keepKeyboard : undefined}
             onClick={onClick}
         >
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -30,6 +44,21 @@ export function IconButton({ label, onClick, danger = false, disabled, pressed, 
             </svg>
         </button>
     );
+}
+
+/** Keeps a click from moving the keyboard: pressing the mouse is what moves it. */
+function keepKeyboard(event: MouseEvent): void {
+    event.preventDefault();
+}
+
+/** A speaker sounding. */
+export function SoundIcon() {
+    return <path d="M2.5 6h2.5l3-3v10l-3-3H2.5zM10.5 6a3 3 0 0 1 0 4M12.5 4a6 6 0 0 1 0 8" />;
+}
+
+/** A speaker crossed out: the sound is off. */
+export function MutedIcon() {
+    return <path d="M2.5 6h2.5l3-3v10l-3-3H2.5zM10.5 6l4 4M14.5 6l-4 4" />;
 }
 
 /** A window with its right-hand panel marked. */

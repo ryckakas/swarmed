@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeContext } from "./fakeAudio";
 import { createGame } from "./game";
 import type { Game } from "./index";
 import { loadRun, saveRun } from "./run";
@@ -219,6 +220,50 @@ describe("the game in its canvas", () => {
         game.detach();
     });
 
+    it("turns its sound off and on with M, keeping the choice, and plays on as it was", () => {
+        const { game, canvas, world } = running();
+        expect(canvas.key("KeyM").defaultPrevented).toBe(true);
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+        expect([world.phase, world.paused, asking()]).toEqual(["banner", false, true]);
+        canvas.key("KeyM", { repeat: true });
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+        game.pause();
+        canvas.key("KeyM");
+        expect(kept.get("swarmed.game.sound")).toBe("on");
+        expect([world.paused, asking()]).toEqual([true, false]);
+        canvas.key("KeyM");
+        game.detach();
+        const next = attached(newWorld(2, 0));
+        next.canvas.key("KeyM");
+        expect(kept.get("swarmed.game.sound")).toBe("on");
+    });
+
+    it("mutes from outside as M does, telling whoever watches of either", () => {
+        const { game, canvas, world } = running();
+        const heard: boolean[] = [];
+        const stop = game.watchSound(() => heard.push(game.sound));
+        expect(game.sound).toBe(true);
+        game.setSound(false);
+        expect([game.sound, kept.get("swarmed.game.sound")]).toEqual([false, "off"]);
+        game.setSound(false);
+        canvas.key("KeyM");
+        expect(heard).toEqual([false, true]);
+        expect([world.paused, asking()]).toEqual([false, true]);
+        stop();
+        game.setSound(false);
+        expect(heard).toEqual([false, true]);
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+    });
+
+    it("takes the world's cues every frame, heard or not", () => {
+        const { world } = running();
+        expect(world.cues).toEqual([]);
+        world.hero.cooldown = 0;
+        world.cues.push("fire");
+        runFrame(1000);
+        expect(world.cues).toEqual([]);
+    });
+
     it("keeps only its own keys from the page", () => {
         const { canvas } = running();
         expect(canvas.key("ArrowUp").defaultPrevented).toBe(true);
@@ -320,5 +365,41 @@ describe("the game kept between app runs", () => {
             kept.set(RUN_KEY, text.replace('"phase":"banner"', `"phase":"${phase}"`));
             expect(loadRun(), phase).toBeNull();
         }
+    });
+});
+
+describe("the game's sound", () => {
+    beforeEach(() => {
+        FakeContext.made = [];
+        vi.stubGlobal("AudioContext", FakeContext);
+    });
+
+    it("plays what the world asks for, hums the beam only while it runs, and stops all as it goes", () => {
+        const { game, canvas, world } = running();
+        expect(FakeContext.made).toHaveLength(1);
+        const context = FakeContext.made[0];
+        if (!context) {
+            throw new Error("no context");
+        }
+        const hum = () => context.sources.find((source) => source.loop);
+        expect(context.sources.map((source) => source.started)).toEqual([true]);
+        world.banner = 0;
+        world.hero.special = { kind: "beam", left: 7, cooldown: 0, firing: false };
+        canvas.key("Space");
+        runFrame(1000);
+        runFrame(1100);
+        expect(world.phase).toBe("playing");
+        expect(hum()?.started).toBe(true);
+        expect(hum()?.stopped).toBe(false);
+        canvas.blur();
+        expect(hum()?.stopped).toBe(true);
+        canvas.click();
+        canvas.key("Space");
+        runFrame(1200);
+        runFrame(1300);
+        expect(context.sources.filter((source) => source.loop && !source.stopped)).toHaveLength(1);
+        game.detach();
+        expect(context.sources.every((source) => source.stopped || !source.started)).toBe(true);
+        expect(context.state).toBe("suspended");
     });
 });

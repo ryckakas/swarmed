@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Swarmed, the game, has sound.** Shots, rockets and the beam's hum, the swarm popping,
+  splatting and crunching as it dies, acid spat, a stinger's warning before it darts, the Brood
+  Mother's roar, her wind-up before a charge and her fall, hits on your trooper and its barrier,
+  power-ups, and short tunes for a new sector, victory and the end. It is all made by the game
+  itself, with no sound files, and plays only once you have pressed a key or clicked in the game.
+  To mute it, press M or click the speaker button over the game, which mutes it without pausing
+  your game; the game remembers the choice.
+
 ### Fixed
 
 - **What a clean-up deletes leaves its dialog and its card as it goes.** Clean up in Settings
