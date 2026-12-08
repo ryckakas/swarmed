@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.24] - 2026-12-08
+
 ### Added
 
 - **Swarmed, the game, has sound.** Shots, rockets and the beam's hum, the swarm popping,
@@ -1745,7 +1747,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.23...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.24...HEAD
+[0.4.24]: https://github.com/ryckakas/swarmed/compare/v0.4.23...v0.4.24
 [0.4.23]: https://github.com/ryckakas/swarmed/compare/v0.4.22...v0.4.23
 [0.4.22]: https://github.com/ryckakas/swarmed/compare/v0.4.21...v0.4.22
 [0.4.21]: https://github.com/ryckakas/swarmed/compare/v0.4.20...v0.4.21
