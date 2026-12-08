@@ -230,14 +230,23 @@ describe("the speaker", () => {
         expect(context.state).toBe("running");
     });
 
-    it("rests at once when put away", () => {
+    it("stops every sound and the hum and rests at once when put away, leaving nothing to finish", () => {
         const speaker = new Speaker(true);
         speaker.wake();
         const context = opened();
         speaker.humming(true);
+        speaker.play(["fall", "sector"]);
+        expect(context.sources.filter((source) => source.started)).toHaveLength(3);
         speaker.hush();
         expect(context.state).toBe("suspended");
-        expect(context.sources[0]?.stopped).toBe(true);
+        expect(context.sources.every((source) => source.stopped)).toBe(true);
+        for (const source of context.sources) {
+            source.end();
+        }
+        vi.advanceTimersByTime(1000);
+        speaker.play(["fall"]);
+        expect(started(context)).toHaveLength(3);
+        expect(context.state).toBe("running");
     });
 
     it("fades out and stays quiet when turned off, and blips when turned back on", () => {

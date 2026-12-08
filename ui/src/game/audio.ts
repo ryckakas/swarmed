@@ -9,7 +9,9 @@
  *
  * A cue plays at most once a frame, at most every `gap` of its own (`sounds.ts`), and not while
  * `SOUND.voices` sounds play already. After `SOUND.rest` seconds with nothing playing the audio
- * context is suspended, so a game paused or put away costs nothing; the next sound wakes it.
+ * context is suspended, so a game paused or put away costs nothing; the next sound wakes it. A game
+ * put away stops what plays before it rests (`hush`): suspending alone would only freeze a sound,
+ * and the rest of it would play when the game comes back.
  *
  * M, or the button over the game, turns the sound off and on (`Game.setSound`). The choice is
  * kept on this machine in `localStorage` under `swarmed.game.sound`, as the best score is
@@ -65,7 +67,8 @@ export class Speaker {
     private output: GainNode | null = null;
     private readonly buffers = new Map<Cue | "hum", AudioBuffer>();
     private readonly played = new Map<Cue, number>();
-    private playing = 0;
+    /** The sounds playing, the hum apart: stopped when the game is put away. */
+    private readonly playing = new Set<AudioBufferSourceNode>();
     private hum: Hum | null = null;
     private resting: ReturnType<typeof setTimeout> | undefined;
 
@@ -102,7 +105,7 @@ export class Speaker {
         }
         const now = performance.now() / MILLISECONDS;
         for (const cue of new Set(cues)) {
-            if (this.playing < SOUND.voices && due(cue, now, this.played.get(cue))) {
+            if (this.playing.size < SOUND.voices && due(cue, now, this.played.get(cue))) {
                 this.played.set(cue, now);
                 this.start(context, output, cue);
             }
@@ -134,9 +137,14 @@ export class Speaker {
         }
     }
 
-    /** Stops the hum and rests now: the game is put away. */
+    /** Stops every sound and the hum, at once, and rests now: the game is put away. */
     hush(): void {
-        this.humming(false);
+        this.hum?.source.stop();
+        this.hum = null;
+        for (const source of this.playing) {
+            source.stop();
+        }
+        this.playing.clear();
         clearTimeout(this.resting);
         this.resting = undefined;
         this.context?.suspend().catch(ignore);
@@ -168,14 +176,14 @@ export class Speaker {
         source.buffer = this.bufferOf(context, cue, sound);
         source.playbackRate.value = 1 + (Math.random() * 2 - 1) * vary;
         source.connect(output);
-        source.addEventListener("ended", () => this.ended(), { once: true });
-        this.playing += 1;
+        source.addEventListener("ended", () => this.ended(source), { once: true });
+        this.playing.add(source);
         this.stir(context);
         source.start();
     }
 
-    private ended(): void {
-        this.playing = Math.max(0, this.playing - 1);
+    private ended(source: AudioBufferSourceNode): void {
+        this.playing.delete(source);
         this.rest();
     }
 
@@ -238,7 +246,7 @@ export class Speaker {
         clearTimeout(this.resting);
         this.resting = undefined;
         const context = this.context;
-        if (!context || this.playing > 0 || this.hum) {
+        if (!context || this.playing.size > 0 || this.hum) {
             return;
         }
         this.resting = setTimeout(() => {
