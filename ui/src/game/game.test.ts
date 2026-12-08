@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeContext } from "./fakeAudio";
 import { createGame } from "./game";
 import type { Game } from "./index";
 import { loadRun, saveRun } from "./run";
@@ -364,5 +365,41 @@ describe("the game kept between app runs", () => {
             kept.set(RUN_KEY, text.replace('"phase":"banner"', `"phase":"${phase}"`));
             expect(loadRun(), phase).toBeNull();
         }
+    });
+});
+
+describe("the game's sound", () => {
+    beforeEach(() => {
+        FakeContext.made = [];
+        vi.stubGlobal("AudioContext", FakeContext);
+    });
+
+    it("plays what the world asks for, hums the beam only while it runs, and stops all as it goes", () => {
+        const { game, canvas, world } = running();
+        expect(FakeContext.made).toHaveLength(1);
+        const context = FakeContext.made[0];
+        if (!context) {
+            throw new Error("no context");
+        }
+        const hum = () => context.sources.find((source) => source.loop);
+        expect(context.sources.map((source) => source.started)).toEqual([true]);
+        world.banner = 0;
+        world.hero.special = { kind: "beam", left: 7, cooldown: 0, firing: false };
+        canvas.key("Space");
+        runFrame(1000);
+        runFrame(1100);
+        expect(world.phase).toBe("playing");
+        expect(hum()?.started).toBe(true);
+        expect(hum()?.stopped).toBe(false);
+        canvas.blur();
+        expect(hum()?.stopped).toBe(true);
+        canvas.click();
+        canvas.key("Space");
+        runFrame(1200);
+        runFrame(1300);
+        expect(context.sources.filter((source) => source.loop && !source.stopped)).toHaveLength(1);
+        game.detach();
+        expect(context.sources.every((source) => source.stopped || !source.started)).toBe(true);
+        expect(context.state).toBe("suspended");
     });
 });
