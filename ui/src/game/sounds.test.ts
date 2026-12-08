@@ -25,7 +25,8 @@ describe("the game's sounds", () => {
             expect(inScale, cue).toBe(true);
             expect(Math.abs(samples[0] ?? 1), cue).toBeLessThan(0.01);
             expect(Math.abs(samples.at(-1) ?? 1), cue).toBeLessThan(0.01);
-            expect(Math.max(...samples.map(Math.abs)), cue).toBeGreaterThan(0.05);
+            const peak = samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+            expect(peak, cue).toBeGreaterThan(0.05);
         }
     });
 
