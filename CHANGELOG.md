@@ -39,6 +39,11 @@ notice adds its line under Unreleased.
   Each item now leaves the dialog, its card's count and size and the total at the top as it is
   deleted. What could not be deleted stays listed, unticked, with why, so the button waits until
   you tick something; with nothing left, the dialog says so.
+- **A diff in the Changes pane has a scrollbar to scroll it sideways.** A line too long for the
+  pane could only be read by selecting its text and dragging. Each diff had its bar at its own
+  end, often out of view, and macOS hid it until you scrolled. The pane now scrolls sideways as a
+  whole, with a bar always drawn at its bottom edge; the file names and notes stay where they are
+  as the code moves.
 
 ## [0.4.23] - 2026-12-07
 

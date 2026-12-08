@@ -92,30 +92,33 @@ export function Changes({ project, task }: Props) {
                 </button>
             </div>
             <ReviewBar taskId={task.id} />
-            <div className="changes-scroll">
-                {turn && typeof read === "object" && read !== null && (
-                    <TurnNotes turn={turn} skipped={read.skipped} ended={read.ended} />
-                )}
-                {changes === null && <p className="changes-note">{words.readingChanges}</p>}
-                {typeof changes === "string" && (
-                    <p className="changes-note changes-error">{changes}</p>
-                )}
-                {Array.isArray(changes) && changes.length === 0 && (
-                    <p className="changes-note">
-                        {turn ? "This turn changed no files." : words.noChanges(task.base_ref)}
-                    </p>
-                )}
-                {Array.isArray(changes) &&
-                    changes.map((change) => (
-                        <FileRow
-                            key={change.path}
-                            change={change}
-                            open={open.has(change.path)}
-                            onToggle={() => toggle(change.path)}
-                            onOpenFile={() => openFile(change.path)}
-                            target={{ source, taskId: task.id, version }}
-                        />
-                    ))}
+            {/* Scrolls sideways as one, its bar at the pane's foot: no diff has a bar of its own. */}
+            <div className="changes-scroll changes-diffs">
+                <div className="changes-wide">
+                    {turn && typeof read === "object" && read !== null && (
+                        <TurnNotes turn={turn} skipped={read.skipped} ended={read.ended} />
+                    )}
+                    {changes === null && <p className="changes-note">{words.readingChanges}</p>}
+                    {typeof changes === "string" && (
+                        <p className="changes-note changes-error">{changes}</p>
+                    )}
+                    {Array.isArray(changes) && changes.length === 0 && (
+                        <p className="changes-note">
+                            {turn ? "This turn changed no files." : words.noChanges(task.base_ref)}
+                        </p>
+                    )}
+                    {Array.isArray(changes) &&
+                        changes.map((change) => (
+                            <FileRow
+                                key={change.path}
+                                change={change}
+                                open={open.has(change.path)}
+                                onToggle={() => toggle(change.path)}
+                                onOpenFile={() => openFile(change.path)}
+                                target={{ source, taskId: task.id, version }}
+                            />
+                        ))}
+                </div>
             </div>
         </section>
     );
