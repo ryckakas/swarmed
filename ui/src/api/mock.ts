@@ -242,10 +242,13 @@ import type {
 //   `rule-engine`, which missed two runs; and one paused, its session closed. Run now goes after
 //   a second or two. A one-off at a time already past, a new task each run for one that repeats,
 //   an empty prompt and a closed session are refused, as the core refuses them.
-// - Settings → Usage → Clean up (`cleanupApi`): each thing a clean-up deletes takes
+// - Settings → Usage → Clean up (`cleanupApi`): listing takes `CLEANUP_LISTING`, as measuring
+//   does, so the head says the kinds are listed again after a clean-up while each item it
+//   deleted has already left its dialog and its card. Each thing a clean-up deletes takes
 //   `CLEANUP_STEP`, so it can be followed with its dialog closed and reopened, and a second is
-//   refused meanwhile. Deleting `ada/stuck` is refused, and the stale `huge-cache` was not
-//   measured in time.
+//   refused meanwhile. Deleting `ada/stuck` is refused; removing the put-away `dark-mode` keeps
+//   its branch with a note (`PUT_AWAY_NOTES`), so that dialog stays open with nothing left; and
+//   the stale `huge-cache` was not measured in time.
 // - New task in storefront offers its many existing branches to start on, read only after
 //   `BRANCHES_READ`, to search among (`STOREFRONT_BRANCHES`); the other repositories have none.
 //   fsum's base is `origin/master` (`SAMPLE_BASES`), the longest the branch chip shows whole;
@@ -796,11 +799,25 @@ function putAwayItems(projects: Project[]): CleanupItem[] {
     );
 }
 
-/** Removes the sample task put away that `key` names, as Remove… with the branch does. */
-function removePutAway(projects: Project[], key: string) {
+/**
+ * What removing each sample task put away keeps, by its key, as the core's `remove_done` says
+ * it: its branch, whose commits are found nowhere else.
+ */
+const PUT_AWAY_NOTES: Record<string, string> = {
+    "storefront:dark-mode":
+        "the branch you/dark-mode was kept: 2 commit(s) on it are on neither origin/main nor a remote",
+};
+
+/**
+ * Removes the sample task put away that `key` names, as Remove… with the branch does, and says
+ * what it kept as the core says it, after the repository and the task.
+ */
+function removePutAway(projects: Project[], key: string): string | null {
     for (const project of projects) {
         project.tasks = project.tasks.filter((task) => `${project.name}:${task.name}` !== key);
     }
+    const note = PUT_AWAY_NOTES[key];
+    return note === undefined ? null : `${key.replace(":", " / ")}: ${note}`;
 }
 
 /** Nothing done yet. */
@@ -818,25 +835,36 @@ const EMPTY_RUN: Omit<CleanupRun, "kind" | "began"> = {
 
 /** What a clean-up did, with what deleting `item` came to. */
 function tookOne(cleaned: Cleaned, item: CleanupItem, went: Went): Cleaned {
-    if (went === null) {
-        return { ...cleaned, deleted: [...cleaned.deleted, item.key] };
+    const notes = went.note === null ? cleaned.notes : [...cleaned.notes, went.note];
+    if (went.kept === null) {
+        return { ...cleaned, deleted: [...cleaned.deleted, item.key], notes };
     }
-    const kept = { key: item.key, name: item.name, reason: went };
-    return { ...cleaned, kept: [...cleaned.kept, kept] };
+    const kept = { key: item.key, name: item.name, reason: went.kept };
+    return { ...cleaned, kept: [...cleaned.kept, kept], notes };
 }
 
 /** How long each thing a sample clean-up deletes takes, so that it can be watched going on. */
 const CLEANUP_STEP = 1200;
 
-/** What deleting one sample item came to: `null` when it went, or why not. */
-type Went = string | null;
+/** How long listing what a clean-up can delete takes, as measuring each kind does. */
+const CLEANUP_LISTING = 1500;
+
+/**
+ * What deleting one sample item came to: why it was kept (`null` when it went), and what did
+ * not go as set up on the way (`null` for nothing).
+ */
+interface Went {
+    kept: string | null;
+    note: string | null;
+}
 
 /**
  * Clean-up of the sample data: what is deleted is gone from the list and from the usage
- * figures. Each thing takes `CLEANUP_STEP`, and how it goes is told as the core tells it, so a
- * clean-up can be followed after its dialog is closed; a second is refused meanwhile. One
- * branch is refused, as git refuses a branch it cannot lock. Tasks put away are removed from
- * the sample projects, one after another.
+ * figures. Listing takes `CLEANUP_LISTING`, as measuring does. Each thing takes
+ * `CLEANUP_STEP`, and how it goes is told as the core tells it, so a clean-up can be followed
+ * after its dialog is closed; a second is refused meanwhile. One branch is refused, as git
+ * refuses a branch it cannot lock. Tasks put away are removed from the sample projects, one
+ * after another, and one keeps its branch with a note, as the core's removal does.
  */
 function cleanupApi(
     projects: () => Project[],
@@ -854,15 +882,16 @@ function cleanupApi(
     };
     const deleteOne = (kind: CleanupKind, key: string): Went => {
         if (kind === "put_away") {
-            removePutAway(projects(), key);
+            const note = removePutAway(projects(), key);
             announce({ type: "tree_changed" });
-            return null;
+            return { kept: null, note };
         }
         if (key === refused) {
-            return "git would not delete it: cannot lock ref 'refs/heads/ada/stuck'";
+            const why = "git would not delete it: cannot lock ref 'refs/heads/ada/stuck'";
+            return { kept: why, note: null };
         }
         listed[kind] = listed[kind].filter((item) => item.key !== key);
-        return null;
+        return { kept: null, note: null };
     };
     const cleanOne = async (kind: CleanupKind, item: CleanupItem) => {
         change((now) => ({ ...now, current: item.key }));
@@ -876,7 +905,10 @@ function cleanupApi(
         }));
     };
     return {
-        cleanup: async () => ({ ...structuredClone(listed), put_away: putAwayNow() }),
+        cleanup: async () => {
+            await new Promise((resolve) => setTimeout(resolve, CLEANUP_LISTING));
+            return { ...structuredClone(listed), put_away: putAwayNow() };
+        },
         cleanupClean: async (kind, keys, atRisk) => {
             if (run !== null && !run.ended) {
                 throw new Error("a clean-up is under way already: wait for it to end");

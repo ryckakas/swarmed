@@ -123,6 +123,21 @@ export function cleanableBytes(cleanup: Cleanup): number {
     return CLEANUP_KINDS.reduce((sum, kind) => sum + (sizeOfAll(cleanup[kind]) ?? 0), 0);
 }
 
+/**
+ * The listing as the clean-up `run` leaves it: its kind's items less those it deleted, as it
+ * deletes each; what it kept stays, and so does every other kind. The run is one the view
+ * follows (`follows`), never an older one: a key can come back after it, such as a branch made
+ * again under the same name.
+ */
+export function cleanupLeft(cleanup: Cleanup, run: CleanupRun | null): Cleanup {
+    if (run === null || run.cleaned.deleted.length === 0) {
+        return cleanup;
+    }
+    const { deleted } = run.cleaned;
+    const left = cleanup[run.kind].filter((item) => !deleted.includes(item.key));
+    return { ...cleanup, [run.kind]: left };
+}
+
 /** What is ticked when the dialog opens: everything that loses no work. */
 export function initialTicks(items: CleanupItem[]): string[] {
     return items.filter((item) => !item.at_risk).map((item) => item.key);
@@ -131,6 +146,15 @@ export function initialTicks(items: CleanupItem[]): string[] {
 /** The ticks with `key` ticked, or unticked if it was. */
 export function toggledTick(ticks: string[], key: string): string[] {
     return ticks.includes(key) ? ticks.filter((one) => one !== key) : [...ticks, key];
+}
+
+/**
+ * The ticks once a clean-up has ended: without what it deleted or kept, so that nothing it
+ * tried is asked for again until it is ticked again.
+ */
+export function ticksAfter(ticks: string[], cleaned: Cleaned): string[] {
+    const tried = [...cleaned.deleted, ...cleaned.kept.map((kept) => kept.key)];
+    return ticks.filter((key) => !tried.includes(key));
 }
 
 /** The keys of what is listed and ticked, in the list's order: what deleting is asked for. */
@@ -170,6 +194,11 @@ export function kindButton(
 /** The clean-up a kind's row says how it goes or went: its own, the last one, if any. */
 export function runOfKind(run: CleanupRun | null, kind: CleanupKind): CleanupRun | null {
     return run !== null && run.kind === kind ? run : null;
+}
+
+/** What the dialog says once nothing of its kind is left to clean up. */
+export function noneLeftSaid(kind: CleanupKind): string {
+    return `None left to ${verbs(kind).verb.toLowerCase()}.`;
 }
 
 /** What the dialog's button says. */
@@ -279,19 +308,22 @@ export function runProblem(run: CleanupRun): string | null {
 }
 
 /**
- * The clean-up of `kind` a dialog opened at `opened` follows: one begun since, or the one it
- * saw running, which began at `seen`; `null` for any other.
+ * Whether a view shown at `shown` follows the clean-up `run`, of whatever kind: one under way,
+ * one begun since, or the one it saw running, which began at `seen`. Not one that had ended
+ * before it was shown, which what it lists was read after.
  */
+export function follows(run: CleanupRun, shown: number, seen: number | null): boolean {
+    return !run.ended || run.began >= shown || run.began === seen;
+}
+
+/** The clean-up of `kind` a dialog opened at `opened` follows (`follows`); `null` for any other. */
 export function followedRun(
     run: CleanupRun | null,
     kind: CleanupKind,
     opened: number,
     seen: number | null,
 ): CleanupRun | null {
-    if (run === null || run.kind !== kind) {
-        return null;
-    }
-    return run.began >= opened || run.began === seen ? run : null;
+    return run !== null && run.kind === kind && follows(run, opened, seen) ? run : null;
 }
 
 /** A clean-up under way: how far it is, and what it deletes now. */

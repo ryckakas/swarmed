@@ -3,8 +3,10 @@ import type { Cleanup, CleanupItem, CleanupRun } from "./api/types";
 import {
     age,
     cleanableBytes,
+    cleanupLeft,
     deleteLabel,
     followedRun,
+    follows,
     initialTicks,
     itemDetail,
     itemProgress,
@@ -16,6 +18,7 @@ import {
     kindFiguresSaid,
     kindWording,
     laterRun,
+    noneLeftSaid,
     refusedRun,
     removedTasks,
     runOfKind,
@@ -24,6 +27,7 @@ import {
     shortAge,
     shownAtRisk,
     tickedKeys,
+    ticksAfter,
     toggledTick,
 } from "./cleanup";
 import { wordsFor } from "./wording";
@@ -123,6 +127,14 @@ describe("ticks", () => {
         expect(shownAtRisk([safe, risky, other], ["safe", "risky"])).toEqual(["risky"]);
         // One shown as losing work and left unticked is not among them.
         expect(shownAtRisk([safe, risky, other], ["safe"])).toEqual([]);
+    });
+
+    it("unticks what an ended clean-up tried, deleted or kept, and keeps what it did not", () => {
+        const kept = [{ key: "risky", name: "risky", reason: "git would not delete it" }];
+        const cleaned = { deleted: ["safe"], kept, notes: ["shop / safe: a note"] };
+        expect(ticksAfter(["safe", "risky", "other"], cleaned)).toEqual(["other"]);
+        expect(ticksAfter([], cleaned)).toEqual([]);
+        expect(ticksAfter(["other"], { deleted: [], kept: [], notes: [] })).toEqual(["other"]);
     });
 
     it("says how many the button deletes, or removes for tasks put away", () => {
@@ -395,6 +407,23 @@ describe("runProblem", () => {
     });
 });
 
+describe("follows", () => {
+    const shown = 5000;
+
+    it("follows a run of any kind begun since, seen running, or running now", () => {
+        expect(follows(run({ began: 6000, ended: true }), shown, null)).toBe(true);
+        expect(follows(run({ kind: "stale", began: 6000 }), shown, null)).toBe(true);
+        expect(follows(run({ began: 4000, ended: true }), shown, 4000)).toBe(true);
+        // Found running as it was shown, before it was seen so.
+        expect(follows(run({ began: 4000 }), shown, null)).toBe(true);
+    });
+
+    it("does not follow one that had ended before it was shown", () => {
+        expect(follows(run({ began: 4000, ended: true }), shown, null)).toBe(false);
+        expect(follows(run({ began: 4000, ended: true }), shown, 3000)).toBe(false);
+    });
+});
+
 describe("followedRun", () => {
     const opened = 5000;
 
@@ -403,13 +432,59 @@ describe("followedRun", () => {
         expect(followedRun(since, "put_away", opened, null)).toBe(since);
         const seenRunning = run({ began: 4000, ended: true });
         expect(followedRun(seenRunning, "put_away", opened, 4000)).toBe(seenRunning);
+        const running = run({ began: 4000 });
+        expect(followedRun(running, "put_away", opened, null)).toBe(running);
     });
 
     it("follows nothing else: an older run, another kind, or none", () => {
         expect(followedRun(run({ began: 4000, ended: true }), "put_away", opened, null)).toBeNull();
-        expect(followedRun(run({ began: 4000 }), "put_away", opened, 3000)).toBeNull();
+        expect(followedRun(run({ began: 4000, ended: true }), "put_away", opened, 3000)).toBeNull();
         expect(followedRun(run({ began: 6000 }), "branches", opened, null)).toBeNull();
         expect(followedRun(null, "put_away", opened, 4000)).toBeNull();
+    });
+});
+
+describe("cleanupLeft", () => {
+    const none: Cleanup = {
+        put_away: [],
+        removed: [],
+        branches: [],
+        stale: [],
+        snapshots: [],
+        checkpoints: [],
+        browsers: [],
+    };
+    const listed: Cleanup = {
+        ...none,
+        branches: [item("shop:a"), item("shop:b"), item("shop:c")],
+        stale: [item("shop:a")],
+    };
+
+    it("leaves out what the run deleted of its kind, as it deletes each", () => {
+        const kept = [{ key: "shop:c", name: "c", reason: "git would not delete it" }];
+        const going = run({
+            kind: "branches",
+            current: "shop:b",
+            cleaned: { deleted: ["shop:a"], kept, notes: [] },
+        });
+        const left = cleanupLeft(listed, going);
+        // What it deletes now and what it kept stay; another kind's same key too.
+        expect(left.branches.map((one) => one.key)).toEqual(["shop:b", "shop:c"]);
+        expect(left.stale).toBe(listed.stale);
+        expect(listed.branches).toHaveLength(3);
+    });
+
+    it("leaves the listing as it is without a run, or before the run deleted anything", () => {
+        expect(cleanupLeft(listed, null)).toBe(listed);
+        expect(cleanupLeft(listed, run({ kind: "branches" }))).toBe(listed);
+    });
+});
+
+describe("noneLeftSaid", () => {
+    it("says none is left in its kind's verb", () => {
+        expect(noneLeftSaid("put_away")).toBe("None left to remove.");
+        expect(noneLeftSaid("branches")).toBe("None left to delete.");
+        expect(noneLeftSaid("snapshots")).toBe("None left to delete.");
     });
 });
 

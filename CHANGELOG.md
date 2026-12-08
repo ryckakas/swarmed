@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What a clean-up deletes leaves its dialog and its card as it goes.** Clean up in Settings
+  no longer lists what it already removed, marked Removed or Deleted, with the button offering
+  to delete it all again and the card's count as it was until the kinds were measured again.
+  Each item now leaves the dialog, its card's count and size and the total at the top as it is
+  deleted. What could not be deleted stays listed, unticked, with why, so the button waits until
+  you tick something; with nothing left, the dialog says so.
+
 ## [0.4.23] - 2026-12-07
 
 ### Changed

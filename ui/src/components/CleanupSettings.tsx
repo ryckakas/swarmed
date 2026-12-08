@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    type Dispatch,
+    type SetStateAction,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 import { api } from "../api";
 import type { Cleanup, CleanupItem, CleanupKind, CleanupRun } from "../api/types";
 import {
     CLEANUP_KINDS,
     cleanableBytes,
+    cleanupLeft,
     deleteLabel,
     followedRun,
+    follows,
     initialTicks,
     itemDetail,
     itemProgress,
@@ -15,11 +24,13 @@ import {
     kindFigures,
     kindFiguresSaid,
     kindWording,
+    noneLeftSaid,
     runOfKind,
     runProblem,
     runSaid,
     shownAtRisk,
     tickedKeys,
+    ticksAfter,
     toggledTick,
 } from "../cleanup";
 import { useStore } from "../store";
@@ -34,32 +45,33 @@ import { PartHead } from "./UsageFold";
  * how many and their size, and a button that lists exactly what it deletes and asks first; above
  * them, how much they could free at most. A clean-up goes on after its dialog, or the settings,
  * are closed: how it goes is the core's, kept in the store (`cleaning`), and said in its own
- * kind's card while it runs and once it ended, when the kinds are looked at again. What is on
- * disk is measured again then too, by Storage and activity (`UsageSettings`).
+ * kind's card while it runs and once it ended. What it deletes leaves its dialog, its card's
+ * figures and the head's as each goes (`cleanupLeft`, of the clean-up this follows), so nothing
+ * gone is offered again. Once it ended the kinds are listed again, which measures them and can
+ * take minutes: meanwhile the head says so beside its figure. What is on disk is measured again
+ * then too, by Storage and activity (`UsageSettings`).
  */
 export function CleanupSettings() {
     const words = useWords();
     const report = useStore((state) => state.report);
     const run = useStore((state) => state.cleaning);
-    const [cleanup, setCleanup] = useState<Cleanup | null>(null);
+    const { cleanup, relisting, look } = useListing();
     const [asked, setAsked] = useState<CleanupKind | null>(null);
-    const look = useCallback(() => {
-        api.cleanup().then(setCleanup).catch(report);
-    }, [report]);
-    useEffect(look, [look]);
     useEffect(() => {
         useStore.getState().readCleaning(api).catch(report);
     }, [report]);
-    useWhenEnded(run, look);
+    const followed = useWhenEnded(run, look);
+    const shown = cleanup && cleanupLeft(cleanup, followed);
 
     return (
         <section className="usage-part" aria-label="Clean up">
             <PartHead
                 title="Clean up"
                 hint={
-                    cleanup && (
+                    shown && (
                         <>
-                            Up to <b>{formatBytes(cleanableBytes(cleanup))}</b> can go
+                            Up to <b>{formatBytes(cleanableBytes(shown))}</b> can go
+                            {relisting && ", listing them again…"}
                         </>
                     )
                 }
@@ -71,7 +83,7 @@ export function CleanupSettings() {
                 {words.terms.task} that is not put away, no {words.terms.branch} on a remote and no{" "}
                 {words.terms.repository}'s own checkout is ever listed.
             </p>
-            {cleanup === null ? (
+            {shown === null ? (
                 <p className="settings-hint">Looking…</p>
             ) : (
                 <div className="cleanup-kinds">
@@ -79,42 +91,75 @@ export function CleanupSettings() {
                         <KindRow
                             key={kind}
                             kind={kind}
-                            items={cleanup[kind]}
+                            items={shown[kind]}
                             run={runOfKind(run, kind)}
                             onAsk={() => setAsked(kind)}
                         />
                     ))}
                 </div>
             )}
-            {asked && cleanup && (
-                <CleanupDialog kind={asked} items={cleanup[asked]} onClose={() => setAsked(null)} />
+            {asked && shown && (
+                <CleanupDialog kind={asked} items={shown[asked]} onClose={() => setAsked(null)} />
             )}
         </section>
     );
 }
 
 /**
- * Calls `then` once each time a clean-up ends while this is shown: one seen running, or begun
- * since; not one that had ended before, which what is shown was read after.
+ * What a clean-up can delete, listed as this shows and again by `look`. Listing measures every
+ * kind and can take minutes: `relisting` says one runs over a listing already shown, which
+ * stays meanwhile. Only the answer to the latest asked is taken.
  */
-export function useWhenEnded(run: CleanupRun | null, then: () => void) {
+function useListing(): { cleanup: Cleanup | null; relisting: boolean; look(): void } {
+    const report = useStore((state) => state.report);
+    const [cleanup, setCleanup] = useState<Cleanup | null>(null);
+    const [reading, setReading] = useState(false);
+    const latest = useRef(0);
+    const look = useCallback(() => {
+        latest.current += 1;
+        const asked = latest.current;
+        setReading(true);
+        api.cleanup()
+            .then((listed) => {
+                if (asked === latest.current) {
+                    setCleanup(listed);
+                }
+            })
+            .catch(report)
+            .finally(() => {
+                if (asked === latest.current) {
+                    setReading(false);
+                }
+            });
+    }, [report]);
+    useEffect(look, [look]);
+    return { cleanup, relisting: reading && cleanup !== null, look };
+}
+
+/**
+ * The clean-up this view follows (`follows`): one under way, begun since it was shown, or seen
+ * running; `null` for one that had ended before, which what is shown was read after. Calls
+ * `then` once each time one it follows ends.
+ */
+export function useWhenEnded(run: CleanupRun | null, then: () => void): CleanupRun | null {
     const [shown] = useState(Date.now);
-    const running = useRef<number | null>(null);
+    const [seen, setSeen] = useState<number | null>(null);
     const latest = useRef(then);
     latest.current = then;
-    const began = run?.began ?? null;
-    const ended = run?.ended ?? false;
+    const followed = run !== null && follows(run, shown, seen) ? run : null;
+    const began = followed?.began ?? null;
+    const ended = followed?.ended ?? false;
     useEffect(() => {
         if (began === null) {
             return;
         }
-        if (!ended) {
-            running.current = began;
-        } else if (running.current === began || began >= shown) {
-            running.current = null;
+        if (ended) {
             latest.current();
+        } else {
+            setSeen(began);
         }
-    }, [began, ended, shown]);
+    }, [began, ended]);
+    return followed;
 }
 
 /**
@@ -188,7 +233,10 @@ function KindRow({ kind, items, run, onAsk }: KindRowProps) {
 
 interface DialogProps {
     kind: CleanupKind;
-    /** The kind's items as last listed: after a clean-up, what is left of them. */
+    /**
+     * The kind's items as last listed, less what the clean-up the settings follow deleted: each
+     * leaves as it goes.
+     */
     items: CleanupItem[];
     onClose(): void;
 }
@@ -197,18 +245,19 @@ interface DialogProps {
  * Lists what a kind's clean-up deletes and asks. Everything that loses no work is ticked;
  * what would lose work found nowhere else is listed apart, unticked, and goes only if each is
  * ticked on its own. While its kind's clean-up runs, here or found running as it opened, it
- * shows how that goes, item by item; once it ends, the dialog closes if everything went, or
- * says what did not. It can be closed meanwhile: the clean-up goes on.
+ * shows how that goes, item by item, and each item leaves the list as it is deleted. Once it
+ * ends, the dialog closes if everything went, or says what did not: what it tried is unticked,
+ * what was kept stays listed with why, so the button waits until something left is ticked,
+ * and with nothing left it says so. It can be closed meanwhile: the clean-up goes on.
  */
 function CleanupDialog({ kind, items, onClose }: DialogProps) {
     const words = useWords();
     const [ticks, setTicks] = useState(() => initialTicks(items));
     const run = useStore((state) => state.cleaning);
     const followed = useFollowed(run, kind, onClose);
+    useUntickTried(followed, setTicks);
     const { title, what } = kindWording(kind, words);
     const chosen = tickedKeys(items, ticks);
-    const safe = items.filter((item) => !item.at_risk);
-    const atRisk = items.filter((item) => item.at_risk);
     const toggle = (key: string) => setTicks((now) => toggledTick(now, key));
     const underWay = run !== null && !run.ended;
     const busy = followed !== null && !followed.ended;
@@ -252,29 +301,56 @@ function CleanupDialog({ kind, items, onClose }: DialogProps) {
                     Another clean-up is under way: this one can start once it has ended.
                 </p>
             )}
-            <Items
+            <Choices
                 kind={kind}
-                items={safe}
+                items={items}
                 ticks={ticks}
                 run={followed}
                 locked={underWay}
                 onToggle={toggle}
             />
+        </Dialog>
+    );
+}
+
+/**
+ * Once the clean-up the dialog follows ends, unticks everything it tried, deleted or kept, so
+ * that nothing it tried is asked for again until it is ticked again.
+ */
+function useUntickTried(followed: CleanupRun | null, setTicks: Dispatch<SetStateAction<string[]>>) {
+    const cleaned = useRef(followed?.cleaned ?? null);
+    cleaned.current = followed?.cleaned ?? null;
+    const began = followed?.began ?? null;
+    const ended = followed?.ended ?? false;
+    useEffect(() => {
+        const tried = cleaned.current;
+        if (began !== null && ended && tried !== null) {
+            setTicks((now) => ticksAfter(now, tried));
+        }
+    }, [began, ended, setTicks]);
+}
+
+/**
+ * What the dialog lists to tick: what loses no work, then apart what would lose work found
+ * nowhere else; once none of either is left, that none is.
+ */
+function Choices({ kind, items, ...rest }: ItemsProps) {
+    if (items.length === 0) {
+        return <p className="settings-hint">{noneLeftSaid(kind)}</p>;
+    }
+    const safe = items.filter((item) => !item.at_risk);
+    const atRisk = items.filter((item) => item.at_risk);
+    return (
+        <>
+            <Items kind={kind} items={safe} {...rest} />
             {atRisk.length > 0 && (
                 <div className="cleanup-risk">
                     <h3>Would lose work found nowhere else</h3>
                     <p>Each is deleted only if you tick it.</p>
-                    <Items
-                        kind={kind}
-                        items={atRisk}
-                        ticks={ticks}
-                        run={followed}
-                        locked={underWay}
-                        onToggle={toggle}
-                    />
+                    <Items kind={kind} items={atRisk} {...rest} />
                 </div>
             )}
-        </Dialog>
+        </>
     );
 }
 
