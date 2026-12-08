@@ -8,9 +8,9 @@
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
- * level's banner shows and the hero's pips are filled again, its barrier kept as it is. After level
- * 3's boss a victory screen; Enter carries on into bigger levels. No pips left is game over
- * ("You've got swarmed"), and a new run starts with no barrier.
+ * level's banner shows and the hero's pips are filled again, its barrier and rapid fire kept as
+ * they are. After level 3's boss a victory screen; Enter carries on into bigger levels. No pips
+ * left is game over ("You've got swarmed"), and a new run starts with no barrier and no rapid fire.
  *
  * The hero flies across the whole screen. What hurts and what kills is in `combat.ts`, the super
  * weapons in `supers.ts`, and the husks and the press that stand in the way and the mists that
@@ -56,7 +56,7 @@ import { burstRockets, fireSpecial, moveRockets } from "./supers";
 import { BOLT, BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
 import type { Cue, Deeds, Shot, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
-import { tierOf, volley } from "./weapons";
+import { cooldownOf, volley } from "./weapons";
 
 export type { World } from "./types";
 
@@ -153,6 +153,7 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
             invulnerable: 0,
             shield: 0,
             barrier: 0,
+            rapid: 0,
             boost: 0,
             flash: 0,
             special: null,
@@ -261,7 +262,7 @@ function moveHero(world: World, input: Input, dt: number): void {
     // The beam takes the volley's place while it lasts.
     if (input.fire && hero.cooldown <= 0 && hero.special?.kind !== "beam") {
         world.bolts.push(...volley(hero));
-        hero.cooldown = tierOf(hero.tier).cooldown;
+        hero.cooldown = cooldownOf(hero);
         hero.flash = HERO.flash;
         cue(world, "fire");
     }

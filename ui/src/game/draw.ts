@@ -11,7 +11,8 @@
  * swarm passes behind a husk. A dart about to come (a stinger telling, the Brood Mother winding up
  * a charge) draws a dashed red line along its way, over any mist, so the hero sees where. The HUD
  * shows a super weapon and a speed boost as their power-up's picture beside a bar of what is left
- * of them, and the barrier as its picture beside a segment for each hit it can still take.
+ * of them, the barrier as its picture beside a segment for each hit it can still take, and rapid
+ * fire as its picture beside its stacks, X1 to X5.
  *
  * The timed shield is a box all round the hero; the barrier is a blue plate bowed out before its
  * nose, a segment for each hit left, losing its ends first and its middle last. Both blink with the
@@ -29,7 +30,7 @@ import { specialShare } from "./pickups";
 import { random, seeded } from "./rng";
 import { type Art, PALETTE, type SpriteName, sheetOf } from "./sprites";
 import { beamBox, beaming } from "./supers";
-import { scoreText, TEXT } from "./text";
+import { scoreText, stacksText, TEXT } from "./text";
 import {
     ANIMATION,
     BARRIER,
@@ -64,6 +65,7 @@ const COLOUR = {
     flame: PALETTE.o ?? "#ff8800",
     bar: PALETTE.s ?? "#888888",
     speed: PALETTE.b ?? "#4fc3f7",
+    rapid: PALETTE.o ?? "#ff9a3c",
     press: "#1b2036",
     pressEdge: "#2c3352",
 } as const;
@@ -393,6 +395,11 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
     }
     if (world.hero.boost > 0) {
         drawTimer(context, art.plain.speed, HUD.boostX, world.hero.boost / PICKUP.boost);
+    }
+    if (world.hero.rapid > 0) {
+        blit(context, art.plain.rapid, HUD.rapidX, HUD.iconY);
+        const x = HUD.rapidX + PICKUP.width + HUD.iconGap;
+        write(context, stacksText(world.hero.rapid), x, top, COLOUR.rapid);
     }
     const best = `${TEXT.best} ${scoreText(world.best)}`;
     write(context, best, SCREEN.width - HUD.side, top, COLOUR.muted, "right");

@@ -22,9 +22,11 @@ export const RUN = { saveEvery: 2 } as const;
 
 /**
  * The band at the top holding the score, pips and best. Nothing plays under it. A super weapon, a
- * speed boost and the barrier show as their power-up's picture with their bar `iconGap` after it;
- * the barrier's, after the weapon's tier, is a segment for each hit it can take, `barrierBar` wide
- * and `barrierGap` apart.
+ * speed boost, the barrier and rapid fire show as their power-up's picture with their bar, or
+ * rapid fire's count, `iconGap` after it. The barrier's, after the weapon's tier, is a segment for
+ * each hit it can take, `barrierBar` wide and `barrierGap` apart; rapid fire's, after the speed
+ * boost's, is its stacks written as X1 to X5. The super weapon's and the speed boost's bars are
+ * `timerBar` long, short enough to leave rapid fire its room before the best.
  */
 export const HUD = {
     height: 10,
@@ -44,8 +46,9 @@ export const HUD = {
     barHeight: 3,
     barTop: 12,
     superX: 200,
-    boostX: 236,
-    timerBar: 20,
+    boostX: 226,
+    rapidX: 252,
+    timerBar: 12,
     timerY: 4,
     iconY: 1,
     iconGap: 2,
@@ -316,34 +319,47 @@ export const BOSS = {
  * Power-ups: drop chances, drift, what each gives and how often each drops.
  *
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
- * level on, never under `dropLeast`: generous on the first levels, as scarce as ever by level 3
- * and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely each
- * level on, never under `clearLeast`. `weights` share out what drops, and add up to 1, so each is
- * its kind's share: heal and weapon the most, the barrier, speed and the super weapons the least.
+ * level on, never under `dropLeast`: generous on the first levels and scarcer after. A cleared wave
+ * drops one for sure on level 1, `clearFalloff` less likely each level on, never under
+ * `clearLeast`. `weights` share out what drops, and add up to 1, so each is its kind's share: rapid
+ * fire the most, a quarter of all, then heal and weapon, and the barrier, speed and the super
+ * weapons the least. Rapid fire's quarter comes on top of the rest: the chances are a third higher
+ * than the other kinds alone need, so each of them drops about as often as it would without rapid
+ * fire, and from level 4 on more often, where the swarm is hardest.
  */
 export const PICKUP = {
     width: 8,
     height: 8,
     speed: 30,
-    dropChance: 0.06,
+    dropChance: 0.08,
     dropFalloff: 0.57,
-    dropLeast: 0.008,
-    clearFalloff: 0.15,
-    clearLeast: 0.35,
+    dropLeast: 0.011,
+    clearFalloff: 0.1,
+    clearLeast: 0.47,
     heal: 2,
     shield: 6,
     boost: 8,
     maxedPoints: 250,
     weights: {
-        heal: 0.3,
-        weapon: 0.28,
-        shield: 0.1,
-        barrier: 0.08,
-        speed: 0.08,
-        beam: 0.08,
-        rockets: 0.08,
+        heal: 0.225,
+        weapon: 0.21,
+        shield: 0.075,
+        barrier: 0.06,
+        speed: 0.06,
+        rapid: 0.25,
+        beam: 0.06,
+        rockets: 0.06,
     },
 } as const;
+
+/**
+ * Rapid fire, the attack speed, a power-up that stacks: each stack fires the volley `perStack`
+ * more often, up to `most` stacks, so at the most it comes twice as often. It is not timed and is
+ * kept from level to level; a hit that costs a pip takes a stack before it takes a weapon tier
+ * (`hurt` in `combat.ts`). One taken at the most scores instead. It paces the volley alone: the
+ * super weapons keep their own pace.
+ */
+export const RAPID = { most: 5, perStack: 0.2 } as const;
 
 /**
  * The barrier, a power-up that lasts until broken: a plate in front of the hero that takes `hits`

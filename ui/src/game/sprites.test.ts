@@ -10,7 +10,7 @@ import {
     SPRITES,
     sizeOfSprite,
 } from "./sprites";
-import { NUMBER_CHARACTERS, scoreText, TEXT } from "./text";
+import { NUMBER_CHARACTERS, scoreText, stacksText, TEXT } from "./text";
 import {
     BARRIER,
     BOLT,
@@ -27,6 +27,7 @@ import {
     MITE,
     PICKUP,
     RANK,
+    RAPID,
     ROCKET,
     SCREEN,
     SKITTER,
@@ -74,6 +75,7 @@ describe("sprites", () => {
             shield: PICKUP,
             barrier: PICKUP,
             speed: PICKUP,
+            rapid: PICKUP,
             beam: PICKUP,
             rockets: PICKUP,
         } as const;
@@ -123,7 +125,12 @@ describe("font", () => {
     });
 
     it("has every glyph the screens write", () => {
-        const written = [...Object.values(TEXT), NUMBER_CHARACTERS, scoreText(1234567)].join("");
+        const written = [
+            ...Object.values(TEXT),
+            NUMBER_CHARACTERS,
+            scoreText(1234567),
+            stacksText(RAPID.most),
+        ].join("");
         const missing = Array.from(new Set(written)).filter((character) => !hasGlyph(character));
         expect(missing).toEqual([]);
     });
@@ -165,5 +172,20 @@ describe("layout", () => {
             const left = Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2);
             expect(barrierEnd, middle).toBeLessThan(left);
         }
+    });
+
+    it("fits the super weapon, the speed boost and rapid fire between the middle's words and the best", () => {
+        const middle = `${TEXT.sector} 99 ${TEXT.wave} 4/4`;
+        const middleEnd =
+            Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2) + textWidth(middle, 1);
+        const timerEnd = (x: number) => x + PICKUP.width + HUD.iconGap + HUD.timerBar;
+        const stacks = stacksText(RAPID.most);
+        const rapidEnd = HUD.rapidX + PICKUP.width + HUD.iconGap + textWidth(stacks, 1);
+        const best = `${TEXT.best} ${scoreText(999999)}`;
+        const bestStart = SCREEN.width - HUD.side - textWidth(best, 1);
+        expect(middleEnd).toBeLessThan(HUD.superX);
+        expect(timerEnd(HUD.superX)).toBeLessThan(HUD.boostX);
+        expect(timerEnd(HUD.boostX)).toBeLessThan(HUD.rapidX);
+        expect(rapidEnd + GLYPH.cell).toBeLessThan(bestStart);
     });
 });

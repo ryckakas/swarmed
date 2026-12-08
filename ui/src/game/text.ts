@@ -28,7 +28,13 @@ export const TEXT = {
     score: "SCORE",
     best: "BEST",
     newBest: "NEW BEST!",
+    stacks: "X",
 } as const;
+
+/** How many stacks of rapid fire the HUD says the hero has: X1 to X5. */
+export function stacksText(stacks: number): string {
+    return `${TEXT.stacks}${Math.max(0, Math.floor(stacks))}`;
+}
 
 /** The characters numbers are written with. */
 export const NUMBER_CHARACTERS = "0123456789/ ";
