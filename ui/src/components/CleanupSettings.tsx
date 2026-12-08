@@ -3,6 +3,7 @@ import {
     type SetStateAction,
     useCallback,
     useEffect,
+    useLayoutEffect,
     useRef,
     useState,
 } from "react";
@@ -24,6 +25,7 @@ import {
     kindFigures,
     kindFiguresSaid,
     kindWording,
+    listingAfter,
     noneLeftSaid,
     runOfKind,
     runProblem,
@@ -55,12 +57,12 @@ export function CleanupSettings() {
     const words = useWords();
     const report = useStore((state) => state.report);
     const run = useStore((state) => state.cleaning);
-    const { cleanup, relisting, look } = useListing();
+    const { cleanup, relisting, took } = useListing();
     const [asked, setAsked] = useState<CleanupKind | null>(null);
     useEffect(() => {
         useStore.getState().readCleaning(api).catch(report);
     }, [report]);
-    const followed = useWhenEnded(run, look);
+    const followed = useWhenEnded(run, took);
     const shown = cleanup && cleanupLeft(cleanup, followed);
 
     return (
@@ -71,7 +73,7 @@ export function CleanupSettings() {
                     shown && (
                         <>
                             Up to <b>{formatBytes(cleanableBytes(shown))}</b> can go
-                            {relisting && ", listing them again…"}
+                            <Relisting relisting={relisting} />
                         </>
                     )
                 }
@@ -106,11 +108,34 @@ export function CleanupSettings() {
 }
 
 /**
- * What a clean-up can delete, listed as this shows and again by `look`. Listing measures every
- * kind and can take minutes: `relisting` says one runs over a listing already shown, which
- * stays meanwhile. Only the answer to the latest asked is taken.
+ * Beside the head's figure while the kinds are listed again: a dot that moves, and words that
+ * say so. The figure stays as it is, in full, until the new listing comes. The line is there
+ * all along, empty otherwise, so that a screen reader says it as it begins.
  */
-function useListing(): { cleanup: Cleanup | null; relisting: boolean; look(): void } {
+function Relisting({ relisting }: { relisting: boolean }) {
+    return (
+        <span className="cleanup-relisting" role="status">
+            {relisting && (
+                <>
+                    <i className="measuring-dot" aria-hidden="true" />
+                    listing them again…
+                </>
+            )}
+        </span>
+    );
+}
+
+/**
+ * What a clean-up can delete, listed as this shows and again once a clean-up it followed ended
+ * (`took`), less what that one deleted (`listingAfter`), at once. Listing measures every kind
+ * and can take minutes: `relisting` says one runs over a listing already shown, which stays
+ * meanwhile. Only the answer to the latest asked is taken.
+ */
+function useListing(): {
+    cleanup: Cleanup | null;
+    relisting: boolean;
+    took(ended: CleanupRun): void;
+} {
     const report = useStore((state) => state.report);
     const [cleanup, setCleanup] = useState<Cleanup | null>(null);
     const [reading, setReading] = useState(false);
@@ -133,28 +158,41 @@ function useListing(): { cleanup: Cleanup | null; relisting: boolean; look(): vo
             });
     }, [report]);
     useEffect(look, [look]);
-    return { cleanup, relisting: reading && cleanup !== null, look };
+    const took = useCallback(
+        (ended: CleanupRun) => {
+            setCleanup((held) => listingAfter(held, ended));
+            look();
+        },
+        [look],
+    );
+    return { cleanup, relisting: reading && cleanup !== null, took };
 }
 
 /**
  * The clean-up this view follows (`follows`): one under way, begun since it was shown, or seen
  * running; `null` for one that had ended before, which what is shown was read after. Calls
- * `then` once each time one it follows ends.
+ * `then` with it once each time one it follows ends.
  */
-export function useWhenEnded(run: CleanupRun | null, then: () => void): CleanupRun | null {
+export function useWhenEnded(
+    run: CleanupRun | null,
+    then: (ended: CleanupRun) => void,
+): CleanupRun | null {
     const [shown] = useState(Date.now);
     const [seen, setSeen] = useState<number | null>(null);
     const latest = useRef(then);
     latest.current = then;
     const followed = run !== null && follows(run, shown, seen) ? run : null;
+    const current = useRef(followed);
+    current.current = followed;
     const began = followed?.began ?? null;
     const ended = followed?.ended ?? false;
     useEffect(() => {
-        if (began === null) {
+        const now = current.current;
+        if (began === null || now === null) {
             return;
         }
         if (ended) {
-            latest.current();
+            latest.current(now);
         } else {
             setSeen(began);
         }
@@ -322,7 +360,8 @@ function useUntickTried(followed: CleanupRun | null, setTicks: Dispatch<SetState
     cleaned.current = followed?.cleaned ?? null;
     const began = followed?.began ?? null;
     const ended = followed?.ended ?? false;
-    useEffect(() => {
+    // Before it is drawn: a button left enabled for a frame would ask again for what was kept.
+    useLayoutEffect(() => {
         const tried = cleaned.current;
         if (began !== null && ended && tried !== null) {
             setTicks((now) => ticksAfter(now, tried));
@@ -389,7 +428,7 @@ interface ItemsProps {
     kind: CleanupKind;
     items: CleanupItem[];
     ticks: string[];
-    /** The clean-up the dialog follows, to say where each item is in it. */
+    /** The clean-up the dialog follows, to say which item it deletes now, and what it kept. */
     run: CleanupRun | null;
     /** Whether ticks cannot change: a clean-up is under way. */
     locked: boolean;
@@ -397,8 +436,8 @@ interface ItemsProps {
 }
 
 /**
- * Items to tick, each with what it is, why it is there, since when, its size, and where it is
- * in the clean-up the dialog follows.
+ * Items to tick, each with what it is, why it is there, since when, its size, and, in the
+ * clean-up the dialog follows, whether it is being deleted now or was kept, with why.
  */
 function Items({ kind, items, ticks, run, locked, onToggle }: ItemsProps) {
     const now = Date.now() / 1000;
@@ -431,7 +470,10 @@ function Items({ kind, items, ticks, run, locked, onToggle }: ItemsProps) {
     );
 }
 
-/** Where an item is in the clean-up the dialog follows, if it has come to it. */
+/**
+ * Whether the clean-up the dialog follows is deleting an item now, or kept it, with why; nothing
+ * before it has come to it.
+ */
 function ItemProgress({
     run,
     kind,

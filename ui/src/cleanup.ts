@@ -138,6 +138,16 @@ export function cleanupLeft(cleanup: Cleanup, run: CleanupRun | null): Cleanup {
     return { ...cleanup, [run.kind]: left };
 }
 
+/**
+ * The listing a view holds once a clean-up it followed ended: less what that deleted, for good.
+ * What is shown is the held listing less what the run under way deletes (`cleanupLeft`), and
+ * listing again can take minutes: without this, the next run, which the view then follows
+ * instead, would bring back everything the one before it deleted.
+ */
+export function listingAfter(held: Cleanup | null, ended: CleanupRun): Cleanup | null {
+    return held === null ? null : cleanupLeft(held, ended);
+}
+
 /** What is ticked when the dialog opens: everything that loses no work. */
 export function initialTicks(items: CleanupItem[]): string[] {
     return items.filter((item) => !item.at_risk).map((item) => item.key);
@@ -288,7 +298,7 @@ export function runSaid(run: CleanupRun, items: CleanupItem[], words: Words): Ru
     const line =
         run.failed !== null && run.total === 0
             ? `The clean-up of ${what} did not go ahead.`
-            : `Last clean-up: ${done} ${out} ${what}.`;
+            : `Last clean-up of ${what}: ${out} ${done}.`;
     const detail = runProblem(run);
     return { line, detail, share: null, problem: detail !== null };
 }
@@ -353,8 +363,9 @@ function lowered(text: string): string {
 }
 
 /**
- * Where an item is in the clean-up of its kind: being deleted now, deleted, or kept with why;
- * `null` when the run is of another kind, or has not come to it.
+ * Where an item is in the clean-up of its kind: being deleted now, or kept with why; `null`
+ * when the run is of another kind, or has not come to it. What it deleted is no longer listed
+ * (`cleanupLeft`), so it is never asked about.
  */
 export function itemProgress(
     run: CleanupRun | null,
@@ -367,9 +378,6 @@ export function itemProgress(
     const { doing, done } = verbs(kind);
     if (run.current === key) {
         return `${doing}…`;
-    }
-    if (run.cleaned.deleted.includes(key)) {
-        return capitalized(done);
     }
     const kept = run.cleaned.kept.find((one) => one.key === key);
     return kept === undefined ? null : `Not ${done}: ${kept.reason}`;

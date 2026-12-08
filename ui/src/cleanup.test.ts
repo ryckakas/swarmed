@@ -18,6 +18,7 @@ import {
     kindFiguresSaid,
     kindWording,
     laterRun,
+    listingAfter,
     noneLeftSaid,
     refusedRun,
     removedTasks,
@@ -338,7 +339,7 @@ describe("runSaid", () => {
         const deleted = ["shop:a", "shop:b", "shop:c"];
         const all = run({ finished: 3, ended: true, cleaned: { deleted, kept: [], notes: [] } });
         expect(runSaid(all, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 3 put-away tasks.",
+            line: "Last clean-up of put-away tasks: 3 removed.",
             detail: null,
             problem: false,
         });
@@ -349,7 +350,7 @@ describe("runSaid", () => {
             cleaned: { deleted: ["shop:a", "shop:b"], kept, notes: [] },
         });
         expect(runSaid(some, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 2 of 3 put-away tasks.",
+            line: "Last clean-up of put-away tasks: 2 of 3 removed.",
             detail: "Not deleted: /w/shop/c (it could not be deleted).",
             problem: true,
         });
@@ -360,7 +361,7 @@ describe("runSaid", () => {
             cleaned: { deleted: ["shop:a"], kept: [], notes: [] },
         });
         expect(runSaid(cut, listed, words)).toMatchObject({
-            line: "Last clean-up: removed 1 of 3 put-away tasks.",
+            line: "Last clean-up of put-away tasks: 1 of 3 removed.",
             detail: "It stopped before it was done: what ran it was cut short.",
             problem: true,
         });
@@ -480,6 +481,63 @@ describe("cleanupLeft", () => {
     });
 });
 
+describe("listingAfter", () => {
+    const none: Cleanup = {
+        put_away: [],
+        removed: [],
+        branches: [],
+        stale: [],
+        snapshots: [],
+        checkpoints: [],
+        browsers: [],
+    };
+    const listed: Cleanup = {
+        ...none,
+        put_away: [item("shop:x"), item("shop:y")],
+        branches: [item("shop:a"), item("shop:b"), item("shop:c")],
+    };
+    const nothing = { deleted: [], kept: [], notes: [] };
+
+    it("keeps what a run of the same kind deleted out, while the next one runs", () => {
+        const kept = [{ key: "shop:c", name: "c", reason: "git would not delete it" }];
+        const first = run({
+            kind: "branches",
+            began: 1000,
+            ended: true,
+            cleaned: { deleted: ["shop:a"], kept, notes: [] },
+        });
+        const held = listingAfter(listed, first);
+        // The kept one is ticked and asked for again; listing again has not answered yet.
+        const second = run({ kind: "branches", began: 2000, current: "shop:c", cleaned: nothing });
+        const shown = held && cleanupLeft(held, second);
+        expect(shown?.branches.map((one) => one.key)).toEqual(["shop:b", "shop:c"]);
+        const ended = { ...second, current: null, ended: true };
+        const after = held && cleanupLeft(held, ended);
+        expect(after?.branches.map((one) => one.key)).toEqual(["shop:b", "shop:c"]);
+    });
+
+    it("keeps what a run of another kind deleted out, while the next one runs", () => {
+        const first = run({
+            began: 1000,
+            ended: true,
+            cleaned: { deleted: ["shop:x", "shop:y"], kept: [], notes: ["shop / x: a note"] },
+        });
+        const held = listingAfter(listed, first);
+        const second = run({
+            kind: "branches",
+            began: 2000,
+            cleaned: { deleted: ["shop:b"], kept: [], notes: [] },
+        });
+        const shown = held && cleanupLeft(held, second);
+        expect(shown?.put_away).toEqual([]);
+        expect(shown?.branches.map((one) => one.key)).toEqual(["shop:a", "shop:c"]);
+    });
+
+    it("holds nothing while nothing was listed yet", () => {
+        expect(listingAfter(null, run({ ended: true }))).toBeNull();
+    });
+});
+
 describe("noneLeftSaid", () => {
     it("says none is left in its kind's verb", () => {
         expect(noneLeftSaid("put_away")).toBe("None left to remove.");
@@ -496,14 +554,13 @@ describe("itemProgress", () => {
             current: "shop:b",
             cleaned: { deleted: ["shop:a"], kept, notes: [] },
         });
-        expect(itemProgress(going, "branches", "shop:a")).toBe("Deleted");
         expect(itemProgress(going, "branches", "shop:b")).toBe("Deleting…");
         expect(itemProgress(going, "branches", "shop:c")).toBe(
             "Not deleted: git would not delete it",
         );
         expect(itemProgress(going, "branches", "shop:d")).toBeNull();
-        expect(itemProgress(going, "stale", "shop:a")).toBeNull();
-        expect(itemProgress(null, "branches", "shop:a")).toBeNull();
+        expect(itemProgress(going, "stale", "shop:b")).toBeNull();
+        expect(itemProgress(null, "branches", "shop:b")).toBeNull();
         expect(itemProgress(run({ current: "shop:a" }), "put_away", "shop:a")).toBe("Removing…");
     });
 });

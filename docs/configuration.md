@@ -164,11 +164,12 @@ branch that gained commits say, is kept and named with why.
 A clean-up goes on when you close its dialog or the settings. **Clean up** shows how far it has
 come and what it deletes now in the card of the kind being cleaned up, whose button, saying
 Deleting… or Removing…, opens the dialog again. Each item leaves the dialog, and its card's
-count and size, as it is deleted, and once the clean-up ends both say how: everything deleted,
-or what was not, each with why. What was not deleted stays listed, unticked, so the button
-waits until you tick something left; with nothing left, the dialog says so. The kinds are then
-listed and measured again, which the head says beside its figure until it is done. One clean-up
-runs at a time: while one does, the others' dialogs wait for it. Sizes are measured a few folders at a time, so a long
+count and size, as it is deleted, and once the clean-up ends the card and the dialog say how:
+everything deleted, or what was not, each with why. What was not deleted stays listed, unticked,
+so the button waits until you tick something left; with nothing left, the dialog says so. The
+kinds are then listed and measured again, which can take a while: until it is done, the line at
+the top says so beside how much can go. One clean-up runs at a time: while one does, the
+others' dialogs wait for it. Sizes are measured a few folders at a time, so a long
 list of large worktrees takes a while to measure; one that still could not be measured in time
 is marked as not measured and left out of its kind's total, which says how many were.
 

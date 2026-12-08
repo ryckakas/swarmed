@@ -13307,6 +13307,14 @@ kbd {
     font-weight: 600;
 }
 
+/* Beside the clean-up's figure while the kinds are listed again: its dot moves. */
+.cleanup-relisting {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-left: var(--space-2);
+}
+
 .usage-head-end {
     display: flex;
     flex-wrap: wrap;
