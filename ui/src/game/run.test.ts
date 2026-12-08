@@ -131,8 +131,9 @@ describe("the run kept between app runs", () => {
         const broken: unknown[] = [
             { ...saved, version: 1 },
             { ...saved, version: 2 },
-            { ...saved, version: 4 },
-            { ...saved, version: "3" },
+            { ...saved, version: 5 },
+            { ...saved, version: "4" },
+            { ...saved, version: 3, world: null },
             { world },
             { ...saved, world: null },
             { ...saved, world: [] },
@@ -151,6 +152,8 @@ describe("the run kept between app runs", () => {
             { ...saved, world: { ...world, hero: { ...hero, tier: 1.5 } } },
             { ...saved, world: { ...world, hero: { ...hero, barrier: undefined } } },
             { ...saved, world: { ...world, hero: { ...hero, barrier: -1 } } },
+            { ...saved, world: { ...world, hero: { ...hero, rapid: undefined } } },
+            { ...saved, world: { ...world, hero: { ...hero, rapid: 1.5 } } },
             { ...saved, world: { ...world, pickups: [{ x: 1, y: 2, kind: "wall" }] } },
             { ...saved, world: { ...world, hero: { ...hero, special: { kind: "laser" } } } },
             { ...saved, world: { ...world, husks: [{ x: 1, y: 2, size: "huge" }] } },
@@ -168,10 +171,29 @@ describe("the run kept between app runs", () => {
         world.hero.barrier = 2;
         world.pickups.push({ kind: "barrier", x: 200, y: 40 });
         saveRun(world);
-        expect(savedIn(kept).version).toBe(3);
+        expect(savedIn(kept).version).toBe(4);
         const back = loadRun();
         expect(back?.hero.barrier).toBe(2);
         expect(back?.pickups.at(-1)?.kind).toBe("barrier");
+    });
+
+    it("keeps rapid fire, and reads a run kept before it as one without", () => {
+        const world = inPlay();
+        world.hero.rapid = 3;
+        world.pickups.push({ kind: "rapid", x: 200, y: 40 });
+        saveRun(world);
+        const back = loadRun();
+        expect(back?.hero.rapid).toBe(3);
+        expect(back?.pickups.at(-1)?.kind).toBe("rapid");
+        // A run of version 3, the last before rapid fire, as 0.4.23 wrote it: its hero has none,
+        // and plays on so.
+        const { rapid: _rapid, ...before } = world.hero;
+        const old = { version: 3, world: { ...savedIn(kept).world, hero: before, pickups: [] } };
+        kept.set(KEY, JSON.stringify(old));
+        const upgraded = loadRun();
+        expect(upgraded?.hero.rapid).toBe(0);
+        expect({ ...upgraded?.hero, rapid: 3 }).toEqual(world.hero);
+        expect(readRun({ ...old, world: { ...old.world, hero: null } })).toBeNull();
     });
 
     it("never throws without storage, or with storage that refuses", () => {

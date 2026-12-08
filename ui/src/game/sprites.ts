@@ -223,6 +223,18 @@ const SPEED: Sprite = [
     ".kkkkkk.",
 ];
 
+/** Rapid fire: bolts as the volley's, in a staggered stream, one close behind another. */
+const RAPID: Sprite = [
+    ".kkkkkk.",
+    "koywfffk",
+    "kfffoywk",
+    "koywfffk",
+    "kfffoywk",
+    "koywfffk",
+    "kfffoywk",
+    ".kkkkkk.",
+];
+
 const BEAM: Sprite = [
     ".kkkkkk.",
     "kssssssk",
@@ -286,6 +298,7 @@ export const SPRITES = {
     shield: SHIELD,
     barrier: BARRIER,
     speed: SPEED,
+    rapid: RAPID,
     beam: BEAM,
     rockets: ROCKETS,
     pip: PIP,

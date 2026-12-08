@@ -4,19 +4,22 @@
  * Drops grow scarcer level on level. A kill drops one at the level's chance (`dropChance`) times
  * its kind's `drop`, so the many drop seldom and the tough more often; a cleared wave drops one
  * where its last enemy fell, for sure on level 1 and less likely each level on (`clearDrops`).
+ * Rapid fire drops the most of any kind (`PICKUP.weights`).
  *
  * Heal gives two pips, up to five, and at full health raises the weapon instead, as Weapon does, so
  * none goes to waste; but while a barrier stands damaged, it repairs the barrier by one hit
  * instead, whatever the pips. Weapon raises the tier, and scores instead once it is at the top;
  * Shield blocks every hit for 6 s; Barrier puts up a plate that takes 3 hits in the hero's place
  * and lasts until they are taken, from level to level: taking another fills it again, and scores
- * instead while it is whole, as Weapon does at the top tier; Speed makes the hero faster for 8 s. The super weapons last a while or a number of shots
- * (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and puts away the
- * other.
+ * instead while it is whole, as Weapon does at the top tier; Speed makes the hero faster for 8 s;
+ * Rapid fire adds a stack, up to five, each firing the volley a fifth more often, untimed until
+ * hits take them (`weapons.ts`), and scores instead at five. The super weapons last a while or a
+ * number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and
+ * puts away the other.
  */
 
 import { type Rng, random } from "./rng";
-import { BARRIER, BEAM, HERO, PICKUP, ROCKET } from "./tuning";
+import { BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET } from "./tuning";
 import type { Hero, PickupKind, SuperKind } from "./types";
 import { TOP_TIER } from "./weapons";
 
@@ -27,6 +30,7 @@ const KINDS: readonly PickupKind[] = [
     "shield",
     "barrier",
     "speed",
+    "rapid",
     "beam",
     "rockets",
 ];
@@ -84,6 +88,8 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
         case "speed":
             hero.boost = PICKUP.boost;
             return 0;
+        case "rapid":
+            return stack(hero);
         default:
             hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
             return 0;
@@ -112,6 +118,15 @@ function fillBarrier(hero: Hero): number {
         return PICKUP.maxedPoints;
     }
     hero.barrier = BARRIER.hits;
+    return 0;
+}
+
+/** Adds a stack of rapid fire; returns the points it scores instead once at the most. */
+function stack(hero: Hero): number {
+    if (hero.rapid >= RAPID.most) {
+        return PICKUP.maxedPoints;
+    }
+    hero.rapid += 1;
     return 0;
 }
 

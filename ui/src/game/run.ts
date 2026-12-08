@@ -13,8 +13,11 @@
  * another version reads as nothing, and the game starts at its title. Version 2 added the new
  * kinds, ranks, super weapons, the speed boost, husks, mists and the press, so a run saved before
  * them is let go; version 3 added the barrier, and a run saved before it is let go the same way.
- * Storage may be missing or refuse (a private window, a full disk): every access is in a try, as
- * `best.ts`'s are, and the run then lives on only in memory.
+ * Version 4 added rapid fire: a run of version 3, which a release wrote, had none, so it is read on
+ * as a run without any (`UPGRADES`) rather than let go, while a Swarmed that knows only version 3
+ * lets a run of version 4 go rather than drop its rapid fire. Storage may be missing or refuse (a
+ * private window, a full disk): every access is in a try, as `best.ts`'s are, and the run then
+ * lives on only in memory.
  */
 
 import { loadBest, saveBest } from "./best";
@@ -46,9 +49,18 @@ import { pause } from "./world";
 const KEY = "swarmed.game.run";
 /**
  * The saved run's shape. Change the shape of `World` (or of anything in it), raise the version: a
- * save of the old shape is then ignored rather than read wrong.
+ * save of the old shape is then ignored rather than read wrong, unless `UPGRADES` brings it to the
+ * new shape, for a change that leaves nothing to guess.
  */
-const VERSION = 3;
+const VERSION = 4;
+
+/**
+ * The older versions still read, each with what brings its saved world to the current shape, which
+ * is then checked as one of the current version is. Version 3 had no rapid fire.
+ */
+const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unknown>> = {
+    3: (world) => (isObject(world.hero) ? { ...world, hero: { ...world.hero, rapid: 0 } } : world),
+};
 
 /** The run kept, paused, with the best from `best.ts`; null when there is none to restore. */
 export function loadRun(): World | null {
@@ -99,15 +111,25 @@ export function clearRun(): void {
 }
 
 /**
- * The run in `value`, as `saveRun` wrote it, with its own score as its best until the kept one is
- * added, and no sounds to play; null for anything else: another version, a field missing or of the
- * wrong type, or a run on the title or over.
+ * The run in `value`, as `saveRun` wrote it now or in a version `UPGRADES` brings on, with its own
+ * score as its best until the kept one is added, and no sounds to play; null for anything else:
+ * another version, a field missing or of the wrong type, or a run on the title or over.
  */
 export function readRun(value: unknown): World | null {
-    if (!(isObject(value) && value.version === VERSION && isSaved(value.world))) {
+    const world = isObject(value) ? currentWorld(value) : null;
+    if (!isSaved(world)) {
         return null;
     }
-    return { ...value.world, best: value.world.score, cues: [] };
+    return { ...world, best: world.score, cues: [] };
+}
+
+/** The world kept in `saved`, brought to the current shape; null for a version not read. */
+function currentWorld(saved: Record<string, unknown>): unknown {
+    if (saved.version === VERSION) {
+        return saved.world;
+    }
+    const upgrade = typeof saved.version === "number" ? UPGRADES[saved.version] : undefined;
+    return upgrade && isObject(saved.world) ? upgrade(saved.world) : null;
 }
 
 /** Whether a value passes. */
@@ -166,6 +188,7 @@ const isHero = record<Hero>({
     invulnerable: isNumber,
     shield: isNumber,
     barrier: isCount,
+    rapid: isCount,
     boost: isNumber,
     flash: isNumber,
     special: nullable(isSpecial),
@@ -232,6 +255,7 @@ const isPickup = record<Pickup>({
         shield: true,
         barrier: true,
         speed: true,
+        rapid: true,
         beam: true,
         rockets: true,
     }),

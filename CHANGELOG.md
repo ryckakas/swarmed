@@ -24,6 +24,12 @@ notice adds its line under Unreleased.
   itself, with no sound files, and plays only once you have pressed a key or clicked in the game.
   To mute it, press M or click the speaker button over the game, which mutes it without pausing
   your game; the game remembers the choice.
+- **Swarmed, the game, has a rapid fire power-up.** Each one you take makes your trooper fire
+  faster, up to five, when it fires twice as fast, and the top bar shows how many you have, from
+  X1 to X5. It is not timed and stays from level to level, but a hit that costs health takes one
+  away before it takes a weapon upgrade. It drops more often than any other power-up, on top of
+  them: the others drop about as often as before, and from sector 4 on, more power-ups drop than
+  did. The bars of what is left of a super weapon and a speed boost are shorter, to make room.
 
 ### Fixed
 

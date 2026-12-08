@@ -19,6 +19,7 @@ import {
     MIST,
     PICKUP,
     PRESS,
+    RAPID,
     ROCKET,
     SCREEN,
     SKITTER,
@@ -26,7 +27,7 @@ import {
     WAVE,
 } from "./tuning";
 import type { Cue, Enemy, EnemyKind, PickupKind, World } from "./types";
-import { TOP_TIER } from "./weapons";
+import { cooldownOf, TOP_TIER } from "./weapons";
 import { heroRight, isRunning, newWorld, pause, press, step, takeCues } from "./world";
 
 const DT = LOOP.step;
@@ -663,6 +664,88 @@ describe("world", () => {
         expect(play(42)).toEqual(first);
         expect(first.score).toBeGreaterThan(0);
         expect(play(43)).not.toEqual(first);
+    });
+});
+
+describe("rapid fire", () => {
+    it("fires the volley more often with each stack of rapid fire, twice as often at the most", () => {
+        const volleys = (stacks: number) => {
+            const world = playing();
+            bystander(world);
+            world.hero.rapid = stacks;
+            takeCues(world);
+            run(world, held({ fire: true }), 120);
+            return takeCues(world).filter((cue) => cue === "fire").length;
+        };
+        const [none, one, most] = [0, 1, RAPID.most].map(volleys);
+        expect(one).toBeGreaterThan(none ?? 0);
+        expect(most).toBeGreaterThan(one ?? 0);
+        const hero = playing().hero;
+        for (const tier of [1, TOP_TIER]) {
+            const plain = cooldownOf({ ...hero, tier, rapid: 0 });
+            const once = plain / (1 + RAPID.perStack);
+            expect(cooldownOf({ ...hero, tier, rapid: 1 })).toBeCloseTo(once, 10);
+            expect(cooldownOf({ ...hero, tier, rapid: RAPID.most })).toBeCloseTo(plain / 2, 10);
+            expect(cooldownOf({ ...hero, tier, rapid: RAPID.most + 3 })).toBeCloseTo(plain / 2, 10);
+        }
+    });
+
+    it("stacks rapid fire up to five, untimed, and scores one taken at five", () => {
+        const world = playing();
+        bystander(world);
+        for (let stack = 1; stack <= RAPID.most; stack += 1) {
+            take(world, "rapid");
+            expect(world.hero.rapid).toBe(stack);
+        }
+        expect(world.score).toBe(0);
+        take(world, "rapid");
+        expect(world.hero.rapid).toBe(RAPID.most);
+        expect(world.score).toBe(PICKUP.maxedPoints);
+        run(world, noInput(), 60 * 60);
+        expect(world.hero.rapid).toBe(RAPID.most);
+    });
+
+    it("takes a stack of rapid fire for a hit before a weapon tier, past the barrier", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 3;
+        world.hero.rapid = 2;
+        world.hero.barrier = 1;
+        spit(world);
+        expect([world.hero.rapid, ...standing(world)]).toEqual([2, 0, HERO.pips, 3]);
+        recover(world);
+        spit(world);
+        expect([world.hero.rapid, ...standing(world)]).toEqual([1, 0, HERO.pips - 1, 3]);
+        recover(world);
+        spit(world);
+        expect([world.hero.rapid, ...standing(world)]).toEqual([0, 0, HERO.pips - 2, 3]);
+        recover(world);
+        spit(world);
+        expect([world.hero.rapid, ...standing(world)]).toEqual([0, 0, HERO.pips - 3, 2]);
+        recover(world);
+        world.hero.rapid = 1;
+        world.hero.shield = PICKUP.shield;
+        spit(world);
+        expect([world.hero.rapid, ...standing(world)]).toEqual([1, 0, HERO.pips - 3, 2]);
+    });
+
+    it("keeps rapid fire from level to level, and starts a new run without it", () => {
+        const world = playing();
+        world.hero.rapid = 3;
+        const boss = bossIn(world);
+        boss.hp = 1;
+        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        step(world, noInput(), DT);
+        expect(world.level).toBe(2);
+        expect(world.hero.rapid).toBe(3);
+        world.phase = "over";
+        press(world, "confirm");
+        expect(world.hero.rapid).toBe(0);
+    });
+
+    it("drops rapid fire the most of any kind", () => {
+        const { rapid, ...others } = PICKUP.weights;
+        expect(rapid).toBeGreaterThan(Math.max(...Object.values(others)));
     });
 });
 

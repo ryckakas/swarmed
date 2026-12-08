@@ -96,9 +96,9 @@ export function strikeBoss(world: World, damage: number): void {
 /**
  * A hit on the hero. The timed shield, or the blink after the last hit, blocks it outright, the
  * barrier untouched. Else it costs the barrier a hit while the barrier stands, and nothing more;
- * once the barrier is gone, it costs a pip and a weapon tier, never below the first. Either way the
- * hero blinks, untouchable, for `HERO.invulnerable`, so a cluster of globs costs one hit, not one
- * each.
+ * once the barrier is gone, it costs a pip and an upgrade: a stack of rapid fire while there is
+ * one, else a weapon tier, never below the first. Either way the hero blinks, untouchable, for
+ * `HERO.invulnerable`, so a cluster of globs costs one hit, not one each.
  */
 export function hurt(world: World): void {
     const hero = world.hero;
@@ -113,7 +113,11 @@ export function hurt(world: World): void {
         return;
     }
     hero.pips -= 1;
-    hero.tier = Math.max(1, hero.tier - 1);
+    if (hero.rapid > 0) {
+        hero.rapid -= 1;
+    } else {
+        hero.tier = Math.max(1, hero.tier - 1);
+    }
     burst(world, middleOf(hero, HERO), "hero");
     cue(world, "hurt");
     if (hero.pips <= 0) {

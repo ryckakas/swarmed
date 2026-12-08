@@ -24,9 +24,9 @@ export type SuperKind = "beam" | "rockets";
 
 /**
  * What a power-up gives: the plain ones, or a super weapon. The shield is timed; the barrier lasts
- * until broken.
+ * until broken; rapid fire, the attack speed, stacks and is not timed, lasting until hits take it.
  */
-export type PickupKind = "heal" | "weapon" | "shield" | "barrier" | "speed" | SuperKind;
+export type PickupKind = "heal" | "weapon" | "shield" | "barrier" | "speed" | "rapid" | SuperKind;
 
 /** What the boss is doing: a charge is wound up first, so the hero sees it coming. */
 export type BossMode = "enter" | "idle" | "windup" | "charge" | "back";
@@ -57,8 +57,8 @@ export interface Special {
 
 /**
  * The player's trooper. `shield` is the seconds the timed shield has left, `barrier` the hits the
- * barrier in front of it can still take (0 for none), and `invulnerable` the seconds it blinks,
- * untouchable, after a hit.
+ * barrier in front of it can still take (0 for none), `rapid` the stacks of rapid fire taken (0 to
+ * `RAPID.most`), and `invulnerable` the seconds it blinks, untouchable, after a hit.
  */
 export interface Hero extends Place {
     pips: number;
@@ -67,6 +67,7 @@ export interface Hero extends Place {
     invulnerable: number;
     shield: number;
     barrier: number;
+    rapid: number;
     boost: number;
     flash: number;
     special: Special | null;
