@@ -25,6 +25,15 @@ notice adds its line under Unreleased.
   To mute it, press M or click the speaker button over the game, which mutes it without pausing
   your game; the game remembers the choice.
 
+### Fixed
+
+- **What a clean-up deletes leaves its dialog and its card as it goes.** Clean up in Settings
+  kept listing what it had already removed, marked Removed or Deleted. Its button offered to
+  delete it all again, and the card kept its old count until everything was measured again.
+  Each item now leaves the dialog, its card's count and size and the total at the top as it is
+  deleted. What could not be deleted stays listed, unticked, with why, so the button waits until
+  you tick something; with nothing left, the dialog says so.
+
 ## [0.4.23] - 2026-12-07
 
 ### Changed
