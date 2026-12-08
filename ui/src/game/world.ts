@@ -2,19 +2,23 @@
  * A run of the game as pure data, and the rules that move it on.
  *
  * `step(world, input, dt)` moves a world on by `dt` with the keys held; `press(world, action)`
- * takes a key pressed once (start, pause, resume). Neither touches the DOM, the clock or
- * `Math.random`: the world carries its own seeded generator, so the same seed and the same keys
- * give the same run, and Vitest plays the rules through.
+ * takes a key pressed once (start, pause, resume, switching guns). Neither touches the DOM, the
+ * clock or `Math.random`: the world carries its own seeded generator, so the same seed and the
+ * same keys give the same run, and Vitest plays the rules through.
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
- * level's banner shows and the hero's pips are filled again, its barrier and rapid fire kept as
- * they are. After level 3's boss a victory screen; Enter carries on into bigger levels. No pips
- * left is game over ("You've got swarmed"), and a new run starts with no barrier and no rapid fire.
+ * level's banner shows and the hero's pips are filled again, its guns, barrier and rapid fire kept
+ * as they are. After level 3's boss a victory screen; Enter carries on into bigger levels. No pips
+ * left is game over ("You've got swarmed"), and a new run starts with the blaster alone, no
+ * barrier and no rapid fire.
  *
- * The hero flies across the whole screen. What hurts and what kills is in `combat.ts`, the super
- * weapons in `supers.ts`, and the husks and the press that stand in the way and the mists that
- * hide the swarm in `hazards.ts`.
+ * The hero flies across the whole screen and fires the gun it holds while fire is held (`fireGun`):
+ * a volley of bolts (`weapons.ts`, then `bolts.ts` as they fly), or a pulse or an arc that strikes
+ * at once (`zaps.ts`). Q and E switch guns in a banner or in play (`switchGun` in `weapons.ts`),
+ * never while paused, and do nothing with one gun held. What hurts and what kills is in
+ * `combat.ts`, the super weapons in `supers.ts`, and the husks and the press that stand in the way
+ * and the mists that hide the swarm in `hazards.ts`.
  *
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
  * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
@@ -25,20 +29,9 @@
  * plays them (`audio.ts`). The rules never read them back, so a run plays the same heard or not.
  */
 
+import { hitBoss, hitSwarm, moveBolts } from "./bolts";
 import { moveBoss, newBoss } from "./boss";
-import {
-    burst,
-    clamp,
-    cue,
-    dropAt,
-    hurt,
-    middleOf,
-    overlaps,
-    type Size,
-    score,
-    strike,
-    strikeBoss,
-} from "./combat";
+import { burst, clamp, cue, dropAt, hurt, inPlay, middleOf, overlaps, score } from "./combat";
 import { enemyFrom, escaped, moveEnemy, rams, sizeOf, telling } from "./enemies";
 import {
     blockShots,
@@ -50,13 +43,14 @@ import {
     pressEdge,
 } from "./hazards";
 import type { Action, Input } from "./input";
-import { applyPickup, clearDrops, isSuper } from "./pickups";
+import { applyPickup, clearDrops, isGun, isSuper } from "./pickups";
 import { seeded } from "./rng";
 import { burstRockets, fireSpecial, moveRockets } from "./supers";
-import { BOLT, BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
-import type { Cue, Deeds, Shot, World } from "./types";
+import { BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
+import type { Cue, Deeds, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
-import { cooldownOf, volley } from "./weapons";
+import { cooldownOf, FIRE_CUES, switchGun, volley } from "./weapons";
+import { ageTraces, arc, pulse } from "./zaps";
 
 export type { World } from "./types";
 
@@ -98,24 +92,42 @@ export function resume(world: World): void {
     }
 }
 
+/** Which way each key that switches guns goes through the arsenal. */
+const SWITCHES: Partial<Readonly<Record<Action, 1 | -1>>> = { previous: -1, next: 1 };
+
 /** Takes a key pressed once. */
 export function press(world: World, action: Action): void {
+    const by = SWITCHES[action];
     if (world.paused) {
         if (action === "pause" || action === "confirm" || action === "fire") {
             resume(world);
         }
-        return;
+    } else if (action === "pause" || action === "halt") {
+        halt(world);
+    } else if (by !== undefined) {
+        switchTo(world, by);
+    } else if (action === "confirm") {
+        confirm(world);
     }
-    if (action === "pause" || action === "halt") {
-        if (isRunning(world)) {
-            pause(world);
-            cue(world, "pause");
-        }
-        return;
+}
+
+/** Pauses a running world for the player, with its sound. */
+function halt(world: World): void {
+    if (isRunning(world)) {
+        pause(world);
+        cue(world, "pause");
     }
-    if (action !== "confirm") {
-        return;
+}
+
+/** Switches to the gun held `by` one on, in a banner or in play, with its sound. */
+function switchTo(world: World, by: 1 | -1): void {
+    if (isRunning(world) && switchGun(world.hero, by)) {
+        cue(world, "switch");
     }
+}
+
+/** Starts a run from the title or game over, or carries on from the victory screen. */
+function confirm(world: World): void {
     if (world.phase === "title" || world.phase === "over") {
         startRun(world);
     } else if (world.phase === "victory") {
@@ -148,6 +160,9 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
             x: HERO.startX,
             y: (HUD.height + SCREEN.height - HERO.height) / 2,
             pips: HERO.pips,
+            weapon: "blaster",
+            arsenal: ["blaster"],
+            named: 0,
             tier: 1,
             cooldown: 0,
             invulnerable: 0,
@@ -169,6 +184,7 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
         mists: [],
         pickups: [],
         bursts: [],
+        traces: [],
         lastKill: null,
     };
 }
@@ -185,7 +201,7 @@ function showBanner(world: World): void {
     cue(world, "sector");
 }
 
-/** On to the next level, with the hero's pips filled again and its barrier as it was. */
+/** On to the next level, with the hero's pips filled again and its guns and barrier as they were. */
 function nextLevel(world: World): void {
     world.level += 1;
     world.hero.pips = HERO.pips;
@@ -200,6 +216,7 @@ function stepBanner(world: World, input: Input, dt: number): void {
     movePickups(world, dt);
     takePickups(world);
     ageBursts(world, dt);
+    ageTraces(world, dt);
     world.banner -= dt;
     if (world.banner <= 0) {
         world.phase = "playing";
@@ -240,9 +257,11 @@ function stepPlay(world: World, input: Input, dt: number): void {
     burstRockets(world);
     hitSwarm(world);
     hitBoss(world);
+    checkBoss(world);
     hitHero(world);
     takePickups(world);
     ageBursts(world, dt);
+    ageTraces(world, dt);
     checkCleared(world);
 }
 
@@ -259,12 +278,35 @@ function moveHero(world: World, input: Input, dt: number): void {
     hero.shield = Math.max(0, hero.shield - dt);
     hero.boost = Math.max(0, hero.boost - dt);
     hero.flash = Math.max(0, hero.flash - dt);
-    // The beam takes the volley's place while it lasts.
-    if (input.fire && hero.cooldown <= 0 && hero.special?.kind !== "beam") {
-        world.bolts.push(...volley(hero));
-        hero.cooldown = cooldownOf(hero);
-        hero.flash = HERO.flash;
-        cue(world, "fire");
+    hero.named = Math.max(0, hero.named - dt);
+    fire(world, input);
+}
+
+/** Fires the held gun while fire is held and it is ready; the beam takes its place while it lasts. */
+function fire(world: World, input: Input): void {
+    const hero = world.hero;
+    if (!input.fire || hero.cooldown > 0 || hero.special?.kind === "beam" || !fireGun(world)) {
+        return;
+    }
+    hero.cooldown = cooldownOf(hero);
+    hero.flash = HERO.flash;
+    cue(world, FIRE_CUES[hero.weapon]);
+}
+
+/**
+ * Fires the held gun once: a volley of bolts, or a pulse or an arc that strikes at once. Whether it
+ * fired: the arc caster does not with nothing in its reach.
+ */
+function fireGun(world: World): boolean {
+    switch (world.hero.weapon) {
+        case "pulseLaser":
+            pulse(world);
+            return true;
+        case "arcCaster":
+            return arc(world);
+        default:
+            world.bolts.push(...volley(world.hero));
+            return true;
     }
 }
 
@@ -283,20 +325,12 @@ function release(world: World): void {
 }
 
 function moveShots(world: World, dt: number): void {
-    world.bolts = world.bolts.filter((bolt) => fly(bolt, dt, BOLT));
-    world.globs = world.globs.filter((glob) => fly(glob, dt, GLOB));
-}
-
-/** Moves a shot; whether it is still on screen. */
-function fly(shot: Shot, dt: number, size: Size): boolean {
-    shot.x += shot.vx * dt;
-    shot.y += shot.vy * dt;
-    return (
-        shot.x < SCREEN.width &&
-        shot.x + size.width > 0 &&
-        shot.y < SCREEN.height &&
-        shot.y + size.height > HUD.height
-    );
+    moveBolts(world, dt);
+    world.globs = world.globs.filter((glob) => {
+        glob.x += glob.vx * dt;
+        glob.y += glob.vy * dt;
+        return inPlay(glob, GLOB);
+    });
 }
 
 /** Moves the swarm on, sounding a stinger as it starts to line up for its dart. */
@@ -313,10 +347,13 @@ function moveSwarm(world: World, dt: number): void {
     sendOut(world, deeds);
 }
 
-/** Moves the boss on, sounding her wind-up as a charge begins. */
+/**
+ * Moves the boss on, sounding her wind-up as a charge begins. One struck down this step, by a pulse
+ * or an arc as the hero fired, does nothing more before her end (`checkBoss`).
+ */
 function moveTheBoss(world: World, dt: number): void {
     const boss = world.boss;
-    if (!boss) {
+    if (!boss || boss.hp <= 0) {
         return;
     }
     const before = boss.mode;
@@ -346,31 +383,9 @@ function movePickups(world: World, dt: number): void {
     world.pickups = world.pickups.filter((pickup) => pickup.x + PICKUP.width > 0);
 }
 
-function hitSwarm(world: World): void {
-    world.bolts = world.bolts.filter((bolt) => {
-        const enemy = world.enemies.find((one) => overlaps(bolt, BOLT, one, sizeOf(one.kind)));
-        if (!enemy) {
-            return true;
-        }
-        strike(world, enemy, BOLT.damage);
-        return false;
-    });
-}
-
-/** Strikes the boss with the bolts that hit her, and ends her once she has nothing left. */
-function hitBoss(world: World): void {
-    const boss = world.boss;
-    if (!boss) {
-        return;
-    }
-    world.bolts = world.bolts.filter((bolt) => {
-        if (boss.hp <= 0 || !overlaps(bolt, BOLT, boss, BOSS)) {
-            return true;
-        }
-        strikeBoss(world, BOLT.damage);
-        return false;
-    });
-    if (boss.hp <= 0) {
+/** Ends the boss once she has nothing left, whatever struck her down. */
+function checkBoss(world: World): void {
+    if (world.boss && world.boss.hp <= 0) {
         bossDown(world);
     }
 }
@@ -431,7 +446,7 @@ function takePickups(world: World): void {
     const taken = world.pickups.filter((pickup) => overlaps(world.hero, HERO, pickup, PICKUP));
     for (const pickup of taken) {
         score(world, applyPickup(world.hero, pickup.kind));
-        cue(world, isSuper(pickup.kind) ? "power" : "pickup");
+        cue(world, isSuper(pickup.kind) || isGun(pickup.kind) ? "power" : "pickup");
     }
     world.pickups = world.pickups.filter((pickup) => !taken.includes(pickup));
 }

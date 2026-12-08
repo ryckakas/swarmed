@@ -1,14 +1,14 @@
 /**
  * What hurts what, shared by the hero's weapons and the swarm's: a strike on one of the swarm or
  * on the boss, a kill and what it leaves, a hit on the hero, and the score, bursts, drops and
- * sounds they make. Every way of dealing damage (bolts, the beam, rockets) strikes through here,
- * so a kill scores, bursts, drops and sounds the same whatever made it, and every way of being
- * hurt (acid, contact, husks, the boss) goes through `hurt`, so the shield and the barrier take
- * each alike.
+ * sounds they make. Every way of dealing damage (every gun's bolts, pulses and arcs, the beam,
+ * rockets) strikes through here, so a kill scores, bursts, drops and sounds the same whatever made
+ * it, and every way of being hurt (acid, contact, husks, the boss) goes through `hurt`, so the
+ * shield and the barrier take each alike.
  */
 
 import { dropOf, enemyFrom, pointsFor, remainsOf, sizeOf } from "./enemies";
-import { dropKind, drops } from "./pickups";
+import { dropKind, drops, gunDrop } from "./pickups";
 import { BARRIER, BURST, FLASH, HERO, HUD, PICKUP, SCREEN } from "./tuning";
 import type { BurstKind, Cue, Enemy, EnemyKind, Hero, Place, World } from "./types";
 
@@ -54,6 +54,16 @@ export function clamp(value: number, low: number, high: number): number {
     return Math.max(low, Math.min(high, value));
 }
 
+/** Whether a box is still where play is: on screen, below the HUD. */
+export function inPlay(place: Place, size: Size): boolean {
+    return (
+        place.x < SCREEN.width &&
+        place.x + size.width > 0 &&
+        place.y < SCREEN.height &&
+        place.y + size.height > HUD.height
+    );
+}
+
 /** The middle of a box. */
 export function middleOf(place: Place, size: Size): Place {
     return { x: place.x + size.width / 2, y: place.y + size.height / 2 };
@@ -97,8 +107,8 @@ export function strikeBoss(world: World, damage: number): void {
  * A hit on the hero. The timed shield, or the blink after the last hit, blocks it outright, the
  * barrier untouched. Else it costs the barrier a hit while the barrier stands, and nothing more;
  * once the barrier is gone, it costs a pip and an upgrade: a stack of rapid fire while there is
- * one, else a weapon tier, never below the first. Either way the hero blinks, untouchable, for
- * `HERO.invulnerable`, so a cluster of globs costs one hit, not one each.
+ * one, else a weapon tier, every gun's, never below the first; never a gun. Either way the hero
+ * blinks, untouchable, for `HERO.invulnerable`, so a cluster of globs costs one hit, not one each.
  */
 export function hurt(world: World): void {
     const hero = world.hero;
@@ -139,10 +149,13 @@ function barrierMiddle(hero: Hero): Place {
     return { x: barrierFront(hero) + BARRIER.depth / 2, y: hero.y + HERO.height / 2 };
 }
 
-/** Drops a power-up of the generator's pick, centred on `middle`, kept on screen. */
+/**
+ * Drops a power-up centred on `middle`, kept on screen: a gun, now and then from level 2
+ * (`gunDrop`), else of the generator's pick by the weights.
+ */
 export function dropAt(world: World, middle: Place): void {
     world.pickups.push({
-        kind: dropKind(world.rng),
+        kind: gunDrop(world) ?? dropKind(world.rng),
         x: clamp(middle.x - PICKUP.width / 2, 0, SCREEN.width - PICKUP.width),
         y: clamp(middle.y - PICKUP.height / 2, HUD.height, SCREEN.height - PICKUP.height),
     });

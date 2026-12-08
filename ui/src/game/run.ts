@@ -14,14 +14,20 @@
  * kinds, ranks, super weapons, the speed boost, husks, mists and the press, so a run saved before
  * them is let go; version 3 added the barrier, and a run saved before it is let go the same way.
  * Version 4 added rapid fire: a run of version 3, which a release wrote, had none, so it is read on
- * as a run without any (`UPGRADES`) rather than let go, while a Swarmed that knows only version 3
- * lets a run of version 4 go rather than drop its rapid fire. Storage may be missing or refuse (a
- * private window, a full disk): every access is in a try, as `best.ts`'s are, and the run then
- * lives on only in memory.
+ * as a run without any rather than let go. Version 5 added the guns: the gun held, the arsenal and
+ * how long the HUD still names a gun, every bolt's kind, damage, range and weave, and the traces of
+ * pulses and arcs. A run of version 4 had the blaster alone, so it is read on as one holding the
+ * blaster alone, its bolts all the blaster's and no traces. `UPGRADES` brings an older run on a
+ * version at a time, so a run of version 3 is read on through 4 to 5. A Swarmed that knows an older
+ * version lets a newer run go rather than drop what it cannot read. Storage may be missing or
+ * refuse (a private window, a full disk): every access is in a try, as `best.ts`'s are, and the run
+ * then lives on only in memory.
  */
 
 import { loadBest, saveBest } from "./best";
 import type {
+    Bolt,
+    BoltKind,
     Boss,
     BossMode,
     Bulk,
@@ -29,6 +35,7 @@ import type {
     BurstKind,
     Enemy,
     EnemyKind,
+    GunKind,
     Hero,
     Husk,
     Mist,
@@ -42,8 +49,12 @@ import type {
     Spawn,
     Special,
     SuperKind,
+    Trace,
+    TraceKind,
+    WeaponKind,
     World,
 } from "./types";
+import { BOLTS } from "./weapons";
 import { pause } from "./world";
 
 const KEY = "swarmed.game.run";
@@ -52,15 +63,33 @@ const KEY = "swarmed.game.run";
  * save of the old shape is then ignored rather than read wrong, unless `UPGRADES` brings it to the
  * new shape, for a change that leaves nothing to guess.
  */
-const VERSION = 4;
+const VERSION = 5;
 
 /**
- * The older versions still read, each with what brings its saved world to the current shape, which
- * is then checked as one of the current version is. Version 3 had no rapid fire.
+ * The older versions still read, each with what brings its saved world to the next version's
+ * shape; applied one after another up to the current version, the world is then checked as one of
+ * the current version is. Version 3 had no rapid fire; version 4 had the blaster alone, and its
+ * bolts were all the blaster's.
  */
 const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unknown>> = {
-    3: (world) => (isObject(world.hero) ? { ...world, hero: { ...world.hero, rapid: 0 } } : world),
+    3: (world) => withHero(world, { rapid: 0 }),
+    4: (world) => ({
+        ...withHero(world, { weapon: "blaster", arsenal: ["blaster"], named: 0 }),
+        bolts: Array.isArray(world.bolts) ? world.bolts.map(blasterBolt) : world.bolts,
+        traces: [],
+    }),
 };
+
+/** `world` with `fields` set on its hero, when it has one to set them on. */
+function withHero(world: Record<string, unknown>, fields: object): Record<string, unknown> {
+    return isObject(world.hero) ? { ...world, hero: { ...world.hero, ...fields } } : world;
+}
+
+/** A bolt of a version before the guns, as the blaster's bolt it was. */
+function blasterBolt(bolt: unknown): unknown {
+    const { damage, range } = BOLTS.bolt;
+    return isObject(bolt) ? { ...bolt, kind: "bolt", damage, range, phase: 0 } : bolt;
+}
 
 /** The run kept, paused, with the best from `best.ts`; null when there is none to restore. */
 export function loadRun(): World | null {
@@ -113,23 +142,45 @@ export function clearRun(): void {
 /**
  * The run in `value`, as `saveRun` wrote it now or in a version `UPGRADES` brings on, with its own
  * score as its best until the kept one is added, and no sounds to play; null for anything else:
- * another version, a field missing or of the wrong type, or a run on the title or over.
+ * another version, a field missing or of the wrong type, a hero whose guns do not hold together,
+ * or a run on the title or over.
  */
 export function readRun(value: unknown): World | null {
     const world = isObject(value) ? currentWorld(value) : null;
-    if (!isSaved(world)) {
+    if (!(isSaved(world) && armed(world.hero))) {
         return null;
     }
     return { ...world, best: world.score, cues: [] };
 }
 
-/** The world kept in `saved`, brought to the current shape; null for a version not read. */
+/** Whether a hero's arsenal holds the blaster and the gun in hand, and each gun once. */
+function armed(hero: Hero): boolean {
+    const { arsenal, weapon } = hero;
+    return (
+        arsenal.includes("blaster") &&
+        arsenal.includes(weapon) &&
+        new Set(arsenal).size === arsenal.length
+    );
+}
+
+/**
+ * The world kept in `saved`, brought on a version at a time to the current shape; null for a
+ * version not read.
+ */
 function currentWorld(saved: Record<string, unknown>): unknown {
-    if (saved.version === VERSION) {
-        return saved.world;
+    const version = saved.version;
+    if (typeof version !== "number" || !Number.isInteger(version) || version > VERSION) {
+        return null;
     }
-    const upgrade = typeof saved.version === "number" ? UPGRADES[saved.version] : undefined;
-    return upgrade && isObject(saved.world) ? upgrade(saved.world) : null;
+    let world = saved.world;
+    for (let at = version; at < VERSION; at += 1) {
+        const upgrade = UPGRADES[at];
+        if (!(upgrade && isObject(world))) {
+            return null;
+        }
+        world = upgrade(world);
+    }
+    return world;
 }
 
 /** Whether a value passes. */
@@ -169,7 +220,34 @@ function nullable(check: Check): Check {
 
 const PLACE: Shape<Place> = { x: isNumber, y: isNumber };
 
-const isShot = record<Shot>({ ...PLACE, vx: isNumber, vy: isNumber });
+const SHOT: Shape<Shot> = { ...PLACE, vx: isNumber, vy: isNumber };
+
+const isShot = record<Shot>(SHOT);
+
+const isBolt = record<Bolt>({
+    ...SHOT,
+    kind: oneOf<BoltKind>({ bolt: true, slug: true, shell: true, shard: true, ripple: true }),
+    damage: isNumber,
+    range: isNumber,
+    phase: isNumber,
+});
+
+const GUNS: Record<GunKind, true> = {
+    slugGun: true,
+    pulseLaser: true,
+    flakCannon: true,
+    rippleGun: true,
+    arcCaster: true,
+};
+
+const isWeaponKind = oneOf<WeaponKind>({ blaster: true, ...GUNS });
+
+const isTrace = record<Trace>({
+    kind: oneOf<TraceKind>({ pulse: true, arc: true }),
+    points: list(record<Place>(PLACE)),
+    age: isNumber,
+    life: isNumber,
+});
 
 const isSuperKind = oneOf<SuperKind>({ beam: true, rockets: true });
 
@@ -183,6 +261,9 @@ const isSpecial = record<Special>({
 const isHero = record<Hero>({
     ...PLACE,
     pips: isCount,
+    weapon: isWeaponKind,
+    arsenal: list(isWeaponKind),
+    named: isNumber,
     tier: isOrdinal,
     cooldown: isNumber,
     invulnerable: isNumber,
@@ -258,6 +339,7 @@ const isPickup = record<Pickup>({
         rapid: true,
         beam: true,
         rockets: true,
+        ...GUNS,
     }),
 });
 
@@ -296,7 +378,7 @@ const SAVED = record<Saved>({
     banner: isNumber,
     score: isCount,
     hero: isHero,
-    bolts: list(isShot),
+    bolts: list(isBolt),
     rockets: list(isShot),
     globs: list(isShot),
     enemies: list(isEnemy),
@@ -307,6 +389,7 @@ const SAVED = record<Saved>({
     mists: list(isMist),
     pickups: list(isPickup),
     bursts: list(isBurst),
+    traces: list(isTrace),
     lastKill: nullable(record<Place>(PLACE)),
     rng: record<World["rng"]>({ state: isUint32 }),
 });

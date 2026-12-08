@@ -23,10 +23,34 @@ export type Path = "straight" | "sine";
 export type SuperKind = "beam" | "rockets";
 
 /**
- * What a power-up gives: the plain ones, or a super weapon. The shield is timed; the barrier lasts
- * until broken; rapid fire, the attack speed, stacks and is not timed, lasting until hits take it.
+ * A gun the hero may hold, all of them sharing its one tier and its rapid fire: the blaster every
+ * run starts with, and the guns found on the way.
  */
-export type PickupKind = "heal" | "weapon" | "shield" | "barrier" | "speed" | "rapid" | SuperKind;
+export type WeaponKind =
+    | "blaster"
+    | "slugGun"
+    | "pulseLaser"
+    | "flakCannon"
+    | "rippleGun"
+    | "arcCaster";
+
+/** A gun found on the way, which drops as a power-up: every one but the blaster. */
+export type GunKind = Exclude<WeaponKind, "blaster">;
+
+/**
+ * What a power-up gives: the plain ones, a super weapon, or a gun. The shield is timed; the barrier
+ * lasts until broken; rapid fire, the attack speed, stacks and is not timed, lasting until hits
+ * take it; a gun is never lost.
+ */
+export type PickupKind =
+    | "heal"
+    | "weapon"
+    | "shield"
+    | "barrier"
+    | "speed"
+    | "rapid"
+    | SuperKind
+    | GunKind;
 
 /** What the boss is doing: a charge is wound up first, so the hero sees it coming. */
 export type BossMode = "enter" | "idle" | "windup" | "charge" | "back";
@@ -44,6 +68,38 @@ export interface Shot extends Place {
 }
 
 /**
+ * What a bolt of the hero's guns is: the blaster's bolt, the slug gun's slug, the flak cannon's
+ * shell and the shards it bursts into, and the ripple gun's ripple.
+ */
+export type BoltKind = "bolt" | "slug" | "shell" | "shard" | "ripple";
+
+/**
+ * A shot of the hero's guns in flight. `damage` is what it has left to deal (a slug spends it on
+ * what it kills), `range` the pixels it may fly on before it fades or, a shell, bursts, and `phase`
+ * a ripple's place in its weave, in radians (0 for the rest).
+ */
+export interface Bolt extends Shot {
+    kind: BoltKind;
+    damage: number;
+    range: number;
+    phase: number;
+}
+
+/** What a gun that strikes at once leaves to be seen: a pulse laser's line, an arc's lightning. */
+export type TraceKind = "pulse" | "arc";
+
+/**
+ * The line a pulse or an arc struck along, through `points`, shown until its `age` reaches its
+ * `life`. Only drawn: nothing in the rules reads it back.
+ */
+export interface Trace {
+    kind: TraceKind;
+    points: Place[];
+    age: number;
+    life: number;
+}
+
+/**
  * The super weapon the hero holds: `left` is seconds for the beam and rockets for the rockets,
  * `cooldown` the time to the beam's next burn or the next rocket, and `firing` whether the beam
  * burns now, for drawing it.
@@ -56,12 +112,18 @@ export interface Special {
 }
 
 /**
- * The player's trooper. `shield` is the seconds the timed shield has left, `barrier` the hits the
- * barrier in front of it can still take (0 for none), `rapid` the stacks of rapid fire taken (0 to
- * `RAPID.most`), and `invulnerable` the seconds it blinks, untouchable, after a hit.
+ * The player's trooper. `weapon` is the gun it holds, `arsenal` every gun it has, in the order Q and
+ * E go through them, and `named` the seconds the HUD still names the gun just taken up. `tier` and
+ * `rapid` are every gun's: the tier (1 to 4) each reads through its own tiers, and the stacks of
+ * rapid fire taken (0 to `RAPID.most`). `shield` is the seconds the timed shield has left, `barrier`
+ * the hits the barrier in front of it can still take (0 for none), and `invulnerable` the seconds
+ * it blinks, untouchable, after a hit.
  */
 export interface Hero extends Place {
     pips: number;
+    weapon: WeaponKind;
+    arsenal: WeaponKind[];
+    named: number;
     tier: number;
     cooldown: number;
     invulnerable: number;
@@ -143,16 +205,24 @@ export interface Burst extends Place {
 }
 
 /**
- * A sound the rules ask for, named for what happened: the hero's weapons (`fire`, `rocket`,
- * `blast`), the swarm struck and killed (`hit`; `pop` for the small, `splat` for a spitter,
- * `crunch` for the big), what the swarm does (`spit`, `tell` as a stinger lines up, `hatch`), the
- * Brood Mother (`roar` as she comes, `thud` when struck, `windup` before a charge, `fall`), the
- * hero hurt (`hurt`; `clang` on the barrier, `shatter` as it breaks), power-ups (`drop` as one
- * appears, `pickup`, `power` for a super weapon), and the run (`sector`, `over`, `victory`,
- * `pause`, `resume`).
+ * A sound the rules ask for, named for what happened: the hero's guns firing (`fire` for the
+ * blaster, `slug`, `pulse`, `lob` for a flak shell, `ripple`, `zap` for an arc), a flak shell
+ * bursting (`flak`), switching guns (`switch`), the super weapons (`rocket`, `blast`), the swarm
+ * struck and killed (`hit`; `pop` for the small, `splat` for a spitter, `crunch` for the big), what
+ * the swarm does (`spit`, `tell` as a stinger lines up, `hatch`), the Brood Mother (`roar` as she
+ * comes, `thud` when struck, `windup` before a charge, `fall`), the hero hurt (`hurt`; `clang` on
+ * the barrier, `shatter` as it breaks), power-ups (`drop` as one appears, `pickup`, `power` for a
+ * super weapon or a gun), and the run (`sector`, `over`, `victory`, `pause`, `resume`).
  */
 export type Cue =
     | "fire"
+    | "slug"
+    | "pulse"
+    | "lob"
+    | "flak"
+    | "ripple"
+    | "zap"
+    | "switch"
     | "rocket"
     | "blast"
     | "hit"
@@ -196,7 +266,7 @@ export interface World {
     score: number;
     best: number;
     hero: Hero;
-    bolts: Shot[];
+    bolts: Bolt[];
     rockets: Shot[];
     globs: Shot[];
     enemies: Enemy[];
@@ -207,6 +277,7 @@ export interface World {
     mists: Mist[];
     pickups: Pickup[];
     bursts: Burst[];
+    traces: Trace[];
     lastKill: Place | null;
     rng: Rng;
     /**

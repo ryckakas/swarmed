@@ -3,8 +3,10 @@
  * swarm: mists.
  *
  * Husks come with the waves from level 3 (`huskLine` in `waves.ts`) and drift slowly left until
- * they leave. They stop every shot: bolts and acid globs end on them in a spark, rockets burst on
- * them (`supers.ts`) and the beam ends at the first in its line. Touching one costs the hero a pip.
+ * they leave. They stop every shot: the guns' bolts and acid globs end on them in a spark, a flak
+ * shell bursts on one into its shards, rockets burst on them (`supers.ts`), and the beam and each
+ * line of the pulse laser end at the first in their line. Only lightning gets past: the arc
+ * caster's arc leaps over them (`zaps.ts`), as lightning will. Touching one costs the hero a pip.
  * The swarm flies past them, behind them on screen. They are not of the wave: a wave is cleared
  * with husks still about, and the next wave's join them. A beaten boss takes them with her.
  *
@@ -20,9 +22,11 @@
  * It goes when she does.
  */
 
+import { burstShell } from "./bolts";
 import { burst, middleOf, overlaps, type Size } from "./combat";
-import { BOLT, GLOB, HUSK, MIST, PRESS, SCREEN } from "./tuning";
-import type { Husk, Place, Press, World } from "./types";
+import { GLOB, HUSK, MIST, PRESS, SCREEN } from "./tuning";
+import type { Bolt, Husk, Place, Press, World } from "./types";
+import { BOLTS } from "./weapons";
 
 /** A husk's size. */
 export function huskSize(husk: Husk): Size {
@@ -50,12 +54,27 @@ export function moveMists(world: World, dt: number): void {
     world.mists = world.mists.filter((mist) => mist.x + MIST[mist.size].width > 0);
 }
 
-/** Ends every bolt and glob that hit a husk, in a spark. */
+/** Ends every bolt and glob that hit a husk, in a spark, but a flak shell, which bursts there. */
 export function blockShots(world: World): void {
     if (world.husks.length === 0) {
         return;
     }
-    world.bolts = world.bolts.filter((bolt) => !stopped(world, bolt, BOLT));
+    const shells: Bolt[] = [];
+    world.bolts = world.bolts.filter((bolt) => {
+        const size = BOLTS[bolt.kind];
+        if (!huskAt(world.husks, bolt, size)) {
+            return true;
+        }
+        if (bolt.kind === "shell") {
+            shells.push(bolt);
+        } else {
+            burst(world, middleOf(bolt, size), "spark");
+        }
+        return false;
+    });
+    for (const shell of shells) {
+        burstShell(world, shell);
+    }
     world.globs = world.globs.filter((glob) => !stopped(world, glob, GLOB));
 }
 

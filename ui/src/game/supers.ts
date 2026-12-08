@@ -1,17 +1,17 @@
 /**
  * The super weapons, which a power-up gives for a while or for a number of shots, both fired by
- * holding fire, as the volley is.
+ * holding fire, as the guns are.
  *
- * - The beam lasts `BEAM.time` seconds, held or not. While fire is held it takes the volley's
- *   place: a line from the muzzle to the right edge, or to the first husk in its way, burning
- *   everything in it every `BEAM.tick`, the boss and acid globs too.
- * - The rockets are `ROCKET.count` shots. While fire is held, one leaves beside the volley every
- *   `ROCKET.cooldown`, but only when there is something on screen to hit, so none is wasted on an
- *   empty sky. Each homes on the nearest of the swarm or the boss, turning at most `ROCKET.turn` a
+ * - The beam lasts `BEAM.time` seconds, held or not. While fire is held it takes the place of the
+ *   held gun's shots, whatever the gun: a line from the muzzle to the right edge, or to the first
+ *   husk in its way, burning everything in it every `BEAM.tick`, the boss and acid globs too.
+ * - The rockets are `ROCKET.count` shots. While fire is held, one leaves beside the gun's shots
+ *   every `ROCKET.cooldown`, but only when there is something on screen to hit, so none is wasted
+ *   on an empty sky. Each homes on the nearest of the swarm or the boss, turning at most `ROCKET.turn` a
  *   second, and bursts on the first thing it touches, a husk too, striking everything within
  *   `ROCKET.blast` of it.
  *
- * Either goes once spent, and the volley is back.
+ * Either goes once spent, and the gun is back.
  */
 
 import { burst, clamp, cue, middleOf, overlaps, type Size, strike, strikeBoss } from "./combat";
@@ -20,6 +20,7 @@ import { huskAt, huskSize } from "./hazards";
 import type { Input } from "./input";
 import { BEAM, BOSS, GLOB, HERO, HUD, ROCKET, SCREEN } from "./tuning";
 import type { Hero, Husk, Place, Shot, Special, World } from "./types";
+import { muzzleOf } from "./weapons";
 
 /** A box, by its top left corner and size. */
 export type Box = Place & Size;
@@ -50,15 +51,33 @@ export function beaming(world: World): boolean {
     return world.phase === "playing" && special?.kind === "beam" && special.firing;
 }
 
-/** The beam's box from `hero`'s muzzle: to the right edge, or the first husk in its line. */
-export function beamBox(hero: Hero, husks: readonly Husk[]): Box {
-    const x = hero.x + HERO.muzzleX;
-    const y = hero.y + HERO.muzzleY - Math.floor(BEAM.height / 2);
-    const line = { x, y, width: SCREEN.width - x, height: BEAM.height };
+/**
+ * The box of a line `height` tall from `from`, the middle of its left end, to the right edge, or to
+ * the first husk in its way: the beam's, and each of the pulse laser's (`zaps.ts`).
+ */
+export function lineBox(from: Place, height: number, husks: readonly Husk[]): Box {
+    const y = from.y - Math.floor(height / 2);
+    const line = { x: from.x, y, width: SCREEN.width - from.x, height };
     const ends = husks
         .filter((husk) => overlaps(line, line, husk, huskSize(husk)))
-        .map((husk) => Math.max(x, husk.x));
-    return { ...line, width: Math.min(SCREEN.width, ...ends) - x };
+        .map((husk) => Math.max(from.x, husk.x));
+    return { ...line, width: Math.min(SCREEN.width, ...ends) - from.x };
+}
+
+/** The beam's box from `hero`'s muzzle: to the right edge, or the first husk in its line. */
+export function beamBox(hero: Hero, husks: readonly Husk[]): Box {
+    return lineBox(muzzleOf(hero), BEAM.height, husks);
+}
+
+/** Strikes everything in a line's `box` for `damage`: the swarm in it, and the boss. */
+export function strikeLine(world: World, box: Box, damage: number): void {
+    const caught = world.enemies.filter((enemy) => overlaps(box, box, enemy, sizeOf(enemy.kind)));
+    for (const enemy of caught) {
+        strike(world, enemy, damage);
+    }
+    if (world.boss && overlaps(box, box, world.boss, BOSS)) {
+        strikeBoss(world, damage);
+    }
 }
 
 function burnBeam(world: World, special: Special, fire: boolean, dt: number): void {
@@ -69,13 +88,7 @@ function burnBeam(world: World, special: Special, fire: boolean, dt: number): vo
     }
     special.cooldown = BEAM.tick;
     const box = beamBox(world.hero, world.husks);
-    const caught = world.enemies.filter((enemy) => overlaps(box, box, enemy, sizeOf(enemy.kind)));
-    for (const enemy of caught) {
-        strike(world, enemy, BEAM.damage);
-    }
-    if (world.boss && overlaps(box, box, world.boss, BOSS)) {
-        strikeBoss(world, BEAM.damage);
-    }
+    strikeLine(world, box, BEAM.damage);
     world.globs = world.globs.filter((glob) => !overlaps(box, box, glob, GLOB));
 }
 

@@ -3,8 +3,11 @@
  * `sprites.ts` is the art.
  *
  * They are made in the manner of an old sound chip, square and triangle tones, saws and noise,
- * pitched to the game's own side of things. The hero's are bright and short: a high square that
- * drops for a shot, a hiss for a rocket. The swarm's are lower and wetter, its kills a pop, a
+ * pitched to the game's own side of things. The hero's are bright and short, each gun its own: a
+ * high square that drops for the blaster, a deep thump for the slug gun, a short rising zap for the
+ * pulse laser, a hollow pop as the flak cannon lobs a shell and a crackle as it bursts, a warble
+ * for the ripple gun and a noisy crackle for the arc caster; two quick clicks for a switch, and a
+ * hiss for a rocket. The swarm's are lower and wetter, its kills a pop, a
  * splat of acid or a crunch by size. The Brood Mother growls on saws with a slow wobble, and
  * everything of the run (a power-up, a new sector, the end) is a short tune in C.
  *
@@ -72,7 +75,71 @@ function signal(...sound: Voice[]): Played {
     return { sound, gap: 0, vary: 0 };
 }
 
-/** The hero's weapons. */
+/** The hero's guns, besides the blaster, and switching between them. */
+const GUNS = {
+    slug: effect(
+        0.1,
+        0.04,
+        { wave: "sine", from: 150, to: 48, decay: 0.2, volume: 0.32 },
+        { wave: "square", duty: 0.3, from: 220, to: 70, decay: 0.1, volume: 0.09, lowpass: 1800 },
+        { wave: "noise", from: 1400, to: 200, decay: 0.09, volume: 0.16, lowpass: 1600 },
+    ),
+    pulse: effect(
+        0.05,
+        0.03,
+        { wave: "square", duty: 0.125, from: 620, to: 2400, decay: 0.07, volume: 0.09 },
+        { wave: "sine", from: 1250, to: 3100, decay: 0.05, volume: 0.06 },
+    ),
+    lob: effect(
+        0.08,
+        0.05,
+        { wave: "sine", from: 440, to: 170, decay: 0.09, volume: 0.22 },
+        { wave: "triangle", from: 210, to: 120, decay: 0.07, volume: 0.12 },
+        { wave: "noise", from: 2000, decay: 0.02, volume: 0.05, lowpass: 3000 },
+    ),
+    flak: effect(
+        0.06,
+        0.06,
+        { wave: "noise", from: 6000, to: 700, decay: 0.16, volume: 0.22, lowpass: 7000 },
+        { wave: "noise", from: 1200, to: 300, decay: 0.1, volume: 0.16, lowpass: 2000 },
+        { wave: "square", from: 900, to: 260, decay: 0.05, volume: 0.05 },
+    ),
+    ripple: effect(
+        0.05,
+        0.04,
+        {
+            wave: "triangle",
+            from: 720,
+            to: 980,
+            decay: 0.09,
+            volume: 0.12,
+            vibrato: { rate: 32, depth: 0.14 },
+        },
+        { wave: "sine", from: 1450, to: 1050, decay: 0.06, volume: 0.05 },
+    ),
+    zap: effect(
+        0.06,
+        0.05,
+        { wave: "noise", from: 9000, to: 2800, decay: 0.1, volume: 0.16, lowpass: 9000 },
+        {
+            wave: "square",
+            duty: 0.2,
+            from: 1800,
+            to: 620,
+            decay: 0.08,
+            volume: 0.07,
+            vibrato: { rate: 45, depth: 0.2 },
+        },
+    ),
+    switch: effect(
+        0.05,
+        0,
+        { wave: "square", from: 2400, hold: 0.006, decay: 0.012, volume: 0.1 },
+        { wave: "square", from: 3000, start: 0.045, hold: 0.006, decay: 0.014, volume: 0.1 },
+    ),
+} as const satisfies Partial<Record<Cue, Played>>;
+
+/** The hero's weapons: the blaster, and the super weapons. */
 const WEAPONS = {
     fire: effect(
         0.05,
@@ -399,6 +466,7 @@ const RUN = {
 /** How every cue plays. */
 export const SOUNDS: Readonly<Record<Cue, Played>> = {
     ...WEAPONS,
+    ...GUNS,
     ...SWARM,
     ...BOSS,
     ...HERO,

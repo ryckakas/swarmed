@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { dropAt } from "./combat";
+import { hudMiddle } from "./draw";
 import { enemyFrom, hpOf, pointsFor } from "./enemies";
 import { pressEdge } from "./hazards";
 import { type Input, noInput } from "./input";
 import { clearChance, dropChance, dropKind } from "./pickups";
 import { seeded } from "./rng";
 import { beamBox, beaming } from "./supers";
+import { TEXT } from "./text";
 import {
+    ARC_CASTER,
+    ARMS,
     BARRIER,
     BEAM,
+    BLASTER,
     BOSS,
+    CARAPACE,
+    FLAK_CANNON,
     GLOB,
     HATCHER,
     HERO,
@@ -19,15 +27,18 @@ import {
     MIST,
     PICKUP,
     PRESS,
+    PULSE_LASER,
     RAPID,
+    RIPPLE_GUN,
     ROCKET,
     SCREEN,
     SKITTER,
+    SLUG_GUN,
     STINGER,
     WAVE,
 } from "./tuning";
-import type { Cue, Enemy, EnemyKind, PickupKind, World } from "./types";
-import { cooldownOf, TOP_TIER } from "./weapons";
+import type { Bolt, Cue, Enemy, EnemyKind, PickupKind, WeaponKind, World } from "./types";
+import { BOLTS, boltOf, cooldownOf, FIRE_CUES, GUNS, TOP_TIER } from "./weapons";
 import { heroRight, isRunning, newWorld, pause, press, step, takeCues } from "./world";
 
 const DT = LOOP.step;
@@ -43,6 +54,11 @@ function playing(seed = 1): World {
     world.queue = [];
     world.enemies = [];
     return world;
+}
+
+/** A blaster's bolt at (`x`, `y`), flying right at `vx`. */
+function boltAt(x: number, y: number, vx = 0): Bolt {
+    return boltOf("bolt", { x, y }, vx, 0);
 }
 
 function enemyAt(kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
@@ -183,10 +199,10 @@ describe("world", () => {
         bystander(world);
         const { x, y } = world.hero;
         world.enemies.push(enemyAt("skitter", x + 60, y + HERO.muzzleY - SKITTER.height / 2, 1));
-        world.bolts.push({ x: x + 60, y: y + HERO.muzzleY, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(x + 60, y + HERO.muzzleY));
         step(world, noInput(), DT);
         expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toHaveLength(1);
-        world.bolts.push({ x: x + 60, y: y + HERO.muzzleY, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(x + 60, y + HERO.muzzleY));
         step(world, noInput(), DT);
         expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toEqual([]);
         expect(world.score).toBe(pointsFor("skitter", 1));
@@ -213,7 +229,7 @@ describe("world", () => {
         const hatcher = enemyAt("hatcher", 200, 80);
         hatcher.hp = 1;
         world.enemies.push(hatcher);
-        world.bolts.push({ x: 202, y: 85, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(202, 85));
         step(world, noInput(), DT);
         const mites = world.enemies.filter((enemy) => enemy.kind === "mite");
         expect(mites).toHaveLength(HATCHER.burst);
@@ -409,7 +425,7 @@ describe("world", () => {
         const boss = bossIn(world);
         boss.hp = 1;
         world.hero.barrier = 2;
-        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
         step(world, noInput(), DT);
         expect([world.level, world.phase]).toEqual([2, "banner"]);
         run(world, noInput(), Math.ceil(LEVEL.banner / DT) + 1);
@@ -462,7 +478,7 @@ describe("world", () => {
         bystander(world);
         const husk = { size: "small" as const, x: 150, y: 60 };
         world.husks.push(husk);
-        world.bolts.push({ x: 140, y: 63, vx: 300, vy: 0 });
+        world.bolts.push(boltAt(140, 63, 300));
         world.globs.push({ x: 166, y: 63, vx: -GLOB.speed, vy: 0 });
         run(world, noInput(), 10);
         expect([world.bolts, world.globs]).toEqual([[], []]);
@@ -499,7 +515,7 @@ describe("world", () => {
         world.hero.x = 110;
         world.hero.y = 50;
         world.enemies.push(enemyAt("carapace", 150, 60));
-        world.bolts.push({ x: 120, y: 66, vx: 300, vy: 0 });
+        world.bolts.push(boltAt(120, 66, 300));
         step(world, noInput(), DT);
         expect(world.hero.pips).toBe(HERO.pips);
         expect(world.enemies[0]?.hp).toBe(hpOf("carapace", 0));
@@ -600,7 +616,7 @@ describe("world", () => {
         const boss = bossIn(world);
         boss.hp = 1;
         world.hero.pips = 1;
-        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
         step(world, noInput(), DT);
         expect(world.boss).toBeNull();
         expect(world.score).toBe(BOSS.pointsPerLevel);
@@ -642,7 +658,7 @@ describe("world", () => {
         world.level = LEVEL.victoryAfter;
         const boss = bossIn(world);
         boss.hp = 1;
-        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
         step(world, noInput(), DT);
         expect(world.phase).toBe("victory");
         press(world, "confirm");
@@ -734,7 +750,7 @@ describe("rapid fire", () => {
         world.hero.rapid = 3;
         const boss = bossIn(world);
         boss.hp = 1;
-        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
         step(world, noInput(), DT);
         expect(world.level).toBe(2);
         expect(world.hero.rapid).toBe(3);
@@ -759,7 +775,7 @@ describe("the world's cues", () => {
 
     /** A bolt standing on `enemy`, so the next step strikes it. */
     function boltOn(world: World, enemy: { x: number; y: number }): void {
-        world.bolts.push({ x: enemy.x, y: enemy.y, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(enemy.x, enemy.y));
     }
 
     it("hands the cues over in order and keeps none", () => {
@@ -909,7 +925,7 @@ describe("the world's cues", () => {
         world.level = LEVEL.victoryAfter;
         const boss = bossIn(world);
         boss.hp = 1;
-        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
         expect(heard(world)).toEqual(["thud", "fall", "victory"]);
     });
 
@@ -928,5 +944,615 @@ describe("the world's cues", () => {
         const left = play(false);
         expect(left.cues.length).toBeGreaterThan(0);
         expect(play(true)).toEqual({ ...left, cues: [] });
+    });
+});
+
+/** A world in play holding every gun, `gun` in hand, with nothing on screen. */
+function holding(gun: WeaponKind, tier = 1): World {
+    const world = playing();
+    bystander(world);
+    world.hero.arsenal = [...GUNS];
+    world.hero.weapon = gun;
+    world.hero.tier = tier;
+    return world;
+}
+
+/** The middle of the hero's muzzle line: where a bolt's middle leaves from. */
+function muzzle(world: World) {
+    return { x: world.hero.x + HERO.muzzleX, y: world.hero.y + HERO.muzzleY };
+}
+
+/** A carapace standing on the muzzle's line, its left edge `dx` ahead of the muzzle. */
+function onLine(world: World, dx: number): Enemy {
+    const { x, y } = muzzle(world);
+    const enemy = enemyAt("carapace", x + dx, y - CARAPACE.height / 2);
+    world.enemies.push(enemy);
+    return enemy;
+}
+
+/** Steps once with fire held; returns the cues of that step. */
+function shoot(world: World): Cue[] {
+    takeCues(world);
+    step(world, held({ fire: true }), DT);
+    return takeCues(world);
+}
+
+/** A world that fired `gun` once at `tier`, a line of carapaces before it. */
+function firedOnce(gun: WeaponKind, tier: number): World {
+    const world = holding(gun, tier);
+    for (let index = 0; index < 8; index += 1) {
+        onLine(world, 40 + index * 20);
+    }
+    shoot(world);
+    return world;
+}
+
+/**
+ * Steps `world` with `input` until `done`, at most `most` steps, doing `between` after each;
+ * returns the steps taken and the cues heard.
+ */
+function stepUntil(
+    world: World,
+    input: Input,
+    done: () => boolean,
+    between: () => void = () => undefined,
+): { steps: number; cues: Cue[] } {
+    const cues: Cue[] = [];
+    let steps = 0;
+    while (!done() && steps < 240) {
+        step(world, input, DT);
+        cues.push(...takeCues(world));
+        between();
+        steps += 1;
+    }
+    return { steps, cues };
+}
+
+/** How far each of `bolts` strays above and below `line` over `steps` steps of `world`. */
+function strays(world: World, bolts: readonly Bolt[], line: number, steps: number): number[][] {
+    const offsets = bolts.map((bolt) => [bolt.y - line]);
+    for (let index = 0; index < steps; index += 1) {
+        step(world, noInput(), DT);
+        for (const [at, bolt] of bolts.entries()) {
+            offsets[at]?.push(bolt.y - line);
+        }
+    }
+    return offsets.map((each) => [Math.min(...each), Math.max(...each)]);
+}
+
+/**
+ * Steps `world` `steps` times with nothing held; returns the furthest right any bolt's right edge
+ * reached, and how many sparks bolts struck on husks.
+ */
+function follow(world: World, steps: number): { furthest: number; sparks: number } {
+    let furthest = Number.NEGATIVE_INFINITY;
+    let sparks = 0;
+    for (let index = 0; index < steps; index += 1) {
+        step(world, noInput(), DT);
+        sparks += world.bursts.filter((one) => one.kind === "spark" && one.age <= DT).length;
+        const edges = world.bolts.map((bolt) => bolt.x + BOLTS[bolt.kind].width);
+        furthest = Math.max(furthest, ...edges);
+    }
+    return { furthest, sparks };
+}
+
+/** A world in play on the boss, the hero holding `gun` with its muzzle on her middle, 80 px off. */
+function facingBoss(gun: WeaponKind) {
+    const world = playing();
+    world.hero.arsenal = [...GUNS];
+    world.hero.weapon = gun;
+    const boss = bossIn(world);
+    world.hero.x = boss.x - 80;
+    world.hero.y = boss.y + BOSS.height / 2 - HERO.muzzleY;
+    return { world, boss };
+}
+
+/** The kinds of `count` drops at the middle of `world`, with only `kept` on screen at each. */
+function drops(world: World, kept: World["pickups"], count: number): PickupKind[] {
+    return Array.from({ length: count }, () => {
+        world.pickups = [...kept];
+        dropAt(world, { x: 100, y: 100 });
+        return world.pickups.at(-1)?.kind ?? "heal";
+    });
+}
+
+/** The guns that drop. */
+const DROPPED: readonly PickupKind[] = GUNS.filter((gun) => gun !== "blaster");
+
+/** A run from `seed` holding every gun, fired throughout, switching to the next now and then. */
+function playGuns(seed: number): World {
+    const world = newWorld(seed, 0);
+    press(world, "confirm");
+    world.hero.arsenal = [...GUNS];
+    for (let index = 0; index < 3000; index += 1) {
+        if (index % 150 === 0) {
+            press(world, "next");
+        }
+        const up = Math.floor(index / 90) % 2 === 0;
+        step(world, held({ fire: true, up, down: !up }), DT);
+    }
+    return world;
+}
+
+describe("guns firing", () => {
+    it("fires each volley gun's shots at each of its tiers, at its tier's pace", () => {
+        const guns: [WeaponKind, string, number[], readonly { cooldown: number }[]][] = [
+            ["blaster", "bolt", [1, 2, 3, 5], BLASTER.tiers],
+            ["slugGun", "slug", [1, 2, 3, 3], SLUG_GUN.tiers],
+            ["flakCannon", "shell", [1, 2, 3, 3], FLAK_CANNON.tiers],
+            ["rippleGun", "ripple", [1, 2, 3, 4], RIPPLE_GUN.tiers],
+        ];
+        for (const [gun, kind, counts, table] of guns) {
+            const worlds = [1, 2, 3, 4].map((tier) => firedOnce(gun, tier));
+            const fired = worlds.map((world) => world.bolts.filter((bolt) => bolt.kind === kind));
+            expect(
+                fired.map((bolts) => bolts.length),
+                gun,
+            ).toEqual(counts);
+            expect(worlds.map((world) => world.traces.length)).toEqual([0, 0, 0, 0]);
+            expect(worlds.map((world) => world.hero.cooldown)).toEqual(
+                table.map((one) => one.cooldown),
+            );
+        }
+    });
+
+    it("pulses its tier's lines and arcs its tier's leaps, at their tiers' pace, firing no bolt", () => {
+        const pulses = [1, 2, 3, 4].map((tier) => firedOnce("pulseLaser", tier));
+        expect(pulses.map((world) => world.traces.length)).toEqual([1, 2, 3, 3]);
+        expect(pulses.map((world) => world.hero.cooldown)).toEqual(
+            PULSE_LASER.tiers.map((one) => one.cooldown),
+        );
+        const heights = pulses.map((world) =>
+            world.traces.map((trace) => (trace.points[0]?.y ?? 0) - muzzle(world).y),
+        );
+        expect(heights).toEqual(PULSE_LASER.tiers.map((one) => [...one.lines]));
+        const arcs = [1, 2, 3, 4].map((tier) => firedOnce("arcCaster", tier));
+        // The muzzle, the first struck, and one point for each leap.
+        expect(arcs.map((world) => world.traces[0]?.points.length)).toEqual(
+            ARC_CASTER.tiers.map((one) => 2 + one.leaps),
+        );
+        expect(arcs.map((world) => world.hero.cooldown)).toEqual(
+            ARC_CASTER.tiers.map((one) => one.cooldown),
+        );
+        expect([...pulses, ...arcs].flatMap((world) => world.bolts)).toEqual([]);
+    });
+
+    it("never fires sooner for a switch", () => {
+        const world = holding("slugGun");
+        world.hero.arsenal = ["blaster", "slugGun"];
+        shoot(world);
+        expect(world.bolts.map((bolt) => bolt.kind)).toEqual(["slug"]);
+        press(world, "previous");
+        const { steps } = stepUntil(
+            world,
+            held({ fire: true }),
+            () => world.bolts.some((bolt) => bolt.kind === "bolt"),
+            () => {
+                press(world, "next");
+                press(world, "previous");
+            },
+        );
+        expect(steps * DT).toBeGreaterThanOrEqual(SLUG_GUN.tiers[0].cooldown - DT);
+    });
+
+    it("burns the beam in place of any gun's shots, and launches rockets beside any", () => {
+        for (const gun of GUNS) {
+            const world = holding(gun);
+            onLine(world, 60);
+            world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
+            const cues = shoot(world);
+            expect([world.bolts, world.traces], gun).toEqual([[], []]);
+            expect(cues, gun).not.toContain(FIRE_CUES[gun]);
+            const rockets = holding(gun);
+            onLine(rockets, 60);
+            rockets.hero.special = { kind: "rockets", left: 3, cooldown: 0, firing: false };
+            expect(shoot(rockets), gun).toEqual(expect.arrayContaining(["rocket", FIRE_CUES[gun]]));
+        }
+    });
+
+    it("sounds each gun as it fires", () => {
+        const sounds: Record<WeaponKind, Cue> = {
+            blaster: "fire",
+            slugGun: "slug",
+            pulseLaser: "pulse",
+            flakCannon: "lob",
+            rippleGun: "ripple",
+            arcCaster: "zap",
+        };
+        for (const gun of GUNS) {
+            const world = holding(gun);
+            onLine(world, 60);
+            expect(shoot(world), gun).toContain(sounds[gun]);
+        }
+    });
+});
+
+describe("holding guns", () => {
+    it("switches with Q and E through the guns held only, in order, naming each, never paused", () => {
+        const world = playing();
+        bystander(world);
+        takeCues(world);
+        press(world, "next");
+        press(world, "previous");
+        expect([world.hero.weapon, world.hero.named, takeCues(world)]).toEqual(["blaster", 0, []]);
+        world.hero.arsenal = ["blaster", "pulseLaser", "arcCaster"];
+        const forth = [1, 2, 3].map(() => {
+            press(world, "next");
+            return world.hero.weapon;
+        });
+        expect(forth).toEqual(["pulseLaser", "arcCaster", "blaster"]);
+        const back = [1, 2, 3].map(() => {
+            press(world, "previous");
+            return world.hero.weapon;
+        });
+        expect(back).toEqual(["arcCaster", "pulseLaser", "blaster"]);
+        expect(takeCues(world)).toEqual(Array.from({ length: 6 }, () => "switch"));
+        expect(world.hero.named).toBe(ARMS.nameTime);
+        expect(hudMiddle(world)).toBe(TEXT.blaster);
+        press(world, "next");
+        expect(hudMiddle(world)).toBe(TEXT.pulseLaser);
+        run(world, noInput(), Math.ceil(ARMS.nameTime / DT) + 1);
+        expect(world.hero.named).toBe(0);
+        expect(hudMiddle(world)).toContain(TEXT.sector);
+        press(world, "pause");
+        takeCues(world);
+        press(world, "next");
+        expect([world.hero.weapon, world.paused, takeCues(world)]).toEqual([
+            "pulseLaser",
+            true,
+            [],
+        ]);
+        const title = newWorld(1, 0);
+        title.hero.arsenal = [...GUNS];
+        press(title, "next");
+        expect(title.hero.weapon).toBe("blaster");
+    });
+
+    it("adds a gun taken up, armed and named at once, and raises the tier for one held", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 2;
+        takeCues(world);
+        take(world, "arcCaster");
+        expect([world.hero.weapon, world.hero.arsenal]).toEqual([
+            "arcCaster",
+            ["blaster", "arcCaster"],
+        ]);
+        expect([world.hero.named, world.hero.tier, world.score]).toEqual([ARMS.nameTime, 2, 0]);
+        take(world, "slugGun");
+        expect([world.hero.weapon, world.hero.arsenal]).toEqual([
+            "slugGun",
+            ["blaster", "slugGun", "arcCaster"],
+        ]);
+        expect(takeCues(world)).toEqual(["power", "power"]);
+        take(world, "arcCaster");
+        expect([world.hero.weapon, world.hero.tier]).toEqual(["slugGun", 3]);
+        expect(world.hero.arsenal).toEqual(["blaster", "slugGun", "arcCaster"]);
+        world.hero.tier = TOP_TIER;
+        take(world, "slugGun");
+        expect(world.score).toBe(PICKUP.maxedPoints);
+    });
+
+    it("shares the tier and rapid fire among the guns, through a switch and a hit, losing no gun", () => {
+        const world = holding("blaster", 3);
+        world.hero.rapid = 1;
+        press(world, "next");
+        expect([world.hero.weapon, world.hero.tier, world.hero.rapid]).toEqual(["slugGun", 3, 1]);
+        const slug = (SLUG_GUN.tiers[2]?.cooldown ?? 0) / (1 + RAPID.perStack);
+        expect(cooldownOf(world.hero)).toBeCloseTo(slug, 10);
+        spit(world);
+        recover(world);
+        spit(world);
+        expect([world.hero.tier, world.hero.rapid]).toEqual([2, 0]);
+        press(world, "previous");
+        expect([world.hero.weapon, world.hero.tier, world.hero.rapid]).toEqual(["blaster", 2, 0]);
+        take(world, "weapon");
+        press(world, "next");
+        expect([world.hero.weapon, world.hero.tier]).toEqual(["slugGun", 3]);
+        expect(world.hero.arsenal).toEqual(GUNS);
+    });
+
+    it("keeps the guns into the next level, and starts a new run with the blaster alone", () => {
+        const world = playing();
+        world.hero.arsenal = ["blaster", "rippleGun"];
+        world.hero.weapon = "rippleGun";
+        const boss = bossIn(world);
+        boss.hp = 1;
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
+        step(world, noInput(), DT);
+        expect(world.level).toBe(2);
+        expect([world.hero.weapon, world.hero.arsenal]).toEqual([
+            "rippleGun",
+            ["blaster", "rippleGun"],
+        ]);
+        world.phase = "over";
+        press(world, "confirm");
+        expect([world.hero.weapon, world.hero.arsenal, world.hero.named]).toEqual([
+            "blaster",
+            ["blaster"],
+            0,
+        ]);
+    });
+
+    it("switches guns during a level's banner", () => {
+        const world = newWorld(1, 0);
+        press(world, "confirm");
+        expect(world.phase).toBe("banner");
+        world.hero.arsenal = [...GUNS];
+        takeCues(world);
+        press(world, "next");
+        expect([world.hero.weapon, takeCues(world)]).toEqual(["slugGun", ["switch"]]);
+        press(world, "previous");
+        press(world, "previous");
+        expect(world.hero.weapon).toBe("arcCaster");
+    });
+
+    it("plays the same run from the same seed, switching guns", () => {
+        const first = playGuns(42);
+        expect(playGuns(42)).toEqual(first);
+        expect(first.score).toBeGreaterThan(0);
+    });
+});
+
+describe("gun drops", () => {
+    it("drops no gun on level 1, drawing from the generator as it did before guns", () => {
+        const world = playing(9);
+        const same = seeded(world.rng.state);
+        const plain = Array.from({ length: 500 }, () => dropKind(same));
+        expect(drops(world, [], 500)).toEqual(plain);
+        expect(world.rng.state).toBe(same.state);
+    });
+
+    it("drops guns from level 2, about one drop in six, among those not held or on screen", () => {
+        const world = playing(9);
+        world.level = ARMS.from;
+        const dropped = drops(world, [], 6000).filter((kind) => DROPPED.includes(kind));
+        expect(dropped.length / 6000).toBeGreaterThan(ARMS.share * 0.8);
+        expect(dropped.length / 6000).toBeLessThan(ARMS.share * 1.2);
+        expect(new Set(dropped)).toEqual(new Set(DROPPED));
+        world.hero.arsenal = ["blaster", "slugGun", "pulseLaser"];
+        const onScreen = [{ kind: "flakCannon" as const, x: 200, y: 40 }];
+        const left = drops(world, onScreen, 3000).filter((kind) => DROPPED.includes(kind));
+        expect(new Set(left)).toEqual(new Set(["rippleGun", "arcCaster"]));
+    });
+
+    it("drops no gun with every gun held, and draws nothing for one", () => {
+        const world = playing(9);
+        world.level = ARMS.from + 1;
+        world.hero.arsenal = [...GUNS];
+        const same = seeded(world.rng.state);
+        expect(drops(world, [], 500)).toEqual(Array.from({ length: 500 }, () => dropKind(same)));
+    });
+});
+
+describe("each gun's shots", () => {
+    it("punches a slug through a line it kills, to stop at one it does not, and at the boss", () => {
+        const world = holding("slugGun");
+        const mites = [40, 50, 60, 70, 80].map((dx) => onLine(world, dx));
+        for (const mite of mites) {
+            mite.hp = 1;
+        }
+        const wall = onLine(world, 100);
+        const behind = onLine(world, 130);
+        shoot(world);
+        run(world, noInput(), 40);
+        expect(world.enemies.filter((enemy) => mites.includes(enemy))).toEqual([]);
+        expect(wall.hp).toBe(hpOf("carapace", 0) - (SLUG_GUN.damage - mites.length));
+        expect(behind.hp).toBe(hpOf("carapace", 0));
+        expect(world.bolts).toEqual([]);
+        const fight = playing();
+        fight.hero.weapon = "slugGun";
+        const boss = bossIn(fight);
+        fight.bolts.push(boltOf("slug", { x: boss.x - 4, y: boss.y + 10 }, 200, 0));
+        step(fight, noInput(), DT);
+        expect(boss.hp).toBe(boss.maxHp - SLUG_GUN.damage);
+        expect(fight.bolts).toEqual([]);
+    });
+
+    it("strikes all in a pulse's line at once, through to a husk, and leaves acid be", () => {
+        const world = holding("pulseLaser");
+        const near = onLine(world, 60);
+        const far = onLine(world, 120);
+        const hidden = onLine(world, 230);
+        const aside = enemyAt("carapace", muzzle(world).x + 60, muzzle(world).y + 30);
+        world.enemies.push(aside);
+        world.husks.push({ size: "large", x: muzzle(world).x + 180, y: muzzle(world).y - 8 });
+        world.globs.push({ x: muzzle(world).x + 90, y: muzzle(world).y - 1, vx: 0, vy: 0 });
+        expect(shoot(world)).toContain("pulse");
+        const full = hpOf("carapace", 0);
+        expect([near.hp, far.hp, hidden.hp, aside.hp]).toEqual([full - 1, full - 1, full, full]);
+        expect(world.globs).toHaveLength(1);
+        expect(world.traces.map((trace) => trace.points.map((point) => point.x))).toEqual([
+            [muzzle(world).x, muzzle(world).x + 180],
+        ]);
+        run(world, noInput(), Math.ceil(PULSE_LASER.life / DT));
+        expect(world.traces).toEqual([]);
+    });
+
+    it("bursts a flak shell into shards at its short fuse, which fade close in", () => {
+        const world = holding("flakCannon");
+        const from = muzzle(world);
+        const fired = shoot(world);
+        expect(world.bolts.map((bolt) => bolt.kind)).toEqual(["shell"]);
+        const { cues } = stepUntil(world, noInput(), () =>
+            world.bolts.every((bolt) => bolt.kind !== "shell"),
+        );
+        expect([...fired, ...cues]).toContain("flak");
+        const shards = world.bolts;
+        expect(shards.map((bolt) => bolt.kind)).toEqual(
+            Array.from({ length: FLAK_CANNON.shard.count }, () => "shard"),
+        );
+        // A close-range gun, by the user's choice: the shell bursts once it has flown 40 px, within
+        // one step's flight past that, and its shards reach about 70 px from the muzzle.
+        const travel = FLAK_CANNON.tiers[0].speed * DT;
+        const middle =
+            shards.reduce((sum, shard) => sum + shard.x, 0) / shards.length +
+            FLAK_CANNON.shard.width / 2;
+        const flown = middle - FLAK_CANNON.shell.width / 2 - from.x;
+        expect(flown).toBeGreaterThanOrEqual(40 - 1e-6);
+        expect(flown).toBeLessThanOrEqual(40 + travel);
+        const fade = Math.ceil(FLAK_CANNON.shard.range / FLAK_CANNON.shard.speed / DT);
+        run(world, noInput(), fade - 1);
+        expect(world.bolts).toHaveLength(FLAK_CANNON.shard.count);
+        const { furthest } = follow(world, 2);
+        expect(furthest - from.x).toBeGreaterThan(65);
+        expect(furthest - from.x).toBeLessThan(80);
+        expect(world.bolts).toEqual([]);
+    });
+
+    it("lands a direct flak hit's shell and most of its shards on what it burst on", () => {
+        // The user's choice: the shards strike the one the shell burst on too. In this setup a
+        // carapace 30 px off takes the shell and seven of the eight shards, 16 in all.
+        const struck = holding("flakCannon");
+        const target = onLine(struck, 30);
+        target.hp = 100;
+        expect(shoot(struck)).toContain("lob");
+        run(struck, noInput(), 30);
+        expect(100 - target.hp).toBe(FLAK_CANNON.shell.damage + 7 * FLAK_CANNON.shard.damage);
+        expect(struck.bolts).toEqual([]);
+        // The boss, struck by the shell, then by all eight shards: 18.
+        const fight = playing();
+        fight.hero.weapon = "flakCannon";
+        const boss = bossIn(fight);
+        fight.bolts.push(boltOf("shell", { x: boss.x - 2, y: boss.y + 18 }, 200, 0));
+        step(fight, noInput(), DT);
+        expect(boss.hp).toBe(boss.maxHp - FLAK_CANNON.shell.damage);
+        expect(fight.bolts.map((bolt) => bolt.kind)).toContain("shard");
+        run(fight, noInput(), 30);
+        const all = FLAK_CANNON.shell.damage + FLAK_CANNON.shard.count * FLAK_CANNON.shard.damage;
+        expect(boss.hp).toBe(boss.maxHp - all);
+    });
+
+    it("weaves ripples either side of the muzzle's line, within their amplitude", () => {
+        const world = holding("rippleGun", TOP_TIER);
+        const line = muzzle(world).y - RIPPLE_GUN.height / 2;
+        shoot(world);
+        const ripples = [...world.bolts];
+        expect(ripples).toHaveLength(4);
+        const reach = RIPPLE_GUN.amplitude + 1e-9;
+        // Long enough for a whole weave and more.
+        for (const [lowest = 0, highest = 0] of strays(world, ripples, line, 40)) {
+            expect(lowest).toBeGreaterThanOrEqual(-reach);
+            expect(highest).toBeLessThanOrEqual(reach);
+            expect(highest - lowest).toBeGreaterThan(RIPPLE_GUN.amplitude * 1.9);
+        }
+        expect(ripples.map((ripple) => ripple.vy)).toEqual([0, 0, 0, 0]);
+    });
+
+    it("keeps ripples fired along the top or bottom edge, each weaving back to the right side", () => {
+        for (const y of [HUD.height, SCREEN.height - HERO.height]) {
+            for (const tier of [1, 2, 3, 4]) {
+                const world = holding("rippleGun", tier);
+                world.hero.y = y;
+                shoot(world);
+                const ripples = [...world.bolts];
+                run(world, noInput(), 120);
+                const out = ripples.map((ripple) => ripple.x >= SCREEN.width);
+                expect(out, `y ${y}, tier ${tier}`).toEqual(ripples.map(() => true));
+            }
+        }
+    });
+
+    it("leaps an arc on from one it killed", () => {
+        const world = holding("arcCaster");
+        const first = onLine(world, 60);
+        first.hp = 1;
+        const next = onLine(world, 90);
+        shoot(world);
+        expect(world.enemies).not.toContain(first);
+        expect(next.hp).toBe(hpOf("carapace", 0) - 1);
+        expect(world.traces[0]?.points).toHaveLength(3);
+    });
+
+    it("arcs to the nearest ahead within reach, leaps on within its leap, over husks", () => {
+        const world = holding("arcCaster");
+        const { x, y } = muzzle(world);
+        const behind = enemyAt("carapace", world.hero.x - 30, y - CARAPACE.height / 2);
+        world.enemies.push(behind);
+        const beyond = onLine(world, ARC_CASTER.reach + 10);
+        expect(shoot(world)).toEqual([]);
+        expect([world.traces, world.hero.cooldown]).toEqual([[], 0]);
+        world.enemies = world.enemies.filter((enemy) => enemy !== beyond);
+        const chain = [60, 90, 120, 150].map((dx) => onLine(world, dx));
+        const apart = onLine(world, 250);
+        world.husks.push({ size: "small", x: x + 30, y: y - 5 });
+        expect(shoot(world)).toContain("zap");
+        const full = hpOf("carapace", 0);
+        // Tier 1 leaps twice: the first three of the chain.
+        expect([...chain, apart, behind].map((enemy) => enemy.hp)).toEqual([
+            full - 1,
+            full - 1,
+            full - 1,
+            full,
+            full,
+            full,
+        ]);
+        world.hero.tier = TOP_TIER;
+        world.hero.cooldown = 0;
+        shoot(world);
+        expect([...chain, apart, behind].map((enemy) => enemy.hp)).toEqual([
+            full - 2,
+            full - 2,
+            full - 2,
+            full - 1,
+            full,
+            full,
+        ]);
+    });
+});
+
+describe("guns on the boss and on husks", () => {
+    it("strikes the boss with a pulse and with an arc", () => {
+        for (const gun of ["pulseLaser", "arcCaster"] as const) {
+            const { world, boss } = facingBoss(gun);
+            expect(shoot(world), gun).toContain("thud");
+            expect(boss.hp, gun).toBe(boss.maxHp - 1);
+        }
+    });
+
+    it("ends a boss a pulse or an arc strikes down before she moves again", () => {
+        for (const gun of ["pulseLaser", "arcCaster"] as const) {
+            const { world, boss } = facingBoss(gun);
+            boss.hp = 1;
+            boss.attack = 0;
+            boss.timer = 0;
+            const cues = shoot(world);
+            expect(cues, gun).toEqual(expect.arrayContaining(["thud", "fall", "sector"]));
+            expect(
+                cues.filter((one) => ["spit", "hatch", "windup"].includes(one)),
+                gun,
+            ).toEqual([]);
+            expect([world.level, world.boss, world.globs], gun).toEqual([2, null, []]);
+        }
+    });
+
+    it("stops a slug on a husk in a spark, sparing what is behind it", () => {
+        const world = holding("slugGun");
+        const { x, y } = muzzle(world);
+        world.husks.push({ size: "large", x: x + 40, y: y - 8 });
+        const behind = onLine(world, 90);
+        shoot(world);
+        const { furthest, sparks } = follow(world, 40);
+        expect([world.bolts, sparks]).toEqual([[], 1]);
+        expect(furthest).toBeLessThanOrEqual(x + 40 + HUSK.large.width);
+        expect(behind.hp).toBe(hpOf("carapace", 0));
+    });
+
+    it("bursts a flak shell on a husk into its shards, which the husk stops in turn", () => {
+        const world = holding("flakCannon");
+        const { x, y } = muzzle(world);
+        world.husks.push({ size: "small", x: x + 30, y: y - 5 });
+        shoot(world);
+        const { cues } = stepUntil(world, noInput(), () =>
+            world.bolts.some((bolt) => bolt.kind === "shard"),
+        );
+        expect(cues).toContain("flak");
+        expect(world.bolts.map((bolt) => bolt.kind)).toEqual(
+            Array.from({ length: FLAK_CANNON.shard.count }, () => "shard"),
+        );
+        const { furthest, sparks } = follow(world, 20);
+        expect(world.bolts).toEqual([]);
+        expect(sparks).toBeGreaterThan(0);
+        expect(furthest).toBeLessThanOrEqual(x + 30 + HUSK.small.width);
     });
 });

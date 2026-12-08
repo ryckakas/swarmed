@@ -30,6 +30,15 @@ notice adds its line under Unreleased.
   away before it takes a weapon upgrade. It drops more often than any other power-up, on top of
   them: the others drop about as often as before, and from sector 4 on, more power-ups drop than
   did. The bars of what is left of a super weapon and a speed boost are shorter, to make room.
+- **Swarmed, the game, has guns to find.** From sector 2 on, now and then a power-up is a new
+  gun: a slug gun whose heavy slugs punch through what they kill, a pulse laser that strikes
+  everything in its lines at once, a flak cannon whose shells burst into shards at close range,
+  hitting hard if you dare to get near, a ripple gun whose shots weave as they fly, and an arc
+  caster whose lightning leaps from one of the swarm to the next, even over obstacles. A gun you
+  find is yours for the rest of the run; press Q or E to switch between the guns you have, and the
+  top bar names the one you take up. Your weapon upgrades and rapid fire count for every gun, so
+  switching never loses them, and each gun looks and sounds its own. A game you saved before keeps
+  going, with the blaster in hand.
 
 ### Fixed
 

@@ -60,8 +60,8 @@ export const LAYOUT = {
     titleScale: 4,
     taglineY: 52,
     parade: { heroX: 96, heroY: 76, swarmX: 180, swarmY: 80, swarmGap: 18 },
-    startY: 106,
-    keysY: 124,
+    startY: 101,
+    keysY: 115,
     lineGap: 9,
     bestY: 164,
     headingY: 62,
@@ -77,6 +77,8 @@ export const LAYOUT = {
     burstSize: 2,
     tellDash: 3,
     tellGap: 3,
+    arcStep: 8,
+    arcJitter: 3,
 } as const;
 
 /** How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs. */
@@ -100,54 +102,227 @@ export const HERO = {
     flash: 0.06,
 } as const;
 
-/** The hero's shots. */
+/** The blaster's shots: its bolts. */
 export const BOLT = { width: 6, height: 2, damage: 1 } as const;
 
-/** One shot of a weapon tier: its height off the muzzle and its angle. */
+/**
+ * How far a shot that flies until it leaves the screen may fly: further than any way across it,
+ * and finite, so a saved run holds it.
+ */
+export const FAR = SCREEN.width * 2;
+
+/** One shot of a volley: its height off the muzzle and its angle. */
 export interface Shot {
     readonly dy: number;
     readonly angle: number;
 }
 
-/** A weapon tier: the time between volleys, the shots' speed and the shots of one volley. */
+/** A volley's tier: the time between volleys, the shots' speed and the shots of one volley. */
 export interface Tier {
     readonly cooldown: number;
     readonly speed: number;
     readonly shots: readonly Shot[];
 }
 
-/** Weapon tiers 1 to 4: single bolt, twin bolts, 3-way spread, 5-way faster spread. */
-export const TIERS: readonly Tier[] = [
-    { cooldown: 0.2, speed: 260, shots: [{ dy: 0, angle: 0 }] },
-    {
-        cooldown: 0.2,
-        speed: 260,
-        shots: [
-            { dy: -3, angle: 0 },
-            { dy: 3, angle: 0 },
-        ],
-    },
-    {
-        cooldown: 0.2,
-        speed: 260,
-        shots: [
-            { dy: 0, angle: -0.2 },
-            { dy: 0, angle: 0 },
-            { dy: 0, angle: 0.2 },
-        ],
-    },
-    {
-        cooldown: 0.15,
-        speed: 300,
-        shots: [
-            { dy: 0, angle: -0.32 },
-            { dy: 0, angle: -0.16 },
-            { dy: 0, angle: 0 },
-            { dy: 0, angle: 0.16 },
-            { dy: 0, angle: 0.32 },
-        ],
-    },
-];
+/** The pulse laser's tier: the time between pulses and each line's height off the muzzle. */
+export interface PulseTier {
+    readonly cooldown: number;
+    readonly lines: readonly number[];
+}
+
+/** The ripple gun's tier: the time between volleys and where in its weave each ripple starts. */
+export interface RippleTier {
+    readonly cooldown: number;
+    readonly phases: readonly number[];
+}
+
+/** The arc caster's tier: the time between arcs and how often an arc leaps on. */
+export interface ArcTier {
+    readonly cooldown: number;
+    readonly leaps: number;
+}
+
+/** A gun's four tiers, 1 to 4. Every gun reads the hero's one tier through its own. */
+export type Tiers<T> = readonly [T, T, T, T];
+
+/** The blaster, the gun every run starts with: single bolt, twin bolts, 3-way, 5-way faster. */
+export const BLASTER = {
+    tiers: [
+        { cooldown: 0.2, speed: 260, shots: [{ dy: 0, angle: 0 }] },
+        {
+            cooldown: 0.2,
+            speed: 260,
+            shots: [
+                { dy: -3, angle: 0 },
+                { dy: 3, angle: 0 },
+            ],
+        },
+        {
+            cooldown: 0.2,
+            speed: 260,
+            shots: [
+                { dy: 0, angle: -0.2 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.2 },
+            ],
+        },
+        {
+            cooldown: 0.15,
+            speed: 300,
+            shots: [
+                { dy: 0, angle: -0.32 },
+                { dy: 0, angle: -0.16 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.16 },
+                { dy: 0, angle: 0.32 },
+            ],
+        },
+    ],
+} as const;
+
+/**
+ * The slug gun: slow, heavy slugs of `damage`. A slug that kills flies on with the damage the kill
+ * left; it stops at anything it does not kill, the boss and a husk. Single, twin, then a 3-way
+ * spread, quicker at the top tier.
+ */
+export const SLUG_GUN = {
+    width: 6,
+    height: 4,
+    damage: 8,
+    tiers: [
+        { cooldown: 0.8, speed: 170, shots: [{ dy: 0, angle: 0 }] },
+        {
+            cooldown: 0.8,
+            speed: 180,
+            shots: [
+                { dy: -3, angle: 0 },
+                { dy: 3, angle: 0 },
+            ],
+        },
+        {
+            cooldown: 0.7,
+            speed: 190,
+            shots: [
+                { dy: 0, angle: -0.08 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.08 },
+            ],
+        },
+        {
+            cooldown: 0.6,
+            speed: 200,
+            shots: [
+                { dy: 0, angle: -0.1 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.1 },
+            ],
+        },
+    ],
+} as const;
+
+/**
+ * The pulse laser: each pulse is lines drawn at once from the muzzle to the right edge, or to the
+ * first husk in their way, `height` tall as the beam's box is, striking everything in each for
+ * `damage`. It leaves acid alone. What it struck along shows for `life`.
+ */
+export const PULSE_LASER = {
+    height: 2,
+    damage: 1,
+    life: 0.1,
+    tiers: [
+        { cooldown: 0.25, lines: [0] },
+        { cooldown: 0.25, lines: [-3, 3] },
+        { cooldown: 0.25, lines: [-5, 0, 5] },
+        { cooldown: 0.2, lines: [-5, 0, 5] },
+    ],
+} as const;
+
+/**
+ * The flak cannon: a shell that bursts once it has flown its `fuse`, or on touching the swarm, the
+ * boss or a husk, into `count` shards flying out all round, each fading after its `range`. The
+ * shards strike whatever they reach, the one the shell burst on too, so a direct hit on one of the
+ * tough lands the shell and most of the shards. It is a close-range gun of high damage, by the
+ * user's choice: a shell reaches about `fuse` and a shard's `range` from the muzzle, so its damage
+ * is paid for by the risk of closing in on the swarm.
+ */
+export const FLAK_CANNON = {
+    shell: { width: 4, height: 4, damage: 2, fuse: 40 },
+    shard: { width: 2, height: 2, damage: 2, speed: 200, range: 30, count: 8 },
+    tiers: [
+        { cooldown: 0.6, speed: 200, shots: [{ dy: 0, angle: 0 }] },
+        {
+            cooldown: 0.6,
+            speed: 200,
+            shots: [
+                { dy: -4, angle: 0 },
+                { dy: 4, angle: 0 },
+            ],
+        },
+        {
+            cooldown: 0.55,
+            speed: 200,
+            shots: [
+                { dy: 0, angle: -0.15 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.15 },
+            ],
+        },
+        {
+            cooldown: 0.45,
+            speed: 200,
+            shots: [
+                { dy: 0, angle: -0.15 },
+                { dy: 0, angle: 0 },
+                { dy: 0, angle: 0.15 },
+            ],
+        },
+    ],
+} as const;
+
+/**
+ * The ripple gun: ripples flying straight on at `speed`, each weaving `amplitude` either side of
+ * the muzzle's line, `weave` radians a second, from its own place in the weave (`phases`).
+ */
+export const RIPPLE_GUN = {
+    width: 4,
+    height: 3,
+    damage: 1,
+    speed: 240,
+    amplitude: 12,
+    weave: 14,
+    tiers: [
+        { cooldown: 0.2, phases: [0] },
+        { cooldown: 0.2, phases: [0, Math.PI] },
+        { cooldown: 0.2, phases: [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3] },
+        { cooldown: 0.15, phases: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2] },
+    ],
+} as const;
+
+/**
+ * The arc caster: lightning that strikes the nearest of the swarm or the boss ahead of the muzzle
+ * within `reach`, then leaps on as often as its tier gives, each time to the nearest not yet struck
+ * within `leap` of the last, striking each for `damage`. It fires only with something in its reach.
+ * What it struck along shows for `life`.
+ */
+export const ARC_CASTER = {
+    reach: 110,
+    leap: 40,
+    damage: 1,
+    life: 0.1,
+    tiers: [
+        { cooldown: 0.3, leaps: 2 },
+        { cooldown: 0.3, leaps: 3 },
+        { cooldown: 0.3, leaps: 4 },
+        { cooldown: 0.25, leaps: 6 },
+    ],
+} as const;
+
+/**
+ * The guns besides the blaster, which drop as power-ups: from level `from`, while a gun is left
+ * that is neither held nor drifting on screen, a drop is a gun at `share`, about one a level. A gun
+ * taken up, or switched to, is named in the HUD for `nameTime` seconds.
+ */
+export const ARMS = { from: 2, share: 1 / 6, nameTime: 1.5 } as const;
 
 /*
  * Every kind of the swarm has a `group`, the most of it that enter together, and a `drop`, what a
@@ -325,7 +500,8 @@ export const BOSS = {
  * fire the most, a quarter of all, then heal and weapon, and the barrier, speed and the super
  * weapons the least. Rapid fire's quarter comes on top of the rest: the chances are a third higher
  * than the other kinds alone need, so each of them drops about as often as it would without rapid
- * fire, and from level 4 on more often, where the swarm is hardest.
+ * fire, and from level 4 on more often, where the swarm is hardest. Guns are not weighted: from
+ * level 2 a share of drops are guns, before the weights are read (`ARMS`).
  */
 export const PICKUP = {
     width: 8,
@@ -354,10 +530,10 @@ export const PICKUP = {
 
 /**
  * Rapid fire, the attack speed, a power-up that stacks: each stack fires the volley `perStack`
- * more often, up to `most` stacks, so at the most it comes twice as often. It is not timed and is
- * kept from level to level; a hit that costs a pip takes a stack before it takes a weapon tier
- * (`hurt` in `combat.ts`). One taken at the most scores instead. It paces the volley alone: the
- * super weapons keep their own pace.
+ * more often, up to `most` stacks, so at the most it comes twice as often. It quickens every gun
+ * alike. It is not timed and is kept from level to level; a hit that costs a pip takes a stack
+ * before it takes a weapon tier (`hurt` in `combat.ts`). One taken at the most scores instead. It
+ * paces the guns alone: the super weapons keep their own pace.
  */
 export const RAPID = { most: 5, perStack: 0.2 } as const;
 
