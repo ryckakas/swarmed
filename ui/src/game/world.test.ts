@@ -4,7 +4,7 @@ import { pressEdge } from "./hazards";
 import { type Input, noInput } from "./input";
 import { clearChance, dropChance, dropKind } from "./pickups";
 import { seeded } from "./rng";
-import { beamBox } from "./supers";
+import { beamBox, beaming } from "./supers";
 import {
     BARRIER,
     BEAM,
@@ -22,11 +22,12 @@ import {
     ROCKET,
     SCREEN,
     SKITTER,
+    STINGER,
     WAVE,
 } from "./tuning";
-import type { Enemy, EnemyKind, PickupKind, World } from "./types";
+import type { Cue, Enemy, EnemyKind, PickupKind, World } from "./types";
 import { TOP_TIER } from "./weapons";
-import { heroRight, isRunning, newWorld, press, step } from "./world";
+import { heroRight, isRunning, newWorld, pause, press, step, takeCues } from "./world";
 
 const DT = LOOP.step;
 
@@ -662,5 +663,187 @@ describe("world", () => {
         expect(play(42)).toEqual(first);
         expect(first.score).toBeGreaterThan(0);
         expect(play(43)).not.toEqual(first);
+    });
+});
+
+describe("the world's cues", () => {
+    /** Steps once with `input`; returns the cues of that step alone. */
+    function heard(world: World, input: Input = noInput()): Cue[] {
+        takeCues(world);
+        step(world, input, DT);
+        return takeCues(world);
+    }
+
+    /** A bolt standing on `enemy`, so the next step strikes it. */
+    function boltOn(world: World, enemy: { x: number; y: number }): void {
+        world.bolts.push({ x: enemy.x, y: enemy.y, vx: 0, vy: 0 });
+    }
+
+    it("hands the cues over in order and keeps none", () => {
+        const world = newWorld(1, 0);
+        expect(world.cues).toEqual([]);
+        press(world, "confirm");
+        press(world, "pause");
+        expect(takeCues(world)).toEqual(["sector", "pause"]);
+        expect(world.cues).toEqual([]);
+    });
+
+    it("plays a sector's tune as a run starts, and blips for a pause and resume by the player", () => {
+        const world = newWorld(1, 0);
+        press(world, "pause");
+        expect(takeCues(world)).toEqual([]);
+        press(world, "confirm");
+        expect(takeCues(world)).toEqual(["sector"]);
+        press(world, "halt");
+        press(world, "pause");
+        expect(takeCues(world)).toEqual(["pause", "resume"]);
+        pause(world);
+        expect(takeCues(world)).toEqual([]);
+    });
+
+    it("sounds each volley, a strike that leaves one standing, and a kill by its size", () => {
+        const world = playing();
+        bystander(world);
+        expect(heard(world, held({ fire: true }))).toEqual(["fire"]);
+        world.bolts = [];
+        const tough = enemyAt("carapace", 200, 80);
+        world.enemies.push(tough);
+        boltOn(world, tough);
+        expect(heard(world)).toEqual(["hit"]);
+        const kills: Record<EnemyKind, Cue> = {
+            mite: "pop",
+            skitter: "pop",
+            stinger: "pop",
+            spitter: "splat",
+            carapace: "crunch",
+            hatcher: "crunch",
+        };
+        for (const [kind, cue] of Object.entries(kills)) {
+            const enemy = enemyAt(kind as EnemyKind, 200, 120);
+            enemy.hp = 1;
+            world.enemies.push(enemy);
+            boltOn(world, enemy);
+            expect(heard(world), kind).toContain(cue);
+        }
+    });
+
+    it("sounds a hit on the barrier, its breaking, a hit on the hero and the end", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.barrier = 2;
+        takeCues(world);
+        spit(world);
+        expect(takeCues(world)).toEqual(["clang"]);
+        recover(world);
+        spit(world);
+        expect(takeCues(world)).toEqual(["shatter"]);
+        recover(world);
+        world.hero.pips = 2;
+        spit(world);
+        expect(takeCues(world)).toEqual(["hurt"]);
+        recover(world);
+        spit(world);
+        expect(takeCues(world)).toEqual(["hurt", "over"]);
+    });
+
+    it("chimes as a power-up drops and as it is taken, a super weapon its own way", () => {
+        const world = playing();
+        expect(heard(world)).toContain("drop");
+        bystander(world);
+        world.pickups = [];
+        takeCues(world);
+        take(world, "shield");
+        expect(takeCues(world)).toEqual(["pickup"]);
+        take(world, "rockets");
+        expect(takeCues(world)).toEqual(["power"]);
+    });
+
+    it("sounds a rocket as it leaves and as it bursts", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.special = { kind: "rockets", left: 1, cooldown: 0, firing: false };
+        world.enemies.push(enemyAt("carapace", 200, 20));
+        expect(heard(world, held({ fire: true }))).toContain("rocket");
+        const cues: Cue[] = [];
+        for (let index = 0; index < 120 && !cues.includes("blast"); index += 1) {
+            cues.push(...heard(world));
+        }
+        expect(cues).toContain("blast");
+    });
+
+    it("hums the beam only while it burns in play", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
+        step(world, held({ fire: true }), DT);
+        expect(beaming(world)).toBe(true);
+        step(world, noInput(), DT);
+        expect(beaming(world)).toBe(false);
+        step(world, held({ fire: true }), DT);
+        world.phase = "banner";
+        expect(beaming(world)).toBe(false);
+    });
+
+    it("warns once as a stinger lines up for its dart", () => {
+        const world = playing();
+        bystander(world);
+        const stinger = enemyAt("stinger", 200, 80);
+        stinger.x = stinger.hoverX;
+        stinger.timer = STINGER.tell + DT / 2;
+        world.enemies.push(stinger);
+        expect(heard(world)).toEqual(["tell"]);
+        expect(heard(world)).toEqual([]);
+    });
+
+    it("roars as the Brood Mother comes, and sounds her fan, brood, strikes, charge and fall", () => {
+        const world = playing();
+        world.level = 2;
+        world.wave = WAVE.perLevel - 1;
+        expect(heard(world)).toContain("roar");
+        const boss = bossIn(world);
+        const attack = (index: number) => {
+            boss.attack = index;
+            boss.timer = 0;
+            return heard(world);
+        };
+        expect(attack(0)).toEqual(["spit"]);
+        expect(attack(1)).toEqual(["hatch"]);
+        expect(attack(3)).toEqual(["windup"]);
+        boss.mode = "idle";
+        world.enemies = [];
+        world.globs = [];
+        world.hero.shield = 1e6;
+        boss.timer = 1e6;
+        boltOn(world, boss);
+        expect(heard(world)).toEqual(["thud"]);
+        boss.hp = 1;
+        boltOn(world, boss);
+        expect(heard(world)).toEqual(["thud", "fall", "sector"]);
+    });
+
+    it("plays the victory after the last level's boss", () => {
+        const world = playing();
+        world.level = LEVEL.victoryAfter;
+        const boss = bossIn(world);
+        boss.hp = 1;
+        world.bolts.push({ x: boss.x + 10, y: boss.y + 10, vx: 0, vy: 0 });
+        expect(heard(world)).toEqual(["thud", "fall", "victory"]);
+    });
+
+    it("plays the same run whether its cues are taken or left", () => {
+        const play = (taking: boolean) => {
+            const world = newWorld(42, 0);
+            press(world, "confirm");
+            for (let index = 0; index < 1500; index += 1) {
+                step(world, held({ fire: true, up: index % 120 < 60 }), DT);
+                if (taking) {
+                    takeCues(world);
+                }
+            }
+            return world;
+        };
+        const left = play(false);
+        expect(left.cues.length).toBeGreaterThan(0);
+        expect(play(true)).toEqual({ ...left, cues: [] });
     });
 });

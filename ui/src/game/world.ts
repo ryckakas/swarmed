@@ -19,12 +19,17 @@
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
  * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
  * else.
+ *
+ * What is heard is asked for as the rules go: each thing that makes a sound adds its cue to
+ * `world.cues` (`cue` in `combat.ts`), and the game takes them after each frame (`takeCues`) and
+ * plays them (`audio.ts`). The rules never read them back, so a run plays the same heard or not.
  */
 
 import { moveBoss, newBoss } from "./boss";
 import {
     burst,
     clamp,
+    cue,
     dropAt,
     hurt,
     middleOf,
@@ -34,7 +39,7 @@ import {
     strike,
     strikeBoss,
 } from "./combat";
-import { enemyFrom, escaped, moveEnemy, rams, sizeOf } from "./enemies";
+import { enemyFrom, escaped, moveEnemy, rams, sizeOf, telling } from "./enemies";
 import {
     blockShots,
     huskAt,
@@ -45,11 +50,11 @@ import {
     pressEdge,
 } from "./hazards";
 import type { Action, Input } from "./input";
-import { applyPickup, clearDrops } from "./pickups";
+import { applyPickup, clearDrops, isSuper } from "./pickups";
 import { seeded } from "./rng";
 import { burstRockets, fireSpecial, moveRockets } from "./supers";
 import { BOLT, BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
-import type { Deeds, Shot, World } from "./types";
+import type { Cue, Deeds, Shot, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
 import { tierOf, volley } from "./weapons";
 
@@ -57,7 +62,14 @@ export type { World } from "./types";
 
 /** A world on the title screen, with its generator seeded by `seed` and the best so far. */
 export function newWorld(seed: number, best: number): World {
-    return { ...freshRun(), phase: "title", best, rng: seeded(seed) };
+    return { ...freshRun(), phase: "title", best, rng: seeded(seed), cues: [] };
+}
+
+/** The cues asked for since they were last taken, in order; the world is left with none. */
+export function takeCues(world: World): Cue[] {
+    const cues = world.cues;
+    world.cues = [];
+    return cues;
 }
 
 /** The level and wave the world is on, from its plan. */
@@ -80,7 +92,10 @@ export function pause(world: World): void {
 
 /** Resumes a paused world. Only the player does this. */
 export function resume(world: World): void {
-    world.paused = false;
+    if (world.paused) {
+        world.paused = false;
+        cue(world, "resume");
+    }
 }
 
 /** Takes a key pressed once. */
@@ -92,7 +107,10 @@ export function press(world: World, action: Action): void {
         return;
     }
     if (action === "pause" || action === "halt") {
-        pause(world);
+        if (isRunning(world)) {
+            pause(world);
+            cue(world, "pause");
+        }
         return;
     }
     if (action !== "confirm") {
@@ -117,7 +135,7 @@ export function step(world: World, input: Input, dt: number): void {
     }
 }
 
-function freshRun(): Omit<World, "phase" | "best" | "rng"> {
+function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
     return {
         paused: false,
         time: 0,
@@ -163,6 +181,7 @@ function showBanner(world: World): void {
     world.phase = "banner";
     world.banner = LEVEL.banner;
     world.wave = 0;
+    cue(world, "sector");
 }
 
 /** On to the next level, with the hero's pips filled again and its barrier as it was. */
@@ -194,6 +213,7 @@ function startEntry(world: World): void {
         world.boss = newBoss(world.level);
         world.press = newPress(world.level);
         world.queue = [];
+        cue(world, "roar");
     } else {
         world.queue = spawnQueue(entry, world.rng);
         world.husks.push(...huskLine(entry.level, entry.wave, world.rng));
@@ -243,6 +263,7 @@ function moveHero(world: World, input: Input, dt: number): void {
         world.bolts.push(...volley(hero));
         hero.cooldown = tierOf(hero.tier).cooldown;
         hero.flash = HERO.flash;
+        cue(world, "fire");
     }
 }
 
@@ -277,24 +298,44 @@ function fly(shot: Shot, dt: number, size: Size): boolean {
     );
 }
 
+/** Moves the swarm on, sounding a stinger as it starts to line up for its dart. */
 function moveSwarm(world: World, dt: number): void {
     const deeds: Deeds = { globs: [], brood: [] };
     for (const enemy of world.enemies) {
+        const told = telling(enemy);
         moveEnemy(enemy, world.hero, dt, deeds);
+        if (!told && telling(enemy)) {
+            cue(world, "tell");
+        }
     }
     world.enemies = world.enemies.filter((enemy) => !escaped(enemy));
-    world.globs.push(...deeds.globs);
-    world.enemies.push(...deeds.brood.map((spawn) => enemyFrom(spawn, world.rng)));
+    sendOut(world, deeds);
 }
 
+/** Moves the boss on, sounding her wind-up as a charge begins. */
 function moveTheBoss(world: World, dt: number): void {
-    if (!world.boss) {
+    const boss = world.boss;
+    if (!boss) {
         return;
     }
-    const wall = pressEdge(world.press);
-    const deeds = moveBoss(world.boss, world.level, world.hero, dt, wall);
+    const before = boss.mode;
+    const deeds = moveBoss(boss, world.level, world.hero, dt, pressEdge(world.press));
+    if (before !== "windup" && boss.mode === "windup") {
+        cue(world, "windup");
+    }
+    sendOut(world, deeds);
+}
+
+/** Adds what the swarm or the boss sent out to the world, and its sound: acid spat, mites hatched. */
+function sendOut(world: World, deeds: Deeds): void {
     world.globs.push(...deeds.globs);
     world.enemies.push(...deeds.brood.map((spawn) => enemyFrom(spawn, world.rng)));
+    if (deeds.globs.length > 0) {
+        cue(world, "spit");
+    }
+    if (deeds.brood.length > 0) {
+        cue(world, "hatch");
+    }
 }
 
 function movePickups(world: World, dt: number): void {
@@ -340,6 +381,7 @@ function bossDown(world: World): void {
     }
     score(world, BOSS.pointsPerLevel * world.level);
     burst(world, middleOf(boss, BOSS), "boss");
+    cue(world, "fall");
     for (const enemy of world.enemies) {
         burst(world, enemy, "swarm");
     }
@@ -353,6 +395,7 @@ function bossDown(world: World): void {
     world.mists = [];
     if (world.level === LEVEL.victoryAfter) {
         world.phase = "victory";
+        cue(world, "victory");
     } else {
         nextLevel(world);
     }
@@ -387,6 +430,7 @@ function takePickups(world: World): void {
     const taken = world.pickups.filter((pickup) => overlaps(world.hero, HERO, pickup, PICKUP));
     for (const pickup of taken) {
         score(world, applyPickup(world.hero, pickup.kind));
+        cue(world, isSuper(pickup.kind) ? "power" : "pickup");
     }
     world.pickups = world.pickups.filter((pickup) => !taken.includes(pickup));
 }

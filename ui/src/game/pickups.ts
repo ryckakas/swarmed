@@ -124,6 +124,11 @@ function upgrade(hero: Hero): number {
     return 0;
 }
 
+/** Whether `kind` is a super weapon's power-up. */
+export function isSuper(kind: PickupKind): kind is SuperKind {
+    return Object.hasOwn(FULL, kind);
+}
+
 /** How much of a super weapon is left, from 1 when taken to 0. */
 export function specialShare(kind: SuperKind, left: number): number {
     return Math.max(0, Math.min(1, left / FULL[kind]));

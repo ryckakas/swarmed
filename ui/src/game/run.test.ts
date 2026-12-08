@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noInput } from "./input";
 import { clearRun, loadRun, readRun, saveRun } from "./run";
 import type { World } from "./types";
-import { newWorld, press, step } from "./world";
+import { newWorld, press, step, takeCues } from "./world";
 
 const KEY = "swarmed.game.run";
 const BEST = "swarmed.game.best";
@@ -50,14 +50,18 @@ describe("the run kept between app runs", () => {
         vi.unstubAllGlobals();
     });
 
-    it("comes back as it was saved, paused, and plays on the same", () => {
+    it("comes back as it was saved, paused and silent, and plays on the same", () => {
         const world = inPlay();
+        expect(world.cues.length).toBeGreaterThan(0);
         saveRun(world);
+        expect(savedIn(kept).world).not.toHaveProperty("cues");
         const back = loadRun();
         expect(back).not.toBeNull();
         expect(back?.paused).toBe(true);
-        expect({ ...back, paused: false }).toEqual(world);
-        // The same world and the same keys give the same run: the generator came back too.
+        expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
+        // The same world and the same keys give the same run: the generator came back too, and
+        // the same sounds are asked for.
+        takeCues(world);
         if (back) {
             back.paused = false;
             const input = { ...noInput(), up: true, fire: true };

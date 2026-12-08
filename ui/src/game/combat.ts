@@ -1,15 +1,16 @@
 /**
  * What hurts what, shared by the hero's weapons and the swarm's: a strike on one of the swarm or
- * on the boss, a kill and what it leaves, a hit on the hero, and the score, bursts and drops they
- * make. Every way of dealing damage (bolts, the beam, rockets) strikes through here, so a kill
- * scores, bursts and drops the same whatever made it, and every way of being hurt (acid, contact,
- * husks, the boss) goes through `hurt`, so the shield and the barrier take each alike.
+ * on the boss, a kill and what it leaves, a hit on the hero, and the score, bursts, drops and
+ * sounds they make. Every way of dealing damage (bolts, the beam, rockets) strikes through here,
+ * so a kill scores, bursts, drops and sounds the same whatever made it, and every way of being
+ * hurt (acid, contact, husks, the boss) goes through `hurt`, so the shield and the barrier take
+ * each alike.
  */
 
 import { dropOf, enemyFrom, pointsFor, remainsOf, sizeOf } from "./enemies";
 import { dropKind, drops } from "./pickups";
 import { BARRIER, BURST, FLASH, HERO, HUD, PICKUP, SCREEN } from "./tuning";
-import type { BurstKind, Enemy, Hero, Place, World } from "./types";
+import type { BurstKind, Cue, Enemy, EnemyKind, Hero, Place, World } from "./types";
 
 /** A box's size. */
 export interface Size {
@@ -26,6 +27,16 @@ const BURST_LIFE: Readonly<Record<BurstKind, number>> = {
     boss: BURST.bossLife,
     blast: BURST.blastLife,
     spark: BURST.sparkLife,
+};
+
+/** The sound of a kill of each kind: a pop for the small, a splat of acid, a crunch for the big. */
+const KILL_CUES: Readonly<Record<EnemyKind, Cue>> = {
+    mite: "pop",
+    skitter: "pop",
+    stinger: "pop",
+    spitter: "splat",
+    carapace: "crunch",
+    hatcher: "crunch",
 };
 
 /** Whether two boxes, each by its top left corner and size, overlap. */
@@ -52,7 +63,9 @@ export function middleOf(place: Place, size: Size): Place {
 export function strike(world: World, enemy: Enemy, damage: number): void {
     enemy.hp -= damage;
     enemy.flash = FLASH;
-    if (enemy.hp <= 0 && world.enemies.includes(enemy)) {
+    if (enemy.hp > 0) {
+        cue(world, "hit");
+    } else if (world.enemies.includes(enemy)) {
         kill(world, enemy);
     }
 }
@@ -62,6 +75,7 @@ function kill(world: World, enemy: Enemy): void {
     const middle = middleOf(enemy, sizeOf(enemy.kind));
     score(world, pointsFor(enemy.kind, enemy.rank));
     burst(world, middle, enemy.kind === "spitter" ? "acid" : "swarm");
+    cue(world, KILL_CUES[enemy.kind]);
     world.lastKill = middle;
     world.enemies.push(...remainsOf(enemy).map((spawn) => enemyFrom(spawn, world.rng)));
     if (drops(world.rng, world.level, dropOf(enemy.kind))) {
@@ -75,6 +89,7 @@ export function strikeBoss(world: World, damage: number): void {
     if (boss && boss.hp > 0) {
         boss.hp -= damage;
         boss.flash = FLASH;
+        cue(world, "thud");
     }
 }
 
@@ -94,13 +109,16 @@ export function hurt(world: World): void {
     if (hero.barrier > 0) {
         hero.barrier -= 1;
         burst(world, barrierMiddle(hero), "barrier");
+        cue(world, hero.barrier > 0 ? "clang" : "shatter");
         return;
     }
     hero.pips -= 1;
     hero.tier = Math.max(1, hero.tier - 1);
     burst(world, middleOf(hero, HERO), "hero");
+    cue(world, "hurt");
     if (hero.pips <= 0) {
         world.phase = "over";
+        cue(world, "over");
     }
 }
 
@@ -124,6 +142,7 @@ export function dropAt(world: World, middle: Place): void {
         x: clamp(middle.x - PICKUP.width / 2, 0, SCREEN.width - PICKUP.width),
         y: clamp(middle.y - PICKUP.height / 2, HUD.height, SCREEN.height - PICKUP.height),
     });
+    cue(world, "drop");
 }
 
 /** Adds `points` to the score, and to the best once the score passes it. */
@@ -135,4 +154,9 @@ export function score(world: World, points: number): void {
 /** A burst of pixels of `kind` from `middle`. */
 export function burst(world: World, middle: Place, kind: BurstKind): void {
     world.bursts.push({ x: middle.x, y: middle.y, kind, age: 0, life: BURST_LIFE[kind] });
+}
+
+/** Asks for the sound `name`, for the game to play once it takes the world's cues. */
+export function cue(world: World, name: Cue): void {
+    world.cues.push(name);
 }

@@ -144,6 +144,12 @@ describe("font", () => {
 });
 
 describe("layout", () => {
+    it("fits the title's lines of keys, the sound's last, above its best", () => {
+        const keys = [TEXT.move, TEXT.fire, TEXT.pause, TEXT.soundOff];
+        const lastEnd = LAYOUT.keysY + (keys.length - 1) * LAYOUT.lineGap + GLYPH.height;
+        expect(lastEnd).toBeLessThan(LAYOUT.bestY);
+    });
+
     it("draws the barrier's plate clear of the shield's box, a pixel between them", () => {
         // The box's right line is `shieldPad - 1` past the hero; the plate's ends start after it.
         expect(BARRIER.gap - BARRIER.curve).toBeGreaterThan(LAYOUT.shieldPad);

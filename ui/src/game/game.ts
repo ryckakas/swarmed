@@ -12,6 +12,12 @@
  * on focus: only P, Enter, Space or a click on the canvas does, so the player is never killed by a
  * game that started without them.
  *
+ * Each frame plays what the world asked to be heard since the last (`takeCues`), and hums the beam
+ * while it burns, through the game's speaker (`audio.ts`), which opens on the first key or click a
+ * browser allows it to and rests when nothing plays. M turns the sound off and on, kept as the
+ * best is, and so does the launcher's button (`setSound`), which hears of every change
+ * (`watchSound`) to show it; the hum stops whenever the loop does.
+ *
  * The frame loop runs only while the game is attached, its canvas has focus, the document is
  * shown and the world is running (a banner or play, not paused): an idle game costs nothing.
  * Every other change (a key on the title, a pause) draws one frame and stops. Focus and
@@ -20,6 +26,7 @@
  * nothing; attaching never starts the loop anyway, since a detached world is never running.
  */
 
+import { loadSound, Speaker, saveSound } from "./audio";
 import { saveBest } from "./best";
 import { drawWorld } from "./draw";
 import type { Game } from "./index";
@@ -27,9 +34,10 @@ import { actionFor, isHeld, noInput } from "./input";
 import { startLoop } from "./loop";
 import { clearRun, saveRun } from "./run";
 import { art } from "./sprites";
+import { beaming } from "./supers";
 import { RUN, SCREEN } from "./tuning";
 import type { Phase } from "./types";
-import { isRunning, pause, press, resume, step, type World } from "./world";
+import { isRunning, pause, press, resume, step, takeCues, type World } from "./world";
 
 /** A game playing `world`, which keeps `world.best` once it beats what was kept. */
 export function createGame(world: World): Game {
@@ -43,6 +51,8 @@ export function createGame(world: World): Game {
 class Play implements Game, EventListenerObject {
     private readonly world: World;
     private readonly input = noInput();
+    private readonly speaker = new Speaker(loadSound());
+    private readonly soundWatchers = new Set<() => void>();
     private canvas: HTMLCanvasElement | null = null;
     private context: CanvasRenderingContext2D | null = null;
     private listening: AbortController | null = null;
@@ -93,6 +103,7 @@ class Play implements Game, EventListenerObject {
         this.release();
         this.stopLoop?.();
         this.stopLoop = null;
+        this.speaker.hush();
         this.listening?.abort();
         this.listening = null;
         this.keepBest();
@@ -103,6 +114,22 @@ class Play implements Game, EventListenerObject {
     pause(): void {
         pause(this.world);
         this.changed();
+    }
+
+    get sound(): boolean {
+        return this.speaker.on;
+    }
+
+    setSound(on: boolean): void {
+        if (on !== this.speaker.on) {
+            this.toggleSound();
+            this.changed();
+        }
+    }
+
+    watchSound(listener: () => void): () => void {
+        this.soundWatchers.add(listener);
+        return () => this.soundWatchers.delete(listener);
     }
 
     handleEvent(event: Event): void {
@@ -116,6 +143,7 @@ class Play implements Game, EventListenerObject {
             return;
         }
         if (event.type === "click") {
+            this.speaker.wake();
             this.canvas?.focus();
             resume(this.world);
         } else if (event.type === "blur" || this.canvas?.ownerDocument.hidden) {
@@ -138,15 +166,21 @@ class Play implements Game, EventListenerObject {
             return;
         }
         event.preventDefault();
+        this.speaker.wake();
         if (isHeld(action)) {
             this.input[action] = true;
         }
-        if (!event.repeat) {
+        if (event.repeat) {
+            return;
+        }
+        if (action === "sound") {
+            this.toggleSound();
+        } else {
             const before = this.world.phase;
             press(this.world, action);
             this.started(before);
-            this.changed();
         }
+        this.changed();
     }
 
     /** Lets go of a held key, whatever modifier is down by now. */
@@ -160,6 +194,15 @@ class Play implements Game, EventListenerObject {
         if (action && isHeld(action)) {
             event.preventDefault();
             this.input[action] = false;
+        }
+    }
+
+    /** Turns the sound off or on, keeps the choice, and tells whoever watches. */
+    private toggleSound(): void {
+        this.speaker.toggle();
+        saveSound(this.speaker.on);
+        for (const listener of this.soundWatchers) {
+            listener();
         }
     }
 
@@ -198,14 +241,20 @@ class Play implements Game, EventListenerObject {
         step(this.world, this.input, dt);
     }
 
-    /** One frame, for the loop: drawn, then the loop stopped if the world stopped. */
+    /**
+     * One frame, for the loop: drawn and heard, then the loop stopped if the world stopped. The
+     * beam hums only while the loop runs, so a pause or a lost focus silences it.
+     */
     render(): void {
         if (this.context) {
-            drawWorld(this.context, this.world, art());
+            drawWorld(this.context, this.world, art(), this.speaker.on);
         }
+        const run = this.shouldRun();
+        this.speaker.play(takeCues(this.world));
+        this.speaker.humming(run && beaming(this.world));
         this.keepBest();
         this.keepRun();
-        if (this.stopLoop && !this.shouldRun()) {
+        if (this.stopLoop && !run) {
             this.stopLoop();
             this.stopLoop = null;
         }

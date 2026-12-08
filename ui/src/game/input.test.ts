@@ -20,12 +20,13 @@ describe("input", () => {
         ]);
     });
 
-    it("maps Space and J to fire, P to pause, Escape to halt and Enter to confirm", () => {
+    it("maps Space and J to fire, P to pause, Escape to halt, Enter to confirm and M to sound", () => {
         expect(actionFor(key("Space"))).toBe("fire");
         expect(actionFor(key("KeyJ"))).toBe("fire");
         expect(actionFor(key("KeyP"))).toBe("pause");
         expect(actionFor(key("Escape"))).toBe("halt");
         expect(actionFor(key("Enter"))).toBe("confirm");
+        expect(actionFor(key("KeyM"))).toBe("sound");
     });
 
     it("takes no other key, and none held with ⌘, Ctrl or Alt", () => {
@@ -43,5 +44,6 @@ describe("input", () => {
         expect(isHeld("pause")).toBe(false);
         expect(isHeld("confirm")).toBe(false);
         expect(isHeld("halt")).toBe(false);
+        expect(isHeld("sound")).toBe(false);
     });
 });

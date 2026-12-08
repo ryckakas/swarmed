@@ -14,7 +14,7 @@
  * Either goes once spent, and the volley is back.
  */
 
-import { burst, clamp, middleOf, overlaps, type Size, strike, strikeBoss } from "./combat";
+import { burst, clamp, cue, middleOf, overlaps, type Size, strike, strikeBoss } from "./combat";
 import { sizeOf } from "./enemies";
 import { huskAt, huskSize } from "./hazards";
 import type { Input } from "./input";
@@ -39,6 +39,15 @@ export function fireSpecial(world: World, input: Input, dt: number): void {
     if (special.left <= 0) {
         world.hero.special = null;
     }
+}
+
+/**
+ * Whether the beam burns now: in play, with fire held. Its `firing` stays as play left it through
+ * a banner or the victory screen, where it does not burn.
+ */
+export function beaming(world: World): boolean {
+    const special = world.hero.special;
+    return world.phase === "playing" && special?.kind === "beam" && special.firing;
 }
 
 /** The beam's box from `hero`'s muzzle: to the right edge, or the first husk in its line. */
@@ -83,6 +92,7 @@ function launchRocket(world: World, special: Special, fire: boolean): void {
         vx: ROCKET.speed,
         vy: 0,
     });
+    cue(world, "rocket");
 }
 
 /** The middles of what a rocket may home on: the swarm on screen and the boss. */
@@ -165,6 +175,7 @@ function touches(world: World, rocket: Shot): boolean {
 /** A rocket's burst at `centre`: everything within its reach is struck. */
 function blast(world: World, centre: Place): void {
     burst(world, centre, "blast");
+    cue(world, "blast");
     const reach = ROCKET.blast;
     const caught = world.enemies.filter((enemy) => near(centre, enemy, sizeOf(enemy.kind), reach));
     for (const enemy of caught) {

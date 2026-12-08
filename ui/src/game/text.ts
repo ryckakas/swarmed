@@ -14,6 +14,8 @@ export const TEXT = {
     move: "ARROWS OR WASD: MOVE",
     fire: "SPACE OR J: FIRE",
     pause: "P: PAUSE",
+    soundOn: "M: SOUND ON",
+    soundOff: "M: SOUND OFF",
     paused: "PAUSED",
     resume: "P, ENTER, SPACE OR CLICK TO GO ON",
     sector: "SECTOR",

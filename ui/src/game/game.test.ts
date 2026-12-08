@@ -219,6 +219,50 @@ describe("the game in its canvas", () => {
         game.detach();
     });
 
+    it("turns its sound off and on with M, keeping the choice, and plays on as it was", () => {
+        const { game, canvas, world } = running();
+        expect(canvas.key("KeyM").defaultPrevented).toBe(true);
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+        expect([world.phase, world.paused, asking()]).toEqual(["banner", false, true]);
+        canvas.key("KeyM", { repeat: true });
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+        game.pause();
+        canvas.key("KeyM");
+        expect(kept.get("swarmed.game.sound")).toBe("on");
+        expect([world.paused, asking()]).toEqual([true, false]);
+        canvas.key("KeyM");
+        game.detach();
+        const next = attached(newWorld(2, 0));
+        next.canvas.key("KeyM");
+        expect(kept.get("swarmed.game.sound")).toBe("on");
+    });
+
+    it("mutes from outside as M does, telling whoever watches of either", () => {
+        const { game, canvas, world } = running();
+        const heard: boolean[] = [];
+        const stop = game.watchSound(() => heard.push(game.sound));
+        expect(game.sound).toBe(true);
+        game.setSound(false);
+        expect([game.sound, kept.get("swarmed.game.sound")]).toEqual([false, "off"]);
+        game.setSound(false);
+        canvas.key("KeyM");
+        expect(heard).toEqual([false, true]);
+        expect([world.paused, asking()]).toEqual([false, true]);
+        stop();
+        game.setSound(false);
+        expect(heard).toEqual([false, true]);
+        expect(kept.get("swarmed.game.sound")).toBe("off");
+    });
+
+    it("takes the world's cues every frame, heard or not", () => {
+        const { world } = running();
+        expect(world.cues).toEqual([]);
+        world.hero.cooldown = 0;
+        world.cues.push("fire");
+        runFrame(1000);
+        expect(world.cues).toEqual([]);
+    });
+
     it("keeps only its own keys from the page", () => {
         const { canvas } = running();
         expect(canvas.key("ArrowUp").defaultPrevented).toBe(true);

@@ -50,4 +50,5 @@ export const GAME_KEYS: KeyHint[] = [
     { keys: ["←↑↓→", "WASD"], does: "move" },
     { keys: ["Space"], does: "fire" },
     { keys: ["P"], does: "pause" },
+    { keys: ["M"], does: "sound" },
 ];
