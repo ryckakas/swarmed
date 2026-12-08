@@ -29,8 +29,16 @@ describe("input", () => {
         expect(actionFor(key("KeyM"))).toBe("sound");
     });
 
+    it("maps Q to the gun before and E to the gun after, each pressed once", () => {
+        expect(actionFor(key("KeyQ"))).toBe("previous");
+        expect(actionFor(key("KeyE"))).toBe("next");
+        expect(isHeld("previous")).toBe(false);
+        expect(isHeld("next")).toBe(false);
+        expect(actionFor(key("KeyE", { metaKey: true }))).toBeNull();
+    });
+
     it("takes no other key, and none held with ⌘, Ctrl or Alt", () => {
-        for (const code of ["KeyQ", "Tab", "Backspace", "Digit1", "KeyZ", "toString", ""]) {
+        for (const code of ["KeyR", "Tab", "Backspace", "Digit1", "KeyZ", "toString", ""]) {
             expect(actionFor(key(code))).toBeNull();
         }
         expect(actionFor(key("KeyW", { metaKey: true }))).toBeNull();

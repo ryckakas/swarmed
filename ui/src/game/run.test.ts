@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noInput } from "./input";
 import { clearRun, loadRun, readRun, saveRun } from "./run";
-import type { World } from "./types";
+import { FAR } from "./tuning";
+import type { BoltKind, World } from "./types";
+import { boltOf, GUNS } from "./weapons";
 import { newWorld, press, step, takeCues } from "./world";
 
 const KEY = "swarmed.game.run";
@@ -31,6 +33,27 @@ function inPlay(): World {
     expect(world.phase).toBe("playing");
     expect(world.enemies.length + world.bolts.length).toBeGreaterThan(0);
     return world;
+}
+
+/**
+ * `world` as a version 4 run held it, before the guns: a hero with no gun, arsenal or name's time,
+ * plain shots for bolts, and no traces.
+ */
+function beforeGuns(world: Record<string, unknown>): Record<string, unknown> {
+    const {
+        weapon: _weapon,
+        arsenal: _arsenal,
+        named: _named,
+        ...hero
+    } = world.hero as Record<string, unknown>;
+    const bolts = (world.bolts as Record<string, unknown>[]).map(({ x, y, vx, vy }) => ({
+        x,
+        y,
+        vx,
+        vy,
+    }));
+    const { traces: _traces, ...rest } = world;
+    return { ...rest, hero, bolts };
 }
 
 /** What `saveRun` kept, parsed. */
@@ -131,9 +154,11 @@ describe("the run kept between app runs", () => {
         const broken: unknown[] = [
             { ...saved, version: 1 },
             { ...saved, version: 2 },
-            { ...saved, version: 5 },
-            { ...saved, version: "4" },
+            { ...saved, version: 6 },
+            { ...saved, version: 4.5 },
+            { ...saved, version: "5" },
             { ...saved, version: 3, world: null },
+            { ...saved, version: 4, world: null },
             { world },
             { ...saved, world: null },
             { ...saved, world: [] },
@@ -154,6 +179,38 @@ describe("the run kept between app runs", () => {
             { ...saved, world: { ...world, hero: { ...hero, barrier: -1 } } },
             { ...saved, world: { ...world, hero: { ...hero, rapid: undefined } } },
             { ...saved, world: { ...world, hero: { ...hero, rapid: 1.5 } } },
+            { ...saved, world: { ...world, hero: { ...hero, weapon: "shotgun" } } },
+            { ...saved, world: { ...world, hero: { ...hero, weapon: undefined } } },
+            { ...saved, world: { ...world, hero: { ...hero, arsenal: "blaster" } } },
+            { ...saved, world: { ...world, hero: { ...hero, arsenal: ["blaster", "bow"] } } },
+            { ...saved, world: { ...world, hero: { ...hero, named: "1" } } },
+            { ...saved, world: { ...world, hero: { ...hero, weapon: "slugGun" } } },
+            {
+                ...saved,
+                world: { ...world, hero: { ...hero, weapon: "slugGun", arsenal: ["slugGun"] } },
+            },
+            { ...saved, world: { ...world, hero: { ...hero, arsenal: ["blaster", "blaster"] } } },
+            { ...saved, version: Number.NaN },
+            { ...saved, version: 4.999 },
+            { ...saved, world: { ...world, bolts: [{ x: 1, y: 2, vx: 3, vy: 0 }] } },
+            {
+                ...saved,
+                world: {
+                    ...world,
+                    bolts: [
+                        { x: 1, y: 2, vx: 3, vy: 0, kind: "dart", damage: 1, range: 9, phase: 0 },
+                    ],
+                },
+            },
+            { ...saved, world: { ...world, traces: undefined } },
+            {
+                ...saved,
+                world: { ...world, traces: [{ kind: "beam", points: [], age: 0, life: 1 }] },
+            },
+            {
+                ...saved,
+                world: { ...world, traces: [{ kind: "arc", points: [{ x: 1 }], age: 0, life: 1 }] },
+            },
             { ...saved, world: { ...world, pickups: [{ x: 1, y: 2, kind: "wall" }] } },
             { ...saved, world: { ...world, hero: { ...hero, special: { kind: "laser" } } } },
             { ...saved, world: { ...world, husks: [{ x: 1, y: 2, size: "huge" }] } },
@@ -171,7 +228,7 @@ describe("the run kept between app runs", () => {
         world.hero.barrier = 2;
         world.pickups.push({ kind: "barrier", x: 200, y: 40 });
         saveRun(world);
-        expect(savedIn(kept).version).toBe(4);
+        expect(savedIn(kept).version).toBe(5);
         const back = loadRun();
         expect(back?.hero.barrier).toBe(2);
         expect(back?.pickups.at(-1)?.kind).toBe("barrier");
@@ -186,14 +243,63 @@ describe("the run kept between app runs", () => {
         expect(back?.hero.rapid).toBe(3);
         expect(back?.pickups.at(-1)?.kind).toBe("rapid");
         // A run of version 3, the last before rapid fire, as 0.4.23 wrote it: its hero has none,
-        // and plays on so.
-        const { rapid: _rapid, ...before } = world.hero;
-        const old = { version: 3, world: { ...savedIn(kept).world, hero: before, pickups: [] } };
+        // and plays on so, brought on through version 4 to the guns.
+        const v4 = beforeGuns(savedIn(kept).world);
+        const { rapid: _rapid, ...before } = v4.hero as Record<string, unknown>;
+        const old = { version: 3, world: { ...v4, hero: before, pickups: [] } };
         kept.set(KEY, JSON.stringify(old));
         const upgraded = loadRun();
         expect(upgraded?.hero.rapid).toBe(0);
         expect({ ...upgraded?.hero, rapid: 3 }).toEqual(world.hero);
         expect(readRun({ ...old, world: { ...old.world, hero: null } })).toBeNull();
+    });
+
+    it("keeps the guns held, the gun in hand, its name's time, every kind of bolt and the traces", () => {
+        const world = inPlay();
+        world.hero.arsenal = [...GUNS];
+        world.hero.weapon = "flakCannon";
+        world.hero.named = 0.7;
+        const kinds: BoltKind[] = ["bolt", "slug", "shell", "shard", "ripple"];
+        world.bolts.push(...kinds.map((kind, at) => boltOf(kind, { x: 40, y: 20 + at }, 90, 1, 2)));
+        world.traces.push(
+            {
+                kind: "pulse",
+                points: [
+                    { x: 30, y: 40 },
+                    { x: 320, y: 40 },
+                ],
+                age: 0.02,
+                life: 0.1,
+            },
+            {
+                kind: "arc",
+                points: [
+                    { x: 30, y: 40 },
+                    { x: 80, y: 50 },
+                ],
+                age: 0,
+                life: 0.1,
+            },
+        );
+        world.pickups.push({ kind: "arcCaster", x: 200, y: 40 });
+        saveRun(world);
+        const back = loadRun();
+        expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
+    });
+
+    it("reads a run of version 4 on as one holding the blaster alone, its bolts the blaster's", () => {
+        const world = inPlay();
+        expect(world.bolts.length).toBeGreaterThan(0);
+        saveRun(world);
+        const old = { version: 4, world: beforeGuns(savedIn(kept).world) };
+        kept.set(KEY, JSON.stringify(old));
+        const upgraded = loadRun();
+        expect(upgraded?.hero).toEqual(world.hero);
+        expect([upgraded?.hero.weapon, upgraded?.hero.arsenal]).toEqual(["blaster", ["blaster"]]);
+        expect(upgraded?.traces).toEqual([]);
+        // The bolts come back the blaster's, each with the range a new one has.
+        expect(upgraded?.bolts).toEqual(world.bolts.map((bolt) => ({ ...bolt, range: FAR })));
+        expect(readRun({ ...old, world: { ...old.world, bolts: [null] } })).toBeNull();
     });
 
     it("never throws without storage, or with storage that refuses", () => {

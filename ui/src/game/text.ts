@@ -1,7 +1,8 @@
 /**
  * Every word the game's screens write, in one place, so a test can hold them to the font.
  *
- * Numbers are written with digits and `/`; everything else is here.
+ * Numbers are written with digits and `/`; everything else is here. The guns' names are keyed by
+ * their kind, so `TEXT[weapon]` names the gun held.
  */
 
 import { HUD } from "./tuning";
@@ -13,6 +14,7 @@ export const TEXT = {
     start: "ENTER TO START",
     move: "ARROWS OR WASD: MOVE",
     fire: "SPACE OR J: FIRE",
+    switch: "Q OR E: SWITCH GUN",
     pause: "P: PAUSE",
     soundOn: "M: SOUND ON",
     soundOff: "M: SOUND OFF",
@@ -29,6 +31,12 @@ export const TEXT = {
     best: "BEST",
     newBest: "NEW BEST!",
     stacks: "X",
+    blaster: "BLASTER",
+    slugGun: "SLUG GUN",
+    pulseLaser: "PULSE LASER",
+    flakCannon: "FLAK CANNON",
+    rippleGun: "RIPPLE GUN",
+    arcCaster: "ARC CASTER",
 } as const;
 
 /** How many stacks of rapid fire the HUD says the hero has: X1 to X5. */

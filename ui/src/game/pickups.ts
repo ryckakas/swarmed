@@ -16,15 +16,25 @@
  * hits take them (`weapons.ts`), and scores instead at five. The super weapons last a while or a
  * number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and
  * puts away the other.
+ *
+ * Guns drop from level 2 (`gunDrop`): while a gun is left that is neither held nor drifting on
+ * screen, about one drop in six is a gun, picked evenly among those, before the weights are read.
+ * A level with none to drop, or with every gun found, draws nothing for it, so its drops come as
+ * they did. Taking a gun not held adds it to the arsenal, never to be lost, and arms it at once
+ * (`arm` in `weapons.ts`); taking one already held, as when two of a kind were on screen, raises
+ * the tier as Weapon does.
  */
 
 import { type Rng, random } from "./rng";
-import { BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET } from "./tuning";
-import type { Hero, PickupKind, SuperKind } from "./types";
-import { TOP_TIER } from "./weapons";
+import { ARMS, BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET } from "./tuning";
+import type { GunKind, Hero, PickupKind, SuperKind, World } from "./types";
+import { arm, GUNS, TOP_TIER } from "./weapons";
 
-/** The power-ups, in the order their weights are read. */
-const KINDS: readonly PickupKind[] = [
+/** A power-up the weights share out: every kind but the guns. */
+type Weighted = keyof typeof PICKUP.weights;
+
+/** The power-ups the weights share out, in the order their weights are read. */
+const KINDS: readonly Weighted[] = [
     "heal",
     "weapon",
     "shield",
@@ -34,6 +44,9 @@ const KINDS: readonly PickupKind[] = [
     "beam",
     "rockets",
 ];
+
+/** The guns that drop: all but the blaster, which every run starts with. */
+const DROPPED_GUNS: readonly GunKind[] = GUNS.filter((gun): gun is GunKind => gun !== "blaster");
 
 /** What a super weapon holds when taken: seconds of the beam, or rockets. */
 const FULL: Readonly<Record<SuperKind, number>> = { beam: BEAM.time, rockets: ROCKET.count };
@@ -60,7 +73,7 @@ export function clearDrops(rng: Rng, level: number): boolean {
 }
 
 /** Which power-up drops, by `PICKUP.weights`. */
-export function dropKind(rng: Rng): PickupKind {
+export function dropKind(rng: Rng): Weighted {
     const weights = PICKUP.weights;
     const total = KINDS.reduce((sum, kind) => sum + weights[kind], 0);
     let draw = random(rng) * total;
@@ -73,8 +86,34 @@ export function dropKind(rng: Rng): PickupKind {
     return "heal";
 }
 
+/**
+ * The gun a drop on `world`'s level is, if it is one: from `ARMS.from`, while a gun is left that is
+ * neither held nor drifting on screen, at `ARMS.share`, picked evenly among those. It draws from
+ * the generator only then, so a level before, or a run with no gun left to find, drops as it did.
+ */
+export function gunDrop(world: World): GunKind | null {
+    if (world.level < ARMS.from) {
+        return null;
+    }
+    const left = DROPPED_GUNS.filter(
+        (gun) =>
+            !(world.hero.arsenal.includes(gun) || world.pickups.some((one) => one.kind === gun)),
+    );
+    if (left.length === 0 || random(world.rng) >= ARMS.share) {
+        return null;
+    }
+    return left[Math.floor(random(world.rng) * left.length)] ?? null;
+}
+
 /** Gives the hero what `kind` gives; returns the points it scores. */
 export function applyPickup(hero: Hero, kind: PickupKind): number {
+    if (isGun(kind)) {
+        return takeGun(hero, kind);
+    }
+    if (isSuper(kind)) {
+        hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
+        return 0;
+    }
     switch (kind) {
         case "heal":
             return heal(hero);
@@ -90,10 +129,19 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
             return 0;
         case "rapid":
             return stack(hero);
-        default:
-            hero.special = { kind, left: FULL[kind], cooldown: 0, firing: false };
-            return 0;
     }
+}
+
+/**
+ * Takes up a gun: one not held joins the arsenal, armed; one already held raises the tier as
+ * Weapon does. Returns the points it scores.
+ */
+function takeGun(hero: Hero, gun: GunKind): number {
+    if (hero.arsenal.includes(gun)) {
+        return upgrade(hero);
+    }
+    arm(hero, gun);
+    return 0;
 }
 
 /**
@@ -137,6 +185,11 @@ function upgrade(hero: Hero): number {
     }
     hero.tier += 1;
     return 0;
+}
+
+/** Whether `kind` is a gun's power-up. */
+export function isGun(kind: PickupKind): kind is GunKind {
+    return DROPPED_GUNS.some((gun) => gun === kind);
 }
 
 /** Whether `kind` is a super weapon's power-up. */

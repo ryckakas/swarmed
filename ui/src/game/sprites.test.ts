@@ -16,6 +16,7 @@ import {
     BOLT,
     BOSS,
     CARAPACE,
+    FLAK_CANNON,
     GLOB,
     HATCHER,
     HERO,
@@ -28,9 +29,11 @@ import {
     PICKUP,
     RANK,
     RAPID,
+    RIPPLE_GUN,
     ROCKET,
     SCREEN,
     SKITTER,
+    SLUG_GUN,
     SPITTER,
     STINGER,
 } from "./tuning";
@@ -54,6 +57,11 @@ describe("sprites", () => {
     it("are the sizes the game plays them at", () => {
         const expected = {
             hero: HERO,
+            heroSlugGun: HERO,
+            heroPulseLaser: HERO,
+            heroFlakCannon: HERO,
+            heroRippleGun: HERO,
+            heroArcCaster: HERO,
             miteA: MITE,
             miteB: MITE,
             skitterA: SKITTER,
@@ -69,6 +77,10 @@ describe("sprites", () => {
             mistLarge: MIST.large,
             glob: GLOB,
             bolt: BOLT,
+            slug: SLUG_GUN,
+            shell: FLAK_CANNON.shell,
+            shard: FLAK_CANNON.shard,
+            ripple: RIPPLE_GUN,
             rocket: ROCKET,
             heal: PICKUP,
             weapon: PICKUP,
@@ -76,12 +88,49 @@ describe("sprites", () => {
             barrier: PICKUP,
             speed: PICKUP,
             rapid: PICKUP,
+            slugGun: PICKUP,
+            pulseLaser: PICKUP,
+            flakCannon: PICKUP,
+            rippleGun: PICKUP,
+            arcCaster: PICKUP,
             beam: PICKUP,
             rockets: PICKUP,
         } as const;
         for (const [name, size] of Object.entries(expected)) {
             const sprite = SPRITES[name as keyof typeof expected];
             expect(sizeOfSprite(sprite), name).toEqual({ width: size.width, height: size.height });
+        }
+        expect(Object.keys(expected).sort()).toEqual(
+            Object.keys(SPRITES)
+                .sort()
+                .filter((name) => !name.startsWith("pip")),
+        );
+    });
+});
+
+/** Where `sprite` differs from the trooper with the blaster, as [x, y]. */
+function changedFromHero(sprite: readonly string[]): (readonly [number, number])[] {
+    return sprite.flatMap((row, y) =>
+        Array.from(row).flatMap((pixel, x) =>
+            pixel === SPRITES.hero[y]?.[x] ? [] : [[x, y] as const],
+        ),
+    );
+}
+
+describe("the trooper's guns", () => {
+    it("draw the trooper with each gun alike but for the gun, in rows 6 to 10 from column 9", () => {
+        const armed = [
+            SPRITES.heroSlugGun,
+            SPRITES.heroPulseLaser,
+            SPRITES.heroFlakCannon,
+            SPRITES.heroRippleGun,
+            SPRITES.heroArcCaster,
+        ];
+        for (const [at, sprite] of armed.entries()) {
+            const changed = changedFromHero(sprite);
+            expect(changed.length, String(at)).toBeGreaterThan(0);
+            const strays = changed.filter(([x, y]) => x < 9 || y < 6 || y > 10);
+            expect(strays, String(at)).toEqual([]);
         }
     });
 });
@@ -151,10 +200,12 @@ describe("font", () => {
 });
 
 describe("layout", () => {
-    it("fits the title's lines of keys, the sound's last, above its best", () => {
-        const keys = [TEXT.move, TEXT.fire, TEXT.pause, TEXT.soundOff];
+    it("fits the title's lines of keys, the sound's last, above its best, the start above them", () => {
+        const keys = [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, TEXT.soundOff];
         const lastEnd = LAYOUT.keysY + (keys.length - 1) * LAYOUT.lineGap + GLYPH.height;
         expect(lastEnd).toBeLessThan(LAYOUT.bestY);
+        expect(LAYOUT.startY + GLYPH.height).toBeLessThan(LAYOUT.keysY);
+        expect(LAYOUT.parade.heroY + HERO.height).toBeLessThan(LAYOUT.startY);
     });
 
     it("draws the barrier's plate clear of the shield's box, a pixel between them", () => {
@@ -168,9 +219,19 @@ describe("layout", () => {
         const first = HUD.barrierX + PICKUP.width + HUD.iconGap;
         const barrierEnd = first + BARRIER.hits * step - HUD.barrierGap;
         expect(HUD.barrierX).toBeGreaterThan(tierEnd);
-        for (const middle of [`${TEXT.sector} 99 ${TEXT.wave} 4/4`, TEXT.boss]) {
+        const guns = [
+            TEXT.blaster,
+            TEXT.slugGun,
+            TEXT.pulseLaser,
+            TEXT.flakCannon,
+            TEXT.rippleGun,
+            TEXT.arcCaster,
+        ];
+        for (const middle of [`${TEXT.sector} 99 ${TEXT.wave} 4/4`, TEXT.boss, ...guns]) {
             const left = Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2);
             expect(barrierEnd, middle).toBeLessThan(left);
+            const right = left + textWidth(middle, 1);
+            expect(right, middle).toBeLessThan(HUD.superX);
         }
     });
 

@@ -13,6 +13,10 @@
  * gold, red, then magenta. Outlines, eyes and teeth keep theirs, so every kind still reads as
  * itself. Each rank is baked once, as a sheet of its own.
  *
+ * The trooper is drawn once for each gun it may hold, the rest of it the same (`armed`), so the
+ * gun in its hands shows which it holds. Each gun has its power-up's picture, named as the gun, and
+ * each kind of bolt its own sprite, named as the kind.
+ *
  * All the art is original: a trooper with a jet pack, and a swarm in the app's brood words.
  */
 
@@ -85,6 +89,32 @@ const HERO: Sprite = [
     ".....kkkk..kkkk.",
     "................",
 ];
+
+/**
+ * The trooper holding another gun: the blaster's rows 6 to 10 with `gun` in place of columns 9 to
+ * 15, the rifle, so only the gun changes.
+ */
+function armed(gun: Sprite): Sprite {
+    return HERO.map((row, y) => {
+        const part = gun[y - 6];
+        return part === undefined ? row : row.slice(0, 9) + part;
+    });
+}
+
+/** The slug gun: a thick barrel, a copper band at its breech. */
+const HERO_SLUG_GUN = armed(["ggkkkkk", "gkCsssk", "kkCsssk", "gkCsssk", "ggkkkkk"]);
+
+/** The pulse laser: a slim barrel ending in a ringed emitter, cyan and white. */
+const HERO_PULSE_LASER = armed(["ggk..k.", "gkkkktk", "kssstwk", "gkkkktk", "ggk..k."]);
+
+/** The flak cannon: a short barrel flaring into a wide red mouth. */
+const HERO_FLAK_CANNON = armed(["ggk.kkk", "gkkkrrk", "ksssrkk", "gkkkrrk", "ggk.kkk"]);
+
+/** The ripple gun: two green prongs, a gap between them. */
+const HERO_RIPPLE_GUN = armed(["ggkkkk.", "gkGGGGk", "kskkkk.", "gkGGGGk", "ggkkkk."]);
+
+/** The arc caster: a rod tipped with a violet orb. */
+const HERO_ARC_CASTER = armed(["ggk.kk.", "gkkkllk", "ksskwlk", "gkkkllk", "ggk.kk."]);
 
 const SKITTER_A: Sprite = [
     "...kkk..",
@@ -165,6 +195,18 @@ const GLOB: Sprite = [".GG.", "GwGG", "GGGD", ".DD."];
 
 const BOLT: Sprite = ["oyyyyw", "oyyyyw"];
 
+/** A slug: copper, lit above, its nose white hot. */
+const SLUG: Sprite = ["aCCCw.", "CCCCww", "AAAAww", "AAAAw."];
+
+/** A flak shell: a red ball with a glint. */
+const SHELL: Sprite = [".rr.", "rwyr", "ryrr", ".rr."];
+
+/** A shard of a burst shell. */
+const SHARD: Sprite = ["wy", "yo"];
+
+/** A ripple: a bright green dash, white at its head, with no dark rim as acid has. */
+const RIPPLE: Sprite = ["GGw.", "GGww", "GGw."];
+
 const ROCKET: Sprite = [".gggr.", "ogggrr", ".gggr."];
 
 const HEAL: Sprite = [
@@ -235,6 +277,66 @@ const RAPID: Sprite = [
     ".kkkkkk.",
 ];
 
+/** The slug gun: a slug, copper with a grey nose. */
+const SLUG_GUN: Sprite = [
+    ".kkkkkk.",
+    "kffffffk",
+    "kfCCCgfk",
+    "kCCCCggk",
+    "kAAAAggk",
+    "kfAAAgfk",
+    "kffffffk",
+    ".kkkkkk.",
+];
+
+/** The pulse laser: three cyan lines, white where they start. */
+const PULSE_LASER: Sprite = [
+    ".kkkkkk.",
+    "kwwttttk",
+    "kffffffk",
+    "kwwttttk",
+    "kffffffk",
+    "kwwttttk",
+    "kffffffk",
+    ".kkkkkk.",
+];
+
+/** The flak cannon: a shell bursting, red and yellow round a white core. */
+const FLAK_CANNON: Sprite = [
+    ".kkkkkk.",
+    "kyfrrfyk",
+    "kfyrryfk",
+    "krrwwrrk",
+    "krrwwrrk",
+    "kfyrryfk",
+    "kyfrrfyk",
+    ".kkkkkk.",
+];
+
+/** The ripple gun: two green waves weaving about each other. */
+const RIPPLE_GUN: Sprite = [
+    ".kkkkkk.",
+    "kffffffk",
+    "kGfDfGfk",
+    "kfGfGfGk",
+    "kDfGfDfk",
+    "kffffffk",
+    "kffffffk",
+    ".kkkkkk.",
+];
+
+/** The arc caster: a violet bolt of lightning. */
+const ARC_CASTER: Sprite = [
+    ".kkkkkk.",
+    "kfffllfk",
+    "kffllffk",
+    "kflwwlfk",
+    "kfffllfk",
+    "kffllffk",
+    "kfllfffk",
+    ".kkkkkk.",
+];
+
 const BEAM: Sprite = [
     ".kkkkkk.",
     "kssssssk",
@@ -277,6 +379,11 @@ const MIST_RIM = 0.72;
 /** Every sprite, by name. */
 export const SPRITES = {
     hero: HERO,
+    heroSlugGun: HERO_SLUG_GUN,
+    heroPulseLaser: HERO_PULSE_LASER,
+    heroFlakCannon: HERO_FLAK_CANNON,
+    heroRippleGun: HERO_RIPPLE_GUN,
+    heroArcCaster: HERO_ARC_CASTER,
     miteA: MITE_A,
     miteB: MITE_B,
     skitterA: SKITTER_A,
@@ -292,6 +399,10 @@ export const SPRITES = {
     mistLarge: mist(84, 52),
     glob: GLOB,
     bolt: BOLT,
+    slug: SLUG,
+    shell: SHELL,
+    shard: SHARD,
+    ripple: RIPPLE,
     rocket: ROCKET,
     heal: HEAL,
     weapon: WEAPON,
@@ -299,6 +410,11 @@ export const SPRITES = {
     barrier: BARRIER,
     speed: SPEED,
     rapid: RAPID,
+    slugGun: SLUG_GUN,
+    pulseLaser: PULSE_LASER,
+    flakCannon: FLAK_CANNON,
+    rippleGun: RIPPLE_GUN,
+    arcCaster: ARC_CASTER,
     beam: BEAM,
     rockets: ROCKETS,
     pip: PIP,

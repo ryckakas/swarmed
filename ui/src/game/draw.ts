@@ -19,6 +19,13 @@
  * hero after a hit, and a hit on the barrier bursts blue from the plate where a hit on the hero
  * bursts red from the hero.
  *
+ * Each gun has a colour of its own (`GUN_COLOURS`): the weapon tier's bars in the HUD take the held
+ * gun's, and for a moment after a switch or a new gun (`hero.named`) the HUD's middle names the gun
+ * in it, in place of the sector and wave or the boss's name. The trooper is drawn holding the gun it
+ * holds, each bolt as its kind, a pulse's line as cyan with a white core that thins as it fades,
+ * and an arc as violet lightning, jagged afresh as time goes on (from a hash of the world's time,
+ * since drawing draws nothing from the generator).
+ *
  * The title and the paused screen say whether the sound is on, and that M turns it off and on.
  */
 
@@ -46,7 +53,7 @@ import {
     STARS,
     WAVE,
 } from "./tuning";
-import type { Burst, BurstKind, Enemy, Hero, Husk, World } from "./types";
+import type { Burst, BurstKind, Enemy, Hero, Husk, Place, Trace, WeaponKind, World } from "./types";
 import { TOP_TIER } from "./weapons";
 
 const COLOUR = {
@@ -66,9 +73,34 @@ const COLOUR = {
     bar: PALETTE.s ?? "#888888",
     speed: PALETTE.b ?? "#4fc3f7",
     rapid: PALETTE.o ?? "#ff9a3c",
+    pulse: PALETTE.t ?? "#00ffff",
+    arc: PALETTE.l ?? "#d68ae6",
     press: "#1b2036",
     pressEdge: "#2c3352",
 } as const;
+
+/** Each gun's colour: its tier's bars in the HUD, and its name there. */
+const GUN_COLOURS: Readonly<Record<WeaponKind, string>> = {
+    blaster: COLOUR.accent,
+    slugGun: PALETTE.C ?? COLOUR.accent,
+    pulseLaser: PALETTE.t ?? COLOUR.accent,
+    flakCannon: PALETTE.r ?? COLOUR.accent,
+    rippleGun: PALETTE.G ?? COLOUR.accent,
+    arcCaster: PALETTE.l ?? COLOUR.accent,
+};
+
+/** The trooper holding each gun. */
+const HEROES: Readonly<Record<WeaponKind, SpriteName>> = {
+    blaster: "hero",
+    slugGun: "heroSlugGun",
+    pulseLaser: "heroPulseLaser",
+    flakCannon: "heroFlakCannon",
+    rippleGun: "heroRippleGun",
+    arcCaster: "heroArcCaster",
+};
+
+/** How much of a trace's life it shows at its brightest and widest, before it thins. */
+const TRACE_BRIGHT = 0.5;
 
 const BURST_COLOURS: Readonly<Record<BurstKind, readonly string[]>> = {
     swarm: [COLOUR.text, PALETTE.l ?? COLOUR.text, PALETTE.m ?? COLOUR.text],
@@ -162,6 +194,7 @@ function drawScene(context: CanvasRenderingContext2D, world: World, art: Art): v
     }
     drawTells(context, world);
     drawShots(context, world, art);
+    drawTraces(context, world);
     drawBeam(context, world);
     drawHero(context, world.hero, world.time, art);
     for (const burst of world.bursts) {
@@ -174,7 +207,7 @@ function drawShots(context: CanvasRenderingContext2D, world: World, art: Art): v
         blit(context, art.plain.glob, glob.x, glob.y);
     }
     for (const bolt of world.bolts) {
-        blit(context, art.plain.bolt, bolt.x, bolt.y);
+        blit(context, art.plain[bolt.kind], bolt.x, bolt.y);
     }
     for (const rocket of world.rockets) {
         blit(context, art.plain.rocket, rocket.x, rocket.y);
@@ -252,9 +285,118 @@ function drawBeam(context: CanvasRenderingContext2D, world: World): void {
     context.fillRect(x, y + Math.floor(BEAM.height / 2), width, 1);
 }
 
+/** The traces of pulses and arcs, each as its kind is drawn, while they last. */
+function drawTraces(context: CanvasRenderingContext2D, world: World): void {
+    for (const trace of world.traces) {
+        if (trace.kind === "pulse") {
+            drawPulse(context, trace);
+        } else {
+            drawArc(context, trace, world.time);
+        }
+    }
+}
+
 /**
- * Draws the hero, blinking while untouchable, with its jet flame, shot flash, barrier and shield,
- * and streaks behind it while it is boosted.
+ * A pulse's line: cyan round a white core, the pulse's two rows, at first; then only the cyan of
+ * those two rows, thinner, as it fades.
+ */
+function drawPulse(context: CanvasRenderingContext2D, trace: Trace): void {
+    const [from, to] = trace.points;
+    if (!(from && to)) {
+        return;
+    }
+    const x = Math.round(from.x);
+    const y = Math.round(from.y);
+    const width = Math.round(to.x) - x;
+    if (trace.age < trace.life * TRACE_BRIGHT) {
+        context.fillStyle = COLOUR.pulse;
+        context.fillRect(x, y - 2, width, 4);
+        context.fillStyle = COLOUR.text;
+        context.fillRect(x, y - 1, width, 2);
+        return;
+    }
+    context.fillStyle = COLOUR.pulse;
+    context.fillRect(x, y - 1, width, 2);
+}
+
+/**
+ * An arc's lightning: a jagged violet line through its points, kinked a little afresh every few
+ * frames; white down its middle at first, glowing violet either side.
+ */
+function drawArc(context: CanvasRenderingContext2D, trace: Trace, time: number): void {
+    const path = jagged(trace.points, Math.floor(time * ANIMATION.flicker));
+    const bright = trace.age < trace.life * TRACE_BRIGHT;
+    context.fillStyle = COLOUR.arc;
+    for (const point of path) {
+        context.fillRect(point.x, point.y - (bright ? 1 : 0), 1, bright ? 3 : 1);
+    }
+    if (bright) {
+        context.fillStyle = COLOUR.text;
+        for (const point of path) {
+            context.fillRect(point.x, point.y, 1, 1);
+        }
+    }
+}
+
+/** The pixels of lightning through `points`, kinked as `seed` gives, the same for the same seed. */
+function jagged(points: readonly Place[], seed: number): Place[] {
+    const pixels: Place[] = [];
+    for (let index = 1; index < points.length; index += 1) {
+        const from = points[index - 1];
+        const to = points[index];
+        if (from && to) {
+            pixels.push(...kinked(from, to, seed * 31 + index));
+        }
+    }
+    return pixels;
+}
+
+/**
+ * The pixels of a line from `from` to `to`, broken every `LAYOUT.arcStep` or so, each break moved
+ * to one side or the other by up to `LAYOUT.arcJitter`, by a hash of `seed` and the break.
+ */
+function kinked(from: Place, to: Place, seed: number): Place[] {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    const pieces = Math.max(1, Math.round(length / LAYOUT.arcStep));
+    const across = { x: -dy / (length || 1), y: dx / (length || 1) };
+    const pixels: Place[] = [];
+    let last = from;
+    for (let piece = 1; piece <= pieces; piece += 1) {
+        const kink = piece < pieces ? hash(seed * 17 + piece) * LAYOUT.arcJitter : 0;
+        const share = piece / pieces;
+        const next = {
+            x: from.x + dx * share + across.x * kink,
+            y: from.y + dy * share + across.y * kink,
+        };
+        pixels.push(...line(last, next));
+        last = next;
+    }
+    return pixels;
+}
+
+/** A number between -1 and 1 from `n`, the same for the same `n`, scattered as noise is. */
+function hash(n: number): number {
+    const value = Math.sin(n * 12.9898) * 43758.5453;
+    return (value - Math.floor(value)) * 2 - 1;
+}
+
+/** The whole pixels of a straight line from `from` to `to`. */
+function line(from: Place, to: Place): Place[] {
+    const steps = Math.max(
+        1,
+        Math.round(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y))),
+    );
+    return Array.from({ length: steps + 1 }, (_, step) => ({
+        x: Math.round(from.x + ((to.x - from.x) * step) / steps),
+        y: Math.round(from.y + ((to.y - from.y) * step) / steps),
+    }));
+}
+
+/**
+ * Draws the hero, holding its gun, blinking while untouchable, with its jet flame, shot flash,
+ * barrier and shield, and streaks behind it while it is boosted.
  */
 export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: number, art: Art) {
     const blinkedOut = Math.floor(hero.invulnerable * ANIMATION.blink) % 2 === 1;
@@ -265,7 +407,7 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
         drawTrail(context, hero, time);
     }
     drawFlame(context, hero.x, hero.y, time);
-    blit(context, art.plain.hero, hero.x, hero.y);
+    blit(context, art.plain[HEROES[hero.weapon]], hero.x, hero.y);
     if (hero.flash > 0) {
         drawMuzzle(context, hero.x, hero.y);
     }
@@ -379,11 +521,13 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
         const image = pip < world.hero.pips ? art.plain.pip : art.plain.pipEmpty;
         blit(context, image, HUD.pipsX + pip * HUD.pipGap, top);
     }
-    drawTier(context, world.hero.tier);
+    drawTier(context, world.hero.tier, GUN_COLOURS[world.hero.weapon]);
     if (world.hero.barrier > 0) {
         drawBarrierBar(context, art.plain.barrier, world.hero.barrier);
     }
-    write(context, hudMiddle(world), SCREEN.width / 2, top, COLOUR.muted, "centre");
+    const naming = world.hero.named > 0;
+    const middleColour = naming ? GUN_COLOURS[world.hero.weapon] : COLOUR.muted;
+    write(context, hudMiddle(world), SCREEN.width / 2, top, middleColour, "centre");
     const special = world.hero.special;
     if (special) {
         drawTimer(
@@ -438,9 +582,10 @@ function drawBarrierBar(
     }
 }
 
-function drawTier(context: CanvasRenderingContext2D, tier: number): void {
+/** The weapon tier's bars, as many lit in the held gun's `colour` as the tier. */
+function drawTier(context: CanvasRenderingContext2D, tier: number, colour: string): void {
     for (let bar = 0; bar < TOP_TIER; bar += 1) {
-        context.fillStyle = bar < tier ? COLOUR.accent : COLOUR.bar;
+        context.fillStyle = bar < tier ? colour : COLOUR.bar;
         const height = HUD.tierLow + bar;
         context.fillRect(
             HUD.tierX + bar * (HUD.tierBar + HUD.tierGap),
@@ -451,8 +596,14 @@ function drawTier(context: CanvasRenderingContext2D, tier: number): void {
     }
 }
 
-/** What the HUD's middle says: the boss's name, or the sector and wave. */
+/**
+ * What the HUD's middle says: for a moment after a switch or a new gun, the gun's name; else the
+ * boss's name, or the sector and wave.
+ */
 export function hudMiddle(world: World): string {
+    if (world.hero.named > 0) {
+        return TEXT[world.hero.weapon];
+    }
     if (world.boss) {
         return TEXT.boss;
     }
@@ -546,7 +697,7 @@ function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art, so
     write(context, TEXT.tagline, middle, LAYOUT.taglineY, COLOUR.muted, "centre");
     drawParade(context, art);
     write(context, TEXT.start, middle, LAYOUT.startY, COLOUR.text, "centre");
-    const keys = [TEXT.move, TEXT.fire, TEXT.pause, soundLine(sound)];
+    const keys = [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, soundLine(sound)];
     for (const [index, line] of keys.entries()) {
         write(context, line, middle, LAYOUT.keysY + index * LAYOUT.lineGap, COLOUR.muted, "centre");
     }

@@ -268,7 +268,8 @@ describe("the game in its canvas", () => {
         const { canvas } = running();
         expect(canvas.key("ArrowUp").defaultPrevented).toBe(true);
         expect(canvas.key("Space").defaultPrevented).toBe(true);
-        expect(canvas.key("KeyQ").defaultPrevented).toBe(false);
+        expect(canvas.key("KeyE").defaultPrevented).toBe(true);
+        expect(canvas.key("KeyR").defaultPrevented).toBe(false);
         expect(canvas.key("KeyW", { metaKey: true }).defaultPrevented).toBe(false);
     });
 });
