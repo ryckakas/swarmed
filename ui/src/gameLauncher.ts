@@ -45,10 +45,11 @@ export function takesKeyboard(active: unknown, mascot: unknown, body: unknown): 
     return active === mascot || focusIsFree(active, body);
 }
 
-/** The keys the game's panel lists over it. */
+/** The keys the game's panel lists over it, in the order the game's title lists them. */
 export const GAME_KEYS: KeyHint[] = [
     { keys: ["←↑↓→", "WASD"], does: "move" },
-    { keys: ["Space"], does: "fire" },
+    { keys: ["Space", "J"], does: "fire" },
+    { keys: ["Q", "E"], does: "switch gun" },
     { keys: ["P"], does: "pause" },
     { keys: ["M"], does: "sound" },
 ];

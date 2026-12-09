@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { band, keyLines } from "./draw";
 import { FONT, GLYPH, hasGlyph, textWidth } from "./font";
 import {
     BODY,
@@ -201,11 +202,26 @@ describe("font", () => {
 
 describe("layout", () => {
     it("fits the title's lines of keys, the sound's last, above its best, the start above them", () => {
-        const keys = [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, TEXT.soundOff];
+        const keys = keyLines(false);
+        expect(keys.at(-1)).toBe(TEXT.soundOff);
         const lastEnd = LAYOUT.keysY + (keys.length - 1) * LAYOUT.lineGap + GLYPH.height;
         expect(lastEnd).toBeLessThan(LAYOUT.bestY);
         expect(LAYOUT.startY + GLYPH.height).toBeLessThan(LAYOUT.keysY);
         expect(LAYOUT.parade.heroY + HERO.height).toBeLessThan(LAYOUT.startY);
+    });
+
+    it("fits the paused screen's lines of keys under its heading and how to go on, in its band, on screen", () => {
+        const keys = keyLines(true);
+        expect(keys).toEqual([TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, TEXT.soundOn]);
+        const headingEnd = LAYOUT.headingY + GLYPH.height * LAYOUT.headingScale;
+        const lastY = LAYOUT.pausedKeysY + (keys.length - 1) * LAYOUT.lineGap;
+        const { top, bottom } = band(lastY);
+        expect(headingEnd).toBeLessThan(LAYOUT.subheadingY);
+        expect(LAYOUT.subheadingY + GLYPH.height).toBeLessThan(LAYOUT.pausedKeysY);
+        expect(top).toBeGreaterThanOrEqual(HUD.height);
+        expect(top).toBeLessThan(LAYOUT.headingY);
+        expect(lastY + GLYPH.height).toBeLessThan(bottom);
+        expect(bottom).toBeLessThanOrEqual(SCREEN.height);
     });
 
     it("draws the barrier's plate clear of the shield's box, a pixel between them", () => {
