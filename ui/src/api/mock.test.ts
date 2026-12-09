@@ -3,6 +3,7 @@ import { parseDiff, splitDiff } from "../diff";
 import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
+import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
 import type { BrowserEvent, SessionEvent } from "./types";
 
@@ -1206,5 +1207,55 @@ describe("the mock's pull request guides", () => {
         expect(guideOutOfDate(before, now)).toBe(true);
         const again = await answer(api.projectReviewGuideWrite("storefront", 433));
         expect(guideOutOfDate(again, now)).toBe(false);
+    });
+});
+
+describe("the mock's background actions", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const pressed = async (api: ReturnType<typeof createMockApi>, name: string) => {
+        const run = api.actionRun(1, name);
+        await vi.advanceTimersByTimeAsync(ACTION_RUN_WAIT);
+        return run;
+    };
+
+    it("completes Dashboard at once, and fails Migrate with its code", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        expect(await pressed(api, "Dashboard")).toMatchObject({ state: "completed", code: 0 });
+        const failed = await pressed(api, "Migrate");
+        expect(failed).toMatchObject({ state: "failed", code: 1 });
+        expect((await api.actionRunOutput(failed.id, null))?.text).toContain("already exists");
+        const listed = await api.taskBackground("storefront", "fix-login-redirect");
+        expect(listed.find((task) => task.run === failed.id)).toMatchObject({
+            kind: "action",
+            summary: "ended with code 1",
+        });
+    });
+
+    it("keeps Watch tests running and counted until it is stopped, and refuses it again meanwhile", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        const run = await pressed(api, "Watch tests");
+        expect(run.state).toBe("running");
+        expect((await sessionOf(api, 1))?.background.commands).toBeGreaterThan(0);
+        await expect(api.actionRun(1, "Watch tests")).rejects.toThrow(/still running/);
+        const before = (await sessionOf(api, 1))?.background.commands ?? 0;
+        await api.actionRunStop(run.id);
+        expect((await sessionOf(api, 1))?.background.commands).toBe(before - 1);
+        expect(heard.map((event) => event.event)).toEqual([
+            { type: "action_run", run: run.id, state: "running" },
+            { type: "action_run", run: run.id, state: "stopped" },
+        ]);
+        // Never stored: the history holds neither.
+        const history = await api.sessionEvents(1);
+        expect(history.some((event) => event.type === "action_run")).toBe(false);
+    });
+
+    it("refuses an action that does not run in the background", async () => {
+        const api = createMockApi();
+        await expect(api.actionRun(1, "Tests")).rejects.toThrow(/no action that runs/);
     });
 });

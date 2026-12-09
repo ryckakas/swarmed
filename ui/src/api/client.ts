@@ -1,6 +1,7 @@
 import type {
     AccountUsage,
     Action,
+    ActionRun,
     AgentEvent,
     AgentInfo,
     AgentSetup,
@@ -150,6 +151,18 @@ export interface Api {
     actionMove(project: string | null, name: string, by: number): Promise<Action[]>;
     /** Drops an action; returns what is then offered. */
     actionRemove(project: string | null, name: string): Promise<Action[]>;
+    /**
+     * Starts the background action `name` for session `sessionId`, out of sight in its
+     * worktree. Waits a few seconds for a quick end, then says how the run stands.
+     */
+    actionRun(sessionId: number, name: string): Promise<ActionRun>;
+    /** Stops a background action's run. */
+    actionRunStop(run: number): Promise<void>;
+    /**
+     * What a background action's run printed: from `from` on, or its latest part; `null` when
+     * this Swarmed does not hold it, as for a run another one started.
+     */
+    actionRunOutput(run: number, from: number | null): Promise<BackgroundOutput | null>;
     /** The prompts the user keeps to send again, in the order the user keeps them in. */
     templates(): Promise<Template[]>;
     /**

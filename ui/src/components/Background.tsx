@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { BackgroundTask } from "../api/types";
-import { stopOffered } from "../background";
+import { kindLabel, stopOffered, stopRow, unstoppableSaid } from "../background";
 import { useStore } from "../store";
 import { useCutShort } from "../useCutShort";
 import { useWords } from "../useWords";
@@ -16,14 +16,10 @@ const BackgroundOutput = lazy(async () => {
 /** How often the list is read again: something left running can end at any moment. */
 const POLL_MS = 4000;
 
-/** What kind of thing was left running, by the name the agent gives its kind. */
-const KINDS: Record<string, string> = {
-    local_bash: "Command",
-};
-
 /**
- * What the task's agents left running, read again from time to time and whenever one of them
- * reports a start or an end. `null` until it has been read, a string if it could not be.
+ * What the task's agents left running, and its background actions' runs, read again from time
+ * to time and whenever one of them starts or ends. `null` until it has been read, a string if
+ * it could not be.
  */
 export function useBackground(project: string, task: string) {
     const [tasks, setTasks] = useState<BackgroundTask[] | string | null>(null);
@@ -53,8 +49,9 @@ interface Props {
 }
 
 /**
- * The list of what was left running, each with how it stands and a way to stop it. Until it is
- * first read, a skeleton row stands where the first will be.
+ * The list of what was left running, each with how it stands and a way to stop it: what the
+ * agents left, and the background actions' runs. Until it is first read, a skeleton row stands
+ * where the first will be.
  */
 export function Background({ tasks, onChanged }: Props) {
     const words = useWords();
@@ -129,7 +126,7 @@ function Row({ task, onChanged }: { task: BackgroundTask; onChanged(): void }) {
     const [showing, setShowing] = useState(false);
     const stop = () => {
         setStopping(true);
-        api.sessionStopBackground(task.session_id, task.task_id)
+        stopRow(api, task)
             .then(onChanged, report)
             .finally(() => setStopping(false));
     };
@@ -149,11 +146,7 @@ function Row({ task, onChanged }: { task: BackgroundTask; onChanged(): void }) {
             )}
             <p className="background-facts">
                 <span className="background-state">{words.backgroundState[task.state]}</span>
-                <span>
-                    {task.kind === "local_agent"
-                        ? words.backgroundAgent
-                        : (KINDS[task.kind] ?? task.kind)}
-                </span>
+                <span>{kindLabel(task, words)}</span>
                 <button
                     type="button"
                     className="background-session"
@@ -180,7 +173,7 @@ function Row({ task, onChanged }: { task: BackgroundTask; onChanged(): void }) {
                 </Suspense>
             )}
             {offered === "cannot" && (
-                <p className="background-summary">{words.backgroundUnstoppable}</p>
+                <p className="background-summary">{unstoppableSaid(task, words)}</p>
             )}
             {offered === "button" && (
                 <button

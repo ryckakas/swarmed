@@ -499,10 +499,21 @@ pub(crate) async fn alive(pid: u32) -> bool {
         .args(["-o", "stat=", "-p", &pid.to_string()])
         .stderr(Stdio::null())
         .output();
-    let Ok(asked) = asked.await else {
-        return false;
-    };
-    let state = String::from_utf8_lossy(&asked.stdout);
+    asked.await.is_ok_and(|asked| runs(&asked.stdout))
+}
+
+/// The same, asked without Tokio, for a thread that has no runtime.
+pub(crate) fn alive_now(pid: u32) -> bool {
+    let asked = Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .stderr(Stdio::null())
+        .output();
+    asked.is_ok_and(|asked| runs(&asked.stdout))
+}
+
+/// Whether `ps -o stat=` said of a process that it runs: there, and not a zombie.
+fn runs(stat: &[u8]) -> bool {
+    let state = String::from_utf8_lossy(stat);
     let state = state.trim();
     !state.is_empty() && !state.starts_with('Z')
 }
@@ -513,16 +524,21 @@ async fn started_from(root: u32) -> Vec<u32> {
     let Ok(listing) = listing.await else {
         return vec![];
     };
-    let listing = String::from_utf8_lossy(&listing.stdout);
+    below(&parents(&listing.stdout), root)
+}
+
+/// Each process `ps -axo pid=,ppid=` listed, with its parent.
+fn parents(listing: &[u8]) -> Vec<(u32, u32)> {
+    let listing = String::from_utf8_lossy(listing);
     let pair = |line: &str| {
         let mut numbers = line.split_whitespace().map(str::parse::<u32>);
         Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
     };
-    below(&listing.lines().filter_map(pair).collect::<Vec<_>>(), root)
+    listing.lines().filter_map(pair).collect()
 }
 
 /// The processes below `root` among `processes`, each given with its parent.
-fn below(processes: &[(u32, u32)], root: u32) -> Vec<u32> {
+pub(crate) fn below(processes: &[(u32, u32)], root: u32) -> Vec<u32> {
     let mut found: Vec<u32> = vec![];
     let mut waiting = vec![root];
     while let Some(parent) = waiting.pop() {
@@ -602,6 +618,18 @@ async fn signal(which: &str, target: &str) {
         .stderr(Stdio::null())
         .status();
     sent.await.ok();
+}
+
+/// Sends `which` to every one of `targets` at once, without Tokio: a process by its number, a
+/// group by its leader's with a minus. One that is gone already is passed over.
+pub(crate) fn signal_now(which: &str, targets: &[String]) {
+    let sent = Command::new("kill")
+        .arg(which)
+        .arg("--")
+        .args(targets)
+        .stderr(Stdio::null())
+        .status();
+    sent.ok();
 }
 
 #[cfg(test)]

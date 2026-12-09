@@ -1164,6 +1164,24 @@ async fn what_outlives_the_session_is_only_proposed_until_the_user_accepts_it() 
     core.config_answer(&button, true).expect("accepts");
     assert_eq!(core.actions(None).expect("reads")[0].command, "nix develop");
 
+    // One that runs in the background is proposed as such; a prompt cannot.
+    let background = serde_json::json!({
+        "kind": "action", "op": "save", "name": "Dashboard", "everywhere": true,
+        "command": "open http://127.0.0.1:9192", "background": true
+    });
+    assert!(configure(&socket, session.id, background).await.0);
+    let (dashboard, title, _) = proposed(&mut bus).await;
+    assert!(
+        title.ends_with("It runs a command in the background."),
+        "{title}"
+    );
+    core.config_answer(&dashboard, true).expect("accepts");
+    assert!(core.actions(None).expect("reads")[1].background);
+    let prompt = serde_json::json!({
+        "kind": "action", "op": "save", "name": "Review", "text": "Review it.", "background": true
+    });
+    assert!(!configure(&socket, session.id, prompt).await.0);
+
     let script = serde_json::json!({ "kind": "status_line", "op": "save", "command": "echo hi" });
     assert!(configure(&socket, session.id, script).await.0);
     let (script, ..) = proposed(&mut bus).await;

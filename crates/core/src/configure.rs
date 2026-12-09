@@ -104,6 +104,15 @@ enum Change {
     WatchRemove { id: i64, detail: String },
 }
 
+/// How the button of an action that runs a command is said to run it.
+const fn runs_how(background: bool) -> &'static str {
+    if background {
+        "It runs a command in the background."
+    } else {
+        "It runs a command."
+    }
+}
+
 /// One line of a proposal's detail, left out when there is nothing to say.
 fn line(label: &str, value: &str) -> Option<String> {
     (!value.trim().is_empty()).then(|| format!("{label}: {}", value.trim()))
@@ -132,10 +141,8 @@ impl Change {
                 let place = project
                     .as_deref()
                     .map_or_else(|| "every repository".to_string(), ToString::to_string);
-                format!(
-                    "Add the button `{}` to {place}? It runs a command.",
-                    action.name
-                )
+                let how = runs_how(action.background);
+                format!("Add the button `{}` to {place}? {how}", action.name)
             }
             Self::StatusCommand(_) => "Let this script write the status line?".to_string(),
             Self::EnvironmentSave { project, name, .. } => {
@@ -420,7 +427,9 @@ impl Core {
         }
     }
 
-    /// Keeps an action that sends a prompt, or proposes one that runs a command.
+    /// Keeps an action that sends a prompt, or proposes one that runs a command, in the
+    /// session's terminal or in the background. Running in the background is refused for a
+    /// prompt (`actions::checked`).
     fn configure_action_save(
         &self,
         from: i64,
@@ -432,6 +441,7 @@ impl Core {
             icon: asked.word("icon").to_string(),
             prompt: asked.word("text").to_string(),
             command: asked.word("command").to_string(),
+            background: asked.flag("background"),
             of_project: false,
         };
         if action.command.is_empty() {
@@ -896,6 +906,8 @@ fn action_line(action: &Action) -> String {
     };
     let does = if action.command.is_empty() {
         format!("sends: {}", action.prompt)
+    } else if action.background {
+        format!("runs in the background: {}", action.command)
     } else {
         format!("runs: {}", action.command)
     };

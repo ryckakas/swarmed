@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **An action's command can run in the background.** Tick "Run in the background" on an action
+  that runs a command, such as one that opens an infra dashboard, and its button starts the
+  command out of sight instead of typing it into the session's terminal: the message box stays.
+  It runs in your login shell in the task's worktree, with no input, and the task's Background
+  tab lists it with what it printed and a Stop button, while the session is marked as having
+  work in the background. A command that fails at once says so at once. What it prints is
+  yours alone: it does not go to the agent. It ends with its session or task, from the app or
+  the command line, or when Swarmed quits, with whatever it left running. `swarmed action save --background` keeps one, and `swarmed action run` runs one.
+
 ### Fixed
 
 - **Swarmed, the game, shows Q and E to switch guns over the game and when it is paused.** Only

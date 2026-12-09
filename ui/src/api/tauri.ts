@@ -7,6 +7,7 @@ import type { Api } from "./client";
 import type {
     AccountUsage,
     Action,
+    ActionRun,
     AgentEvent,
     AgentInfo,
     AgentSetup,
@@ -108,6 +109,10 @@ export const tauriApi: Api = {
     actionSave: (project, action) => invoke<Action[]>("action_save", { project, action }),
     actionMove: (project, name, by) => invoke<Action[]>("action_move", { project, name, by }),
     actionRemove: (project, name) => invoke<Action[]>("action_remove", { project, name }),
+    actionRun: (sessionId, name) => invoke<ActionRun>("action_run", { sessionId, name }),
+    actionRunStop: (run) => invoke("action_run_stop", { run }),
+    actionRunOutput: (run, from) =>
+        invoke<BackgroundOutput | null>("action_run_output", { run, from }),
     templates: () => invoke<Template[]>("templates"),
     templateSave: (name, text, label) => invoke<Template[]>("template_save", { name, text, label }),
     templateMove: (name, by) => invoke<Template[]>("template_move", { name, by }),

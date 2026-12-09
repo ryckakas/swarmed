@@ -436,6 +436,10 @@ fn configure_properties() -> Value {
             "type": "boolean",
             "description": "An action for every repository instead of this one.",
         },
+        "background": {
+            "type": "boolean",
+            "description": "With `command`: start it out of sight instead of typing it into the session's terminal.",
+        },
         "items": {
             "type": "array",
             "items": { "type": "string" },

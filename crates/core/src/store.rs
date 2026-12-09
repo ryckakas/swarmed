@@ -541,6 +541,27 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE watches ADD COLUMN paused_kind TEXT;
     ALTER TABLE watch_runs ADD COLUMN went_kind TEXT;
 ",
+    // An action's command run in the background (`action_runs.rs`), only the latest of each
+    // action in each session: its name and sign, never the command; the process that leads it,
+    // with when that started, so that a reused number is never taken for it; and how it ended.
+    // A session's row counts the ones that run apart from what its agent left running, which an
+    // older Swarmed does not know of and leaves as it is.
+    "
+    CREATE TABLE action_runs (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id  INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        icon        TEXT NOT NULL,
+        pid         INTEGER,
+        pid_started TEXT,
+        started_at  INTEGER NOT NULL,
+        ended_at    INTEGER,
+        code        INTEGER,
+        stopped     INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX action_runs_one_each ON action_runs(session_id, name);
+    ALTER TABLE sessions ADD COLUMN background_actions INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

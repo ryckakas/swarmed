@@ -1,5 +1,14 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { ACTION_ICONS, actionLabel, pickedIcon } from "../actionbar";
+import {
+    ACTION_ICONS,
+    type ActionDraft,
+    type ActionKind,
+    actionLabel,
+    actionOf,
+    draftOf,
+    NEW_ACTION,
+    pickedIcon,
+} from "../actionbar";
 import { api } from "../api";
 import type { Action } from "../api/types";
 import { repositoriesOf } from "../chats";
@@ -7,49 +16,15 @@ import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
 import { Picker } from "./Picker";
-
-/** What an action does when its button is pressed. */
-type Kind = "prompt" | "command";
-
-/** An action as the form holds it while it is being written. */
-interface Draft {
-    /** The action being changed; `null` for a new one. */
-    editing: string | null;
-    name: string;
-    icon: string;
-    kind: Kind;
-    text: string;
-}
-
-const NEW: Draft = { editing: null, name: "", icon: "", kind: "prompt", text: "" };
-
-function draftOf(action: Action): Draft {
-    const kind: Kind = action.command === "" ? "prompt" : "command";
-    return {
-        editing: action.name,
-        name: action.name,
-        icon: action.icon,
-        kind,
-        text: kind === "prompt" ? action.prompt : action.command,
-    };
-}
-
-function actionOf(draft: Draft, ofProject: boolean): Action {
-    return {
-        name: draft.name.trim(),
-        icon: draft.icon.trim(),
-        prompt: draft.kind === "prompt" ? draft.text : "",
-        command: draft.kind === "command" ? draft.text : "",
-        of_project: ofProject,
-    };
-}
+import { Row } from "./SettingsRow";
 
 /** Where the actions on screen belong: every repository, or one, by its name. */
 const EVERYWHERE = "";
 
 /**
  * Buttons of the user's own, shown on a task: each sends a prompt to the agent or runs a command
- * in the session's terminal. Kept for every repository or for one.
+ * in the task's worktree, typed into the session's terminal or out of sight in the background.
+ * Kept for every repository or for one.
  */
 export function ActionsSettings() {
     const words = useWords();
@@ -58,7 +33,7 @@ export function ActionsSettings() {
     const noteChanged = useStore((state) => state.noteActionsChanged);
     const [scope, setScope] = useState(EVERYWHERE);
     const [actions, setActions] = useState<Action[]>([]);
-    const [draft, setDraft] = useState<Draft | null>(null);
+    const [draft, setDraft] = useState<ActionDraft | null>(null);
     const project = scope === EVERYWHERE ? null : scope;
 
     useEffect(() => {
@@ -76,7 +51,7 @@ export function ActionsSettings() {
         setDraft(null);
         noteChanged();
     };
-    const save = async (saved: Draft) => {
+    const save = async (saved: ActionDraft) => {
         try {
             let now = await api.actionSave(project, actionOf(saved, project !== null));
             // Saved under a new name, the old one goes: it was renamed, not copied.
@@ -106,10 +81,12 @@ export function ActionsSettings() {
             <p className="settings-hint">
                 Buttons of your own, shown on every task in the order they stand here, those for
                 every repository first. Each sends a prompt to the agent of the session on screen,
-                or runs a command in that session's terminal, in the task's worktree. They are kept
-                as plain text in <code>actions.toml</code> in Swarmed's data folder, and a
-                repository's own in <code>projects/NAME.actions.toml</code>, so you can also write
-                them by hand, or ask an agent in any session to add one: it has a tool for that.
+                or runs a command in the task's worktree: typed into that session's terminal, or out
+                of sight in the background, where the {words.terms.task}&apos;s {words.background}{" "}
+                list shows what it printed and stops it. They are kept as plain text in{" "}
+                <code>actions.toml</code> in Swarmed&apos;s data folder, and a repository&apos;s own
+                in <code>projects/NAME.actions.toml</code>, so you can also write them by hand, or
+                ask an agent in any session to add one: it has a tool for that.
             </p>
             <div className="settings-row">
                 <p className="settings-label">Shown in</p>
@@ -136,9 +113,14 @@ export function ActionsSettings() {
                         {action.command === "" ? (
                             <p className="settings-hint template-preview">{action.prompt}</p>
                         ) : (
-                            <p className="settings-hint template-preview mono">
-                                $ {action.command}
-                            </p>
+                            <>
+                                {action.background && (
+                                    <p className="settings-hint">Runs in the background</p>
+                                )}
+                                <p className="settings-hint template-preview mono">
+                                    $ {action.command}
+                                </p>
+                            </>
                         )}
                     </div>
                     <span className="action-row-buttons">
@@ -185,7 +167,7 @@ export function ActionsSettings() {
                     onCancel={() => setDraft(null)}
                 />
             ) : (
-                <button type="button" className="button" onClick={() => setDraft(NEW)}>
+                <button type="button" className="button" onClick={() => setDraft(NEW_ACTION)}>
                     {words.addAction}
                 </button>
             )}
@@ -194,8 +176,8 @@ export function ActionsSettings() {
 }
 
 interface FormProps {
-    draft: Draft;
-    onChange(draft: Draft): void;
+    draft: ActionDraft;
+    onChange(draft: ActionDraft): void;
     onSave(): void;
     /** `null` for an action that is not saved yet. */
     onRemove: (() => void) | null;
@@ -260,16 +242,31 @@ function ActionForm({ draft, onChange, onSave, onRemove, onCancel }: FormProps) 
                 <Picker
                     label="What the action does"
                     value={draft.kind}
-                    onChange={(kind) => onChange({ ...draft, kind: kind as Kind })}
+                    onChange={(kind) => onChange({ ...draft, kind: kind as ActionKind })}
                     options={[
                         [
                             "prompt",
                             `Send ${withArticle(words.terms.prompt)} to the ${words.terms.agent}`,
                         ],
-                        ["command", "Run a command in the terminal"],
+                        ["command", "Run a command"],
                     ]}
                 />
             </div>
+            {!isPrompt && (
+                <Row
+                    label="Run in the background"
+                    hint={`Started out of sight, without the terminal. It gets no input. What it prints is yours alone, under the ${words.terms.task}'s ${words.background}.`}
+                >
+                    <input
+                        type="checkbox"
+                        aria-label="Run the command in the background"
+                        checked={draft.background}
+                        onChange={(event) =>
+                            onChange({ ...draft, background: event.target.checked })
+                        }
+                    />
+                </Row>
+            )}
             <label>
                 <span className="settings-label">
                     {isPrompt ? capitalized(words.terms.prompt) : "Command"}

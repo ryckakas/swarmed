@@ -5,6 +5,8 @@ interface PickerProps {
     value: string;
     onChange(value: string): void;
     options: [value: string, label: string][];
+    /** The values of options that cannot be chosen for now: listed, but not offered. */
+    disabledOptions?: string[];
     /**
      * Whether what it shows is no choice yet, such as "No role" or "Also run on…": drawn
      * dashed and quieter, so what was chosen stands out from what was not.
@@ -29,7 +31,16 @@ export function Picker(props: PickerProps) {
     return <PlainPicker {...props} />;
 }
 
-function PlainPicker({ label, value, onChange, options, unset, icon, className }: PickerProps) {
+function PlainPicker({
+    label,
+    value,
+    onChange,
+    options,
+    disabledOptions,
+    unset,
+    icon,
+    className,
+}: PickerProps) {
     const select = (
         <select
             className={className ? `picker ${className}` : "picker"}
@@ -39,7 +50,11 @@ function PlainPicker({ label, value, onChange, options, unset, icon, className }
             onChange={(event) => onChange(event.target.value)}
         >
             {options.map(([optionValue, optionLabel]) => (
-                <option key={optionValue} value={optionValue}>
+                <option
+                    key={optionValue}
+                    value={optionValue}
+                    disabled={disabledOptions?.includes(optionValue)}
+                >
                     {optionLabel}
                 </option>
             ))}
@@ -75,7 +90,11 @@ function FacedPicker(props: PickerProps & { prefix: string }) {
                 onChange={(event) => props.onChange(event.target.value)}
             >
                 {props.options.map(([optionValue, optionLabel]) => (
-                    <option key={optionValue} value={optionValue}>
+                    <option
+                        key={optionValue}
+                        value={optionValue}
+                        disabled={props.disabledOptions?.includes(optionValue)}
+                    >
                         {optionLabel}
                     </option>
                 ))}

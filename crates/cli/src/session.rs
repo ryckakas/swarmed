@@ -1334,6 +1334,11 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
             || format!("  ↗ {url}"),
             |title| format!("  ↗ {title}: {url}"),
         )),
+        // Only that it started or ended: what it printed is the user's, in the window.
+        AgentEvent::ActionRun { run, state } => Some(format!(
+            "— action run {run} {}",
+            crate::action::run_state(*state)
+        )),
         _ => None,
     }
 }

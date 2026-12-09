@@ -173,6 +173,7 @@ impl SessionStatus {
             | AgentEvent::WorktreeMoved { .. }
             | AgentEvent::PullChanged { .. }
             | AgentEvent::PullRead { .. }
+            | AgentEvent::ActionRun { .. }
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::Heard { .. }
             | AgentEvent::SentToBackground { .. }
@@ -339,9 +340,11 @@ pub struct SessionOptions {
 }
 
 /// Every reading of a session. The last column is when it was last active, from its latest
-/// event, one seek down the events' index (`session_times.rs`).
+/// event, one seek down the events' index (`session_times.rs`). The commands in the background
+/// are those its agent left and the actions run there (`action_runs.rs`), kept apart.
 const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model, supervision, status, agent, effort, unread, spawned_by, fast, mark_colour, mark_label, \
-     setup_prompt IS NOT NULL, pinned, continue_at, background_agents, background_commands, \
+     setup_prompt IS NOT NULL, pinned, continue_at, background_agents, \
+     background_commands + background_actions, \
      highlight, spawned, role, snoozed_until, interactive, status_since, \
      COALESCE((SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e \
                WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1), \
@@ -1773,7 +1776,9 @@ impl Core {
     /// Puts the sessions that count as busy back to idle: for a front end that has just
     /// started, when no agent runs yet and whatever says otherwise is left from a Swarmed that
     /// ended in the middle of a turn. Says how many there were. What their agents left in the
-    /// background went with them, which is recorded as the end those agents never reported.
+    /// background went with them, which is recorded as the end those agents never reported, and
+    /// so are the actions run in the background that such a Swarmed did not end
+    /// (`action_runs.rs`).
     ///
     /// A session whose agent runs, in another Swarmed or in this one, is as busy as it says
     /// and is passed over. An interactive helper whose Claude Code went with its Swarmed is
@@ -1783,6 +1788,7 @@ impl Core {
         running.extend(lock(&self.live.runs_held).keys());
         // Before the store is held: each end is recorded through it.
         self.helpers_settle(&running)?;
+        self.action_runs_settle()?;
         let store = self.store();
         store.background_settle(&running)?;
         store.sessions_settle(&running)
@@ -1810,18 +1816,20 @@ impl Core {
     }
 
     /// Stops the agents of every session of a task, closed ones still on their way out
-    /// included, and waits until they have gone: by themselves, or killed for taking too
-    /// long. For when the task's worktree is about to go, so that nothing writes into it.
+    /// included, and the actions run in the background in them, and waits until they have
+    /// gone: by themselves, or killed for taking too long. For when the task's worktree is
+    /// about to go, so that nothing writes into it.
     pub(crate) async fn sessions_ended(&self, task_id: i64) -> Result<()> {
         let ids = self.store().session_ids(task_id)?;
         let mut endings = vec![];
-        for id in ids {
+        for &id in &ids {
             self.session_stop(id);
             // An interactive helper goes without a word: its parent goes with the task.
             self.helper_forget(id);
             self.terminal_close(id);
             endings.extend(self.live.endings_of(id));
         }
+        self.action_runs_ended(&ids).await;
         for ending in endings {
             ending.gone().await;
         }
@@ -1979,6 +1987,7 @@ impl Core {
         // whether the session it works for is told.
         self.helper_closing(id, by);
         self.terminal_close(id);
+        self.action_runs_end(id);
         self.live.queues.clear(id);
         self.store().session_close(id, by)?;
         self.live.note(&self.store, id, AgentEvent::Closed)
@@ -2006,6 +2015,7 @@ impl Core {
         // An interactive helper's end is nothing to record or tell: the session is going.
         self.helper_forget(id);
         self.terminal_close(id);
+        self.action_runs_end(id);
         self.live.queues.clear(id);
         // Views the agent showed and nobody has read yet. Gone already is as good as removed.
         match std::fs::remove_dir_all(self.paths.view_spool(id)) {
@@ -2391,6 +2401,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::AccountUsage { .. }
             | AgentEvent::Setup { .. }
             | AgentEvent::Cleanup { .. }
+            | AgentEvent::ActionRun { .. }
     )
 }
 
@@ -2434,6 +2445,10 @@ pub(crate) struct Live {
     pub(crate) pids: Mutex<HashMap<i64, u32>>,
     /// The stack each task has running, by task: what its `start` command started.
     pub(crate) stacks: Mutex<HashMap<i64, std::process::Child>>,
+    /// The actions this process runs in the background, by run, with what each printed: the
+    /// running ones, and the ended ones whose output is still to be read (`action_runs.rs`).
+    /// Never held while the store is taken.
+    pub(crate) action_runs: Mutex<HashMap<i64, Arc<crate::action_runs::Held>>>,
     /// When the turn each session is in began: when the message that started it was sent.
     turns: Mutex<HashMap<i64, Instant>>,
     /// The branch each task's worktree was last seen on (`None`: no branch), by its folder:
@@ -2498,6 +2513,7 @@ impl Default for Live {
             queues: Queues::default(),
             pids: Mutex::default(),
             stacks: Mutex::default(),
+            action_runs: Mutex::default(),
             turns: Mutex::default(),
             branches_seen: Mutex::default(),
             branches_known: Mutex::default(),
