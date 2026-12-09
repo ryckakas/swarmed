@@ -1,7 +1,9 @@
 import { create } from "zustand";
+import { runSaid, type Starting, startingWith, startingWithout } from "./actionbar";
 import type { Api } from "./api/client";
 import type {
     AccountUsage,
+    Action,
     AgentEvent,
     CleanupItem,
     CleanupKind,
@@ -302,7 +304,10 @@ interface State {
      * change and never stored, so only what this window has heard.
      */
     turnTokens: Record<string, RunningTokens>;
-    /** Goes up each time an agent reports something it left running starting or ending. */
+    /**
+     * Goes up each time an agent reports something it left running starting or ending, or a
+     * background action's run starts or ends.
+     */
     backgroundHeard: number;
     /**
      * The last account figures by agent. Keys name supported readers; figures never cross
@@ -497,6 +502,17 @@ interface State {
      * the user sees it, never held back for whenever the shell is next shown.
      */
     runInTerminal(sessionId: number, text: string): void;
+    /**
+     * The background actions whose runs are being started, by session, a few seconds at most:
+     * their buttons wait meanwhile, wherever they are drawn.
+     */
+    actionsStarting: Starting;
+    /**
+     * Starts a background action for `sessionId`, out of sight, marked as being started until
+     * its press comes back, and says so if it failed at once (`runSaid`). What it printed is
+     * never said: it is read in the task's Background list.
+     */
+    startAction(api: Api, sessionId: number, action: Action): Promise<void>;
     /**
      * The command, without its slash, that each session opened Claude Code on in its terminal,
      * shown there in place of the shell until it ends or the user goes back to the shell.
@@ -774,7 +790,16 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "task_removed",
     "schedule_paused",
     "watch_paused",
+    "action_run",
 ]);
+
+/** The events that say something in the background started or ended: the lists read again. */
+const MOVES_BACKGROUND = new Set<AgentEvent["type"]>(["background", "action_run"]);
+
+/** Whether an event says something in the background started or ended. */
+export function movesBackground(event: AgentEvent): boolean {
+    return MOVES_BACKGROUND.has(event.type);
+}
 
 /**
  * The events that end the reply being written, or take its place: the whole reply, a tool call
@@ -829,13 +854,19 @@ async function readHistory(api: Api, sessionId: number): Promise<AgentEvent[]> {
     }
 }
 
-/** A session's events with one more, if its transcript is open. */
+/**
+ * A session's events with one more, if its transcript is open. A background action's run is
+ * nothing said in the conversation: only its count, on the session's row, follows it.
+ */
 export function appendEvent(
     events: Record<number, AgentEvent[]>,
     published: SessionEvent,
 ): Record<number, AgentEvent[]> {
     const open = events[published.session_id];
-    return open ? { ...events, [published.session_id]: withEvent(open, published.event) } : events;
+    if (!open || published.event.type === "action_run") {
+        return events;
+    }
+    return { ...events, [published.session_id]: withEvent(open, published.event) };
 }
 
 /**
@@ -997,6 +1028,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         scrolls: withoutPlaces(state.scrolls, sessionIds),
         openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
+        actionsStarting: without(state.actionsStarting, sessionIds),
         subView: of(state.subView),
         terminalCommand: of(state.terminalCommand),
         edits: without(state.edits, taskIds),
@@ -1073,6 +1105,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
+        actionsStarting: without(state.actionsStarting, [sessionId]),
     };
 }
 
@@ -1775,6 +1808,8 @@ export const useStore = create<State>((set, get) => ({
         }),
     takeTerminalCommand: (sessionId) =>
         taken(get().terminalCommand, sessionId, () => set({ terminalCommand: null })),
+    actionsStarting: {},
+    startAction: (api, sessionId, action) => startedAction(api, sessionId, action),
     actionsChanged: 0,
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
     renameAsked: 0,
@@ -2158,6 +2193,30 @@ export interface CleanupAsk {
 }
 
 /**
+ * Starts a background action for a session as `startAction` says: marked as being started
+ * until its press comes back, a quick failure said, what it printed never.
+ */
+async function startedAction(api: Api, sessionId: number, action: Action) {
+    const { name } = action;
+    useStore.setState((state) => ({
+        actionsStarting: startingWith(state.actionsStarting, sessionId, name),
+    }));
+    try {
+        const run = await api.actionRun(sessionId, name);
+        const said = runSaid(action, run, wordsFor(useStore.getState().settings?.style));
+        if (said !== null) {
+            useStore.getState().report(said);
+        }
+    } catch (error) {
+        useStore.getState().report(error);
+    } finally {
+        useStore.setState((state) => ({
+            actionsStarting: startingWithout(state.actionsStarting, sessionId, name),
+        }));
+    }
+}
+
+/**
  * Runs a clean-up as `cleanUp` says. A refusal is told as the core's own word on how its
  * clean-up stands where that says more, such as one already under way (`refusedRun`).
  */
@@ -2421,7 +2480,7 @@ export function connect(api: Api): () => void {
                 useStore.setState({ turnBegan });
             }
             heardOfConfiguration(api, event);
-            if (event.event.type === "background") {
+            if (movesBackground(event.event)) {
                 useStore.setState((state) => ({ backgroundHeard: state.backgroundHeard + 1 }));
             }
             readIfSeen();

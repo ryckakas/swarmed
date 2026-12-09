@@ -3033,6 +3033,63 @@ fn the_ui_can_keep_an_action_as_it_holds_it_and_answer_a_proposal() {
     assert!(gone.is_err());
 }
 
+#[test]
+fn the_ui_can_run_an_action_in_the_background_read_what_it_printed_and_stop_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let how = json!({ "model": null, "supervision": "auto", "effort": null });
+    let options = json!({ "project": "demo", "task": "one", "agent": null, "how": how });
+    let session = app.ok("session_new", options)["id"].clone();
+    let action = json!({
+        "name": "Hello", "icon": "👋", "prompt": "", "command": "echo printed-out-of-sight",
+        "background": true, "of_project": false
+    });
+    let kept = app.ok("action_save", json!({ "project": null, "action": action }));
+    assert_eq!(kept[0]["background"], true);
+    let run = app.ok(
+        "action_run",
+        json!({ "sessionId": session, "name": "Hello" }),
+    );
+    let id = run["id"].clone();
+    // The user's shell reads its files first, which can take longer than the call waits.
+    let target = json!({ "project": "demo", "name": "one" });
+    let until = Instant::now() + WAIT_LIMIT;
+    let listed = loop {
+        let listed = app.ok("task_background", target.clone());
+        if listed[0]["state"] != "running" || Instant::now() > until {
+            break listed;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(listed[0]["run"], id);
+    assert_eq!(
+        (&listed[0]["kind"], &listed[0]["state"]),
+        (&json!("action"), &json!("completed"))
+    );
+    let output = app.ok("action_run_output", json!({ "run": id, "from": null }));
+    let text = output["text"].as_str().unwrap_or_default();
+    assert!(text.contains("printed-out-of-sight"), "{text}");
+    // Stopping one that ended does nothing; one that is not there is refused.
+    app.ok("action_run_stop", json!({ "run": id }));
+    assert!(
+        app.invoke("action_run_stop", json!({ "run": 999 }))
+            .is_err()
+    );
+    let none = app.ok("action_run_output", json!({ "run": 999, "from": null }));
+    assert_eq!(none, Value::Null);
+    // Only an action set to run in the background runs so.
+    let typed =
+        json!({ "name": "Typed", "icon": "", "prompt": "", "command": "ls", "of_project": false });
+    app.ok("action_save", json!({ "project": null, "action": typed }));
+    let refused = app.invoke(
+        "action_run",
+        json!({ "sessionId": session, "name": "Typed" }),
+    );
+    assert!(refused.is_err(), "{refused:?}");
+}
+
 /// Why a schedule or a watch the UI read is paused, in words and as a kind.
 fn pause_of(item: &Value) -> Value {
     json!([item["paused"], item["paused_kind"]])

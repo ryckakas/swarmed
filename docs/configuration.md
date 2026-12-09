@@ -22,7 +22,7 @@ In the data directory:
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
 | `agents.toml`, `mcp.toml`, `skills.toml` | agents, MCP servers and hidden skills: see [Coding agents](coding-agents.md) |
-| `actions.toml`, `projects/<project>.actions.toml` | actions for every repository, and for one |
+| `actions.toml`, `projects/<project>.actions.toml` | actions for every repository, and for one: each an `[[action]]` with its `name`, if you like an `icon`, and a `prompt` or a `command`; `background = true` starts the command out of sight instead of in the session's terminal, below |
 | `templates.toml` | saved prompts, each a `[[template]]` with its `name`, its `text` and, if you like, a `label`, the few words New task's chip shows it by; in the order New task offers them |
 | `layout.json`, `terminal.json` | the custom layout and the terminal; `swarmed layout schema` and `swarmed terminal schema` print their JSON Schemas |
 | `style.css` | your own stylesheet, applied after the app's own: see [Your own stylesheet](#your-own-stylesheet) |
@@ -39,6 +39,35 @@ In the data directory:
 
 The app and the `swarmed` command write these. The TOML and JSON files may be edited by hand
 as well, and so may `style.css`, whose change the window asks about before applying it.
+
+An action that runs a command types it into the session's terminal, where you see it and can
+answer it. With `background = true` (Run in the background, in Settings), its button starts the
+command out of sight instead, and the message box stays as it is:
+
+```toml
+[[action]]
+name = "Dashboard"
+icon = "📊"
+command = "open http://127.0.0.1:9192"
+background = true
+```
+
+It runs in your login shell, as `$SHELL -l -i -c <command>`, so what your terminal reads, such
+as `.zshrc`, is read for it too, in the task's worktree. It gets no input: a command that asks
+for a password, such as `sudo` or an `ssh` passphrase, shows its question among what it printed
+and waits until you stop it. In bash, zsh, fish and other shells that speak the POSIX shell's
+language, the shell waits for what the command left running with `&` and ends with the
+command's own status, so the run lasts as long as anything it started. While it runs, its
+session is marked as having a command in the background, and the task's Background tab lists
+it with what it printed and a Stop button; one that ends badly within a few seconds says so at
+once. What it prints is yours alone: it is held in memory by the Swarmed that started it, never
+written down, and never goes to the agent, as what the terminal printed does. Pressing the
+button again while it runs is refused; once it has ended, the new run takes the place of the
+last. It ends when its session is closed or its task removed, from the app or with `swarmed`,
+and when the Swarmed that started it quits; one that Swarmed left behind by crashing is ended
+by the next to look. Only a command runs in the background: an action with a prompt and
+`background = true` is not kept. A Swarmed older than this one offers no button for such an action, and keeps it in its
+file as it is.
 
 Whether the built-in repolore is turned on is kept in `swarmed.db`, not in `settings.toml`, so
 that a Swarmed older than the built-in has no key it does not know to name.

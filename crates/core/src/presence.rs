@@ -9,7 +9,8 @@
 //! every stack when it quits, and shows the notices of what other processes run. It also
 //! settles then what the first one left busy, as arriving first would have: the first one,
 //! opened again, finds its place taken and settles nothing. The sessions whose agent runs, here
-//! or in another Swarmed, are passed over.
+//! or in another Swarmed, are passed over. So is settled an action run in the background that a
+//! Swarmed that went left un-ended (`action_runs.rs`).
 
 use std::fs::{File, TryLockError};
 use std::sync::atomic::Ordering;
@@ -37,7 +38,8 @@ impl Core {
     /// Ends the setups, stacks and browsers Swarmed leaves behind when it quits: the setups it
     /// runs, and every stack and browser if this was the first Swarmed to
     /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
-    /// repolore's page goes too, which only that first one starts.
+    /// repolore's page goes too, which only that first one starts, and so do the actions it
+    /// runs in the background (`action_runs.rs`), which only the one that started them holds.
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
         self.repolore_page_leave();
@@ -45,9 +47,17 @@ impl Core {
         self.setups_stop_all().await;
         let first = lock(&self.house).is_some();
         if first {
-            tokio::join!(self.stacks_stop_all(), self.browsers_stop_all());
+            tokio::join!(
+                self.stacks_stop_all(),
+                self.browsers_stop_all(),
+                self.action_runs_stop_started()
+            );
         } else {
-            tokio::join!(self.stacks_stop_started(), self.browsers_stop_started());
+            tokio::join!(
+                self.stacks_stop_started(),
+                self.browsers_stop_started(),
+                self.action_runs_stop_started()
+            );
         }
     }
 

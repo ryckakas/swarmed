@@ -1,4 +1,5 @@
-// Following what a command an agent left running prints. Pure, so it can be tested.
+// Following what a command an agent left running, or a background action's run, prints. Pure,
+// so it can be tested.
 
 import type { BackgroundOutput } from "./api/types";
 
@@ -31,13 +32,18 @@ export function outputStep(end: number | null, output: BackgroundOutput | null):
     };
 }
 
-/** The note in words. */
-export function outputNote(note: OutputNote): string {
+/**
+ * The note in words, for what an agent left running or, `ofAction`, a background action's run,
+ * of which only the latest is kept.
+ */
+export function outputNote(note: OutputNote, ofAction = false): string {
     if (note === "cut") {
         return "Only the latest part of what it printed is shown.";
     }
     if (note === "gone") {
-        return "What it printed is gone: Claude Code clears it when it starts again.";
+        return ofAction
+            ? "What it printed is gone: the action ran again, and only its latest run is kept."
+            : "What it printed is gone: Claude Code clears it when it starts again.";
     }
     return note;
 }

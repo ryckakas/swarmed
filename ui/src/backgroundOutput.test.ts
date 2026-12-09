@@ -22,5 +22,6 @@ describe("following what a command prints", () => {
     it("says when the file is gone, and keeps where it was", () => {
         expect(outputStep(6, null)).toEqual({ reset: false, text: "", end: 6, note: "gone" });
         expect(outputNote("gone")).toContain("Claude Code clears it");
+        expect(outputNote("gone", true)).toContain("only its latest run is kept");
     });
 });

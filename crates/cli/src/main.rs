@@ -24,6 +24,7 @@ mod watch;
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use action::ActionCommand;
@@ -564,12 +565,12 @@ fn open_core() -> Result<Core> {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     // Needs no data directory, and must not print anything but the protocol.
     if matches!(cli.command, Command::ToolServer) {
-        let served = swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
-        return Ok(served?);
+        swarmed_core::serve_tools(std::io::stdin().lock(), std::io::stdout().lock())?;
+        return Ok(ExitCode::SUCCESS);
     }
     let core = Arc::new(open_core()?);
     // What of the configuration could not be understood: said, and the command goes on with
@@ -583,11 +584,29 @@ async fn main() -> Result<()> {
     {
         aside(&format!("Could not start session tools: {error}"));
     }
-    let done = run(&core, cli.command).await;
+    let done = match cli.command {
+        // Apart from the rest: `action run` waits for what it started to end.
+        Command::Action(command) => action::run(&core, command).await,
+        command => run(&core, command).await,
+    };
     // A stack a command started lives only as long as this process: it is not left behind.
-    // Only those: the stacks of a Swarmed running beside this command are its own.
+    // Only those: the stacks of a Swarmed running beside this command are its own. So are the
+    // actions it ran in the background.
     core.stacks_stop_started().await;
-    done
+    core.action_runs_stop_started().await;
+    // The core goes before the command ends, as it would after any other command.
+    drop(core);
+    match done {
+        // A run that did not end well ends the command with its own code.
+        Err(error) if error.is::<action::Ended>() => {
+            aside(&error.to_string());
+            let status = error
+                .downcast_ref::<action::Ended>()
+                .map_or(1, |ended| ended.code);
+            Ok(ExitCode::from(u8::try_from(status).unwrap_or(1)))
+        }
+        done => done.map(|()| ExitCode::SUCCESS),
+    }
 }
 
 async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
@@ -597,13 +616,11 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Session(command) => session::session(core, command).await,
         Command::Issue(command) => issue::run(core, command).await,
         Command::Pr(command) => pr::run(core, command).await,
-        // Answered above, before anything was opened.
-        Command::ToolServer => Ok(()),
+        // Answered in `main`: the tool server before anything was opened, and an action apart,
+        // since `action run` waits for what it started to end.
+        Command::ToolServer | Command::Action(_) => Ok(()),
         Command::Agent(command) => agent(core, command).await,
-        Command::Mcp(McpArgs { command: None }) => mcp(core),
-        Command::Mcp(McpArgs {
-            command: Some(McpCommand::Builtin { command }),
-        }) => builtin::run(core, command).await,
+        Command::Mcp(args) => mcp_command(core, args).await,
         Command::Usage => usage(core).await,
         Command::Limits(args) => limits::run(core, args).await,
         Command::Cleanup(args) => cleanup::run(core, args).await,
@@ -630,7 +647,6 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
             Ok(())
         }
         Command::Rules { set } => rules(core, set),
-        Command::Action(command) => action::run(core, command),
         Command::Prompt(command) => prompt::run(core, command),
         Command::Schedule(command) => schedule::run(core, command),
         Command::Watch(command) => watch::run(core, command),
@@ -1103,6 +1119,14 @@ enum McpCommand {
         #[command(subcommand)]
         command: Option<builtin::BuiltinCommand>,
     },
+}
+
+/// The `mcp` commands: the servers agents get, or with `builtin`, Swarmed's own.
+async fn mcp_command(core: &Core, args: McpArgs) -> Result<()> {
+    match args.command {
+        None => mcp(core),
+        Some(McpCommand::Builtin { command }) => builtin::run(core, command).await,
+    }
 }
 
 fn mcp(core: &Core) -> Result<()> {

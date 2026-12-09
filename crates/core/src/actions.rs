@@ -7,7 +7,12 @@
 //! configuration. The files are plain TOML, meant to be written by hand or by an agent asked to
 //! add a button. The core only keeps them: a front end sends the prompt, or types the command
 //! into the session's terminal, when the button is pressed. A command runs where the user sees
-//! it and can answer it, never out of sight.
+//! it and can answer it, unless the user set it to run in the background (`background = true`):
+//! then the core starts it out of sight, with no input, and lists it with the task's other
+//! background work (`action_runs.rs`). Only a command can: a prompt has nowhere else to go.
+//!
+//! An older Swarmed knows no `background` key, so it takes such an entry for one it cannot
+//! read: it offers no button for it, and writes it back as it was (`lenient.rs`).
 
 use std::path::PathBuf;
 
@@ -36,6 +41,9 @@ pub struct Action {
     /// Typed into the terminal of the session on screen, in the task's worktree. Empty for an
     /// action that sends a prompt.
     pub command: String,
+    /// Whether its command is started out of sight instead of typed into the terminal
+    /// (`action_runs.rs`). Never set on an action that sends a prompt.
+    pub background: bool,
     /// Whether it belongs to one repository and not to all. Which file it is in says so:
     /// the files do not hold it, and what a front end sends for it is not gone by.
     pub of_project: bool,
@@ -89,6 +97,7 @@ impl Kept {
                 icon: &action.icon,
                 prompt: &action.prompt,
                 command: &action.command,
+                background: action.background,
             })
         };
         let actions: std::result::Result<Vec<toml::Value>, _> =
@@ -110,6 +119,8 @@ struct Written<'a> {
     prompt: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     command: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    background: bool,
 }
 
 fn refused(why: impl Into<String>) -> Error {
@@ -144,11 +155,17 @@ pub(crate) fn checked(action: &Action) -> Result<Action> {
             "an action can hold at most {MAX_TEXT_BYTES} bytes"
         )));
     }
+    if action.background && command.is_empty() {
+        return Err(refused(
+            "only an action that runs a command can run in the background",
+        ));
+    }
     Ok(Action {
         name,
         icon,
         prompt: prompt.to_string(),
         command: command.to_string(),
+        background: action.background,
         of_project: action.of_project,
     })
 }
@@ -291,6 +308,29 @@ mod tests {
         let action: Action = serde_json::from_str(sent).unwrap_or_default();
         assert_eq!(action.name, "Tests");
         assert_eq!(action.command, "make test");
+    }
+
+    #[test]
+    fn running_in_the_background_is_kept_written_only_when_on_and_only_for_a_command() {
+        let text = "[[action]]\nname = \"Dashboard\"\ncommand = \"open http://127.0.0.1:9192\"\n\
+                    background = true\n\n[[action]]\nname = \"Tests\"\ncommand = \"make test\"\n";
+        let kept = Kept::parse(text).expect("reads");
+        let flags: Vec<bool> = kept.actions.iter().map(|a| a.background).collect();
+        assert_eq!(flags, [true, false]);
+        let written = kept.text().expect("writes");
+        assert_eq!(written.matches("background").count(), 1, "{written}");
+        let again = Kept::parse(&written).expect("reads");
+        assert_eq!(again.actions, kept.actions);
+
+        let checked_one = checked(&kept.actions[0]).expect("a command may");
+        assert!(checked_one.background);
+        let prompt = Action {
+            name: "Review".to_string(),
+            prompt: "Review the changes.".to_string(),
+            background: true,
+            ..Action::default()
+        };
+        assert!(matches!(checked(&prompt), Err(Error::Action(_))));
     }
 
     #[test]

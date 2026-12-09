@@ -583,6 +583,10 @@ commands left running, with a Stop button where the agent has a way to stop them
   completed, failed or was stopped, and the call's result is what the sub-agent reported.
   Swarmed cannot stop one on its own: Cursor ignores a stop for a sub-agent's session.
 
+The Background list also shows the [actions you run in the background](configuration.md#where-things-are),
+with what they printed and a Stop button, in the Swarmed that started them. They are yours: no
+agent starts them or reads what they print.
+
 A sub-agent's permission requests are answered in its session's conversation, which names the
 sub-agent asking. While a sub-agent works on after its session's turn, the session waits to
 tell you it is done until the sub-agent is too. A command left running does not hold it back:
@@ -1002,7 +1006,8 @@ still ask. Other agents decide for themselves which calls they ask about.
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
 line's pieces, the looks, which levels the usage notice says, whether turns end with a line, the terminal's
 settings, removing an action, a prompt or the status line's script, and listing the
-[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach. Adding a rule, saving an environment, an action that runs a command, a status
+[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach. Adding a rule, saving an environment, an action that runs a command (in the
+session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
 line script, hiding tool calls, or adding or removing a schedule or a watch it can only propose: the change is shown in the conversation and made when you
 accept it. A schedule it proposes goes into its own session unless it names another it can
 reach, a task of its repository for a new session each time, or, once only, a new task; a new

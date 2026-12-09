@@ -416,8 +416,9 @@ impl Core {
 
     /// Whether work goes on in `task`: a session at work, waiting for the user, run by another
     /// Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work an agent
-    /// left running, its setup, or a schedule that runs or a watch that looks and points at it
-    /// or one of its sessions (`schedules.rs`, `watches.rs`).
+    /// left running or an action run in the background (`action_runs.rs`), its setup, or a
+    /// schedule that runs or a watch that looks and points at it or one of its sessions
+    /// (`schedules.rs`, `watches.rs`).
     pub(crate) fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
@@ -427,7 +428,9 @@ impl Core {
         );
         let scheduled = self.store().schedule_live_into_task(task.id)?
             || self.store().watch_live_into_task(task.id)?;
-        Ok(busy || setting_up || scheduled || self.background_running(task.id)?)
+        let running =
+            self.background_running(task.id)? || self.store().action_running_in_task(task.id)?;
+        Ok(busy || setting_up || scheduled || running)
     }
 
     /// One look of the user's rules: puts away each task they say is due, where no work goes

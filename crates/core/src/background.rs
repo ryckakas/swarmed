@@ -1,4 +1,4 @@
-//! What a task's agents left running behind their turns.
+//! What a task's agents left running behind their turns, and the actions run in the background.
 //!
 //! An agent can put a command in the background and carry on, or end its turn with it still
 //! running, and Claude Code can be asked to move a command or sub-agent a call waits on there.
@@ -7,6 +7,10 @@
 //! run. What a command prints can be read too, from the file Claude Code writes it to: only a
 //! file the session's own agent named, and only from Claude Code's temporary folder. It can
 //! hold anything, so it goes to the user alone: never logged, stored or handed on.
+//!
+//! An action the user set to run in the background is listed here too, after what the agents
+//! left, by its own row rather than a report (`action_runs.rs`): kind `action`, with the run's
+//! number, and counted with the session's commands while it runs.
 
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
@@ -49,6 +53,10 @@ pub struct BackgroundTask {
     /// Whether it can be stopped, with [`Core::session_stop_background`]. Not what an agent
     /// offers no way to stop, such as a shell OpenCode left running.
     pub stoppable: bool,
+    /// The number of an action run in the background (`action_runs.rs`), which is stopped and
+    /// read by it instead ([`Core::action_run_stop`], [`Core::action_run_output`]). Swarmed
+    /// sets it, never an agent: `None` for whatever an agent left running.
+    pub run: Option<i64>,
 }
 
 impl BackgroundTask {
@@ -78,7 +86,8 @@ pub struct BackgroundCount {
     /// Sub-agents at work: Claude Code's `local_agent` and `remote_agent`, and the sub-agent
     /// runs of ACP agents, which are reported the same way.
     pub agents: u32,
-    /// Everything else left running: commands, and shells an agent left open.
+    /// Everything else left running: commands, and shells an agent left open, and the actions
+    /// the user started in the background (`action_runs.rs`).
     pub commands: u32,
 }
 
@@ -111,7 +120,7 @@ pub(crate) fn is_sub_agent(kind: &str) -> bool {
 type Reported = (i64, String, AgentEvent);
 
 /// How much of what a command printed is read at once: its latest part, when there is more.
-const OUTPUT_LIMIT: u64 = 256 * 1024;
+pub(crate) const OUTPUT_LIMIT: u64 = 256 * 1024;
 
 /// How long an agent has to say whether work went to the background. Claude Code answers at
 /// once, in the middle of a turn too.
@@ -130,12 +139,17 @@ pub struct BackgroundOutput {
 }
 
 impl Core {
-    /// Everything the task's sessions left running, the running ones first, then the ended
-    /// ones with the newest first. Closed sessions are left out.
+    /// Everything the task's sessions left running, and the actions run in the background in
+    /// them, the running ones first, then the ended ones with the newest first. Closed sessions
+    /// are left out.
     pub fn task_background(&self, project: &str, task: &str) -> Result<Vec<BackgroundTask>> {
         let (_, task) = self.task(project, task)?;
         let reported = self.store().background_reports(task.id)?;
-        Ok(listed(reported, &self.agents_alive()))
+        let mut tasks = listed(reported, &self.agents_alive());
+        tasks.extend(self.action_runs_listed(task.id)?);
+        // Running first, each part as it was.
+        tasks.sort_by_key(|task| task.state != BackgroundState::Running);
+        Ok(tasks)
     }
 
     /// The sessions whose agent runs, here or in another Swarmed on the same data: what one
@@ -341,12 +355,20 @@ impl Store {
         // them. One that went without a word has its end recorded by the house
         // (`background_settle_gone`).
         let count = BackgroundCount::of(&listed(reported, &[id]));
+        // The actions run in the background are kept apart, so that the house's look at what
+        // agents left (`background_counted`) does not take them for that.
+        let actions = self.action_runs_going(id)?;
         self.conn.execute(
-            "UPDATE sessions SET background_agents = ?2, background_commands = ?3
-             WHERE id = ?1 AND (background_agents != ?2 OR background_commands != ?3)",
-            params![id, count.agents, count.commands],
+            "UPDATE sessions
+             SET background_agents = ?2, background_commands = ?3, background_actions = ?4
+             WHERE id = ?1 AND (background_agents != ?2 OR background_commands != ?3
+                                OR background_actions != ?4)",
+            params![id, count.agents, count.commands, actions],
         )?;
-        Ok(count)
+        Ok(BackgroundCount {
+            agents: count.agents,
+            commands: count.commands.saturating_add(actions),
+        })
     }
 
     /// What the task's open sessions said of the things they left running, oldest first, with
@@ -396,6 +418,7 @@ fn task_of(session_id: i64, session_title: String, event: AgentEvent) -> Option<
         tool_use_id,
         output: output_file.is_some(),
         stoppable: !unstoppable,
+        run: None,
     })
 }
 
@@ -472,13 +495,25 @@ fn readable_output(named: &str, root: &Path) -> Result<Option<PathBuf>> {
 fn read_output(file: &Path, from: Option<u64>) -> Result<BackgroundOutput> {
     let mut opened = File::open(file)?;
     let length = opened.metadata()?.len();
-    let near = |from: &u64| *from <= length && length - from <= OUTPUT_LIMIT;
-    let start = from
-        .filter(near)
-        .unwrap_or_else(|| length.saturating_sub(OUTPUT_LIMIT));
+    let start = output_start(length, from);
     opened.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     opened.take(length - start).read_to_end(&mut bytes)?;
+    Ok(cut(&bytes, start, from))
+}
+
+/// Where to read what printed `length` bytes from, asked for from `from` on: there if that is
+/// no more than [`OUTPUT_LIMIT`] back, else that far back.
+pub(crate) fn output_start(length: u64, from: Option<u64>) -> u64 {
+    let near = |from: &u64| *from <= length && length - from <= OUTPUT_LIMIT;
+    from.filter(near)
+        .unwrap_or_else(|| length.saturating_sub(OUTPUT_LIMIT))
+}
+
+/// `bytes`, which start at `start` in what was printed, as read from `from` on: past the first
+/// line break when the read did not start where it was asked to, so that no line is shown cut,
+/// and without a character cut in two at the end, which waits for the next read.
+pub(crate) fn cut(bytes: &[u8], start: u64, from: Option<u64>) -> BackgroundOutput {
     let skip = if start > 0 && from != Some(start) {
         bytes
             .iter()
@@ -487,16 +522,16 @@ fn read_output(file: &Path, from: Option<u64>) -> Result<BackgroundOutput> {
     } else {
         0
     };
-    let whole = match std::str::from_utf8(&bytes) {
+    let whole = match std::str::from_utf8(bytes) {
         Err(error) if error.error_len().is_none() => error.valid_up_to(),
         _ => bytes.len(),
     };
     let kept = &bytes[skip.min(whole)..whole];
-    Ok(BackgroundOutput {
+    BackgroundOutput {
         text: String::from_utf8_lossy(kept).into_owned(),
         start: start + skip.min(whole) as u64,
         end: start + whole as u64,
-    })
+    }
 }
 
 #[cfg(test)]

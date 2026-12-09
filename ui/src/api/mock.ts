@@ -8,6 +8,7 @@ import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { PLAN_TOOL } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
+import { MockActionRuns, placeOf } from "./mockActionRuns";
 import { CURSOR_MODELS, MORE_AGENTS } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
@@ -260,6 +261,13 @@ import type {
 //   failed runs on main, paused by you. There is no GitHub here: they never look. A place the
 //   kind lacks, a limit outside 1 to 20, a place outside the repository and an empty prompt are
 //   refused, as the core refuses them.
+// - Actions: Review and E2E send a prompt, Tests and storefront's Nix env are typed into the
+//   terminal, and Dashboard, Watch tests and Migrate run in the background
+//   (`mockActionRuns.ts`): Dashboard completes at once, Watch tests runs until it is stopped
+//   from the task's Background list, printing a line a second, and Migrate fails with code 1,
+//   which its button reports. Any other command set to run in the background in Settings →
+//   Actions completes after a second, or fails with N for `exit N`. While one runs, its
+//   session is marked as having a command in the background.
 // - Agents (`mockAgents.ts`): beside Claude Code, Codex and OpenCode, Cursor and three set up
 //   by hand, Goose with 288 models from OpenRouter, so that "Also run on…" on the new-task
 //   screen has hundreds to search. Cursor offers Opus and Sonnet by the same names as Claude
@@ -1521,6 +1529,7 @@ function backgroundApi(
             tool_use_id: null,
             output: true,
             stoppable: true,
+            run: null,
         },
         {
             // As OpenCode leaves one: nothing says when it ends, and nothing stops it.
@@ -1534,6 +1543,7 @@ function backgroundApi(
             tool_use_id: null,
             output: false,
             stoppable: false,
+            run: null,
         },
         {
             session_id: 1,
@@ -1546,6 +1556,7 @@ function backgroundApi(
             tool_use_id: null,
             output: true,
             stoppable: true,
+            run: null,
         },
         {
             session_id: 2,
@@ -1558,6 +1569,7 @@ function backgroundApi(
             tool_use_id: null,
             output: false,
             stoppable: true,
+            run: null,
         },
     ];
     // What the export's review session left at work, as its history reports it.
@@ -1572,6 +1584,7 @@ function backgroundApi(
         tool_use_id: id === "b8-review" ? "bg-review" : null,
         output: false,
         stoppable: true,
+        run: null,
     });
     const exportTasks: BackgroundTask[] = [
         left("b8-review", "local_agent", "Review the export"),
@@ -1597,7 +1610,13 @@ function backgroundApi(
         taskBackground: async (_project, name) => {
             const sent = agent.sentToBackground.filter((one) => one.task === name);
             const sample = samples[name] ?? [];
-            return [...sent.map((one) => one.listed), ...sample].map((task) => ({ ...task }));
+            const listed = [...agent.actionRuns.listed(name), ...sent.map((one) => one.listed)];
+            // Running first, then ended, as the core lists them.
+            const all = [...listed, ...sample].map((task) => ({ ...task }));
+            return [
+                ...all.filter((task) => task.state === "running"),
+                ...all.filter((task) => task.state !== "running"),
+            ];
         },
         sessionSendToBackground: async (id, toolUseId) => agent.sendToBackground(id, toolUseId),
         sessionBackgroundOutput: async (_id, taskId, from) => {
@@ -2866,6 +2885,11 @@ class MockAgent {
     });
     /** The tasks' browsers, which `browse` acts in as an agent's browser tools would. */
     browsers: MockBrowsers | null = null;
+    /** The background actions' runs (`mockActionRuns.ts`). */
+    readonly actionRuns = new MockActionRuns({
+        shown: (id, event) => this.showBackground(id, event),
+        projects: () => this.projects,
+    });
 
     constructor() {
         // The core follows pull requests and says what changed; here, one check fails.
@@ -2971,7 +2995,7 @@ class MockAgent {
         this.history(sessionId).push(event);
         // What the agent has in the background rides on what can change it, as in the core.
         const counts = event.type === "background" || event.type === "exited";
-        const background = counts ? backgroundIn(sessionId, this.history(sessionId)) : null;
+        const background = counts ? this.backgroundOf(sessionId) : null;
         const times = this.record(sessionId, event, status, background);
         this.tell(sessionId, event, status, background, times);
         this.hearUsage(sessionId, event);
@@ -2980,6 +3004,30 @@ class MockAgent {
         if (event.type === "turn_done" && !event.is_error) {
             this.sendQueued(sessionId);
         }
+    }
+
+    /**
+     * What a session has in the background, as the core counts it: what its agent left running,
+     * and its background actions' runs among the commands.
+     */
+    private backgroundOf(sessionId: number): BackgroundCount {
+        const left = backgroundIn(sessionId, this.history(sessionId));
+        return { ...left, commands: left.commands + this.actionRuns.running(sessionId) };
+    }
+
+    /**
+     * Publishes an event that is only shown, never kept in the history, with what the session
+     * has in the background now; its status and whether it is read stay as they are.
+     */
+    private showBackground(sessionId: number, event: AgentEvent) {
+        const background = this.backgroundOf(sessionId);
+        const session = this.tasks()
+            .flatMap((task) => task.sessions)
+            .find((candidate) => candidate.id === sessionId);
+        if (session) {
+            session.background = background;
+        }
+        this.tell(sessionId, event, null, background);
     }
 
     /** The agent a session runs on, if it is in a task. */
@@ -3659,6 +3707,7 @@ class MockAgent {
             tool_use_id: call,
             output: false,
             stoppable: true,
+            run: null,
         };
         this.sentToBackground.push({ task: task?.name ?? "", listed });
         return true;
@@ -4558,19 +4607,42 @@ function movedAction(actions: Action[], name: string, by: number): Action[] {
     return [...rest.slice(0, to), one, ...rest.slice(to)];
 }
 
-/** The user's own buttons, held in memory: some for every repository, one for the first. */
-function actionsApi(): Pick<Api, "actions" | "actionSave" | "actionMove" | "actionRemove"> {
+/**
+ * The user's own buttons, held in memory: some for every repository, one for the first. Three
+ * run in the background (`mockActionRuns.ts`): one completes at once, one runs until stopped,
+ * one fails.
+ */
+function actionsApi(
+    agent: MockAgent,
+): Pick<
+    Api,
+    | "actions"
+    | "actionSave"
+    | "actionMove"
+    | "actionRemove"
+    | "actionRun"
+    | "actionRunStop"
+    | "actionRunOutput"
+> {
     const one = (name: string, icon: string, prompt: string, command: string): Action => ({
         name,
         icon,
         prompt,
         command,
+        background: false,
         of_project: false,
+    });
+    const behind = (name: string, icon: string, command: string): Action => ({
+        ...one(name, icon, "", command),
+        background: true,
     });
     let general: Action[] = [
         one("Review", "🔍", "Review the changes in this worktree for bugs.", ""),
         one("Tests", "🧪", "", "pnpm test"),
         one("E2E, then mark", "✅", "Run the e2e tests and mark this session green.", ""),
+        behind("Dashboard", "📊", "open http://127.0.0.1:9192"),
+        behind("Watch tests", "🔁", "pnpm test --watch"),
+        behind("Migrate", "🗄️", "pnpm db:migrate"),
     ];
     const own = new Map<string, Action[]>([
         ["storefront", [{ ...one("Nix env", "❄️", "", "nix develop"), of_project: true }]],
@@ -4608,6 +4680,16 @@ function actionsApi(): Pick<Api, "actions" | "actionSave" | "actionMove" | "acti
             }
             return offered(project);
         },
+        actionRun: async (sessionId, name) => {
+            const place = placeOf(agent.projects, sessionId);
+            const action = offered(place?.project ?? null).find((one) => one.name === name);
+            if (!(place && action) || action.command === "" || !action.background) {
+                throw new Error(`\`${name}\` is no action that runs in the background here`);
+            }
+            return agent.actionRuns.start(sessionId, action);
+        },
+        actionRunStop: async (run) => agent.actionRuns.stop(run),
+        actionRunOutput: async (run, from) => agent.actionRuns.output(run, from),
     };
 }
 
@@ -4971,7 +5053,7 @@ export function createMockApi(): Api {
         ...builtinMcpApi(hookListeners),
         ...templatesApi(),
         ...stylesheetApi(() => settings),
-        ...actionsApi(),
+        ...actionsApi(agent),
         ...cleanupApi(
             () => agent.projects,
             (event) => agent.announce(event),

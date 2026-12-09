@@ -90,7 +90,7 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   next message, so it can act on a command it asked for without you pasting anything.
 - **Work left running is never hidden.** Sub-agents and commands an agent left in the background
   are listed, readable and stoppable, and a running command or sub-agent can be sent to the
-  background as Ctrl+B does in Claude Code. See
+  background as Ctrl+B does in Claude Code. So are the actions you run in the background. See
   [Sub-agents and work left running](coding-agents.md#sub-agents-and-work-left-running).
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
   marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
@@ -216,7 +216,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   pauses by itself when you fold it, type in the box or leave New task, and goes on only when you
   say so.
 - **Your own setup.** The terminal and the status line, buttons that send a prompt or run a
-  command, saved prompts (after a `/`, and as chips under New task's box, the first few in the
+  command, in the terminal or out of sight in the background
+  ([Where things are](configuration.md#where-things-are)), saved prompts (after a `/`, and as chips under New task's box, the first few in the
   order you keep them in, each by a label of your own or its name), rules for every agent,
   notes on a repository and a task, and keyboard shortcuts. See
   [Settings](configuration.md#settings).

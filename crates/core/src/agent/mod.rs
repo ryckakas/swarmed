@@ -1023,6 +1023,16 @@ pub enum AgentEvent {
         /// Its pull request; `None` for none any more.
         pull: Option<crate::Pull>,
     },
+    /// An action the user set to run in the background started or ended in the session
+    /// (`action_runs.rs`). Published with what the session has running in the background, and
+    /// never stored: the run's own row is what lasts. It changes neither the session's status
+    /// nor whether it has something to read, and no agent is told of it.
+    ActionRun {
+        /// The run, as [`crate::Core::action_run`] numbered it.
+        run: i64,
+        /// Whether it runs, and how it ended if it did.
+        state: BackgroundState,
+    },
     /// Something this version does not understand; kept so nothing is lost silently.
     Other {
         /// The message as received.

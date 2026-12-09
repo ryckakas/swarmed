@@ -97,7 +97,10 @@ export interface Descendant {
 export interface BackgroundCount {
     /** Sub-agents at work. */
     agents: number;
-    /** Everything else left running: commands, and shells an agent left open. */
+    /**
+     * Everything else left running: commands, shells an agent left open, and background
+     * actions' runs.
+     */
     commands: number;
 }
 
@@ -553,7 +556,10 @@ export type MechanicalKind =
  */
 export type StackState = "stopped" | "starting" | "running";
 
-/** A button of the user's own: it sends a prompt to the agent or runs a command in the terminal. */
+/**
+ * A button of the user's own: it sends a prompt to the agent, or runs a command in the terminal
+ * or in the background.
+ */
 export interface Action {
     /** What the button says. */
     name: string;
@@ -561,10 +567,24 @@ export interface Action {
     icon: string;
     /** Sent to the agent of the session on screen; empty for one that runs a command. */
     prompt: string;
-    /** Typed into the session's terminal; empty for one that sends a prompt. */
+    /** Typed into the session's terminal, or run out of sight; empty for one that sends a prompt. */
     command: string;
+    /**
+     * Whether the command runs out of sight, with nothing typed into the terminal
+     * (`actionRun`). Only a command can; always `false` for a prompt.
+     */
+    background: boolean;
     /** Whether it belongs to one repository and not to all. */
     of_project: boolean;
+}
+
+/** A background action's run as it stands, once started or soon after (`actionRun`). */
+export interface ActionRun {
+    /** How it is stopped and its output read. */
+    id: number;
+    state: BackgroundState;
+    /** What it exited with, once it ended; `null` while it runs, and when a signal ended it. */
+    code: number | null;
 }
 
 /** A prompt kept to be sent again. `{{something}}` in its text marks a place to fill in. */
@@ -2247,6 +2267,11 @@ export type AgentEvent =
      * tells one sub-agent from another.
      */
     | { type: "sub"; parent: string; event: AgentEvent }
+    /**
+     * A background action's run started or ended (`ActionRun`). Published, never stored, on an
+     * event that says what runs in the background; nothing in the transcript.
+     */
+    | { type: "action_run"; run: number; state: BackgroundState }
     | { type: "other"; raw: unknown };
 
 /** How far along something an agent left running is. */
@@ -2284,6 +2309,11 @@ export interface BackgroundTask {
     output: boolean;
     /** Whether it can be stopped: not what its agent offers no way to stop, such as an OpenCode shell. */
     stoppable: boolean;
+    /**
+     * The run, for a background action's (`kind` "action"): how it is stopped and its output
+     * read, with `actionRunStop` and `actionRunOutput`. `null` for what an agent left running.
+     */
+    run: number | null;
 }
 
 /** What a command an agent left running printed, or the part of it read this time. */

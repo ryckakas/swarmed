@@ -415,6 +415,7 @@ async fn an_action_added_elsewhere_has_front_ends_read_the_configuration_again()
         icon: String::new(),
         prompt: "Run the tests".to_string(),
         command: String::new(),
+        background: false,
         of_project: false,
     };
     there.action_save(None, &action).expect("saves");

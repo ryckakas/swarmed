@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { BackgroundTask, TerminalConfig } from "../api/types";
+import { readRowOutput } from "../background";
 import { type OutputNote, outputNote, outputStep } from "../backgroundOutput";
 import { useStore } from "../store";
 import { schemeOf } from "../terminalLook";
@@ -31,7 +32,7 @@ function follow(
     const { terminal, fit } = readOnly(element, look.config, look.scheme);
     let end: number | null = null;
     let open = true;
-    const shown = (output: Awaited<ReturnType<typeof api.sessionBackgroundOutput>>) => {
+    const shown = (output: Awaited<ReturnType<typeof readRowOutput>>) => {
         const step = outputStep(end, output);
         if (!open) {
             return;
@@ -53,7 +54,7 @@ function follow(
             return;
         }
         reading = true;
-        api.sessionBackgroundOutput(task.session_id, task.task_id, end)
+        readRowOutput(api, task, end)
             .then(shown, (error) => {
                 if (open) {
                     onNote(String(error));
@@ -76,9 +77,9 @@ function follow(
 }
 
 /**
- * What a command an agent left running printed, read-only, drawn as the session's terminal is,
- * with its colours. While the command runs and this is shown, what it prints next is added;
- * nothing is read once it is closed.
+ * What a command an agent left running, or a background action's run, printed, read-only,
+ * drawn as the session's terminal is, with its colours. While the command runs and this is
+ * shown, what it prints next is added; nothing is read once it is closed.
  */
 export function BackgroundOutput({ task }: { task: BackgroundTask }) {
     const holder = useRef<HTMLDivElement>(null);
@@ -95,7 +96,7 @@ export function BackgroundOutput({ task }: { task: BackgroundTask }) {
 
     return (
         <div className="background-output">
-            {note !== null && <p className="changes-note">{outputNote(note)}</p>}
+            {note !== null && <p className="changes-note">{outputNote(note, task.run !== null)}</p>}
             <div className="background-output-terminal" ref={holder} />
         </div>
     );

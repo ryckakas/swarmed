@@ -5,6 +5,7 @@ import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import type {
     AccountUsage,
+    ActionRun,
     AgentEvent,
     CleanupRun,
     Guide,
@@ -123,6 +124,84 @@ describe("appendEvent", () => {
         const events = { 1: [text("a")] };
         expect(appendEvent(events, published(1, text("b")))).toEqual({ 1: [text("a"), text("b")] });
         expect(appendEvent(events, published(2, text("b")))).toBe(events);
+    });
+
+    it("leaves a background action's run out of the transcript", () => {
+        const events = { 1: [text("a")] };
+        const run: AgentEvent = { type: "action_run", run: 3, state: "running" };
+        expect(appendEvent(events, published(1, run))).toBe(events);
+    });
+});
+
+describe("a background action being started", () => {
+    const migrate = {
+        name: "Migrate",
+        icon: "",
+        prompt: "",
+        command: "pnpm db:migrate",
+        background: true,
+        of_project: false,
+    };
+    // Each press waits on an answer the test gives, as a run that takes its time would.
+    const held = () => {
+        const answers: ((run: ActionRun) => void)[] = [];
+        const api: Api = {
+            ...createMockApi(),
+            actionRun: () => new Promise<ActionRun>((resolve) => answers.push(resolve)),
+        };
+        return { api, answers };
+    };
+
+    it("waits in the store until its press comes back, and says a quick failure", async () => {
+        const { api, answers } = held();
+        const pressed = useStore.getState().startAction(api, 4, migrate);
+        expect(useStore.getState().actionsStarting).toEqual({ 4: ["Migrate"] });
+        answers[0]?.({ id: 1, state: "failed", code: 1 });
+        await pressed;
+        expect(useStore.getState().actionsStarting).toEqual({});
+        expect(useStore.getState().problem).toMatch(/^`Migrate` ended with code 1: /);
+    });
+
+    it("goes with its session, closed or deleted, and is not put back when its press comes back", async () => {
+        const { api, answers } = held();
+        await useStore.getState().refresh(api);
+        const first = useStore.getState().startAction(api, 4, migrate);
+        const second = useStore.getState().startAction(api, 5, migrate);
+        expect(Object.keys(useStore.getState().actionsStarting)).toEqual(["4", "5"]);
+        await useStore.getState().deleteSession(api, 4);
+        expect(useStore.getState().actionsStarting).toEqual({ 5: ["Migrate"] });
+        await useStore.getState().close(api, 5, false);
+        expect(useStore.getState().actionsStarting).toEqual({});
+        for (const answer of answers) {
+            answer({ id: 2, state: "running", code: null });
+        }
+        await Promise.all([first, second]);
+        expect(useStore.getState().actionsStarting).toEqual({});
+        expect(useStore.getState().problem).toBeNull();
+    });
+});
+
+describe("a background action's run", () => {
+    it("has the Background lists read again as it starts and ends, and the row's count follow", () => {
+        let heard: (event: SessionEvent) => void = () => {};
+        const api: Api = {
+            ...createMockApi(),
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        useStore.setState({ projects: sampleProjects(), backgroundHeard: 0 });
+        const disconnect = connect(api);
+        const background = { agents: 0, commands: 1 };
+        heard({
+            ...published(4, { type: "action_run", run: 3, state: "running" }),
+            background,
+        });
+        heard(published(4, { type: "action_run", run: 3, state: "completed" }));
+        expect(useStore.getState().backgroundHeard).toBe(2);
+        expect(findSession(useStore.getState().projects, 4)?.background).toEqual(background);
+        disconnect();
     });
 });
 

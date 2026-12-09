@@ -379,6 +379,10 @@ impl Core {
     /// stored elsewhere since the core was opened are published from the first. A front end
     /// that stays runs [`follow_others`], which looks every second. Must be called from within
     /// a tokio runtime.
+    ///
+    /// A change of the tree also ends the actions this process runs in the background whose
+    /// session was closed or task removed elsewhere, and the Swarmed that keeps house settles,
+    /// at each look, the runs whose Swarmed went without ending them (`action_runs.rs`).
     pub fn notice_others(&self) -> Result<()> {
         self.house_if_free();
         let passing = lock(&self.elsewhere.passing);
@@ -394,6 +398,8 @@ impl Core {
         let changes = changes?;
         if changes.tree {
             self.settings_from_elsewhere();
+            // A session closed or a task removed elsewhere takes the runs held here along.
+            self.action_runs_end_where_gone();
         }
         if changes.agents {
             // What could not be read is said in the problem banner, which reads it again.
@@ -406,6 +412,7 @@ impl Core {
         self.send_what_waited();
         if lock(&self.house).is_some() {
             self.background_settle_gone()?;
+            self.action_runs_settle()?;
         }
         Ok(())
     }
@@ -638,15 +645,19 @@ impl Core {
 }
 
 impl Drop for Core {
-    /// A core that goes lets go of the sessions it ran and of the house, as its process would
-    /// by ending: a core opened on the same data after it, as a Swarmed started again, may run
-    /// them and keep house. What of its agents is still on its way out is no longer any core's.
+    /// A core that goes lets go of the sessions it ran, of the actions it runs in the background
+    /// and of the house, as its process would by ending: a core opened on the same data after
+    /// it, as a Swarmed started again, may run them, settle those runs and keep house. What of
+    /// its agents is still on its way out is no longer any core's.
     fn drop(&mut self) {
         let mut held = lock(&self.live.runs_held);
         let ids: Vec<i64> = held.keys().copied().collect();
         for id in ids {
             let_go_run(&mut held, id);
         }
+        drop(held);
+        // So are the actions it runs in the background.
+        self.action_runs_let_go();
         // Unlocked before it is closed, as in `let_go_run`.
         if let Some(house) = lock(&self.house).take() {
             house.unlock().ok();

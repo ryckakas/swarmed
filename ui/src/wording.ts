@@ -270,6 +270,10 @@ export interface Words {
     backgroundOwner: string;
     /** In place of the stop button, for what its agent offers no way to stop. */
     backgroundUnstoppable: string;
+    /** What a background action's run is in that list. */
+    backgroundAction: string;
+    /** In place of the stop button, for an action's run another Swarmed started. */
+    actionRunElsewhere: string;
     /** A sub-agent's pane: before it has said anything, and over what it answered. */
     subAgentSilent: string;
     subAgentAnswer: string;
@@ -502,6 +506,8 @@ const PLAIN: Words = {
     backgroundAgent: "Agent",
     backgroundOwner: "Show the session that started it",
     backgroundUnstoppable: "Its agent offers no way to stop it from here.",
+    backgroundAction: "Action",
+    actionRunElsewhere: "Another Swarmed started it, and only that one can stop it.",
     subAgentSilent: "Nothing heard from it yet.",
     subAgentAnswer: "What it handed back",
     noRepositories: "No repositories yet.",
@@ -683,6 +689,8 @@ const SWARM: Words = {
     backgroundAgent: "Hatchling",
     backgroundOwner: "Show the spawn that sent it out",
     backgroundUnstoppable: "Its spawn cannot call this drone back.",
+    backgroundAction: "Instinct",
+    actionRunElsewhere: "Another hive sent this drone out, and only that one can call it back.",
     subAgentSilent: "No word from the hatchling yet.",
     subAgentAnswer: "What it brought back",
     waitingForYou: "Awaiting you",

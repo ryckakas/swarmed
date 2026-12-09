@@ -204,12 +204,14 @@ into one feature's details has them moved to that module.
   how fresh the figures are because of it (`account_usage.rs`).
 - **Only the user's eyes:** Claude Code's screens (`AgentEvent::Screen`), the Claude Code opened
   in a session's terminal, an interactive helper's terminal and what its hooks were handed
-  (`helpers.rs`), what a background command printed (`background.rs`), an image a tool
-  returned (`returned.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
-  logged, or handed to an agent, another session, a fork, the cloud or search.
+  (`helpers.rs`), what a background command printed (`background.rs`), what a background
+  action printed (`action_runs.rs`), an image a tool returned (`returned.rs`) and a snapshot
+  (`snapshots.rs`, which may hold `.env`) are never logged, or handed to an agent, another
+  session, a fork, the cloud or search.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
-  cannot type into it, and an action's command is typed there, where the user sees it. No
-  terminal gives a program the clipboard's contents: OSC 52 only writes (`TerminalBox.tsx`).
+  cannot type into it, and an action's command is typed there, where the user sees it, unless
+  the user set it to run in the background (`action_runs.rs`). No terminal gives a program the
+  clipboard's contents: OSC 52 only writes (`TerminalBox.tsx`).
 - **A path from a front end** is refused unless it stays inside the worktree, by its wording
   (`stays_inside`) and once links are followed (`files::inside`).
 - **Attaching a file is naming its path** (`attach.rs`): nothing is uploaded or copied. A pasted

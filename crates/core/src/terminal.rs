@@ -193,6 +193,15 @@ pub(crate) fn size(cols: u16, rows: u16) -> Size {
     Size::new(rows.max(2), cols.max(10))
 }
 
+/// What a terminal's shell is started with besides the user's own variables, and so an action
+/// run in the background too (`action_runs.rs`): the terminal draws 24-bit colour, and tools on
+/// macOS colour nothing unless asked.
+pub(crate) const SHELL_VARIABLES: [(&str, &str); 3] = [
+    ("TERM", "xterm-256color"),
+    ("COLORTERM", "truecolor"),
+    ("CLICOLOR", "1"),
+];
+
 /// Starts `command` in `cwd` on a new pseudo-terminal, and returns a hold on the program's
 /// side of it too, for [`pump`] to keep open.
 fn start_in(cwd: &Path, size: Size, command: Command) -> Result<(Pty, OwnedFd, Child)> {
@@ -201,10 +210,7 @@ fn start_in(cwd: &Path, size: Size, command: Command) -> Result<(Pty, OwnedFd, C
     let slave = pts.as_fd().try_clone_to_owned().map_err(failed)?;
     let child = command
         .current_dir(cwd)
-        .env("TERM", "xterm-256color")
-        // The terminal draws 24-bit colour, and tools on macOS colour nothing unless asked.
-        .env("COLORTERM", "truecolor")
-        .env("CLICOLOR", "1")
+        .envs(SHELL_VARIABLES)
         .kill_on_drop(true)
         .spawn(pts)
         .map_err(failed)?;
@@ -635,8 +641,9 @@ impl Core {
             .open(session_id, (&worktree, size), &Program::Shell)
     }
 
-    /// The task's worktree, where a session's terminals start.
-    fn worktree_of(&self, session_id: i64) -> Result<PathBuf> {
+    /// The task's worktree, where a session's terminals start, and its actions run in the
+    /// background.
+    pub(crate) fn worktree_of(&self, session_id: i64) -> Result<PathBuf> {
         let session = self.session(session_id)?;
         let task = self.store().task_by_id(session.task_id)?;
         let task = task.ok_or(Error::SessionNotFound(session_id))?;

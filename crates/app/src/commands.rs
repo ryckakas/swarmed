@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
-    AccountUsage, Action, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
+    AccountUsage, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
     BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
@@ -823,6 +823,30 @@ pub(crate) fn action_move(
     by: i32,
 ) -> Command<Vec<Action>> {
     Ok(core.action_move(project.as_deref(), &name, by)?)
+}
+
+/// Runs an action set to run in the background in a session's task, and says how it stands
+/// after waiting up to three seconds for it to end by itself.
+#[tauri::command(async)]
+pub(crate) fn action_run(core: CoreState<'_>, session_id: i64, name: String) -> Command<ActionRun> {
+    Ok(core.action_run(session_id, &name)?)
+}
+
+/// Stops an action run in the background. Nobody waits for it to go: its end is published.
+#[tauri::command]
+pub(crate) fn action_run_stop(core: CoreState<'_>, run: i64) -> Command<()> {
+    Ok(core.action_run_stop(run)?)
+}
+
+/// What an action run in the background printed, from `from` on or its latest part; `None`
+/// where this Swarmed does not hold it.
+#[tauri::command(async)]
+pub(crate) fn action_run_output(
+    core: CoreState<'_>,
+    run: i64,
+    from: Option<u64>,
+) -> Command<Option<BackgroundOutput>> {
+    Ok(core.action_run_output(run, from)?)
 }
 
 /// Every schedule, oldest first, with where each goes in words.

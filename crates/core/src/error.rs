@@ -345,6 +345,10 @@ pub enum Error {
     /// An action could not be kept or found. Says why.
     #[error("{0}")]
     Action(String),
+    /// An action was to run in the background where a run of it has not ended yet
+    /// (`action_runs.rs`).
+    #[error("`{0}` is still running: stop it in the task's Background list to run it again")]
+    ActionRunning(String),
     /// A skill could not be saved or found. Says why.
     #[error("{0}")]
     Skill(String),
