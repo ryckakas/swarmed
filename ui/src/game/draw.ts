@@ -26,7 +26,9 @@
  * and an arc as violet lightning, jagged afresh as time goes on (from a hash of the world's time,
  * since drawing draws nothing from the generator).
  *
- * The title and the paused screen say whether the sound is on, and that M turns it off and on.
+ * The paused screen lists every key, as the title does, from the one list of them (`keyLines`), so
+ * a player who opens a saved run, or starts again after the end, still finds them. The last line
+ * says whether the sound is on, and that M turns it off and on.
  */
 
 import { barrierFront } from "./combat";
@@ -621,12 +623,12 @@ function drawBossBar(context: CanvasRenderingContext2D, share: number): void {
 
 function drawScreen(context: CanvasRenderingContext2D, world: World, sound: boolean): void {
     if (world.paused) {
-        const soundY = LAYOUT.subheadingY + LAYOUT.lineGap;
+        const keys = keyLines(sound);
         dim(context);
-        strip(context, soundY);
+        strip(context, lineY(LAYOUT.pausedKeysY, keys.length - 1));
         heading(context, TEXT.paused, COLOUR.text);
         subheading(context, TEXT.resume, COLOUR.accent);
-        write(context, soundLine(sound), SCREEN.width / 2, soundY, COLOUR.muted, "centre");
+        drawKeys(context, keys, LAYOUT.pausedKeysY);
         return;
     }
     switch (world.phase) {
@@ -656,13 +658,25 @@ function tallyEnd(): number {
     return LAYOUT.subheadingY + LAYOUT.lineGap * 3;
 }
 
+/** Where the line at `index` starts, of lines one under another from `top`. */
+function lineY(top: number, index: number): number {
+    return top + index * LAYOUT.lineGap;
+}
+
+/** The top and bottom of the band (`strip`) behind a heading and its lines down to `lastLineY`. */
+export function band(lastLineY: number): { top: number; bottom: number } {
+    return {
+        top: LAYOUT.headingY - LAYOUT.stripPad,
+        bottom: lastLineY + GLYPH.height + LAYOUT.stripPad,
+    };
+}
+
 /**
  * A dark band across the screen behind a heading and its lines down to the one at `lastLineY`,
  * so a still scene behind them does not draw through the words.
  */
 function strip(context: CanvasRenderingContext2D, lastLineY: number): void {
-    const top = LAYOUT.headingY - LAYOUT.stripPad;
-    const bottom = lastLineY + GLYPH.height + LAYOUT.stripPad;
+    const { top, bottom } = band(lastLineY);
     context.fillStyle = COLOUR.strip;
     context.fillRect(0, top, SCREEN.width, bottom - top);
     context.fillStyle = COLOUR.band;
@@ -680,9 +694,19 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
     write(context, next, middle, tallyEnd(), COLOUR.accent, "centre");
 }
 
-/** What the screens say of the sound: whether it is on, and that M turns it off and on. */
-function soundLine(sound: boolean): string {
-    return sound ? TEXT.soundOn : TEXT.soundOff;
+/**
+ * The lines of keys the title and the paused screen list, in this order. The sound's is last:
+ * whether it is on, and that M turns it off and on.
+ */
+export function keyLines(sound: boolean): readonly string[] {
+    return [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, sound ? TEXT.soundOn : TEXT.soundOff];
+}
+
+/** Writes the lines of keys `keys`, muted and centred, one under another from `top`. */
+function drawKeys(context: CanvasRenderingContext2D, keys: readonly string[], top: number): void {
+    for (const [index, line] of keys.entries()) {
+        write(context, line, SCREEN.width / 2, lineY(top, index), COLOUR.muted, "centre");
+    }
 }
 
 function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art, sound: boolean) {
@@ -697,10 +721,7 @@ function drawTitle(context: CanvasRenderingContext2D, world: World, art: Art, so
     write(context, TEXT.tagline, middle, LAYOUT.taglineY, COLOUR.muted, "centre");
     drawParade(context, art);
     write(context, TEXT.start, middle, LAYOUT.startY, COLOUR.text, "centre");
-    const keys = [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, soundLine(sound)];
-    for (const [index, line] of keys.entries()) {
-        write(context, line, middle, LAYOUT.keysY + index * LAYOUT.lineGap, COLOUR.muted, "centre");
-    }
+    drawKeys(context, keyLines(sound), LAYOUT.keysY);
     const best = `${TEXT.best} ${scoreText(world.best)}`;
     write(context, best, middle, LAYOUT.bestY, COLOUR.muted, "centre");
 }

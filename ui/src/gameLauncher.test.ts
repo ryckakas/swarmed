@@ -1,5 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { gameScale, mascotShown, takesKeyboard } from "./gameLauncher";
+import { GAME_KEYS, gameScale, mascotShown, takesKeyboard } from "./gameLauncher";
+
+// The game's table of keys (`game/input.ts`), read as text: the app takes nothing of the game but
+// its index, lazily, and a test may read the game's sources only so (`game/boundary.test.ts`).
+const INPUT =
+    Object.values(
+        import.meta.glob<string>("./game/input.ts", {
+            query: "?raw",
+            import: "default",
+            eager: true,
+        }),
+    )[0] ?? "";
+
+/** The keys the game takes, by their `code`, as its table of actions names them. */
+function gameCodes(): string[] {
+    const table = /const ACTIONS\b[^{]*\{([^}]*)\}/.exec(INPUT)?.[1] ?? "";
+    return Array.from(table.matchAll(/^\s*(\w+):/gm), (match) => match[1] ?? "");
+}
+
+/** What the panel's head shows for each key the game takes, by its `code`. */
+const SHOWN: Readonly<Record<string, string>> = {
+    ArrowUp: "←↑↓→",
+    ArrowDown: "←↑↓→",
+    ArrowLeft: "←↑↓→",
+    ArrowRight: "←↑↓→",
+    KeyW: "WASD",
+    KeyA: "WASD",
+    KeyS: "WASD",
+    KeyD: "WASD",
+    Space: "Space",
+    KeyJ: "J",
+    KeyQ: "Q",
+    KeyE: "E",
+    KeyP: "P",
+    KeyM: "M",
+};
+
+/**
+ * Keys the head leaves to the game's own screens, to keep its line short: Escape, which only
+ * pauses; Enter, which starts and goes on, as the screens say.
+ */
+const LEFT_TO_SCREENS: readonly string[] = ["Escape", "Enter", "NumpadEnter"];
+
+describe("GAME_KEYS", () => {
+    it("lists every key the game takes, but those left to its screens", () => {
+        const codes = gameCodes();
+        expect(codes).toEqual(
+            expect.arrayContaining(["ArrowUp", "Space", "KeyJ", "KeyQ", "KeyE", "KeyM"]),
+        );
+        const listed = GAME_KEYS.flatMap((hint) => hint.keys);
+        const missing = codes.filter(
+            (code) => !(LEFT_TO_SCREENS.includes(code) || listed.includes(SHOWN[code] ?? code)),
+        );
+        expect(missing).toEqual([]);
+    });
+
+    it("lists them in the order the game's title does", () => {
+        expect(GAME_KEYS.map((hint) => hint.does)).toEqual([
+            "move",
+            "fire",
+            "switch gun",
+            "pause",
+            "sound",
+        ]);
+    });
+});
 
 describe("gameScale", () => {
     it("steps in whole numbers with the width", () => {

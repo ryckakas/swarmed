@@ -67,6 +67,7 @@ export const LAYOUT = {
     headingY: 62,
     headingScale: 3,
     subheadingY: 92,
+    pausedKeysY: 106,
     victoryScale: 2,
     flameX: 2,
     flameY: 11,

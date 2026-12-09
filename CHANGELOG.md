@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Swarmed, the game, shows Q and E to switch guns over the game and when it is paused.** Only
+  its title screen listed every key, and a saved game opens paused, past the title, as starting
+  again after the end does, so the keys to switch guns were hard to find. The line of keys over
+  the game now has them, as well as J to fire, and the paused screen lists every key under how
+  to go on, as the title does.
+
 ## [0.4.24] - 2026-12-08
 
 ### Added
