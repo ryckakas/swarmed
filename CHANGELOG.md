@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.25] - 2026-12-09
+
 ### Added
 
 - **An action's command can run in the background.** Tick "Run in the background" on an action
@@ -1766,7 +1768,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.24...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.25...HEAD
+[0.4.25]: https://github.com/ryckakas/swarmed/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/ryckakas/swarmed/compare/v0.4.23...v0.4.24
 [0.4.23]: https://github.com/ryckakas/swarmed/compare/v0.4.22...v0.4.23
 [0.4.22]: https://github.com/ryckakas/swarmed/compare/v0.4.21...v0.4.22
