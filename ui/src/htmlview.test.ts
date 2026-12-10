@@ -40,17 +40,27 @@ interface ViewWindow {
 }
 
 /**
+ * The body of the script a view's document defines `window.swarmed` in: from the `<script>` tag
+ * before that to the `</script>` after it, as the document is built. Empty if there is none.
+ */
+function apiScript(document: string): string {
+    const at = document.indexOf("window.swarmed");
+    const open = "<script>";
+    const start = document.lastIndexOf(open, at);
+    const end = document.indexOf("</script>", at);
+    return at === -1 || start === -1 || end === -1 ? "" : document.slice(start + open.length, end);
+}
+
+/**
  * Runs the API script of a view's document, with a stand-in window whose host is `host`, and
  * `parent` in the script's scope `scoped`, as an agent's own top-level binding of it would be.
  */
 function runApi(document: string, scoped?: unknown) {
-    const script = [...document.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-        .map((match) => match[1] ?? "")
-        .find((body) => body.includes("window.swarmed"));
+    const script = apiScript(document);
     const listeners: Heard[] = [];
     const host = { host: true };
     const view: ViewWindow = { parent: host };
-    new Function("window", "parent", "addEventListener", "setTimeout", script ?? "")(
+    new Function("window", "parent", "addEventListener", "setTimeout", script)(
         view,
         scoped ?? host,
         (_type: string, listener: Heard) => listeners.push(listener),
