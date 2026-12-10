@@ -79,6 +79,12 @@ from `swarmed-view://`, a scheme the app serves with a policy of its own (`VIEW_
 from `data:`. The app's own policy allows frames from that scheme and nowhere else. A link
 pressed in a view is shown with its address and opened only when the user says so.
 
+A view an agent shows with `show_html` and an `id` can be kept up to date: shown again under
+that id, its new HTML replaces it in place, and data sent alone is posted into its frame by the
+window, where the view's script hears it through `swarmed.onData`. Nothing is fetched for it,
+and the view's policy is unchanged: the frame is handed the JSON the agent sent, and nothing
+else. Only views shown through `show_html` can be updated, not `html-view` blocks in a reply.
+
 ## Math in replies
 
 Formulas in agents' replies are drawn by KaTeX, whose script, stylesheet and fonts are bundled

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+    afterLoad,
+    type BuiltView,
+    dataGoesToShown,
     holdsBack,
     htmlInCode,
     htmlOf,
@@ -12,6 +15,9 @@ import {
     shownHtml,
     splitPendingView,
     viewDocument,
+    viewHeading,
+    viewIdOf,
+    withBuilt,
 } from "./htmlview";
 
 const theme = {
@@ -24,6 +30,49 @@ const theme = {
     fontSize: "14px",
     dark: true,
 };
+
+type Heard = (event: { source: unknown; data: unknown }) => void;
+
+/** A view's window as the API script sees it: its host, and what the script defines on it. */
+interface ViewWindow {
+    parent: unknown;
+    swarmed?: { onData: (callback: (data: unknown) => void) => void };
+}
+
+/**
+ * The body of the script a view's document defines `window.swarmed` in: from the `<script>` tag
+ * before that to the `</script>` after it, as the document is built. Empty if there is none.
+ */
+function apiScript(document: string): string {
+    const at = document.indexOf("window.swarmed");
+    const open = "<script>";
+    const start = document.lastIndexOf(open, at);
+    const end = document.indexOf("</script>", at);
+    return at === -1 || start === -1 || end === -1 ? "" : document.slice(start + open.length, end);
+}
+
+/**
+ * Runs the API script of a view's document, with a stand-in window whose host is `host`, and
+ * `parent` in the script's scope `scoped`, as an agent's own top-level binding of it would be.
+ */
+function runApi(document: string, scoped?: unknown) {
+    const script = apiScript(document);
+    const listeners: Heard[] = [];
+    const host = { host: true };
+    const view: ViewWindow = { parent: host };
+    new Function("window", "parent", "addEventListener", "setTimeout", script)(
+        view,
+        scoped ?? host,
+        (_type: string, listener: Heard) => listeners.push(listener),
+        () => undefined,
+    );
+    const post = (source: unknown, data: unknown) => {
+        for (const listener of listeners) {
+            listener({ source, data });
+        }
+    };
+    return { view, host, post };
+}
 
 describe("viewDocument", () => {
     it("puts the fragment, untouched, between the theme and the height reporter", () => {
@@ -200,6 +249,188 @@ describe("the script that measures a view", () => {
         expect(shown).toContain("innerHeight - root.clientHeight");
         // Until the host says it has stopped following the view.
         expect(shown).toContain("swarmedViewScrolls");
+    });
+});
+
+describe("the script that hands a view the agent's data", () => {
+    const api = "window.swarmed = {";
+
+    it("is defined before any of a fragment's own scripts, after the theme", () => {
+        const fragment = "<div id=n></div><script>swarmed.onData((d) => draw(d))</script>";
+        const shown = viewDocument(fragment, theme);
+        expect(shown.indexOf(api)).toBeGreaterThan(shown.indexOf("--text: #eee"));
+        expect(shown.indexOf(api)).toBeLessThan(shown.indexOf(fragment));
+        expect(shown.indexOf("</head>")).toBeGreaterThan(shown.indexOf(api));
+    });
+
+    it("is defined in a whole document's head, before its own scripts", () => {
+        const page =
+            "<!doctype html><html><head><script>swarmed.onData(draw)</script></head><body></body></html>";
+        const shown = viewDocument(page, theme);
+        expect(shown.indexOf(api)).toBeGreaterThan(shown.indexOf("<head>"));
+        expect(shown.indexOf(api)).toBeLessThan(shown.indexOf("swarmed.onData(draw)"));
+        // Even where the document has no head of its own.
+        const bare = viewDocument("<html><body><script>swarmed.onData(draw)</script>", theme);
+        expect(bare.indexOf(api)).toBeLessThan(bare.indexOf("swarmed.onData(draw)"));
+    });
+
+    it("takes data only from its host, keeps the latest, and hands it to every callback", () => {
+        const shown = viewDocument("<p>hi</p>", theme);
+        // The host is taken before the agent's scripts run, which may name something `parent`.
+        expect(shown).toContain("const host = window.parent;");
+        expect(shown).toContain("event.source !== host");
+        expect(shown).toContain('"swarmedViewData" in message');
+        // A callback given once data has come is handed it at once.
+        expect(shown).toContain("if (latest.has) hand(callback);");
+        // One that throws stops none of the others.
+        expect(shown).toContain("try { callback(latest.data); } catch");
+    });
+
+    it("runs, hands data to callbacks given before and after, and ignores other senders", () => {
+        const { view, host, post } = runApi(viewDocument("<p>hi</p>", theme));
+        const heard: unknown[] = [];
+        view.swarmed?.onData(() => {
+            throw new Error("a broken callback");
+        });
+        view.swarmed?.onData((data) => heard.push(["first", data]));
+        post({}, { swarmedViewData: "from elsewhere" });
+        post(host, { swarmedViewHeight: 3 });
+        post(host, { swarmedViewData: { errors: 2 } });
+        view.swarmed?.onData((data) => heard.push(["late", data]));
+        post(host, { swarmedViewData: { errors: 5 } });
+        expect(heard).toEqual([
+            ["first", { errors: 2 }],
+            ["late", { errors: 2 }],
+            ["first", { errors: 5 }],
+            ["late", { errors: 5 }],
+        ]);
+    });
+
+    it("still hears its host once the agent's script gives `parent` a meaning of its own", () => {
+        // `parent` in the script's scope is the agent's own, as a top-level `const parent`
+        // would make it; then `var parent = …` replaces the window's.
+        const { view, host, post } = runApi(viewDocument("<p>hi</p>", theme), { theirs: true });
+        const heard: unknown[] = [];
+        view.swarmed?.onData((data) => heard.push(data));
+        view.parent = { theirs: true };
+        post(host, { swarmedViewData: { errors: 1 } });
+        post({ theirs: true }, { swarmedViewData: "not the host" });
+        expect(heard).toEqual([{ errors: 1 }]);
+    });
+});
+
+describe("a view opened in the browser with its data", () => {
+    it("starts with the data written in, which no `</script>` in it can break out of", () => {
+        const data = { note: "</script><img src=x onerror=alert(1)>", errors: [1, 2] };
+        const opened = viewDocument("<p>hi</p>", theme, { sent: data });
+        expect(opened).not.toContain("</script><img");
+        expect(opened).toContain("\\u003c/script>");
+        const { view } = runApi(opened);
+        const heard: unknown[] = [];
+        view.swarmed?.onData((sent) => heard.push(sent));
+        expect(heard).toEqual([data]);
+    });
+
+    it("starts with none when it was sent none, as a view in its frame does", () => {
+        const { view } = runApi(viewDocument("<p>hi</p>", theme));
+        const heard: unknown[] = [];
+        view.swarmed?.onData((sent) => heard.push(sent));
+        expect(heard).toEqual([]);
+        // Data that is `null` is data all the same.
+        const { view: opened } = runApi(viewDocument("<p>hi</p>", theme, { sent: null }));
+        opened.swarmed?.onData((sent) => heard.push(sent));
+        expect(heard).toEqual([null]);
+    });
+});
+
+describe("a fragment with a header in it", () => {
+    it("is wrapped as a fragment, with the API before its scripts", () => {
+        const fragment = "<header><h3>Errors</h3></header><script>swarmed.onData(draw)</script>";
+        const shown = viewDocument(fragment, theme);
+        expect(shown.startsWith("<!doctype html>")).toBe(true);
+        expect(shown).toContain(fragment);
+        expect(shown.indexOf("window.swarmed = {")).toBeLessThan(shown.indexOf(fragment));
+        expect(shown.indexOf("</head>")).toBeLessThan(shown.indexOf(fragment));
+        // A head or html tag with attributes is still one.
+        const page = '<html lang="en"><head data-x="1"><title>t</title></head></html>';
+        expect(
+            viewDocument(page, theme).startsWith('<html lang="en"><head data-x="1">\n<style>'),
+        ).toBe(true);
+    });
+});
+
+describe("the script that measures a view again", () => {
+    it("reports its height when its host asks, as a view that loaded out of sight is", () => {
+        const shown = viewDocument("<p>hi</p>", theme);
+        expect(shown).toContain("if (event.data.swarmedViewMeasure === true) report();");
+    });
+});
+
+describe("a view's frames", () => {
+    const built = (address: string, loaded = false): BuiltView => ({
+        html: `<p>${address}</p>`,
+        address,
+        loaded,
+    });
+    const a = built("a", true);
+
+    it("show the first document at once", () => {
+        expect(withBuilt([], built("a"))).toEqual([built("a")]);
+    });
+
+    it("load a newer one beside the one shown, and a third in place of a second still loading", () => {
+        expect(withBuilt([a], built("b"))).toEqual([a, built("b")]);
+        expect(withBuilt([a, built("b")], built("c"))).toEqual([a, built("c")]);
+    });
+
+    it("leave the frame shown as it is when the same document is built again", () => {
+        const frames = [a];
+        expect(withBuilt(frames, built("a"))).toEqual([a]);
+        // Back to what is shown while another loads: that one is not wanted any more.
+        expect(withBuilt([a, built("b")], built("a"))).toEqual([a]);
+        // The one loading built again keeps loading.
+        const loading = [a, built("b")];
+        expect(withBuilt(loading, built("b"))).toBe(loading);
+    });
+
+    it("give the shown one's place to the newer once it has loaded", () => {
+        expect(afterLoad([a, built("b")], "b")).toEqual([built("b", true)]);
+        // The first one loading is marked loaded, where it is.
+        expect(afterLoad([built("a")], "a")).toEqual([a]);
+        const frames = [a];
+        expect(afterLoad(frames, "a")).toBe(frames);
+    });
+
+    it("change nothing when a document no longer there loads", () => {
+        const frames = [a, built("c")];
+        expect(afterLoad(frames, "b")).toBe(frames);
+    });
+
+    it("send data to the frame shown only once it has loaded the HTML the data is for", () => {
+        expect(dataGoesToShown(a, "<p>a</p>")).toBe(true);
+        expect(dataGoesToShown(built("a"), "<p>a</p>")).toBe(false);
+        expect(dataGoesToShown(a, "<p>new</p>")).toBe(false);
+        expect(dataGoesToShown(undefined, "<p>a</p>")).toBe(false);
+    });
+});
+
+describe("a view's head", () => {
+    it("says whose view it is, with the agent's title after it, or the words given", () => {
+        expect(viewHeading(undefined, "Sentry errors", "agent")).toBe(
+            "View from the agent: Sentry errors",
+        );
+        expect(viewHeading(undefined, null, "drone")).toBe("View from the drone, sandboxed");
+        expect(viewHeading("/usage: Usage", "ignored", "agent")).toBe("/usage: Usage");
+    });
+});
+
+describe("the view a call of the tool names", () => {
+    it("is its id, if it gives one", () => {
+        expect(viewIdOf({ id: "sentry", data: { errors: 1 } })).toBe("sentry");
+        expect(viewIdOf({ html: "<p>hi</p>" })).toBeNull();
+        expect(viewIdOf({ id: "" })).toBeNull();
+        expect(viewIdOf({ id: 7 })).toBeNull();
+        expect(viewIdOf(null)).toBeNull();
     });
 });
 

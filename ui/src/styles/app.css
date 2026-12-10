@@ -7968,6 +7968,7 @@ code {
 /* A view an agent wrote: framed and labelled, so it is never mistaken for part of the app. */
 
 .html-view {
+    position: relative;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--panel);
@@ -7987,17 +7988,31 @@ code {
     border-top: 1px solid var(--line);
 }
 
-/* The view's name is also what folds it away. */
+/* The view's name is also what folds it away. A long one is cut short: the buttons beside it
+   keep their room. */
 .html-view-fold {
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
     margin-right: auto;
     padding: 2px 0;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
+}
+
+.html-view-name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.html-view-head > .changes-refresh {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .html-view-fold:hover {
@@ -8025,6 +8040,23 @@ code {
     display: block;
     width: 100%;
     border: 0;
+}
+
+/* New HTML for a view, loading unseen over the frame shown, at its width and taking no room,
+   until it takes that frame's place: the view never goes blank and nothing moves meanwhile. */
+.html-view-next {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+/* Over the data an updated view was last sent, under its source. */
+.html-view-caption {
+    margin: var(--space-2) var(--space-2) 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
 }
 
 .html-view-note {
@@ -8712,6 +8744,7 @@ code {
 }
 
 .remote-line .link-button,
+.view-updated .link-button,
 .limit-continues .link-button,
 .watch-started .link-button,
 .schedule-went .link-button,

@@ -4,6 +4,8 @@
 //! was said is copied into the new session, for the user to read, and goes to its agent with
 //! the first message, whatever agent that is.
 
+use std::collections::HashSet;
+
 use crate::agent::{AgentEvent, Supervision};
 use crate::agent_setup::plans_first;
 use crate::rewind;
@@ -31,10 +33,12 @@ fn start_of(events: &[AgentEvent], from: Option<usize>) -> usize {
 
 /// What of a conversation a fork starts with: what was said and shown from the message it is
 /// forked from to the end, not how it came about, and nothing from before that message. What
-/// a rewind took the conversation back from is no part of it.
+/// a rewind took the conversation back from is no part of it, and neither is an update of a
+/// view that is not: data for a view shown before the fork's first message reaches nothing.
 fn kept(events: &[AgentEvent], from: Option<usize>) -> Vec<AgentEvent> {
     let start = start_of(events, from);
     let dropped = rewind::dropped(events);
+    let mut shown = HashSet::new();
     events
         .iter()
         .enumerate()
@@ -47,8 +51,23 @@ fn kept(events: &[AgentEvent], from: Option<usize>) -> Vec<AgentEvent> {
                 AgentEvent::UserMessage { .. } | AgentEvent::Text { .. } | AgentEvent::View { .. }
             )
         })
+        .filter(|&event| reaches_a_view(event, &mut shown))
         .cloned()
         .collect()
+}
+
+/// Whether `event`, one of those a fork keeps in order, is anything but a view with no HTML
+/// for an id none of the views kept before it has: the ids of those with HTML are `shown`.
+fn reaches_a_view<'a>(event: &'a AgentEvent, shown: &mut HashSet<&'a str>) -> bool {
+    let AgentEvent::View { html, id, .. } = event else {
+        return true;
+    };
+    let id = id.as_deref();
+    if !html.trim().is_empty() {
+        shown.extend(id);
+        return true;
+    }
+    id.is_some_and(|id| shown.contains(id))
 }
 
 /// A conversation as text, each turn under who said it.
@@ -275,6 +294,58 @@ mod tests {
         assert_eq!(
             supervision_on("codex", Supervision::Auto),
             Supervision::Auto
+        );
+    }
+
+    /// A view shown under `id`, with `html`, or only data for it when `html` is empty.
+    fn view(id: &str, html: &str) -> AgentEvent {
+        AgentEvent::View {
+            html: html.to_string(),
+            id: Some(id.to_string()),
+            title: None,
+            data: html.is_empty().then(|| serde_json::json!({ "errors": 3 })),
+        }
+    }
+
+    #[test]
+    fn a_fork_keeps_a_views_updates_only_with_the_view() {
+        let events = [
+            user("one"),
+            view("sentry", "<p>errors</p>"),
+            done(),
+            user("two"),
+            view("sentry", ""),
+            done(),
+            user("three"),
+            view("sentry", ""),
+            view("loki", "<p>logs</p>"),
+            view("loki", ""),
+        ];
+        // From before the view: the view and every update of it.
+        assert_eq!(kept(&events, None), kept(&events, Some(0)));
+        assert_eq!(
+            kept(&events, Some(0)),
+            [
+                user("one"),
+                view("sentry", "<p>errors</p>"),
+                user("two"),
+                view("sentry", ""),
+                user("three"),
+                view("sentry", ""),
+                view("loki", "<p>logs</p>"),
+                view("loki", ""),
+            ]
+        );
+        // From after it: updates of a view the fork does not have are left out, and those of
+        // one it has stay.
+        assert_eq!(
+            kept(&events, Some(1)),
+            [
+                user("two"),
+                user("three"),
+                view("loki", "<p>logs</p>"),
+                view("loki", ""),
+            ]
         );
     }
 

@@ -10,7 +10,7 @@ import type {
 } from "./api/types";
 import type { ListedElement } from "./elements";
 import { type GitHubMentioned, splitMentioned } from "./githubMentions";
-import { shownHtml } from "./htmlview";
+import { htmlOf, isShowHtmlTool, shownHtml, viewIdOf } from "./htmlview";
 import { type SentContext, splitAppContexts } from "./mcpApps";
 import type { Mentioned } from "./mentions";
 import type { Regrouped } from "./parents";
@@ -132,8 +132,12 @@ export type Item =
     | ({ kind: "role"; key: number } & RoleChange)
     /** Something changed on the task's pull request: checks, a review, a comment, a merge. */
     | { kind: "pull"; key: number; number: number; url: string; change: PullChange }
-    /** HTML the agent showed the user through Swarmed's tool. */
-    | { kind: "view"; key: number; html: string }
+    | ViewItem
+    /**
+     * Where the agent updated a view it showed earlier under `id`: `of` is that view's key, or
+     * `null` if this conversation has no view under that id. `title` is the view's heading.
+     */
+    | { kind: "view_updated"; key: number; id: string; title: string | null; of: number | null }
     | AppItem
     /**
      * The last image the agent's tools returned in a turn, again at the end of what it said
@@ -183,6 +187,25 @@ export interface RewoundItem {
     commitsSince: number | null;
     /** What it dropped, as the transcript showed it. */
     dropped: Item[];
+}
+
+/**
+ * HTML the agent showed the user through Swarmed's tool. One shown under an `id` is updated in
+ * place by what the agent shows under it later, so it keeps its key, its frame and what the user
+ * did in it: new HTML replaces `html`, data alone is handed to the view's script.
+ */
+export interface ViewItem {
+    kind: "view";
+    key: number;
+    html: string;
+    /** The name the agent showed it under; `null` for a view that cannot be updated. */
+    id: string | null;
+    /** Its heading, if the agent gave one. */
+    title: string | null;
+    /** The data the agent last sent it; `null` for none. */
+    data: unknown;
+    /** The key of the event that last set `data`, so that each update is posted once. */
+    dataKey: number | null;
 }
 
 /**
@@ -410,9 +433,6 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
                 url: event.url,
                 change: event.change,
             };
-        // A view of nothing is not drawn: there is nothing in it to see.
-        case "view":
-            return event.html.trim() === "" ? null : { kind: "view", key, html: event.html };
         case "forked":
             return { kind: "forked", key, from: event.from };
         case "screen": {
@@ -471,6 +491,18 @@ function exitNotice(event: Extract<AgentEvent, { type: "exited" }>, key: number)
 
 type Permission = Extract<Item, { kind: "permission" }>;
 
+/** What a view shows: its HTML, its heading and the data last sent to it. */
+type ViewShown = Pick<ViewItem, "html" | "title" | "data" | "dataKey">;
+
+/**
+ * A view shown under an id, with what it showed after each event that showed or updated it, by
+ * the event's key, in order: a rewind takes it back to what it showed before.
+ */
+interface KeptView {
+    item: ViewItem;
+    states: { key: number; shown: ViewShown }[];
+}
+
 /** What is being built up while walking through a session's events. */
 interface Draft {
     items: Item[];
@@ -493,6 +525,8 @@ interface Draft {
     rewinds: RewoundItem[];
     /** The last image a call returned in the turn under way, with the key of its result. */
     lastImage: { key: number; path: string } | null;
+    /** The views shown under an id, which what the agent shows under it later updates. */
+    views: Map<string, KeptView>;
     /** The style's words, for what the items say of their own. */
     words: Words;
 }
@@ -515,15 +549,19 @@ export function toItems(events: AgentEvent[], words: Words = wordsFor("plain")):
         messages: [],
         rewinds: [],
         lastImage: null,
+        views: new Map(),
         words,
     };
     events.forEach((event, key) => {
         add(draft, event, key);
     });
     // A view the tool handed over stands for the call that showed it. The call itself is only
-    // drawn as a view where no such handover was recorded, as in conversations from before.
+    // drawn as a view where no such handover was recorded, as in conversations from before. One
+    // shown or updated under an id stands for every call of the tool under that id.
     const handed = new Set(events.flatMap((event) => (event.type === "view" ? [event.html] : [])));
-    const shownTwice = (item: Item) => item.kind === "tool" && handedOver(handed, item);
+    const named = new Set(events.flatMap((event) => (event.type === "view" ? viewIds(event) : [])));
+    const shownTwice = (item: Item) =>
+        item.kind === "tool" && (handedOver(handed, item) || namedView(named, item));
     const kept = (items: Item[]): Item[] =>
         items
             .filter((item) => !(draft.settled.has(item) || shownTwice(item)))
@@ -543,6 +581,7 @@ function addRewound(draft: Draft, event: Extract<AgentEvent, { type: "rewound" }
     const start = message?.key ?? key;
     const at = draft.items.findIndex((item) => item.key >= start);
     const dropped = at === -1 ? [] : draft.items.splice(at);
+    rewindViews(draft, start);
     const item: RewoundItem = {
         kind: "rewound",
         key,
@@ -555,6 +594,24 @@ function addRewound(draft: Draft, event: Extract<AgentEvent, { type: "rewound" }
     };
     draft.rewinds.push(item);
     draft.items.push(item);
+}
+
+/**
+ * Takes the views shown under an id back to before the event at `start`, as a rewind to there
+ * takes the agent back. One shown since is forgotten: the agent no longer knows it showed it, so
+ * what it shows under its id from here on is a view of its own. One updated since shows again
+ * what it showed before, where it is, and the agent's next update goes to that.
+ */
+function rewindViews(draft: Draft, start: number) {
+    for (const [id, kept] of draft.views) {
+        kept.states = kept.states.filter((state) => state.key < start);
+        const last = kept.states.at(-1);
+        if (last === undefined) {
+            draft.views.delete(id);
+        } else {
+            Object.assign(kept.item, last.shown);
+        }
+    }
 }
 
 /** Marks the latest rewind to before message `to` whose files went back as put back. */
@@ -572,6 +629,21 @@ function markPutBack(draft: Draft, to: number) {
 function handedOver(handed: Set<string>, tool: ToolItem): boolean {
     const html = shownHtml(tool.name, tool.input);
     return html !== "" && handed.has(html);
+}
+
+/** The id a view event was shown under, as a list of none or one. */
+function viewIds(event: Extract<AgentEvent, { type: "view" }>): string[] {
+    return event.id ? [event.id] : [];
+}
+
+/**
+ * Whether a call of Swarmed's tool showed or updated a view under an id a view was recorded
+ * under, which stands for it there, or its update line does. One that failed showed nothing,
+ * and stays to say why.
+ */
+function namedView(named: Set<string>, tool: ToolItem): boolean {
+    const id = isShowHtmlTool(tool.name) ? viewIdOf(tool.input) : null;
+    return id !== null && named.has(id) && tool.result?.isError !== true;
 }
 
 /**
@@ -756,6 +828,8 @@ function add(draft: Draft, event: AgentEvent, key: number) {
             return markPutBack(draft, event.to);
         case "app":
             return addApp(draft, event, key);
+        case "view":
+            return addView(draft, event, key);
         case "user_message":
             draft.messages.push({ key, text: event.text });
             draft.lastImage = null;
@@ -933,6 +1007,76 @@ function endTurn(draft: Draft, event: Extract<AgentEvent, { type: "turn_done" }>
     addSingle(draft, event, key);
 }
 
+type ViewEvent = Extract<AgentEvent, { type: "view" }>;
+
+/**
+ * A view the agent showed. One under an id a view was shown under before updates that view in
+ * place, and leaves a line here that says so. Any other is a view of its own, kept by its id if
+ * it has one; one of nothing is not drawn, as there is nothing in it to see. Data for an id
+ * this conversation has no view under goes nowhere, which its line says.
+ */
+function addView(draft: Draft, event: ViewEvent, key: number) {
+    const id = event.id ?? null;
+    const known = id === null ? undefined : draft.views.get(id);
+    if (id !== null && known !== undefined) {
+        updateView(draft, known, id, event, key);
+        return;
+    }
+    const title = event.title ?? null;
+    const data = event.data ?? null;
+    if (event.html.trim() !== "") {
+        const dataKey = data === null ? null : key;
+        const shown: ViewShown = { html: event.html, title, data, dataKey };
+        const view: ViewItem = { kind: "view", key, id, ...shown };
+        if (id !== null) {
+            draft.views.set(id, { item: view, states: [{ key, shown }] });
+        }
+        draft.items.push(view);
+    } else if (id !== null && data !== null) {
+        draft.items.push({ kind: "view_updated", key, id, title, of: null });
+    }
+}
+
+/**
+ * Updates the view shown under `id` where it is, so that it keeps its key and its frame, and
+ * keeps what it shows now for a rewind to come back to: new HTML replaces its own and starts
+ * from the data that came with it, if any; data alone is handed to it. The line where the
+ * update came points at it.
+ */
+function updateView(draft: Draft, kept: KeptView, id: string, event: ViewEvent, key: number) {
+    const view = kept.item;
+    const data = event.data ?? null;
+    if (event.html.trim() !== "") {
+        view.html = event.html;
+        view.data = data;
+        view.dataKey = data === null ? null : key;
+    } else if (data !== null) {
+        view.data = data;
+        view.dataKey = key;
+    } else {
+        return;
+    }
+    view.title = event.title ?? view.title;
+    const { html, title, dataKey } = view;
+    kept.states.push({ key, shown: { html, title, data: view.data, dataKey } });
+    draft.items.push({ kind: "view_updated", key, id, title, of: view.key });
+}
+
+/**
+ * What the line where the agent updated a view says, by the view's title or else its id; or
+ * that the agent sent data to a view this conversation does not have.
+ */
+export function viewUpdatedSaid(
+    item: Extract<Item, { kind: "view_updated" }>,
+    words: Words,
+): string {
+    const name = item.title ?? item.id;
+    if (item.of === null) {
+        return `The ${words.terms.agent} sent data to a view this conversation does not have: ${name}`;
+    }
+    return `Updated the view: ${name}`;
+}
+
 /** The images a run of calls returned, in the order they came. */
 export function imagesOf(calls: readonly ToolItem[]): string[] {
     return calls.flatMap((call) => call.result?.images ?? []);
@@ -990,10 +1134,18 @@ export function activity(events: AgentEvent[]): string {
     if (running?.type !== "tool_use") {
         return "Thinking";
     }
+    if (sendsViewData(running.name, running.input)) {
+        return "Updating a view";
+    }
     if (shownHtml(running.name, running.input) !== "") {
         return "Showing a view";
     }
     return running.name === PLAN_TOOL ? "Presenting its plan" : `Running ${running.name}`;
+}
+
+/** Whether a call of Swarmed's tool only sends data to a view it showed before, under its id. */
+function sendsViewData(name: string, input: unknown): boolean {
+    return isShowHtmlTool(name) && viewIdOf(input) !== null && htmlOf(input).trim() === "";
 }
 
 /**

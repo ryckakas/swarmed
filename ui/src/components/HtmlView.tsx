@@ -1,15 +1,22 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import {
+    afterLoad,
+    type BuiltView,
+    type DataMessage,
+    dataGoesToShown,
     type FrameSize,
     holdsBack,
     INITIAL_FRAME,
+    type MeasureMessage,
     needsNetwork,
     nextFrameSize,
     requestedHeight,
     requestedLink,
     type ViewTheme,
     viewDocument,
+    viewHeading,
+    withBuilt,
 } from "../htmlview";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -43,6 +50,8 @@ interface Heard {
     /** The address the view asks for, until the user has opened or dismissed it. */
     asked: string | null;
     settle: () => void;
+    /** Starts sizing anew, from the height the frame has, for a new document in it. */
+    resize: () => void;
 }
 
 /** Hears what a view tells its host. */
@@ -70,24 +79,22 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
         window.addEventListener("message", onMessage);
         return () => window.removeEventListener("message", onMessage);
     }, [frame]);
-    return { size, asked, settle: () => setAsked(null) };
+    return {
+        size,
+        asked,
+        settle: () => setAsked(null),
+        resize: () => setSize((current) => ({ ...INITIAL_FRAME, height: current.height })),
+    };
 }
 
 /**
- * HTML an agent wrote, in a frame that can run its scripts and reach nothing else: it is loaded
- * from an origin of its own and sandboxed, so it cannot call the app, read the page around it,
- * open windows, submit forms or use the network.
+ * The documents a view's frames load: the one shown first, then a newer one, if any, loading
+ * out of sight until it can take its place, so that the view never goes blank between the two
+ * (`withBuilt`, `afterLoad`). Built again when the HTML, the theme or the text size changes.
  */
-export function HtmlView({ html, label }: { html: string; label?: string }) {
-    const words = useWords();
-    const holder = useRef<HTMLDivElement>(null);
-    const frame = useRef<HTMLIFrameElement>(null);
+function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string) {
     const settings = useStore((state) => state.settings);
-    // The document as shown, and the address the frame loads it from.
-    const [shown, setShown] = useState<{ document: string; address: string } | null>(null);
-    const [source, setSource] = useState(false);
-    const [folded, setFolded] = useState(false);
-
+    const [frames, setFrames] = useState<BuiltView[]>([]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: built again when the theme or text size changes
     useEffect(() => {
         const element = holder.current;
@@ -95,30 +102,138 @@ export function HtmlView({ html, label }: { html: string; label?: string }) {
             return;
         }
         let current = true;
-        const document = viewDocument(html, currentTheme(element));
-        api.viewUrl(document)
-            .then((address) => current && setShown({ document, address }))
+        const add = (address: string) =>
+            setFrames((built) => withBuilt(built, { html, address, loaded: false }));
+        api.viewUrl(viewDocument(html, currentTheme(element)))
+            .then((address) => current && add(address))
             .catch(useStore.getState().report);
         return () => {
             current = false;
         };
     }, [html, settings?.theme, settings?.text_scale]);
+    const loaded = (address: string) => setFrames((built) => afterLoad(built, address));
+    return { frames, loaded };
+}
 
-    const { size, asked, settle } = useViewMessages(frame);
+/** Hands a view the data the agent last sent it, if it was sent any. */
+function postData(frame: HTMLIFrameElement | null, data: unknown, dataKey: number | null) {
+    if (dataKey !== null) {
+        const message: DataMessage = { swarmedViewData: data };
+        frame?.contentWindow?.postMessage(message, "*");
+    }
+}
 
-    // A view the frame no longer follows has to scroll inside it, or its end could not be reached.
-    const heldBack = holdsBack(size, MAX_HEIGHT);
+/** What the host tells the view shown, and when. */
+interface Told {
+    shown: BuiltView | undefined;
+    html: string;
+    data: unknown;
+    dataKey: number | null;
+    /** Whether the frame no longer follows the view's height. */
+    heldBack: boolean;
+}
+
+/**
+ * Tells the view shown what it needs as that changes: to scroll inside its frame once the frame
+ * no longer follows it, the data as it is sent, and its height again when it took another's
+ * place.
+ */
+function useTellView(frame: RefObject<HTMLIFrameElement | null>, told: Told) {
+    const { shown, html, data, dataKey, heldBack } = told;
+    const address = shown?.address;
+    // A view the frame no longer follows has to scroll inside it, or its end could not be
+    // reached; so does a newer document that takes its place, held back as it still is.
     useEffect(() => {
-        if (heldBack) {
+        if (heldBack && address !== undefined) {
             frame.current?.contentWindow?.postMessage({ swarmedViewScrolls: true }, "*");
         }
-    }, [heldBack]);
+    }, [frame, heldBack, address]);
 
-    const openInBrowser = () => {
-        if (shown) {
-            api.viewOpen(shown.document).catch(useStore.getState().report);
+    // Each update of the data is handed to the view shown as it comes, without loading it again
+    // (`dataGoesToShown`); a frame is handed it as it loads.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: posted when the data changes; a frame is handed it as it loads
+    useEffect(() => {
+        if (dataGoesToShown(shown, html)) {
+            postData(frame.current, data, dataKey);
         }
+    }, [data, dataKey]);
+
+    // A document that loaded out of sight said its height while nobody listened: it is asked
+    // again once it is the one shown. A first one has not loaded yet, and says it when it has.
+    useEffect(() => {
+        if (address !== undefined) {
+            const message: MeasureMessage = { swarmedViewMeasure: true };
+            frame.current?.contentWindow?.postMessage(message, "*");
+        }
+    }, [frame, address]);
+}
+
+/**
+ * Opens a copy of a view in the user's browser. It has no host there to send it data, so it is
+ * built with the data last sent written in.
+ */
+function openInBrowser(
+    holder: HTMLElement | null,
+    html: string,
+    data: unknown,
+    dataKey: number | null,
+) {
+    if (holder) {
+        const sent = dataKey === null ? undefined : { sent: data };
+        api.viewOpen(viewDocument(html, currentTheme(holder), sent)).catch(
+            useStore.getState().report,
+        );
+    }
+}
+
+/** What a view is drawn from besides its HTML: its heading, and the data the agent sent it. */
+interface ViewProps {
+    html: string;
+    /** What its head says, in place of the default words. */
+    label?: string;
+    /** The heading the agent gave it, which its head says unless `label` is given. */
+    title?: string | null;
+    /** The data the agent last sent it, handed to its script (`swarmed.onData`). */
+    data?: unknown;
+    /** The key of the event that last set `data`; `null` while none was sent. */
+    dataKey?: number | null;
+}
+
+/**
+ * HTML an agent wrote, in a frame that can run its scripts and reach nothing else: it is loaded
+ * from an origin of its own and sandboxed, so it cannot call the app, read the page around it,
+ * open windows, submit forms or use the network. The data the agent sends it is posted into it,
+ * where its script redraws it; new HTML loads beside the frame shown and takes its place once
+ * it has loaded, keeping its height until the new one says its own.
+ */
+export function HtmlView(props: ViewProps) {
+    const { html, label, title = null, data = null, dataKey = null } = props;
+    const words = useWords();
+    const holder = useRef<HTMLDivElement>(null);
+    const frame = useRef<HTMLIFrameElement>(null);
+    const { frames, loaded } = useBuilt(holder, html);
+    const [shown] = frames;
+    const [source, setSource] = useState(false);
+    const [folded, setFolded] = useState(false);
+    const { size, asked, settle, resize } = useViewMessages(frame);
+
+    const heldBack = holdsBack(size, MAX_HEIGHT);
+    const address = shown?.address;
+    useTellView(frame, { shown, html, data, dataKey, heldBack });
+
+    // Every document is handed the data as it loads; a newer one then takes the shown one's
+    // place, sized anew from the height the view has.
+    const onLoad = (built: BuiltView, element: HTMLIFrameElement) => {
+        postData(element, data, dataKey);
+        if (built.address !== address) {
+            resize();
+        } else if (heldBack) {
+            element.contentWindow?.postMessage({ swarmedViewScrolls: true }, "*");
+        }
+        loaded(built.address);
     };
+
+    const heading = viewHeading(label, title, words.terms.agent);
 
     return (
         <div className="html-view" ref={holder}>
@@ -132,9 +247,13 @@ export function HtmlView({ html, label }: { html: string; label?: string }) {
                     <svg className="fold-chevron" viewBox="0 0 10 10" aria-hidden="true">
                         <path d="M3.5 1.5 7 5 3.5 8.5" />
                     </svg>
-                    {label ?? `View from the ${words.terms.agent}, sandboxed`}
+                    <span className="html-view-name">{heading}</span>
                 </button>
-                <button type="button" className="changes-refresh" onClick={openInBrowser}>
+                <button
+                    type="button"
+                    className="changes-refresh"
+                    onClick={() => openInBrowser(holder.current, html, data, dataKey)}
+                >
                     Open in browser
                 </button>
                 <button
@@ -148,13 +267,71 @@ export function HtmlView({ html, label }: { html: string; label?: string }) {
                     {source ? "Show the view" : "Show the source"}
                 </button>
             </div>
-            {!folded && needsNetwork(html) && (
+            {!folded && <ViewNotes html={html} asked={asked} settle={settle} />}
+            {!folded && source && <ViewSource html={html} data={data} dataKey={dataKey} />}
+            {/* Kept while folded or while the source shows, so a view the user has worked in is as
+                they left it. A frame keeps its place in the list from loading to being shown: one
+                moved would load again. */}
+            {frames.map((built) => (
+                <ViewFrame
+                    key={built.address}
+                    address={built.address}
+                    shown={built.address === address}
+                    frame={frame}
+                    title={heading}
+                    hidden={folded || source}
+                    height={size.height}
+                    onLoad={(element) => onLoad(built, element)}
+                />
+            ))}
+        </div>
+    );
+}
+
+/**
+ * One of a view's frames: the one shown, held by `frame`, or a newer one loading out of sight,
+ * laid over it at its width so that it lays itself out as it will be shown, and taking no room.
+ */
+function ViewFrame(props: {
+    address: string;
+    shown: boolean;
+    frame: RefObject<HTMLIFrameElement | null>;
+    title: string;
+    /** Whether the view shown is folded away or its source shows instead. */
+    hidden: boolean;
+    height: number;
+    onLoad: (element: HTMLIFrameElement) => void;
+}) {
+    const { address, shown, frame, title, hidden, height, onLoad } = props;
+    return (
+        <iframe
+            ref={shown ? frame : undefined}
+            className={shown ? "html-view-frame" : "html-view-frame html-view-next"}
+            title={title}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            src={address}
+            hidden={shown && hidden}
+            aria-hidden={shown ? undefined : true}
+            tabIndex={shown ? undefined : -1}
+            style={{ height }}
+            onLoad={(event) => onLoad(event.currentTarget)}
+        />
+    );
+}
+
+/** What a view asks for that it cannot have: files from the network, or a link opened. */
+function ViewNotes(props: { html: string; asked: string | null; settle: () => void }) {
+    const { html, asked, settle } = props;
+    return (
+        <>
+            {needsNetwork(html) && (
                 <p className="html-view-note">
                     This view asks for files from the network, which views cannot reach. Parts of it
                     may be missing.
                 </p>
             )}
-            {!folded && asked !== null && (
+            {asked !== null && (
                 <p className="html-view-note">
                     This view asks to open <code>{asked}</code>{" "}
                     <button
@@ -172,21 +349,23 @@ export function HtmlView({ html, label }: { html: string; label?: string }) {
                     </button>
                 </p>
             )}
-            {!folded && source && <pre className="tool-body">{html}</pre>}
-            {/* Kept while folded, so a view the user has worked in is as they left it. */}
-            {!source && shown && (
-                <iframe
-                    ref={frame}
-                    className="html-view-frame"
-                    title={`View from the ${words.terms.agent}`}
-                    sandbox="allow-scripts"
-                    referrerPolicy="no-referrer"
-                    src={shown.address}
-                    hidden={folded}
-                    style={{ height: size.height }}
-                />
+        </>
+    );
+}
+
+/** A view's HTML as written, and the data the agent last sent it, if it sent any. */
+function ViewSource(props: { html: string; data: unknown; dataKey: number | null }) {
+    const { html, data, dataKey } = props;
+    return (
+        <>
+            <pre className="tool-body">{html}</pre>
+            {dataKey !== null && (
+                <>
+                    <p className="html-view-caption">The data last sent to it</p>
+                    <pre className="tool-body">{JSON.stringify(data, null, 2)}</pre>
+                </>
             )}
-        </div>
+        </>
     );
 }
 

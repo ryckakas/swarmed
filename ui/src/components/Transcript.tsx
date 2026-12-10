@@ -33,6 +33,7 @@ import {
     shownTools,
     summarize,
     toItems,
+    viewUpdatedSaid,
 } from "../transcript";
 import { findSession, findSessionHome } from "../tree";
 import { formatDuration } from "../turns";
@@ -345,7 +346,16 @@ function ItemView(props: ItemProps) {
         case "peer":
             return <PeerSaid item={item} place={place} />;
         case "view":
-            return <HtmlView html={item.html} />;
+            return (
+                <HtmlView
+                    html={item.html}
+                    title={item.title}
+                    data={item.data}
+                    dataKey={item.dataKey}
+                />
+            );
+        case "view_updated":
+            return <ViewUpdated item={item} folded={folded} />;
         case "app":
             return <McpAppView item={item} sessionId={sessionId} />;
         case "screen":
@@ -505,6 +515,39 @@ function PeerSaid({ item, place }: { item: Extract<Item, { kind: "peer" }>; plac
                 <Markdown text={item.text} />
             </MessageFold>
         </div>
+    );
+}
+
+/**
+ * Where the agent updated a view it showed earlier, which changed where it is: the line says so,
+ * with the way to the view. One in a part a rewind took back offers nothing.
+ */
+function ViewUpdated(props: { item: Extract<Item, { kind: "view_updated" }>; folded: boolean }) {
+    const { item, folded } = props;
+    const words = useWords();
+    const { of } = item;
+    const show = (button: HTMLElement) => {
+        const view = button
+            .closest(".transcript")
+            ?.querySelector(`:scope > ol > li[data-key="${of}"]`);
+        view?.scrollIntoView({ block: "start" });
+    };
+    return (
+        <p className="asked view-updated">
+            {viewUpdatedSaid(item, words)}
+            {of !== null && !folded && (
+                <>
+                    {" "}
+                    <button
+                        type="button"
+                        className="link-button"
+                        onClick={(event) => show(event.currentTarget)}
+                    >
+                        Show
+                    </button>
+                </>
+            )}
+        </p>
     );
 }
 

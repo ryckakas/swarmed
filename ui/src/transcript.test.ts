@@ -25,6 +25,7 @@ import {
     summarize,
     toItems,
     toolRunSummary,
+    viewUpdatedSaid,
     withFiles,
 } from "./transcript";
 import { wordsFor } from "./wording";
@@ -419,6 +420,215 @@ describe("views handed over by the tool", () => {
     it("are not needed for a conversation recorded before they existed", () => {
         const items = toItems([call("mcp__swarmed__show_html", { html: "<p>old</p>" }), result]);
         expect(items.map((item) => item.kind)).toEqual(["tool"]);
+    });
+});
+
+describe("views kept up to date under an id", () => {
+    const show = (id: string, input: Record<string, unknown>): AgentEvent => ({
+        type: "tool_use",
+        id,
+        name: "mcp__swarmed__show_html",
+        input,
+    });
+    const done = (id: string, isError = false): AgentEvent => ({
+        type: "tool_result",
+        tool_use_id: id,
+        content: isError ? "refused" : "ok",
+        is_error: isError,
+    });
+    const shown: AgentEvent = {
+        type: "view",
+        html: "<p>3 errors</p>",
+        id: "sentry",
+        title: "Sentry errors",
+    };
+    const sent = (data: unknown, id = "sentry"): AgentEvent => ({
+        type: "view",
+        html: "",
+        id,
+        data,
+    });
+    const views = (items: Item[]) => items.flatMap((item) => (item.kind === "view" ? [item] : []));
+    const updates = (items: Item[]) =>
+        items.flatMap((item) => (item.kind === "view_updated" ? [item] : []));
+
+    it("are replaced where they were shown, keeping their key, by new HTML under the id", () => {
+        const replaced: AgentEvent = { type: "view", html: "<p>5 errors</p>", id: "sentry" };
+        const items = toItems([shown, { type: "text", text: "Later." }, replaced]);
+        expect(items.map((item) => item.kind)).toEqual(["view", "text", "view_updated"]);
+        expect(views(items)).toEqual([
+            {
+                kind: "view",
+                key: 0,
+                html: "<p>5 errors</p>",
+                id: "sentry",
+                title: "Sentry errors",
+                data: null,
+                dataKey: null,
+            },
+        ]);
+        expect(updates(items)).toEqual([
+            { kind: "view_updated", key: 2, id: "sentry", title: "Sentry errors", of: 0 },
+        ]);
+    });
+
+    it("are handed data alone without their HTML changing, and new HTML starts it again", () => {
+        const items = toItems([shown, sent({ errors: 4 }), sent({ errors: 6 })]);
+        expect(views(items)).toMatchObject([
+            { key: 0, html: "<p>3 errors</p>", data: { errors: 6 }, dataKey: 2 },
+        ]);
+        expect(updates(items).map((update) => update.of)).toEqual([0, 0]);
+        const again = toItems([
+            shown,
+            sent({ errors: 4 }),
+            { type: "view", html: "<p>new</p>", id: "sentry", title: "Errors", data: { n: 1 } },
+        ]);
+        expect(views(again)).toMatchObject([
+            { key: 0, html: "<p>new</p>", title: "Errors", data: { n: 1 }, dataKey: 2 },
+        ]);
+        const plain = toItems([
+            shown,
+            sent({ errors: 4 }),
+            { type: "view", html: "<p>x</p>", id: "sentry" },
+        ]);
+        expect(views(plain)).toMatchObject([{ data: null, dataKey: null }]);
+    });
+
+    it("say where each update came, by the view's title or else its id", () => {
+        const [update] = updates(toItems([shown, sent(1)]));
+        if (!update) {
+            throw new Error("no update line");
+        }
+        expect(viewUpdatedSaid(update, wordsFor("plain"))).toBe("Updated the view: Sentry errors");
+        const bare = { ...update, title: null };
+        expect(viewUpdatedSaid(bare, wordsFor("plain"))).toBe("Updated the view: sentry");
+    });
+
+    it("are new views when shown under an id this conversation has none under", () => {
+        const items = toItems([shown, { type: "view", html: "<p>logs</p>", id: "loki" }]);
+        expect(views(items).map((view) => [view.key, view.id])).toEqual([
+            [0, "sentry"],
+            [1, "loki"],
+        ]);
+        expect(updates(items)).toEqual([]);
+    });
+
+    it("say so when data is sent to an id no view is shown under, and go nowhere", () => {
+        const items = toItems([sent({ errors: 1 }, "grafana")]);
+        expect(items).toEqual([
+            { kind: "view_updated", key: 0, id: "grafana", title: null, of: null },
+        ]);
+        const [update] = updates(items);
+        expect(update && viewUpdatedSaid(update, wordsFor("plain"))).toBe(
+            "The agent sent data to a view this conversation does not have: grafana",
+        );
+    });
+
+    it("are forgotten once a rewind took them back, so the id shows a new view after", () => {
+        const user = (text: string): AgentEvent => ({ type: "user_message", text });
+        const rewound: AgentEvent = { type: "rewound", to: 1, files: false };
+        const items = toItems([
+            user("one"),
+            user("two"),
+            shown,
+            rewound,
+            sent({ errors: 1 }),
+            { type: "view", html: "<p>again</p>", id: "sentry" },
+        ]);
+        expect(items.map((item) => item.kind)).toEqual(["user", "rewound", "view_updated", "view"]);
+        expect(updates(items)).toMatchObject([{ of: null }]);
+        expect(views(items)).toMatchObject([{ key: 5, html: "<p>again</p>" }]);
+        const line = items[1];
+        expect(line?.kind === "rewound" && line.dropped.map((item) => item.kind)).toEqual([
+            "user",
+            "view",
+        ]);
+    });
+
+    it("go back to what they showed before a rewind that took their updates back", () => {
+        const user = (text: string): AgentEvent => ({ type: "user_message", text });
+        const before: AgentEvent = { ...shown, data: { errors: 3 } };
+        const replaced: AgentEvent = {
+            type: "view",
+            html: "<p>by release</p>",
+            id: "sentry",
+            title: "By release",
+            data: { releases: 2 },
+        };
+        const events = [user("one"), before, user("two"), replaced, sent({ releases: 4 })];
+        const rewound: AgentEvent = { type: "rewound", to: 1, files: false };
+        const items = toItems([...events, rewound, sent({ errors: 7 })]);
+        expect(items.map((item) => item.kind)).toEqual(["user", "view", "rewound", "view_updated"]);
+        expect(views(items)).toEqual([
+            {
+                kind: "view",
+                key: 1,
+                html: "<p>3 errors</p>",
+                id: "sentry",
+                title: "Sentry errors",
+                data: { errors: 7 },
+                dataKey: 6,
+            },
+        ]);
+        expect(updates(items)).toEqual([
+            { kind: "view_updated", key: 6, id: "sentry", title: "Sentry errors", of: 1 },
+        ]);
+        // Without a later update, it shows again the data it had before.
+        expect(views(toItems([...events, rewound]))).toMatchObject([
+            { html: "<p>3 errors</p>", title: "Sentry errors", data: { errors: 3 }, dataKey: 1 },
+        ]);
+    });
+
+    it("stand for every call that showed or updated them, but not for one that failed", () => {
+        const items = toItems([
+            show("a", { id: "sentry", html: "<p>3 errors</p>", title: "Sentry errors" }),
+            done("a"),
+            shown,
+            show("b", { id: "sentry", data: { errors: 4 } }),
+            done("b"),
+            sent({ errors: 4 }),
+            show("c", { id: "sentry", data: "not this" }),
+            done("c", true),
+        ]);
+        expect(items.map((item) => item.kind)).toEqual(["view", "view_updated", "tool"]);
+        expect(items[2]).toMatchObject({ kind: "tool", id: "c" });
+    });
+
+    it("leave views shown without an id, and conversations from before, as they were", () => {
+        const items = toItems([
+            { type: "view", html: "<p>one</p>" },
+            { type: "view", html: "<p>two</p>" },
+        ]);
+        expect(views(items)).toEqual([
+            {
+                kind: "view",
+                key: 0,
+                html: "<p>one</p>",
+                id: null,
+                title: null,
+                data: null,
+                dataKey: null,
+            },
+            {
+                kind: "view",
+                key: 1,
+                html: "<p>two</p>",
+                id: null,
+                title: null,
+                data: null,
+                dataKey: null,
+            },
+        ]);
+    });
+
+    it("are being updated while a call sends a view data alone", () => {
+        const said: AgentEvent = { type: "user_message", text: "refresh" };
+        expect(activity([said, show("d", { id: "sentry", data: { errors: 1 } })])).toBe(
+            "Updating a view",
+        );
+        expect(activity([said, show("e", { id: "sentry", html: "<p>x</p>" })])).toBe(
+            "Showing a view",
+        );
     });
 });
 

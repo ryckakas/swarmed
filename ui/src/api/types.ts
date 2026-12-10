@@ -2120,8 +2120,13 @@ export type AgentEvent =
       }
     /** The files a rewind took back were put back as they were before it. */
     | { type: "files_put_back"; to: number }
-    /** HTML the agent showed through Swarmed's own tool, handed over by the tool itself. */
-    | { type: "view"; html: string }
+    /**
+     * HTML the agent showed through Swarmed's own tool, handed over by the tool itself. One shown
+     * with an `id` is updated by the next with that `id`: its `html` replaces the view in place,
+     * or, `html` empty, its `data` is handed to the view's script (`swarmed.onData`). `title` is
+     * the view's heading. Events from before have none of the three.
+     */
+    | { type: "view"; html: string; id?: string | null; title?: string | null; data?: unknown }
     /**
      * The app an MCP server attached to the tool of a call (MCP Apps), read once the call had
      * its result: kept in the session's own folder, `document`, or not kept, `note` saying why.

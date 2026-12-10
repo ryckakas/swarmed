@@ -194,6 +194,9 @@ async fn a_view_handed_to_the_tool_is_shown_when_the_call_returns() {
         .collect();
     let chart = AgentEvent::View {
         html: "<p>chart</p>".into(),
+        id: None,
+        title: None,
+        data: None,
     };
     assert_eq!(views, [&chart]);
     // It is part of the conversation, and it is handed over once.
@@ -203,6 +206,44 @@ async fn a_view_handed_to_the_tool_is_shown_when_the_call_returns() {
             .contains(&chart)
     );
     assert!(!spool.join("1-view.html").exists());
+}
+
+#[tokio::test]
+async fn a_view_update_handed_to_the_tool_is_shown_with_its_id_and_data() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    let session = started_session(&core);
+    let spool = fx.paths.view_spool(session.id);
+
+    // The tool server leaves an update for the view `sentry` as JSON, with no HTML: only the
+    // data the view redraws itself from.
+    core.session_send(session.id, "run: ls").expect("sends");
+    let (request_id, _) = permission_request(&mut bus).await;
+    std::fs::create_dir_all(&spool).expect("dir");
+    let left = serde_json::json!({
+        "html": "", "id": "sentry", "title": "Sentry errors", "data": { "errors": 3 },
+    });
+    std::fs::write(spool.join("1-update.json"), left.to_string()).expect("writes");
+    core.session_allow(session.id, &request_id).expect("sends");
+    let events = turn(&mut bus, session.id).await;
+    let views: Vec<&AgentEvent> = events
+        .iter()
+        .filter(|event| matches!(event, AgentEvent::View { .. }))
+        .collect();
+    let update = AgentEvent::View {
+        html: String::new(),
+        id: Some("sentry".into()),
+        title: Some("Sentry errors".into()),
+        data: Some(serde_json::json!({ "errors": 3 })),
+    };
+    assert_eq!(views, [&update]);
+    assert!(
+        core.session_events(session.id)
+            .expect("reads")
+            .contains(&update)
+    );
+    assert!(!spool.join("1-update.json").exists());
 }
 
 #[tokio::test]

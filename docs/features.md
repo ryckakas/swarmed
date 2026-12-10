@@ -129,7 +129,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 ## Answers you can see
 
 - **HTML in the conversation.** An agent can answer with a chart, a table or a mock-up, shown in
-  a sandbox with no way out to the app or the network. See [HTML views](architecture.md#html-views).
+  a sandbox with no way out to the app or the network. A view the agent keeps up to date, such as
+  a dashboard of errors or logs, changes in place when the agent refreshes it, and a line where it
+  was refreshed takes you to it. See [HTML views](architecture.md#html-views).
 - **Apps from MCP servers.** Apps that MCP servers attach to their tools show under the call,
   sandboxed the same way. See
   [Apps MCP servers attach to their tools](coding-agents.md#apps-mcp-servers-attach-to-their-tools).

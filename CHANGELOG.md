@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can keep a view up to date.** An agent that shows HTML in the conversation can give
+  the view a name and refresh it later, when you ask or on a schedule: a Sentry or Loki
+  dashboard, a build's progress. The view changes in place, where it was first shown, instead of
+  a new copy piling up, and a line where it was refreshed takes you to it. When the agent sends
+  only new data, the view redraws itself without reloading, so a sort or a filter you set in it
+  stays. Views an agent writes into its reply as `html-view` blocks are not updated.
+
 ## [0.4.25] - 2026-12-09
 
 ### Added
