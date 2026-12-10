@@ -151,7 +151,10 @@ import type {
 // (`mockApps.ts`), `artifact` publishes a page as a claude.ai artifact (again: the same one,
 // at its link) and `artifact read` reads another, which the header offers to open
 // (`mockArtifacts.ts`), and `browse` opens the task's browser with `show_browser` and acts in
-// its own tab there, which the pane goes to. In plan mode it
+// its own tab there, which the pane goes to, and `live` shows a view of errors under an id with
+// `show_html`, then sends it new data alone three times, a second or so apart, which the view
+// redraws in place, keeping its sort and filter, with a line where each update came
+// (`LIVE_VIEW`). In plan mode it
 // presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
@@ -336,6 +339,83 @@ function draw(by) {
 document.querySelectorAll(".pick button").forEach((b) => (b.onclick = () => draw(b.dataset.by)));
 draw("net");
 </script>`;
+
+// `live` shows this view under `LIVE_ID`, and keeps it up to date by sending it data alone, which
+// it redraws through `swarmed.onData` without loading again: its sort and filter, the reader's,
+// stay as they were set. It shows when the data is from.
+const LIVE_VIEW = `<style>
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+    margin-bottom: 8px; }
+.top input { border: 1px solid var(--line); border-radius: 6px; background: none;
+    padding: 2px 8px; }
+.at { color: var(--muted); font-size: 0.85em; }
+th { cursor: pointer; user-select: none; }
+th.on::after { content: " ↓"; color: var(--accent); }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<div class="top">
+  <input id="filter" placeholder="Filter the issues">
+  <span class="at" id="at">Waiting for data…</span>
+</div>
+<table>
+  <thead><tr><th data-by="issue">Issue</th><th class="n" data-by="count">Events</th><th class="n" data-by="users">Users</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+let issues = [];
+let by = "count";
+const rows = document.getElementById("rows");
+const filter = document.getElementById("filter");
+function cell(text, number) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (number) td.className = "n";
+  return td;
+}
+function draw() {
+  const word = filter.value.toLowerCase();
+  const shown = issues.filter((one) => one.issue.toLowerCase().includes(word));
+  shown.sort((a, b) => (by === "issue" ? a.issue.localeCompare(b.issue) : b[by] - a[by]));
+  rows.replaceChildren(...shown.map((one) => {
+    const tr = document.createElement("tr");
+    tr.append(cell(one.issue), cell(one.count, true), cell(one.users, true));
+    return tr;
+  }));
+  document.querySelectorAll("th").forEach((th) => th.classList.toggle("on", th.dataset.by === by));
+}
+document.querySelectorAll("th").forEach((th) => (th.onclick = () => { by = th.dataset.by; draw(); }));
+filter.oninput = draw;
+swarmed.onData((data) => {
+  issues = data.issues;
+  document.getElementById("at").textContent = "As of " + data.at;
+  draw();
+});
+draw();
+</script>`;
+
+/** The id `live` shows its view under, and updates it by. */
+const LIVE_ID = "errors";
+
+/**
+ * What `live` sends its view in round `round`, from 0: the errors so far, which grow each round
+ * and gain one from the second update on, and the time they were read.
+ */
+function liveErrors(round: number, at: Date) {
+    const issues = [
+        {
+            issue: "TypeError: Cannot read properties of undefined (reading 'total')",
+            count: 14 + 5 * round,
+            users: 9 + 2 * round,
+        },
+        { issue: "Invoice export timed out after 30s", count: 6 + round, users: 4 },
+        { issue: "404 on /api/customers/:id/notes", count: 3 + 3 * round, users: 2 + round },
+    ];
+    const since =
+        round >= 2
+            ? [{ issue: "Payment webhook signature mismatch", count: round - 1, users: 1 }]
+            : [];
+    return { at: at.toLocaleTimeString("en-GB"), issues: [...issues, ...since] };
+}
 
 // `ask` puts these questions to the user, `ask one` only the first.
 const SAMPLE_QUESTIONS = [
@@ -3541,6 +3621,7 @@ class MockAgent {
             artifact: () => this.useArtifact(id, "publish", done),
             "artifact read": () => this.useArtifact(id, "read", done),
             browse: () => this.browse(id, done),
+            live: () => this.showLive(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
@@ -3875,6 +3956,45 @@ class MockAgent {
             is_error = true;
         }
         this.publish(id, { type: "tool_result", tool_use_id: call, content, is_error }, "working");
+    }
+
+    /**
+     * Shows a view of errors under an id with Swarmed's tool, then keeps it up to date: three
+     * times, a second or so apart, it sends the view new data alone (`live`). The tool hands each
+     * over as the core records it, once its call returned.
+     */
+    private showLive(id: number, done: AgentEvent) {
+        const rounds = [0, 1, 2, 3];
+        for (const round of rounds) {
+            const step = 1 + 4 * round;
+            const data = liveErrors(round, new Date(Date.now() + PACE * step));
+            const view =
+                round === 0
+                    ? { id: LIVE_ID, title: "Errors in the last hour", html: LIVE_VIEW }
+                    : { id: LIVE_ID };
+            const call = `live-${this.nextId++}`;
+            const input = { ...view, data };
+            const name = "mcp__swarmed__show_html";
+            this.later(id, { type: "tool_use", id: call, name, input }, "working", step);
+            const content =
+                round === 0
+                    ? `Shown as the view ${LIVE_ID}. Do not repeat the HTML in your reply.`
+                    : `Sent to the view ${LIVE_ID}.`;
+            const result: AgentEvent = {
+                type: "tool_result",
+                tool_use_id: call,
+                content,
+                is_error: false,
+            };
+            this.later(id, result, "working", step + 1);
+            this.later(id, { type: "view", html: "", ...input }, "working", step + 1);
+        }
+        const first = "Here are the errors of the last hour. I will keep the view up to date.";
+        this.later(id, { type: "text", text: first }, "working", 3);
+        const last = "That is the latest: the payment webhook started failing a minute ago.";
+        const end = 1 + 4 * rounds.length;
+        this.later(id, { type: "text", text: last }, "working", end);
+        this.later(id, done, "idle", end + 1);
     }
 
     private showView(id: number, done: AgentEvent) {

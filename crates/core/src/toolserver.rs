@@ -2,13 +2,16 @@
 //! output.
 //!
 //! Each front end's executable becomes this server when started with [`TOOL_SERVER_ARG`], and
-//! every agent is given it under the name [`SERVER_NAME`]. [`SHOW_HTML`] does nothing here: its
-//! call is part of the conversation, which is where a front end finds the HTML and shows it. It
-//! exists because an agent asked for something visual goes looking for a tool, and should find
-//! one that puts the result in the conversation. [`SHOW_BROWSER`] beside it opens the task's
-//! browser for the user, for the same reason: an agent asked to look at a page should find the
-//! browser the user sees, not launch one. The rest are answered by the core, `start_task`
-//! among them: work that needs a branch of its own goes into a task of its own.
+//! every agent is given it under the name [`SERVER_NAME`]. [`SHOW_HTML`] leaves the view, with
+//! its `id`, `title` and `data`, in the session's spool, which the core records it from when
+//! the call's result arrives. It exists because an agent asked for something visual goes
+//! looking for a tool, and should find one that puts the result in the conversation. A view
+//! shown with an `id` can be kept up to date: shown again under that id, new HTML replaces it
+//! in place, and `data` alone is handed to its script, which redraws itself. [`SHOW_BROWSER`]
+//! beside it opens the task's browser for the user, for the same reason: an agent asked to
+//! look at a page should find the browser the user sees, not launch one. The rest are answered
+//! by the core, `start_task` among them: work that needs a branch of its own goes into a task
+//! of its own.
 //!
 //! Started with [`HOOK_ENV`] set, the same executable is instead one of an interactive helper's
 //! hooks (`helpers.rs`): it tells the core which hook ran, and nothing else of what the hook
@@ -19,15 +22,17 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::agent::Effort;
+use crate::agent::{AgentEvent, Effort};
 
 /// The argument that makes a front end's executable serve the tools instead of starting up.
 pub const TOOL_SERVER_ARG: &str = "tool-server";
 /// The name the server is given to agents under.
 pub const SERVER_NAME: &str = "swarmed";
-/// The tool that shows HTML to the user in the conversation. Its input has the HTML as `html`.
+/// The tool that shows HTML to the user in the conversation. Its input has the HTML as `html`,
+/// and an `id` for a view to keep up to date.
 pub const SHOW_HTML: &str = "show_html";
 /// The tool that opens the task's browser beside the conversation.
 ///
@@ -56,7 +61,16 @@ pub(crate) const HOOK_ENV: &str = "SWARMED_HOOK";
 /// core sets it to a folder of the session's own, so a view reaches the right conversation
 /// whichever way the agent came to call the tool: directly, from a script, or from a subagent.
 pub(crate) const VIEW_SPOOL_ENV: &str = "SWARMED_VIEW_SPOOL";
-const VIEW_EXTENSION: &str = "html";
+/// A view is left as a [`Spooled`] in JSON.
+const VIEW_EXTENSION: &str = "json";
+/// What an older tool server left a view as: its HTML alone. One can still be running for an
+/// agent started before an update, so these are still read.
+const OLD_VIEW_EXTENSION: &str = "html";
+/// The longest `id` a view may have.
+const MAX_VIEW_ID: usize = 64;
+/// The most characters of a view's title kept: it heads the view and every line that says the
+/// view was updated.
+const MAX_VIEW_TITLE: usize = 80;
 /// The environment variables that tell the server which session it serves, and where the core
 /// that session belongs to is listening.
 pub const SESSION_ENV: &str = "SWARMED_SESSION";
@@ -109,8 +123,12 @@ fn local_tools() -> Value {
             taking screenshots. Pass one self-contained document or fragment: inline CSS and \
             JavaScript only, no network (no CDN scripts, web fonts or remote images), data \
             embedded. The app's colours are available as the CSS variables --text, --muted, \
-            --background, --line and --accent. Writing the same HTML in your reply as a fenced \
-            code block with the language html-view does exactly the same, without a tool call.",
+            --background, --line and --accent. To keep a view up to date (a dashboard, a \
+            build's progress), give it an `id` and call again with that `id`: `html` replaces \
+            the view in place, `data` alone is handed to its script, which redraws in \
+            swarmed.onData(data => …) without reloading. Writing the HTML in your reply as a \
+            fenced code block with the language html-view shows it the same way, without a \
+            tool call, but cannot be updated.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -120,10 +138,20 @@ fn local_tools() -> Value {
                 },
                 "title": {
                     "type": "string",
-                    "description": "A few words saying what the view is.",
+                    "description": "A few words saying what the view is, shown as its heading.",
+                },
+                "id": {
+                    "type": "string",
+                    "description": "A name of your choosing for the view: 1 to 64 letters, \
+                        digits, - and _. Showing again under it updates that view in place.",
+                },
+                "data": {
+                    "type": "object",
+                    "description": "A JSON object handed to the view with this `id`, whose \
+                        script receives it in swarmed.onData. Alone, it updates the view \
+                        without reloading it.",
                 },
             },
-            "required": ["html"],
         },
     },
     show_browser_tool(),
@@ -561,21 +589,66 @@ fn cloud_tool() -> Value {
     })
 }
 
-/// Hands the HTML of a `show_html` call to the core, by leaving it as a file in `spool`. The
+/// A view as the tool server leaves it for the core: one JSON file each, read back into an
+/// [`AgentEvent::View`] with the same fields.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Spooled {
+    /// The document or fragment; empty for an update that only hands over `data`.
+    html: String,
+    /// The name the agent gave the view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    /// What the view is, in a few words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    /// What is handed to the view with `id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<Value>,
+}
+
+impl Spooled {
+    /// Whether it shows anything: HTML, or data for a view with an id.
+    fn shows_something(&self) -> bool {
+        !self.html.trim().is_empty() || (self.id.is_some() && self.data.is_some())
+    }
+
+    fn into_event(self) -> AgentEvent {
+        let html = if self.html.trim().is_empty() {
+            String::new()
+        } else {
+            self.html
+        };
+        AgentEvent::View {
+            html,
+            id: self.id,
+            title: self.title,
+            data: self.data,
+        }
+    }
+}
+
+/// A name for the next file left in a spool, which sorts after those this process left
+/// before it.
+fn spool_name() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    format!("{:020}-{}", now.as_nanos(), std::process::id())
+}
+
+/// Hands the view of a `show_html` call to the core, by leaving it as a file in `spool`. The
 /// core picks it up when the call's result arrives. Files are named so that they sort in the
 /// order they were written, and appear whole: written under another name, then renamed.
 ///
 /// The view comes from the tool, not from the call: agents call it directly, from a script or
 /// from a sub-agent, and the tool gets the HTML whichever way. Reading it out of the call's
 /// own shape (`shownHtml` in the UI) is only for conversations recorded before.
-fn deliver(spool: &Path, html: &str) -> std::io::Result<()> {
+fn deliver(spool: &Path, view: &Spooled) -> std::io::Result<()> {
     std::fs::create_dir_all(spool)?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let name = format!("{:020}-{}", now.as_nanos(), std::process::id());
+    let name = spool_name();
     let unfinished = spool.join(format!("{name}.part"));
-    std::fs::write(&unfinished, html)?;
+    std::fs::write(&unfinished, serde_json::to_vec(view)?)?;
     std::fs::rename(unfinished, spool.join(format!("{name}.{VIEW_EXTENSION}")))
 }
 
@@ -596,21 +669,102 @@ fn ask_core(link: &Link, tool: &str, arguments: &Value) -> std::io::Result<(Stri
     Ok((text.to_string(), !ok))
 }
 
-/// Shows a view: leaves its HTML for the core and says whether that worked. A call with no
-/// HTML in it shows nothing, and the agent is told so instead of that it was shown.
+/// Whether `id` may name a view: 1 to [`MAX_VIEW_ID`] letters, digits, `-` and `_`.
+fn is_view_id(id: &str) -> bool {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    (1..=MAX_VIEW_ID).contains(&id.len()) && id.chars().all(allowed)
+}
+
+/// The `id` a `show_html` call's `arguments` name a view by, if any, or why it cannot be one.
+fn asked_id(arguments: &Value) -> Result<Option<&str>, &'static str> {
+    match arguments.get("id") {
+        None | Some(Value::Null) => Ok(None),
+        Some(id) => id.as_str().filter(|id| is_view_id(id)).map(Some).ok_or(
+            "The `id` must be 1 to 64 letters, digits, `-` and `_`, such as `sentry-errors`, \
+             so nothing was shown. Call again with such an `id`.",
+        ),
+    }
+}
+
+/// The `data` a `show_html` call's `arguments` hand a view, if any: a JSON object, or why
+/// it is not one. A null is no data.
+fn asked_data(arguments: &Value) -> Result<Option<Value>, &'static str> {
+    match arguments.get("data") {
+        None | Some(Value::Null) => Ok(None),
+        Some(data) if data.is_object() => Ok(Some(data.clone())),
+        Some(_) => Err(
+            "`data` must be a JSON object, such as {\"errors\": 3}, so nothing was shown. Call \
+             again with the data in an object.",
+        ),
+    }
+}
+
+/// The title a `show_html` call's `arguments` give, trimmed and cut to [`MAX_VIEW_TITLE`]
+/// characters; none if it is blank.
+fn asked_title(arguments: &Value) -> Option<String> {
+    let title = arguments.get("title").and_then(Value::as_str)?.trim();
+    let cut: String = title.chars().take(MAX_VIEW_TITLE).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_string())
+}
+
+/// The view a `show_html` call's `arguments` ask for, or why nothing is shown.
+fn asked_view(arguments: &Value) -> Result<Spooled, &'static str> {
+    let id = asked_id(arguments)?;
+    let data = asked_data(arguments)?;
+    let html = arguments.get("html").and_then(Value::as_str);
+    let html = html.filter(|html| !html.trim().is_empty());
+    if html.is_none() && data.is_none() {
+        return Err(
+            "The `html` was empty, so nothing was shown. Call again with the HTML to show.",
+        );
+    }
+    if data.is_some() && id.is_none() {
+        return Err(
+            "`data` goes to the view with the same `id`, and no `id` was given, so nothing was \
+             shown. Call again with the `id` the view was shown with.",
+        );
+    }
+    Ok(Spooled {
+        html: html.unwrap_or_default().to_string(),
+        id: id.map(str::to_string),
+        title: asked_title(arguments),
+        data,
+    })
+}
+
+/// What the agent is told of a view that was handed over.
+fn shown(view: &Spooled) -> String {
+    match &view.id {
+        None => {
+            "Shown to the user in the conversation. Do not repeat the HTML in your reply.".into()
+        }
+        Some(id) if view.html.is_empty() => format!(
+            "Sent to the view `{id}`, whose script receives it in swarmed.onData. Only a view \
+             shown earlier under that id receives it. Do not repeat the data in your reply."
+        ),
+        Some(id) => format!(
+            "Shown to the user in the conversation as the view `{id}`: a view shown earlier \
+             under that id now shows this, in its place. Do not repeat the HTML in your reply."
+        ),
+    }
+}
+
+/// Shows a view: leaves it for the core and says whether that worked. A call with nothing to
+/// show, or data for no view, shows nothing, and the agent is told so instead of that it was
+/// shown.
 fn show_html(params: &Value, link: &Link) -> (String, bool) {
-    let html = params.pointer("/arguments/html").and_then(Value::as_str);
-    let Some(html) = html.filter(|html| !html.trim().is_empty()) else {
-        let empty = "The `html` was empty, so nothing was shown. Call again with the HTML to show.";
-        return (empty.to_string(), true);
+    let arguments = params.get("arguments").unwrap_or(&Value::Null);
+    let view = match asked_view(arguments) {
+        Ok(view) => view,
+        Err(refused) => return (refused.to_string(), true),
     };
     let delivered = link
         .spool
         .as_deref()
-        .is_none_or(|spool| deliver(spool, html).is_ok());
+        .is_none_or(|spool| deliver(spool, &view).is_ok());
     if delivered {
-        let shown = "Shown to the user in the conversation. Do not repeat the HTML in your reply.";
-        return (shown.to_string(), false);
+        return (shown(&view), false);
     }
     let lost = "The view could not be handed to Swarmed, so the user does not see it.";
     (lost.to_string(), true)
@@ -707,24 +861,46 @@ fn serve(input: impl BufRead, mut output: impl Write, link: &Link) -> std::io::R
     Ok(())
 }
 
-/// The views left in `spool` since it was last emptied, oldest first. Each is removed as it is
-/// read, so it is handed over once. One with nothing in it is no view, and is only removed.
-pub(crate) fn take_views(spool: &Path) -> Vec<String> {
+/// The views left in `spool` since it was last emptied, oldest first, as the
+/// [`AgentEvent::View`]s to record. Each is removed as it is read, so it is handed over once.
+/// One that shows nothing, or cannot be read, is no view, and is only removed.
+pub(crate) fn take_views(spool: &Path) -> Vec<AgentEvent> {
     let Ok(entries) = std::fs::read_dir(spool) else {
         return Vec::new();
     };
-    let finished = |path: &PathBuf| path.extension().is_some_and(|ext| ext == VIEW_EXTENSION);
+    let finished = |path: &PathBuf| {
+        let extension = path.extension();
+        extension.is_some_and(|ext| ext == VIEW_EXTENSION || ext == OLD_VIEW_EXTENSION)
+    };
     let mut files: Vec<PathBuf> = entries
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(finished)
         .collect();
     files.sort();
-    let take = |file: PathBuf| {
-        let html = std::fs::read_to_string(&file).ok();
-        std::fs::remove_file(&file).ok();
-        html.filter(|html| !html.trim().is_empty())
-    };
-    files.into_iter().filter_map(take).collect()
+    files
+        .iter()
+        .filter_map(|file| take_view(file))
+        .filter(Spooled::shows_something)
+        .map(Spooled::into_event)
+        .collect()
+}
+
+/// The view left in `file`, which is removed once read: a [`Spooled`] in JSON, or an older
+/// tool server's HTML alone.
+fn take_view(file: &Path) -> Option<Spooled> {
+    let text = std::fs::read_to_string(file).ok();
+    std::fs::remove_file(file).ok();
+    let text = text?;
+    if file
+        .extension()
+        .is_some_and(|ext| ext == OLD_VIEW_EXTENSION)
+    {
+        return Some(Spooled {
+            html: text,
+            ..Spooled::default()
+        });
+    }
+    serde_json::from_str(&text).ok()
 }
 
 #[cfg(test)]
@@ -764,10 +940,12 @@ mod tests {
         assert_eq!(said[0]["result"]["serverInfo"]["name"], SERVER_NAME);
         assert_eq!(said[1]["result"]["tools"][0]["name"], SHOW_HTML);
         assert_eq!(said[1]["result"]["tools"][1]["name"], SHOW_BROWSER);
-        assert_eq!(
-            said[1]["result"]["tools"][0]["inputSchema"]["required"],
-            json!(["html"])
-        );
+        // Nothing is required: an update may bring `data` alone, for a view's `id`.
+        let schema = &said[1]["result"]["tools"][0]["inputSchema"];
+        assert_eq!(schema.get("required"), None);
+        for property in ["html", "title", "id", "data"] {
+            assert!(schema["properties"].get(property).is_some(), "{property}");
+        }
         assert_eq!(said[2]["result"]["isError"], false);
         assert_eq!(said[3]["result"]["isError"], true);
         assert_eq!(
@@ -846,9 +1024,143 @@ mod tests {
 
         // A file still being written is not a view yet.
         std::fs::write(spool.join("0-1.part"), "<p>half").expect("writes");
-        assert_eq!(take_views(&spool), ["<p>first</p>", "<p>second</p>"]);
-        assert_eq!(take_views(&spool), Vec::<String>::new());
-        assert_eq!(take_views(&dir.path().join("none")), Vec::<String>::new());
+        assert_eq!(
+            take_views(&spool),
+            [plain("<p>first</p>"), plain("<p>second</p>")]
+        );
+        assert_eq!(take_views(&spool), Vec::<AgentEvent>::new());
+        assert_eq!(
+            take_views(&dir.path().join("none")),
+            Vec::<AgentEvent>::new()
+        );
+    }
+
+    /// A view as one shown without an `id` is recorded.
+    fn plain(html: &str) -> AgentEvent {
+        AgentEvent::View {
+            html: html.into(),
+            id: None,
+            title: None,
+            data: None,
+        }
+    }
+
+    /// What `show_html` answers to these arguments, handing views to `link`.
+    fn show(arguments: &Value, link: &Link) -> (String, bool) {
+        show_html(&json!({ "name": SHOW_HTML, "arguments": arguments }), link)
+    }
+
+    #[test]
+    fn a_view_with_an_id_reaches_the_core_with_its_title_and_data_in_order() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let spool = dir.path().join("spool");
+        let link = Link {
+            spool: Some(spool.clone()),
+            ..Link::default()
+        };
+        let shown = json!({ "html": "<p>errors</p>", "id": "sentry", "title": " Sentry errors " });
+        let (said, is_error) = show(&shown, &link);
+        assert!(!is_error);
+        assert!(said.contains("as the view `sentry`"), "{said}");
+        assert!(said.contains("Do not repeat the HTML"), "{said}");
+        // What an older tool server, still running for an agent started before an update,
+        // left between them is read in its place.
+        std::fs::write(
+            spool.join(format!("{}.{OLD_VIEW_EXTENSION}", spool_name())),
+            "<p>old</p>",
+        )
+        .expect("writes");
+        let update = json!({ "id": "sentry", "data": { "errors": 3, "at": "12:00" } });
+        let (said, is_error) = show(&update, &link);
+        assert!(!is_error);
+        assert!(said.starts_with("Sent to the view `sentry`"), "{said}");
+        // New HTML and the data it starts from, in one call.
+        let replaced = json!({ "html": "<p>v2</p>", "id": "sentry", "data": { "errors": 4 } });
+        let (said, is_error) = show(&replaced, &link);
+        assert!(!is_error);
+        assert!(said.contains("as the view `sentry`"), "{said}");
+
+        let sentry = |html: &str, title: Option<&str>, data: Option<Value>| AgentEvent::View {
+            html: html.into(),
+            id: Some("sentry".into()),
+            title: title.map(Into::into),
+            data,
+        };
+        assert_eq!(
+            take_views(&spool),
+            [
+                sentry("<p>errors</p>", Some("Sentry errors"), None),
+                plain("<p>old</p>"),
+                sentry("", None, Some(json!({ "errors": 3, "at": "12:00" }))),
+                sentry("<p>v2</p>", None, Some(json!({ "errors": 4 }))),
+            ]
+        );
+        assert_eq!(take_views(&spool), Vec::<AgentEvent>::new());
+    }
+
+    #[test]
+    fn a_long_title_is_cut_between_characters() {
+        let title = |given: &str| {
+            let arguments = json!({ "html": "<p>hi</p>", "title": given });
+            asked_view(&arguments).expect("shown").title
+        };
+        let long = "é".repeat(MAX_VIEW_TITLE + 10);
+        assert_eq!(title(&long), Some("é".repeat(MAX_VIEW_TITLE)));
+        // What the cut leaves at the end as space goes too.
+        let spaced = format!("{} next", "a".repeat(MAX_VIEW_TITLE - 1));
+        assert_eq!(title(&spaced), Some("a".repeat(MAX_VIEW_TITLE - 1)));
+        assert_eq!(title(" \n"), None);
+    }
+
+    #[test]
+    fn data_for_no_view_or_a_bad_id_is_refused_and_never_shown() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let spool = dir.path().join("spool");
+        let link = Link {
+            spool: Some(spool.clone()),
+            ..Link::default()
+        };
+        let no_id = [
+            json!({ "data": { "errors": 3 } }),
+            json!({ "html": "<p>hi</p>", "data": { "errors": 3 } }),
+            json!({ "id": null, "data": {} }),
+        ];
+        for arguments in no_id {
+            let (said, is_error) = show(&arguments, &link);
+            assert!(is_error, "{arguments}");
+            assert!(said.contains("no `id` was given"), "{said}");
+        }
+        // Data is an object, whatever else comes with it.
+        let not_objects = [json!([1, 2]), json!(0), json!("errors: 3"), json!(true)];
+        let calls = not_objects.into_iter().flat_map(|data| {
+            [
+                json!({ "id": "sentry", "data": data }),
+                json!({ "id": "sentry", "html": "<p>hi</p>", "data": data }),
+            ]
+        });
+        for arguments in calls {
+            let (said, is_error) = show(&arguments, &link);
+            assert!(is_error, "{arguments}");
+            assert!(said.starts_with("`data` must be a JSON object"), "{said}");
+        }
+        let long = "a".repeat(MAX_VIEW_ID + 1);
+        for id in [
+            json!(""),
+            json!("two words"),
+            json!("ünï"),
+            json!(long),
+            json!(7),
+        ] {
+            let (said, is_error) = show(&json!({ "id": id, "html": "<p>hi</p>" }), &link);
+            assert!(is_error, "{id}");
+            assert!(said.contains("1 to 64 letters"), "{said}");
+        }
+        // Data that is null is no data; an id alone has nothing to show.
+        let (said, is_error) = show(&json!({ "id": "sentry", "data": null }), &link);
+        assert!(is_error && said.contains("empty"), "{said}");
+        assert_eq!(take_views(&spool), Vec::<AgentEvent>::new());
+        assert!(is_view_id(&"a".repeat(MAX_VIEW_ID)));
+        assert!(is_view_id("Loki_errors-2"));
     }
 
     #[test]
@@ -860,19 +1172,26 @@ mod tests {
             ..Link::default()
         };
         for arguments in [json!({ "html": "" }), json!({ "html": " \n\t" }), json!({})] {
-            let params = json!({ "name": SHOW_HTML, "arguments": arguments });
-            let (said, is_error) = show_html(&params, &link);
+            let (said, is_error) = show(&arguments, &link);
             assert!(is_error, "{arguments}");
             assert!(said.contains("empty"), "{said}");
         }
-        assert_eq!(take_views(&spool), Vec::<String>::new());
+        assert_eq!(take_views(&spool), Vec::<AgentEvent>::new());
 
         // One that got into the folder some other way is not a view either, and is cleared.
         std::fs::create_dir_all(&spool).expect("creates");
-        let blank = spool.join(format!("1-1.{VIEW_EXTENSION}"));
-        std::fs::write(&blank, "  \n").expect("writes");
-        std::fs::write(spool.join(format!("2-1.{VIEW_EXTENSION}")), "<p>hi</p>").expect("writes");
-        assert_eq!(take_views(&spool), ["<p>hi</p>"]);
-        assert!(!blank.exists());
+        let left = |name: &str, text: &str| {
+            let file = spool.join(name);
+            std::fs::write(&file, text).expect("writes");
+            file
+        };
+        let blank = left(&format!("1-1.{OLD_VIEW_EXTENSION}"), "  \n");
+        let unread = left(&format!("2-1.{VIEW_EXTENSION}"), "<p>not json</p>");
+        let empty = left(&format!("3-1.{VIEW_EXTENSION}"), r#"{"html":" ","id":"x"}"#);
+        left(&format!("4-1.{OLD_VIEW_EXTENSION}"), "<p>hi</p>");
+        assert_eq!(take_views(&spool), [plain("<p>hi</p>")]);
+        for file in [blank, unread, empty] {
+            assert!(!file.exists(), "{}", file.display());
+        }
     }
 }

@@ -28,6 +28,15 @@ export function htmlOf(input: unknown): string {
     return typeof html === "string" ? html : "";
 }
 
+/**
+ * The view a call of that tool names, which it shows under that name or updates; `null` if it
+ * names none.
+ */
+export function viewIdOf(input: unknown): string | null {
+    const id = typeof input === "object" && input !== null ? (input as { id?: unknown }).id : null;
+    return typeof id === "string" && id !== "" ? id : null;
+}
+
 const ESCAPES: Record<string, string> = {
     n: "\n",
     t: "\t",
@@ -186,6 +195,22 @@ export interface LinkMessage {
 }
 
 /**
+ * The message the host posts into a view with the data the agent last sent it, which the view's
+ * script is handed through `swarmed.onData`: when the data changes, and each time the view loads.
+ */
+export interface DataMessage {
+    swarmedViewData: unknown;
+}
+
+/**
+ * The message the host posts into a view to hear its height again: a view that loaded out of
+ * sight, to take the place of the one shown, said its height while no one listened to it.
+ */
+export interface MeasureMessage {
+    swarmedViewMeasure: true;
+}
+
+/**
  * The address a view asks its host to open, if `data` is that message and the address is a
  * web or mail link. Anything else, a file or another program's own scheme, is not opened:
  * what a view sends is written by an agent and may be anything.
@@ -218,7 +243,8 @@ export interface ViewTheme {
 // narrower, a view that lays itself out by its width then changes height, the frame follows, the
 // scrollbar goes, and it all starts again: the view flickers between two layouts. So the
 // scrollbar is never shown, and one along the bottom of a view that is too wide is counted into
-// the height. The host says so when it stops following a view, which may then scroll again.
+// the height. The host says so when it stops following a view, which may then scroll again. A
+// view that loaded out of sight is asked for its height once it is shown (`MeasureMessage`).
 // Test a change here in Safari with "Always show scroll bars": Chromium does not show the loop.
 //
 // Last, a click on a web or mail link is handed to the host, which shows the address and opens
@@ -260,15 +286,60 @@ const REPORT_HEIGHT = `(() => {
     });
     root.style.overflowY = "hidden";
     addEventListener("message", (event) => {
-        if (event.source === parent && event.data && event.data.swarmedViewScrolls === true) {
-            root.style.overflowY = "auto";
-        }
+        if (event.source !== parent || !event.data) return;
+        if (event.data.swarmedViewScrolls === true) root.style.overflowY = "auto";
+        if (event.data.swarmedViewMeasure === true) report();
     });
     tameAll();
     new ResizeObserver(report).observe(root);
     addEventListener("load", () => { tameAll(); report(); });
     report();
 })();`;
+
+// Runs inside the view before any of the agent's own scripts: what a view the agent keeps up to
+// date redraws itself by. `swarmed.onData(callback)` hands `callback` the data the agent last
+// sent, at once if some has come, and again each time more comes, without the view loading
+// again. Only its host's messages count: the host is taken before the agent's scripts run, which
+// may give `parent` a meaning of their own. A callback that throws stops none of the others, and
+// is still reported in the view's console. `latest` is where it starts: no data, or the data a
+// copy opened in the browser is built with (`embeddedData`).
+function viewApi(latest: string): string {
+    return `(() => {
+    const host = window.parent;
+    const callbacks = [];
+    let latest = ${latest};
+    const hand = (callback) => {
+        try { callback(latest.data); } catch (error) { setTimeout(() => { throw error; }); }
+    };
+    window.swarmed = {
+        onData(callback) {
+            if (typeof callback !== "function") return;
+            callbacks.push(callback);
+            if (latest.has) hand(callback);
+        },
+    };
+    addEventListener("message", (event) => {
+        const message = event.data;
+        if (event.source !== host || typeof message !== "object" || message === null) return;
+        if (!("swarmedViewData" in message)) return;
+        latest = { has: true, data: message.swarmedViewData };
+        for (const callback of callbacks.slice()) hand(callback);
+    });
+})();`;
+}
+
+/** Where `viewApi` starts in a view that is sent its data in messages: with none. */
+const NO_DATA = "{ has: false, data: undefined }";
+
+/**
+ * Where `viewApi` starts in a copy of a view opened with its data: with that data, written into
+ * the script. Its JSON is JavaScript as it is; every `<` is escaped, so nothing in the data, such
+ * as a `</script>`, can end the script or start a tag.
+ */
+function embeddedData(data: unknown): string {
+    const json = (JSON.stringify(data) ?? "null").replaceAll("<", "\\u003c");
+    return `{ has: true, data: ${json} }`;
+}
 
 /** What every view starts from: the app's colours and type, which its own styles may override. */
 function baseStyle(theme: ViewTheme): string {
@@ -290,30 +361,37 @@ button, input, select { font: inherit; color: inherit; }
 </style>`;
 }
 
-/** Where a whole document's own content starts: after its `<head>` tag, else its `<html>` tag. */
+/**
+ * Where a whole document's own content starts: after its `<head>` tag, else its `<html>` tag.
+ * Only those tags themselves: a fragment with a `<header>` in it is no document.
+ */
 function documentStart(html: string): number | null {
-    const tag = /<head[^>]*>/i.exec(html) ?? /<html[^>]*>/i.exec(html);
+    const tag = /<head(?:\s[^>]*)?>/i.exec(html) ?? /<html(?:\s[^>]*)?>/i.exec(html);
     return tag ? tag.index + tag[0].length : null;
 }
 
 /**
  * The document a view is shown as. A fragment is wrapped in one: the app's colours and type as
- * a starting point, then the fragment as written, then the script that reports the height. A
- * whole document, such as a file the agent was asked to show, is kept as it is and given the
- * same two things.
+ * a starting point and the script that hands it the agent's data, then the fragment as written,
+ * then the script that reports the height. A whole document, such as a file the agent was asked
+ * to show, is kept as it is and given the same three things. A view in its frame is sent its
+ * data in messages; a copy opened in the browser, which has no host to send them, is built with
+ * the data last sent written in (`data`), if there was any.
  */
-export function viewDocument(html: string, theme: ViewTheme): string {
+export function viewDocument(html: string, theme: ViewTheme, data?: { sent: unknown }): string {
     const report = `<script>${REPORT_HEIGHT}</script>`;
+    const api = viewApi(data === undefined ? NO_DATA : embeddedData(data.sent));
+    const head = `${baseStyle(theme)}\n<script>${api}</script>`;
     const at = documentStart(html);
     if (at !== null) {
         // A script after the closing tags still runs: the parser puts it in the body.
-        return `${html.slice(0, at)}\n${baseStyle(theme)}${html.slice(at)}\n${report}`;
+        return `${html.slice(0, at)}\n${head}${html.slice(at)}\n${report}`;
     }
     return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
-${baseStyle(theme)}
+${head}
 </head>
 <body>
 ${html}
@@ -425,4 +503,68 @@ export function nextFrameSize(
 export function requestedHeight(data: unknown): number | null {
     const height = (data as Partial<HeightMessage> | null)?.swarmedViewHeight;
     return typeof height === "number" && Number.isFinite(height) && height > 0 ? height : null;
+}
+
+/** A document built for a view: from what HTML, the address a frame loads it from, and whether it has. */
+export interface BuiltView {
+    html: string;
+    address: string;
+    loaded: boolean;
+}
+
+/**
+ * A view's frames once a document was built for it: the first is shown at once; a later one
+ * loads beside the one shown, in place of one that still loads, until it can take its place.
+ * The address names the document, so one built again the same, as when the theme is named
+ * instead of followed or the HTML goes back to what is shown, leaves the frame shown as it is,
+ * with what the user did in it, and nothing loading.
+ */
+export function withBuilt(frames: BuiltView[], built: BuiltView): BuiltView[] {
+    const [shown, pending] = frames;
+    if (shown === undefined) {
+        return [built];
+    }
+    if (shown.address === built.address) {
+        return [shown];
+    }
+    return pending?.address === built.address ? frames : [shown, built];
+}
+
+/**
+ * A view's frames once the one at `address` has loaded: the one loading takes the shown one's
+ * place; the one shown is marked loaded. One no longer there, replaced while it loaded, changes
+ * nothing.
+ */
+export function afterLoad(frames: BuiltView[], address: string): BuiltView[] {
+    const [shown, pending] = frames;
+    if (pending?.address === address) {
+        return [{ ...pending, loaded: true }];
+    }
+    return shown?.address === address && !shown.loaded ? [{ ...shown, loaded: true }] : frames;
+}
+
+/**
+ * Whether data sent to a view now is posted to the frame shown: only once it has loaded, as it
+ * is handed the data when it does, and only while it shows the HTML the data came for. Data
+ * that came with new HTML goes to the new document as it loads.
+ */
+export function dataGoesToShown(shown: BuiltView | undefined, html: string): boolean {
+    return shown?.loaded === true && shown.html === html;
+}
+
+/**
+ * What a view's head says: the words given for it, or whose view it is, with the heading the
+ * agent gave it after them. The agent's words never stand alone: they could pass for the app's.
+ */
+export function viewHeading(
+    label: string | undefined,
+    title: string | null,
+    agent: string,
+): string {
+    if (label !== undefined) {
+        return label;
+    }
+    return title === null
+        ? `View from the ${agent}, sandboxed`
+        : `View from the ${agent}: ${title}`;
 }

@@ -478,6 +478,49 @@ describe("the mock's agent", () => {
         expect(reply?.type === "text" && reply.text).toContain("```html-view\n<style>");
     });
 
+    it("answers `live` with a view under an id, which it then updates in place", async () => {
+        vi.useFakeTimers();
+        try {
+            const api = createMockApi();
+            await api.sessionSend(3, "live");
+            await vi.advanceTimersByTimeAsync(10_000);
+            const events = await api.sessionEvents(3);
+            expect(events.at(-1)?.type).toBe("turn_done");
+            const views = events.filter((event) => event.type === "view");
+            expect(views.map((view) => view.type === "view" && view.html !== "")).toEqual([
+                true,
+                false,
+                false,
+                false,
+            ]);
+            const shown = toItems(events).filter(
+                (item) =>
+                    item.kind === "view" || item.kind === "view_updated" || item.kind === "tool",
+            );
+            const [view] = shown;
+            if (view?.kind !== "view") {
+                throw new Error("no view");
+            }
+            expect(view).toMatchObject({ id: "errors", title: "Errors in the last hour" });
+            expect(view.html).toContain("swarmed.onData");
+            // The calls are stood for by the view and its update lines, one for each update.
+            expect(shown.slice(1)).toEqual([
+                expect.objectContaining({ kind: "view_updated", of: view.key }),
+                expect.objectContaining({ kind: "view_updated", of: view.key }),
+                expect.objectContaining({ kind: "view_updated", of: view.key }),
+            ]);
+            // The view holds the data last sent, in which a new issue came up.
+            expect(view.data).toMatchObject({
+                issues: expect.arrayContaining([
+                    expect.objectContaining({ issue: "Payment webhook signature mismatch" }),
+                ]),
+            });
+            expect(view.dataKey).toBe(events.findLastIndex((event) => event.type === "view"));
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("answers `screenshot` with a browser check whose last call returns an image", async () => {
         const api = createMockApi();
         const heard: SessionEvent["event"][] = [];

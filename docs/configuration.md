@@ -31,7 +31,7 @@ In the data directory:
 | `guides/<project>/<number>.json` | the guide to each pull request you had one written for, below, readable by you alone; deleted with the repository |
 | `snapshots/` | snapshots, below, readable by you alone |
 | `checkpoints/<task id>/` | what each turn changed in a task's worktree, below; deleted with the task |
-| `spool/` | HTML views agents hand over through Swarmed's `show_html` tool |
+| `spool/` | HTML views, and updates to them, that agents hand over through Swarmed's `show_html` tool |
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |

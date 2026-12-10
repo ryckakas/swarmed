@@ -3,6 +3,11 @@
 //! A front end hands a finished document over and gets an id back; the shell serves the
 //! document from an origin of its own, away from Swarmed's commands. Nothing here is stored:
 //! a document can always be handed over again from the transcript it came from.
+//!
+//! A view an agent keeps up to date (`show_html` with an `id`, `toolserver.rs`) is handed over
+//! again as a new document when its HTML changes. Data alone is posted into its frame by the
+//! window, where the view's script hears it through `swarmed.onData`: nothing is fetched, and
+//! [`VIEW_POLICY`] stays as it is.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -93,6 +98,12 @@ If you would rather call a tool, or find yourself looking for one that renders H
 `show_html` from the `swarmed` server (in Claude Code: `mcp__swarmed__show_html`). It takes the \
 same HTML and shows it the same way. There is no other preview or artifact tool here, so do \
 not search further and do not tell the user it cannot be done.
+
+To show something you will keep up to date (a dashboard of errors or logs, a build's progress), \
+call `show_html` with an `id`. Calling it again with that `id` updates the view in place: \
+`html` replaces it, and `data` alone is handed to its script in `swarmed.onData(data => …)`, \
+which redraws without reloading and keeps what the user did in it. Put the time the data is \
+from into the data, and show it.
 
 To show an HTML file that already exists, read it and put its contents in such a block, if it \
 is self-contained.

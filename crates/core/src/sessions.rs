@@ -3012,8 +3012,8 @@ impl Live {
 
 /// Records and publishes the views the session's tool server was given since last time.
 fn show_views(store: &Mutex<Store>, live: &Live, id: i64, spool: &Path) {
-    for html in take_views(spool) {
-        live.note(store, id, AgentEvent::View { html }).ok();
+    for view in take_views(spool) {
+        live.note(store, id, view).ok();
     }
 }
 

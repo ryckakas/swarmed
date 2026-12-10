@@ -637,10 +637,21 @@ pub enum AgentEvent {
         error: String,
     },
     /// HTML the agent showed the user through Swarmed's own tool. Recorded by the core, which
-    /// gets it from the tool and not from the shape of the agent's call.
+    /// gets it from the tool and not from the shape of the agent's call. One with an `id` updates
+    /// the view shown earlier under that id, in place: with `html`, it replaces that view's
+    /// document; with only `data`, the data is handed to the view, which redraws itself.
     View {
-        /// The document or fragment to show.
+        /// The document or fragment to show; empty for an update that only hands over `data`.
         html: String,
+        /// The name the agent gave the view, which a later one with the same name updates.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// A few words saying what the view is, shown as its heading.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// JSON handed to the view with this `id`, which receives it in `swarmed.onData`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        data: Option<Value>,
     },
     /// The app an MCP server attached to the tool of a call (MCP Apps), read from the server
     /// once the call had its result, to be shown under the call. Its HTML is a third party's,
@@ -1385,6 +1396,37 @@ impl fmt::Debug for HelperLaunch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_says_only_what_it_has_and_old_ones_still_read() {
+        let old = r#"{"type":"view","html":"<p>hi</p>"}"#;
+        let read: AgentEvent = serde_json::from_str(old).expect("reads");
+        let plain = AgentEvent::View {
+            html: "<p>hi</p>".into(),
+            id: None,
+            title: None,
+            data: None,
+        };
+        assert_eq!(read, plain);
+        assert_eq!(serde_json::to_string(&plain).expect("writes"), old);
+
+        let update = AgentEvent::View {
+            html: String::new(),
+            id: Some("sentry".into()),
+            title: Some("Sentry errors".into()),
+            data: Some(serde_json::json!({ "errors": 3 })),
+        };
+        let written = serde_json::to_value(&update).expect("writes");
+        assert_eq!(
+            written,
+            serde_json::json!({ "type": "view", "html": "", "id": "sentry",
+                "title": "Sentry errors", "data": { "errors": 3 } })
+        );
+        assert_eq!(
+            serde_json::from_value::<AgentEvent>(written).expect("reads"),
+            update
+        );
+    }
 
     #[test]
     fn every_effort_is_listed_once_in_its_order() {
