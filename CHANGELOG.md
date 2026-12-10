@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.26] - 2026-12-10
+
 ### Added
 
 - **Agents can keep a view up to date.** An agent that shows HTML in the conversation can give
@@ -1777,7 +1779,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.25...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.26...HEAD
+[0.4.26]: https://github.com/ryckakas/swarmed/compare/v0.4.25...v0.4.26
 [0.4.25]: https://github.com/ryckakas/swarmed/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/ryckakas/swarmed/compare/v0.4.23...v0.4.24
 [0.4.23]: https://github.com/ryckakas/swarmed/compare/v0.4.22...v0.4.23
