@@ -108,6 +108,21 @@ describe("sentMessages", () => {
         expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
     });
 
+    it("leaves out a pull request's news Swarmed sent by itself", () => {
+        const sent: AgentEvent = {
+            type: "user_message",
+            text: "Sent by Swarmed: 2 checks failed on #142",
+            pull_fix: {
+                number: 142,
+                url: "https://github.com/o/r/pull/142",
+                checks: 2,
+                conflicts: false,
+                remarks: 0,
+            },
+        };
+        expect(sentMessages([said("mine"), sent])).toEqual([draft("mine")]);
+    });
+
     it("leaves out what Swarmed sent when a limit reset or to go on after an error", () => {
         const reset: AgentEvent = { type: "user_message", text: "Go on.", at_reset: true };
         const afterError: AgentEvent = {

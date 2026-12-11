@@ -1434,3 +1434,51 @@ describe("the mock's new tasks", () => {
         expect(new Set(addresses).size).toBe(addresses.length);
     });
 });
+
+describe("the mock's pull request news sent by itself", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("holds a paused task, which Resume clears and says so in its session", async () => {
+        const api = createMockApi();
+        const paused = await api.taskPullFixes("bonsai-lint", "issue-57");
+        expect(paused).toMatchObject({ paused: true, per_hour: 3, sent_last_hour: 3 });
+        const said = (await api.sessionEvents(15)).filter(
+            (event) => event.type === "user_message" && event.pull_fix !== undefined,
+        );
+        expect(said).toHaveLength(1);
+        expect(await api.taskPullResume("bonsai-lint", "issue-57")).toBeNull();
+        expect(await api.taskPullFixes("bonsai-lint", "issue-57")).toBeNull();
+        expect((await api.sessionEvents(15)).at(-1)).toMatchObject({
+            type: "pull_changed",
+            change: { kind: "fixes_resumed" },
+        });
+    });
+
+    it("queues a failed check's news for the busy session, marked as Swarmed's", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        expect(await api.taskPullFixes("storefront", "fix-login-redirect")).toMatchObject({
+            paused: false,
+            sent_last_hour: 1,
+        });
+        await vi.advanceTimersByTimeAsync(16_000);
+        const [queued] = await api.sessionQueue(1);
+        expect(queued).toMatchObject({
+            text: "Sent by Swarmed: 1 check failed on #412",
+            pull_fix: { number: 412, checks: 1, conflicts: false, remarks: 0 },
+        });
+        expect(await api.taskPullFixes("storefront", "fix-login-redirect")).toMatchObject({
+            sent_last_hour: 2,
+        });
+    });
+
+    it("says nothing and sends nothing with the setting off", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const settings = await api.settings();
+        await api.setSettings({ ...settings, fix_pull_requests: false });
+        expect(await api.taskPullFixes("bonsai-lint", "issue-57")).toBeNull();
+        await vi.advanceTimersByTimeAsync(16_000);
+        expect(await api.sessionQueue(1)).toEqual([]);
+    });
+});

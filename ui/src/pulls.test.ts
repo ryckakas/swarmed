@@ -25,6 +25,7 @@ import {
     reviewSaid,
     withMessage,
 } from "./pulls";
+import { wordsFor } from "./wording";
 
 const check = (
     name: string,
@@ -168,6 +169,18 @@ describe("pullChangeSaid", () => {
             "alice asked for changes on pull request #12",
         );
         expect(pullChangeSaid(12, { kind: "merged" })).toBe("Pull request #12 was merged");
+    });
+
+    it("says when its news stopped going to the agent unasked, and went again", () => {
+        expect(pullChangeSaid(12, { kind: "fixes_paused", per_hour: 3 })).toBe(
+            "Pull request #12's news went to the agent unasked 3 times in an hour: paused until resumed on its card",
+        );
+        expect(pullChangeSaid(12, { kind: "fixes_paused", per_hour: 1 }, wordsFor("colony"))).toBe(
+            "Offering #12's news went to the species unasked once in an hour: paused until resumed on its card",
+        );
+        expect(pullChangeSaid(12, { kind: "fixes_resumed" })).toBe(
+            "Pull request #12's news goes to the agent unasked again",
+        );
     });
 });
 

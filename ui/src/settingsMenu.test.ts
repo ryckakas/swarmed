@@ -110,6 +110,18 @@ describe("findSettings", () => {
         expect(found.length).toBeGreaterThan(5);
     });
 
+    it("finds sending pull request news by itself where it is, under Finished tasks", () => {
+        const [found] = findSettings(entries, "failed checks", colony);
+        expect(found).toMatchObject({ tab: "sessions", label: "Send failures and reviews" });
+        const plainEntries = settingsIndex(plain, "plain");
+        const labels = plainEntries.map((entry) => entry.label);
+        expect(labels.indexOf("Send failures and reviews")).toBe(
+            labels.indexOf("Finished tasks") + 1,
+        );
+        const pulls = findSettings(plainEntries, "pull request", plain);
+        expect(pulls.map((entry) => entry.label)).toContain("Send failures and reviews");
+    });
+
     it("says which part of Storage and activity a setting is in", () => {
         const [found] = findSettings(entries, "continue after", colony);
         expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });

@@ -190,6 +190,8 @@ describe("daysWithin", () => {
         expect(daysWithin("0", 0)).toBe(0);
         expect(daysWithin("9000", 1)).toBe(365);
         expect(daysWithin("soon", 1)).toBe(1);
+        expect(daysWithin("30", 1, 20)).toBe(20);
+        expect(daysWithin("7", 1, 20)).toBe(7);
     });
 });
 

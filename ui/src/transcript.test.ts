@@ -262,6 +262,29 @@ describe("toItems", () => {
         expect(items[1]).not.toHaveProperty("watched");
     });
 
+    it("marks a pull request's news Swarmed sent by itself, and no typed message", () => {
+        const pullFix = {
+            number: 142,
+            url: "https://github.com/o/r/pull/142",
+            checks: 2,
+            conflicts: true,
+            remarks: 1,
+        };
+        const items = toItems([
+            {
+                type: "user_message",
+                text: "Sent by Swarmed: 2 checks failed, a conflict with the base, 1 comment on #142",
+                pull_fix: pullFix,
+            },
+            { type: "user_message", text: "typed" },
+        ]);
+        expect(items).toMatchObject([
+            { kind: "user", pullFix, remote: false, atReset: false },
+            { kind: "user", text: "typed" },
+        ]);
+        expect(items[1]).not.toHaveProperty("pullFix");
+    });
+
     it("describes what a session loaded", () => {
         const [item] = toItems([
             {
