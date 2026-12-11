@@ -12,6 +12,10 @@
 //!   nothing to fix), and of a thread only one that is not resolved. A review's time is when it
 //!   was submitted, a pending one's being none; a comment's is when it was published, which for
 //!   one of a pending review is later than when it was written.
+//! - **To the second.** What was taken in is moved on to the latest time the query read, and
+//!   only what came after it is sent, as GitHub writes times, to the second. So a remark
+//!   made in that same second, after the query was answered, is never sent; that is borne,
+//!   as one sent twice would not be.
 //! - **Never kept, never logged**: what they say lives only until the agent is told it.
 
 use std::path::Path;

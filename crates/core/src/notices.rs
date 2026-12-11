@@ -2,7 +2,8 @@
 //! decision, has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's worktree to another branch; a
 //! task's pull request whose checks failed or passed, that someone reviewed or commented on,
 //! that conflicts with its base, or that was merged or closed, or whose news stopped being
-//! sent to its agent by itself at the cap (`pull_fixes.rs`); and a task put away that was
+//! sent to its agent by itself at the cap or could not be sent (`pull_fixes.rs`); and a task
+//! put away that was
 //! removed by itself, as the settings say (`put_away.rs`), with what the removal passed over;
 //! and a schedule or a watch that paused itself, its session closed or a watch at its limit
 //! (`schedules.rs`, `watches.rs`). Those belong to no session: their notices have session
@@ -101,6 +102,7 @@ fn pull_wording(change: &PullChange) -> Option<(&'static str, String)> {
             "Stopped sending by itself",
             format!("At most {per_hour} an hour: resume it on the pull request"),
         ),
+        PullChange::FixNotSent { why } => ("Could not send to the agent", why.clone()),
         PullChange::FixesResumed => return None,
     })
 }
@@ -360,6 +362,11 @@ mod tests {
             ))
         );
         assert_eq!(changed(PullChange::FixesResumed), None);
+        let why = "no agent `gone` is set up".to_string();
+        assert_eq!(
+            changed(PullChange::FixNotSent { why: why.clone() }),
+            Some(("Could not send to the agent", why))
+        );
     }
 
     fn event_of(event: AgentEvent) -> SessionEvent {

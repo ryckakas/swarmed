@@ -35,12 +35,15 @@
 //! - **Through the queue, never into a turn,** into the session news goes to
 //!   (`session_for_news`), as a schedule's prompt goes (`schedules/sending.rs`): last in its
 //!   queue, starting an idle agent, waiting for a busy one or one another Swarmed runs. With no
-//!   open session nothing is sent, nothing is counted, and nothing is sent later for it. It
-//!   wakes no snoozed session (`snooze.rs`).
+//!   open session nothing is sent, nothing is counted, and nothing is sent later for it. A
+//!   send that fails (its session closed since, its agent not starting) is not tried again
+//!   and not counted, and is said once in that session ([`PullChange::FixNotSent`]). It wakes
+//!   no snoozed session (`snooze.rs`).
 //! - **Told as data, recorded as Swarmed's** (`told.rs`): the agent alone is told GitHub's
 //!   text, every piece inside a data tag it cannot close (`watches/filling.rs`); the
-//!   conversation records Swarmed's own line from counts alone, with [`PullFix`] saying what
-//!   it was. GitHub's text is never kept, never logged, and never in the window.
+//!   conversation records Swarmed's own line from counts alone, such as `Sent by Swarmed: 2
+//!   failed checks and a conflict with its base on pull request #142`, with [`PullFix`] saying
+//!   what it was. GitHub's text is never kept, never logged, and never in the window.
 //! - **Nothing goes back to GitHub**: the agent is told to push nothing and reply to nothing,
 //!   and Swarmed does neither (`publish.rs`), so a fix sets off no new failure by itself.
 
@@ -54,6 +57,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::account_usage::seconds_now;
+use crate::agent::AgentEvent;
 use crate::error::Result;
 use crate::following::{MAX_LOGS, Seen, failed_log};
 use crate::pulls::{Check, PullState};
@@ -200,12 +204,52 @@ impl Core {
             }
             (Next::Send(due, new), Some(session)) => {
                 let sending = self.sending(gh, task, seen, (due, remarks)).await;
-                // Sent by the look that wins: another Swarmed that won sent what was due.
-                let won = self.fixes_swap(task.id, kept, &new)?;
-                let sent = won.then(|| self.fix_deliver(session, seen, &sending));
-                sent.unwrap_or(Ok(()))
+                self.fix_send((task, seen), (kept, new), session, &sending)
             }
         }
+    }
+
+    /// Keeps `new`, if `kept` is still what the task kept, and then sends `sending` into
+    /// `session`: only the look that wins sends, another Swarmed that won having sent it.
+    ///
+    /// A send that fails, its session closed or gone since or its agent not starting, stays
+    /// kept as sent, so that it is not tried each round, which would read the logs again on a
+    /// timer; but it is taken out of what the cap counts, and said once, as
+    /// [`PullChange::FixNotSent`] with the error's words, in that session.
+    fn fix_send(
+        &self,
+        (task, seen): (&Task, &Seen),
+        (kept, new): (Option<&str>, FixState),
+        session: i64,
+        sending: &Sending,
+    ) -> Result<()> {
+        let written = serde_json::to_string(&new)?;
+        if !self
+            .store()
+            .pull_fixes_swap(task.id, kept, Some(&written))?
+        {
+            return Ok(());
+        }
+        let Err(error) = self.fix_deliver(session, seen, sending) else {
+            return Ok(());
+        };
+        let mut uncounted = new;
+        // The send `next` counted is the last.
+        uncounted.sent.pop();
+        let uncounted = serde_json::to_string(&uncounted)?;
+        // Another Swarmed that kept something else meanwhile keeps it.
+        (self.store()).pull_fixes_swap(task.id, Some(&written), Some(&uncounted))?;
+        let change = PullChange::FixNotSent {
+            why: error.to_string(),
+        };
+        let event = AgentEvent::PullChanged {
+            number: seen.pull.number,
+            url: seen.pull.url.clone(),
+            change: change.clone(),
+        };
+        // A session deleted since: said where news goes now, if anywhere.
+        let said = self.live.note(&self.store, session, event);
+        said.or_else(|_| self.tell_news(task.id, &seen.pull, vec![change]))
     }
 
     /// The reviews and comments of `seen`'s pull request made after `after` that may be sent,

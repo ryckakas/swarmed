@@ -276,6 +276,7 @@ pub(crate) fn changed(number: u64, change: &PullChange) -> String {
             times(*per_hour)
         ),
         PullChange::FixesResumed => "its news goes to the agent unasked again".to_string(),
+        PullChange::FixNotSent { why } => format!("could not send to the agent: {why}"),
     };
     format!("pull request #{number}: {what}")
 }

@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn a_pull_requests_news_swarmed_sent_by_itself_wakes_nothing() {
         let fixing = AgentEvent::UserMessage {
-            text: "Sent by Swarmed: 1 check failed on #142".to_string(),
+            text: "Sent by Swarmed: 1 failed check on pull request #142".to_string(),
             remote: false,
             at_reset: false,
             after_error: false,

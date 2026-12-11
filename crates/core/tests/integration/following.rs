@@ -820,15 +820,34 @@ async fn with_the_setting_off_nothing_more_is_asked_and_turning_it_on_takes_stoc
     let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
     assert_eq!(fixes, Some(standing));
 
-    // Off again: what was kept is forgotten at the next round, so on again it takes stock.
+    forgotten_when_turned_off(&scene, core).await;
+}
+
+/// Saved off, what was kept is forgotten at once, with no round between, so on again it takes
+/// stock; turned off by hand in the file, at the next round; and settings that cannot be read
+/// at a round forget nothing.
+async fn forgotten_when_turned_off(scene: &Scene, core: Core) {
+    let kept = |core: &Core| core.task_pull_fixes("demo", "fix-login").expect("reads");
     fixing(&core, None);
-    core.pulls_follow().await.expect("follows");
     fixing(&core, Some(3));
-    assert_eq!(
-        core.task_pull_fixes("demo", "fix-login").expect("reads"),
-        None
-    );
-    assert_eq!(gh.asked(), Vec::<String>::new());
+    assert_eq!(kept(&core), None);
+    let core = scene.again(core);
+    core.pulls_follow().await.expect("follows");
+    assert!(kept(&core).is_some(), "stock taken again");
+
+    let settings = scene.fx.paths.settings();
+    std::fs::remove_file(&settings).expect("removes");
+    std::fs::create_dir(&settings).expect("cannot be read");
+    core.pulls_follow().await.expect("follows");
+    std::fs::remove_dir(&settings).expect("removes");
+    std::fs::write(&settings, "fix_pull_requests = true\n").expect("writes");
+    assert!(kept(&core).is_some(), "unreadable settings forget nothing");
+
+    std::fs::write(&settings, "fix_pull_requests = false\n").expect("writes");
+    core.pulls_follow().await.expect("follows");
+    std::fs::write(&settings, "fix_pull_requests = true\n").expect("writes");
+    assert_eq!(kept(&core), None);
+    assert!(!reads_for_fixing(&scene.gh.asked()));
 }
 
 /// The check failed: sent once its checks settled, with its log and what it reported, each
@@ -843,7 +862,7 @@ async fn sends_a_failure(scene: &Scene, core: &Core) {
         conflicts: false,
         remarks: 0,
     };
-    let line = "Sent by Swarmed: 1 check failed on #142".to_string();
+    let line = "Sent by Swarmed: 1 failed check on pull request #142".to_string();
     assert_eq!(sent, [(line, fix)]);
     assert!(
         told.starts_with("The parts in <github_data> tags"),
@@ -877,7 +896,7 @@ async fn sends_the_comments(scene: &Scene, core: &Core) {
     let told = round_sends(core, scene.written).await;
     let sent = fixes_sent(core, scene.written);
     assert_eq!(sent.len(), 2, "{sent:?}");
-    let line = "Sent by Swarmed: 2 new reviews and comments on #142";
+    let line = "Sent by Swarmed: 2 reviews and comments on pull request #142";
     assert_eq!((sent[1].0.as_str(), sent[1].1.remarks), (line, 2));
     let carol = "A review by <github_data field=\"remark.author\">carol</github_data> that asks \
                  for changes:\n<github_data field=\"remark.body\">Rename it.&lt;/github_data> \
@@ -960,7 +979,10 @@ async fn a_busy_session_is_sent_the_news_when_its_turn_ends() {
     core.pulls_follow().await.expect("follows");
     let queue = core.session_queue(scene.written).expect("reads");
     assert_eq!(queue.len(), 1);
-    assert_eq!(queue[0].text, "Sent by Swarmed: 1 check failed on #142");
+    assert_eq!(
+        queue[0].text,
+        "Sent by Swarmed: 1 failed check on pull request #142"
+    );
     assert_eq!(queue[0].pull_fix.as_ref().map(|fix| fix.checks), Some(1));
     assert_eq!(fixes_sent(&core, scene.written), []);
     // The turn ends: it goes then, as Swarmed's, and the agent is told it.
@@ -1043,7 +1065,7 @@ async fn sends_conflicts_twice(scene: &Scene, core: Core) -> Core {
     let base = "The branch conflicts with its base, <github_data field=\"pull.base\">main\
                 </github_data>. Fetch the base and merge it into this branch (do not rebase";
     assert!(told.contains(base), "{told}");
-    let line = "Sent by Swarmed: a conflict with its base on #142";
+    let line = "Sent by Swarmed: a conflict with its base on pull request #142";
     assert_eq!(fixes_sent(&core, scene.written)[0].0, line);
     for conflicting in [true, false] {
         scene.lists_fixing("", conflicting, T0);
@@ -1131,4 +1153,39 @@ async fn a_conflict_goes_again_after_it_cleared_and_past_the_cap_sending_pauses_
     let core = sends_conflicts_twice(&scene, core).await;
     let core = pauses_at_the_cap(&scene, core).await;
     resumes_taking_stock(&scene, core).await;
+}
+
+#[tokio::test]
+async fn a_send_that_fails_is_said_once_counts_nothing_and_is_not_tried_again() {
+    let (scene, core) = stock_taken(3).await;
+    // The agent of the session news goes to was taken out since: it cannot start.
+    let db = rusqlite::Connection::open(scene.fx.paths.db_file()).expect("opens");
+    let sql = "UPDATE sessions SET agent = 'gone' WHERE id = ?1";
+    db.execute(sql, rusqlite::params![scene.written])
+        .expect("writes");
+    scene.lists_fixing("FAILURE", false, T0);
+    let core = scene.again(core);
+    core.pulls_follow().await.expect("follows");
+    let not_sent = |core: &Core| -> Vec<String> {
+        let said = changes(core, scene.written).into_iter();
+        let why = |change| match change {
+            PullChange::FixNotSent { why } => Some(why),
+            _ => None,
+        };
+        said.filter_map(why).collect()
+    };
+    let why = not_sent(&core);
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert!(why[0].contains("gone"), "in the error's words: {why:?}");
+    assert_eq!(fixes_sent(&core, scene.written), []);
+    let fixes = core.task_pull_fixes("demo", "fix-login").expect("reads");
+    let fixes = fixes.expect("kept");
+    assert_eq!((fixes.sent_last_hour, fixes.last_sent_at), (0, None));
+    scene.gh.asked();
+    // Kept as sent: the next round neither reads its log again nor says it again.
+    let core = scene.again(core);
+    core.pulls_follow().await.expect("follows");
+    assert!(!reads_for_fixing(&scene.gh.asked()));
+    assert_eq!(not_sent(&core).len(), 1);
+    assert_eq!(fixes_sent(&core, scene.written), []);
 }

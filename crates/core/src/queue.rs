@@ -1250,7 +1250,7 @@ mod tests {
         };
         let id = queues.push(
             1,
-            "Sent by Swarmed: 2 checks failed on #142",
+            "Sent by Swarmed: 2 failed checks on pull request #142",
             origin.clone(),
         );
         let waiting = queues.list(1);

@@ -38,7 +38,9 @@
 //!   `pull_fixes.rs`). The setting is read once a round; with it on, each task's step comes
 //!   after its reading is taken in, against what is kept, and an error of it never fails the
 //!   round. With it off, nothing more is asked of `gh`, and what each task kept of it is
-//!   forgotten every round (a write to the database only), so turning it on takes stock.
+//!   forgotten every round (a write to the database only), so turning it on takes stock,
+//!   by hand in the file too; saving the settings with it off forgets it at once. Settings that
+//!   cannot be read at a round leave what is kept as it is, and send nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -149,6 +151,12 @@ pub enum PullChange {
     },
     /// The user resumed sending its news by itself for the task.
     FixesResumed,
+    /// News that was to be sent to the agent by itself could not be (`pull_fixes.rs`): its
+    /// session closed or went since, or its agent did not start. It is not sent again.
+    FixNotSent {
+        /// Why, in the error's words: never anything GitHub said.
+        why: String,
+    },
 }
 
 /// One reading of a pull request, from `gh pr view` or `gh pr list`.
@@ -897,16 +905,19 @@ impl Core {
     /// One round of following: lists each repository that is due, and takes in what changed.
     /// Only the Swarmed that keeps house follows, and only where `gh` is installed. Whether
     /// news is sent to agents by itself is read once, for the whole round; while it is not,
-    /// what each task kept of it is forgotten (`pull_fixes.rs`).
+    /// what each task kept of it is forgotten (`pull_fixes.rs`), and while the settings cannot
+    /// be read, nothing is either forgotten or sent.
     pub async fn pulls_follow(&self) -> Result<()> {
         if lock(&self.house).is_none() {
             return Ok(());
         }
-        let fixes = self.fixes_per_hour().unwrap_or(None);
-        if fixes.is_none() {
+        // Settings that cannot be read now neither forget what tasks kept nor send this round.
+        let fixes = self.fixes_per_hour();
+        if matches!(fixes, Ok(None)) {
             // Made again at the next round if it failed.
             self.store().pull_fixes_forget_all().ok();
         }
+        let fixes = fixes.unwrap_or(None);
         let Some(gh) = find_program("gh", &self.tool_dirs) else {
             return Ok(());
         };

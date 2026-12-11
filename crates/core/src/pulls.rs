@@ -82,10 +82,12 @@ pub struct Check {
     /// while that was not read. Absent from what was kept before this.
     #[serde(default)]
     pub required: Option<bool>,
-    /// What a failed one reported, in one line of plain text: read only when the user looks at
-    /// the failure (`check_summaries.rs`), never by a reading of the pull request, so it is
-    /// never kept with it. Whoever runs CI on the repository writes it: it is drawn as text,
-    /// never as Markdown, and never handed to an agent.
+    /// What a failed one reported, in one line of plain text: read when the user looks at the
+    /// failure, or when the failure is sent to the task's agent by itself
+    /// (`check_summaries.rs`), never by a reading of the pull request, so it is never kept with
+    /// it. Whoever runs CI on the repository writes it: it is drawn as text, never as
+    /// Markdown, and handed to an agent only when the failure is sent by itself, inside a data
+    /// tag it cannot close (`pull_fixes/told.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
 }

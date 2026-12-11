@@ -9,18 +9,20 @@
 //!   are, and an address that is not plain is left out. At most [`MAX_REMARKS`] reviews and
 //!   comments are told, each cut to [`REMARK_CHARS`] characters, saying how many more are on
 //!   GitHub. A conflict asks for the base to be merged in, not rebased onto: the branch is on
-//!   GitHub already. It ends as the failure the user sends does (`failure_message`): fix it in
+//!   GitHub already. A failed step's log keeps its end, cut so that it fits the data tag whole
+//!   ([`LOG_CHARS`]). It ends as the failure the user sends does (`failure_message`): fix it in
 //!   this worktree, say what changed, push nothing, and reply to nothing on GitHub.
-//! - **What is recorded** is Swarmed's own line, built from counts alone ([`recorded`]), so
-//!   that search, forks, handoffs and rewinds, which read what was recorded, carry nothing
-//!   GitHub said.
+//! - **What is recorded** is Swarmed's own line, built from counts alone ([`recorded`]), such
+//!   as `Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and comments
+//!   on pull request #142`, so that search, forks, handoffs and rewinds, which read what was
+//!   recorded, carry nothing GitHub said.
 
 use std::fmt::Write as _;
 
 use super::PullFix;
 use super::remarks::{Kind, Remark, Verdict};
 use crate::pulls::{Check, Pull};
-use crate::watches::{DATA_NOTE, data};
+use crate::watches::{DATA_NOTE, MAX_VALUE_CHARS, data};
 
 /// How many reviews and comments one message tells, at most.
 pub(super) const MAX_REMARKS: usize = 20;
@@ -29,8 +31,9 @@ pub(super) const MAX_REMARKS: usize = 20;
 const REMARK_CHARS: usize = 4_000;
 
 /// How many characters of one failed step's log are told, at most: its end, where the failure
-/// is. A log is cut to its last lines before this (`following.rs`).
-const LOG_CHARS: usize = 20_000;
+/// is. A log is cut to its last lines before this (`following.rs`). It goes in its tag between
+/// two line ends, and all of it within the most a tag holds, so that nothing of its end is cut.
+const LOG_CHARS: usize = MAX_VALUE_CHARS - "\n\n".len();
 
 /// What is sent: the failed checks, each with the tail of its log where it could be read and
 /// what it reported in [`Check::summary`]; whether the branch conflicts with its base; and the
@@ -95,24 +98,22 @@ fn listed(parts: &[String]) -> String {
 }
 
 /// What the conversation records for `fix`: Swarmed's own line, from counts alone, such as
-/// `Sent by Swarmed: 2 checks failed on #142`.
+/// `Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and comments on
+/// pull request #142`. Each part is there only when it has something.
 pub(crate) fn recorded(fix: &PullFix) -> String {
     let mut parts = Vec::new();
     if fix.checks > 0 {
-        parts.push(counted(fix.checks, "check failed", "checks failed"));
+        parts.push(counted(fix.checks, "failed check", "failed checks"));
     }
     if fix.conflicts {
         parts.push("a conflict with its base".to_string());
     }
     if fix.remarks > 0 {
-        let words = counted(
-            fix.remarks,
-            "new review or comment",
-            "new reviews and comments",
-        );
+        let words = counted(fix.remarks, "review or comment", "reviews and comments");
         parts.push(words);
     }
-    format!("Sent by Swarmed: {} on #{}", listed(&parts), fix.number)
+    let (parts, number) = (listed(&parts), fix.number);
+    format!("Sent by Swarmed: {parts} on pull request #{number}")
 }
 
 /// The section on the failed checks: each by its name, with its address, what it reported and
@@ -216,7 +217,7 @@ pub(crate) fn told(pull: &Pull, head: &str, sending: &Sending) -> String {
         remarks_told(&mut text, pull, &sending.remarks);
     }
     text.push_str(
-        "\nFind out what it takes, fix it in this worktree, and tell me what you changed; for a \
+        "\nFind out what it takes, fix it in this worktree, and say what you changed; for a \
          review or comment that needs no change, say why. Do not push, and do not reply on \
          GitHub.",
     );
@@ -369,10 +370,20 @@ mod tests {
         let text = told(&pull(), "not a commit!", &bare);
         assert!(text.contains("--log-failed"), "{text}");
         assert!(text.contains("These checks failed:\n"), "{text}");
-        let log = format!("{}END", "l".repeat(LOG_CHARS + 100));
-        assert!(last_chars(&log, LOG_CHARS).ends_with("END"));
-        assert_eq!(last_chars(&log, LOG_CHARS).chars().count(), LOG_CHARS);
         assert_eq!(first_chars("short", 10), "short");
+        // A log longer than a tag holds keeps its end whole, up to its tag's end.
+        let log = format!("{}END", "l".repeat(MAX_VALUE_CHARS + 100));
+        assert_eq!(last_chars(&log, LOG_CHARS).chars().count(), LOG_CHARS);
+        let printed_much = Sending {
+            checks: vec![(check("Test", None, None), Some(log))],
+            ..Sending::default()
+        };
+        let text = told(&pull(), "abc", &printed_much);
+        assert!(
+            text.contains("<github_data field=\"check.log\">\n…lll"),
+            "{text}"
+        );
+        assert!(text.contains("lllEND\n</github_data>"), "the end is kept");
     }
 
     #[test]
@@ -386,20 +397,24 @@ mod tests {
         };
         assert_eq!(
             recorded(&fix(2, false, 0)),
-            "Sent by Swarmed: 2 checks failed on #142"
+            "Sent by Swarmed: 2 failed checks on pull request #142"
         );
         assert_eq!(
             recorded(&fix(1, true, 0)),
-            "Sent by Swarmed: 1 check failed and a conflict with its base on #142"
+            "Sent by Swarmed: 1 failed check and a conflict with its base on pull request #142"
         );
         assert_eq!(
             recorded(&fix(0, false, 1)),
-            "Sent by Swarmed: 1 new review or comment on #142"
+            "Sent by Swarmed: 1 review or comment on pull request #142"
         );
         assert_eq!(
-            recorded(&fix(3, true, 4)),
-            "Sent by Swarmed: 3 checks failed, a conflict with its base and 4 new reviews and \
-             comments on #142"
+            recorded(&fix(0, true, 0)),
+            "Sent by Swarmed: a conflict with its base on pull request #142"
+        );
+        assert_eq!(
+            recorded(&fix(2, true, 3)),
+            "Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and \
+             comments on pull request #142"
         );
     }
 }
