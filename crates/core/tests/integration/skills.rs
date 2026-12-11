@@ -368,6 +368,7 @@ async fn a_skill_called_by_name_is_listed_and_sent_with_what_it_says() {
         from_session: None,
         scheduled: None,
         watched: None,
+        pull_fix: None,
     }));
     let got = events.iter().find_map(|event| match event {
         AgentEvent::Text { text } => Some(text.as_str()),

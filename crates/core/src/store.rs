@@ -569,6 +569,13 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE schedules ADD COLUMN new_task TEXT;
 ",
+    // What sending a task's pull request news by itself kept (`pull_fixes/state.rs`, JSON):
+    // which failed checks, conflict and reviews went, and when, moved by compare-and-set before
+    // anything is sent. None for a task it never looked at, and for every task while the
+    // setting is off, which an older Swarmed does not know of and leaves as it is.
+    "
+    ALTER TABLE tasks ADD COLUMN pull_fixes TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

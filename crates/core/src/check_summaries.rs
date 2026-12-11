@@ -1,13 +1,16 @@
-//! What a failed check reported, read when the user looks at the failure.
+//! What a failed check reported, read when the user looks at the failure, or when the failure
+//! is sent to the task's agent by itself.
 //!
 //! The pull request card says what a failed check found under how many failed. GitHub keeps
 //! that in the check run, not in what `gh pr view` prints:
 //!
-//! - **Read on demand only.** The window asks when its card shows a failure, once per head
-//!   commit and failure, and the command line when asked ([`Core::task_pull_check_summaries`]).
-//!   Nothing reads it on a timer, the follower never does, and it is never kept:
-//!   [`Check::summary`] is filled only here, never taken in with a reading (`following.rs`), so
-//!   it is no news and not in `tasks.pull`.
+//! - **Read on demand, or to be sent.** The window asks when its card shows a failure, once
+//!   per head commit and failure, and the command line when asked
+//!   ([`Core::task_pull_check_summaries`]). With sending by itself on
+//!   (`Settings::fix_pull_requests`), the house's follower reads those of the failed checks it
+//!   is about to send, once per head commit and failure, only then (`pull_fixes.rs`). Nothing
+//!   else reads it on a timer, and it is never kept: [`Check::summary`] is filled only here,
+//!   never taken in with a reading (`following.rs`), so it is no news and not in `tasks.pull`.
 //! - **From the check run itself.** A check's address names its check run: a GitHub Actions
 //!   job's, `…/actions/runs/<run>/job/<id>`, whose job id is its check run's, or another app's,
 //!   `…/<owner>/<name>/runs/<id>`. `gh api …/check-runs/<id>` gives the run's `output`: its
@@ -25,9 +28,10 @@
 //!   fork's pull request included. It is cut to one line of plain text ([`one_line`]): colour,
 //!   control characters and direction marks taken out, Markdown left as written, at most
 //!   [`SUMMARY_CHARS`] characters, cut at a word. Front ends draw it as text only, never as
-//!   Markdown or HTML, and nothing in it becomes a link. It is never handed to an agent:
-//!   sending the failure to a session (`Core::task_pull_failure`) stays as it is, the user's
-//!   step.
+//!   Markdown or HTML, and nothing in it becomes a link. It is handed to an agent only with
+//!   sending by itself on, and only inside a data tag it cannot close, as all of GitHub's text
+//!   sent so is (`pull_fixes/told.rs`); the failure the user sends to a session
+//!   (`Core::task_pull_failure`) stays without it.
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +43,30 @@ use crate::merging::{gh_in, refused};
 use crate::pulls::{Check, CheckOutcome, ask_gh};
 use crate::reviews::GitHubRepo;
 use crate::{Core, Result};
+
+/// Reads into each of `failed`, checks of pull request `number` at `url`, what it reported
+/// ([`Check::summary`]), for the first [`MAX_SUMMARIES`] that name a check run, all at once, in
+/// the repository the pull request's address names. Refused when that address names none and
+/// one was to be read. For [`Core::task_pull_check_summaries`], and for a failure sent to the
+/// task's agent by itself (`pull_fixes.rs`).
+pub(crate) async fn summaries_read(
+    gh: &Path,
+    dir: &Path,
+    (number, url): (u64, &str),
+    failed: &mut [Check],
+) -> Result<()> {
+    let reads = to_read(failed);
+    if reads.is_empty() {
+        return Ok(());
+    }
+    let repo = GitHubRepo::of_pull_url(url).ok_or_else(|| {
+        refused(format!(
+            "`gh` named no repository for #{number}, only the address `{url}`"
+        ))
+    })?;
+    read_all(gh, dir, &repo, failed, reads).await;
+    Ok(())
+}
 
 /// How many failed checks' summaries are read at once, at most: as many as a message about
 /// them holds logs.
@@ -252,8 +280,8 @@ impl Core {
     /// The failed checks of the pull request of the branch a task's worktree is on, as last
     /// read, each with what it reported where that could be read ([`Check::summary`]): for a
     /// front end to show under what failed, when it shows it. Read now through the user's own
-    /// `gh`, never kept and never told to an agent. Refused when `gh` is not installed or the
-    /// task has no pull request; none when no check failed.
+    /// `gh`, never kept, and told to no agent. Refused when `gh` is not installed or the task
+    /// has no pull request; none when no check failed.
     pub async fn task_pull_check_summaries(&self, project: &str, name: &str) -> Result<Vec<Check>> {
         let (_, task) = self.repo_task(project, name)?;
         let gh = gh_in(&self.tool_dirs)?;
@@ -261,17 +289,8 @@ impl Core {
         let mut failed: Vec<Check> = (pull.checks.into_iter())
             .filter(|check| check.outcome == CheckOutcome::Failed)
             .collect();
-        let reads = to_read(&failed);
-        if reads.is_empty() {
-            return Ok(failed);
-        }
-        let repo = GitHubRepo::of_pull_url(&pull.url).ok_or_else(|| {
-            refused(format!(
-                "`gh` named no repository for #{}, only the address `{}`",
-                pull.number, pull.url
-            ))
-        })?;
-        read_all(&gh, &task.worktree_path, &repo, &mut failed, reads).await;
+        let pull_request = (pull.number, pull.url.as_str());
+        summaries_read(&gh, &task.worktree_path, pull_request, &mut failed).await?;
         Ok(failed)
     }
 }

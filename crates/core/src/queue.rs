@@ -52,7 +52,7 @@ use crate::paths::Paths;
 use crate::sessions::{Live, Origin, Told, is_busy_status, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
-use crate::{Core, Scheduled, Watched, lock};
+use crate::{Core, PullFix, Scheduled, Watched, lock};
 
 /// A message waiting to be sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,8 +82,12 @@ pub struct QueuedMessage {
     /// the user wrote it. Absent from what the user wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub watched: Option<Watched>,
-    /// What the agent is told in place of `text`: a watch's prompt filled in. Never sent to a
-    /// front end, and gone once the user edits the message.
+    /// What of its task's pull request Swarmed put there by itself (`pull_fixes.rs`): `text`
+    /// is Swarmed's own line, with nothing GitHub said. Absent from what the user wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_fix: Option<PullFix>,
+    /// What the agent is told in place of `text`: a watch's prompt filled in, or a pull
+    /// request's news. Never sent to a front end, and gone once the user edits the message.
     #[serde(skip)]
     pub(crate) filled: Option<String>,
 }
@@ -97,6 +101,7 @@ impl QueuedMessage {
             from_session: self.from_session,
             scheduled: self.scheduled,
             watched: self.watched.clone(),
+            pull_fix: self.pull_fix.clone(),
             filled: self.filled.clone(),
         }
     }
@@ -110,6 +115,8 @@ enum Sender {
     /// A schedule or a watch of the user's.
     Schedule,
     Watch,
+    /// Swarmed, with news of the task's pull request (`pull_fixes.rs`).
+    PullFix,
     /// The user: what they wrote, changed, or had Swarmed send when a usage limit reset or
     /// when they chose to go on after an error.
     User,
@@ -128,6 +135,9 @@ impl Sender {
             QueuedMessage {
                 watched: Some(_), ..
             } => Self::Watch,
+            QueuedMessage {
+                pull_fix: Some(_), ..
+            } => Self::PullFix,
             _ => Self::User,
         }
     }
@@ -347,6 +357,7 @@ impl Queues {
             from_session: origin.from_session,
             scheduled: origin.scheduled,
             watched: origin.watched,
+            pull_fix: origin.pull_fix,
             filled: origin.filled,
         }
     }
@@ -381,6 +392,7 @@ impl Queues {
             message.from_session = None;
             message.scheduled = None;
             message.watched = None;
+            message.pull_fix = None;
             message.filled = None;
         }
     }
@@ -873,6 +885,7 @@ impl Core {
             },
             Sender::Schedule => "a schedule of the user's".to_string(),
             Sender::Watch => "a watch of the user's".to_string(),
+            Sender::PullFix => "Swarmed, with news of this task's pull request".to_string(),
             Sender::User => "the user".to_string(),
         }
     }
@@ -1218,6 +1231,39 @@ mod tests {
         queues.edit(1, id, "Fix it my way");
         let edited = &queues.list(1)[0];
         assert_eq!((&edited.watched, &edited.filled), (&None, &None));
+    }
+
+    #[test]
+    fn a_pull_requests_news_waits_as_swarmeds_and_is_the_users_once_edited() {
+        let queues = Queues::default();
+        let fix = PullFix {
+            number: 142,
+            url: "https://github.com/o/r/pull/142".to_string(),
+            checks: 2,
+            conflicts: false,
+            remarks: 0,
+        };
+        let origin = Origin {
+            pull_fix: Some(fix),
+            filled: Some("<github_data field=\"check.name\">CI / Test</github_data>".to_string()),
+            ..Origin::default()
+        };
+        let id = queues.push(
+            1,
+            "Sent by Swarmed: 2 checks failed on #142",
+            origin.clone(),
+        );
+        let waiting = queues.list(1);
+        assert_eq!(waiting[0].origin(), origin);
+        assert_eq!(Sender::of(&waiting[0]), Sender::PullFix);
+        // A front end hears what it was about, counted, never what the agent is told.
+        let shown = serde_json::to_value(&waiting[0]).expect("writes");
+        assert_eq!(shown["pull_fix"]["checks"], 2);
+        assert!(shown.get("filled").is_none(), "{shown}");
+        queues.edit(1, id, "Look at the tests");
+        let edited = &queues.list(1)[0];
+        assert_eq!((&edited.pull_fix, &edited.filled), (&None, &None));
+        assert_eq!(Sender::of(edited), Sender::User);
     }
 
     fn texts(queues: &Queues) -> Vec<String> {

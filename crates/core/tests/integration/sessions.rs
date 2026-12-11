@@ -75,6 +75,7 @@ async fn a_turn_is_stored_published_and_names_the_session() {
             from_session: None,
             scheduled: None,
             watched: None,
+            pull_fix: None,
         })
     );
     assert!(
@@ -2310,6 +2311,7 @@ async fn a_fork_starts_with_what_was_said_and_tells_its_agent_once() {
             from_session: None,
             scheduled: None,
             watched: None,
+            pull_fix: None,
         })
     );
     let heard = |events: &[AgentEvent]| {
@@ -3161,6 +3163,7 @@ async fn a_waiting_message_told_now_is_taken_into_the_turn_and_recorded_where_it
         from_session: None,
         scheduled: None,
         watched: None,
+        pull_fix: None,
     };
     let result = events
         .iter()

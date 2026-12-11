@@ -1,7 +1,8 @@
 //! What is worth telling the user about while they look elsewhere: a session that needs a
 //! decision, has finished (unless it is snoozed: `snooze.rs`), has failed, or moved its task's worktree to another branch; a
 //! task's pull request whose checks failed or passed, that someone reviewed or commented on,
-//! that conflicts with its base, or that was merged or closed; and a task put away that was
+//! that conflicts with its base, or that was merged or closed, or whose news stopped being
+//! sent to its agent by itself at the cap (`pull_fixes.rs`); and a task put away that was
 //! removed by itself, as the settings say (`put_away.rs`), with what the removal passed over;
 //! and a schedule or a watch that paused itself, its session closed or a watch at its limit
 //! (`schedules.rs`, `watches.rs`). Those belong to no session: their notices have session
@@ -75,16 +76,17 @@ fn wording(event: &SessionEvent, held: bool) -> Option<(&'static str, String)> {
             let on = to.as_deref().unwrap_or("no branch");
             Some(("Moved its worktree", format!("Now on {on}")))
         }
-        AgentEvent::PullChanged { change, .. } => Some(pull_wording(change)),
+        AgentEvent::PullChanged { change, .. } => pull_wording(change),
         _ => None,
     }
 }
 
 /// What changed on a pull request, and a line of detail: which checks, or who. Never what a
-/// review or comment says, which anyone who can comment on the repository writes.
-fn pull_wording(change: &PullChange) -> (&'static str, String) {
+/// review or comment says, which anyone who can comment on the repository writes. Nothing for
+/// sending by itself resumed, which the user did (`pull_fixes.rs`).
+fn pull_wording(change: &PullChange) -> Option<(&'static str, String)> {
     let by = |who: &[String]| format!("By {}", who.join(", "));
-    match change {
+    Some(match change {
         PullChange::ChecksFailed { checks } => ("Checks failed", checks.join(", ")),
         PullChange::ChecksPassed => ("Checks passed", String::new()),
         PullChange::ChangesRequested { by: who } => ("Changes requested", by(who)),
@@ -95,7 +97,12 @@ fn pull_wording(change: &PullChange) -> (&'static str, String) {
         // Finished: the session it opens offers to put the task away.
         PullChange::Merged => ("Merged", "Put the task away?".to_string()),
         PullChange::Closed => ("Closed", String::new()),
-    }
+        PullChange::FixesPaused { per_hour } => (
+            "Stopped sending by itself",
+            format!("At most {per_hour} an hour: resume it on the pull request"),
+        ),
+        PullChange::FixesResumed => return None,
+    })
 }
 
 /// What to say of task `task` of `project`, removed by itself after `days` put away: what the
@@ -344,6 +351,15 @@ mod tests {
             changed(PullChange::Merged),
             Some(("Merged", "Put the task away?".to_string()))
         );
+        // Sending by itself paused is said with its cap; resumed, by the user, is not.
+        assert_eq!(
+            changed(PullChange::FixesPaused { per_hour: 3 }),
+            Some((
+                "Stopped sending by itself",
+                "At most 3 an hour: resume it on the pull request".to_string()
+            ))
+        );
+        assert_eq!(changed(PullChange::FixesResumed), None);
     }
 
     fn event_of(event: AgentEvent) -> SessionEvent {

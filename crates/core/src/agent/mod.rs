@@ -387,6 +387,13 @@ pub enum AgentEvent {
         /// was recorded before this, and from every message typed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         watched: Option<crate::Watched>,
+        /// What of its task's pull request Swarmed sent by itself, with sending by itself on
+        /// (`pull_fixes.rs`): failed checks, a conflict, new reviews and comments, counted.
+        /// The text is Swarmed's own line, built from those counts, and holds nothing GitHub
+        /// said; only the agent was told that, as data. Absent from what was recorded before
+        /// this, and from every message typed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pull_fix: Option<crate::PullFix>,
     },
     /// The agent process is up.
     Init {

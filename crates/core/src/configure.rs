@@ -32,7 +32,12 @@
 //!   text or whether it is used, not even as a proposal: CSS can hide a Deny button or this
 //!   very kind of proposal, and few users can tell from CSS what it would hide. Nor whether
 //!   Claude Code's `Artifact` tools are on (`claude_artifacts`): they publish to claude.ai, and
-//!   an agent must not widen what it may do. The custom
+//!   an agent must not widen what it may do. Nor what sends messages by itself, not even as a
+//!   proposal: whether a session a usage limit stopped goes on when it resets
+//!   (`continue_after_limit`, `continuation.rs`), and whether a task's pull request news is
+//!   sent to its agent by itself, and how often (`fix_pull_requests`,
+//!   `fix_pull_requests_per_hour`, `pull_fixes.rs`), on text anyone with write access or a
+//!   GitHub App wrote. The custom
 //!   layout is reachable because it can hide nothing. An agent that asks for it is told where
 //!   the file is: written there, it waits for the user's yes in the window, which shows what
 //!   changed.
