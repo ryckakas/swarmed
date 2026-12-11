@@ -26,6 +26,7 @@ import type {
     Project,
     Session,
     SessionStatus,
+    Settings,
     Task,
 } from "./api/types";
 import { addedUp, anyInBackground } from "./inBackground";
@@ -232,6 +233,19 @@ export interface SnoozeHours {
 
 /** What the settings leave the hours at until the user changes them, as the core does. */
 export const DEFAULT_SNOOZE_HOURS: SnoozeHours = { morning: 9, evening: 18 };
+
+/**
+ * The hours the fixed choices go by, as the settings set them; the defaults before they are
+ * read. Snoozing a session and choosing when a one-off goes offer the same times by them.
+ */
+export function snoozeHours(
+    settings: Pick<Settings, "snooze_morning_hour" | "snooze_evening_hour"> | null,
+): SnoozeHours {
+    return {
+        morning: settings?.snooze_morning_hour ?? DEFAULT_SNOOZE_HOURS.morning,
+        evening: settings?.snooze_evening_hour ?? DEFAULT_SNOOZE_HOURS.evening,
+    };
+}
 
 /** One of the fixed choices the snooze dialog offers. */
 export interface SnoozeChoice {

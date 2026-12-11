@@ -9,10 +9,23 @@
 //!   daily at a time of day, or on chosen weekdays at a time of day. Times of day are local, as
 //!   the clock shows them, across changes of clocks too (`times.rs`).
 //! - **Where** ([`ScheduleTarget`]): an existing session, a chat's among them; a new session in
-//!   a task each time, on the agent and settings chosen; or a new task in a repository, named
-//!   as a new task is (`naming.rs`), in its default environment. Only a schedule that runs once
-//!   may start a new task, since each would make a worktree and run its setup
-//!   ([`Error::ScheduleRepeatsNewTask`]; the user's decision).
+//!   a task each time, on the agent and settings chosen; or a new task in a repository. Only a
+//!   schedule that runs once may start a new task, since each would make a worktree and run its
+//!   setup ([`Error::ScheduleRepeatsNewTask`]; the user's decision).
+//! - **A new task kept whole** ([`TaskSetup`], #721): what the window's New task starts one
+//!   with besides its session's setup (a name, an existing branch or a pull request, an
+//!   environment, the issue it is for, files, mentioned sessions, pull requests and issues,
+//!   pasted images), kept until its run starts it as New task would. Named as `name` says, else
+//!   as a new task is (`naming.rs`); in its repository's default environment unless another is
+//!   chosen. What can be checked is checked when it is saved; nothing asks GitHub then: a pull
+//!   request and the mentioned numbers are read when the run starts. Kept so that an older
+//!   Swarmed passes it over rather than start it without its setup (`rows.rs`).
+//! - **Pasted images until the run:** a new task has no session yet for them to go to, so they
+//!   are kept in a folder of the schedule's own (`Paths::schedule_images`, the user's alone,
+//!   `pasted.rs`), named in its task by file name. An edit keeps those it still names and
+//!   deletes the rest; the folder goes with the schedule, and once its run started the task,
+//!   whose session keeps copies of its own. It counts in `usage.rs`, and one whose schedule is
+//!   gone (its repository deleted) is listed by `cleanup.rs`.
 //! - **What:** the prompt as the user wrote it. A `/skill` in it is called as in any message.
 //! - **In the database, not a file** (`schedules` in `store.rs`): a schedule points at a
 //!   session, task or repository by id, which only the database has, and its next time changes
@@ -44,8 +57,9 @@
 //!   setting). A one-off that went or was missed keeps its row, without a next time, so that
 //!   how it went can be read.
 //! - **Paused when it cannot go:** a schedule whose session is closed, whose task was removed,
-//!   whose repository is gone, or whose new session cannot start is paused, saying why, and the
-//!   house tells the user once ([`AgentEvent::SchedulePaused`], a notice). Its run is not used
+//!   whose repository is gone, or whose new session or new task cannot start (a pull request or
+//!   a mention that cannot be read, an environment removed since, a file gone) is paused, saying
+//!   why, and the house tells the user once ([`AgentEvent::SchedulePaused`], a notice). Its run is not used
 //!   up: resuming works its next time out from now, and a paused one-off whose time passed goes
 //!   then, late, up to a day late, and is missed past that. An edit that sends it elsewhere
 //!   takes off a pause Swarmed made for its place; the user's own stays.
@@ -72,6 +86,7 @@ mod rows;
 mod sending;
 mod times;
 
+use std::path::PathBuf;
 use std::sync::Weak;
 use std::time::Duration;
 
@@ -80,10 +95,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::account_usage::seconds_now;
 use crate::agent::{AgentEvent, Effort, Supervision};
+use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
+use crate::pasted::{self, Pasted};
 use crate::sessions::SessionOptions;
 use crate::store::Task;
-use crate::{Core, lock, roles};
+use crate::{Core, lock, paths, roles, with_files};
 pub(crate) use kinds::{Pause, Ran, kind_read, lowered};
 pub use kinds::{PausedKind, RunKind};
 pub(crate) use rows::{columns_of, target_of};
@@ -102,6 +119,10 @@ const MISSED: &str = "Missed: Swarmed was not running";
 
 /// How a run skipped while the previous run of its schedule worked went.
 const SKIPPED: &str = "Skipped: the previous run is still busy";
+
+/// Why images pasted for a schedule into anything but a new task are refused.
+const IMAGES_ELSEWHERE: &str =
+    "only a schedule into a new task keeps pasted images: attach them as files instead";
 
 /// How often [`follow_schedules`] looks for a schedule that is due.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -258,6 +279,45 @@ impl SessionSetup {
     }
 }
 
+/// What a new task a schedule starts is set up with besides its first session's setup.
+///
+/// It is what the window's New task sets one up with (#721). Each part is optional when sent;
+/// nothing set is a plain new task ([`TaskSetup::is_plain`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskSetup {
+    /// The task's name, as New task gives it on an existing branch or a pull request; `None`
+    /// names it when its run starts, after its prompt.
+    pub name: Option<String>,
+    /// An existing branch to check out instead of making one from the base. Not with `pull`.
+    pub branch: Option<String>,
+    /// The environment it is set up in, which the repository must have.
+    pub environment: EnvironmentChoice,
+    /// The number of the GitHub issue it is for, which it records (`issues.rs`).
+    pub issue: Option<u64>,
+    /// The number of the pull request whose branch it works on, read when its run starts.
+    pub pull: Option<u64>,
+    /// Files its first message points the agent at, each by its whole path.
+    pub files: Vec<PathBuf>,
+    /// Sessions its first message mentions, by id (`mentions.rs`).
+    pub sessions: Vec<i64>,
+    /// Pull requests and issues its first message mentions, by number, read when its run
+    /// starts (`github_mentions.rs`).
+    pub github: Vec<u64>,
+    /// The images pasted for it, by their names in the schedule's own folder
+    /// (`Paths::schedule_images`), kept there until its run.
+    pub images: Vec<String>,
+}
+
+impl TaskSetup {
+    /// Whether nothing is set: a new task with its session's setup alone, as a schedule kept
+    /// one before #721, which an older Swarmed runs as well.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Where a schedule sends its prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -281,11 +341,14 @@ pub enum ScheduleTarget {
         project_id: i64,
         /// What its first session runs with.
         start: SessionSetup,
+        /// What else the task is set up with; plain when it is not sent.
+        #[serde(default)]
+        task: TaskSetup,
     },
 }
 
 /// A schedule as it is asked for: its prompt, when and where.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSchedule {
     /// What is sent.
     pub prompt: String,
@@ -293,6 +356,22 @@ pub struct NewSchedule {
     pub rule: ScheduleRule,
     /// Where.
     pub target: ScheduleTarget,
+    /// Images newly pasted for a new task, each in base64: kept in the schedule's own folder,
+    /// and their names added to its task's `images`. Refused for any other place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+}
+
+impl std::fmt::Debug for NewSchedule {
+    /// Images newly pasted are said by how many there are, not as the data they are.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewSchedule")
+            .field("prompt", &self.prompt)
+            .field("rule", &self.rule)
+            .field("target", &self.target)
+            .field("images", &self.images.len())
+            .finish()
+    }
 }
 
 /// A schedule as it is kept, with how it runs.
@@ -420,11 +499,25 @@ impl Core {
     /// ([`Error::SchedulePast`]), a repeating one into a new task
     /// ([`Error::ScheduleRepeatsNewTask`]), a time, hours or weekdays that cannot be used
     /// ([`Error::ScheduleInvalid`]), and a place that is not there or a closed session.
+    ///
+    /// A new task is also refused what it cannot be set up with (an environment its repository
+    /// does not have, a branch with a pull request, a file that is not there), and images
+    /// pasted for it that cannot be kept ([`Error::ImageNotRead`],
+    /// [`Error::ImageTooLarge`]); images for any other place are refused. Those it takes are
+    /// kept in the schedule's own folder, and their names written into its task; if they
+    /// cannot be, the schedule is not kept either.
     pub fn schedule_add(&self, new: &NewSchedule) -> Result<Vec<Schedule>> {
-        self.schedule_checked(new)?;
+        let images = self.schedule_with_images_checked(new, None)?;
         let now = seconds_now();
-        self.store()
+        let id = self
+            .store()
             .schedule_insert(new, first_from(&new.rule, now), now)?;
+        if let Err(error) = self.images_named(id, new, &images) {
+            // Nothing is kept half: an error only means the row is gone already.
+            self.store().schedule_delete(id).ok();
+            self.schedule_images_forget(id);
+            return Err(error);
+        }
         self.schedules_changed();
         self.schedules()
     }
@@ -433,15 +526,23 @@ impl Core {
     /// refuses them, and returns every schedule. It runs from now. A pause by the user stays;
     /// one Swarmed made for its place, closed or gone or its session unable to start, is taken
     /// off by an edit that sends it elsewhere, since its reason no longer holds.
+    ///
+    /// A new task's `images` name those kept for it already, each refused unless it is: the
+    /// ones it no longer names are deleted, and images newly pasted are kept beside them. A
+    /// place that is no new task deletes them all.
     pub fn schedule_edit(&self, id: i64, new: &NewSchedule) -> Result<Vec<Schedule>> {
         let old = self.schedule(id)?;
-        self.schedule_checked(new)?;
-        let next = first_from(&new.rule, seconds_now());
+        let images = self.schedule_with_images_checked(new, Some(id))?;
+        let kept = self.with_images_kept(id, new, &images)?;
+        let next = first_from(&kept.rule, seconds_now());
         let for_place = old.paused_kind.is_some_and(PausedKind::for_place);
-        let unpause = for_place && old.target != new.target;
-        if !self.store().schedule_update(id, new, next, unpause)? {
+        let unpause = for_place && old.target != kept.target;
+        let updated = self.store().schedule_update(id, &kept, next, unpause);
+        if !updated.inspect_err(|_| self.images_unkept(id, new, &kept))? {
+            self.schedule_images_forget(id);
             return Err(Error::ScheduleNotFound(id));
         }
+        self.schedule_images_settled(id, &kept.target);
         self.schedules_changed();
         self.schedules()
     }
@@ -501,11 +602,12 @@ impl Core {
         Ok(())
     }
 
-    /// Deletes schedule `id` and returns every schedule left.
+    /// Deletes schedule `id`, with the images kept for it, and returns every schedule left.
     pub fn schedule_remove(&self, id: i64) -> Result<Vec<Schedule>> {
         if !self.store().schedule_delete(id)? {
             return Err(Error::ScheduleNotFound(id));
         }
+        self.schedule_images_forget(id);
         self.schedules_changed();
         self.schedules()
     }
@@ -559,11 +661,158 @@ impl Core {
                 self.live_task(*task_id)?;
                 self.setup_checked(start)
             }
-            ScheduleTarget::NewTask { project_id, start } => {
+            ScheduleTarget::NewTask {
+                project_id,
+                start,
+                task,
+            } => {
                 self.repository_checked(*project_id)?;
-                self.setup_checked(start)
+                self.setup_checked(start)?;
+                self.task_checked(*project_id, task)
             }
         }
+    }
+
+    /// Refuses what a new task in repository `project_id` cannot be set up with: a name no
+    /// task can have, an environment the repository does not have, a branch to check out
+    /// together with a pull request (whose branch it is made on), and a file not named by its
+    /// whole path or not there. What is read from GitHub is read when its run starts, not now.
+    fn task_checked(&self, project_id: i64, task: &TaskSetup) -> Result<()> {
+        if task.is_plain() {
+            return Ok(());
+        }
+        if let Some(name) = &task.name {
+            paths::validate_name(name)?;
+        }
+        if task.branch.is_some() && task.pull.is_some() {
+            return Err(Error::ScheduleInvalid(
+                "a task for a pull request is made on its branch, and takes no other to check \
+                 out: choose the branch or the pull request"
+                    .to_string(),
+            ));
+        }
+        let project = self.store().project_by_id(project_id)?;
+        let project =
+            project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {project_id}")))?;
+        self.environment_chosen(&project.name, &task.environment)?;
+        if !task.files.is_empty() {
+            // Checked as the message that will name them checks them.
+            with_files("", &task.files)?;
+        }
+        Ok(())
+    }
+
+    /// What [`Core::schedule_checked`] refuses, and images that cannot be kept for `new`: any
+    /// for a place that is no new task, or that agents do not read; and names in its task of
+    /// images not kept for schedule `id` already, any for a schedule not kept yet. Returns the
+    /// images newly pasted, checked.
+    fn schedule_with_images_checked(
+        &self,
+        new: &NewSchedule,
+        id: Option<i64>,
+    ) -> Result<Vec<Pasted>> {
+        self.schedule_checked(new)?;
+        let task = match &new.target {
+            ScheduleTarget::NewTask { task, .. } => task,
+            _ if new.images.is_empty() => return Ok(Vec::new()),
+            _ => return Err(Error::ScheduleInvalid(IMAGES_ELSEWHERE.to_string())),
+        };
+        let folder = id.map(|id| self.paths.schedule_images(id));
+        let kept = |name: &&String| {
+            let folder = folder.as_deref();
+            folder.is_some_and(|folder| pasted::is_kept(folder, name))
+        };
+        if let Some(name) = task.images.iter().find(|name| !kept(name)) {
+            return Err(Error::ScheduleInvalid(format!(
+                "`{name}` is no image kept for this schedule: paste it again"
+            )));
+        }
+        Pasted::all(&new.images)
+    }
+
+    /// `new` with `images`, pasted for it and checked, kept in schedule `id`'s folder and
+    /// named in its new task's `images`, after those kept already.
+    fn with_images_kept(
+        &self,
+        id: i64,
+        new: &NewSchedule,
+        images: &[Pasted],
+    ) -> Result<NewSchedule> {
+        let mut kept = NewSchedule {
+            prompt: new.prompt.clone(),
+            rule: new.rule.clone(),
+            target: new.target.clone(),
+            images: Vec::new(),
+        };
+        if let ScheduleTarget::NewTask { task, .. } = &mut kept.target
+            && !images.is_empty()
+        {
+            let names = pasted::kept_in(&self.paths.schedule_images(id), images)?;
+            task.images.extend(names);
+        }
+        Ok(kept)
+    }
+
+    /// Deletes the images `kept` names past those `new` named: the ones just kept for an edit
+    /// of schedule `id` that could not be written. Best effort.
+    fn images_unkept(&self, id: i64, new: &NewSchedule, kept: &NewSchedule) {
+        let (ScheduleTarget::NewTask { task, .. }, ScheduleTarget::NewTask { task: named, .. }) =
+            (&new.target, &kept.target)
+        else {
+            return;
+        };
+        let folder = self.paths.schedule_images(id);
+        for name in named.images.iter().skip(task.images.len()) {
+            std::fs::remove_file(folder.join(name)).ok();
+        }
+    }
+
+    /// Keeps `images`, pasted for schedule `id` and checked, and names them in its row, which
+    /// was just written as `new`, its task kept whole: refused if the row says otherwise now.
+    fn images_named(&self, id: i64, new: &NewSchedule, images: &[Pasted]) -> Result<()> {
+        if images.is_empty() {
+            return Ok(());
+        }
+        let kept = self.with_images_kept(id, new, images)?;
+        let (
+            ScheduleTarget::NewTask { start, task, .. },
+            ScheduleTarget::NewTask { task: named, .. },
+        ) = (&new.target, &kept.target)
+        else {
+            return Ok(());
+        };
+        let (was, now) = (rows::whole_of(start, task)?, rows::whole_of(start, named)?);
+        if self.store().schedule_whole_swap(id, &was, &now)? {
+            Ok(())
+        } else {
+            Err(Error::ScheduleNotFound(id))
+        }
+    }
+
+    /// Deletes what of schedule `id`'s folder `target` does not name: all of it for a place
+    /// that is no new task, or names no image. Best effort: nothing reads them again.
+    fn schedule_images_settled(&self, id: i64, target: &ScheduleTarget) {
+        let wanted = match target {
+            ScheduleTarget::NewTask { task, .. } => task.images.as_slice(),
+            _ => &[],
+        };
+        if wanted.is_empty() {
+            return self.schedule_images_forget(id);
+        }
+        let Ok(entries) = std::fs::read_dir(self.paths.schedule_images(id)) else {
+            return;
+        };
+        let is_wanted = |name: &std::ffi::OsStr| wanted.iter().any(|kept| name == kept.as_str());
+        entries
+            .flatten()
+            .filter(|entry| !is_wanted(&entry.file_name()))
+            .for_each(|entry| drop(std::fs::remove_file(entry.path())));
+    }
+
+    /// Deletes the images kept for schedule `id`, for when it goes or its run started its task.
+    /// Best effort: nothing reads them again, and clean-up lists a folder left behind.
+    pub(crate) fn schedule_images_forget(&self, id: i64) {
+        std::fs::remove_dir_all(self.paths.schedule_images(id)).ok();
     }
 
     /// Refuses a session that is gone, closed or of a removed task.
@@ -760,6 +1009,72 @@ mod tests {
         let once: ScheduleRule =
             serde_json::from_value(serde_json::json!({ "kind": "once", "at": 5 })).expect("reads");
         assert_eq!(once, ScheduleRule::Once { at: 5 });
+    }
+
+    #[test]
+    fn a_new_task_reads_plain_without_its_setup_and_is_written_with_it() {
+        let json = serde_json::json!({
+            "prompt": "Fix the login",
+            "rule": { "kind": "once", "at": 5 },
+            "target": {
+                "kind": "new_task",
+                "project_id": 3,
+                "start": { "agent": null, "model": null, "supervision": "auto", "effort": null }
+            }
+        });
+        let plain: NewSchedule = serde_json::from_value(json).expect("reads");
+        let ScheduleTarget::NewTask { task, .. } = &plain.target else {
+            panic!("a new task: {plain:?}");
+        };
+        assert!(task.is_plain() && plain.images.is_empty());
+        let written = serde_json::to_value(&plain).expect("writes");
+        assert_eq!(written["target"]["task"]["environment"], "default");
+        assert_eq!(written["target"]["task"]["files"], serde_json::json!([]));
+        assert!(written.get("images").is_none(), "{written}");
+
+        let json = serde_json::json!({
+            "prompt": "Review it",
+            "rule": { "kind": "once", "at": 5 },
+            "target": {
+                "kind": "new_task",
+                "project_id": 3,
+                "start": { "agent": null, "model": null, "supervision": "auto", "effort": null },
+                "task": {
+                    "environment": { "named": "staging" },
+                    "pull": 12,
+                    "files": ["/tmp/notes.md"],
+                    "images": ["pasted-1.png"]
+                }
+            },
+            "images": ["iVBORw0KGgo="]
+        });
+        let whole: NewSchedule = serde_json::from_value(json).expect("reads");
+        let ScheduleTarget::NewTask { task, .. } = &whole.target else {
+            panic!("a new task: {whole:?}");
+        };
+        let expected = TaskSetup {
+            environment: EnvironmentChoice::Named("staging".to_string()),
+            pull: Some(12),
+            files: vec![PathBuf::from("/tmp/notes.md")],
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        };
+        assert_eq!(task, &expected);
+        assert!(!task.is_plain());
+        assert_eq!(whole.images, ["iVBORw0KGgo="]);
+        let written = serde_json::to_value(&whole).expect("writes");
+        assert_eq!(
+            written["target"]["task"]["environment"],
+            serde_json::json!({ "named": "staging" })
+        );
+        let own = serde_json::to_value(EnvironmentChoice::Own).expect("writes");
+        assert_eq!(own, "own");
+        // Images in base64 are said by how many there are.
+        let said = format!("{whole:?}");
+        assert!(
+            said.contains("images: 1") && !said.contains("iVBORw0KGgo="),
+            "{said}"
+        );
     }
 
     #[test]

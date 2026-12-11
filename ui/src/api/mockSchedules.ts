@@ -1,6 +1,9 @@
+import { checkImage } from "../images";
 import { LONGEST_WAIT_MS } from "../rateLimit";
-import { WEEKDAYS } from "../schedules";
+import { PLAIN_TASK, WEEKDAYS } from "../schedules";
 import type { Api } from "./client";
+import { decoded } from "./mockImages";
+import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import type {
     AgentEvent,
     NewSchedule,
@@ -14,6 +17,7 @@ import type {
     ScheduleTarget,
     SessionSetup,
     TargetParts,
+    TaskSetup,
 } from "./types";
 
 // The sample's schedules, kept and fired as the core does it (`schedules.rs`): each has a timer
@@ -26,6 +30,9 @@ import type {
 // every run, is told on session 0 as `config_changed` of kind `schedule`. What the core refuses
 // is refused here too, with its words. Why one is paused and how its last run went are kept as
 // words and as kinds together, and where it goes as words and in parts, as the core keeps them.
+// A one-off into a new task keeps all New task set it up with (`TaskSetup`), and the images
+// pasted for it, by name, until its run starts the task with them; a start that fails pauses
+// it, its images kept, as the core does.
 
 /** What the schedules need of the sample agent. */
 export interface ScheduleHost {
@@ -41,10 +48,15 @@ export interface ScheduleHost {
     deliver(id: number, text: string, scheduled: Scheduled): boolean;
     /** Starts a new session of task `taskId` as `start` says, sent `text`, marked; its id. */
     startSession(taskId: number, start: SessionSetup, text: string, scheduled: Scheduled): number;
-    /** Starts a new task of repository `projectId`, its first session sent `text`; its id. */
+    /**
+     * Starts a new task of repository `projectId`, set up as `task` says, its first session
+     * started as `start` says and sent `text` with `images` (in base64); the session's id.
+     */
     startTask(
         projectId: number,
         start: SessionSetup,
+        task: TaskSetup,
+        images: string[],
         text: string,
         scheduled: Scheduled,
     ): Promise<number>;
@@ -196,7 +208,25 @@ export function refusal(schedule: NewSchedule, host: ScheduleHost, now: number):
     if (target.kind === "new_task" && rule.kind !== "once") {
         return "a new task each run is only for a schedule that runs once";
     }
-    return targetRefusal(target, host);
+    return targetRefusal(target, host) ?? imagesRefusal(schedule);
+}
+
+/** What the core refuses of a new task's setup and its pasted images; `null` if nothing. */
+function imagesRefusal(schedule: NewSchedule): string | null {
+    const { target, images = [] } = schedule;
+    if (target.kind === "new_task" && target.task?.branch && target.task.pull !== null) {
+        return "a task for a pull request is made on its branch, and takes no other to check out: choose the branch or the pull request";
+    }
+    if (images.length > 0 && target.kind !== "new_task") {
+        return "only a schedule into a new task keeps pasted images: attach them as files instead";
+    }
+    for (const data of images) {
+        const checked = checkImage(decoded(data));
+        if ("refused" in checked) {
+            return checked.refused;
+        }
+    }
+    return null;
 }
 
 /** What the core refuses of where a schedule goes; `null` if nothing. */
@@ -291,10 +321,26 @@ export const SAMPLE_CLOSED_SESSION = {
     title: "Draft the release notes",
 } as const;
 
+/** The image pasted into the sample's one-off from New task, by the name it is kept under. */
+export const SAMPLE_KEPT_IMAGE = "pasted-1.png";
+
+/**
+ * The sample's one-off from New task: into a new task of storefront for issue #142, set up in
+ * `staging`, with a file and a pasted image, and planned by a reviewer.
+ */
+export const SAMPLE_FROM_NEW_TASK: TaskSetup = {
+    ...PLAIN_TASK,
+    environment: { named: "staging" },
+    issue: 142,
+    files: ["/Users/you/code/storefront/src/export/csv.ts"],
+    images: [SAMPLE_KEPT_IMAGE],
+};
+
 /**
  * What the sample holds as the window opens: a one-off into "Why does the CSV export drop the
  * VAT column?", due a minute after load; a weekdays one at 09:00 into a new session of
- * `rule-engine` that missed two runs; and one paused, its session closed.
+ * `rule-engine` that missed two runs; one paused, its session closed; and one sent later from
+ * New task, tomorrow at 09:00, into a new task of storefront set up as `SAMPLE_FROM_NEW_TASK`.
  */
 export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
     const loaded = seconds(now.getTime());
@@ -322,6 +368,18 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
         prompt: "Write the release notes for what merged this week.",
         rule: { kind: "daily", time: "18:00" },
         target: { kind: "session", session_id: SAMPLE_CLOSED_SESSION.id },
+    };
+    const tomorrow = new Date(now.getTime());
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const fromNewTask: NewSchedule = {
+        prompt: "Put the VAT column back into the CSV export, as #142 asks, and cover it with a test.",
+        rule: { kind: "once", at: atTimeOn(tomorrow, "09:00") },
+        target: {
+            kind: "new_task",
+            project_id: 1,
+            start: { ...CLAUDE_AUTO, role: "reviewer" },
+            task: SAMPLE_FROM_NEW_TASK,
+        },
     };
     return [
         {
@@ -363,6 +421,14 @@ export function sampleSchedules(projects: Project[], now: Date): Schedule[] {
             ...notSent(closedSession.why),
             created_at: loaded - 14 * DAY,
         },
+        {
+            ...base,
+            ...fromNewTask,
+            id: 4,
+            ...placeOf(fromNewTask.target, projects),
+            next_at: nextAfter(fromNewTask.rule, loaded),
+            created_at: loaded - HOUR,
+        },
     ];
 }
 
@@ -372,10 +438,14 @@ export class MockSchedules {
     private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
     private nextId = 100;
     private readonly host: ScheduleHost;
+    /** The images pasted for each schedule's new task, by name, in base64, until its run. */
+    private readonly images = new Map<number, Map<string, string>>();
+    private nextImage = 2;
 
     constructor(host: ScheduleHost) {
         this.host = host;
         this.schedules = sampleSchedules(host.projects(), new Date());
+        this.images.set(4, new Map([[SAMPLE_KEPT_IMAGE, MOCK_SCREENSHOT]]));
         for (const schedule of this.schedules) {
             this.arm(schedule);
         }
@@ -388,9 +458,14 @@ export class MockSchedules {
     add(made: NewSchedule): Schedule[] {
         this.refuse(made);
         const now = seconds(Date.now());
+        const id = this.nextId++;
+        const { prompt, rule } = made;
+        const target = this.keep(id, made);
         const schedule: Schedule = {
-            ...made,
-            id: this.nextId++,
+            prompt,
+            rule,
+            target,
+            id,
             ...placeOf(made.target, this.host.projects()),
             next_at: nextAfter(made.rule, now),
             paused: null,
@@ -414,15 +489,21 @@ export class MockSchedules {
     edit(id: number, made: NewSchedule): Schedule[] {
         const schedule = this.found(id);
         this.refuse(made);
-        const moved = JSON.stringify(made.target) !== JSON.stringify(schedule.target);
+        const target = this.keep(id, made);
+        const moved = JSON.stringify(target) !== JSON.stringify(schedule.target);
         if (moved && pausedForPlace(schedule.paused_kind)) {
             schedule.paused = null;
             schedule.paused_kind = null;
         }
-        Object.assign(schedule, made, {
-            ...placeOf(made.target, this.host.projects()),
-            next_at: schedule.paused === null ? nextAfter(made.rule, seconds(Date.now())) : null,
-        });
+        Object.assign(
+            schedule,
+            { prompt: made.prompt, rule: made.rule, target },
+            {
+                ...placeOf(made.target, this.host.projects()),
+                next_at:
+                    schedule.paused === null ? nextAfter(made.rule, seconds(Date.now())) : null,
+            },
+        );
         this.arm(schedule);
         return this.changed();
     }
@@ -478,6 +559,7 @@ export class MockSchedules {
         this.found(id);
         clearTimeout(this.timers.get(id));
         this.timers.delete(id);
+        this.images.delete(id);
         this.schedules = this.schedules.filter((one) => one.id !== id);
         return this.changed();
     }
@@ -521,6 +603,31 @@ export class MockSchedules {
         const due = schedule.next_at;
         const onTime = due !== null && due <= now && now - due <= GRACE;
         return schedule.rule.kind !== "once" && onTime ? due : null;
+    }
+
+    /**
+     * Keeps the images pasted for schedule `id`'s new task, as the core does: those it had and
+     * still names, then the new ones, each under a name of its own; the rest go, and all of them
+     * for a schedule no longer into a new task. Where it goes, its task naming what it keeps.
+     */
+    private keep(id: number, made: NewSchedule): ScheduleTarget {
+        const { target, images = [] } = made;
+        if (target.kind !== "new_task") {
+            this.images.delete(id);
+            return target;
+        }
+        const had = this.images.get(id) ?? new Map<string, string>();
+        const task = target.task ?? PLAIN_TASK;
+        const unknown = task.images.find((name) => !had.has(name));
+        if (unknown !== undefined) {
+            throw new Error(`\`${unknown}\` is no image kept for this schedule: paste it again`);
+        }
+        const kept = new Map(task.images.map((name) => [name, had.get(name) ?? ""]));
+        for (const data of images) {
+            kept.set(`pasted-${this.nextImage++}.png`, data);
+        }
+        this.images.set(id, kept);
+        return { ...target, task: { ...task, images: [...kept.keys()] } };
     }
 
     private found(id: number): Schedule {
@@ -645,8 +752,39 @@ export class MockSchedules {
         const session =
             target.kind === "new_session"
                 ? this.startSession(target.task_id, target.start, prompt, scheduled)
-                : await this.host.startTask(target.project_id, target.start, prompt, scheduled);
+                : await this.startTask(schedule, prompt, scheduled);
         return { last: `Started session ${session}`, last_kind: "started_session", session };
+    }
+
+    /**
+     * Starts a run's new task, set up as its schedule kept it, with the images pasted for it,
+     * which then go, as the core moves them into the new session's folder. One that cannot
+     * start says so as `StartFailed`, its images kept.
+     */
+    private async startTask(schedule: Schedule, prompt: string, scheduled: Scheduled) {
+        const { target } = schedule;
+        if (target.kind !== "new_task") {
+            throw new Error("not a schedule into a new task");
+        }
+        const task = target.task ?? PLAIN_TASK;
+        const kept = this.images.get(schedule.id);
+        const images = task.images.flatMap((name) => kept?.get(name) ?? []);
+        try {
+            const { project_id, start } = target;
+            const session = await this.host.startTask(
+                project_id,
+                start,
+                task,
+                images,
+                prompt,
+                scheduled,
+            );
+            this.images.delete(schedule.id);
+            schedule.target = { ...target, task: { ...task, images: [] } };
+            return session;
+        } catch (error) {
+            throw new StartFailed(error instanceof Error ? error.message : String(error));
+        }
     }
 
     /** Starts a run's new session; one that cannot start says so as `StartFailed`. */

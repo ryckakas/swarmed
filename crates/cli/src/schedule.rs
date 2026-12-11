@@ -5,17 +5,21 @@
 //! keeps house sends them, which is the app: a command keeps a schedule, and leaves sending it
 //! to the app.
 
+use std::path::PathBuf;
+
 use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
 use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 use swarmed_core::agent::{Effort, Supervision};
 use swarmed_core::{
-    Core, NewSchedule, Schedule, ScheduleRule, ScheduleTarget, SessionSetup, Weekday,
+    Core, EnvironmentChoice, NewSchedule, Schedule, ScheduleRule, ScheduleTarget, SessionSetup,
+    TaskSetup, Weekday,
 };
 
-use crate::say;
+use crate::session::from_here;
 use crate::times::{local, until_time};
+use crate::{environment_choice, say};
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ScheduleCommand {
@@ -52,6 +56,8 @@ pub(crate) struct AddArgs {
     time: Option<String>,
     #[command(flatten)]
     start: Start,
+    #[command(flatten)]
+    setup: Setup,
 }
 
 /// Where a schedule goes: one of the three.
@@ -103,6 +109,51 @@ struct Start {
     /// settings' default.
     #[arg(long, value_parser = supervision, conflicts_with = "session")]
     supervision: Option<Supervision>,
+    /// What the new session is for: architect, planner, implementer or reviewer; an
+    /// architect, a planner or a reviewer starts in plan mode. Without it, or with `none`, it
+    /// has no role.
+    #[arg(long, conflicts_with = "session")]
+    role: Option<String>,
+}
+
+/// The places other than a new task. What only a new task is set up with conflicts with them
+/// rather than requiring `--new-task`: clap lets a requirement go when what is required
+/// conflicts with what is given, as `--new-task` does with the other places.
+const ELSEWHERE: [&str; 2] = ["session", "task"];
+
+/// What else a new task is set up with, for `--new-task` alone: as `swarmed task new` takes
+/// it, kept until the schedule runs.
+#[derive(Debug, Args)]
+struct Setup {
+    /// The number of the repository's GitHub issue the task is for, which it records: its
+    /// pull request text then says `Closes #N`. Its text is not read: say in PROMPT what the
+    /// agent is to know of it.
+    #[arg(
+        long,
+        value_parser = clap::value_parser!(u64).range(1..),
+        conflicts_with_all = ELSEWHERE
+    )]
+    issue: Option<u64>,
+    /// Make the task on this pull request's branch, read through your `gh` when the schedule
+    /// runs. If it cannot be read then, the schedule is paused, saying why.
+    #[arg(
+        long = "pr",
+        visible_alias = "pull",
+        value_parser = clap::value_parser!(u64).range(1..),
+        conflicts_with_all = ELSEWHERE
+    )]
+    pull: Option<u64>,
+    /// Set the task up in this environment of the project; see `swarmed environment`.
+    /// Without it, the task is set up in the project's default environment, if it has one.
+    #[arg(long, conflicts_with = "no_environment", conflicts_with_all = ELSEWHERE)]
+    environment: Option<String>,
+    /// Set the task up the project's own way, whatever its default environment.
+    #[arg(long, conflicts_with_all = ELSEWHERE)]
+    no_environment: bool,
+    /// A file or folder for the first message to point the agent at; may be given more than
+    /// once. It has to be there when the schedule is kept, and when it runs.
+    #[arg(long = "file", value_name = "PATH", conflicts_with_all = ELSEWHERE)]
+    files: Vec<PathBuf>,
 }
 
 /// Reads `--effort`.
@@ -156,24 +207,49 @@ fn rule_of(args: &AddArgs, now: &ZonedDateTime) -> Result<ScheduleRule> {
     Ok(ScheduleRule::Weekdays { days, time })
 }
 
-/// Where `args` asks a schedule to go. A new session runs as `--agent`, `--model`, `--effort`
-/// and `--supervision` say, with the settings' default supervision.
+/// What a new session runs on, as `start` says, with the settings' default supervision when it
+/// says none. A role of `none` is no role.
+fn setup_of(core: &Core, start: &Start) -> Result<SessionSetup> {
+    Ok(SessionSetup {
+        agent: start.agent.clone(),
+        model: start.model.clone(),
+        supervision: match start.supervision {
+            Some(supervision) => supervision,
+            None => core.settings()?.default_supervision,
+        },
+        effort: start.effort,
+        fast: false,
+        role: role_of(start),
+    })
+}
+
+/// The role `start` gives a new session: none for `none`, as `swarmed task new` reads it.
+fn role_of(start: &Start) -> Option<String> {
+    let role = start.role.as_deref();
+    let role = role.filter(|role| !role.eq_ignore_ascii_case("none"));
+    role.map(str::to_string)
+}
+
+/// What else a new task is set up with, as `setup` says: its files from where the terminal is.
+fn task_of(setup: &Setup) -> Result<TaskSetup> {
+    Ok(TaskSetup {
+        environment: environment_choice(setup.environment.clone(), setup.no_environment),
+        issue: setup.issue,
+        pull: setup.pull,
+        files: from_here(&setup.files)?,
+        ..TaskSetup::default()
+    })
+}
+
+/// Where `args` asks a schedule to go. A new session runs as `--agent`, `--model`, `--effort`,
+/// `--supervision` and `--role` say; a new task is set up as `--issue`, `--pr`,
+/// `--environment` and `--file` say.
 fn target_of(core: &Core, args: &AddArgs) -> Result<ScheduleTarget> {
     let place = &args.place;
     if let Some(session_id) = place.session {
         return Ok(ScheduleTarget::Session { session_id });
     }
-    let start = SessionSetup {
-        agent: args.start.agent.clone(),
-        model: args.start.model.clone(),
-        supervision: match args.start.supervision {
-            Some(supervision) => supervision,
-            None => core.settings()?.default_supervision,
-        },
-        effort: args.start.effort,
-        fast: false,
-        role: None,
-    };
+    let start = setup_of(core, &args.start)?;
     if let Some([project, task]) = place.task.as_deref() {
         let (_, task) = core.task(project, task)?;
         let task_id = task.id;
@@ -184,7 +260,52 @@ fn target_of(core: &Core, args: &AddArgs) -> Result<ScheduleTarget> {
         .as_deref()
         .ok_or_else(|| anyhow!("say where: --session, --task or --new-task"))?;
     let project_id = core.project(project)?.id;
-    Ok(ScheduleTarget::NewTask { project_id, start })
+    Ok(ScheduleTarget::NewTask {
+        project_id,
+        start,
+        task: task_of(&args.setup)?,
+    })
+}
+
+/// What a new task is set up with besides its session's setup, briefly: "for issue #12, in
+/// environment staging, 2 files"; nothing for a plain one.
+fn task_said(task: &TaskSetup) -> String {
+    let count = |count: usize, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    let environment = match &task.environment {
+        EnvironmentChoice::Default => None,
+        EnvironmentChoice::Own => Some("with no environment".to_string()),
+        EnvironmentChoice::Named(name) => Some(format!("in environment {name}")),
+    };
+    let parts = [
+        task.branch
+            .as_ref()
+            .map(|branch| format!("on branch {branch}")),
+        task.pull.map(|pull| format!("on pull request #{pull}")),
+        task.issue.map(|issue| format!("for issue #{issue}")),
+        environment,
+        count(task.files.len(), "file"),
+        count(task.sessions.len() + task.github.len(), "mention"),
+        count(task.images.len(), "image"),
+    ];
+    let said: Vec<String> = parts.into_iter().flatten().collect();
+    said.join(", ")
+}
+
+/// Where `schedule` goes, in words, with what its new task is set up with, if anything.
+fn place_said(schedule: &Schedule) -> String {
+    let said = match &schedule.target {
+        ScheduleTarget::NewTask { task, .. } => task_said(task),
+        _ => String::new(),
+    };
+    if said.is_empty() {
+        schedule.place.clone()
+    } else {
+        format!("{}, {said}", schedule.place)
+    }
 }
 
 /// `at`, if it is anything, as the local clock shows it; `-` for nothing.
@@ -204,7 +325,7 @@ fn line(schedule: &Schedule) -> String {
         "{}\t{}\t{}\t{}\t{last}\t{}\t{}",
         schedule.id,
         schedule.rule.said(),
-        schedule.place,
+        place_said(schedule),
         time_said(schedule.next_at),
         schedule.missed,
         schedule.paused.as_deref().unwrap_or("-"),
@@ -225,6 +346,7 @@ pub(crate) fn run(core: &Core, command: ScheduleCommand) -> Result<()> {
                 prompt: args.prompt.clone(),
                 rule: rule_of(&args, &ZonedDateTime::now())?,
                 target: target_of(core, &args)?,
+                images: Vec::new(),
             };
             let all = core.schedule_add(&new)?;
             let made = all.iter().max_by_key(|schedule| schedule.id);
@@ -414,5 +536,133 @@ mod tests {
             ])
             .is_none()
         );
+    }
+
+    #[test]
+    fn a_role_is_for_a_new_session_and_none_is_no_role() {
+        let args = add(&[
+            "hi", "--task", "demo", "one", "--daily", "09:00", "--role", "planner",
+        ])
+        .expect("parses");
+        assert_eq!(args.start.role.as_deref(), Some("planner"));
+        let none = |role: &str| {
+            let words = ["hi", "--new-task", "demo", "--at", "10:00", "--role", role];
+            role_of(&add(&words).expect("parses").start)
+        };
+        assert_eq!(none("None"), None);
+        assert_eq!(none("reviewer").as_deref(), Some("reviewer"));
+        let words = [
+            "hi",
+            "--session",
+            "4",
+            "--daily",
+            "09:00",
+            "--role",
+            "planner",
+        ];
+        assert!(add(&words).is_none());
+    }
+
+    #[test]
+    fn a_new_task_is_set_up_as_task_new_sets_one_up() {
+        let words = [
+            "hi",
+            "--new-task",
+            "demo",
+            "--at",
+            "10:00",
+            "--issue",
+            "12",
+            "--pull",
+            "14",
+            "--environment",
+            "staging",
+            "--file",
+            "notes.md",
+            "--file",
+            "/tmp/plan.md",
+        ];
+        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        let here = std::env::current_dir().expect("a folder");
+        let expected = TaskSetup {
+            environment: EnvironmentChoice::Named("staging".to_string()),
+            issue: Some(12),
+            pull: Some(14),
+            files: vec![here.join("notes.md"), PathBuf::from("/tmp/plan.md")],
+            ..TaskSetup::default()
+        };
+        assert_eq!(task, expected);
+        let words = ["hi", "--new-task", "demo", "--at", "10:00", "--pr", "3"];
+        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        assert_eq!(task.pull, Some(3));
+        let words = [
+            "hi",
+            "--new-task",
+            "demo",
+            "--at",
+            "10:00",
+            "--no-environment",
+        ];
+        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        assert_eq!(task.environment, EnvironmentChoice::Own);
+        let words = ["hi", "--new-task", "demo", "--at", "10:00"];
+        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        assert!(task.is_plain());
+    }
+
+    #[test]
+    fn what_a_new_task_is_set_up_with_is_for_a_new_task_alone() {
+        let new_task: &[&str] = &["hi", "--new-task", "demo", "--at", "10:00"];
+        let elsewhere: [&[&str]; 2] = [
+            &["hi", "--task", "demo", "one", "--daily", "09:00"],
+            &["hi", "--session", "4", "--daily", "09:00"],
+        ];
+        let only_new_task: [&[&str]; 6] = [
+            &["--issue", "12"],
+            &["--pr", "14"],
+            &["--pull", "14"],
+            &["--environment", "staging"],
+            &["--no-environment"],
+            &["--file", "notes.md"],
+        ];
+        for flag in only_new_task {
+            let with = |place: &[&str]| add(&[place, flag].concat());
+            assert!(with(new_task).is_some(), "{flag:?}");
+            let taken = elsewhere.iter().find(|place| with(place).is_some());
+            assert_eq!(taken, None, "{flag:?}");
+        }
+        let refused: [&[&str]; 3] = [
+            &["--environment", "staging", "--no-environment"],
+            &["--issue", "0"],
+            &["--pr", "0"],
+        ];
+        for flags in refused {
+            assert!(add(&[new_task, flags].concat()).is_none(), "{flags:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_task_says_what_it_is_set_up_with_where_it_goes() {
+        assert_eq!(task_said(&TaskSetup::default()), "");
+        let task = TaskSetup {
+            branch: Some("export".to_string()),
+            environment: EnvironmentChoice::Named("staging".to_string()),
+            issue: Some(12),
+            files: vec![PathBuf::from("/a"), PathBuf::from("/b")],
+            sessions: vec![4],
+            github: vec![14],
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        };
+        assert_eq!(
+            task_said(&task),
+            "on branch export, for issue #12, in environment staging, 2 files, 2 mentions, 1 image"
+        );
+        let own = TaskSetup {
+            pull: Some(3),
+            environment: EnvironmentChoice::Own,
+            ..TaskSetup::default()
+        };
+        assert_eq!(task_said(&own), "on pull request #3, with no environment");
     }
 }

@@ -258,6 +258,20 @@ impl Paths {
         self.attachments_root().join(session.to_string())
     }
 
+    /// The folder that holds the images pasted for schedules into a new task, one folder per
+    /// schedule (`schedules.rs`).
+    #[must_use]
+    pub fn schedules_root(&self) -> PathBuf {
+        self.data_dir.join("schedules")
+    }
+
+    /// The folder the images pasted for schedule `schedule` are kept in until its run starts
+    /// its task.
+    #[must_use]
+    pub fn schedule_images(&self, schedule: i64) -> PathBuf {
+        self.schedules_root().join(schedule.to_string())
+    }
+
     /// The folder that holds every task's checkpoints, one store each.
     #[must_use]
     pub fn checkpoints_root(&self) -> PathBuf {

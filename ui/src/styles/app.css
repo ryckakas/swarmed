@@ -12131,6 +12131,51 @@ button.issue-task:focus-visible {
     color: var(--sky);
 }
 
+/* When a quick time of a one-off goes, after its name. */
+.schedule-day-when {
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.schedule-day[aria-pressed="true"] .schedule-day-when {
+    color: inherit;
+}
+
+/* What Send later in New task starts, shown as it is: its prompt, then a line for each part. */
+.schedule-kept-prompt {
+    max-height: 9lh;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.schedule-kept {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    font-size: var(--text-sm);
+}
+
+.schedule-kept-line {
+    display: contents;
+}
+
+.schedule-kept dt {
+    color: var(--muted);
+}
+
+.schedule-kept dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
 .schedule-blocked,
 .schedule-note {
     margin: var(--space-3) 0 0;

@@ -20,23 +20,40 @@
 // A message a schedule sent carries `scheduled` (`AgentEvent`'s `user_message`): the transcript
 // says so over it (`scheduledSaid`), ↑ in the message box passes over it, as the user did not
 // type it, and it wakes no snoozed session.
+//
+// Send later in New task (⌘⌥↩, or its clock) opens the editor on everything the task would
+// start with now (`NewTaskAsk`): the prompt, the first session's setup and one more for each
+// other agent chosen, and what the task is set up with beyond that (`TaskSetup`: its issue or
+// pull request, branch, environment, files, mentions and pasted images). Only the time is
+// chosen there; each agent makes a schedule of its own, at the same time (`newTaskSchedules`),
+// as New task starts a task for each, saved all or none (`saveAllOrNone`). The core keeps the pasted images until the run. A
+// schedule into a new task set up beyond its repository's default (`keptWhole`) is shown so
+// when it is changed, and keeps its repository. A one-off's time offers the choices snoozing a
+// session does (`oneOffChoices`), by the same hours, so that the two read alike.
 
 import type {
     NewSchedule,
     PausedKind,
     Project,
+    RoleInfo,
     RunKind,
     Schedule,
     Scheduled,
     ScheduleRule,
     ScheduleTarget,
     SessionSetup,
+    Supervision,
+    TaskSetup,
     Weekday,
 } from "./api/types";
 import { repositoriesOf } from "./chats";
 import type { PillTone } from "./components/Pill";
-import { fieldTime, timeOfField } from "./snooze";
-import { type Words, wordsFor } from "./wording";
+import type { PastedImage } from "./images";
+import type { IssueLink } from "./issues";
+import type { PullLink } from "./reviewing";
+import { roleHolds } from "./roles";
+import { fieldTime, type SnoozeHours, snoozeChoices, timeOfField, wakeTime } from "./snooze";
+import { capitalized, type Words, wordsFor } from "./wording";
 
 /** The days of the week in the order a week is written, Monday first. */
 export const WEEKDAYS: Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -287,6 +304,11 @@ export interface ScheduleForm {
     projectId: number | null;
     /** How a new session, or a new task's first one, starts. */
     start: SessionSetup;
+    /**
+     * What a new task is set up with beyond its first session, as the schedule being changed
+     * keeps it; `null` for a new schedule, whose task is set up as its repository's default.
+     */
+    task: TaskSetup | null;
 }
 
 /** Where a new schedule starts out going: the session on screen if there is one. */
@@ -346,6 +368,7 @@ export function newForm(now: Date, place: Place, start: SessionSetup, prompt = "
         days: WORKDAYS,
         ...place,
         start,
+        task: null,
     };
 }
 
@@ -379,7 +402,12 @@ function targetFields(target: ScheduleTarget): Partial<ScheduleForm> {
         case "new_session":
             return { where: "new_session", taskId: target.task_id, start: target.start };
         case "new_task":
-            return { where: "new_task", projectId: target.project_id, start: target.start };
+            return {
+                where: "new_task",
+                projectId: target.project_id,
+                start: target.start,
+                task: target.task ?? null,
+            };
     }
 }
 
@@ -418,15 +446,24 @@ export function isTimeOfDay(time: string): boolean {
     return parts !== null && Number(parts[1]) < 24 && Number(parts[2]) < 60;
 }
 
+/**
+ * What is wrong with a one-off's time, as the date field holds it, at `now` (in milliseconds
+ * since 1970): none, or one already past; `null` if nothing.
+ */
+export function oneOffProblem(field: string, now: number): string | null {
+    const at = timeOfField(field);
+    if (at === null) {
+        return "Choose the date and time to send it at.";
+    }
+    return at * 1000 <= now ? "That time has passed: choose one still to come." : null;
+}
+
 /** What is wrong with when the form sends, as `formProblem` says it; `null` if nothing. */
 function whenProblem(form: ScheduleForm, now: number): string | null {
     const at = timeOfField(form.at);
     switch (form.when) {
         case "once":
-            if (at === null) {
-                return "Choose the date and time to send it at.";
-            }
-            return at * 1000 <= now ? "That time has passed: choose one still to come." : null;
+            return oneOffProblem(form.at, now);
         case "every":
             if (hoursOf(form) === null) {
                 return `Every 1 to ${MOST_HOURS} hours, in whole hours: a week at most.`;
@@ -504,8 +541,13 @@ function targetOf(form: ScheduleForm): ScheduleTarget {
             return { kind: "session", session_id: form.sessionId ?? 0 };
         case "new_session":
             return { kind: "new_session", task_id: form.taskId ?? 0, start: form.start };
-        case "new_task":
-            return { kind: "new_task", project_id: form.projectId ?? 0, start: form.start };
+        case "new_task": {
+            const into = { kind: "new_task" as const, project_id: form.projectId ?? 0 };
+            // Put back as it was read, its kept images by name, so that changing the time or
+            // the prompt loses nothing of it.
+            const { start, task } = form;
+            return task === null ? { ...into, start } : { ...into, start, task };
+        }
     }
 }
 
@@ -582,11 +624,241 @@ function targetId(target: ScheduleTarget): number {
 
 /**
  * What the editor is asked to open on: a schedule to change, or a new one, with the words of a
- * session's message box when Send later opened it.
+ * session's message box, or all New task holds, when Send later opened it.
  */
 export interface ScheduleAsk {
     /** The schedule to change; `null` for a new one. */
     editing: Schedule | null;
     /** The session whose box the prompt was taken from, and its words, emptied once saved. */
     fromBox: { sessionId: number; text: string } | null;
+    /** What New task holds, to start later as it would start now; its box emptied once saved. */
+    fromNewTask: NewTaskAsk | null;
+}
+
+/**
+ * What Send later in New task opens the editor on: everything the task would start with now,
+ * shown as it is, with only the time left to choose.
+ */
+export interface NewTaskAsk {
+    /** The repository by name, which New task keeps its box under, and by id. */
+    project: string;
+    projectId: number;
+    /** The prompt as typed, with its tokens: they are forgotten once it is saved. */
+    typed: string;
+    /** The prompt as it is sent: pastes and quotes in full, as New task sends it. */
+    prompt: string;
+    /** The issue the task is for and the pull request it works on, as their chips name them. */
+    issue: IssueLink | null;
+    pull: PullLink | null;
+    /** How each task's first session starts: the first, then one for each other agent chosen. */
+    starts: SessionSetup[];
+    task: TaskSetup;
+    /** The images pasted into the box, which the core keeps until the run. */
+    images: PastedImage[];
+}
+
+/** A new task set up as its repository's default: nothing more than its first session's setup. */
+export const PLAIN_TASK: TaskSetup = {
+    name: null,
+    branch: null,
+    environment: "default",
+    issue: null,
+    pull: null,
+    files: [],
+    sessions: [],
+    github: [],
+    images: [],
+};
+
+/**
+ * Whether a schedule's new task is set up beyond its repository's default, as New task sets one
+ * up: then the editor shows what it holds, and keeps it in its repository.
+ */
+export function keptWhole(task: TaskSetup | null | undefined): task is TaskSetup {
+    if (task === null || task === undefined) {
+        return false;
+    }
+    const named = task.name !== null || task.branch !== null || task.environment !== "default";
+    const listed = [task.files, task.sessions, task.github, task.images].some((one) => one.length);
+    return named || task.issue !== null || task.pull !== null || listed;
+}
+
+/**
+ * How each task New task starts begins: `first`, then one for each other agent chosen. A task on
+ * an existing branch, or a pull request's, has no others: a branch is checked out once.
+ */
+export function newTaskStarts(
+    first: SessionSetup,
+    others: SessionSetup[],
+    task: Pick<TaskSetup, "branch" | "pull">,
+): SessionSetup[] {
+    return task.branch === null && task.pull === null ? [first, ...others] : [first];
+}
+
+/**
+ * The schedules Send later in New task saves, to go once at `at`, in seconds since 1970: one
+ * for each task it would start, each with the same prompt, task setup and pasted images.
+ */
+export function newTaskSchedules(ask: NewTaskAsk, at: number): NewSchedule[] {
+    const images = ask.images.map((image) => image.data);
+    const kept = images.length > 0 ? { images } : {};
+    return ask.starts.map(
+        (start): NewSchedule => ({
+            prompt: ask.prompt,
+            rule: { kind: "once", at },
+            target: { kind: "new_task", project_id: ask.projectId, start, task: ask.task },
+            ...kept,
+        }),
+    );
+}
+
+/** What Send later in New task saves, as Save says it: one schedule, or how many. */
+export function newTaskSaveLabel(ask: NewTaskAsk): string {
+    const count = ask.starts.length;
+    return count === 1 ? "Save schedule" : `Save ${count} schedules`;
+}
+
+/** Why Send later's schedules were not saved, none of them: what the core said. */
+export function newTaskSaveProblem(error: unknown): string {
+    const why = error instanceof Error ? error.message : String(error);
+    return `Nothing was saved: ${why}`;
+}
+
+/** The calls that add and remove schedules, each answered with every schedule as it is then. */
+export interface ScheduleCalls {
+    list(): Promise<Schedule[]>;
+    add(schedule: NewSchedule): Promise<Schedule[]>;
+    remove(id: number): Promise<Schedule[]>;
+}
+
+/**
+ * Saves `schedules` all or none, one after another in their order, as Send later in New task
+ * saves one for each agent. Once every one is saved, `saved` is handed the schedules as the last
+ * answer has them, and only then may New task's box be emptied. If one is refused, those this
+ * save made are removed again, `saved` is never called, and the refusal is thrown: the box is
+ * left as it is, to try again with nothing kept twice. A schedule this save made is one the
+ * answer to its adding holds that the answer before did not.
+ */
+export async function saveAllOrNone(
+    schedules: NewSchedule[],
+    calls: ScheduleCalls,
+    saved: (listed: Schedule[]) => Promise<void> | void,
+): Promise<void> {
+    let listed = await calls.list();
+    const made: number[] = [];
+    try {
+        for (const schedule of schedules) {
+            const before = new Set(listed.map((one) => one.id));
+            listed = await calls.add(schedule);
+            made.push(...listed.filter((one) => !before.has(one.id)).map((one) => one.id));
+        }
+    } catch (error) {
+        for (const id of made) {
+            // One that cannot be removed is still listed when the schedules are read again.
+            await calls.remove(id).catch(() => undefined);
+        }
+        throw error;
+    }
+    await saved(listed);
+}
+
+/** One of the times a one-off can be set to at a click: those snoozing a session offers. */
+export interface OneOffChoice {
+    label: string;
+    /** The time, as the date field holds it. */
+    field: string;
+    /** The time, as said beside its name. */
+    when: string;
+}
+
+/**
+ * The times a one-off can be set to at a click, as of `now`: in an hour, this evening, the next
+ * morning and next Monday, by the hours the settings give the morning and the evening, as
+ * snoozing a session offers them.
+ */
+export function oneOffChoices(now: Date, hours: SnoozeHours): OneOffChoice[] {
+    return snoozeChoices(now, hours).map(({ label, at }) => ({
+        label,
+        field: fieldTime(at),
+        when: wakeTime(at, now),
+    }));
+}
+
+/** A line of what a schedule's new task is set up with, as the editor shows it. */
+export type SetupLine = [what: string, value: string];
+
+/** A number of an issue or a pull request, with its title where it is known. */
+function linkSaid(number: number, link: { number: number; title: string } | null): string {
+    return link?.number === number ? `#${number} ${link.title}` : `#${number}`;
+}
+
+/** The environment a new task is set up in, in words. */
+function environmentSaid(task: TaskSetup, words: Words): string {
+    const { environment } = task;
+    if (environment === "default") {
+        return `The ${words.terms.repository}'s default`;
+    }
+    return environment === "own" ? words.ownSetup : environment.named;
+}
+
+/**
+ * What a schedule's new task is set up with beyond its first session, line by line: its
+ * environment, its branch, the issue it is for, the pull request it works on, and how many
+ * pasted images it keeps, as the editor shows them. The titles of the issue and the pull
+ * request where `links` holds them; its files are shown apart, as chips.
+ */
+export function taskSetupLines(
+    task: TaskSetup,
+    words: Words,
+    links: { issue: IssueLink | null; pull: PullLink | null } = { issue: null, pull: null },
+): SetupLine[] {
+    const { branch, pullRequest } = words.terms;
+    const lines: (SetupLine | null)[] = [
+        [capitalized(words.environment), environmentSaid(task, words)],
+        task.branch === null ? null : [capitalized(branch), task.branch],
+        task.issue === null ? null : ["Issue", linkSaid(task.issue, links.issue)],
+        task.pull === null ? null : [capitalized(pullRequest), linkSaid(task.pull, links.pull)],
+        task.images.length === 0 ? null : ["Pasted images", String(task.images.length)],
+    ];
+    return lines.filter((line) => line !== null);
+}
+
+/**
+ * How the window names what a session starts on, handed to `newTaskLines`: an agent and its
+ * model, as an added agent is named, and each mode.
+ */
+export interface StartsNamed {
+    agent(start: SessionSetup): string;
+    modes: Record<Supervision, string>;
+}
+
+/** The agents each task's first session runs on, in a line: each a task of its own if several. */
+function agentsSaid(starts: SessionSetup[], named: StartsNamed, words: Words): string {
+    const said = starts.map((start) => named.agent(start)).join(" · ");
+    return starts.length > 1 ? `${said} (a ${words.terms.task} each)` : said;
+}
+
+/**
+ * What Send later in New task starts, line by line, as its editor shows it: the repository, the
+ * agents, the mode (plan mode where the role holds it so), the role, then what the task is set
+ * up with (`taskSetupLines`).
+ */
+export function newTaskLines(
+    ask: NewTaskAsk,
+    named: StartsNamed,
+    roles: RoleInfo[],
+    words: Words,
+): SetupLine[] {
+    const first = ask.starts[0];
+    const role = first?.role ?? null;
+    const mode = roleHolds(role, roles) ?? first?.supervision ?? "auto";
+    const { agent, agents, repository } = words.terms;
+    const lines: (SetupLine | null)[] = [
+        [capitalized(repository), ask.project],
+        [capitalized(ask.starts.length > 1 ? agents : agent), agentsSaid(ask.starts, named, words)],
+        ["Mode", named.modes[mode]],
+        role === null ? null : ["Role", words.role(role)],
+    ];
+    const links = { issue: ask.issue, pull: ask.pull };
+    return [...lines.filter((line) => line !== null), ...taskSetupLines(ask.task, words, links)];
 }

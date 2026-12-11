@@ -9,6 +9,7 @@ import type {
     SessionSetup,
     Supervision,
     TaskNaming,
+    TaskSetup,
 } from "../api/types";
 import {
     type Variant,
@@ -36,6 +37,7 @@ import {
     OWN_SETUP,
 } from "../environments";
 import { githubOf } from "../githubMentions";
+import { writtenHotkey } from "../hotkeys";
 import type { IssueLink } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { withChosenPrompt } from "../newTask";
@@ -44,7 +46,8 @@ import { iconForAgent } from "../providerIcons";
 import { removedWhileSetUp } from "../removal";
 import { type PullLink, pullTaskBase } from "../reviewing";
 import { heldSaid, roleHolds } from "../roles";
-import { githubRead, NO_DRAFT } from "../sending";
+import { type NewTaskAsk, newTaskStarts } from "../schedules";
+import { type Draft, githubRead, NO_DRAFT } from "../sending";
 import { firstPlaceholder, sentOn } from "../slash";
 import { hookKey, useStore } from "../store";
 import { taskNameForPrompt, taskNameFrom, uniqueTaskName } from "../tree";
@@ -57,6 +60,7 @@ import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { GameLauncher } from "./GameLauncher";
+import { ClockIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
 import { ModePicker } from "./ModePicker";
@@ -145,6 +149,19 @@ export function NewTask({ projects }: { projects: Project[] }) {
         setAgentId(value);
         setModel("");
     };
+    // Starting it later, at a time to choose, with everything it would start with now.
+    const later = useSendLater(canSend, {
+        home,
+        repository,
+        draft,
+        issue,
+        pull,
+        from,
+        environment: environmentChoice(environments.names, environment),
+        first: { ...setupFor(agentId, model, supervision, effort, fast), role },
+        variants,
+        how: { supervision, effort, role },
+    });
 
     const send = async () => {
         if (!canSend) {
@@ -210,6 +227,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         images={images}
                         onImages={(added) => editNewTaskDraft(home, { images: added })}
                         onSend={() => void send()}
+                        onSendLater={later}
                         canSend={canSend}
                         sendLabel={says.send}
                         placeholder={says.placeholder}
@@ -269,7 +287,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             variants={variants}
                             onChange={setVariants}
                         />
-                        {/* The mind and how hard it thinks, apart at the end, beside Send. */}
+                        {/* The mind, how hard it thinks and Send later, apart at the end, beside Send. */}
                         <span className="composer-end">
                             <MindPickers
                                 agents={agents}
@@ -279,6 +297,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 effort={effort}
                                 onEffort={setEffort}
                             />
+                            <SendLaterButton later={later} chat={repository === null} />
                         </span>
                     </ComposerBox>
                     <AgentNotice agentId={agentId} />
@@ -436,6 +455,105 @@ function taskBase(pull: PullLink | null, from: string | null, prompt: string): s
 /** The branch a new task starts from: none of its own for a pull request's. */
 function startBranch(pull: PullLink | null, asked: string | null): string | null {
     return pull ? null : asked;
+}
+
+/**
+ * The clock that starts the task later, at a time to choose, as ⌘⌥↩ does: off while nothing is
+ * typed or a task is being made, and for a chat, which is not scheduled, saying so.
+ */
+function SendLaterButton({ later, chat }: { later: (() => void) | undefined; chat: boolean }) {
+    const words = useWords();
+    const { task, repository } = words.terms;
+    const title = chat
+        ? `Send later…: only a new ${task} of a ${repository} can start later, not a ${words.chat}`
+        : `Send later…: start the ${task} at a time you choose (${writtenHotkey("send-later")})`;
+    return (
+        <button
+            type="button"
+            className="icon-picker"
+            aria-label="Send later…"
+            title={title}
+            disabled={later === undefined}
+            onClick={later}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <ClockIcon />
+            </svg>
+        </button>
+    );
+}
+
+/** What New task holds, for Send later: as it is when the clock or ⌘⌥↩ is pressed. */
+interface Chosen {
+    /** What New task keeps its box under: the repository's name, or the chats'. */
+    home: string;
+    /** `null` for a chat. */
+    repository: Project | null;
+    draft: Draft;
+    issue: IssueLink | null;
+    pull: PullLink | null;
+    /** The existing branch it starts on; `null` for a new one. */
+    from: string | null;
+    environment: EnvironmentChoice;
+    /** The first session's setup. */
+    first: SessionSetup;
+    /** The other agents to run the same prompt on, each in a task of its own, set up as `how`. */
+    variants: Variant[];
+    how: { supervision: Supervision; effort: Effort | null; role: string | null };
+}
+
+/**
+ * What the clock and ⌘⌥↩ do in New task: open Send later on what it holds, when it can be
+ * sent (`offered`). Nothing for a chat, which is not scheduled.
+ */
+function useSendLater(offered: boolean, chosen: Chosen): (() => void) | undefined {
+    const askToSchedule = useStore((state) => state.askToSchedule);
+    const { repository } = chosen;
+    if (!offered || repository === null) {
+        return undefined;
+    }
+    return () => {
+        const fromNewTask = newTaskAsk(chosen, repository);
+        askToSchedule({ editing: null, fromBox: null, fromNewTask });
+    };
+}
+
+/**
+ * What Send later opens the editor on: everything `send` starts the task with, but what is
+ * settled only at the run. A task on a new branch is named then, by the model, as `send` names
+ * it now; one on an existing branch or a pull request's keeps the name it has here. Each other
+ * agent starts as `startVariants` starts it: with the role, and never in fast mode.
+ */
+function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
+    const { draft, issue, pull, from, how } = chosen;
+    const typed = draft.text;
+    const task: TaskSetup = {
+        name: modelNames(from, pull) ? null : taskBase(pull, from, typed) || null,
+        branch: from,
+        environment: chosen.environment,
+        issue: numberOf(issue),
+        pull: numberOf(pull),
+        files: draft.files,
+        sessions: mentionedIn(typed),
+        github: githubOf(typed, repository.name),
+        // Kept by the core as the schedule's own once it is saved, then named here.
+        images: [],
+    };
+    const others = chosen.variants.map((variant) => ({
+        ...setupFor(variant.agent, variant.model, how.supervision, how.effort),
+        role: how.role,
+    }));
+    return {
+        project: chosen.home,
+        projectId: repository.id,
+        typed,
+        prompt: expandTokens(typed.trim()),
+        issue,
+        pull,
+        starts: newTaskStarts(chosen.first, others, task),
+        task,
+        images: draft.images,
+    };
 }
 
 /** Whether a model names the new task: only one on a new branch of its own. */

@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     Checkpoints,
     /// The browsers of tasks that are gone: what was signed in to there, and their caches.
     Browsers,
+    /// The images pasted for schedules that are gone, kept for the new task each was to start.
+    ScheduleImages,
 }
 
 impl Kind {
@@ -36,6 +38,7 @@ impl Kind {
             Self::Snapshots => CleanupKind::Snapshots,
             Self::Checkpoints => CleanupKind::Checkpoints,
             Self::Browsers => CleanupKind::Browsers,
+            Self::ScheduleImages => CleanupKind::ScheduleImages,
         }
     }
 
@@ -48,6 +51,7 @@ impl Kind {
             CleanupKind::Snapshots => Self::Snapshots,
             CleanupKind::Checkpoints => Self::Checkpoints,
             CleanupKind::Browsers => Self::Browsers,
+            CleanupKind::ScheduleImages => Self::ScheduleImages,
         }
     }
 
@@ -60,6 +64,7 @@ impl Kind {
             Self::Snapshots => "snapshots",
             Self::Checkpoints => "checkpoints",
             Self::Browsers => "browsers",
+            Self::ScheduleImages => "schedule-images",
         }
     }
 }

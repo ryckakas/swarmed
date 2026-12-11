@@ -7,7 +7,9 @@
 //! the message like any file's. Nothing is written into a repository or a worktree. The folder
 //! goes when the session goes for good, and a fork is given copies of its own. The images a
 //! session's tools return are kept in the same folder ([`crate::returned`]), and read back
-//! the same way.
+//! the same way. An image pasted for a schedule into a new task has no session to go to yet:
+//! it is kept the same way in a folder of the schedule's own, `schedules/<id>/`, until the run
+//! starts the task and its session keeps copies of its own (`schedules.rs`).
 //!
 //! Only the formats agents read are kept, PNG, JPEG, GIF and WebP, told by their first bytes and
 //! not by a name, and only up to [`MAX_IMAGE_MB`]. Nothing is converted: there is no image
@@ -186,6 +188,70 @@ fn keep(folder: &Path, image: &Pasted) -> Result<PathBuf> {
     }
 }
 
+/// Writes `images`, checked already, into `folder` as [`keep`] does, and returns their file
+/// names in the same order: a schedule's, kept until its run starts its task (`schedules.rs`).
+/// If one cannot be written, those written before it go again.
+pub(crate) fn kept_in(folder: &Path, images: &[Pasted]) -> Result<Vec<String>> {
+    let mut kept = Vec::with_capacity(images.len());
+    for image in images {
+        match keep(folder, image) {
+            Ok(path) => kept.push(path),
+            Err(error) => return Err(deleted_for(&kept, error)),
+        }
+    }
+    let name = |path: PathBuf| {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        name.unwrap_or_default()
+    };
+    Ok(kept.into_iter().map(name).collect())
+}
+
+/// `error`, once the files at `paths` are deleted: what was kept before it stopped the rest.
+fn deleted_for(paths: &[PathBuf], error: Error) -> Error {
+    for path in paths {
+        std::fs::remove_file(path).ok();
+    }
+    error
+}
+
+/// The file `name` names right in `folder`, as it really is: only a file's name, nothing
+/// that leads elsewhere, and only a file [`inside`] reads.
+fn named_in(folder: &Path, name: &str) -> Result<PathBuf> {
+    let path = folder.join(name);
+    if Path::new(name).file_name().and_then(|own| own.to_str()) != Some(name) {
+        return Err(Error::NotPastedImage(path));
+    }
+    inside(folder, &path)
+}
+
+/// Whether `name` is the name of a file right in `folder`.
+pub(crate) fn is_kept(folder: &Path, name: &str) -> bool {
+    named_in(folder, name).is_ok()
+}
+
+/// The images named `names` right in `folder`, each in base64, as a message box hands them
+/// over. Refused for a name that is no image there.
+pub(crate) fn read_back(folder: &Path, names: &[String]) -> Result<Vec<String>> {
+    let each = |name: &String| {
+        let (_, bytes) = image_at(&named_in(folder, name)?)?;
+        Ok(STANDARD.encode(bytes))
+    };
+    names.iter().map(each).collect()
+}
+
+/// The format and bytes of the image at `real`, refused when it is too large to be kept or no
+/// image agents read.
+fn image_at(real: &Path) -> Result<(Format, Vec<u8>)> {
+    if std::fs::metadata(real)?.len() > MAX_IMAGE_BYTES as u64 {
+        return Err(Error::ImageTooLarge(MAX_IMAGE_MB));
+    }
+    let bytes = std::fs::read(real)?;
+    let format = format_of(&bytes)?;
+    Ok((format, bytes))
+}
+
 /// `path` once `bytes` are written into its `file`. A file only half written is no image, so
 /// it goes again.
 pub(crate) fn written(mut file: File, path: PathBuf, bytes: &[u8]) -> Result<PathBuf> {
@@ -240,11 +306,7 @@ impl Core {
     /// else is [`Error::NotPastedImage`].
     pub fn session_image(&self, id: i64, path: &Path) -> Result<String> {
         let real = inside(&self.paths.attachments(id), path)?;
-        if std::fs::metadata(&real)?.len() > MAX_IMAGE_BYTES as u64 {
-            return Err(Error::ImageTooLarge(MAX_IMAGE_MB));
-        }
-        let bytes = std::fs::read(&real)?;
-        let format = format_of(&bytes)?;
+        let (format, bytes) = image_at(&real)?;
         Ok(format!(
             "data:{};base64,{}",
             format.mime(),
@@ -402,6 +464,26 @@ mod tests {
         );
         assert_eq!(number_of("pasted-x.png"), None);
         assert_eq!(number_of("pasted-3"), None);
+    }
+
+    #[test]
+    fn images_kept_by_name_are_read_back_as_they_were_handed_over() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let folder = dir.path().join("schedules").join("3");
+        let images = Pasted::all(&[base64(PNG), base64(b"GIF89a....")]).expect("images");
+        let names = kept_in(&folder, &images).expect("kept");
+        assert_eq!(names, ["pasted-1.png", "pasted-2.gif"]);
+        assert!(is_kept(&folder, "pasted-1.png"));
+        for refused in ["pasted-9.png", "../3/pasted-1.png", "/etc/hosts", ""] {
+            assert!(!is_kept(&folder, refused), "{refused}");
+        }
+        let back = read_back(&folder, &names).expect("reads");
+        assert_eq!(back, [base64(PNG), base64(b"GIF89a....")]);
+        let gone = read_back(&folder, &["pasted-9.png".to_string()]);
+        assert!(matches!(gone, Err(Error::NotPastedImage(_))), "{gone:?}");
+        let mode = |path: &Path| std::fs::metadata(path).expect("there").permissions().mode();
+        assert_eq!(mode(&folder) & 0o777, 0o700);
+        assert_eq!(mode(&folder.join("pasted-2.gif")) & 0o777, 0o600);
     }
 
     #[test]

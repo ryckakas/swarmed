@@ -14,6 +14,7 @@ export const CLEANUP_KINDS: CleanupKind[] = [
     "snapshots",
     "checkpoints",
     "browsers",
+    "schedule_images",
 ];
 
 /** How a kind is named in its line, and in the dialog that asks before deleting it. */
@@ -80,6 +81,13 @@ export function kindWording(kind: CleanupKind, words: Words): KindWording {
                 detail: "what was signed in to there",
                 title: `Delete the browsers of removed ${tasks}?`,
                 what: `Each held the cookies, logins, downloads and cache of a ${task}'s own Chrome. Their ${tasks} are gone, so nothing opens them any more. ${FOR_GOOD}`,
+            };
+        case "schedule_images":
+            return {
+                label: "Pasted images of schedules that are gone",
+                detail: `kept for new ${tasks} never started`,
+                title: "Delete pasted images of schedules that are gone?",
+                what: `Swarmed kept these to go with the first message of a new ${task} a schedule was to start. Their schedules are gone, so nothing sends them any more. ${FOR_GOOD}`,
             };
     }
 }
@@ -460,6 +468,7 @@ const SINCE: Record<CleanupKind, string> = {
     snapshots: "taken",
     checkpoints: "changed",
     browsers: "changed",
+    schedule_images: "kept",
 };
 
 /** The task an item was, or was taken from. */

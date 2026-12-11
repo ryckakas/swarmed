@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDiff, splitDiff } from "../diff";
 import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
+import { PLAIN_TASK } from "../schedules";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
+import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import type { BrowserEvent, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
@@ -1028,6 +1030,89 @@ describe("the mock's schedules", () => {
         expect(run?.last).toMatch(/^Started session \d+$/);
         const started = await api.sessionEvents(run?.last_session ?? 0);
         expect(started[0]).toMatchObject({ type: "user_message", scheduled: { schedule: fresh } });
+    });
+
+    /** What session `id` was sent and has waiting, as one text. */
+    const told = async (api: ReturnType<typeof createMockApi>, id: number) => {
+        const sent = (await api.sessionEvents(id)).flatMap((event) =>
+            event.type === "user_message" ? [event.text] : [],
+        );
+        const queued = (await api.sessionQueue(id)).map((message) => message.text);
+        return [...sent, ...queued].join("\n");
+    };
+
+    it("start the one-off from New task's task with all it was set up with", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const sample = (await api.schedules()).find((one) => one.id === 4);
+        expect(sample?.target).toMatchObject({
+            kind: "new_task",
+            start: { role: "reviewer" },
+            task: { issue: 142, environment: { named: "staging" }, images: ["pasted-1.png"] },
+        });
+        await api.scheduleRunNow(4);
+        // Run now goes after a second and a half, and making the worktree takes more.
+        await vi.advanceTimersByTimeAsync(5000);
+        const ran = (await api.schedules()).find((one) => one.id === 4);
+        expect(ran?.last).toMatch(/^Started session \d+$/);
+        // Its images went with it, into the new session's folder.
+        expect(ran?.target).toMatchObject({ task: { images: [] } });
+        const session = ran?.last_session ?? 0;
+        const task = (await api.overview())
+            .flatMap((project) => project.tasks)
+            .find((one) => one.sessions.some((each) => each.id === session));
+        expect(task).toMatchObject({ issue: 142, environment: "staging" });
+        expect((await sessionOf(api, session))?.role).toBe("reviewer");
+        const first = await told(api, session);
+        expect(first).toContain("/Users/you/code/storefront/src/export/csv.ts");
+        expect(first).toContain(`/${session}/pasted-1.png`);
+    });
+
+    it("keep a new task's pasted images by name, and refuse what the core refuses of them", async () => {
+        const api = createMockApi();
+        const once = { kind: "once" as const, at: inSeconds(3600) };
+        const target = {
+            kind: "new_task" as const,
+            project_id: 1,
+            start,
+            task: { ...PLAIN_TASK, issue: 142 },
+        };
+        const made = { prompt: "Fix the export.", rule: once, target };
+        const added = (await api.scheduleAdd({ ...made, images: [MOCK_SCREENSHOT] })).at(-1);
+        expect(added).not.toHaveProperty("images");
+        const kept = added?.target.kind === "new_task" ? (added.target.task?.images ?? []) : [];
+        expect(kept).toHaveLength(1);
+        // Changed with its images named, it keeps them; with none named, they go.
+        const id = added?.id ?? 0;
+        const named = { ...made, target: { ...target, task: { ...target.task, images: kept } } };
+        const edited = (await api.scheduleEdit(id, named)).find((one) => one.id === id);
+        expect(edited?.target).toMatchObject({ task: { images: kept } });
+        const dropped = (await api.scheduleEdit(id, made)).find((one) => one.id === id);
+        expect(dropped?.target).toMatchObject({ task: { images: [] } });
+        await expect(api.scheduleEdit(id, named)).rejects.toThrow("no image kept");
+        await expect(api.scheduleAdd({ ...daily(3), images: [MOCK_SCREENSHOT] })).rejects.toThrow(
+            "only a schedule into a new task keeps pasted images",
+        );
+        const both = { ...target.task, branch: "feature/vat-export", pull: 433 };
+        await expect(
+            api.scheduleAdd({ ...made, target: { ...target, task: both } }),
+        ).rejects.toThrow("choose the branch or the pull request");
+    });
+
+    it("pause a one-off whose new task cannot start, keeping its images", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const once = { kind: "once" as const, at: inSeconds(3600) };
+        // It mentions a session that is not there.
+        const task = { ...PLAIN_TASK, sessions: [9999] };
+        const target = { kind: "new_task" as const, project_id: 1, start, task };
+        const made = { prompt: "Go on from there.", rule: once, target, images: [MOCK_SCREENSHOT] };
+        const id = (await api.scheduleAdd(made)).at(-1)?.id ?? 0;
+        await api.scheduleRunNow(id);
+        await vi.advanceTimersByTimeAsync(2000);
+        const paused = (await api.schedules()).find((one) => one.id === id);
+        expect(paused).toMatchObject({ paused_kind: "start_failed", last_kind: "not_sent" });
+        expect(paused?.target).toMatchObject({ task: { images: [expect.any(String)] } });
     });
 });
 

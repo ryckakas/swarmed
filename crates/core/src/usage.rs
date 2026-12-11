@@ -39,7 +39,8 @@ pub struct Usage {
     pub events: u64,
     /// The user's notes, in bytes.
     pub notes_bytes: u64,
-    /// The images kept for sessions, in bytes: pasted into messages, and returned by tools.
+    /// The images kept for sessions, in bytes: pasted into messages, and returned by tools;
+    /// with those pasted for schedules into a new task, kept until their run.
     pub images_bytes: u64,
     /// The checkpoints of every task's turns, in bytes: what of the worktrees' files their
     /// repositories have not got.
@@ -245,14 +246,14 @@ impl Core {
         let events = self.store().event_count()?;
         let notes = self.paths.data_dir.join("notes");
         let checkpoints = self.paths.checkpoints_root();
-        let images = self.paths.attachments_root();
+        let images = [self.paths.attachments_root(), self.paths.schedules_root()];
         let mut browsers = vec![self.paths.browsers_root()];
         browsers.extend(self.paths.browser_caches_root());
         let repolore = self.paths.repolore_home();
         let kept = async {
             tokio::join!(
                 folder_bytes(&notes),
-                folder_bytes(&images),
+                total_bytes(&images),
                 folder_bytes(&checkpoints),
                 total_bytes(&browsers),
                 folder_bytes(&repolore)
@@ -269,7 +270,7 @@ impl Core {
             database_bytes,
             events,
             notes_bytes: notes_bytes.unwrap_or(0),
-            images_bytes: images_bytes.unwrap_or(0),
+            images_bytes,
             checkpoints_bytes: checkpoints_bytes.unwrap_or(0),
             browsers_bytes,
             repolore_bytes: repolore_bytes.unwrap_or(0),

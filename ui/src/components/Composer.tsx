@@ -108,7 +108,7 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
 
 /** What Send later opens the schedule editor on: what session `id`'s box holds, into it, once. */
 function sendLaterAsk(id: number, text: string): ScheduleAsk {
-    return { editing: null, fromBox: { sessionId: id, text } };
+    return { editing: null, fromBox: { sessionId: id, text }, fromNewTask: null };
 }
 
 /**

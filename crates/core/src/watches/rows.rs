@@ -456,6 +456,7 @@ mod tests {
                     fast: false,
                     role: None,
                 },
+                task: crate::TaskSetup::default(),
             },
             per_hour: 3,
         };

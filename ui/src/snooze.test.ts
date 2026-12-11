@@ -12,6 +12,7 @@ import {
     snoozedMark,
     snoozedSessions,
     snoozedShownFor,
+    snoozeHours,
     statusSeen,
     timeOfField,
     unreadSeen,
@@ -304,6 +305,14 @@ describe("snoozeChoices", () => {
         const choices = snoozeChoices(new Date(2026, 2, 28, 12, 0), hours);
         const local = choices.map(({ at }) => new Date(at * 1000).getHours());
         expect(local).toEqual([13, 21, 7, 7]);
+    });
+});
+
+describe("snoozeHours", () => {
+    it("takes the hours from the settings, and the defaults before they are read", () => {
+        expect(snoozeHours(null)).toEqual({ morning: 9, evening: 18 });
+        const settings = { snooze_morning_hour: 7, snooze_evening_hour: 21 };
+        expect(snoozeHours(settings)).toEqual({ morning: 7, evening: 21 });
     });
 });
 

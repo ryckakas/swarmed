@@ -11,12 +11,32 @@
 //! Why it is paused and how its last run went are written as words and as kinds in the same
 //! statement, and the kinds read as `kinds.rs` says: from the words where an older Swarmed left
 //! none, or left one the words contradict.
+//!
+//! Where it goes is kept in the columns a watch's row has too ([`columns_of`], [`target_of`]):
+//! a session, a task or a repository by id, and a new session's setup in `start`. A new task
+//! with more than its first session's setup (its issue, pull request, branch, environment,
+//! files, mentions or pasted images: [`TaskSetup`]) is kept whole instead, in `new_task`, with
+//! `start` NULL: an older Swarmed then reads the row as one it cannot, passes it over and never
+//! starts the task without what it was set up with. A plain one is written as before, for an
+//! older Swarmed to run.
+//!
+//! `new_task` is read strictly ([`whole_read`]): a key this Swarmed does not know, at any
+//! depth, makes the row one it cannot read. A later part of a new task's setup is added as a
+//! key of its own, and Swarmeds older than it then pass the row over, as they pass over a rule
+//! or a place they cannot read: dropped while reading, the part would be lost when an edit here
+//! wrote the row back without it.
+//!
+//! The images kept for a new task are handed on once its run started it
+//! (`schedule_images_handed_on`): their names are emptied only on a row that is done, not one
+//! an edit, a pause or Run now set to go again meanwhile, which keeps its images for that run.
 
 use rusqlite::{OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
 
 use super::kinds::{Pause, PausedKind, Ran, RunKind, kind_read};
 use super::{
     NewSchedule, Schedule, ScheduleRule, ScheduleTarget, Scheduled, SessionSetup, TargetParts,
+    TaskSetup,
 };
 use crate::agent::AgentEvent;
 use crate::error::Result;
@@ -66,17 +86,17 @@ pub(super) enum Took {
     /// Nothing: the row no longer said what was read.
     Left,
     /// The run, as the row held it when it was taken.
-    Taken(NewSchedule),
+    Taken(Box<NewSchedule>),
     /// A run whose row, as it was taken, this Swarmed cannot read: a newer one edited it.
     Unreadable,
 }
 
 const SCHEDULE_SELECT: &str = "SELECT id, prompt, rule, session_id, task_id, project_id, start, \
                                next_at, asked_at, paused, last_at, last, last_session, missed, \
-                               created_at, paused_kind, last_kind FROM schedules";
+                               created_at, paused_kind, last_kind, new_task FROM schedules";
 
 /// What a take returns of the row it took.
-const TOOK: &str = "RETURNING prompt, rule, session_id, task_id, project_id, start";
+const TOOK: &str = "RETURNING prompt, rule, session_id, task_id, project_id, start, new_task";
 
 /// Where `target` goes as the columns hold it: the session, the task, the repository, and a
 /// new session's setup as JSON.
@@ -92,7 +112,9 @@ pub(crate) fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
             None,
             Some(serde_json::to_string(start)?),
         ),
-        ScheduleTarget::NewTask { project_id, start } => (
+        ScheduleTarget::NewTask {
+            project_id, start, ..
+        } => (
             None,
             None,
             Some(*project_id),
@@ -101,7 +123,8 @@ pub(crate) fn columns_of(target: &ScheduleTarget) -> Result<Columns> {
     })
 }
 
-/// The target the columns hold, or `None` for what this Swarmed cannot read: a newer one's.
+/// The target the columns hold, or `None` for what this Swarmed cannot read: a newer one's. A
+/// new task read from them is a plain one, with nothing but its session's setup.
 pub(crate) fn target_of(columns: Columns) -> Option<ScheduleTarget> {
     let start = |json: Option<String>| serde_json::from_str::<SessionSetup>(&json?).ok();
     match columns {
@@ -113,8 +136,72 @@ pub(crate) fn target_of(columns: Columns) -> Option<ScheduleTarget> {
         (None, None, Some(project_id), json) => Some(ScheduleTarget::NewTask {
             project_id,
             start: start(json)?,
+            task: TaskSetup::default(),
         }),
         (None, None, None, _) => None,
+    }
+}
+
+/// A new task kept whole, as `new_task` holds it: its first session's setup and the rest.
+#[derive(Debug, Deserialize)]
+struct Whole {
+    start: SessionSetup,
+    task: TaskSetup,
+}
+
+/// A new task kept whole, as it is written ([`Whole`]).
+#[derive(Debug, Serialize)]
+struct WholeWritten<'a> {
+    start: &'a SessionSetup,
+    task: &'a TaskSetup,
+}
+
+/// The JSON a new task whose session runs as `start`, set up as `task`, is kept whole as.
+pub(super) fn whole_of(start: &SessionSetup, task: &TaskSetup) -> Result<String> {
+    Ok(serde_json::to_string(&WholeWritten { start, task })?)
+}
+
+/// Where `target` goes as a schedule's row holds it: the columns a watch's row has too, and
+/// its new task kept whole. One with more than its session's setup is kept whole, as is any
+/// with `whole`, and the columns then hold its repository alone; a plain one is kept in the
+/// columns, as before.
+fn schedule_columns(target: &ScheduleTarget, whole: bool) -> Result<(Columns, Option<String>)> {
+    match target {
+        ScheduleTarget::NewTask {
+            project_id,
+            start,
+            task,
+        } if whole || !task.is_plain() => {
+            let columns = (None, None, Some(*project_id), None);
+            Ok((columns, Some(whole_of(start, task)?)))
+        }
+        _ => Ok((columns_of(target)?, None)),
+    }
+}
+
+/// A new task kept whole as `json` holds it, or `None` for one this Swarmed cannot read: not
+/// JSON of one, or with a key it does not know, at any depth: a later Swarmed's.
+fn whole_read(json: &str) -> Option<Whole> {
+    let mut unknown = false;
+    let mut reading = serde_json::Deserializer::from_str(json);
+    let whole: Whole = serde_ignored::deserialize(&mut reading, |_| unknown = true).ok()?;
+    reading.end().ok()?;
+    (!unknown).then_some(whole)
+}
+
+/// The target a schedule's row holds, or `None` for what this Swarmed cannot read: a new task
+/// kept whole in `new_task` ([`whole_read`]), else what the columns hold ([`target_of`]).
+fn schedule_target(columns: Columns, new_task: Option<String>) -> Option<ScheduleTarget> {
+    match (columns, new_task) {
+        ((None, None, Some(project_id), _), Some(json)) => {
+            let Whole { start, task } = whole_read(&json)?;
+            Some(ScheduleTarget::NewTask {
+                project_id,
+                start,
+                task,
+            })
+        }
+        (columns, _) => target_of(columns),
     }
 }
 
@@ -122,7 +209,8 @@ pub(crate) fn target_of(columns: Columns) -> Option<ScheduleTarget> {
 /// a newer Swarmed wrote. It costs only itself: left out of lists, and never run here.
 fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
     let rule = serde_json::from_str::<ScheduleRule>(&row.get::<_, String>(2)?).ok();
-    let target = target_of((row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?));
+    let columns = (row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?);
+    let target = schedule_target(columns, row.get(17)?);
     let (Some(rule), Some(target)) = (rule, target) else {
         return Ok(None);
     };
@@ -168,13 +256,15 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Option<Kept>> {
 /// The run a take returned ([`TOOK`]).
 fn took_from_row(row: &Row<'_>) -> rusqlite::Result<Took> {
     let rule = serde_json::from_str::<ScheduleRule>(&row.get::<_, String>(1)?).ok();
-    let target = target_of((row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?));
+    let columns = (row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?);
+    let target = schedule_target(columns, row.get(6)?);
     Ok(match (rule, target) {
-        (Some(rule), Some(target)) => Took::Taken(NewSchedule {
+        (Some(rule), Some(target)) => Took::Taken(Box::new(NewSchedule {
             prompt: row.get(0)?,
             rule,
             target,
-        }),
+            images: Vec::new(),
+        })),
         _ => Took::Unreadable,
     })
 }
@@ -220,17 +310,20 @@ impl Store {
         Ok(kept.into_iter().flatten().collect())
     }
 
-    /// Writes a new schedule, running from `next_at`, made at `now`; returns its id.
+    /// Writes a new schedule, running from `next_at`, made at `now`; returns its id. One with
+    /// images still to keep is kept whole, for their names to be written in once they are.
     pub(super) fn schedule_insert(
         &self,
         new: &NewSchedule,
         next_at: Option<i64>,
         now: i64,
     ) -> Result<i64> {
-        let (session_id, task_id, project_id, start) = columns_of(&new.target)?;
+        let whole = !new.images.is_empty();
+        let ((session_id, task_id, project_id, start), new_task) =
+            schedule_columns(&new.target, whole)?;
         self.conn.execute(
             "INSERT INTO schedules (prompt, rule, session_id, task_id, project_id, start, \
-             next_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             new_task, next_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 new.prompt,
                 serde_json::to_string(&new.rule)?,
@@ -238,6 +331,7 @@ impl Store {
                 task_id,
                 project_id,
                 start,
+                new_task,
                 next_at,
                 now
             ],
@@ -254,11 +348,13 @@ impl Store {
         next_at: Option<i64>,
         unpause: bool,
     ) -> Result<bool> {
-        let (session_id, task_id, project_id, start) = columns_of(&new.target)?;
+        let whole = !new.images.is_empty();
+        let ((session_id, task_id, project_id, start), new_task) =
+            schedule_columns(&new.target, whole)?;
         // Every expression reads the row as it was: `paused` in the first is the old one.
         let changed = self.conn.execute(
             "UPDATE schedules SET prompt = ?2, rule = ?3, session_id = ?4, task_id = ?5, \
-             project_id = ?6, start = ?7, \
+             project_id = ?6, start = ?7, new_task = ?10, \
              next_at = CASE WHEN paused IS NULL OR ?9 THEN ?8 ELSE NULL END, \
              paused = CASE WHEN ?9 THEN NULL ELSE paused END, \
              paused_kind = CASE WHEN ?9 THEN NULL ELSE paused_kind END WHERE id = ?1",
@@ -271,10 +367,44 @@ impl Store {
                 project_id,
                 start,
                 next_at,
-                unpause
+                unpause,
+                new_task
             ],
         )?;
         Ok(changed > 0)
+    }
+
+    /// Writes `now` as the new task schedule `id` keeps whole, if it keeps `was` still, both as
+    /// [`whole_of`] writes them: an edit or a removal that came first is never written over.
+    /// Says whether it did.
+    pub(super) fn schedule_whole_swap(&self, id: i64, was: &str, now: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE schedules SET new_task = ?3 WHERE id = ?1 AND new_task = ?2",
+            params![id, was, now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Writes `now` as the new task schedule `id` keeps whole, once its run started the task,
+    /// if it keeps `was` still and is done: it has no time to come, no Run now asked and no
+    /// pause, all of which mean it goes again, with its images. Says whether it did.
+    pub(super) fn schedule_images_handed_on(&self, id: i64, was: &str, now: &str) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE schedules SET new_task = ?3 WHERE id = ?1 AND new_task = ?2 \
+             AND next_at IS NULL AND asked_at IS NULL AND paused IS NULL",
+            params![id, was, now],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Whether there is a row for schedule `id`, whether or not this Swarmed can read it.
+    pub(crate) fn schedule_there(&self, id: i64) -> Result<bool> {
+        let there = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM schedules WHERE id = ?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        Ok(there)
     }
 
     /// Pauses schedule `id` as `paused` says, or with `None` lets it run from `next_at`.
@@ -529,6 +659,7 @@ mod tests {
             target: ScheduleTarget::Session {
                 session_id: session.id,
             },
+            images: Vec::new(),
         };
         let id = store
             .schedule_insert(&new, Some(due), due)
@@ -570,6 +701,7 @@ mod tests {
             prompt: "second".to_string(),
             rule: kept.schedule.rule.clone(),
             target: kept.schedule.target.clone(),
+            images: Vec::new(),
         };
         store
             .schedule_update(id, &edited, Some(9_000), false)
@@ -622,6 +754,7 @@ mod tests {
             prompt: "first".to_string(),
             rule: kept.schedule.rule.clone(),
             target: kept.schedule.target.clone(),
+            images: Vec::new(),
         };
         store
             .schedule_update(id, &new, Some(5_000), false)
@@ -700,5 +833,283 @@ mod tests {
             )
             .expect("writes");
         assert_eq!(kinds(&store).1, Some(RunKind::Queued));
+    }
+
+    /// The columns schedule `id`'s place is kept in, as an older Swarmed reads them, and
+    /// `new_task`.
+    fn raw(store: &Store, id: i64) -> (Columns, Option<String>) {
+        store
+            .conn
+            .query_row(
+                "SELECT session_id, task_id, project_id, start, new_task FROM schedules \
+                 WHERE id = ?1",
+                params![id],
+                |row| {
+                    let columns = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+                    Ok((columns, row.get(4)?))
+                },
+            )
+            .expect("reads")
+    }
+
+    fn setup() -> SessionSetup {
+        SessionSetup {
+            agent: None,
+            model: Some("opus".to_string()),
+            supervision: crate::agent::Supervision::Ask,
+            effort: None,
+            fast: false,
+            role: Some("planner".to_string()),
+        }
+    }
+
+    #[test]
+    fn every_place_reads_back_as_written_and_a_task_kept_whole_only_where_it_must_be() {
+        let (_dir, store, id) = with_a_schedule(1_000);
+        let first = |sql: &str| -> i64 {
+            store
+                .conn
+                .query_row(sql, [], |row| row.get(0))
+                .expect("one")
+        };
+        let (project_id, task_id) = (
+            first("SELECT id FROM projects"),
+            first("SELECT id FROM tasks"),
+        );
+        let session_id = first("SELECT id FROM sessions");
+        let whole = TaskSetup {
+            name: Some("export".to_string()),
+            branch: Some("export".to_string()),
+            environment: crate::EnvironmentChoice::Named("staging".to_string()),
+            issue: Some(12),
+            files: vec!["/tmp/notes.md".into()],
+            sessions: vec![session_id],
+            github: vec![14],
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        };
+        let places = [
+            ScheduleTarget::Session { session_id },
+            ScheduleTarget::NewSession {
+                task_id,
+                start: setup(),
+            },
+            ScheduleTarget::NewTask {
+                project_id,
+                start: setup(),
+                task: TaskSetup::default(),
+            },
+            ScheduleTarget::NewTask {
+                project_id,
+                start: setup(),
+                task: whole,
+            },
+        ];
+        for target in places {
+            let new = NewSchedule {
+                prompt: "first".to_string(),
+                rule: ScheduleRule::Once { at: 5_000 },
+                target: target.clone(),
+                images: Vec::new(),
+            };
+            store
+                .schedule_update(id, &new, Some(5_000), false)
+                .expect("edits");
+            let kept = store.schedule_kept(id).expect("reads").expect("readable");
+            assert_eq!(kept.schedule.target, target);
+            let taken = store
+                .schedule_take_if_due(id, 5_000, &taken(8_600))
+                .expect("takes");
+            assert!(
+                matches!(&taken, Took::Taken(run) if run.target == target),
+                "{taken:?}"
+            );
+            // An older Swarmed reads the columns alone: a task kept whole is none it can.
+            let (columns, new_task) = raw(&store, id);
+            let kept_whole =
+                matches!(&target, ScheduleTarget::NewTask { task, .. } if !task.is_plain());
+            assert_eq!(new_task.is_some(), kept_whole, "{target:?}");
+            assert_eq!(target_of(columns).is_none(), kept_whole, "{target:?}");
+        }
+        // A newer Swarmed's new task this one cannot read costs only itself.
+        store
+            .conn
+            .execute(
+                "UPDATE schedules SET new_task = '{\"start\": 3}' WHERE id = ?1",
+                params![id],
+            )
+            .expect("writes");
+        assert!(store.schedule_kept(id).expect("reads").is_none());
+        assert!(store.schedule_there(id).expect("looks"));
+    }
+
+    #[test]
+    fn a_plain_task_with_images_to_keep_is_kept_whole_and_their_names_written_in_once() {
+        let (_dir, store, _) = with_a_schedule(1_000);
+        let project_id: i64 = store
+            .conn
+            .query_row("SELECT id FROM projects", [], |row| row.get(0))
+            .expect("one");
+        let new = NewSchedule {
+            prompt: "first".to_string(),
+            rule: ScheduleRule::Once { at: 5_000 },
+            target: ScheduleTarget::NewTask {
+                project_id,
+                start: setup(),
+                task: TaskSetup::default(),
+            },
+            images: vec!["iVBORw0KGgo=".to_string()],
+        };
+        let added = store
+            .schedule_insert(&new, Some(5_000), 1_000)
+            .expect("inserts");
+        let (columns, new_task) = raw(&store, added);
+        assert_eq!(columns.3, None);
+        let was = whole_of(&setup(), &TaskSetup::default()).expect("writes");
+        assert_eq!(new_task.as_deref(), Some(was.as_str()));
+        let named = TaskSetup {
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        };
+        let now = whole_of(&setup(), &named).expect("writes");
+        assert!(store.schedule_whole_swap(added, &was, &now).expect("swaps"));
+        // Written over already: what was read before is not there to swap.
+        assert!(!store.schedule_whole_swap(added, &was, &was).expect("looks"));
+        let kept = store.schedule_kept(added).expect("reads").expect("there");
+        assert!(
+            matches!(kept.schedule.target, ScheduleTarget::NewTask { task, .. } if task == named)
+        );
+        assert!(store.schedule_delete(added).expect("deletes"));
+        assert!(!store.schedule_there(added).expect("looks"));
+    }
+
+    /// A one-off into a new task kept whole with an image named, due at `5_000`, in the store of
+    /// [`with_a_schedule`]; returns its id and the JSON its task is kept as.
+    fn with_an_image(store: &Store) -> (i64, String) {
+        let project_id: i64 = store
+            .conn
+            .query_row("SELECT id FROM projects", [], |row| row.get(0))
+            .expect("one");
+        let task = TaskSetup {
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        };
+        let new = NewSchedule {
+            prompt: "first".to_string(),
+            rule: ScheduleRule::Once { at: 5_000 },
+            target: ScheduleTarget::NewTask {
+                project_id,
+                start: setup(),
+                task: task.clone(),
+            },
+            images: Vec::new(),
+        };
+        let id = store
+            .schedule_insert(&new, Some(5_000), 1_000)
+            .expect("inserts");
+        (id, whole_of(&setup(), &task).expect("writes"))
+    }
+
+    /// Takes the one-off `id` due at `5_000`, as a run does.
+    fn take_once(store: &Store, id: i64) {
+        let once = Taken {
+            next: None,
+            at: 5_000,
+            last: None,
+            missed: 0,
+        };
+        let took = store.schedule_take_if_due(id, 5_000, &once).expect("takes");
+        assert!(matches!(took, Took::Taken(_)), "{took:?}");
+    }
+
+    /// What sets schedule `id`, taken, to go again.
+    type SetAgain = fn(&Store, i64);
+
+    /// An edit of its time alone.
+    fn edited_later(store: &Store, id: i64) {
+        let kept = store.schedule_kept(id).expect("reads").expect("there");
+        let new = NewSchedule {
+            prompt: "later".to_string(),
+            rule: ScheduleRule::Once { at: 9_000 },
+            target: kept.schedule.target,
+            images: Vec::new(),
+        };
+        store
+            .schedule_update(id, &new, Some(9_000), false)
+            .expect("edits");
+    }
+
+    /// Run now.
+    fn asked_again(store: &Store, id: i64) {
+        assert!(store.schedule_ask(id, 6_000).expect("asks"));
+    }
+
+    /// A pause by the user.
+    fn paused_by_you(store: &Store, id: i64) {
+        let pause = Pause::of(PausedKind::ByYou);
+        store
+            .schedule_set_paused(id, Some(&pause), None)
+            .expect("pauses");
+    }
+
+    #[test]
+    fn images_are_handed_on_only_by_a_run_whose_schedule_does_not_go_again() {
+        let (_dir, store, _) = with_a_schedule(1_000);
+        let none = whole_of(&setup(), &TaskSetup::default()).expect("writes");
+        let names = |store: &Store, id: i64| raw(store, id).1;
+
+        // Done once it went: its names are emptied.
+        let (id, was) = with_an_image(&store);
+        take_once(&store, id);
+        assert!(
+            store
+                .schedule_images_handed_on(id, &was, &none)
+                .expect("swaps")
+        );
+        assert_eq!(names(&store, id).as_deref(), Some(none.as_str()));
+
+        // Set to go again while its task started: an edit of its time, Run now, or a pause.
+        let again: [SetAgain; 3] = [edited_later, asked_again, paused_by_you];
+        for set_again in again {
+            let (id, was) = with_an_image(&store);
+            take_once(&store, id);
+            set_again(&store, id);
+            assert!(
+                !store
+                    .schedule_images_handed_on(id, &was, &none)
+                    .expect("looks")
+            );
+            // It keeps them, for the run to come.
+            assert_eq!(names(&store, id).as_deref(), Some(was.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_new_task_kept_with_a_key_this_swarmed_does_not_know_is_unreadable() {
+        let (_dir, store, _) = with_a_schedule(1_000);
+        let (id, was) = with_an_image(&store);
+        assert!(store.schedule_kept(id).expect("reads").is_some());
+        let mut later: serde_json::Value = serde_json::from_str(&was).expect("json");
+        later["task"]["reviewers"] = serde_json::json!(["ada"]);
+        let at_the_top = serde_json::json!({
+            "start": later["start"].clone(),
+            "task": serde_json::from_str::<serde_json::Value>(&was).expect("json")["task"].clone(),
+            "worktree": "shared"
+        });
+        for written in [later, at_the_top] {
+            store
+                .conn
+                .execute(
+                    "UPDATE schedules SET new_task = ?2 WHERE id = ?1",
+                    params![id, written.to_string()],
+                )
+                .expect("writes");
+            // Passed over, and so never edited here: what a later Swarmed added is kept.
+            assert!(
+                store.schedule_kept(id).expect("reads").is_none(),
+                "{written}"
+            );
+            assert!(store.schedule_there(id).expect("looks"));
+        }
     }
 }

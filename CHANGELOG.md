@@ -26,9 +26,17 @@ notice adds its line under Unreleased.
   its header, to pop it out into a window of its own, with what you had typed; "Dock back" puts
   it back into the main window. Choosing a popped-out session brings its window forward, and no
   notice is shown while you are looking at any of Swarmed's windows.
+- **Send later in New task.** ⌘⌥↩, or the clock in New task's box, starts the task later, at a
+  time you pick from the same choices as snoozing or a time of your own. The schedule keeps
+  everything New task holds: the prompt, the agent and its setup, the role, the issue, the pull
+  request or branch, the environment, attached files, mentions and pasted images, with one
+  schedule for each of several agents. `swarmed schedule add --new-task` takes `--role`,
+  `--issue`, `--pr`, `--environment` and `--file` for the same.
 
 ### Changed
 
+- **⌘⌥↩ never sends at once.** In a message box with nothing to send later, such as a chat's New
+  task, it now does nothing instead of sending what you typed at once.
 - **Swarmed, the game, lets you keep power-ups for when you need them.** Super weapons, shields
   and medkits are no longer used the moment you pick them up: they are kept, shown at the bottom
   left, and used with keys of their own. Hold K or X to fire the super weapon; the beam burns

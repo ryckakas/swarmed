@@ -562,6 +562,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX action_runs_one_each ON action_runs(session_id, name);
     ALTER TABLE sessions ADD COLUMN background_actions INTEGER NOT NULL DEFAULT 0;
 ",
+    // A schedule's new task kept whole (`schedules/rows.rs`): its first session's setup and
+    // everything else New task starts one with, as JSON, with `start` left NULL so that an
+    // older Swarmed reads the row as one it cannot and passes it over. None for a plain new
+    // task, which is kept in `start` as before.
+    "
+    ALTER TABLE schedules ADD COLUMN new_task TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

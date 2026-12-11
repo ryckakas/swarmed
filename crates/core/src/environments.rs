@@ -110,8 +110,9 @@ impl Environment {
     }
 }
 
-/// Which of a project's environments a new task is set up in.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+/// Which of a project's environments a new task is set up in: `"default"`, `"own"` or
+/// `{"named": "staging"}`, as a schedule keeps it too (`schedules.rs`).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EnvironmentChoice {
     /// The project's default environment, or its own setup when it has none.

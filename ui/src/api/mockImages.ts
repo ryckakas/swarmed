@@ -5,7 +5,7 @@ import type { Api } from "./client";
 export const MOCK_ATTACHMENTS = "/Users/you/Library/Application Support/swarmed/attachments";
 
 /** The bytes base64 stands for. */
-function decoded(data: string): Uint8Array {
+export function decoded(data: string): Uint8Array {
     return Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
 }
 

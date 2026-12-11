@@ -1,7 +1,7 @@
 //! Clean-up: tasks put away, what removed tasks left behind, and the snapshots, listed and
 //! deleted on request.
 //!
-//! Seven kinds of thing are listed:
+//! Eight kinds of thing are listed:
 //! - tasks put away (`put_away.rs`), which are removed as the user's forced Remove… with the
 //!   branch removes them, and as `Settings::put_away_remove_days` does some days later: their
 //!   worktree, browser and checkpoints go, and their branch where nothing on it would be lost.
@@ -14,7 +14,9 @@
 //! - snapshots, one per environment;
 //! - the checkpoints of tasks that are gone, which their removal did not delete;
 //! - the browsers of tasks that are gone: each one item, its profile's folder and its cache
-//!   where Chrome keeps that apart (`Paths::browser_folders`), found by either.
+//!   where Chrome keeps that apart (`Paths::browser_folders`), found by either;
+//! - the images pasted for schedules that are gone (`Paths::schedule_images`): removing a
+//!   schedule deletes its folder, but deleting its repository deletes the row alone.
 //!
 //! Nothing of a task that is not put away, no remote branch, no branch Swarmed did not make and
 //! no repository's own checkout is ever listed. What would lose work found nowhere else is
@@ -69,11 +71,14 @@ pub enum CleanupKind {
     Checkpoints,
     /// The browsers of tasks that are gone: their Chrome's profile and cache (`browser.rs`).
     Browsers,
+    /// The images pasted for schedules that are gone, kept for a new task they were to start
+    /// (`schedules.rs`).
+    ScheduleImages,
 }
 
 impl CleanupKind {
     /// Every kind, in the order they are shown.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::PutAway,
         Self::Removed,
         Self::Branches,
@@ -81,6 +86,7 @@ impl CleanupKind {
         Self::Snapshots,
         Self::Checkpoints,
         Self::Browsers,
+        Self::ScheduleImages,
     ];
 }
 
@@ -137,6 +143,8 @@ pub struct Cleanup {
     pub checkpoints: Vec<CleanupItem>,
     /// Browsers of tasks that are gone.
     pub browsers: Vec<CleanupItem>,
+    /// Images pasted for schedules that are gone.
+    pub schedule_images: Vec<CleanupItem>,
 }
 
 /// Something a clean-up was asked to delete and did not.
@@ -273,7 +281,7 @@ impl Core {
     /// What can be cleaned up, every kind of it. Measures folders, a few at a time, and asks
     /// git, so with many large worktrees this can take minutes.
     pub async fn cleanup(&self) -> Result<Cleanup> {
-        let (put_away, removed, branches, stale, snapshots, checkpoints, browsers) = tokio::join!(
+        let (put_away, removed, branches, stale, snapshots, checkpoints, browsers, images) = tokio::join!(
             self.cleanup_items(CleanupKind::PutAway),
             self.cleanup_items(CleanupKind::Removed),
             self.cleanup_items(CleanupKind::Branches),
@@ -281,6 +289,7 @@ impl Core {
             self.cleanup_items(CleanupKind::Snapshots),
             self.cleanup_items(CleanupKind::Checkpoints),
             self.cleanup_items(CleanupKind::Browsers),
+            self.cleanup_items(CleanupKind::ScheduleImages),
         );
         Ok(Cleanup {
             put_away: put_away?,
@@ -290,6 +299,7 @@ impl Core {
             snapshots: snapshots?,
             checkpoints: checkpoints?,
             browsers: browsers?,
+            schedule_images: images?,
         })
     }
 
@@ -373,6 +383,7 @@ impl Core {
             CleanupKind::Snapshots => self.snapshot_items(),
             CleanupKind::Checkpoints => self.checkpoint_items(),
             CleanupKind::Browsers => self.browser_items(),
+            CleanupKind::ScheduleImages => self.schedule_image_items(),
         }
     }
 
@@ -391,6 +402,7 @@ impl Core {
             CleanupKind::Snapshots => self.forget_snapshot(item),
             CleanupKind::Checkpoints => self.delete_checkpoints(item).await,
             CleanupKind::Browsers => self.delete_browser(item).await,
+            CleanupKind::ScheduleImages => self.delete_schedule_images(item).await,
         };
         done.map(|()| vec![])
     }
@@ -697,6 +709,40 @@ impl Core {
             self.store()
                 .checkpoints_forget_task(task)
                 .map_err(|error| error.to_string())?;
+        }
+        delete_folder(path).await
+    }
+
+    /// The folders of images pasted for schedules whose row is gone: removing a schedule
+    /// deletes its own, but deleting its repository deletes the row alone.
+    fn schedule_image_items(&self) -> Result<Vec<Measured>> {
+        let Ok(folders) = std::fs::read_dir(self.paths.schedules_root()) else {
+            return Ok(vec![]);
+        };
+        let mut items = vec![];
+        for path in folders.flatten().map(|folder| folder.path()) {
+            items.extend(self.schedule_images_item_of(path)?);
+        }
+        Ok(items)
+    }
+
+    /// The folder at `path` as an item, if it is named by the id of a schedule that is gone;
+    /// nothing for a schedule's that is there, or a folder that is no schedule's.
+    fn schedule_images_item_of(&self, path: PathBuf) -> Result<Option<Measured>> {
+        let Some(id) = task_id_of(&path) else {
+            return Ok(None);
+        };
+        let gone = !self.store().schedule_there(id)?;
+        Ok(gone.then(|| schedule_images_item(path)))
+    }
+
+    /// Deletes a listed folder of a gone schedule's images, unless a schedule has its id again
+    /// by now, which none should: ids are never given twice.
+    async fn delete_schedule_images(&self, item: &CleanupItem) -> std::result::Result<(), String> {
+        let path = item_path(item)?;
+        let id = task_id_of(path).ok_or("it is no schedule's folder")?;
+        if self.store().schedule_there(id).unwrap_or(true) {
+            return Err("its schedule is there".to_string());
         }
         delete_folder(path).await
     }
@@ -1294,6 +1340,25 @@ fn checkpoint_item(project: Option<String>, task: Option<Task>, path: PathBuf) -
     (item, vec![path])
 }
 
+/// The folder of a gone schedule's images.
+fn schedule_images_item(path: PathBuf) -> Measured {
+    let item = CleanupItem {
+        key: path.to_string_lossy().into_owned(),
+        project: String::new(),
+        name: path.to_string_lossy().into_owned(),
+        task: None,
+        reason: "its schedule is gone, and nothing will send the images pasted for it".to_string(),
+        bytes: None,
+        since: changed_at(&path),
+        at_risk: false,
+        unmeasured: false,
+        path: Some(path.clone()),
+        record: false,
+        task_id: None,
+    };
+    (item, vec![path])
+}
+
 /// Why the browser of a task that is gone is listed, by which of its folders are there:
 /// `folders` begins with `profile`, its own, when that is there.
 fn browser_reason(folders: &[PathBuf], profile: &Path) -> String {
@@ -1312,7 +1377,7 @@ fn browser_reason(folders: &[PathBuf], profile: &Path) -> String {
     }
 }
 
-/// The task a folder named by its id belongs to.
+/// The task, or the schedule, a folder named by its id belongs to.
 fn task_id_of(path: &Path) -> Option<i64> {
     path.file_name()?.to_str()?.parse().ok()
 }

@@ -58,7 +58,7 @@ use crate::store::Project;
 use crate::termconfig::terminal_schema;
 use crate::{
     Core, NewSchedule, NewWatch, Result, Schedule, ScheduleRule, ScheduleTarget, SessionSetup,
-    Template, lock,
+    TaskSetup, Template, lock,
 };
 
 mod watching;
@@ -682,6 +682,7 @@ impl Core {
             prompt: asked.word("text").to_string(),
             rule: rule_asked(asked)?,
             target: self.schedule_target(from, reach, asked)?,
+            images: Vec::new(),
         };
         // Checked now, so the user is not asked about something that cannot be kept.
         self.schedule_checked(&schedule)?;
@@ -726,7 +727,11 @@ impl Core {
         };
         if asked.flag("new_task") {
             let project_id = self.project_of_session(from)?.id;
-            return Ok(ScheduleTarget::NewTask { project_id, start });
+            return Ok(ScheduleTarget::NewTask {
+                project_id,
+                start,
+                task: TaskSetup::default(),
+            });
         }
         let task = asked.word("task");
         if !task.is_empty() {

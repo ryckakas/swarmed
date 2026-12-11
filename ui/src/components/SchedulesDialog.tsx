@@ -105,7 +105,7 @@ function ScheduleList({ onProblem, onRemove }: SectionProps) {
                 count={schedules === null ? null : listed.length}
                 add="Add schedule"
                 start
-                onAdd={() => askToSchedule({ editing: null, fromBox: null })}
+                onAdd={() => askToSchedule({ editing: null, fromBox: null, fromNewTask: null })}
             />
             {schedules !== null && listed.length === 0 && (
                 <p className="schedules-empty">
@@ -133,7 +133,13 @@ function ScheduleList({ onProblem, onRemove }: SectionProps) {
                                 }
                                 onRunNow={() => void runNow(schedule.id)}
                                 onReopen={(session) => reopen(schedule, session)}
-                                onEdit={() => askToSchedule({ editing: schedule, fromBox: null })}
+                                onEdit={() =>
+                                    askToSchedule({
+                                        editing: schedule,
+                                        fromBox: null,
+                                        fromNewTask: null,
+                                    })
+                                }
                                 onRemove={() => onRemove("schedule", schedule)}
                             />
                         ))}

@@ -503,11 +503,14 @@ impl Core {
                 };
                 self.deliver_new_session((*task_id, &options), prompt, origin)
             }
-            ScheduleTarget::NewTask { project_id, start } => {
+            ScheduleTarget::NewTask {
+                project_id, start, ..
+            } => {
                 let plan = NewTaskPlan {
                     named: Some((name, title)),
                     issue: (item.kind == WatchedKind::Issue).then_some(item.number),
                     existing_branch: branch.as_deref(),
+                    ..NewTaskPlan::default()
                 };
                 let delivered = self.deliver_new_task((*project_id, start), plan, prompt, origin);
                 delivered.await

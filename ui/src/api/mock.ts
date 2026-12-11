@@ -247,9 +247,14 @@ import type {
 //   minute after the window opens (`SAMPLE_ONE_OFF_SECONDS`), sent into invoice-export's "Why
 //   does the CSV export drop the VAT column?", which the scripted agent answers and the
 //   transcript marks as sent by a schedule; one on weekdays at 09:00 into a new session of
-//   `rule-engine`, which missed two runs; and one paused, its session closed. Run now goes after
-//   a second or two. A one-off at a time already past, a new task each run for one that repeats,
-//   an empty prompt and a closed session are refused, as the core refuses them.
+//   `rule-engine`, which missed two runs; one paused, its session closed; and one sent later
+//   from New task, tomorrow at 09:00, into a new task of storefront for #142, set up in
+//   `staging` with a reviewer, a file and a pasted image (`SAMPLE_FROM_NEW_TASK`): Edit shows
+//   that setup as it is, and Run now starts the task with all of it. Run now goes after a
+//   second or two. A one-off at a time already past, a new task each run for one that repeats,
+//   an empty prompt, a closed session, pasted images for anything but a new task, and a branch
+//   with a pull request are refused, as the core refuses them. Send later in New task (⌘⌥↩,
+//   or its clock) opens the editor on all New task holds, for a time to be chosen.
 // - Settings → Usage → Clean up (`cleanupApi`): listing takes `CLEANUP_LISTING`, as measuring
 //   does, so the head says the kinds are listed again after a clean-up while each item it
 //   deleted has already left its dialog and its card. Each thing a clean-up deletes takes
@@ -885,6 +890,19 @@ const SAMPLE_CLEANUP: Cleanup = {
             reason: "its task is gone; it holds what was signed in to in its browser",
             bytes: 48_000_000,
             since: NOW_SECONDS - 9 * DAY,
+            at_risk: false,
+            unmeasured: false,
+        },
+    ],
+    schedule_images: [
+        {
+            key: "/data/schedules/41",
+            project: "",
+            name: "/data/schedules/41",
+            task: null,
+            reason: "its schedule is gone, and nothing sends these images any more",
+            bytes: 1_800_000,
+            since: NOW_SECONDS - 4 * DAY,
             at_risk: false,
             unmeasured: false,
         },
@@ -5066,25 +5084,27 @@ function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHo
         deliver: (id, text, scheduled) => agent.deliverScheduled(id, text, scheduled),
         startSession: (taskId, start, text, scheduled) =>
             agent.startScheduled(taskId, start, text, scheduled),
-        startTask: async (projectId, start, text, scheduled) => {
+        // Set up as New task would have set it up then: named after the prompt unless it kept
+        // the name of its branch or pull request.
+        startTask: async (projectId, start, task, images, text, scheduled) => {
             const home = agent.projects.find((project) => project.id === projectId);
             if (!home) {
                 throw new Error(`repository ${projectId} not found`);
             }
             const taken = home.tasks.map((one) => one.name);
-            const name = uniqueTaskName(taskNameForPrompt(text), taken);
+            const name = uniqueTaskName(task.name ?? taskNameForPrompt(text), taken);
             const { session } = await taskStart(home.name, name, {
-                branch: null,
-                environment: "default",
+                branch: task.branch,
+                environment: task.environment,
                 setup: start,
                 title: null,
                 prompt: text,
-                files: [],
-                sessions: [],
-                github: [],
-                images: [],
-                issue: null,
-                pull: null,
+                files: task.files,
+                sessions: task.sessions,
+                github: task.github,
+                images,
+                issue: task.issue,
+                pull: task.pull,
             });
             agent.markQueued(session.id, scheduled);
             agent.announce({ type: "tree_changed" });
