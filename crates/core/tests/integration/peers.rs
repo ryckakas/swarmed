@@ -910,6 +910,39 @@ async fn an_agent_cannot_turn_on_removing_put_away_tasks() {
 }
 
 #[tokio::test]
+async fn an_agent_cannot_turn_on_sending_pull_request_news_by_itself_nor_change_its_cap() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    let fixing = || {
+        let settings = core.settings().expect("reads");
+        (
+            settings.fix_pull_requests,
+            settings.fix_pull_requests_per_hour,
+        )
+    };
+
+    // Given among the looks, they are not of them: the rest is changed, these are not.
+    let asked = serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest",
+        "fix_pull_requests": true, "fix_pull_requests_per_hour": 20 });
+    let (ok, said) = configure(&socket, session.id, asked).await;
+    assert!(ok, "{said}");
+    assert!(!said.contains("fix_pull_requests"), "{said}");
+    assert_eq!(core.settings().expect("reads").palette, Palette::Forest);
+    assert_eq!(fixing(), (false, 3));
+
+    // Nor is there a kind of their own, done at once or proposed.
+    for kind in ["settings", "pull_requests", "fix_pull_requests", "pulls"] {
+        let asked = serde_json::json!({ "kind": kind, "op": "save", "fix_pull_requests": true,
+            "fix_pull_requests_per_hour": 20 });
+        let (ok, said) = configure(&socket, session.id, asked).await;
+        assert!(!ok, "{said}");
+    }
+    assert_eq!(fixing(), (false, 3));
+}
+
+#[tokio::test]
 async fn an_agent_cannot_change_the_models_and_efforts_of_roles() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
