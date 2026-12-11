@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionFor, isHeld, type KeyLike } from "./input";
+import { actionFor, isHeld, type KeyLike, noInput } from "./input";
 
 const key = (code: string, more: Partial<KeyLike> = {}): KeyLike => ({
     code,
@@ -37,8 +37,25 @@ describe("input", () => {
         expect(actionFor(key("KeyE", { metaKey: true }))).toBeNull();
     });
 
+    it("maps K and X to secondary fire, held, L and C to the shield and H and Z to a medkit", () => {
+        expect(["KeyK", "KeyX"].map((code) => actionFor(key(code)))).toEqual([
+            "secondary",
+            "secondary",
+        ]);
+        expect(["KeyL", "KeyC"].map((code) => actionFor(key(code)))).toEqual(["shield", "shield"]);
+        expect(["KeyH", "KeyZ"].map((code) => actionFor(key(code)))).toEqual(["medkit", "medkit"]);
+        // The key labelled Z on a German (QWERTZ) keyboard.
+        expect(actionFor(key("KeyY"))).toBe("medkit");
+        expect(isHeld("secondary")).toBe(true);
+        expect(isHeld("shield")).toBe(false);
+        expect(isHeld("medkit")).toBe(false);
+        expect(noInput().secondary).toBe(false);
+        expect(actionFor(key("KeyC", { metaKey: true }))).toBeNull();
+        expect(actionFor(key("KeyZ", { ctrlKey: true }))).toBeNull();
+    });
+
     it("takes no other key, and none held with ⌘, Ctrl or Alt", () => {
-        for (const code of ["KeyR", "Tab", "Backspace", "Digit1", "KeyZ", "toString", ""]) {
+        for (const code of ["KeyR", "Tab", "Backspace", "Digit1", "KeyV", "toString", ""]) {
             expect(actionFor(key(code))).toBeNull();
         }
         expect(actionFor(key("KeyW", { metaKey: true }))).toBeNull();

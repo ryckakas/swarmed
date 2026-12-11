@@ -9,12 +9,17 @@
  * Each of the swarm is drawn in its resilience rank's colours (`sprites.ts`). Mists are drawn over
  * the swarm, hiding it, and under everything else: husks and power-ups show through them, as the
  * swarm passes behind a husk. A dart about to come (a stinger telling, the Brood Mother winding up
- * a charge) draws a dashed red line along its way, over any mist, so the hero sees where. The HUD
- * shows a super weapon and a speed boost as their power-up's picture beside a bar of what is left
- * of them, the barrier as its picture beside a segment for each hit it can still take, and rapid
- * fire as its picture beside its stacks, X1 to X5.
+ * a charge) draws a dashed red line along its way, over any mist, so the hero sees where.
  *
- * The timed shield is a box all round the hero; the barrier is a blue plate bowed out before its
+ * The HUD's band at the top shows what is on now: the raised shield and a speed boost as their
+ * power-up's picture beside a bar of what is left of them, the barrier as its picture beside a
+ * segment for each hit it can still take, and rapid fire as its picture beside its stacks, X1 to
+ * X5. The stock row at the bottom left shows what is kept for the player to use when they choose,
+ * each slot only while something is in it: the medkits and the spare shields as their picture
+ * beside their count, X1 to X3, and the super weapon as its picture beside a bar of what is left
+ * of it. It is drawn over play and under the screens, so a pause or the end dims it with the rest.
+ *
+ * The raised shield is a box all round the hero; the barrier is a blue plate bowed out before its
  * nose, a segment for each hit left, losing its ends first and its middle last. Both blink with the
  * hero after a hit, and a hit on the barrier bursts blue from the plate where a hit on the hero
  * bursts red from the hero.
@@ -27,8 +32,9 @@
  * since drawing draws nothing from the generator).
  *
  * The paused screen lists every key, as the title does, from the one list of them (`keyLines`), so
- * a player who opens a saved run, or starts again after the end, still finds them. The last line
- * says whether the sound is on, and that M turns it off and on.
+ * a player who opens a saved run, or starts again after the end, still finds them: fire and
+ * secondary fire share a line, as do the shield and the medkit. The last line says whether the
+ * sound is on, and that M turns it off and on.
  */
 
 import { barrierFront } from "./combat";
@@ -53,6 +59,7 @@ import {
     PRESS,
     SCREEN,
     STARS,
+    STOCK_ROW,
     WAVE,
 } from "./tuning";
 import type { Burst, BurstKind, Enemy, Hero, Husk, Place, Trace, WeaponKind, World } from "./types";
@@ -161,6 +168,7 @@ export function drawWorld(
     }
     drawScene(context, world, art);
     drawHud(context, world, art);
+    drawStock(context, world.hero, art);
     drawScreen(context, world, sound);
 }
 
@@ -530,22 +538,14 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
     const naming = world.hero.named > 0;
     const middleColour = naming ? GUN_COLOURS[world.hero.weapon] : COLOUR.muted;
     write(context, hudMiddle(world), SCREEN.width / 2, top, middleColour, "centre");
-    const special = world.hero.special;
-    if (special) {
-        drawTimer(
-            context,
-            art.plain[special.kind],
-            HUD.superX,
-            specialShare(special.kind, special.left),
-        );
+    if (world.hero.shield > 0) {
+        drawTimer(context, art.plain.shield, HUD.shieldX, world.hero.shield / PICKUP.shield);
     }
     if (world.hero.boost > 0) {
         drawTimer(context, art.plain.speed, HUD.boostX, world.hero.boost / PICKUP.boost);
     }
     if (world.hero.rapid > 0) {
-        blit(context, art.plain.rapid, HUD.rapidX, HUD.iconY);
-        const x = HUD.rapidX + PICKUP.width + HUD.iconGap;
-        write(context, stacksText(world.hero.rapid), x, top, COLOUR.rapid);
+        drawCount(context, art.plain.rapid, HUD.rapidX, world.hero.rapid, COLOUR.rapid);
     }
     const best = `${TEXT.best} ${scoreText(world.best)}`;
     write(context, best, SCREEN.width - HUD.side, top, COLOUR.muted, "right");
@@ -554,19 +554,61 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
     }
 }
 
-/** A power-up's picture at `x` in the HUD, beside a bar of the `share` of it left. */
+/**
+ * The stock row at the bottom left: what the hero keeps for the player to use, each slot drawn
+ * only while something is in it.
+ */
+function drawStock(context: CanvasRenderingContext2D, hero: Hero, art: Art): void {
+    const y = STOCK_ROW.iconY;
+    if (hero.medkits > 0) {
+        drawCount(context, art.plain.heal, STOCK_ROW.medkitsX, hero.medkits, COLOUR.danger, y);
+    }
+    if (hero.spareShields > 0) {
+        const shields = hero.spareShields;
+        drawCount(context, art.plain.shield, STOCK_ROW.shieldsX, shields, COLOUR.shield, y);
+    }
+    const special = hero.special;
+    if (special) {
+        const share = specialShare(special.kind, special.left);
+        drawTimer(context, art.plain[special.kind], STOCK_ROW.superX, share, y);
+    }
+}
+
+/**
+ * A power-up's picture at `x`, its top at `iconY` (the band's at the top unless given), beside a
+ * bar of the `share` of it left.
+ */
 function drawTimer(
     context: CanvasRenderingContext2D,
     image: CanvasImageSource,
     x: number,
     share: number,
+    iconY: number = HUD.iconY,
 ): void {
-    blit(context, image, x, HUD.iconY);
+    blit(context, image, x, iconY);
     const left = x + PICKUP.width + HUD.iconGap;
+    const y = iconY + HUD.timerY - HUD.iconY;
     context.fillStyle = COLOUR.bar;
-    context.fillRect(left, HUD.timerY, HUD.timerBar, HUD.barHeight);
+    context.fillRect(left, y, HUD.timerBar, HUD.barHeight);
     context.fillStyle = COLOUR.accent;
-    context.fillRect(left, HUD.timerY, Math.ceil(HUD.timerBar * share), HUD.barHeight);
+    context.fillRect(left, y, Math.ceil(HUD.timerBar * share), HUD.barHeight);
+}
+
+/**
+ * A power-up's picture at `x`, its top at `iconY` (the band's at the top unless given), beside how
+ * many there are, X1 and on, in `colour`.
+ */
+function drawCount(
+    context: CanvasRenderingContext2D,
+    image: CanvasImageSource,
+    x: number,
+    count: number,
+    colour: string,
+    iconY: number = HUD.iconY,
+): void {
+    blit(context, image, x, iconY);
+    const left = x + PICKUP.width + HUD.iconGap;
+    write(context, stacksText(count), left, iconY + HUD.top - HUD.iconY, colour);
 }
 
 /** The barrier's picture in the HUD, beside a segment for each hit it takes, `hits` of them lit. */
@@ -695,11 +737,19 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
 }
 
 /**
- * The lines of keys the title and the paused screen list, in this order. The sound's is last:
- * whether it is on, and that M turns it off and on.
+ * The lines of keys the title and the paused screen list, in this order: fire and secondary fire
+ * share a line, as do the shield and the medkit. The sound's is last: whether it is on, and that M
+ * turns it off and on.
  */
 export function keyLines(sound: boolean): readonly string[] {
-    return [TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, sound ? TEXT.soundOn : TEXT.soundOff];
+    return [
+        TEXT.move,
+        `${TEXT.fire}  ${TEXT.secondary}`,
+        `${TEXT.shield}  ${TEXT.medkit}`,
+        TEXT.switch,
+        TEXT.pause,
+        sound ? TEXT.soundOn : TEXT.soundOff,
+    ];
 }
 
 /** Writes the lines of keys `keys`, muted and centred, one under another from `top`. */

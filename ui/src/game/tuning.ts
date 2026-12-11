@@ -21,12 +21,14 @@ export const LOOP = { step: 1 / 60, maxSteps: 8 } as const;
 export const RUN = { saveEvery: 2 } as const;
 
 /**
- * The band at the top holding the score, pips and best. Nothing plays under it. A super weapon, a
- * speed boost, the barrier and rapid fire show as their power-up's picture with their bar, or
- * rapid fire's count, `iconGap` after it. The barrier's, after the weapon's tier, is a segment for
- * each hit it can take, `barrierBar` wide and `barrierGap` apart; rapid fire's, after the speed
- * boost's, is its stacks written as X1 to X5. The super weapon's and the speed boost's bars are
- * `timerBar` long, short enough to leave rapid fire its room before the best.
+ * The band at the top holding the score, pips and best, and what is on now. Nothing plays under
+ * it. The raised shield, a speed boost, the barrier and rapid fire show as their power-up's picture
+ * with their bar, or rapid fire's count, `iconGap` after it. The barrier's, after the weapon's
+ * tier, is a segment for each hit it can take, `barrierBar` wide and `barrierGap` apart; rapid
+ * fire's, after the speed boost's, is its stacks written as X1 to X5. The shield's and the speed
+ * boost's bars are `timerBar` long, short enough to leave rapid fire its room before the best.
+ * Words beside a picture are written `top - iconY` under its top, and a bar `timerY - iconY` under
+ * it, in this band and in the stock row (`STOCK_ROW`) alike.
  */
 export const HUD = {
     height: 10,
@@ -45,7 +47,7 @@ export const HUD = {
     barWidth: 120,
     barHeight: 3,
     barTop: 12,
-    superX: 200,
+    shieldX: 200,
     boostX: 226,
     rapidX: 252,
     timerBar: 12,
@@ -54,16 +56,24 @@ export const HUD = {
     iconGap: 2,
 } as const;
 
+/**
+ * The stock row at the bottom left: what the hero keeps to use when the player chooses, drawn over
+ * play. Each slot has its own x and is drawn only while something is in it: the medkits and the
+ * spare shields as their power-up's picture beside their count, X1 to X3, and the super weapon
+ * kept as its picture beside a bar of what is left of it. Its pictures stand at `iconY`.
+ */
+export const STOCK_ROW = { medkitsX: 2, shieldsX: 22, superX: 42, iconY: 170 } as const;
+
 /** Where the screens put their words and pictures, and how big their titles are. */
 export const LAYOUT = {
     titleY: 28,
     titleScale: 4,
     taglineY: 52,
     parade: { heroX: 96, heroY: 76, swarmX: 180, swarmY: 80, swarmGap: 18 },
-    startY: 101,
-    keysY: 115,
+    startY: 98,
+    keysY: 108,
     lineGap: 9,
-    bestY: 164,
+    bestY: 166,
     headingY: 62,
     headingScale: 3,
     subheadingY: 92,
@@ -503,6 +513,12 @@ export const BOSS = {
  * than the other kinds alone need, so each of them drops about as often as it would without rapid
  * fire, and from level 4 on more often, where the swarm is hardest. Guns are not weighted: from
  * level 2 a share of drops are guns, before the weights are read (`ARMS`).
+ *
+ * Heal and shield are not used as they are taken but kept (`STOCK`): a medkit used heals `heal`
+ * pips, and a spare shield raised blocks every hit for `shield` seconds. A speed boost lasts
+ * `boost` seconds. Weapon at the top tier, Barrier while it is whole, Rapid fire at the most, and
+ * a heal or a shield with three kept score `maxedPoints` instead of giving anything; a super
+ * weapon or a speed boost taken again only fills it.
  */
 export const PICKUP = {
     width: 8,
@@ -530,6 +546,12 @@ export const PICKUP = {
 } as const;
 
 /**
+ * What the hero keeps to use when the player chooses: up to `medkits` medkits and `shields` spare
+ * shields. Kept from level to level, as the super weapon is; a new run starts with none.
+ */
+export const STOCK = { medkits: 3, shields: 3 } as const;
+
+/**
  * Rapid fire, the attack speed, a power-up that stacks: each stack fires the volley `perStack`
  * more often, up to `most` stacks, so at the most it comes twice as often. It quickens every gun
  * alike. It is not timed and is kept from level to level; a hit that costs a pip takes a stack
@@ -548,15 +570,17 @@ export const RAPID = { most: 5, perStack: 0.2 } as const;
 export const BARRIER = { hits: 3, gap: 5, depth: 2, segment: 4, segmentGap: 1, curve: 1 } as const;
 
 /**
- * The beam, a super weapon of `time` seconds: while fire is held it takes the volley's place and
- * burns everything in its line to the right edge, `damage` every `tick`, acid globs too.
+ * The beam, a super weapon of `time` seconds, kept until fired: while secondary fire is held it
+ * takes the gun's place and burns everything in its line to the right edge, `damage` every `tick`,
+ * acid globs too. Its seconds drain only while it burns.
  */
 export const BEAM = { time: 7, tick: 0.05, damage: 1, height: 3 } as const;
 
 /**
- * The rockets, a super weapon of `count` shots: while fire is held one leaves beside the volley
- * every `cooldown`, when there is something to hit, homes on the nearest of the swarm and bursts
- * on what it touches, hurting all within `blast`.
+ * The rockets, a super weapon of `count` shots, kept until fired: while secondary fire is held one
+ * leaves every `cooldown`, beside the gun's shots while fire is held too, when there is something
+ * to hit, homes on the nearest of the swarm and bursts on what it touches, hurting all within
+ * `blast`.
  */
 export const ROCKET = {
     count: 14,

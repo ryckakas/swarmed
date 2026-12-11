@@ -332,7 +332,10 @@ const HERO = {
     ),
 } as const satisfies Partial<Record<Cue, Played>>;
 
-/** Power-ups: one appearing, one taken, and a super weapon taken. */
+/**
+ * Power-ups: one appearing, one taken or a medkit used, and a super weapon or a gun taken or a
+ * spare shield raised.
+ */
 const POWER_UPS = {
     drop: effect(
         0.1,

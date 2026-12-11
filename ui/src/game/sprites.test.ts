@@ -37,6 +37,8 @@ import {
     SLUG_GUN,
     SPITTER,
     STINGER,
+    STOCK,
+    STOCK_ROW,
 } from "./tuning";
 import { TOP_TIER } from "./weapons";
 
@@ -180,13 +182,15 @@ describe("font", () => {
             NUMBER_CHARACTERS,
             scoreText(1234567),
             stacksText(RAPID.most),
+            stacksText(STOCK.medkits),
+            ...keyLines(true),
         ].join("");
         const missing = Array.from(new Set(written)).filter((character) => !hasGlyph(character));
         expect(missing).toEqual([]);
     });
 
     it("fits every line on the screen it is written on", () => {
-        for (const text of Object.values(TEXT)) {
+        for (const text of [...Object.values(TEXT), ...keyLines(false)]) {
             expect(textWidth(text, 1), text).toBeLessThanOrEqual(SCREEN.width);
         }
         expect(textWidth(TEXT.title, LAYOUT.titleScale)).toBeLessThanOrEqual(SCREEN.width);
@@ -201,8 +205,9 @@ describe("font", () => {
 });
 
 describe("layout", () => {
-    it("fits the title's lines of keys, the sound's last, above its best, the start above them", () => {
+    it("fits the title's six lines of keys, the sound's last, above its best, the start above them", () => {
         const keys = keyLines(false);
+        expect(keys).toHaveLength(6);
         expect(keys.at(-1)).toBe(TEXT.soundOff);
         const lastEnd = LAYOUT.keysY + (keys.length - 1) * LAYOUT.lineGap + GLYPH.height;
         expect(lastEnd).toBeLessThan(LAYOUT.bestY);
@@ -212,7 +217,14 @@ describe("layout", () => {
 
     it("fits the paused screen's lines of keys under its heading and how to go on, in its band, on screen", () => {
         const keys = keyLines(true);
-        expect(keys).toEqual([TEXT.move, TEXT.fire, TEXT.switch, TEXT.pause, TEXT.soundOn]);
+        expect(keys).toEqual([
+            TEXT.move,
+            `${TEXT.fire}  ${TEXT.secondary}`,
+            `${TEXT.shield}  ${TEXT.medkit}`,
+            TEXT.switch,
+            TEXT.pause,
+            TEXT.soundOn,
+        ]);
         const headingEnd = LAYOUT.headingY + GLYPH.height * LAYOUT.headingScale;
         const lastY = LAYOUT.pausedKeysY + (keys.length - 1) * LAYOUT.lineGap;
         const { top, bottom } = band(lastY);
@@ -247,11 +259,11 @@ describe("layout", () => {
             const left = Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2);
             expect(barrierEnd, middle).toBeLessThan(left);
             const right = left + textWidth(middle, 1);
-            expect(right, middle).toBeLessThan(HUD.superX);
+            expect(right, middle).toBeLessThan(HUD.shieldX);
         }
     });
 
-    it("fits the super weapon, the speed boost and rapid fire between the middle's words and the best", () => {
+    it("fits the raised shield, the speed boost and rapid fire between the middle's words and the best", () => {
         const middle = `${TEXT.sector} 99 ${TEXT.wave} 4/4`;
         const middleEnd =
             Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2) + textWidth(middle, 1);
@@ -260,9 +272,25 @@ describe("layout", () => {
         const rapidEnd = HUD.rapidX + PICKUP.width + HUD.iconGap + textWidth(stacks, 1);
         const best = `${TEXT.best} ${scoreText(999999)}`;
         const bestStart = SCREEN.width - HUD.side - textWidth(best, 1);
-        expect(middleEnd).toBeLessThan(HUD.superX);
-        expect(timerEnd(HUD.superX)).toBeLessThan(HUD.boostX);
+        expect(middleEnd).toBeLessThan(HUD.shieldX);
+        expect(timerEnd(HUD.shieldX)).toBeLessThan(HUD.boostX);
         expect(timerEnd(HUD.boostX)).toBeLessThan(HUD.rapidX);
         expect(rapidEnd + GLYPH.cell).toBeLessThan(bestStart);
+    });
+
+    it("fits the stock row on screen under the HUD, its slots apart with three of each kept", () => {
+        const countEnd = (x: number, most: number) =>
+            x + PICKUP.width + HUD.iconGap + textWidth(stacksText(most), 1);
+        const superEnd = STOCK_ROW.superX + PICKUP.width + HUD.iconGap + HUD.timerBar;
+        const wordsY = STOCK_ROW.iconY + HUD.top - HUD.iconY;
+        const barY = STOCK_ROW.iconY + HUD.timerY - HUD.iconY;
+        expect(STOCK_ROW.iconY).toBeGreaterThan(HUD.height);
+        expect(STOCK_ROW.iconY + PICKUP.height).toBeLessThanOrEqual(SCREEN.height);
+        expect(wordsY + GLYPH.height).toBeLessThanOrEqual(STOCK_ROW.iconY + PICKUP.height);
+        expect(barY + HUD.barHeight).toBeLessThanOrEqual(STOCK_ROW.iconY + PICKUP.height);
+        expect(STOCK_ROW.medkitsX).toBeGreaterThanOrEqual(0);
+        expect(countEnd(STOCK_ROW.medkitsX, STOCK.medkits)).toBeLessThan(STOCK_ROW.shieldsX);
+        expect(countEnd(STOCK_ROW.shieldsX, STOCK.shields)).toBeLessThan(STOCK_ROW.superX);
+        expect(superEnd).toBeLessThan(SCREEN.width);
     });
 });

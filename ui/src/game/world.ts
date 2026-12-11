@@ -2,16 +2,17 @@
  * A run of the game as pure data, and the rules that move it on.
  *
  * `step(world, input, dt)` moves a world on by `dt` with the keys held; `press(world, action)`
- * takes a key pressed once (start, pause, resume, switching guns). Neither touches the DOM, the
- * clock or `Math.random`: the world carries its own seeded generator, so the same seed and the
- * same keys give the same run, and Vitest plays the rules through.
+ * takes a key pressed once (start, pause, resume, switching guns, raising a shield, using a
+ * medkit). Neither touches the DOM, the clock or `Math.random`: the world carries its own seeded
+ * generator, so the same seed and the same keys give the same run, and Vitest plays the rules
+ * through.
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
- * level's banner shows and the hero's pips are filled again, its guns, barrier and rapid fire kept
- * as they are. After level 3's boss a victory screen; Enter carries on into bigger levels. No pips
- * left is game over ("You've got swarmed"), and a new run starts with the blaster alone, no
- * barrier and no rapid fire.
+ * level's banner shows and the hero's pips are filled again, its guns, barrier, rapid fire and
+ * stock kept as they are. After level 3's boss a victory screen; Enter carries on into bigger
+ * levels. No pips left is game over ("You've got swarmed"), and a new run starts with the blaster
+ * alone, no barrier, no rapid fire and nothing kept.
  *
  * The hero flies across the whole screen and fires the gun it holds while fire is held (`fireGun`):
  * a volley of bolts (`weapons.ts`, then `bolts.ts` as they fly), or a pulse or an arc that strikes
@@ -19,6 +20,12 @@
  * never while paused, and do nothing with one gun held. What hurts and what kills is in
  * `combat.ts`, the super weapons in `supers.ts`, and the husks and the press that stand in the way
  * and the mists that hide the swarm in `hazards.ts`.
+ *
+ * The hero keeps some power-ups for the player to use when they choose (`pickups.ts`): medkits and
+ * spare shields, up to three of each, and one super weapon. K or X, held, fires the super weapon
+ * (`supers.ts`), the beam silencing the gun only while it burns. L or C raises a spare shield and
+ * H or Z uses a medkit, in a banner or in play, never while paused; each does nothing, and makes no
+ * sound, with nothing to do: none kept, a shield up, or full health for a medkit.
  *
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
  * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
@@ -43,11 +50,11 @@ import {
     pressEdge,
 } from "./hazards";
 import type { Action, Input } from "./input";
-import { applyPickup, clearDrops, isGun, isSuper } from "./pickups";
+import { applyPickup, clearDrops, isGun, isSuper, raiseShield, spendMedkit } from "./pickups";
 import { seeded } from "./rng";
 import { burstRockets, fireSpecial, moveRockets } from "./supers";
 import { BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
-import type { Cue, Deeds, World } from "./types";
+import type { Cue, Deeds, Hero, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
 import { cooldownOf, FIRE_CUES, switchGun, volley } from "./weapons";
 import { ageTraces, arc, pulse } from "./zaps";
@@ -95,9 +102,22 @@ export function resume(world: World): void {
 /** Which way each key that switches guns goes through the arsenal. */
 const SWITCHES: Partial<Readonly<Record<Action, 1 | -1>>> = { previous: -1, next: 1 };
 
+/** A key that spends from the stock: what it does (whether it did anything) and its sound. */
+interface Spend {
+    readonly spend: (hero: Hero) => boolean;
+    readonly sound: Cue;
+}
+
+/** What each key that spends from the stock does. */
+const SPENDS: Partial<Readonly<Record<Action, Spend>>> = {
+    shield: { spend: raiseShield, sound: "power" },
+    medkit: { spend: spendMedkit, sound: "pickup" },
+};
+
 /** Takes a key pressed once. */
 export function press(world: World, action: Action): void {
     const by = SWITCHES[action];
+    const spend = SPENDS[action];
     if (world.paused) {
         if (action === "pause" || action === "confirm" || action === "fire") {
             resume(world);
@@ -106,6 +126,8 @@ export function press(world: World, action: Action): void {
         halt(world);
     } else if (by !== undefined) {
         switchTo(world, by);
+    } else if (spend) {
+        spendStock(world, spend);
     } else if (action === "confirm") {
         confirm(world);
     }
@@ -123,6 +145,13 @@ function halt(world: World): void {
 function switchTo(world: World, by: 1 | -1): void {
     if (isRunning(world) && switchGun(world.hero, by)) {
         cue(world, "switch");
+    }
+}
+
+/** Spends from the stock in a banner or in play, with its sound when it did anything. */
+function spendStock(world: World, { spend, sound }: Spend): void {
+    if (isRunning(world) && spend(world.hero)) {
+        cue(world, sound);
     }
 }
 
@@ -172,6 +201,8 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
             boost: 0,
             flash: 0,
             special: null,
+            medkits: 0,
+            spareShields: 0,
         },
         bolts: [],
         rockets: [],
@@ -201,7 +232,10 @@ function showBanner(world: World): void {
     cue(world, "sector");
 }
 
-/** On to the next level, with the hero's pips filled again and its guns and barrier as they were. */
+/**
+ * On to the next level, with the hero's pips filled again and its guns, barrier and stock as they
+ * were.
+ */
 function nextLevel(world: World): void {
     world.level += 1;
     world.hero.pips = HERO.pips;
@@ -282,10 +316,14 @@ function moveHero(world: World, input: Input, dt: number): void {
     fire(world, input);
 }
 
-/** Fires the held gun while fire is held and it is ready; the beam takes its place while it lasts. */
+/**
+ * Fires the held gun while fire is held and it is ready; the beam takes its place only while it
+ * burns, in play with secondary fire held. In a banner the beam does not burn, so the gun fires.
+ */
 function fire(world: World, input: Input): void {
     const hero = world.hero;
-    if (!input.fire || hero.cooldown > 0 || hero.special?.kind === "beam" || !fireGun(world)) {
+    const burning = world.phase === "playing" && input.secondary && hero.special?.kind === "beam";
+    if (!input.fire || hero.cooldown > 0 || burning || !fireGun(world)) {
         return;
     }
     hero.cooldown = cooldownOf(hero);

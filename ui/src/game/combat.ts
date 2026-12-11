@@ -104,7 +104,7 @@ export function strikeBoss(world: World, damage: number): void {
 }
 
 /**
- * A hit on the hero. The timed shield, or the blink after the last hit, blocks it outright, the
+ * A hit on the hero. The raised shield, or the blink after the last hit, blocks it outright, the
  * barrier untouched. Else it costs the barrier a hit while the barrier stands, and nothing more;
  * once the barrier is gone, it costs a pip and an upgrade: a stack of rapid fire while there is
  * one, else a weapon tier, every gun's, never below the first; never a gun. Either way the hero

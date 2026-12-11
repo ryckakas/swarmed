@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Swarmed, the game, lets you keep power-ups for when you need them.** Super weapons, shields
+  and medkits are no longer used the moment you pick them up: they are kept, shown at the bottom
+  left, and used with keys of their own. Hold K or X to fire the super weapon; the beam burns
+  down only while you fire it, and your gun fires again as soon as you let go. Press L or C to
+  raise a shield and H or Z to heal two pips with a medkit, up to three of each kept; one more
+  picked up scores points instead. A medkit at full health is kept rather than wasted, and no
+  longer upgrades your weapon or repairs the barrier. A run you left in the middle comes back
+  with no shields or medkits kept yet.
+
 ## [0.4.26] - 2026-12-10
 
 ### Added
