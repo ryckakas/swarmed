@@ -55,7 +55,7 @@ pub(crate) struct PullArgs {
     name: String,
     /// Keep following it until Ctrl-C, and print each change: checks failing or all passing,
     /// a review or a comment from someone else, a conflict, a merge or a close, and sending
-    /// its news to the agent by itself pausing or resuming.
+    /// its news to the agent by itself pausing, resuming or failing.
     #[arg(long)]
     follow: bool,
     /// Print what each failed check reported instead, read now through `gh` from its check
@@ -276,7 +276,9 @@ pub(crate) fn changed(number: u64, change: &PullChange) -> String {
             times(*per_hour)
         ),
         PullChange::FixesResumed => "its news goes to the agent unasked again".to_string(),
-        PullChange::FixNotSent { why } => format!("could not send to the agent: {why}"),
+        PullChange::FixNotSent { why } => {
+            format!("could not send its news to the agent: {why}")
+        }
     };
     format!("pull request #{number}: {what}")
 }
@@ -323,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn sending_by_itself_pausing_and_resuming_is_one_line_each() {
+    fn sending_by_itself_pausing_resuming_and_failing_is_one_line_each() {
         assert_eq!(
             changed(142, &PullChange::FixesPaused { per_hour: 3 }),
             "pull request #142: its news went to the agent unasked 3 times in an hour: paused \
@@ -332,6 +334,11 @@ mod tests {
         assert_eq!(
             changed(142, &PullChange::FixesResumed),
             "pull request #142: its news goes to the agent unasked again"
+        );
+        let why = "session 12 is closed".to_string();
+        assert_eq!(
+            changed(142, &PullChange::FixNotSent { why }),
+            "pull request #142: could not send its news to the agent: session 12 is closed"
         );
     }
 

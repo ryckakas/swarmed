@@ -365,7 +365,7 @@ Whatever is due when it looks goes as one message, last in the session's queue, 
 prompt does: it starts an idle agent, waits for a busy one, wakes no snoozed session and reopens no
 closed one. With no open session nothing is sent, and nothing is sent later for it. A message that
 cannot be delivered, because the session's agent cannot start or the session went away, is said once
-in the conversation, counts against no cap, and is not sent again. The conversation records
+in the conversation, with a notification, counts against no cap, and is not sent again. The conversation records
 Swarmed's own line, from counts alone (such as `Sent by Swarmed: 2 failed checks, a conflict with
 its base and 3 reviews and comments on pull request #142`), which the window shows as Swarmed's;
 only the agent gets GitHub's text, every piece of it inside a `<github_data>` tag it can neither
