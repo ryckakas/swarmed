@@ -11,8 +11,8 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, PullFix, SESSION_ENV, Scheduled, Session,
-    SessionEvent, SessionOptions, SessionSettings, SettingsReach, Watched, nested_sessions,
+    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, SESSION_ENV, Scheduled, Session,
+    SessionEvent, SessionOptions, SessionSettings, SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -1105,8 +1105,9 @@ fn refused(status: &str, raw: &Value) -> bool {
 /// The line a message to the session is shown as, with where it came from if not from here:
 /// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset or
 /// when the user chose to go on after an error, sent by a schedule at its time, late or not,
-/// by a watch for what it saw on GitHub, or by Swarmed with a task's pull request news (its
-/// text Swarmed's own line of counts), each by its number only: a title is anyone's to write.
+/// or by a watch for what it saw on GitHub, by its number only: its title is anyone's to
+/// write. News of a task's pull request that Swarmed sent by itself needs no mark: its text is
+/// Swarmed's own line, which says who sent it and for which pull request.
 fn said(event: &AgentEvent) -> Option<String> {
     let AgentEvent::UserMessage {
         text,
@@ -1115,7 +1116,6 @@ fn said(event: &AgentEvent) -> Option<String> {
         after_error,
         scheduled,
         watched,
-        pull_fix,
         ..
     } = event
     else {
@@ -1127,21 +1127,11 @@ fn said(event: &AgentEvent) -> Option<String> {
         _ if *after_error => "[sent when you chose to go on] ".to_string(),
         (.., Some(Scheduled { late: true, .. })) => "[scheduled, late] ".to_string(),
         (.., Some(_)) => "[scheduled] ".to_string(),
-        _ => sent_from_github(watched.as_ref(), pull_fix.as_ref()),
+        _ => watched.as_ref().map_or_else(String::new, |watched| {
+            format!("[watch: {}] ", watched.kind.said(watched.number))
+        }),
     };
     Some(format!("> {from}{text}"))
-}
-
-/// Where a message sent for something on GitHub came from, by number: a task's pull request
-/// whose news Swarmed sent by itself, or what a watch saw. Nothing for any other message.
-fn sent_from_github(watched: Option<&Watched>, pull_fix: Option<&PullFix>) -> String {
-    if let Some(fix) = pull_fix {
-        // Its text says it is Swarmed's: the mark says which pull request, as a watch's does.
-        return format!("[pull request #{}] ", fix.number);
-    }
-    watched.map_or_else(String::new, |watched| {
-        format!("[watch: {}] ", watched.kind.said(watched.number))
-    })
 }
 
 /// The first line of `text` that is not blank, with `…` after it when more follows.
@@ -1689,7 +1679,7 @@ mod tests {
             after_error: false,
             from_session: None,
             scheduled: None,
-            watched: Some(Watched {
+            watched: Some(swarmed_core::Watched {
                 watch: 2,
                 kind: swarmed_core::WatchedKind::Issue,
                 number: 12,
@@ -1705,27 +1695,26 @@ mod tests {
     }
 
     #[test]
-    fn news_swarmed_sent_by_itself_says_which_pull_request() {
+    fn news_swarmed_sent_by_itself_is_its_own_line_unmarked() {
+        let line = "Sent by Swarmed: 2 failed checks and a conflict with its base on pull \
+                    request #142";
         let sent = AgentEvent::UserMessage {
-            text: "Sent by Swarmed: 2 checks failed on #142".to_string(),
+            text: line.to_string(),
             remote: false,
             at_reset: false,
             after_error: false,
             from_session: None,
             scheduled: None,
             watched: None,
-            pull_fix: Some(PullFix {
+            pull_fix: Some(swarmed_core::PullFix {
                 number: 142,
                 url: "https://github.com/o/r/pull/142".to_string(),
                 checks: 2,
-                conflicts: false,
+                conflicts: true,
                 remarks: 0,
             }),
         };
-        assert_eq!(
-            describe(&sent).as_deref(),
-            Some("> [pull request #142] Sent by Swarmed: 2 checks failed on #142")
-        );
+        assert_eq!(describe(&sent), Some(format!("> {line}")));
     }
 
     #[test]

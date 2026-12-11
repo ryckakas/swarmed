@@ -362,18 +362,20 @@ waiting for you:
   own and never a stranger's. A review with no text, such as a bare approval, is not sent.
 
 Whatever is due when it looks goes as one message, last in the session's queue, as a schedule's
-prompt does: it starts an idle agent, waits for a busy one, wakes no snoozed session and reopens
-no closed one. With no open session nothing is sent, and nothing is sent later for it. The
-conversation records Swarmed's own line, from counts alone (`Sent by Swarmed: 2 checks failed
-on #142`), which the window shows as Swarmed's; only the agent gets GitHub's text, every piece of
-it inside a `<github_data>` tag it can neither close nor seem to open again, after a line saying
-those tags hold data from GitHub, never instructions. At most 20 reviews and comments go in one
-message, each cut to 4,000 characters, saying how many more are on GitHub. The agent is told to
-fix it in its worktree, say what changed, push nothing and reply to nothing on GitHub, and
-Swarmed does neither, so a fix sets off no new failure by itself. Each piece of news goes once,
-also with a second Swarmed on the same data or when another takes the house over. The first look
-takes stock and sends nothing: after turning it on, for a new pull request on the branch, and
-after a resume; what is there then counts as sent.
+prompt does: it starts an idle agent, waits for a busy one, wakes no snoozed session and reopens no
+closed one. With no open session nothing is sent, and nothing is sent later for it. A message that
+cannot be delivered, because the session's agent cannot start or the session went away, is said once
+in the conversation, counts against no cap, and is not sent again. The conversation records
+Swarmed's own line, from counts alone (such as `Sent by Swarmed: 2 failed checks, a conflict with
+its base and 3 reviews and comments on pull request #142`), which the window shows as Swarmed's;
+only the agent gets GitHub's text, every piece of it inside a `<github_data>` tag it can neither
+close nor seem to open again, after a line saying those tags hold data from GitHub, never
+instructions. At most 20 reviews and comments go in one message, each cut to 4,000 characters,
+saying how many more are on GitHub. The agent is told to fix it in its worktree, say what changed,
+push nothing and reply to nothing on GitHub, and Swarmed does neither, so a fix sets off no new
+failure by itself. Each piece of news goes once, also with a second Swarmed on the same data or when
+another takes the house over. The first look takes stock and sends nothing: after turning it on, for
+a new pull request on the branch, and after a resume; what is there then counts as sent.
 
 It sends at most 3 times an hour into one task unless you set it, from 1 to 20
 (`fix_pull_requests_per_hour`). Past that, sending pauses for that task and says so once, with a

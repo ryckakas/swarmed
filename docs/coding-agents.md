@@ -510,8 +510,8 @@ and replies to nothing either: pushing stays your step, so a fix sets off no new
 itself.
 
 The conversation shows Swarmed's own line instead, from counts alone, such as `Sent by Swarmed:
-2 checks failed on #142`, so forking, handing off, rewinding and search carry nothing GitHub
-wrote. A message sent so wakes no snoozed session. Agents cannot turn it on or raise how often
+2 failed checks, a conflict with its base and 3 reviews and comments on pull request #142`, so
+forking, handing off, rewinding and search carry nothing GitHub wrote. A message sent so wakes no snoozed session. Agents cannot turn it on or raise how often
 it may send through `configure`, not even as a proposal.
 
 ## Taking a session back to before a message
