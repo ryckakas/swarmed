@@ -35,24 +35,35 @@ function inPlay(): World {
     return world;
 }
 
+/** `world` as a version 5 run held it, before the stock: a hero with no medkits or shields kept. */
+function beforeStock(world: Record<string, unknown>): Record<string, unknown> {
+    const {
+        medkits: _medkits,
+        spareShields: _spareShields,
+        ...hero
+    } = world.hero as Record<string, unknown>;
+    return { ...world, hero };
+}
+
 /**
- * `world` as a version 4 run held it, before the guns: a hero with no gun, arsenal or name's time,
- * plain shots for bolts, and no traces.
+ * `world` as a version 4 run held it, before the guns and the stock: a hero with no gun, arsenal,
+ * name's time or stock, plain shots for bolts, and no traces.
  */
 function beforeGuns(world: Record<string, unknown>): Record<string, unknown> {
+    const plain = beforeStock(world);
     const {
         weapon: _weapon,
         arsenal: _arsenal,
         named: _named,
         ...hero
-    } = world.hero as Record<string, unknown>;
+    } = plain.hero as Record<string, unknown>;
     const bolts = (world.bolts as Record<string, unknown>[]).map(({ x, y, vx, vy }) => ({
         x,
         y,
         vx,
         vy,
     }));
-    const { traces: _traces, ...rest } = world;
+    const { traces: _traces, ...rest } = plain;
     return { ...rest, hero, bolts };
 }
 
@@ -154,9 +165,9 @@ describe("the run kept between app runs", () => {
         const broken: unknown[] = [
             { ...saved, version: 1 },
             { ...saved, version: 2 },
-            { ...saved, version: 6 },
+            { ...saved, version: 7 },
             { ...saved, version: 4.5 },
-            { ...saved, version: "5" },
+            { ...saved, version: "6" },
             { ...saved, version: 3, world: null },
             { ...saved, version: 4, world: null },
             { world },
@@ -192,6 +203,14 @@ describe("the run kept between app runs", () => {
             { ...saved, world: { ...world, hero: { ...hero, arsenal: ["blaster", "blaster"] } } },
             { ...saved, version: Number.NaN },
             { ...saved, version: 4.999 },
+            { ...saved, version: 5.999 },
+            { ...saved, version: 5, world: null },
+            { ...saved, world: { ...world, hero: { ...hero, medkits: undefined } } },
+            { ...saved, world: { ...world, hero: { ...hero, medkits: -1 } } },
+            { ...saved, world: { ...world, hero: { ...hero, medkits: 1.5 } } },
+            { ...saved, world: { ...world, hero: { ...hero, spareShields: undefined } } },
+            { ...saved, world: { ...world, hero: { ...hero, spareShields: -2 } } },
+            { ...saved, world: { ...world, hero: { ...hero, spareShields: 0.5 } } },
             { ...saved, world: { ...world, bolts: [{ x: 1, y: 2, vx: 3, vy: 0 }] } },
             {
                 ...saved,
@@ -228,7 +247,7 @@ describe("the run kept between app runs", () => {
         world.hero.barrier = 2;
         world.pickups.push({ kind: "barrier", x: 200, y: 40 });
         saveRun(world);
-        expect(savedIn(kept).version).toBe(5);
+        expect(savedIn(kept).version).toBe(6);
         const back = loadRun();
         expect(back?.hero.barrier).toBe(2);
         expect(back?.pickups.at(-1)?.kind).toBe("barrier");
@@ -300,6 +319,31 @@ describe("the run kept between app runs", () => {
         // The bolts come back the blaster's, each with the range a new one has.
         expect(upgraded?.bolts).toEqual(world.bolts.map((bolt) => ({ ...bolt, range: FAR })));
         expect(readRun({ ...old, world: { ...old.world, bolts: [null] } })).toBeNull();
+    });
+
+    it("keeps the medkits, the spare shields and the super weapon kept", () => {
+        const world = inPlay();
+        world.hero.medkits = 2;
+        world.hero.spareShields = 3;
+        world.hero.special = { kind: "beam", left: 4.5, cooldown: 0, firing: false };
+        saveRun(world);
+        expect(savedIn(kept).version).toBe(6);
+        const back = loadRun();
+        expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
+    });
+
+    it("reads a run of version 5 on with nothing kept, its super weapon kept until fired", () => {
+        const world = inPlay();
+        world.hero.special = { kind: "rockets", left: 9, cooldown: 0, firing: false };
+        saveRun(world);
+        const old = { version: 5, world: beforeStock(savedIn(kept).world) };
+        expect(old.world.hero).not.toHaveProperty("medkits");
+        kept.set(KEY, JSON.stringify(old));
+        const upgraded = loadRun();
+        expect([upgraded?.hero.medkits, upgraded?.hero.spareShields]).toEqual([0, 0]);
+        expect(upgraded?.hero.special).toEqual(world.hero.special);
+        expect({ ...upgraded, paused: false }).toEqual({ ...world, cues: [] });
+        expect(readRun({ ...old, world: { ...old.world, hero: null } })).toBeNull();
     });
 
     it("never throws without storage, or with storage that refuses", () => {

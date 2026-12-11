@@ -49,6 +49,9 @@ export function takesKeyboard(active: unknown, mascot: unknown, body: unknown): 
 export const GAME_KEYS: KeyHint[] = [
     { keys: ["←↑↓→", "WASD"], does: "move" },
     { keys: ["Space", "J"], does: "fire" },
+    { keys: ["K", "X"], does: "super" },
+    { keys: ["L", "C"], does: "shield" },
+    { keys: ["H", "Z"], does: "medkit" },
     { keys: ["Q", "E"], does: "switch gun" },
     { keys: ["P"], does: "pause" },
     { keys: ["M"], does: "sound" },

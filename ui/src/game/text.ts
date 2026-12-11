@@ -14,6 +14,9 @@ export const TEXT = {
     start: "ENTER TO START",
     move: "ARROWS OR WASD: MOVE",
     fire: "SPACE OR J: FIRE",
+    secondary: "K OR X: SUPER",
+    shield: "L OR C: SHIELD",
+    medkit: "H OR Z: MEDKIT",
     switch: "Q OR E: SWITCH GUN",
     pause: "P: PAUSE",
     soundOn: "M: SOUND ON",
@@ -39,7 +42,10 @@ export const TEXT = {
     arcCaster: "ARC CASTER",
 } as const;
 
-/** How many stacks of rapid fire the HUD says the hero has: X1 to X5. */
+/**
+ * How many of something the HUD says the hero has: the stacks of rapid fire, X1 to X5, and the
+ * medkits and spare shields kept, X1 to X3.
+ */
 export function stacksText(stacks: number): string {
     return `${TEXT.stacks}${Math.max(0, Math.floor(stacks))}`;
 }

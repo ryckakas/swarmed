@@ -386,7 +386,7 @@ describe("the game's sound", () => {
         expect(context.sources.map((source) => source.started)).toEqual([true]);
         world.banner = 0;
         world.hero.special = { kind: "beam", left: 7, cooldown: 0, firing: false };
-        canvas.key("Space");
+        canvas.key("KeyK");
         runFrame(1000);
         runFrame(1100);
         expect(world.phase).toBe("playing");
@@ -395,7 +395,7 @@ describe("the game's sound", () => {
         canvas.blur();
         expect(hum()?.stopped).toBe(true);
         canvas.click();
-        canvas.key("Space");
+        canvas.key("KeyK");
         runFrame(1200);
         runFrame(1300);
         expect(context.sources.filter((source) => source.loop && !source.stopped)).toHaveLength(1);

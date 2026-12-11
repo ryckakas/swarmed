@@ -1,21 +1,24 @@
 /**
- * Power-ups: when they drop and what they give.
+ * Power-ups: when they drop, what they give, and the use of what is kept.
  *
  * Drops grow scarcer level on level. A kill drops one at the level's chance (`dropChance`) times
  * its kind's `drop`, so the many drop seldom and the tough more often; a cleared wave drops one
  * where its last enemy fell, for sure on level 1 and less likely each level on (`clearDrops`).
  * Rapid fire drops the most of any kind (`PICKUP.weights`).
  *
- * Heal gives two pips, up to five, and at full health raises the weapon instead, as Weapon does, so
- * none goes to waste; but while a barrier stands damaged, it repairs the barrier by one hit
- * instead, whatever the pips. Weapon raises the tier, and scores instead once it is at the top;
- * Shield blocks every hit for 6 s; Barrier puts up a plate that takes 3 hits in the hero's place
- * and lasts until they are taken, from level to level: taking another fills it again, and scores
- * instead while it is whole, as Weapon does at the top tier; Speed makes the hero faster for 8 s;
- * Rapid fire adds a stack, up to five, each firing the volley a fifth more often, untimed until
- * hits take them (`weapons.ts`), and scores instead at five. The super weapons last a while or a
- * number of shots (`supers.ts`): the beam 7 s, the rockets 14 rockets. Taking one fills it, and
- * puts away the other.
+ * Heal and Shield are kept, not used as they are taken: each adds one to the hero's stock, a medkit
+ * or a spare shield, up to three of each (`STOCK`), and one taken with three kept scores instead.
+ * The player uses them when they choose. A medkit (`spendMedkit`, H or Z) heals two pips, up to
+ * five, and does nothing at full health, so it stays kept; it never raises the weapon or repairs
+ * the barrier. A spare shield (`raiseShield`, L or C) blocks every hit for 6 s, and does nothing
+ * while one is up. Weapon raises the tier, and scores instead once it is at the top; Barrier puts
+ * up a plate that takes 3 hits in the hero's place and lasts until they are taken, from level to
+ * level: taking another fills it again, and scores instead while it is whole, as Weapon does at the
+ * top tier; Speed makes the hero faster for 8 s; Rapid fire adds a stack, up to five, each firing
+ * the volley a fifth more often, untimed until hits take them (`weapons.ts`), and scores instead
+ * at five. The super weapons are kept too, in one slot, until fired with secondary fire
+ * (`supers.ts`): the beam 7 s of burning, the rockets 14 rockets. Taking one fills it, and puts
+ * away the other.
  *
  * Guns drop from level 2 (`gunDrop`): while a gun is left that is neither held nor drifting on
  * screen, about one drop in six is a gun, picked evenly among those, before the weights are read.
@@ -26,7 +29,7 @@
  */
 
 import { type Rng, random } from "./rng";
-import { ARMS, BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET } from "./tuning";
+import { ARMS, BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET, STOCK } from "./tuning";
 import type { GunKind, Hero, PickupKind, SuperKind, World } from "./types";
 import { arm, GUNS, TOP_TIER } from "./weapons";
 
@@ -116,12 +119,11 @@ export function applyPickup(hero: Hero, kind: PickupKind): number {
     }
     switch (kind) {
         case "heal":
-            return heal(hero);
+            return keep(hero, "medkits", STOCK.medkits);
         case "weapon":
             return upgrade(hero);
         case "shield":
-            hero.shield = PICKUP.shield;
-            return 0;
+            return keep(hero, "spareShields", STOCK.shields);
         case "barrier":
             return fillBarrier(hero);
         case "speed":
@@ -144,20 +146,42 @@ function takeGun(hero: Hero, gun: GunKind): number {
     return 0;
 }
 
-/**
- * Repairs a damaged barrier by one hit; else heals, or at full health raises the weapon. Returns
- * the points it scores.
- */
-function heal(hero: Hero): number {
-    if (hero.barrier > 0 && hero.barrier < BARRIER.hits) {
-        hero.barrier += 1;
-        return 0;
+/** What the hero keeps in stock: its medkits and its spare shields. */
+type Stock = "medkits" | "spareShields";
+
+/** Keeps one more of `stock`, up to `most`; returns the points it scores instead at the most. */
+function keep(hero: Hero, stock: Stock, most: number): number {
+    if (hero[stock] >= most) {
+        return PICKUP.maxedPoints;
     }
-    if (hero.pips >= HERO.pips) {
-        return upgrade(hero);
+    hero[stock] += 1;
+    return 0;
+}
+
+/**
+ * Uses a medkit kept: heals `PICKUP.heal` pips, up to full. With none kept, or at full health, it
+ * does nothing and the medkit stays kept. Whether it healed.
+ */
+export function spendMedkit(hero: Hero): boolean {
+    if (hero.medkits <= 0 || hero.pips >= HERO.pips) {
+        return false;
     }
     hero.pips = Math.min(HERO.pips, hero.pips + PICKUP.heal);
-    return 0;
+    hero.medkits -= 1;
+    return true;
+}
+
+/**
+ * Raises a spare shield kept, for `PICKUP.shield` seconds. With none kept, or one up, it does
+ * nothing. Whether it went up.
+ */
+export function raiseShield(hero: Hero): boolean {
+    if (hero.spareShields <= 0 || hero.shield > 0) {
+        return false;
+    }
+    hero.shield = PICKUP.shield;
+    hero.spareShields -= 1;
+    return true;
 }
 
 /** Fills the hero's barrier; returns the points it scores instead while the barrier is whole. */

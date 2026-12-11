@@ -1,17 +1,20 @@
 /**
- * The super weapons, which a power-up gives for a while or for a number of shots, both fired by
- * holding fire, as the guns are.
+ * The super weapons, which a power-up gives and the hero keeps, in one slot, until it fires them
+ * with secondary fire (K or X), held. Fire is the guns' alone, so a super weapon is never spent
+ * by firing the gun.
  *
- * - The beam lasts `BEAM.time` seconds, held or not. While fire is held it takes the place of the
- *   held gun's shots, whatever the gun: a line from the muzzle to the right edge, or to the first
- *   husk in its way, burning everything in it every `BEAM.tick`, the boss and acid globs too.
- * - The rockets are `ROCKET.count` shots. While fire is held, one leaves beside the gun's shots
- *   every `ROCKET.cooldown`, but only when there is something on screen to hit, so none is wasted
- *   on an empty sky. Each homes on the nearest of the swarm or the boss, turning at most `ROCKET.turn` a
- *   second, and bursts on the first thing it touches, a husk too, striking everything within
- *   `ROCKET.blast` of it.
+ * - The beam lasts `BEAM.time` seconds of burning: they drain only while secondary fire is held,
+ *   so none is lost in a quiet stretch. While it burns it takes the place of the held gun's shots,
+ *   whatever the gun: a line from the muzzle to the right edge, or to the first husk in its way,
+ *   burning everything in it every `BEAM.tick`, the boss and acid globs too. Let go, the gun fires
+ *   again.
+ * - The rockets are `ROCKET.count` shots. While secondary fire is held, one leaves every
+ *   `ROCKET.cooldown`, beside the gun's shots while fire is held too, but only when there is
+ *   something on screen to hit, so none is wasted on an empty sky. Each homes on the nearest of the
+ *   swarm or the boss, turning at most `ROCKET.turn` a second, and bursts on the first thing it
+ *   touches, a husk too, striking everything within `ROCKET.blast` of it.
  *
- * Either goes once spent, and the gun is back.
+ * Either goes once spent, leaving the slot empty for the next.
  */
 
 import { burst, clamp, cue, middleOf, overlaps, type Size, strike, strikeBoss } from "./combat";
@@ -25,7 +28,10 @@ import { muzzleOf } from "./weapons";
 /** A box, by its top left corner and size. */
 export type Box = Place & Size;
 
-/** Fires the hero's super weapon for a step of `dt`, and puts it away once spent. */
+/**
+ * Fires the hero's super weapon for a step of `dt` while secondary fire is held, and puts it away
+ * once spent.
+ */
 export function fireSpecial(world: World, input: Input, dt: number): void {
     const special = world.hero.special;
     if (!special) {
@@ -33,9 +39,9 @@ export function fireSpecial(world: World, input: Input, dt: number): void {
     }
     special.cooldown = Math.max(0, special.cooldown - dt);
     if (special.kind === "beam") {
-        burnBeam(world, special, input.fire, dt);
+        burnBeam(world, special, input.secondary, dt);
     } else {
-        launchRocket(world, special, input.fire);
+        launchRocket(world, special, input.secondary);
     }
     if (special.left <= 0) {
         world.hero.special = null;
@@ -43,8 +49,8 @@ export function fireSpecial(world: World, input: Input, dt: number): void {
 }
 
 /**
- * Whether the beam burns now: in play, with fire held. Its `firing` stays as play left it through
- * a banner or the victory screen, where it does not burn.
+ * Whether the beam burns now: in play, with secondary fire held. Its `firing` stays as play left
+ * it through a banner or the victory screen, where it does not burn.
  */
 export function beaming(world: World): boolean {
     const special = world.hero.special;
@@ -80,10 +86,14 @@ export function strikeLine(world: World, box: Box, damage: number): void {
     }
 }
 
-function burnBeam(world: World, special: Special, fire: boolean, dt: number): void {
+/** Burns the beam while `firing`, draining its seconds only then. */
+function burnBeam(world: World, special: Special, firing: boolean, dt: number): void {
+    special.firing = firing;
+    if (!firing) {
+        return;
+    }
     special.left -= dt;
-    special.firing = fire;
-    if (!fire || special.cooldown > 0) {
+    if (special.cooldown > 0) {
         return;
     }
     special.cooldown = BEAM.tick;
@@ -92,8 +102,9 @@ function burnBeam(world: World, special: Special, fire: boolean, dt: number): vo
     world.globs = world.globs.filter((glob) => !overlaps(box, box, glob, GLOB));
 }
 
-function launchRocket(world: World, special: Special, fire: boolean): void {
-    if (!fire || special.cooldown > 0 || targetsOf(world).length === 0) {
+/** Launches a rocket while `firing`, when it is ready and there is something to hit. */
+function launchRocket(world: World, special: Special, firing: boolean): void {
+    if (!firing || special.cooldown > 0 || targetsOf(world).length === 0) {
         return;
     }
     special.cooldown = ROCKET.cooldown;

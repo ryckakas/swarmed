@@ -30,6 +30,14 @@ const SHOWN: Readonly<Record<string, string>> = {
     KeyD: "WASD",
     Space: "Space",
     KeyJ: "J",
+    KeyK: "K",
+    KeyX: "X",
+    KeyL: "L",
+    KeyC: "C",
+    KeyH: "H",
+    KeyZ: "Z",
+    // The key labelled Z on a German (QWERTZ) keyboard, which the head shows as Z.
+    KeyY: "Z",
     KeyQ: "Q",
     KeyE: "E",
     KeyP: "P",
@@ -46,7 +54,20 @@ describe("GAME_KEYS", () => {
     it("lists every key the game takes, but those left to its screens", () => {
         const codes = gameCodes();
         expect(codes).toEqual(
-            expect.arrayContaining(["ArrowUp", "Space", "KeyJ", "KeyQ", "KeyE", "KeyM"]),
+            expect.arrayContaining([
+                "ArrowUp",
+                "Space",
+                "KeyJ",
+                "KeyK",
+                "KeyX",
+                "KeyL",
+                "KeyC",
+                "KeyH",
+                "KeyZ",
+                "KeyQ",
+                "KeyE",
+                "KeyM",
+            ]),
         );
         const listed = GAME_KEYS.flatMap((hint) => hint.keys);
         const missing = codes.filter(
@@ -59,6 +80,9 @@ describe("GAME_KEYS", () => {
         expect(GAME_KEYS.map((hint) => hint.does)).toEqual([
             "move",
             "fire",
+            "super",
+            "shield",
+            "medkit",
             "switch gun",
             "pause",
             "sound",

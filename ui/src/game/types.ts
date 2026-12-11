@@ -38,9 +38,10 @@ export type WeaponKind =
 export type GunKind = Exclude<WeaponKind, "blaster">;
 
 /**
- * What a power-up gives: the plain ones, a super weapon, or a gun. The shield is timed; the barrier
- * lasts until broken; rapid fire, the attack speed, stacks and is not timed, lasting until hits
- * take it; a gun is never lost.
+ * What a power-up gives: the plain ones, a super weapon, or a gun. Heal and shield are kept, not
+ * used, as a medkit and a spare shield for the player to use when they choose; a super weapon is
+ * kept too, until fired with secondary fire. The barrier lasts until broken; rapid fire, the attack
+ * speed, stacks and is not timed, lasting until hits take it; a gun is never lost.
  */
 export type PickupKind =
     | "heal"
@@ -100,9 +101,9 @@ export interface Trace {
 }
 
 /**
- * The super weapon the hero holds: `left` is seconds for the beam and rockets for the rockets,
- * `cooldown` the time to the beam's next burn or the next rocket, and `firing` whether the beam
- * burns now, for drawing it.
+ * The super weapon the hero keeps: `left` is seconds for the beam and rockets for the rockets, and
+ * drains only while it is fired; `cooldown` is the time to the beam's next burn or the next rocket,
+ * and `firing` whether secondary fire is held on the beam, so it burns now, for drawing it.
  */
 export interface Special {
     kind: SuperKind;
@@ -115,9 +116,12 @@ export interface Special {
  * The player's trooper. `weapon` is the gun it holds, `arsenal` every gun it has, in the order Q and
  * E go through them, and `named` the seconds the HUD still names the gun just taken up. `tier` and
  * `rapid` are every gun's: the tier (1 to 4) each reads through its own tiers, and the stacks of
- * rapid fire taken (0 to `RAPID.most`). `shield` is the seconds the timed shield has left, `barrier`
- * the hits the barrier in front of it can still take (0 for none), and `invulnerable` the seconds
- * it blinks, untouchable, after a hit.
+ * rapid fire taken (0 to `RAPID.most`). `shield` is the seconds the raised shield has left,
+ * `barrier` the hits the barrier in front of it can still take (0 for none), and `invulnerable` the
+ * seconds it blinks, untouchable, after a hit. `medkits` and `spareShields` are what it keeps to
+ * use when the player chooses (0 to `STOCK.medkits` and `STOCK.shields`), named apart from
+ * `shield`, the seconds of the one raised, so the two are never mixed up; `special` is the super
+ * weapon kept.
  */
 export interface Hero extends Place {
     pips: number;
@@ -133,6 +137,8 @@ export interface Hero extends Place {
     boost: number;
     flash: number;
     special: Special | null;
+    medkits: number;
+    spareShields: number;
 }
 
 /** One of the swarm, of resilience `rank` (0 to `RANK.top`), which its colour shows. */
@@ -211,8 +217,9 @@ export interface Burst extends Place {
  * struck and killed (`hit`; `pop` for the small, `splat` for a spitter, `crunch` for the big), what
  * the swarm does (`spit`, `tell` as a stinger lines up, `hatch`), the Brood Mother (`roar` as she
  * comes, `thud` when struck, `windup` before a charge, `fall`), the hero hurt (`hurt`; `clang` on
- * the barrier, `shatter` as it breaks), power-ups (`drop` as one appears, `pickup`, `power` for a
- * super weapon or a gun), and the run (`sector`, `over`, `victory`, `pause`, `resume`).
+ * the barrier, `shatter` as it breaks), power-ups (`drop` as one appears, `pickup` as one is taken
+ * or a medkit used, `power` for a super weapon or a gun taken, or a spare shield raised), and the
+ * run (`sector`, `over`, `victory`, `pause`, `resume`).
  */
 export type Cue =
     | "fire"

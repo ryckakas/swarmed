@@ -35,6 +35,7 @@ import {
     SKITTER,
     SLUG_GUN,
     STINGER,
+    STOCK,
     WAVE,
 } from "./tuning";
 import type { Bolt, Cue, Enemy, EnemyKind, PickupKind, WeaponKind, World } from "./types";
@@ -265,44 +266,13 @@ describe("world", () => {
         expect(world.hero.invulnerable).toBe(0);
     });
 
-    it("heals up to 5 pips and raises the weapon up to tier 4", () => {
+    it("raises the weapon up to tier 4, and scores for one taken at the top", () => {
         const world = playing();
         bystander(world);
-        world.hero.pips = 2;
-        take(world, "heal");
-        expect(world.hero.pips).toBe(4);
-        take(world, "heal");
-        expect(world.hero.pips).toBe(5);
-        for (let index = 0; index < 5; index += 1) {
+        for (let index = 0; index < TOP_TIER; index += 1) {
             take(world, "weapon");
         }
-        expect(world.hero.tier).toBe(4);
-        expect(world.score).toBeGreaterThan(0);
-    });
-
-    it("only heals below full health, even when the heal fills it", () => {
-        const world = playing();
-        bystander(world);
-        world.hero.pips = HERO.pips - 1;
-        world.hero.tier = 2;
-        take(world, "heal");
-        expect([world.hero.pips, world.hero.tier, world.score]).toEqual([HERO.pips, 2, 0]);
-    });
-
-    it("raises the weapon a tier instead of healing at full health", () => {
-        const world = playing();
-        bystander(world);
-        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, 1]);
-        take(world, "heal");
-        expect([world.hero.pips, world.hero.tier, world.score]).toEqual([HERO.pips, 2, 0]);
-    });
-
-    it("scores as a maxed weapon does for a heal at full health and the top tier", () => {
-        const world = playing();
-        bystander(world);
-        world.hero.tier = TOP_TIER;
-        take(world, "heal");
-        expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, TOP_TIER]);
+        expect(world.hero.tier).toBe(TOP_TIER);
         expect(world.score).toBe(PICKUP.maxedPoints);
     });
 
@@ -315,12 +285,14 @@ describe("world", () => {
         expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips - 1, 1]);
     });
 
-    it("blocks hits behind a shield", () => {
+    it("blocks hits behind a shield kept and raised", () => {
         const world = playing();
         bystander(world);
         world.hero.tier = 3;
         world.pickups.push({ kind: "shield", x: world.hero.x, y: world.hero.y });
         step(world, noInput(), DT);
+        expect([world.hero.shield, world.hero.spareShields]).toEqual([0, 1]);
+        press(world, "shield");
         expect(world.hero.shield).toBeGreaterThan(0);
         const { x, y } = world.hero;
         world.enemies.push(enemyAt("carapace", x, y));
@@ -379,6 +351,7 @@ describe("world", () => {
         world.hero.tier = 3;
         take(world, "barrier");
         take(world, "shield");
+        press(world, "shield");
         const { x, y } = world.hero;
         world.enemies.push(enemyAt("carapace", x, y));
         spit(world);
@@ -387,27 +360,15 @@ describe("world", () => {
         expect(world.hero.invulnerable).toBe(0);
     });
 
-    it("repairs a damaged barrier with a heal, a hit at a time, and leaves the pips alone", () => {
+    it("leaves a damaged barrier alone, a heal taken and a medkit used alike", () => {
         const world = playing();
         bystander(world);
         world.hero.pips = 2;
         world.hero.barrier = 1;
         take(world, "heal");
-        expect(standing(world)).toEqual([2, 2, 1]);
-        take(world, "heal");
-        expect(standing(world)).toEqual([BARRIER.hits, 2, 1]);
-    });
-
-    it("heals as before with the barrier full: pips, and at full pips the weapon", () => {
-        const world = playing();
-        bystander(world);
-        world.hero.pips = 3;
-        world.hero.barrier = BARRIER.hits;
-        take(world, "heal");
-        expect(standing(world)).toEqual([BARRIER.hits, 5, 1]);
-        take(world, "heal");
-        expect(standing(world)).toEqual([BARRIER.hits, 5, 2]);
-        expect(world.score).toBe(0);
+        expect([...standing(world), world.hero.medkits]).toEqual([1, 2, 1, 1]);
+        press(world, "medkit");
+        expect([...standing(world), world.hero.medkits]).toEqual([1, 4, 1, 0]);
     });
 
     it("fills the barrier again with a second one, and scores for one taken while it is whole", () => {
@@ -436,7 +397,7 @@ describe("world", () => {
         expect(world.hero.barrier).toBe(0);
     });
 
-    it("burns everything in the beam's line, through to a husk, while fire is held", () => {
+    it("burns everything in the beam's line, through to a husk, while secondary fire is held", () => {
         const world = playing();
         bystander(world);
         world.pickups.push({ kind: "beam", x: world.hero.x, y: world.hero.y });
@@ -447,26 +408,62 @@ describe("world", () => {
         world.husks.push({ size: "large", x: 200, y: line - 4 });
         const box = beamBox(world.hero, world.husks);
         expect(box.x + box.width).toBe(200);
-        world.hero.cooldown = 1;
         world.globs.push({ x: 150, y: world.hero.y + HERO.muzzleY - 1, vx: 0, vy: 0 });
-        step(world, held({ fire: true }), DT);
+        step(world, held({ fire: true, secondary: true }), DT);
         expect(world.enemies).toHaveLength(1);
         expect(world.enemies[0]?.x).toBeGreaterThan(200);
         expect(world.globs).toEqual([]);
         expect(world.bolts).toEqual([]);
-        run(world, noInput(), Math.ceil(BEAM.time / DT));
+        run(world, held({ secondary: true }), Math.ceil(BEAM.time / DT));
         expect(world.hero.special).toBeNull();
+    });
+
+    it("fires the gun in a level's banner with a beam kept, fire and secondary held alike", () => {
+        const world = newWorld(1, 0);
+        press(world, "confirm");
+        expect(world.phase).toBe("banner");
+        world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
+        takeCues(world);
+        step(world, held({ fire: true, secondary: true }), DT);
+        expect(world.phase).toBe("banner");
+        expect(world.bolts.length).toBeGreaterThan(0);
+        expect(takeCues(world)).toContain(FIRE_CUES.blaster);
+        expect(world.hero.special?.left).toBe(BEAM.time);
+        expect(beaming(world)).toBe(false);
+    });
+
+    it("keeps the beam's seconds while secondary fire is let go, the gun firing meanwhile", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
+        run(world, held({ fire: true }), Math.ceil(BEAM.time / DT) + 10);
+        expect(world.hero.special).toEqual({
+            kind: "beam",
+            left: BEAM.time,
+            cooldown: 0,
+            firing: false,
+        });
+        expect(world.bolts.length).toBeGreaterThan(0);
+        step(world, held({ fire: true, secondary: true }), DT);
+        expect(world.hero.special?.left).toBeCloseTo(BEAM.time - DT);
+        expect(beaming(world)).toBe(true);
+        step(world, held({ fire: true }), DT);
+        expect(world.hero.special?.left).toBeCloseTo(BEAM.time - DT);
+        expect(beaming(world)).toBe(false);
     });
 
     it("launches a limited number of homing rockets, only with something to hit", () => {
         const world = playing();
         bystander(world);
         world.hero.special = { kind: "rockets", left: 2, cooldown: 0, firing: false };
-        run(world, held({ fire: true }), 30);
+        run(world, held({ secondary: true }), 30);
         expect(world.rockets).toEqual([]);
         expect(world.hero.special?.left).toBe(2);
         world.enemies.push(enemyAt("carapace", 200, 20), enemyAt("carapace", 214, 20));
-        run(world, held({ fire: true }), Math.ceil((ROCKET.cooldown * 2) / DT));
+        run(world, held({ fire: true }), 30);
+        expect(world.rockets).toEqual([]);
+        expect(world.hero.special?.left).toBe(2);
+        run(world, held({ secondary: true }), Math.ceil((ROCKET.cooldown * 2) / DT));
         expect(world.hero.special).toBeNull();
         run(world, noInput(), 120);
         expect(world.rockets).toEqual([]);
@@ -765,6 +762,169 @@ describe("rapid fire", () => {
     });
 });
 
+/** The hero's stock: its medkits and spare shields kept. */
+function stock(world: World): number[] {
+    return [world.hero.medkits, world.hero.spareShields];
+}
+
+describe("the stock", () => {
+    it("keeps heals as medkits and shields as spare shields, up to three, scoring for one more", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = 2;
+        for (let kept = 1; kept <= STOCK.medkits; kept += 1) {
+            take(world, "heal");
+            take(world, "shield");
+            expect([...stock(world), world.hero.pips, world.hero.shield], String(kept)).toEqual([
+                kept,
+                kept,
+                2,
+                0,
+            ]);
+        }
+        expect(world.score).toBe(0);
+        take(world, "heal");
+        expect([...stock(world), world.score]).toEqual([3, 3, PICKUP.maxedPoints]);
+        take(world, "shield");
+        expect([...stock(world), world.score]).toEqual([3, 3, PICKUP.maxedPoints * 2]);
+        expect(STOCK).toEqual({ medkits: 3, shields: 3 });
+    });
+
+    it("keeps a heal taken at full health as a medkit, never raising the weapon", () => {
+        const world = playing();
+        bystander(world);
+        take(world, "heal");
+        expect([world.hero.pips, world.hero.tier, world.hero.medkits, world.score]).toEqual([
+            HERO.pips,
+            1,
+            1,
+            0,
+        ]);
+        world.hero.tier = TOP_TIER;
+        take(world, "heal");
+        expect([world.hero.tier, world.hero.medkits, world.score]).toEqual([TOP_TIER, 2, 0]);
+    });
+
+    it("heals two pips with a medkit, up to five, spending one each time, never the weapon", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = 2;
+        world.hero.tier = 2;
+        world.hero.medkits = 3;
+        press(world, "medkit");
+        expect([world.hero.pips, world.hero.medkits]).toEqual([2 + PICKUP.heal, 2]);
+        press(world, "medkit");
+        expect([world.hero.pips, world.hero.medkits, world.hero.tier]).toEqual([HERO.pips, 1, 2]);
+    });
+
+    it("does nothing with a medkit at full health, keeping it, or with none kept", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.medkits = 2;
+        press(world, "medkit");
+        expect([world.hero.pips, world.hero.medkits]).toEqual([HERO.pips, 2]);
+        world.hero.pips = 3;
+        world.hero.medkits = 0;
+        press(world, "medkit");
+        expect([world.hero.pips, world.hero.medkits]).toEqual([3, 0]);
+    });
+
+    it("raises a spare shield for its time, spending one, and blocks hits behind it", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.tier = 3;
+        world.hero.spareShields = 2;
+        press(world, "shield");
+        expect([world.hero.shield, world.hero.spareShields]).toEqual([PICKUP.shield, 1]);
+        spit(world);
+        expect([world.hero.pips, world.hero.tier, world.hero.invulnerable]).toEqual([
+            HERO.pips,
+            3,
+            0,
+        ]);
+    });
+
+    it("does nothing with the shield key while one is up, or with none kept", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.spareShields = 2;
+        press(world, "shield");
+        run(world, noInput(), 10);
+        const left = world.hero.shield;
+        press(world, "shield");
+        expect([world.hero.shield, world.hero.spareShields]).toEqual([left, 1]);
+        run(world, noInput(), Math.ceil(PICKUP.shield / DT));
+        expect(world.hero.shield).toBe(0);
+        press(world, "shield");
+        expect([world.hero.shield, world.hero.spareShields]).toEqual([PICKUP.shield, 0]);
+        world.hero.shield = 0;
+        press(world, "shield");
+        expect([world.hero.shield, world.hero.spareShields]).toEqual([0, 0]);
+    });
+
+    it("spends nothing while paused, nor resumes, and spends in a level's banner", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.pips = 2;
+        world.hero.medkits = 1;
+        world.hero.spareShields = 1;
+        pause(world);
+        for (const action of ["medkit", "shield", "secondary"] as const) {
+            press(world, action);
+        }
+        expect([...stock(world), world.hero.pips, world.hero.shield]).toEqual([1, 1, 2, 0]);
+        expect(world.paused).toBe(true);
+        const banner = newWorld(1, 0);
+        press(banner, "confirm");
+        expect(banner.phase).toBe("banner");
+        banner.hero.pips = 2;
+        banner.hero.medkits = 1;
+        banner.hero.spareShields = 1;
+        press(banner, "medkit");
+        press(banner, "shield");
+        expect([...stock(banner), banner.hero.pips, banner.hero.shield]).toEqual([
+            0,
+            0,
+            2 + PICKUP.heal,
+            PICKUP.shield,
+        ]);
+    });
+
+    it("spends nothing on the title, game over or the victory screen", () => {
+        for (const phase of ["title", "over", "victory"] as const) {
+            const world = playing();
+            world.phase = phase;
+            world.hero.pips = 2;
+            world.hero.medkits = 1;
+            world.hero.spareShields = 1;
+            press(world, "medkit");
+            press(world, "shield");
+            expect([...stock(world), world.hero.pips, world.hero.shield], phase).toEqual([
+                1, 1, 2, 0,
+            ]);
+        }
+    });
+
+    it("keeps the stock and the super weapon into the next level, and starts a new run empty", () => {
+        const world = playing();
+        const boss = bossIn(world);
+        boss.hp = 1;
+        world.hero.medkits = 2;
+        world.hero.spareShields = 3;
+        world.hero.special = { kind: "rockets", left: 5, cooldown: 0, firing: false };
+        world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
+        step(world, noInput(), DT);
+        expect([world.level, world.phase]).toEqual([2, "banner"]);
+        run(world, noInput(), Math.ceil(LEVEL.banner / DT) + 1);
+        expect(world.phase).toBe("playing");
+        expect(stock(world)).toEqual([2, 3]);
+        expect(world.hero.special?.left).toBe(5);
+        world.phase = "over";
+        press(world, "confirm");
+        expect([...stock(world), world.hero.special]).toEqual([0, 0, null]);
+    });
+});
+
 describe("the world's cues", () => {
     /** Steps once with `input`; returns the cues of that step alone. */
     function heard(world: World, input: Input = noInput()): Cue[] {
@@ -857,12 +1017,28 @@ describe("the world's cues", () => {
         expect(takeCues(world)).toEqual(["power"]);
     });
 
+    it("chimes as a shield goes up and a medkit heals, and is silent when either does nothing", () => {
+        const world = playing();
+        bystander(world);
+        world.hero.spareShields = 1;
+        world.hero.medkits = 1;
+        takeCues(world);
+        press(world, "medkit");
+        press(world, "shield");
+        press(world, "shield");
+        expect(takeCues(world)).toEqual(["power"]);
+        world.hero.pips = 2;
+        press(world, "medkit");
+        press(world, "medkit");
+        expect(takeCues(world)).toEqual(["pickup"]);
+    });
+
     it("sounds a rocket as it leaves and as it bursts", () => {
         const world = playing();
         bystander(world);
         world.hero.special = { kind: "rockets", left: 1, cooldown: 0, firing: false };
         world.enemies.push(enemyAt("carapace", 200, 20));
-        expect(heard(world, held({ fire: true }))).toContain("rocket");
+        expect(heard(world, held({ secondary: true }))).toContain("rocket");
         const cues: Cue[] = [];
         for (let index = 0; index < 120 && !cues.includes("blast"); index += 1) {
             cues.push(...heard(world));
@@ -874,11 +1050,11 @@ describe("the world's cues", () => {
         const world = playing();
         bystander(world);
         world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
-        step(world, held({ fire: true }), DT);
+        step(world, held({ secondary: true }), DT);
         expect(beaming(world)).toBe(true);
-        step(world, noInput(), DT);
-        expect(beaming(world)).toBe(false);
         step(world, held({ fire: true }), DT);
+        expect(beaming(world)).toBe(false);
+        step(world, held({ secondary: true }), DT);
         world.phase = "banner";
         expect(beaming(world)).toBe(false);
     });
@@ -970,10 +1146,10 @@ function onLine(world: World, dx: number): Enemy {
     return enemy;
 }
 
-/** Steps once with fire held; returns the cues of that step. */
-function shoot(world: World): Cue[] {
+/** Steps once with fire held, and secondary fire too when `secondary`; returns that step's cues. */
+function shoot(world: World, secondary = false): Cue[] {
     takeCues(world);
-    step(world, held({ fire: true }), DT);
+    step(world, held({ fire: true, secondary }), DT);
     return takeCues(world);
 }
 
@@ -1140,13 +1316,14 @@ describe("guns firing", () => {
             const world = holding(gun);
             onLine(world, 60);
             world.hero.special = { kind: "beam", left: BEAM.time, cooldown: 0, firing: false };
-            const cues = shoot(world);
+            const cues = shoot(world, true);
             expect([world.bolts, world.traces], gun).toEqual([[], []]);
             expect(cues, gun).not.toContain(FIRE_CUES[gun]);
             const rockets = holding(gun);
             onLine(rockets, 60);
             rockets.hero.special = { kind: "rockets", left: 3, cooldown: 0, firing: false };
-            expect(shoot(rockets), gun).toEqual(expect.arrayContaining(["rocket", FIRE_CUES[gun]]));
+            const both = shoot(rockets, true);
+            expect(both, gun).toEqual(expect.arrayContaining(["rocket", FIRE_CUES[gun]]));
         }
     });
 

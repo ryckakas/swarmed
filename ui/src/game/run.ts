@@ -17,11 +17,13 @@
  * as a run without any rather than let go. Version 5 added the guns: the gun held, the arsenal and
  * how long the HUD still names a gun, every bolt's kind, damage, range and weave, and the traces of
  * pulses and arcs. A run of version 4 had the blaster alone, so it is read on as one holding the
- * blaster alone, its bolts all the blaster's and no traces. `UPGRADES` brings an older run on a
- * version at a time, so a run of version 3 is read on through 4 to 5. A Swarmed that knows an older
- * version lets a newer run go rather than drop what it cannot read. Storage may be missing or
- * refuse (a private window, a full disk): every access is in a try, as `best.ts`'s are, and the run
- * then lives on only in memory.
+ * blaster alone, its bolts all the blaster's and no traces. Version 6 added the stock, the medkits
+ * and spare shields the hero keeps: a run of version 5 is read on with none kept, its super weapon
+ * held, if any, now kept until fired. `UPGRADES` brings an older run on a version at a time, so a
+ * run of version 3 is read on through 4 and 5 to 6. A Swarmed that knows an older version lets a
+ * newer run go rather than drop what it cannot read. Storage may be missing or refuse (a private
+ * window, a full disk): every access is in a try, as `best.ts`'s are, and the run then lives on
+ * only in memory.
  */
 
 import { loadBest, saveBest } from "./best";
@@ -63,13 +65,13 @@ const KEY = "swarmed.game.run";
  * save of the old shape is then ignored rather than read wrong, unless `UPGRADES` brings it to the
  * new shape, for a change that leaves nothing to guess.
  */
-const VERSION = 5;
+const VERSION = 6;
 
 /**
  * The older versions still read, each with what brings its saved world to the next version's
  * shape; applied one after another up to the current version, the world is then checked as one of
  * the current version is. Version 3 had no rapid fire; version 4 had the blaster alone, and its
- * bolts were all the blaster's.
+ * bolts were all the blaster's; version 5 kept no medkits or spare shields.
  */
 const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unknown>> = {
     3: (world) => withHero(world, { rapid: 0 }),
@@ -78,6 +80,7 @@ const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unkn
         bolts: Array.isArray(world.bolts) ? world.bolts.map(blasterBolt) : world.bolts,
         traces: [],
     }),
+    5: (world) => withHero(world, { medkits: 0, spareShields: 0 }),
 };
 
 /** `world` with `fields` set on its hero, when it has one to set them on. */
@@ -273,6 +276,8 @@ const isHero = record<Hero>({
     boost: isNumber,
     flash: isNumber,
     special: nullable(isSpecial),
+    medkits: isCount,
+    spareShields: isCount,
 });
 
 const isEnemyKind = oneOf<EnemyKind>({
