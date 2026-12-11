@@ -117,12 +117,12 @@ export function ComposerBox(props: Props) {
     const takeImages = usePastedImages(images, onImages);
 
     // Grow with the text, up to the limit the stylesheet sets, then scroll.
+    useFitOnResize(own);
     // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes
     useLayoutEffect(() => {
         const element = own.current;
         if (element) {
-            element.style.height = "auto";
-            element.style.height = `${element.scrollHeight}px`;
+            fitHeight(element);
         }
         if (element && toSelect.current) {
             element.setSelectionRange(...toSelect.current);
@@ -561,4 +561,35 @@ function useSlashMenu(
             return own.label.trim() || `your ${words.terms.prompt}`;
         },
     };
+}
+
+/** Sizes the message box to what it holds, up to the limit the stylesheet sets. */
+function fitHeight(element: HTMLTextAreaElement) {
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+}
+
+/**
+ * Sizes the message box again as it is drawn wider or narrower, as a pane of split view is when
+ * the panes are arranged anew: what it holds, or its placeholder, wraps on other lines there.
+ * Only a change of width counts, so that the height it sets does not call it again.
+ */
+function useFitOnResize(own: RefObject<HTMLTextAreaElement | null>) {
+    useEffect(() => {
+        const element = own.current;
+        if (!element) {
+            return;
+        }
+        // Unknown until the observer first reports, which it does as it starts.
+        let width: number | null = null;
+        const observer = new ResizeObserver((entries) => {
+            const now = entries[0]?.contentBoxSize[0]?.inlineSize ?? null;
+            if (now !== width) {
+                width = now;
+                fitHeight(element);
+            }
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [own]);
 }

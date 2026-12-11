@@ -1,12 +1,21 @@
-import { useMemo } from "react";
+import {
+    type ReactNode,
+    type RefObject,
+    type SyntheticEvent,
+    useEffect,
+    useMemo,
+    useRef,
+} from "react";
 import { forkSession, snoozeSession } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, Project, Session, Task } from "../api/types";
 import { isSwarm } from "../appearance";
 import { artifactName, artifactsOf } from "../artifacts";
 import { placeName } from "../chats";
+import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { statusPartsSaid } from "../inBackground";
+import { type Arrangement, arrangementOf, paneLayout } from "../panes";
 import { sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { scrollKey } from "../scrollSpot";
@@ -21,12 +30,18 @@ import { HelperView } from "./HelperView";
 import {
     ArtifactIcon,
     CloudIcon,
+    ColumnsIcon,
+    DockIcon,
     EndIcon,
     ForkIcon,
     GlobeIcon,
+    GridIcon,
     IconButton,
     PanelIcon,
+    PopOutIcon,
+    RowsIcon,
     SnoozeIcon,
+    TakeOutIcon,
 } from "./IconButton";
 import { NewTask } from "./NewTask";
 import { CLAUDE, useAgents, useSendsToBackground, useUsageShown } from "./options";
@@ -54,34 +69,157 @@ const SUPERVISION = {
 /** Stands in for a transcript that has not been read, without a new array on every render. */
 const NO_EVENTS: AgentEvent[] = [];
 
-/** The centre of the window: the selected session's conversation. */
+/**
+ * The centre of the window: a repository's pull requests, the new-task screen, or the sessions
+ * on screen (`panes`), one alone or several side by side, laid out as the user arranged them
+ * (`paneLayout` in `panes.ts`). Whatever acts on "the open session" follows the focused pane,
+ * `selectedSessionId`.
+ */
 export function SessionPane() {
     const projects = useStore((state) => state.projects);
-    const selectedSessionId = useStore((state) => state.selectedSessionId);
-    const events = useStore((state) =>
-        selectedSessionId === null ? undefined : state.events[selectedSessionId],
-    );
-    const askToClose = useStore((state) => state.askToClose);
-    const askToSnooze = useStore((state) => state.askToSnooze);
-    const words = useWords();
-    const panelOpen = useStore((state) => state.panelOpen);
-    const togglePanel = useStore((state) => state.togglePanel);
-    const session = findSession(projects, selectedSessionId);
-    const home = session && findSessionHome(projects, session);
-    const subView = useStore((state) => state.subView);
-    const sendsToBackground = useSendsToBackground(session?.agent ?? "");
-    const usageShown = useUsageShown(session?.agent);
+    const panes = useStore((state) => state.panes);
+    const arrangement = useStore((state) => state.arrangement);
     const reviewing = useStore((state) => state.reviewing);
 
     // A repository's pull requests take the centre in place of a session.
     if (reviewing) {
         return <PullReviews key={reviewing.project} project={reviewing.project} />;
     }
-    if (!(session && home)) {
+    // A session the tree no longer has is on its way out of the panes (`leaving`).
+    const shown = panes.filter((id) => findSession(projects, id) !== undefined);
+    if (shown.length === 0) {
         return <NewTask projects={projects} />;
+    }
+    // How many are drawn, the one count the panes, their menu and their status lines go by.
+    const count = shown.length;
+    return (
+        <div className="panes" data-layout={paneLayout(count, arrangement)}>
+            {shown.map((id, place) => (
+                <Pane key={id} sessionId={id} count={count} first={place === 0} />
+            ))}
+        </div>
+    );
+}
+
+/**
+ * The centre of a session's own window: that session alone, in the one pane it has, and
+ * nothing in its place while the tree is read or once it went, when the window closes.
+ */
+export function WindowPane({ sessionId }: { sessionId: number }) {
+    return (
+        <div className="panes" data-layout="one">
+            <Pane sessionId={sessionId} count={1} first={true} />
+        </div>
+    );
+}
+
+/**
+ * One session's place in the centre. A press or the keyboard coming anywhere into it focuses
+ * it, on the way down, before what was pressed acts: so a button in a pane acts on that pane's
+ * session, and the task panel and the shortcuts follow. While split, its border says which
+ * pane has the focus, by its colour alone, so that nothing moves.
+ */
+function Pane({ sessionId, count, first }: { sessionId: number; count: number; first: boolean }) {
+    const focused = useStore((state) => state.selectedSessionId === sessionId);
+    const focusPane = useStore((state) => state.focusPane);
+    const pane = useRef<HTMLDivElement>(null);
+    const pressed = useRef(false);
+    useKeyboardFollows(pane, focused, pressed);
+    const focus = (event: SyntheticEvent) => {
+        if (!focused) {
+            pressed.current = event.type === "pointerdown";
+            focusPane(sessionId);
+        }
+    };
+    return (
+        <div
+            ref={pane}
+            className="pane"
+            data-session={sessionId}
+            data-focused={count > 1 ? focused : undefined}
+            onPointerDownCapture={focus}
+            onFocusCapture={focus}
+        >
+            <SessionView sessionId={sessionId} count={count} first={first} />
+        </div>
+    );
+}
+
+/**
+ * Brings the keyboard along as the focus comes to a pane by a shortcut or from the sidebar,
+ * while it was in another pane or nowhere: so that what is typed goes where the border says,
+ * never into another pane (`keyboardTo`). Not when the pane itself was pressed (`pressed`),
+ * which may be the start of a selection, nor from anywhere else that has the keyboard, such as
+ * the sidebar.
+ */
+function useKeyboardFollows(
+    pane: RefObject<HTMLDivElement | null>,
+    focused: boolean,
+    pressed: RefObject<boolean>,
+) {
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only as the focus comes here
+    useEffect(() => {
+        const here = pane.current;
+        const byPress = pressed.current;
+        pressed.current = false;
+        if (!(focused && here) || byPress) {
+            return;
+        }
+        const active = document.activeElement;
+        const inOther = active?.closest(".pane");
+        if (focusIsFree(active, document.body) || (inOther && inOther !== here)) {
+            keyboardTo(here, active);
+        }
+    }, [focused]);
+}
+
+/**
+ * Gives the keyboard to what pane `here` types into: its message box, else the terminal it
+ * shows in the box's place. With neither, as in a sub-agent's view, it leaves the other pane
+ * for nowhere: the pane itself is not made to take it, which would also have a press on its
+ * text take it, and a request arriving then could no longer (`focusIsFree`).
+ */
+function keyboardTo(here: HTMLElement, active: Element | null) {
+    const target =
+        here.querySelector<HTMLElement>(".composer-box textarea") ??
+        here.querySelector<HTMLElement>(".xterm-helper-textarea");
+    if (target) {
+        target.focus();
+    } else if (active instanceof HTMLElement) {
+        active.blur();
+    }
+}
+
+/**
+ * A session's conversation in its pane, or a sub-agent of it that was opened there. While
+ * several are on screen (`count`), its header also offers to take it out of the split, and the
+ * first pane's to arrange them, whichever of the two it shows.
+ */
+function SessionView({
+    sessionId,
+    count,
+    first,
+}: {
+    sessionId: number;
+    count: number;
+    first: boolean;
+}) {
+    const projects = useStore((state) => state.projects);
+    const events = useStore((state) => state.events[sessionId]);
+    const words = useWords();
+    const session = findSession(projects, sessionId);
+    const home = session && findSessionHome(projects, session);
+    const subView = useStore((state) => state.subView);
+    const sendsToBackground = useSendsToBackground(session?.agent ?? "");
+    const usageShown = useUsageShown(session?.agent);
+
+    if (!(session && home)) {
+        return null;
     }
     // The chats are no repository: what they are listed under stands in for its name.
     const where = placeName(home.project.name, words);
+    const split =
+        count > 1 ? <SplitActions sessionId={session.id} first={first} count={count} /> : null;
     if (subView?.sessionId === session.id) {
         return (
             <SubAgentPane
@@ -89,49 +227,20 @@ export function SessionPane() {
                 crumbs={`${where} / ${home.task.name}`}
                 id={subView.id}
                 events={events ?? NO_EVENTS}
+                actions={split}
             />
         );
     }
     return (
         <article className="session">
             <header className="session-head">
-                <div className="session-actions">
-                    {/* First, so that the buttons after it stay where they are when it comes. */}
-                    <ArtifactsButton events={events ?? NO_EVENTS} />
-                    {/* An interactive helper has no conversation to carry on or hand on. */}
-                    {!session.interactive && (
-                        <ConversationActions
-                            session={session}
-                            home={home}
-                            events={events ?? NO_EVENTS}
-                            usageShown={usageShown}
-                        />
-                    )}
-                    <BrowserButton task={home.task.id} running={home.task.browser} />
-                    {!panelOpen && (
-                        <IconButton
-                            label={`Show the ${words.terms.task} panel`}
-                            onClick={togglePanel}
-                        >
-                            <PanelIcon />
-                        </IconButton>
-                    )}
-                    <IconButton
-                        label={`Snooze: out of the sidebar's list and the inbox until a time (${writtenHotkey("snooze")})`}
-                        onClick={() => askToSnooze(session.id)}
-                    >
-                        <SnoozeIcon />
-                    </IconButton>
-                    {/* Last, at the far right: it ends the session, apart from what carries it on. */}
-                    <IconButton
-                        label={closeLabel(session, words)}
-                        danger
-                        disabled={sessionKept(session) !== null}
-                        onClick={() => askToClose(session.id)}
-                    >
-                        <EndIcon />
-                    </IconButton>
-                </div>
+                <SessionActions
+                    session={session}
+                    home={home}
+                    events={events ?? NO_EVENTS}
+                    usageShown={usageShown}
+                    split={split}
+                />
                 <p className="crumbs">
                     {where} / {home.task.name}
                 </p>
@@ -143,11 +252,14 @@ export function SessionPane() {
                         <ProviderMark icon={iconForAgent(session.agent)} />
                         {agentName(session.agent)}
                     </p>
-                    {/* What the session is, apart from what can be changed about it. */}
-                    <span className="session-meta-rule" aria-hidden="true" />
-                    <SessionRole session={session} />
-                    <WorksForPicker session={session} />
-                    {!session.interactive && <CloneTo session={session} />}
+                    {/* What can be changed about it, apart from what it is: folded away in a
+                        small pane, where the conversation needs the room more. */}
+                    <span className="session-meta-changes">
+                        <span className="session-meta-rule" aria-hidden="true" />
+                        <SessionRole session={session} />
+                        <WorksForPicker session={session} />
+                        {!session.interactive && <CloneTo session={session} />}
+                    </span>
                 </div>
                 <WorkingWith session={session} />
             </header>
@@ -171,8 +283,164 @@ export function SessionPane() {
                 task={home.task}
                 session={session}
                 events={events ?? NO_EVENTS}
+                paneCount={count}
             />
         </article>
+    );
+}
+
+/**
+ * The buttons in a session's top right corner. While split, what split view offers (`split`)
+ * comes first, so that the others stay where they are as it comes and goes.
+ */
+function SessionActions({
+    session,
+    home,
+    events,
+    usageShown,
+    split,
+}: {
+    session: Session;
+    home: { project: Project; task: Task };
+    events: AgentEvent[];
+    usageShown: ReturnType<typeof useUsageShown>;
+    split: ReactNode;
+}) {
+    const askToClose = useStore((state) => state.askToClose);
+    const askToSnooze = useStore((state) => state.askToSnooze);
+    const panelOpen = useStore((state) => state.panelOpen);
+    const togglePanel = useStore((state) => state.togglePanel);
+    // In a session's own window there is no task panel or browser pane to show.
+    const ownWindow = useStore((state) => state.windowOf !== null);
+    const words = useWords();
+    return (
+        <div className="session-actions">
+            {split}
+            {/* First of the rest, so that the buttons after it stay where they are when it comes. */}
+            <ArtifactsButton events={events} />
+            {/* An interactive helper has no conversation to carry on or hand on. */}
+            {!session.interactive && (
+                <ConversationActions
+                    session={session}
+                    home={home}
+                    events={events}
+                    usageShown={usageShown}
+                />
+            )}
+            {!ownWindow && <BrowserButton task={home.task.id} running={home.task.browser} />}
+            {!(panelOpen || ownWindow) && (
+                <IconButton label={`Show the ${words.terms.task} panel`} onClick={togglePanel}>
+                    <PanelIcon />
+                </IconButton>
+            )}
+            <WindowButton sessionId={session.id} ownWindow={ownWindow} />
+            <IconButton
+                label={`Snooze: out of the sidebar's list and the inbox until a time (${writtenHotkey("snooze")})`}
+                onClick={() => askToSnooze(session.id)}
+            >
+                <SnoozeIcon />
+            </IconButton>
+            {/* Last, at the far right: it ends the session, apart from what carries it on. */}
+            <IconButton
+                label={closeLabel(session, words)}
+                danger
+                disabled={sessionKept(session) !== null}
+                onClick={() => askToClose(session.id)}
+            >
+                <EndIcon />
+            </IconButton>
+        </div>
+    );
+}
+
+/**
+ * Pops the session out into a window of its own, or in its own window, docks it back into the
+ * main window's focused pane: its draft goes with it either way.
+ */
+function WindowButton({ sessionId, ownWindow }: { sessionId: number; ownWindow: boolean }) {
+    const words = useWords();
+    const popOut = useStore((state) => state.popOut);
+    const dockBack = useStore((state) => state.dockBack);
+    if (ownWindow) {
+        return (
+            <IconButton
+                label={`Dock back: the ${words.session} goes back into the main window, in its focused pane`}
+                onClick={() => void dockBack(api)}
+            >
+                <DockIcon />
+            </IconButton>
+        );
+    }
+    return (
+        <IconButton
+            label={`Open in a window of its own: the ${words.session} leaves this window for its own (⌘-click in the sidebar)`}
+            onClick={() => void popOut(api, sessionId)}
+        >
+            <PopOutIcon />
+        </IconButton>
+    );
+}
+
+/** The ways several sessions on screen can be arranged, as the menu offers them. */
+const ARRANGEMENTS: [Arrangement, string][] = [
+    ["columns", "Side by side"],
+    ["rows", "Stacked"],
+    ["grid", "Grid"],
+];
+
+/**
+ * What a pane's header offers while several sessions are on screen: in the first pane, the menu
+ * of arrangements; in every pane, taking its session out of the split, which does not close it.
+ */
+function SplitActions(props: { sessionId: number; first: boolean; count: number }) {
+    const { sessionId, first, count } = props;
+    const words = useWords();
+    const takeOutOfSplit = useStore((state) => state.takeOutOfSplit);
+    return (
+        <>
+            {first && <ArrangeMenu count={count} />}
+            <IconButton
+                label={`Take out of the split: the ${words.session} stays open, in the sidebar`}
+                onClick={() => takeOutOfSplit(sessionId)}
+            >
+                <TakeOutIcon />
+            </IconButton>
+        </>
+    );
+}
+
+/**
+ * The arrangement of the `count` sessions on screen, as an icon of it with a native menu lying
+ * unseen over it, as the artifacts' button has: side by side, stacked, or, from three on, a
+ * grid, which with two would look the same as side by side.
+ */
+function ArrangeMenu({ count }: { count: number }) {
+    const words = useWords();
+    const arrangement = useStore((state) => state.arrangement);
+    const arrange = useStore((state) => state.arrange);
+    const layout = paneLayout(count, arrangement);
+    const shown = layout === "one" ? "columns" : layout;
+    const offered = ARRANGEMENTS.filter(([value]) => value !== "grid" || count >= 3);
+    const label = `Arrange the ${words.sessions} on screen: side by side, stacked, or in a grid (${writtenHotkey("arrange-panes")})`;
+    return (
+        <span className="icon-button pane-arrange" title={label}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                {shown === "rows" && <RowsIcon />}
+                {shown === "grid" && <GridIcon />}
+                {shown === "columns" && <ColumnsIcon />}
+            </svg>
+            <select
+                aria-label={label}
+                value={shown}
+                onChange={(event) => arrange(arrangementOf(event.target.value))}
+            >
+                {offered.map(([value, name]) => (
+                    <option key={value} value={value}>
+                        {name}
+                    </option>
+                ))}
+            </select>
+        </span>
     );
 }
 

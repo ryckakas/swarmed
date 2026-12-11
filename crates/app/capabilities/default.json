@@ -1,9 +1,10 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "default",
-    "description": "What the main window may do: call the app's own commands, listen to its events, drag the window and open the folder picker.",
+    "description": "What the main window and the sessions' own windows may do: call the app's own commands, listen to its events, drag the window and open the folder picker.",
     "windows": [
-        "main"
+        "main",
+        "session-*"
     ],
     "permissions": [
         "core:default",

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
     HOTKEYS,
+    type HotkeyId,
     keyCaps,
     listedHotkeys,
     matchHotkey,
     stepThrough,
+    worksInSessionWindow,
     writtenHotkey,
 } from "./hotkeys";
 
@@ -45,6 +47,19 @@ describe("matchHotkey", () => {
         expect(matchHotkey(press("?", ["cmd"]))).toBe("shortcuts");
     });
 
+    it("matches split view's keys, with Shift's symbols read as the keys they sit on", () => {
+        expect(matchHotkey(press("\\", ["cmd"]))).toBe("split");
+        expect(matchHotkey(press("\\", ["cmd", "shift"]))).toBe("arrange-panes");
+        expect(matchHotkey(press("|", ["cmd", "shift"]))).toBe("arrange-panes");
+        expect(matchHotkey(press("[", ["cmd", "shift"]))).toBe("previous-pane");
+        expect(matchHotkey(press("{", ["cmd", "shift"]))).toBe("previous-pane");
+        expect(matchHotkey(press("]", ["cmd", "shift"]))).toBe("next-pane");
+        expect(matchHotkey(press("}", ["cmd", "shift"]))).toBe("next-pane");
+        // Without Shift they stay the sidebar's steps.
+        expect(matchHotkey(press("[", ["cmd"]))).toBe("previous-session");
+        expect(matchHotkey(press("]", ["cmd"]))).toBe("next-session");
+    });
+
     it("has no two shortcuts on the same keys", () => {
         const keys = HOTKEYS.map((hotkey) => hotkey.keys);
         expect(new Set(keys).size).toBe(keys.length);
@@ -66,6 +81,7 @@ describe("keyCaps", () => {
         expect(keyCaps("cmd+shift+w")).toEqual(["⌘", "⇧", "W"]);
         expect(keyCaps("ctrl+`")).toEqual(["⌃", "`"]);
         expect(keyCaps("cmd+enter")).toEqual(["⌘", "↩"]);
+        expect(keyCaps("alt+click")).toEqual(["⌥", "Click"]);
     });
 
     it("writes a shortcut of the table in one piece", () => {
@@ -73,6 +89,10 @@ describe("keyCaps", () => {
         expect(writtenHotkey("guide-next")).toBe("⌘⌥→");
         expect(writtenHotkey("guide-back")).toBe("⌘⌥←");
         expect(writtenHotkey("close-session")).toBe("⌘⇧W");
+        expect(writtenHotkey("split")).toBe("⌘\\");
+        expect(writtenHotkey("arrange-panes")).toBe("⌘⇧\\");
+        expect(writtenHotkey("previous-pane")).toBe("⌘⇧[");
+        expect(writtenHotkey("next-pane")).toBe("⌘⇧]");
     });
 });
 
@@ -86,5 +106,19 @@ describe("stepThrough", () => {
     it("starts at the first when nothing is selected, and has nowhere to go in an empty list", () => {
         expect(stepThrough([4, 7], null, 1)).toBe(4);
         expect(stepThrough([], 4, 1)).toBeNull();
+    });
+});
+
+describe("worksInSessionWindow", () => {
+    it("lets the shortcuts that act on the session in it work there", () => {
+        for (const id of ["allow", "deny", "toggle-terminal", "close-session", "focus-message"]) {
+            expect(worksInSessionWindow(id as HotkeyId)).toBe(true);
+        }
+    });
+
+    it("leaves the sidebar's, the panes' and the dialogs' to the main window", () => {
+        for (const id of ["session-1", "next-session", "split", "search", "inbox", "new-task"]) {
+            expect(worksInSessionWindow(id as HotkeyId)).toBe(false);
+        }
     });
 });

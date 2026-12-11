@@ -1,10 +1,11 @@
-//! The menu bar: the system's own items, and a few of Swarmed's, which the window is told about.
+//! The menu bar: the system's own items, and a few of Swarmed's, which the main window is told
+//! about, whichever window the menu was chosen in.
 
 use tauri::menu::{Menu, MenuBuilder, MenuEvent, MenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
 
-/// What the window hears when one of Swarmed's own items is chosen, with the item's id. What it
-/// shows for each is up to the window (`menuChosen` in `ui/src/store.ts`): a new item of
+/// What the main window hears when one of Swarmed's own items is chosen, with the item's id. What
+/// it shows for each is up to the window (`menuChosen` in `ui/src/store.ts`): a new item of
 /// Swarmed's gets its id in both.
 pub(crate) const MENU_EVENT: &str = "menu";
 
@@ -25,11 +26,14 @@ pub(crate) fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .build()
 }
 
-/// Tells the window which of Swarmed's own items was chosen. The system's act by themselves.
+/// Tells the main window which of Swarmed's own items was chosen, and brings it forward to show
+/// it: chosen in a session's own window, it is the main window's all the same. The system's items
+/// act by themselves, the Window menu's on the window they were chosen in.
 pub(crate) fn chosen<R: Runtime>(app: &AppHandle<R>, event: &MenuEvent) {
     let id = event.id().as_ref();
     if [ABOUT, SETTINGS, SHORTCUTS].contains(&id) {
-        app.emit(MENU_EVENT, id).ok();
+        crate::bring_forward(app);
+        app.emit_to(crate::MAIN_WINDOW, MENU_EVENT, id).ok();
     }
 }
 

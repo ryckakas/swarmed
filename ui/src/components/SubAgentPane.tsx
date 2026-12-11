@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import type { AgentEvent, Session } from "../api/types";
 import { scrollKey } from "../scrollSpot";
 import { useStore } from "../store";
@@ -15,13 +15,15 @@ interface Props {
     id: string;
     /** The session's events, the sub-agent's among them. */
     events: AgentEvent[];
+    /** What its pane offers while split (`SplitActions`), as a session's header has them. */
+    actions: ReactNode;
 }
 
 /**
  * What one sub-agent of a session says and does, in place of the session's conversation.
  * It is only to be read: a sub-agent answers to the agent that started it, not to the user.
  */
-export function SubAgentPane({ session, crumbs, id, events }: Props) {
+export function SubAgentPane({ session, crumbs, id, events, actions }: Props) {
     const words = useWords();
     const closeSub = useStore((state) => state.closeSub);
     const subAgent = subAgentOf(events, id);
@@ -34,6 +36,7 @@ export function SubAgentPane({ session, crumbs, id, events }: Props) {
     return (
         <article className="session sub-agent">
             <header className="session-head">
+                {actions && <div className="session-actions">{actions}</div>}
                 <p className="crumbs">
                     {crumbs} / {session.title || words.untitled}
                 </p>

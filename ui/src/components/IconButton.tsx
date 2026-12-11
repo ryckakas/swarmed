@@ -71,6 +71,75 @@ export function PanelIcon() {
     );
 }
 
+/** A window parted down the middle: sessions side by side. */
+export function ColumnsIcon() {
+    return (
+        <>
+            <rect x="2" y="3" width="12" height="10" rx="2" />
+            <path d="M8 3v10" />
+        </>
+    );
+}
+
+/** A window parted across: sessions stacked. */
+export function RowsIcon() {
+    return (
+        <>
+            <rect x="2" y="3" width="12" height="10" rx="2" />
+            <path d="M2 8h12" />
+        </>
+    );
+}
+
+/** A window parted both ways: sessions in a grid. */
+export function GridIcon() {
+    return (
+        <>
+            <rect x="2" y="3" width="12" height="10" rx="2" />
+            <path d="M8 3v10M2 8h12" />
+        </>
+    );
+}
+
+/**
+ * A window of two panes, an arrow leaving the right one: a session taken out of the split,
+ * which stays open.
+ */
+export function TakeOutIcon() {
+    return (
+        <>
+            <path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-7A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13h7a1.5 1.5 0 0 0 1.5-1.5V10" />
+            <path d="M7 3v10M9.5 8H15M13 6l2 2-2 2" />
+        </>
+    );
+}
+
+/**
+ * A window behind another, an arrow leaving it up and to the right: a session opened in a window
+ * of its own.
+ */
+export function PopOutIcon() {
+    return (
+        <>
+            <path d="M7 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V9" />
+            <path d="M10 2h4v4M14 2L8 8" />
+        </>
+    );
+}
+
+/**
+ * A window, an arrow coming into it down and to the left: a session's own window put back into
+ * the main one.
+ */
+export function DockIcon() {
+    return (
+        <>
+            <path d="M7 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V9" />
+            <path d="M8 4v4h4M14 2L8 8" />
+        </>
+    );
+}
+
 /** A cross. */
 export function CloseIcon() {
     return <path d="M4 4l8 8M12 4l-8 8" />;

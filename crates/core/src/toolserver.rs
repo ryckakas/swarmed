@@ -171,7 +171,32 @@ fn local_tools() -> Value {
     },
     read_session_tool(),
     send_message_tool(),
+    spawn_session_tool(),
     {
+        "name": "close_session",
+        "title": "Close a session you started",
+        "description": "Closes a session that you started with spawn_session or start_task and \
+            that works for you, once it is idle: it leaves the sidebar and its agent is \
+            stopped. Its conversation is kept, and you can reopen it with send_message and \
+            `reopen` when work for it comes back, as the user can from the sidebar; a task's \
+            worktree, branch and pull request stay. Use it when such a session is done and you \
+            have what you need from it, so finished helpers do not pile up and you have room \
+            to start more. You cannot close a session you did not start, one that is still \
+            working, or one whose task is still being set up.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "session_id": { "type": "integer", "description": "The session to close." },
+            },
+            "required": ["session_id"],
+        },
+    }])
+}
+
+/// The tool that starts a new session beside the caller's, in its task, or an interactive
+/// helper (`helpers.rs`).
+fn spawn_session_tool() -> Value {
+    json!({
         "name": SPAWN_SESSION,
         "title": "Start a new session beside you",
         "description": "Starts a new agent session in your own task and worktree, on your \
@@ -191,28 +216,11 @@ fn local_tools() -> Value {
                 "model": model_argument(),
                 "effort": effort_argument(),
                 "interactive": interactive_argument(),
+                "beside": beside_argument(),
             },
             "required": ["prompt"],
         },
-    }, {
-        "name": "close_session",
-        "title": "Close a session you started",
-        "description": "Closes a session that you started with spawn_session or start_task and \
-            that works for you, once it is idle: it leaves the sidebar and its agent is \
-            stopped. Its conversation is kept, and you can reopen it with send_message and \
-            `reopen` when work for it comes back, as the user can from the sidebar; a task's \
-            worktree, branch and pull request stay. Use it when such a session is done and you \
-            have what you need from it, so finished helpers do not pile up and you have room \
-            to start more. You cannot close a session you did not start, one that is still \
-            working, or one whose task is still being set up.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "session_id": { "type": "integer", "description": "The session to close." },
-            },
-            "required": ["session_id"],
-        },
-    }])
+    })
 }
 
 /// The tool that leaves another session a message, and reopens a closed one when asked
@@ -291,6 +299,17 @@ fn effort_argument() -> Value {
     })
 }
 
+/// Whether a session an agent starts is shown beside the agent's own where the user sees it
+/// (`AgentEvent::Beside`), as `spawn_session` and `start_task` take it.
+fn beside_argument() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "Show the new session beside yours where the user sees it, if yours is \
+            on their screen and there is room. Use it when the user asked to watch it, or will \
+            need to answer it soon.",
+    })
+}
+
 /// The tool that starts a new task, with a branch, worktree and session of its own.
 fn start_task_tool() -> Value {
     let text = |description: &str| json!({ "type": "string", "description": description });
@@ -324,6 +343,7 @@ fn start_task_tool() -> Value {
                 "role": role_argument(),
                 "model": model_argument(),
                 "effort": effort_argument(),
+                "beside": beside_argument(),
             },
             "required": ["name", "prompt"],
         },
@@ -953,6 +973,19 @@ mod tests {
             "This Swarmed instance is not serving session tools."
         );
         assert_eq!(said[4]["error"]["code"], METHOD_NOT_FOUND);
+    }
+
+    #[test]
+    fn both_ways_to_start_a_session_can_put_it_beside_the_caller() {
+        let tools = tools();
+        for name in [SPAWN_SESSION, START_TASK] {
+            let mut all = tools.as_array().into_iter().flatten();
+            let tool = all.find(|tool| tool["name"] == name).expect("offered");
+            let beside = &tool["inputSchema"]["properties"]["beside"];
+            assert_eq!(beside["type"], "boolean", "{name}");
+            let required = tool["inputSchema"]["required"].as_array().expect("listed");
+            assert!(!required.contains(&json!("beside")), "{name}");
+        }
     }
 
     #[test]

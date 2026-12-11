@@ -1044,6 +1044,15 @@ pub enum AgentEvent {
         /// Whether it runs, and how it ended if it did.
         state: BackgroundState,
     },
+    /// Session `session_id`, which this session's agent just started with `spawn_session` or
+    /// `start_task` and asked to have `beside` it, is to be shown beside this one where the
+    /// user sees it, if this session is on screen and there is room (`peers.rs`). Published on
+    /// the starting session's id and never recorded: it only tells front ends where to show
+    /// what they already know of, and never takes the keyboard there.
+    Beside {
+        /// The session just started.
+        session_id: i64,
+    },
     /// Something this version does not understand; kept so nothing is lost silently.
     Other {
         /// The message as received.

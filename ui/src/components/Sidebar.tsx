@@ -1,4 +1,11 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
+import {
+    type CSSProperties,
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactNode,
+    useEffect,
+    useState,
+} from "react";
 import { addProject, moveRow, newSession, pinRow, snoozeSession } from "../actions";
 import { api } from "../api";
 import type { CloudTask, Mark, Project, Session, Task } from "../api/types";
@@ -39,6 +46,7 @@ import {
 import { newVersion, updateLine } from "../updates";
 import { useNow } from "../useNow";
 import { useWords } from "../useWords";
+import { onScreen } from "../windows";
 import { capitalized, type Words, withArticle, wordsFor } from "../wording";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
@@ -74,8 +82,9 @@ export function Sidebar() {
     const fresh = newVersion(update);
     // A snoozed session does not count until it wakes.
     const now = useStore((state) => state.snoozeNow);
-    const onScreen = useStore((state) => state.selectedSessionId);
-    const { needYou, unread } = inboxCount(projects, now, onScreen);
+    const panes = useStore((state) => state.panes);
+    const windowed = useStore((state) => state.windowed);
+    const { needYou, unread } = inboxCount(projects, now, onScreen(panes, windowed));
     const words = useStore((state) => wordsFor(state.settings?.style));
     const startDrag = useRowDrag(moveRow);
     const chats = chatsOf(projects);
@@ -1170,6 +1179,29 @@ function SnoozedSessions({ task, sessions }: { task: number; sessions: Session[]
 }
 
 /**
+ * What pressing a session's row does: opens it plainly, or with ⌥ held beside the session on
+ * screen (`openBeside`), in a pane of its own, or with ⌘ held in a window of its own (`popOut`).
+ * One in a window of its own has its window brought forward, however it is pressed.
+ */
+function useRowOpen(id: number): (event: MouseEvent) => void {
+    const open = useStore((state) => state.open);
+    const openBeside = useStore((state) => state.openBeside);
+    const popOut = useStore((state) => state.popOut);
+    return (event) => {
+        if (event.metaKey && !useStore.getState().windowed.includes(id)) {
+            void popOut(api, id);
+        } else {
+            void (event.altKey ? openBeside(api, id) : open(api, id));
+        }
+    };
+}
+
+/** Whether session `id` is on screen: in a pane of the main window, or in a window of its own. */
+function isOnScreen(state: { panes: number[]; windowed: number[] }, id: number): boolean {
+    return state.panes.includes(id) || state.windowed.includes(id);
+}
+
+/**
  * A snoozed session under its task's Snoozed line: its mark and title, when it wakes, and Wake.
  * It names its session (`data-snoozed-session`), so that a shortcut acts on it while it has the
  * keyboard (`rowInHand`).
@@ -1177,7 +1209,8 @@ function SnoozedSessions({ task, sessions }: { task: number; sessions: Session[]
 function SnoozedRow({ session }: { session: Session }) {
     const words = useWords();
     const selected = useStore((state) => state.selectedSessionId === session.id);
-    const open = useStore((state) => state.open);
+    const onScreen = useStore((state) => isOnScreen(state, session.id));
+    const open = useRowOpen(session.id);
     const title = session.title || words.untitled;
     const until = session.snoozed_until ?? 0;
     // Against the clock, not the time the snoozes were looked at: past midnight, tomorrow's
@@ -1187,6 +1220,7 @@ function SnoozedRow({ session }: { session: Session }) {
         <div
             className="closed-row snoozed-row"
             data-current={selected}
+            data-on-screen={onScreen}
             data-snoozed-session={session.id}
         >
             <button
@@ -1194,7 +1228,7 @@ function SnoozedRow({ session }: { session: Session }) {
                 className="snoozed-open"
                 title={`${title}. Snoozed until ${when}`}
                 aria-current={selected ? "true" : undefined}
-                onClick={() => void open(api, session.id)}
+                onClick={open}
             >
                 {/* Its own status: the counts and the inbox leave it out, but the fold tells it. */}
                 <StatusMark status={session.status} background={session.background} />
@@ -1274,12 +1308,14 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
     const { session, nested, elsewhere } = props;
     const words = useWords();
     const selected = useStore((state) => state.selectedSessionId === session.id);
-    const open = useStore((state) => state.open);
+    const onScreen = useStore((state) => isOnScreen(state, session.id));
+    const open = useRowOpen(session.id);
     const title = session.title || words.untitled;
     return (
         <div
             className={`session-line status-${session.status}`}
             data-current={selected}
+            data-on-screen={onScreen}
             data-unread={session.unread}
             data-highlight={session.highlight ?? undefined}
         >
@@ -1310,7 +1346,7 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
                     // The row cuts a long title short; this shows all of it.
                     title={title}
                     aria-current={selected ? "true" : undefined}
-                    onClick={() => void open(api, session.id)}
+                    onClick={open}
                 >
                     <StatusMark
                         status={session.status}
@@ -1369,7 +1405,7 @@ function CloseRowButton({ session, title }: { session: Session; title: string })
 
 /** What a session's line shows by itself: whom it works for, its mark, its continuation, its agent. */
 function SessionShown({ session, elsewhere }: { session: Session; elsewhere: number | null }) {
-    const open = useStore((state) => state.open);
+    const open = useRowOpen(session.id);
     return (
         <>
             {elsewhere !== null && <ParentLink id={elsewhere} />}
@@ -1377,7 +1413,7 @@ function SessionShown({ session, elsewhere }: { session: Session; elsewhere: num
             {session.continue_at !== null && (
                 <SessionContinues id={session.id} at={session.continue_at} />
             )}
-            <RowAgent agent={session.agent} onPress={() => void open(api, session.id)} />
+            <RowAgent agent={session.agent} onPress={open} />
         </>
     );
 }
@@ -1390,7 +1426,7 @@ function SessionShown({ session, elsewhere }: { session: Session; elsewhere: num
  * which the row's button says the agent's name, and never focused: it is a second place to
  * press the row, for the pointer alone.
  */
-function RowAgent({ agent, onPress }: { agent: string; onPress: () => void }) {
+function RowAgent({ agent, onPress }: { agent: string; onPress: (event: MouseEvent) => void }) {
     return (
         <span className="row-agent" title={agentName(agent)} aria-hidden="true" onClick={onPress}>
             <ProviderMark icon={iconForAgent(agent)} />

@@ -46,10 +46,15 @@ function ToolPrompt(props: Props) {
     const needYou = useWords().status.waiting[0] ?? "Needs you";
     const details = permissionDetails(input);
     const allow = useRef<HTMLButtonElement>(null);
+    // The shortcuts answer the focused pane's request only: elsewhere their keys would mislead.
+    const keyed = useStore((state) => state.selectedSessionId === sessionId);
     // Focused as it appears, so Enter allows and Tab then Enter denies: but only while nothing
-    // else has the keyboard. Taken from the message box, the next key typed would answer.
+    // else has the keyboard, and only in the focused pane. Taken from the message box, the
+    // next key typed would answer.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: only as the request appears
     useEffect(() => {
-        if (focusIsFree(document.activeElement, document.body)) {
+        const focused = useStore.getState().selectedSessionId === sessionId;
+        if (focused && focusIsFree(document.activeElement, document.body)) {
             allow.current?.focus();
         }
     }, []);
@@ -85,7 +90,7 @@ function ToolPrompt(props: Props) {
             ) : (
                 <pre className="permission-what">{details}</pre>
             )}
-            <div className="permission-actions">
+            <div className="permission-actions" data-keyed={keyed}>
                 <button
                     ref={allow}
                     type="button"

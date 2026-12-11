@@ -87,17 +87,18 @@ type Answering = ReturnType<typeof useAnswering>;
 
 /**
  * The card, which takes the keyboard as it appears. A question is what the user must act on
- * next, so the keys go to it: but only while nothing else has them. Taken from the message
- * box, a digit typed would answer. One the user has just asked for themselves, by sending a
- * command (`byCommand`), also takes them from the message box it was sent from, as long as
- * nothing new is typed there.
+ * next, so the keys go to it: but only while nothing else has them, and only in the focused
+ * pane, where several sessions are on screen. Taken from the message box, a digit typed would
+ * answer. One the user has just asked for themselves, by sending a command (`byCommand`), also
+ * takes them from the message box it was sent from, as long as nothing new is typed there.
  */
-function useKeysOnArrival(byCommand: boolean) {
+function useKeysOnArrival(sessionId: number, byCommand: boolean) {
     const card = useRef<HTMLElement>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: only as the question appears
     useEffect(() => {
+        const focused = useStore.getState().selectedSessionId === sessionId;
         const free = byCommand ? focusIsIdle : focusIsFree;
-        if (free(document.activeElement, document.body)) {
+        if (focused && free(document.activeElement, document.body)) {
             card.current?.focus();
         }
     }, []);
@@ -118,7 +119,7 @@ export function QuestionPrompt(props: Props) {
     // Whether the user's own answer is being typed in, where Enter sends once all is settled.
     const [typing, setTyping] = useState(false);
     const own = useRef<HTMLInputElement>(null);
-    const card = useKeysOnArrival(command !== undefined && commandJustSent(sessionId));
+    const card = useKeysOnArrival(sessionId, command !== undefined && commandJustSent(sessionId));
     const onKey = (event: KeyboardEvent<HTMLElement>) => {
         // What is typed into the user's own answer is text, not a choice; Enter on a button
         // presses that button.

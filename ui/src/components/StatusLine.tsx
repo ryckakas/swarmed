@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent, FileChange, Session, Task, UsageSide } from "../api/types";
 import { isChats } from "../chats";
+import { statusShown } from "../panes";
 import { scrollKey } from "../scrollSpot";
 import {
     type ContextUsage,
@@ -26,14 +27,21 @@ interface Props {
     events: AgentEvent[];
 }
 
-/** The line under the message box: the user's script if they set one, else the built-in pieces. */
-export function StatusLine(props: Props) {
-    const open = useStore((state) => state.statusOpen);
+/**
+ * The line under the message box: the user's script if they set one, else the built-in pieces.
+ * While several sessions are on screen (`paneCount`) it is hidden to save room, unless the user
+ * showed it there (`statusShown` in `panes.ts`).
+ */
+export function StatusLine({ paneCount, ...props }: Props & { paneCount: number }) {
+    const shown = useStore((state) =>
+        statusShown(paneCount, state.statusOpen, state.statusInSplit),
+    );
     const toggle = useStore((state) => state.toggleStatus);
     const settings = useStore((state) => state.settings);
-    if (!settings) {
+    if (!settings || shown === "hidden") {
         return null;
     }
+    const open = shown === "open";
     const scripted = settings.status_command.trim() !== "";
     return (
         <div className="status-line" data-open={open}>

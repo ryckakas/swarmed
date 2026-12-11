@@ -1,6 +1,5 @@
 import { type CSSProperties, useEffect } from "react";
 import { api } from "./api";
-import { applyAppearance, customCss, drawCustom } from "./appearance";
 import icon from "./assets/icon.jpg";
 import { BROWSER_WIDTH } from "./browser";
 import { BannerDialog } from "./components/BannerDialog";
@@ -30,8 +29,8 @@ import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
 import { PANEL_WIDTH, sidebarOf, widestPanel } from "./resize";
 import { connect, useStore } from "./store";
-import { drawUserStylesheet } from "./stylesheet";
 import { countUnread, countWaiting } from "./tree";
+import { useAppearance } from "./useAppearance";
 import { useHotkeys } from "./useHotkeys";
 import { useSnoozeWakes } from "./useSnoozeWakes";
 
@@ -40,16 +39,10 @@ export function App() {
     useHotkeys();
     useBrowserAsked();
     useSnoozeWakes();
+    useAppearance();
     const load = useStore((state) => state.load);
     const settings = useStore((state) => state.settings);
     const customLayout = useStore((state) => state.customLayout);
-    const userCss = useStore((state) => state.stylesheet?.applied ?? "");
-    useEffect(() => {
-        applyAppearance(document.documentElement, settings, customLayout);
-        drawCustom(document, customCss(settings, customLayout));
-        // After the custom layout's, so that the user's own wins where they disagree.
-        drawUserStylesheet(document, userCss);
-    }, [settings, customLayout, userCss]);
     // The app's icon counts what waits for the user: questions, and answers not looked at, but
     // not those of a snoozed session until it wakes.
     const waiting = useStore(
@@ -58,8 +51,6 @@ export function App() {
             countUnread(state.projects, state.snoozeNow),
     );
     useEffect(() => void api.setBadge(waiting).catch(() => {}), [waiting]);
-    const problem = useStore((state) => state.problem);
-    const dismissProblem = useStore((state) => state.dismissProblem);
     const sidebar = sidebarOf(drawnLayout(settings, customLayout));
     const [sidebarWidth, setSidebarWidth] = useStoredWidth(sidebar.key, sidebar.limits);
     const [panelWidth, setPanelWidth] = useStoredWidth("swarmed.panel-width", PANEL_WIDTH);
@@ -83,14 +74,7 @@ export function App() {
             <main className="main">
                 {/* The window has no title bar; this strip is what the user drags it by. */}
                 <div className="drag-strip" data-tauri-drag-region />
-                {problem && (
-                    <div className="problem" role="alert">
-                        <span>{problem}</span>
-                        <button type="button" className="button" onClick={dismissProblem}>
-                            Dismiss
-                        </button>
-                    </div>
-                )}
+                <Problem />
                 <StylesheetNotice />
                 {load === "ready" && <UsageNotice />}
                 {load === "loading" && <Splash />}
@@ -132,8 +116,25 @@ export function App() {
     );
 }
 
+/** What went wrong last, over the centre until it is dismissed. */
+export function Problem() {
+    const problem = useStore((state) => state.problem);
+    const dismissProblem = useStore((state) => state.dismissProblem);
+    if (!problem) {
+        return null;
+    }
+    return (
+        <div className="problem" role="alert">
+            <span>{problem}</span>
+            <button type="button" className="button" onClick={dismissProblem}>
+                Dismiss
+            </button>
+        </div>
+    );
+}
+
 /** What the window shows for the moment it takes to read the projects. */
-function Splash() {
+export function Splash() {
     return (
         <div className="splash">
             <img src={icon} alt="" width={128} height={128} />
@@ -142,7 +143,7 @@ function Splash() {
     );
 }
 
-function LoadError({ message }: { message: string }) {
+export function LoadError({ message }: { message: string }) {
     const refresh = useStore((state) => state.refresh);
     return (
         <div className="notice" role="alert">

@@ -36,6 +36,7 @@ use swarmed_core::{
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::update::{self, UpdateState, Updates};
+use crate::windows::{self, SessionWindows};
 
 /// The event a hook's output lines are emitted as while a task is created or removed.
 pub(crate) const HOOK_OUTPUT: &str = "hook-output";
@@ -1444,9 +1445,16 @@ pub(crate) fn config_problems(core: CoreState<'_>) -> Command<Vec<String>> {
     Ok(core.config_problems()?)
 }
 
+/// Keeps `settings`, and draws the sessions' own windows' title bars in its theme.
 #[tauri::command]
-pub(crate) fn set_settings(core: CoreState<'_>, settings: Settings) -> Command<()> {
-    Ok(core.set_settings(&settings)?)
+pub(crate) fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    core: CoreState<'_>,
+    settings: Settings,
+) -> Command<()> {
+    core.set_settings(&settings)?;
+    windows::themed(&app, settings.theme);
+    Ok(())
 }
 
 /// The branch a task called fix-login would get with `prefix` as the branch prefix, or git's
@@ -1974,6 +1982,67 @@ pub(crate) fn badge_set<R: Runtime>(app: AppHandle<R>, count: i64) {
     };
     // Not every system has a badge to set, and nothing depends on it.
     window.set_badge_count((count > 0).then_some(count)).ok();
+}
+
+/// Pops session `id` out into a window of its own, its unsent `draft` handed over with it and
+/// its title bar in the app's theme, or brings its window forward if it has one already. Whether
+/// a window was opened, and so took the draft. Off the main thread, where a window is built
+/// without waiting on itself.
+#[tauri::command(async)]
+pub(crate) fn session_window_open<R: Runtime>(
+    app: AppHandle<R>,
+    core: CoreState<'_>,
+    windows: State<'_, SessionWindows>,
+    id: i64,
+    draft: Option<Value>,
+) -> Command<bool> {
+    // Settings that cannot be read leave the title bar to the system's appearance.
+    let theme = core
+        .settings()
+        .ok()
+        .and_then(|settings| windows::theme_of(settings.theme));
+    windows::open(&app, &windows, id, draft, theme).map_err(CommandError)
+}
+
+/// Brings session `id`'s own window forward, if it has one; it never opens one. Whether it had
+/// one: the main window opens the session itself if not.
+#[tauri::command]
+pub(crate) fn session_window_forward<R: Runtime>(app: AppHandle<R>, id: i64) -> bool {
+    windows::forward(&app, id)
+}
+
+/// Takes the unsent draft handed over for session `id`, once: a session window's as it starts,
+/// the main window's once a session window went.
+#[tauri::command]
+pub(crate) fn session_window_draft(windows: State<'_, SessionWindows>, id: i64) -> Option<Value> {
+    windows.take(id)
+}
+
+/// Closes session `id`'s own window, its unsent `draft` handed back to the main window, which
+/// opens the session if `open` says so. Off the main thread: the window it closes is often the
+/// one that asked.
+#[tauri::command(async)]
+pub(crate) fn session_window_dock<R: Runtime>(
+    app: AppHandle<R>,
+    windows: State<'_, SessionWindows>,
+    id: i64,
+    draft: Option<Value>,
+    open: bool,
+) {
+    windows::dock(&app, &windows, id, draft, open);
+}
+
+/// Shows session `id` where it is, as a clicked notice does: its own window if it has one, else
+/// the main window, which opens it.
+#[tauri::command]
+pub(crate) fn session_show<R: Runtime>(app: AppHandle<R>, id: i64) {
+    crate::open_session(&app, id);
+}
+
+/// The sessions that have a window of their own: the main window's list as it starts.
+#[tauri::command]
+pub(crate) fn session_windows<R: Runtime>(app: AppHandle<R>) -> Vec<i64> {
+    windows::sessions(&app)
 }
 
 /// Hands over an HTML document for a sandboxed frame and returns the id the frame loads it by.

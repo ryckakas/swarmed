@@ -14,13 +14,15 @@ import "./styles/layouts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { SessionWindow } from "./SessionWindow";
+import { sessionOfWindow } from "./windows";
 
 const root = document.getElementById("root");
 if (!root) {
     throw new Error("index.html has no #root element");
 }
+// A session's own window loads the same page, with its session in the address.
+const windowOf = sessionOfWindow(window.location.search);
 createRoot(root).render(
-    <StrictMode>
-        <App />
-    </StrictMode>,
+    <StrictMode>{windowOf === null ? <App /> : <SessionWindow sessionId={windowOf} />}</StrictMode>,
 );

@@ -174,6 +174,7 @@ impl SessionStatus {
             | AgentEvent::PullChanged { .. }
             | AgentEvent::PullRead { .. }
             | AgentEvent::ActionRun { .. }
+            | AgentEvent::Beside { .. }
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::Heard { .. }
             | AgentEvent::SentToBackground { .. }
@@ -2381,7 +2382,8 @@ enum Standing {
 
 /// Whether `event` is only ever shown, and not part of what a session keeps: the pieces of a
 /// reply, whose whole follows; the tokens a turn has used so far, a sub-agent's too, whose
-/// totals its end records; a queue; and what only tells front ends to read something again.
+/// totals its end records; a queue; what only tells front ends to read something again; and
+/// where to show a session an agent started beside its own.
 fn shown_only(event: &AgentEvent) -> bool {
     if let AgentEvent::Sub { event, .. } = event {
         return matches!(**event, AgentEvent::TurnTokens { .. });
@@ -2402,6 +2404,7 @@ fn shown_only(event: &AgentEvent) -> bool {
             | AgentEvent::Setup { .. }
             | AgentEvent::Cleanup { .. }
             | AgentEvent::ActionRun { .. }
+            | AgentEvent::Beside { .. }
     )
 }
 

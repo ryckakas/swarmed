@@ -239,7 +239,8 @@ impl Core {
     /// Refused for an agent with no such mode, in a process that does not stay, and as a
     /// spawn is refused: for a session another session's agent started, and while as many
     /// sessions work for `from` as the settings allow. If the helper cannot be started, the
-    /// session made for it is deleted again.
+    /// session made for it is deleted again. With `beside`, front ends are asked to show it
+    /// beside `from` once it started (`put_beside`).
     pub(crate) fn helper_spawn_said(
         self: &Arc<Self>,
         from: i64,
@@ -273,6 +274,7 @@ impl Core {
         if child.title.is_empty() {
             self.name_later(child.id, asked.prompt);
         }
+        self.put_beside(from, child.id, asked.beside);
         let child = self.session(child.id)?;
         let runs_on = self.started_said(&child, asked.model)?;
         Ok(format!(

@@ -18,6 +18,7 @@ mod action_runs;
 mod agent_browser;
 mod agent_setup;
 mod apps;
+mod beside;
 mod browser;
 mod builtin_mcp;
 mod chats;

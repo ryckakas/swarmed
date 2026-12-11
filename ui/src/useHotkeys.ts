@@ -13,7 +13,7 @@ import { inSidebarOrder } from "./chats";
 import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { guideSteps } from "./guide";
-import { type HotkeyId, matchHotkey, stepThrough } from "./hotkeys";
+import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { draftKey } from "./reviewing";
@@ -49,9 +49,27 @@ function current() {
     return session && home ? { session, ...home } : null;
 }
 
+/**
+ * Opens the session `by` steps from the focused one in the sidebar's order, passing over those
+ * the other panes and the sessions' own windows show: they are on screen already.
+ */
 function step(by: number) {
-    const { projects, selectedSessionId, snoozeNow } = useStore.getState();
-    openSession(stepThrough(sessionIds(projects, snoozeNow), selectedSessionId, by));
+    const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
+    const others = [...panes, ...windowed].filter((id) => id !== selectedSessionId);
+    const ids = sessionIds(projects, snoozeNow).filter((id) => !others.includes(id));
+    openSession(stepThrough(ids, selectedSessionId, by));
+}
+
+/**
+ * The first session after the focused one in the sidebar's order, going round, that is not on
+ * screen, in a pane or a window of its own: what ⌘\\ puts beside it.
+ */
+function nextOffScreen(): number | null {
+    const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
+    const ids = sessionIds(projects, snoozeNow);
+    const at = selectedSessionId === null ? -1 : ids.indexOf(selectedSessionId);
+    const after = [...ids.slice(at + 1), ...ids.slice(0, at + 1)];
+    return after.find((id) => !(panes.includes(id) || windowed.includes(id))) ?? null;
 }
 
 /** Opens the next session that needs the user or holds an unread answer; a snoozed one waits. */
@@ -122,12 +140,15 @@ function openTask(where: "editor" | "browser") {
 
 function focusMessage() {
     const store = useStore.getState();
-    if (store.terminalOpen) {
-        store.toggleTerminal();
+    const id = store.selectedSessionId;
+    if (id !== null && store.terminalsOpen.includes(id)) {
+        store.toggleTerminal(id);
     }
-    // After the message box is back on screen, if the terminal had its place.
+    // After the message box is back on screen, if the terminal had its place: the focused
+    // pane's, where several sessions are on screen.
+    const pane = id === null ? "" : `[data-session="${id}"] `;
     requestAnimationFrame(() => {
-        document.querySelector<HTMLTextAreaElement>(".composer-box textarea")?.focus();
+        document.querySelector<HTMLTextAreaElement>(`${pane}.composer-box textarea`)?.focus();
     });
 }
 
@@ -190,9 +211,18 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askToClose(open.session.id);
         }
     },
-    "rename-session": () => current() && useStore.getState().askToRename(),
+    "rename-session": () => {
+        const open = current();
+        if (open) {
+            useStore.getState().askToRename(open.session.id);
+        }
+    },
     "previous-session": () => step(-1),
     "next-session": () => step(1),
+    split: () => void useStore.getState().toggleSplit(api, nextOffScreen()),
+    "arrange-panes": () => useStore.getState().nextArrangement(),
+    "previous-pane": () => useStore.getState().stepPane(-1),
+    "next-pane": () => useStore.getState().stepPane(1),
     "next-waiting": nextWaiting,
     "move-up": () => void moveFocusedRow(-1),
     "move-down": () => void moveFocusedRow(1),
@@ -202,7 +232,12 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     search: () => useStore.getState().showSearch(!useStore.getState().searchOpen),
     inbox: () => useStore.getState().showInbox(!useStore.getState().inboxOpen),
     "focus-message": focusMessage,
-    "toggle-terminal": () => current() && useStore.getState().toggleTerminal(),
+    "toggle-terminal": () => {
+        const open = current();
+        if (open) {
+            useStore.getState().toggleTerminal(open.session.id);
+        }
+    },
     "toggle-plan": togglePlan,
     allow: () => answer(true),
     deny: () => answer(false),
@@ -277,10 +312,14 @@ const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
 /**
  * Whether a key press is a shortcut for the window to act on: not one something else acted on
- * already, nor one the message box acts on itself, and over a dialog only those that work there.
+ * already, nor one the message box acts on itself, over a dialog only those that work there,
+ * and in a session's own window only those that act on its session (`worksInSessionWindow`).
  */
 function forTheWindow(id: HotkeyId | null, event: KeyboardEvent): id is HotkeyId {
     if (id === null || event.isComposing || event.defaultPrevented || IN_THE_MESSAGE_BOX.has(id)) {
+        return false;
+    }
+    if (useStore.getState().windowOf !== null && !worksInSessionWindow(id)) {
         return false;
     }
     return !document.querySelector("dialog[open]") || OVER_A_DIALOG.has(id);

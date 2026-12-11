@@ -2,6 +2,11 @@
 //! leave it a message, start a new session beside themselves, start a new task for work that
 //! needs a branch of its own (`peers/tasks.rs`), and close and reopen the sessions they started.
 //!
+//! A session or task an agent starts with `beside` is to be shown beside the starter's where the
+//! user sees it ([`AgentEvent::Beside`], `put_beside`). It is only published, on the starter's
+//! id, never recorded: the window adds it only if the starter is on screen there and there is
+//! room, and never moves the keyboard to it.
+//!
 //! A closed session is reached only by the session it works for and whose agent started it,
 //! the one that could close it (`peer_close`): `list_sessions` lists it to that one alone, with
 //! who closed it, if that one may start a session with its role, and only an explicit reopen
@@ -203,6 +208,9 @@ pub struct PeerSpawn<'a> {
     pub effort: Option<&'a str>,
     /// Whether it is an interactive helper (`helpers.rs`): Claude Code with its own screen.
     pub interactive: bool,
+    /// Whether to show it beside the asking session where the user sees it
+    /// ([`AgentEvent::Beside`]).
+    pub beside: bool,
 }
 
 impl<'a> PeerSpawn<'a> {
@@ -216,8 +224,15 @@ impl<'a> PeerSpawn<'a> {
             model: word("model"),
             effort: word("effort"),
             interactive: arguments.get("interactive").and_then(Value::as_bool) == Some(true),
+            beside: asks_beside(arguments),
         }
     }
+}
+
+/// Whether a call of `spawn_session` or `start_task` with `arguments` asks for the new session
+/// to be shown beside the caller's: only a `beside` that is `true`.
+pub(crate) fn asks_beside(arguments: &Value) -> bool {
+    arguments.get("beside").and_then(Value::as_bool) == Some(true)
 }
 
 /// The model and effort an agent asked for a session it starts, checked: a model among
@@ -993,7 +1008,8 @@ impl Core {
     /// held in the planner's plan mode. Refused while as many open sessions work for `from` as
     /// the settings allow (`room_for_another`).
     ///
-    /// An interactive helper is started apart (`helpers.rs`), and refused here.
+    /// With `beside`, front ends are asked to show it beside `from` (`put_beside`). An
+    /// interactive helper is started apart (`helpers.rs`), and refused here.
     pub fn peer_spawn_asked(&self, from: i64, asked: PeerSpawn<'_>) -> Result<Session> {
         let parent = self.session(from)?;
         if asked.interactive {
@@ -1007,7 +1023,21 @@ impl Core {
         // As typed: a prompt that begins like a command is the starting agent's words, never
         // a command of the user's, which could turn Remote Control on with nobody asked.
         self.session_send_as_typed(child.id, &message)?;
+        self.put_beside(from, child.id, asked.beside);
         self.session(child.id)
+    }
+
+    /// Asks front ends to show session `started`, which session `from`'s agent just started,
+    /// beside `from` where the user sees it, if the agent `asked` for that. Only published, on
+    /// `from`'s id, and never recorded ([`AgentEvent::Beside`]).
+    pub(crate) fn put_beside(&self, from: i64, started: i64, asked: bool) {
+        if asked {
+            let beside = AgentEvent::Beside {
+                session_id: started,
+            };
+            // Nothing is stored, so nothing can fail: an error would only mean nobody listens.
+            self.live.note(&self.store, from, beside).ok();
+        }
     }
 
     /// Makes the session `parent` starts beside itself as `asked` says, in its task and on its

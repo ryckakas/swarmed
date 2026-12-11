@@ -2052,6 +2052,12 @@ export type AgentEvent =
     /** The session was deleted for good, with everything said in it. */
     | { type: "deleted" }
     /**
+     * The session's agent started session `session_id` and asked to show it beside its own
+     * (`beside` on `spawn_session` and `start_task`). Published on the caller's id, only shown
+     * and never stored: it is no part of the conversation.
+     */
+    | { type: "beside"; session_id: number }
+    /**
      * Repositories, tasks, sessions or cloud tasks were put in another order. It belongs to no
      * session: it comes with session id 0, and the tree is read again.
      */
@@ -2359,6 +2365,15 @@ export interface SessionEvent {
      */
     status_since?: number | null;
     event: AgentEvent;
+}
+
+/**
+ * What the main window hears when a session's own window went (`windows.rs` in the app crate):
+ * the session, and whether to open it there, as Dock back asks.
+ */
+export interface WindowClosed {
+    session: number;
+    open: boolean;
 }
 
 /** A piece of what a session's terminal printed. */
