@@ -1480,7 +1480,7 @@ describe("gun drops", () => {
         expect(world.rng.state).toBe(same.state);
     });
 
-    it("drops guns from level 2, about one drop in six, among those not held or on screen", () => {
+    it("drops guns from level 2, one drop in five, among those not held or on screen", () => {
         const world = playing(9);
         world.level = ARMS.from;
         const dropped = drops(world, [], 6000).filter((kind) => DROPPED.includes(kind));

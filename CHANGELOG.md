@@ -29,6 +29,11 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **Swarmed, the game, drops about twice as many power-ups in its first sectors.** Sectors 1 to 4
+  drop twice as many power-ups as before or more, and more of them are weapon upgrades, so your
+  trooper's firepower keeps up as the swarm toughens. From sector 2, two or three new guns turn up
+  a sector instead of about one. Medkits and speed boosts make up less of what drops, and super
+  weapons a little more.
 - **Swarmed, the game, lets you keep power-ups for when you need them.** Super weapons, shields
   and medkits are no longer used the moment you pick them up: they are kept, shown at the bottom
   left, and used with keys of their own. Hold K or X to fire the super weapon; the beam burns

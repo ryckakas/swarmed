@@ -330,10 +330,10 @@ export const ARC_CASTER = {
 
 /**
  * The guns besides the blaster, which drop as power-ups: from level `from`, while a gun is left
- * that is neither held nor drifting on screen, a drop is a gun at `share`, about one a level. A gun
- * taken up, or switched to, is named in the HUD for `nameTime` seconds.
+ * that is neither held nor drifting on screen, a drop is a gun at `share`, two or three a level. A
+ * gun taken up, or switched to, is named in the HUD for `nameTime` seconds.
  */
-export const ARMS = { from: 2, share: 1 / 6, nameTime: 1.5 } as const;
+export const ARMS = { from: 2, share: 1 / 5, nameTime: 1.5 } as const;
 
 /*
  * Every kind of the swarm has a `group`, the most of it that enter together, and a `drop`, what a
@@ -505,14 +505,13 @@ export const BOSS = {
  * Power-ups: drop chances, drift, what each gives and how often each drops.
  *
  * A kill drops one at `dropChance` times its kind's `drop` on level 1, `dropFalloff` of that each
- * level on, never under `dropLeast`: generous on the first levels and scarcer after. A cleared wave
- * drops one for sure on level 1, `clearFalloff` less likely each level on, never under
- * `clearLeast`. `weights` share out what drops, and add up to 1, so each is its kind's share: rapid
- * fire the most, a quarter of all, then heal and weapon, and the barrier, speed and the super
- * weapons the least. Rapid fire's quarter comes on top of the rest: the chances are a third higher
- * than the other kinds alone need, so each of them drops about as often as it would without rapid
- * fire, and from level 4 on more often, where the swarm is hardest. Guns are not weighted: from
- * level 2 a share of drops are guns, before the weights are read (`ARMS`).
+ * level on, never under `dropLeast`: generous on the first levels, about fifteen drops a level
+ * through level 3 for a hero who kills all, so its guns grow as fast as the swarm's ranks toughen
+ * it, and scarcer after. A cleared wave drops one for sure on level 1, `clearFalloff` less likely
+ * each level on, never under `clearLeast`. `weights` share out what drops, and add up to 1, so
+ * each is its kind's share: rapid fire the most, about a quarter of all, and weapon just under it,
+ * then heal, and the shield, the barrier and the super weapons less, and speed the least. Guns are
+ * not weighted: from level 2 a share of drops are guns, before the weights are read (`ARMS`).
  *
  * Heal and shield are not used as they are taken but kept (`STOCK`): a medkit used heals `heal`
  * pips, and a spare shield raised blocks every hit for `shield` seconds. A speed boost lasts
@@ -524,24 +523,24 @@ export const PICKUP = {
     width: 8,
     height: 8,
     speed: 30,
-    dropChance: 0.08,
-    dropFalloff: 0.57,
-    dropLeast: 0.011,
-    clearFalloff: 0.1,
-    clearLeast: 0.47,
+    dropChance: 0.26,
+    dropFalloff: 0.6,
+    dropLeast: 0.022,
+    clearFalloff: 0.05,
+    clearLeast: 0.6,
     heal: 2,
     shield: 6,
     boost: 8,
     maxedPoints: 250,
     weights: {
-        heal: 0.225,
-        weapon: 0.21,
-        shield: 0.075,
-        barrier: 0.06,
-        speed: 0.06,
-        rapid: 0.25,
-        beam: 0.06,
-        rockets: 0.06,
+        heal: 0.15,
+        weapon: 0.25,
+        shield: 0.08,
+        barrier: 0.07,
+        speed: 0.04,
+        rapid: 0.26,
+        beam: 0.075,
+        rockets: 0.075,
     },
 } as const;
 

@@ -21,7 +21,7 @@
  * away the other.
  *
  * Guns drop from level 2 (`gunDrop`): while a gun is left that is neither held nor drifting on
- * screen, about one drop in six is a gun, picked evenly among those, before the weights are read.
+ * screen, one drop in five is a gun, picked evenly among those, before the weights are read.
  * A level with none to drop, or with every gun found, draws nothing for it, so its drops come as
  * they did. Taking a gun not held adds it to the arsenal, never to be lost, and arms it at once
  * (`arm` in `weapons.ts`); taking one already held, as when two of a kind were on screen, raises
