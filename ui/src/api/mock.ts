@@ -570,6 +570,24 @@ function chat(id: number, projectId: number, name: string, sessions: Session[]):
     };
 }
 
+/** A sample task's address: a port from its slot, a base and a step for each, as the core has it. */
+function sampleAddress(slot: number): string {
+    return `http://localhost:${3000 + slot * 100}`;
+}
+
+/**
+ * The slot a new sample task takes: the lowest no task holds, in any repository, so that its
+ * address is small and never another task's. A new task's id is the time, which is no slot.
+ */
+function freeSampleSlot(projects: Project[]): number {
+    const taken = new Set(projects.flatMap((project) => project.tasks.map((one) => one.slot)));
+    let slot = 1;
+    while (taken.has(slot)) {
+        slot += 1;
+    }
+    return slot;
+}
+
 function task(id: number, projectId: number, name: string, sessions: Session[]): Task {
     return {
         id,
@@ -585,8 +603,8 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         archived: false,
         sessions,
         running: sessions.filter((s) => s.status !== "idle").map((s) => s.id),
-        url: `http://localhost:${3000 + id * 100}`,
-        urls: [`http://localhost:${3000 + id * 100}`],
+        url: sampleAddress(id),
+        urls: [sampleAddress(id)],
         has_note: id === 1,
         closed: 0,
         environment: null,
@@ -5144,8 +5162,12 @@ export function createMockApi(): Api {
                 await new Promise((resolve) => setTimeout(resolve, PACE));
             }
             const environment = await environmentIn(environments, projectName, choice);
+            const slot = freeSampleSlot(agent.projects);
             const created: Task = {
                 ...task(Date.now(), project.id, name, []),
+                slot,
+                url: sampleAddress(slot),
+                urls: [sampleAddress(slot)],
                 branch: made,
                 environment,
                 setup: "pending",
