@@ -26,12 +26,12 @@ use swarmed_core::{
     FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Guide, Issue,
     IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
     MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
-    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullListKind, PullUnderReview,
-    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
-    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
-    SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot, Stylesheet,
-    Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges,
-    TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
+    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
+    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
+    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
+    Session, SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot,
+    Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn,
+    TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -1159,6 +1159,28 @@ pub(crate) async fn task_pull_check_summaries(
     name: String,
 ) -> Command<Vec<Check>> {
     Ok(core.task_pull_check_summaries(&project, &name).await?)
+}
+
+/// How sending a task's pull request news to its agent by itself stands, for its card: none
+/// while the setting is off or nothing is kept for the task.
+#[tauri::command(async)]
+pub(crate) fn task_pull_fixes(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Option<PullFixes>> {
+    Ok(core.task_pull_fixes(&project, &name)?)
+}
+
+/// Resumes sending a task's pull request news by itself, paused at the cap, and gives how it
+/// stands then.
+#[tauri::command(async)]
+pub(crate) fn task_pull_resume(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<Option<PullFixes>> {
+    Ok(core.task_pull_resume(&project, &name)?)
 }
 
 /// The issues of a repository that `filter` picks, or why none could be listed.

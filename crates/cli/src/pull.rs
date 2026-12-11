@@ -1,12 +1,14 @@
 //! `swarmed task pull`: a task's pull request and its checks, once or followed, or what its
-//! failed checks reported.
+//! failed checks reported; or sending its news to the agent by itself resumed.
 
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::Args;
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{Check, CheckOutcome, Core, Pull, PullChange, SessionEvent, pull_wait};
+use swarmed_core::{
+    Check, CheckOutcome, Core, Pull, PullChange, PullFixes, PullState, SessionEvent, pull_wait,
+};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 
@@ -52,13 +54,19 @@ pub(crate) struct PullArgs {
     project: String,
     name: String,
     /// Keep following it until Ctrl-C, and print each change: checks failing or all passing,
-    /// a review or a comment from someone else, a conflict, a merge or a close.
+    /// a review or a comment from someone else, a conflict, a merge or a close, and sending
+    /// its news to the agent by itself pausing or resuming.
     #[arg(long)]
     follow: bool,
     /// Print what each failed check reported instead, read now through `gh` from its check
-    /// run: its output, else its annotations. Never kept, and never told to an agent.
+    /// run: its output, else its annotations. What this reads is never kept, and never told to
+    /// an agent.
     #[arg(long, conflicts_with = "follow")]
     summaries: bool,
+    /// Resume sending its news to the agent by itself (`fix_pull_requests`), paused at the
+    /// hourly cap. What came while it was paused is not sent: the next look takes stock.
+    #[arg(long, conflicts_with_all = ["follow", "summaries"])]
+    resume: bool,
 }
 
 /// Prints a task's pull request and its checks, once, or follows it.
@@ -68,14 +76,62 @@ pub(crate) async fn run(core: &Core, args: &PullArgs) -> Result<()> {
         name,
         follow,
         summaries,
+        resume,
     } = args;
     if *follow {
         self::follow(core, project, name).await
     } else if *summaries {
         self::summaries(core, project, name).await
+    } else if *resume {
+        self::resume(core, project, name)
     } else {
         show(core, project, name).await
     }
+}
+
+/// Resumes sending a task's pull request news to its agent by itself, if it paused at the cap,
+/// and says what it did.
+fn resume(core: &Core, project: &str, name: &str) -> Result<()> {
+    let before = core.task_pull_fixes(project, name)?;
+    if before.as_ref().is_some_and(|fixes| fixes.paused) {
+        core.task_pull_resume(project, name)?;
+        say(
+            "resumed: its news goes to the agent unasked again, from what comes next; what came \
+             while it was paused is not sent",
+        );
+    } else if core.settings()?.fix_pull_requests {
+        say("not paused: nothing to resume");
+    } else {
+        say("sending pull request news by itself is off (`fix_pull_requests`): nothing to resume");
+    }
+    Ok(())
+}
+
+/// How many times, as people say it: `once`, `twice`, `3 times`.
+fn times(count: u32) -> String {
+    match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        _ => format!("{count} times"),
+    }
+}
+
+/// The line saying that sending a task's news to its agent by itself paused, and how to
+/// resume it; none while it is not paused.
+fn paused_line(fixes: &PullFixes, project: &str, name: &str) -> Option<String> {
+    if !fixes.paused {
+        return None;
+    }
+    let within = if fixes.sent_last_hour >= fixes.per_hour {
+        "in the last hour"
+    } else {
+        "in an hour"
+    };
+    Some(format!(
+        "paused: its news went to the agent unasked {} {within}, the most it may; \
+         `swarmed task pull {project} {name} --resume` resumes it",
+        times(fixes.per_hour)
+    ))
 }
 
 /// Prints the failed checks of a task's pull request, each with what it reported where that
@@ -100,11 +156,19 @@ fn summary_line(check: &Check) -> String {
     }
 }
 
-/// Prints a task's pull request and its checks, once.
+/// Prints a task's pull request and its checks, once, and a line if sending its news to the
+/// agent by itself paused.
 async fn show(core: &Core, project: &str, name: &str) -> Result<()> {
-    match core.task_pull(project, name).await? {
-        Some(pull) => print(&pull),
-        None => say("no pull request"),
+    let Some(pull) = core.task_pull(project, name).await? else {
+        say("no pull request");
+        return Ok(());
+    };
+    print(&pull);
+    let fixes = core.task_pull_fixes(project, name)?;
+    let open = pull.state == PullState::Open;
+    let paused = fixes.and_then(|fixes| paused_line(&fixes, project, name));
+    if let Some(line) = paused.filter(|_| open) {
+        say(&printable(&line));
     }
     Ok(())
 }
@@ -206,13 +270,41 @@ pub(crate) fn changed(number: u64, change: &PullChange) -> String {
         PullChange::Conflicts => "conflicts with its base".to_string(),
         PullChange::Merged => "merged".to_string(),
         PullChange::Closed => "closed".to_string(),
+        PullChange::FixesPaused { per_hour } => format!(
+            "its news went to the agent unasked {} in an hour: paused until resumed \
+             (`swarmed task pull --resume`)",
+            times(*per_hour)
+        ),
+        PullChange::FixesResumed => "its news goes to the agent unasked again".to_string(),
     };
     format!("pull request #{number}: {what}")
 }
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
+
     use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: PullArgs,
+    }
+
+    /// `swarmed task pull` with `words` after it, as read, or `None` if it is refused.
+    fn pull(words: &[&str]) -> Option<PullArgs> {
+        let words = ["pull"].iter().chain(words);
+        Cli::try_parse_from(words).ok().map(|cli| cli.args)
+    }
+
+    #[test]
+    fn resuming_is_asked_alone() {
+        let args = pull(&["demo", "one", "--resume"]).expect("parses");
+        assert!(args.resume && !args.follow && !args.summaries);
+        assert!(pull(&["demo", "one", "--resume", "--follow"]).is_none());
+        assert!(pull(&["demo", "one", "--resume", "--summaries"]).is_none());
+    }
 
     #[test]
     fn a_change_is_one_line_that_names_who_and_which() {
@@ -227,6 +319,48 @@ mod tests {
             "pull request #7: comment from alice"
         );
         assert_eq!(changed(7, &PullChange::Merged), "pull request #7: merged");
+    }
+
+    #[test]
+    fn sending_by_itself_pausing_and_resuming_is_one_line_each() {
+        assert_eq!(
+            changed(142, &PullChange::FixesPaused { per_hour: 3 }),
+            "pull request #142: its news went to the agent unasked 3 times in an hour: paused \
+             until resumed (`swarmed task pull --resume`)"
+        );
+        assert_eq!(
+            changed(142, &PullChange::FixesResumed),
+            "pull request #142: its news goes to the agent unasked again"
+        );
+    }
+
+    #[test]
+    fn a_pause_says_how_often_it_sent_and_how_to_resume() {
+        let mut fixes = PullFixes {
+            paused: false,
+            per_hour: 3,
+            sent_last_hour: 3,
+            last_sent_at: Some(1_700_000_000),
+        };
+        assert_eq!(paused_line(&fixes, "demo", "one"), None);
+        fixes.paused = true;
+        assert_eq!(
+            paused_line(&fixes, "demo", "one").as_deref(),
+            Some(
+                "paused: its news went to the agent unasked 3 times in the last hour, the most it \
+                 may; `swarmed task pull demo one --resume` resumes it"
+            )
+        );
+        // An hour on, it stays paused until resumed, having sent as many in an hour then.
+        fixes.sent_last_hour = 0;
+        fixes.per_hour = 1;
+        assert_eq!(
+            paused_line(&fixes, "demo", "one").as_deref(),
+            Some(
+                "paused: its news went to the agent unasked once in an hour, the most it may; \
+                 `swarmed task pull demo one --resume` resumes it"
+            )
+        );
     }
 
     #[test]
