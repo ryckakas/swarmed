@@ -419,7 +419,7 @@ describe("connect", () => {
     it("keeps delivering events after an earlier connection is cleaned up", async () => {
         const api = createMockApi();
         const disconnectFirst = connect(api);
-        connect(api);
+        const disconnectSecond = connect(api);
         disconnectFirst();
         await useStore.getState().open(api, 1);
         // Let the first connection's cleanup, which waits on a promise, run.
@@ -430,6 +430,7 @@ describe("connect", () => {
 
         // The answer and the tool's result, each delivered once.
         expect(useStore.getState().events[1]).toHaveLength(before + 2);
+        disconnectSecond();
     });
 });
 
@@ -2542,27 +2543,42 @@ describe("a session in a window of its own, from the main window", () => {
         expect(useStore.getState().drafts[4]).toEqual(draft);
     });
 
-    it("is not windowed when its window cannot open, and keeps its draft", async () => {
+    it("is back on screen here with its draft when its window cannot open", async () => {
         const api = createMockApi();
         vi.spyOn(api, "sessionWindowOpen").mockRejectedValue("no window");
         await split(api);
         await useStore.getState().popOut(api, 4);
-        expect(useStore.getState().windowed).toEqual([]);
+        expect(centre()).toEqual({ panes: [4], selectedSessionId: 4, windowed: [] });
         expect(useStore.getState().drafts[4]).toEqual(draft);
         expect(useStore.getState().problem).toContain("no window");
     });
 
     it("has its window brought forward when chosen, and never enters a pane", async () => {
         const api = createMockApi();
-        const opened = vi.spyOn(api, "sessionWindowOpen").mockResolvedValue(false);
+        vi.spyOn(api, "sessionWindowOpen").mockResolvedValue(true);
+        const forward = vi.spyOn(api, "sessionWindowForward").mockResolvedValue(true);
+        await split(api);
+        await useStore.getState().popOut(api, 4);
+        await useStore.getState().open(api, 4);
+        await useStore.getState().openBeside(api, 4);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(forward).toHaveBeenCalledTimes(2);
+        expect(forward).toHaveBeenCalledWith(4);
+        expect(centre()).toEqual({ panes: [3], selectedSessionId: 3, windowed: [4] });
+    });
+
+    it("opens in a pane when chosen if its window went unheard, and opens no window", async () => {
+        const api = createMockApi();
+        const opened = vi.spyOn(api, "sessionWindowOpen").mockResolvedValue(true);
+        vi.spyOn(api, "sessionWindowForward").mockResolvedValue(false);
         await split(api);
         await useStore.getState().popOut(api, 4);
         opened.mockClear();
         await useStore.getState().open(api, 4);
-        await useStore.getState().openBeside(api, 4);
-        expect(opened).toHaveBeenCalledTimes(2);
-        expect(opened).toHaveBeenCalledWith(4, null);
-        expect(centre()).toEqual({ panes: [3], selectedSessionId: 3, windowed: [4] });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(opened).not.toHaveBeenCalled();
+        // Opened plainly: in the focused pane's place.
+        expect(centre()).toEqual({ panes: [4], selectedSessionId: 4, windowed: [] });
     });
 
     it("is never placed beside the session of an agent that asked", async () => {
@@ -2589,8 +2605,11 @@ describe("a session in a window of its own, from the main window", () => {
             },
         };
         const disconnect = connect(api);
+        // Popped out while the windows there are read: both are kept.
+        useStore.setState({ windowed: [2] });
         await split(api);
-        expect(useStore.getState().windowed).toEqual([8]);
+        expect(useStore.getState().windowed).toEqual([2, 8]);
+        useStore.setState({ windowed: [8] });
         await useStore.getState().popOut(api, 4);
         closed({ session: 8, open: false });
         closed({ session: 4, open: true });
@@ -2598,6 +2617,41 @@ describe("a session in a window of its own, from the main window", () => {
         expect(centre()).toEqual({ panes: [4], selectedSessionId: 4, windowed: [] });
         expect(useStore.getState().drafts[4]).toEqual(back);
         disconnect();
+    });
+
+    it("has its window closed by this one when its task is removed here", async () => {
+        const base = createMockApi();
+        const api: Api = {
+            ...base,
+            sessionWindowOpen: async () => true,
+            sessionWindowDock: vi.fn(async () => {}),
+        };
+        const disconnect = connect(api);
+        await split(api);
+        await useStore.getState().popOut(api, 4);
+        const { projects } = useStore.getState();
+        const session = findSession(projects, 4);
+        const home = session && findSessionHome(projects, session);
+        const project = home?.project.name ?? "";
+        const task = home?.task.name ?? "";
+        // As the removal dialog does: leave, remove, forget, read the tree again.
+        useStore.getState().leaveForRemoval({ project, task });
+        await api.taskRemove(project, task, true);
+        useStore.getState().forgetTasks([home?.task.id ?? -1]);
+        expect(api.sessionWindowDock).not.toHaveBeenCalled();
+        await useStore.getState().refresh(api);
+        expect(api.sessionWindowDock).toHaveBeenCalledWith(4, null, false);
+        expect(useStore.getState().windowed).toEqual([]);
+        disconnect();
+    });
+
+    it("tells the sessions' own windows of what it saves", async () => {
+        const api = createMockApi();
+        const told = vi.spyOn(api, "configurationSaved");
+        await useStore.getState().saveStylesheet(api, "body { color: red; }");
+        await useStore.getState().acceptStylesheet(api, "body { color: blue; }");
+        await useStore.getState().changeSettings(api, { text_scale: 110 });
+        expect(told).toHaveBeenCalledTimes(3);
     });
 });
 
@@ -2610,7 +2664,8 @@ describe("a session's own window", () => {
         const heard: {
             event: (event: SessionEvent) => void;
             closeAsked: () => void;
-        } = { event: () => {}, closeAsked: () => {} };
+            saved: () => void;
+        } = { event: () => {}, closeAsked: () => {}, saved: () => {} };
         const api: Api = {
             ...base,
             sessionWindowDraft: vi.fn(async () => draft),
@@ -2622,6 +2677,10 @@ describe("a session's own window", () => {
             },
             onWindowCloseAsked: async (listener) => {
                 heard.closeAsked = listener;
+                return () => {};
+            },
+            onConfigurationSaved: async (listener) => {
+                heard.saved = listener;
                 return () => {};
             },
         };
@@ -2733,6 +2792,17 @@ describe("a session's own window", () => {
         expect(useStore.getState().panes).toEqual([]);
         expect(window.api.sessionWindowDock).toHaveBeenCalledWith(4, null, false);
         window.disconnect();
+    });
+
+    it("reads the configuration again when the main window saved it", async () => {
+        const { api, heard, disconnect } = windowFor(4);
+        await useStore.getState().refresh(api);
+        const settings = vi.spyOn(api, "settings");
+        const stylesheet = vi.spyOn(api, "stylesheet");
+        heard.saved();
+        expect(settings).toHaveBeenCalledTimes(1);
+        expect(stylesheet).toHaveBeenCalledTimes(1);
+        disconnect();
     });
 
     it("does not close when another session goes", async () => {

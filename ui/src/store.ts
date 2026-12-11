@@ -1850,10 +1850,27 @@ function shownElsewhere(api: Api, state: State, sessionId: number): boolean {
         return true;
     }
     if (windowOf === null && windowed.includes(sessionId)) {
-        api.sessionWindowOpen(sessionId, null).catch(report);
+        void windowForward(api, sessionId);
         return true;
     }
     return false;
+}
+
+/**
+ * Brings session `sessionId`'s own window forward. One that is no longer there, gone before the
+ * main window heard of it, is never opened again from here: the session opens in a pane.
+ */
+async function windowForward(api: Api, sessionId: number) {
+    try {
+        if (await api.sessionWindowForward(sessionId)) {
+            return;
+        }
+    } catch (error) {
+        useStore.getState().report(error);
+        return;
+    }
+    useStore.setState((state) => ({ windowed: windowClosed(state.windowed, sessionId) }));
+    await useStore.getState().open(api, sessionId);
 }
 
 /**
@@ -1877,7 +1894,7 @@ function poppedOutHere(state: State, sessionId: number): Partial<State> {
 /**
  * Pops session `sessionId` out as `popOut` says, its draft handed over to its window. Its draft
  * stays here if its window was there already, which takes none; if the window cannot open, the
- * session is no longer windowed, its draft is back in its box and the reason is said.
+ * session is back on screen here with its draft in its box, and the reason is said.
  */
 async function poppedOutOf(api: Api, sessionId: number) {
     const before = useStore.getState();
@@ -1896,8 +1913,33 @@ async function poppedOutOf(api: Api, sessionId: number) {
         if (draft !== null) {
             useStore.getState().putDraftBack(sessionId, draft);
         }
+        await useStore.getState().open(api, sessionId);
         useStore.getState().report(error);
     }
+}
+
+/**
+ * Closes the own windows of the windowed sessions the tree read now no longer has: closed,
+ * deleted, or their task or repository removed or put away here, which the core tells no other
+ * window of this process. Each is no longer windowed, and nothing of it is handed back.
+ */
+function windowsOfGone(api: Api, state: State) {
+    const gone = state.windowed.filter((id) => !findSession(state.projects, id));
+    if (gone.length === 0) {
+        return;
+    }
+    useStore.setState({ windowed: state.windowed.filter((id) => !gone.includes(id)) });
+    for (const id of gone) {
+        api.sessionWindowDock(id, null, false).catch(state.report);
+    }
+}
+
+/**
+ * Tells the sessions' own windows that this one saved the configuration, so that they read it
+ * again: the core publishes nothing for a save of its own process's.
+ */
+function toldWindows(api: Api) {
+    api.configurationSaved().catch(() => {});
 }
 
 /**
@@ -2092,12 +2134,16 @@ export const useStore = create<State>((set, get) => ({
             // Shown at once; the app only has to remember it.
             set({ settings });
             await api.setSettings(settings);
+            toldWindows(api);
         }),
     terminalConfig: null,
     saveTerminalConfig: (api, text) =>
         kept(
             () => api.terminalConfigSave(text),
-            (terminalConfig) => set({ terminalConfig }),
+            (terminalConfig) => {
+                set({ terminalConfig });
+                toldWindows(api);
+            },
         ),
     saveBranchPrefix: (api, prefix) =>
         kept(
@@ -2107,33 +2153,43 @@ export const useStore = create<State>((set, get) => ({
                 // Read back: the core keeps it without the slashes at its ends.
                 return api.settings();
             },
-            (settings) => set({ settings }),
+            (settings) => {
+                set({ settings });
+                toldWindows(api);
+            },
         ),
     customLayout: null,
     saveCustomLayout: (api, text) =>
         kept(
             () => api.customLayoutSave(text),
-            (customLayout) => set({ customLayout }),
+            (customLayout) => {
+                set({ customLayout });
+                toldWindows(api);
+            },
         ),
     stylesheet: null,
     saveStylesheet: (api, text) =>
         kept(
             () => takeStylesheet(() => api.stylesheetSave(text)),
-            () => {},
+            () => toldWindows(api),
         ),
     acceptStylesheet: (api, text) =>
         kept(
             () => takeStylesheet(() => api.stylesheetAccept(text)),
-            () => {},
+            () => toldWindows(api),
         ),
     useStylesheet: (api, on) =>
         reporting(async () => {
             await get().changeSettings(api, { user_stylesheet: on });
             // At once, not at the core's next look at the settings file.
             await takeStylesheet(() => api.stylesheet());
+            toldWindows(api);
         }),
     leaveStylesheetOut: (api, leftOut) =>
-        reporting(() => takeStylesheet(() => api.stylesheetLeftOut(leftOut))),
+        reporting(async () => {
+            await takeStylesheet(() => api.stylesheetLeftOut(leftOut));
+            toldWindows(api);
+        }),
     stylesheetAside: NOTHING_PUT_ASIDE,
     putStylesheetAside: (aside) =>
         set((state) => ({ stylesheetAside: { ...state.stylesheetAside, ...aside } })),
@@ -2891,14 +2947,23 @@ function readIfSeen(api: Api) {
 export function connect(api: Api): () => void {
     const stop = connected(api);
     void reporting(async () => {
-        const windowed = await api.sessionWindows();
-        useStore.setState({ windowed });
+        const read = await api.sessionWindows();
+        // Along with any popped out while this was read.
+        useStore.setState((state) => ({
+            windowed: [...state.windowed, ...read.filter((id) => !state.windowed.includes(id))],
+        }));
     });
     const subscriptions = [
         api.onMenu(menuChosen),
         api.onSessionWindowClosed((closed) => void windowWent(api, closed)),
     ];
+    const unwatch = useStore.subscribe((state, before) => {
+        if (state.projects !== before.projects && state.load === "ready") {
+            windowsOfGone(api, state);
+        }
+    });
     return () => {
+        unwatch();
         stop();
         unsubscribed(subscriptions);
     };
@@ -2924,6 +2989,8 @@ export function connectWindow(api: Api, sessionId: number): () => void {
         api.sessionWindowDock(sessionId, draft, false).catch(useStore.getState().report);
     const subscriptions = [
         api.onWindowCloseAsked(() => void docked(useStore.getState().drafts[sessionId] ?? null)),
+        // What the main window saved: read as it reads what it saved, never the files as they are.
+        api.onConfigurationSaved(() => readConfiguration(api)),
     ];
     const unwatch = useStore.subscribe((state, before) => {
         if (before.panes.includes(sessionId) && !state.panes.includes(sessionId)) {

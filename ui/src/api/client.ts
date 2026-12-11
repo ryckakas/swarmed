@@ -997,6 +997,11 @@ export interface Api {
      * Whether a window was opened, and so took the draft.
      */
     sessionWindowOpen(id: number, draft: Draft | null): Promise<boolean>;
+    /**
+     * Brings session `id`'s own window forward, if it has one; it never opens one. Whether it
+     * had one.
+     */
+    sessionWindowForward(id: number): Promise<boolean>;
     /** Takes the draft handed over for session `id`, once; `null` when there is none. */
     sessionWindowDraft(id: number): Promise<Draft | null>;
     /**
@@ -1015,4 +1020,11 @@ export interface Api {
     onSessionWindowClosed(listener: (closed: WindowClosed) => void): Promise<Unsubscribe>;
     /** Calls `listener` in a session's own window when the user asked to close it. */
     onWindowCloseAsked(listener: () => void): Promise<Unsubscribe>;
+    /**
+     * Tells every window that this one saved the configuration (settings, layout, stylesheet,
+     * terminal), which the core says nothing of to its own process's windows.
+     */
+    configurationSaved(): Promise<void>;
+    /** Calls `listener` when a window saved the configuration (`configurationSaved`). */
+    onConfigurationSaved(listener: () => void): Promise<Unsubscribe>;
 }

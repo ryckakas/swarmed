@@ -1,6 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -446,6 +446,7 @@ export const tauriApi: Api = {
     onEventsLagged: (listener) => listen("session-events-lagged", () => listener()),
     onMenu: (listener) => listenHere<string>("menu", listener),
     sessionWindowOpen: (id, draft) => invoke<boolean>("session_window_open", { id, draft }),
+    sessionWindowForward: (id) => invoke<boolean>("session_window_forward", { id }),
     sessionWindowDraft: (id) => invoke<Draft | null>("session_window_draft", { id }),
     sessionWindowDock: (id, draft, open) => invoke("session_window_dock", { id, draft, open }),
     sessionShow: (id) => invoke("session_show", { id }),
@@ -453,6 +454,8 @@ export const tauriApi: Api = {
     onSessionWindowClosed: (listener) =>
         listenHere<WindowClosed>("session-window-closed", listener),
     onWindowCloseAsked: (listener) => listenHere<null>("window-close-asked", () => listener()),
+    configurationSaved: () => emit("configuration-saved"),
+    onConfigurationSaved: (listener) => listen("configuration-saved", () => listener()),
 };
 
 /**

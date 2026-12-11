@@ -2997,9 +2997,12 @@ fn a_session_pops_out_into_a_window_of_its_own_and_docks_back() {
     assert_eq!(app.ok("session_window_open", opening), json!(true));
     assert!(app.window.get_webview_window("session-7").is_some());
     assert_eq!(app.ok("session_windows", json!({})), json!([7]));
-    // A second time, the window there is brought forward, and takes nothing.
+    // A second time, the window there is brought forward, and takes nothing; nor does a call
+    // that brings no draft take away the one waiting.
     let again = json!({ "id": 7, "draft": { "text": "other" } });
     assert_eq!(app.ok("session_window_open", again), json!(false));
+    let bare = json!({ "id": 7, "draft": null });
+    assert_eq!(app.ok("session_window_open", bare), json!(false));
     assert_eq!(app.ok("session_window_draft", json!({ "id": 7 })), draft);
     assert_eq!(
         app.ok("session_window_draft", json!({ "id": 7 })),
@@ -3010,13 +3013,50 @@ fn a_session_pops_out_into_a_window_of_its_own_and_docks_back() {
     let docking = json!({ "id": 7, "draft": back.clone(), "open": true });
     assert_eq!(app.ok("session_window_dock", docking), json!(null));
     assert_eq!(app.ok("session_window_draft", json!({ "id": 7 })), back);
-    // Docking a session that went hands nothing back.
-    let gone = json!({ "id": 8, "draft": null, "open": false });
-    assert_eq!(app.ok("session_window_dock", gone), json!(null));
+    // A session with no window, as one docked already, docks no second time: nothing is
+    // handed back, and nothing waits to open.
+    let none = json!({ "id": 8, "draft": { "text": "twice" }, "open": true });
+    assert_eq!(app.ok("session_window_dock", none), json!(null));
     assert_eq!(
         app.ok("session_window_draft", json!({ "id": 8 })),
         json!(null)
     );
+}
+
+/// Bringing a session's window forward never opens one: the main window opens the session itself.
+#[test]
+fn a_sessions_window_is_brought_forward_and_never_opened_so() {
+    let app = app();
+    let forward = |id: i64| app.ok("session_window_forward", json!({ "id": id }));
+    assert_eq!(forward(7), json!(false));
+    assert!(app.window.get_webview_window("session-7").is_none());
+    app.ok("session_window_open", json!({ "id": 7, "draft": null }));
+    assert_eq!(forward(7), json!(true));
+}
+
+/// A window of no session is refused: it would show the whole app.
+#[test]
+fn no_window_opens_for_a_session_of_no_number() {
+    let app = app();
+    for id in [0, -5] {
+        let refused = app.invoke("session_window_open", json!({ "id": id, "draft": null }));
+        assert!(refused.is_err(), "{id}");
+    }
+    assert_eq!(app.ok("session_windows", json!({})), json!([]));
+}
+
+/// Settings saved with a theme reach the sessions' own windows' title bars.
+#[test]
+fn a_theme_saved_reaches_the_session_windows() {
+    let app = app();
+    app.ok("session_window_open", json!({ "id": 7, "draft": null }));
+    let mut settings = app.ok("settings", json!({}));
+    settings["theme"] = json!("dark");
+    assert_eq!(
+        app.ok("set_settings", json!({ "settings": settings })),
+        json!(null)
+    );
+    assert_eq!(app.ok("settings", json!({}))["theme"], "dark");
 }
 
 /// A session window shows another session where it is, as a clicked notice would.

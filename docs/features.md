@@ -85,9 +85,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   sidebar, a notice or a shortcut brings its window forward. "Dock back" in its header puts it
   back into the main window's focused pane, its unsent message with it; closing the window hands
   that back too. Closing it ends nothing: its agent and terminal go on. The window closes by
-  itself once its session is closed or deleted. In it, the shortcuts of a session work (Allow,
-  Deny, the terminal, rename, close); the others belong to the main window. Windows do not come
-  back after a restart.
+  itself once its session is closed or deleted, or its task or repository removed. Its title
+  bar follows the app's theme. In it, the shortcuts of a session work (Allow, Deny, the
+  terminal, rename, close); the others belong to the main window. Windows do not come back
+  after a restart.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,

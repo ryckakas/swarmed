@@ -312,8 +312,9 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::browser_text, commands::browser_go, commands::browser_tab_new,
         commands::browser_tab_close, commands::browser_dialog, commands::browser_console,
         commands::browser_pick, commands::browser_pick_end, commands::session_elements,
-        commands::session_window_open, commands::session_window_draft,
-        commands::session_window_dock, commands::session_show, commands::session_windows,
+        commands::session_window_open, commands::session_window_forward,
+        commands::session_window_draft, commands::session_window_dock, commands::session_show,
+        commands::session_windows,
     ])
 }
 

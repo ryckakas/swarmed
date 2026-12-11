@@ -9,12 +9,15 @@ import type { Api } from "./client";
 type WindowsApi = Pick<
     Api,
     | "sessionWindowOpen"
+    | "sessionWindowForward"
     | "sessionWindowDraft"
     | "sessionWindowDock"
     | "sessionShow"
     | "sessionWindows"
     | "onSessionWindowClosed"
     | "onWindowCloseAsked"
+    | "configurationSaved"
+    | "onConfigurationSaved"
 >;
 
 /** The window calls of the sample: a tab for each session popped out. */
@@ -34,6 +37,11 @@ export function windowsApi(): WindowsApi {
             // The tab has memory of its own: the draft stays where it was typed.
             return false;
         },
+        sessionWindowForward: async (id) => {
+            const tab = tabs.get(id);
+            tab?.focus();
+            return tab !== undefined && !tab.closed;
+        },
         sessionWindowDraft: async () => null,
         sessionWindowDock: async () => {
             window.close();
@@ -42,5 +50,8 @@ export function windowsApi(): WindowsApi {
         sessionWindows: async () => [],
         onSessionWindowClosed: async () => () => undefined,
         onWindowCloseAsked: async () => () => undefined,
+        // Each tab has its own sample configuration: nothing to tell the others.
+        configurationSaved: async () => undefined,
+        onConfigurationSaved: async () => () => undefined,
     };
 }
