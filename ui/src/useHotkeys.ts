@@ -49,9 +49,27 @@ function current() {
     return session && home ? { session, ...home } : null;
 }
 
+/**
+ * Opens the session `by` steps from the focused one in the sidebar's order, passing over those
+ * the other panes show: they are on screen already.
+ */
 function step(by: number) {
-    const { projects, selectedSessionId, snoozeNow } = useStore.getState();
-    openSession(stepThrough(sessionIds(projects, snoozeNow), selectedSessionId, by));
+    const { projects, selectedSessionId, snoozeNow, panes } = useStore.getState();
+    const others = panes.filter((id) => id !== selectedSessionId);
+    const ids = sessionIds(projects, snoozeNow).filter((id) => !others.includes(id));
+    openSession(stepThrough(ids, selectedSessionId, by));
+}
+
+/**
+ * The first session after the focused one in the sidebar's order, going round, that is not on
+ * screen: what ⌘\\ puts beside it.
+ */
+function nextOffScreen(): number | null {
+    const { projects, selectedSessionId, snoozeNow, panes } = useStore.getState();
+    const ids = sessionIds(projects, snoozeNow);
+    const at = selectedSessionId === null ? -1 : ids.indexOf(selectedSessionId);
+    const after = [...ids.slice(at + 1), ...ids.slice(0, at + 1)];
+    return after.find((id) => !panes.includes(id)) ?? null;
 }
 
 /** Opens the next session that needs the user or holds an unread answer; a snoozed one waits. */
@@ -122,12 +140,15 @@ function openTask(where: "editor" | "browser") {
 
 function focusMessage() {
     const store = useStore.getState();
-    if (store.terminalOpen) {
-        store.toggleTerminal();
+    const id = store.selectedSessionId;
+    if (id !== null && store.terminalsOpen.includes(id)) {
+        store.toggleTerminal(id);
     }
-    // After the message box is back on screen, if the terminal had its place.
+    // After the message box is back on screen, if the terminal had its place: the focused
+    // pane's, where several sessions are on screen.
+    const pane = id === null ? "" : `[data-session="${id}"] `;
     requestAnimationFrame(() => {
-        document.querySelector<HTMLTextAreaElement>(".composer-box textarea")?.focus();
+        document.querySelector<HTMLTextAreaElement>(`${pane}.composer-box textarea`)?.focus();
     });
 }
 
@@ -190,9 +211,18 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askToClose(open.session.id);
         }
     },
-    "rename-session": () => current() && useStore.getState().askToRename(),
+    "rename-session": () => {
+        const open = current();
+        if (open) {
+            useStore.getState().askToRename(open.session.id);
+        }
+    },
     "previous-session": () => step(-1),
     "next-session": () => step(1),
+    split: () => void useStore.getState().toggleSplit(api, nextOffScreen()),
+    "arrange-panes": () => useStore.getState().nextArrangement(),
+    "previous-pane": () => useStore.getState().stepPane(-1),
+    "next-pane": () => useStore.getState().stepPane(1),
     "next-waiting": nextWaiting,
     "move-up": () => void moveFocusedRow(-1),
     "move-down": () => void moveFocusedRow(1),
@@ -202,7 +232,12 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     search: () => useStore.getState().showSearch(!useStore.getState().searchOpen),
     inbox: () => useStore.getState().showInbox(!useStore.getState().inboxOpen),
     "focus-message": focusMessage,
-    "toggle-terminal": () => current() && useStore.getState().toggleTerminal(),
+    "toggle-terminal": () => {
+        const open = current();
+        if (open) {
+            useStore.getState().toggleTerminal(open.session.id);
+        }
+    },
     "toggle-plan": togglePlan,
     allow: () => answer(true),
     deny: () => answer(false),

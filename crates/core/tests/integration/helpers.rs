@@ -566,6 +566,39 @@ async fn a_helper_has_no_role() {
     assert!(refusal.contains("has no role"), "{refusal}");
 }
 
+#[tokio::test]
+async fn a_helper_started_beside_is_shown_beside_its_parent_and_never_stored() {
+    let fx = fixture();
+    let (core, _) = helping(&fx, "sleep 30").await;
+    let mut bus = core.subscribe();
+    let parent = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    let arguments = json!({ "prompt": "Read it", "interactive": true, "beside": true });
+    let started = ask(&core, parent.id, "spawn_session", arguments).await;
+    assert_eq!(started["ok"], true, "{started}");
+    let sessions = core.sessions("demo", "one").expect("lists");
+    let helper = sessions.into_iter().find(|session| session.interactive);
+    let helper = helper.expect("a helper");
+    let heard = heard_of(&mut bus, parent.id, |event| {
+        matches!(event, AgentEvent::Beside { .. })
+    });
+    let heard = heard.await;
+    assert_eq!(
+        heard.event,
+        AgentEvent::Beside {
+            session_id: helper.id
+        }
+    );
+    for id in [parent.id, helper.id] {
+        let kept = core.session_events(id).expect("reads");
+        let stored = kept
+            .iter()
+            .any(|event| matches!(event, AgentEvent::Beside { .. }));
+        assert!(!stored, "stored in {id}");
+    }
+}
+
 /// Whether `done` comes true within `limit`, looked at five times a second.
 async fn until(limit: Duration, done: impl Fn() -> bool) -> bool {
     let end = tokio::time::Instant::now() + limit;

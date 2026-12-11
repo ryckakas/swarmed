@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Split view: up to four sessions on screen at once.** ⌥-click a session in the sidebar to
+  open it beside the one you are in, and arrange them side by side, stacked or in a grid from
+  the first pane's header or with ⌘⇧\\. ⌘\\ goes back to one session and out again, ⌘⇧[ and
+  ⌘⇧] move between them, and the task panel and the shortcuts follow the one you are in. An
+  agent can open a session it starts beside its own.
+
 ### Changed
 
 - **Swarmed, the game, lets you keep power-ups for when you need them.** Super weapons, shields

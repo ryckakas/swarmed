@@ -250,7 +250,10 @@ function tied(
         .then((opened) => {
             terminal.write(redrawn(opened, early));
             shown = opened;
-            terminal.focus();
+            // In the focused pane only: one shown beside it by itself never takes the keyboard.
+            if (useStore.getState().selectedSessionId === line.sessionId) {
+                terminal.focus();
+            }
             if (endedEarly(opened, early)) {
                 line.gone();
             }

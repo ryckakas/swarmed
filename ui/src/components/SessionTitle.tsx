@@ -10,11 +10,14 @@ export function SessionTitle({ session }: { session: Session }) {
     const words = useWords();
     const rename = useStore((state) => state.rename);
     const [draft, setDraft] = useState<string | null>(null);
-    // A rename asked for elsewhere, by its shortcut, starts the same edit as the button here.
-    const asked = useStore((state) => state.renameAsked);
+    // A rename asked for elsewhere, by its shortcut, starts the same edit as the button here:
+    // for this session only, though others may be on screen beside it.
+    const asked = useStore((state) =>
+        state.renameAsked?.sessionId === session.id ? state.renameAsked.count : null,
+    );
     const seen = useRef(asked);
     useEffect(() => {
-        if (asked !== seen.current) {
+        if (asked !== null && asked !== seen.current) {
             seen.current = asked;
             setDraft(session.title);
         }

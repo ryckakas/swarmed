@@ -55,6 +55,17 @@ import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
+import {
+    type Arrangement,
+    nextArrangement as arrangementAfter,
+    arrangementOf,
+    besideCaller,
+    besideFocused,
+    opened,
+    paneStepped,
+    splitToggled,
+    withoutSessions,
+} from "./panes";
 import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
@@ -126,7 +137,20 @@ interface State {
     projects: Project[];
     /** `loading` until the first read finished; an error message if it failed. */
     load: "loading" | "ready" | { error: string };
+    /**
+     * The session that has the focus: what acts on "the open session" (shortcuts, the task
+     * panel, the Browser pane, Allow and Deny) acts on it. Always one of `panes`, and `null`
+     * exactly when `panes` is empty.
+     */
     selectedSessionId: number | null;
+    /**
+     * The sessions on screen in the centre, in order, `MOST_PANES` at most, each in one pane
+     * only: one alone, or several side by side (`panes.ts`). Empty whenever the centre shows
+     * something else, such as the new-task view or pull requests. In memory only.
+     */
+    panes: number[];
+    /** How several panes are arranged, the user's choice, kept on this machine. */
+    arrangement: Arrangement;
     /** The repository preselected on the new-task screen, shown when no session is selected. */
     draftProject: string | null;
     /**
@@ -290,7 +314,11 @@ interface State {
      * window has heard; which are at work is `working` in `subagents.ts`.
      */
     subAgents: Record<number, SubAgent[]>;
-    /** The sub-agent whose own conversation is on screen in place of its session's, if any. */
+    /**
+     * The sub-agent whose own conversation is on screen in place of its session's, if any. One
+     * for the whole window, not one per pane: opening a sub-agent in one pane closes the one
+     * shown in another.
+     */
     subView: { sessionId: number; id: string } | null;
     /** Shows what a sub-agent of a session says and does, in place of the session itself. */
     openSub(api: Api, sessionId: number, id: string): Promise<void>;
@@ -363,8 +391,43 @@ interface State {
     usageDismissed: Dismissed | null;
     dismissUsage(dismissed: Dismissed): void;
     refresh(api: Api): Promise<void>;
-    /** Selects a session and loads its transcript if it has not been opened yet. */
+    /**
+     * Focuses a session and loads its transcript if it has not been opened yet: one already in
+     * a pane keeps its place, any other takes the focused pane's.
+     */
     open(api: Api, sessionId: number): Promise<void>;
+    /**
+     * Opens a session beside the focused one, after it, and focuses it: in its place when
+     * there is no room, and as `open` does when nothing is on screen.
+     */
+    openBeside(api: Api, sessionId: number): Promise<void>;
+    /** Gives the focus to the pane of session `sessionId`, if it is in one. */
+    focusPane(sessionId: number): void;
+    /**
+     * Turns split view over: several panes become the focused one alone, and one gets session
+     * `next` beside it, with the focus left where it was. `null` changes nothing.
+     */
+    toggleSplit(api: Api, next: number | null): Promise<void>;
+    /** Arranges the panes as `arrangement`, and remembers it on this machine. */
+    arrange(arrangement: Arrangement): void;
+    /**
+     * Arranges the panes the next way (`nextArrangement` in `panes.ts`), while the centre is
+     * split. With one pane or none it changes nothing: the arrangement kept is the one the user
+     * last saw.
+     */
+    nextArrangement(): void;
+    /** Focuses the pane after the focused one, or before it, going round. */
+    stepPane(by: 1 | -1): void;
+    /**
+     * Takes session `sessionId` out of the split, open as it was: its pane goes, and a focus
+     * it had passes to a neighbour. Not the last pane, which has no split to leave.
+     */
+    takeOutOfSplit(sessionId: number): void;
+    /**
+     * Shows session `sessionId` after the pane of `caller`, whose agent asked to: only if the
+     * caller is on screen, there is room, and the session is in the tree. The focus stays.
+     */
+    placeBeside(api: Api, caller: number, sessionId: number): Promise<void>;
     /** Shows the new-task screen, for `project` if one is given. */
     startNew(project?: string): void;
     apply(event: SessionEvent): void;
@@ -461,12 +524,19 @@ interface State {
     putAway(api: Api, project: string, task: string, closeWorkers: boolean): Promise<void>;
     /** Brings a task that was put away back to the others, and reads the tree again. */
     bringBack(api: Api, project: string, task: string): Promise<void>;
-    /** Whether the status line under the message box is shown, or folded away. */
+    /** Whether the status line under the message box is shown, or folded away, with one pane. */
     statusOpen: boolean;
+    /**
+     * Whether the status lines are shown while the centre is split; hidden by default, to save
+     * room (`statusShown` in `panes.ts`). Kept on this machine, apart from `statusOpen`.
+     */
+    statusInSplit: boolean;
+    /** Shows or hides the status lines: `statusInSplit` while split, `statusOpen` otherwise. */
     toggleStatus(): void;
-    /** Whether the terminal is shown in place of the message box. */
-    terminalOpen: boolean;
-    toggleTerminal(): void;
+    /** The sessions whose terminal is shown in place of their message box. */
+    terminalsOpen: number[];
+    /** Shows session `sessionId`'s terminal in place of its message box, or hides it. */
+    toggleTerminal(sessionId: number): void;
     /**
      * Words of one of the agent's replies waiting to be quoted into a session's message box,
      * once that is on screen: the box puts the quote in at its caret.
@@ -530,9 +600,13 @@ interface State {
     /** Goes up whenever the user's actions were changed, so what shows them reads them again. */
     actionsChanged: number;
     noteActionsChanged(): void;
-    /** Goes up each time the user asks to rename the open session, from wherever. */
-    renameAsked: number;
-    askToRename(): void;
+    /**
+     * The session the user last asked to rename, from wherever, with a count that goes up each
+     * time a rename is asked for: only that session's title starts an edit.
+     */
+    renameAsked: { sessionId: number; count: number } | null;
+    /** Asks to rename session `sessionId`: its title starts an edit. */
+    askToRename(sessionId: number): void;
     /** Whether the settings are on screen. */
     settingsOpen: boolean;
     /** The part of the settings that is on screen, or was last. */
@@ -791,6 +865,7 @@ const NEVER_STORED = new Set<AgentEvent["type"]>([
     "schedule_paused",
     "watch_paused",
     "action_run",
+    "beside",
 ]);
 
 /** The events that say something in the background started or ended: the lists read again. */
@@ -911,6 +986,8 @@ function countEdit(state: State, published: SessionEvent): Record<number, number
 const PANEL_OPEN = "swarmed.panel-open";
 const BROWSER_OPEN = "swarmed.browser-open-tasks";
 const STATUS_OPEN = "swarmed.status-open";
+const STATUS_IN_SPLIT = "swarmed.status-in-split";
+const ARRANGEMENT = "swarmed.pane-arrangement";
 const FOLDED = "swarmed.folded-projects";
 const FOLDED_TASKS = "swarmed.folded-tasks";
 const USAGE_DISMISSED = "swarmed.usage-dismissed";
@@ -958,6 +1035,50 @@ function writeFlag(key: string, value: boolean) {
     } catch {
         // Without storage the choice just lasts until the window closes.
     }
+}
+
+/**
+ * What showing or hiding the status lines changes, remembered on this machine: the split
+ * view's own choice while several panes are on screen, the one pane's otherwise.
+ */
+function statusToggled(state: State): Partial<State> {
+    if (state.panes.length > 1) {
+        const statusInSplit = !state.statusInSplit;
+        writeFlag(STATUS_IN_SPLIT, statusInSplit);
+        return { statusInSplit };
+    }
+    const statusOpen = !state.statusOpen;
+    writeFlag(STATUS_OPEN, statusOpen);
+    return { statusOpen };
+}
+
+/** How the panes were last arranged on this machine; side by side if nothing usable is kept. */
+function readArrangement(): Arrangement {
+    try {
+        return arrangementOf(localStorage.getItem(ARRANGEMENT));
+    } catch {
+        return arrangementOf(null);
+    }
+}
+
+/**
+ * What every view that takes the centre from the sessions sets: no pane, and so no focus or
+ * sub-agent shown in one. The one way to clear the panes, so that the two never disagree.
+ */
+const NOTHING_ON_SCREEN: Pick<State, "selectedSessionId" | "panes" | "subView"> = {
+    selectedSessionId: null,
+    panes: [],
+    subView: null,
+};
+
+/** The sub-agent shown, unless its session is no longer in `panes`, or is opened anew. */
+function subViewKept(
+    subView: State["subView"],
+    panes: number[],
+    opening?: number,
+): State["subView"] {
+    const kept = subView !== null && panes.includes(subView.sessionId);
+    return kept && subView.sessionId !== opening ? subView : null;
 }
 
 /** Runs an action on a session; if it fails, the reason is shown instead of thrown. */
@@ -1019,6 +1140,8 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         turnBegan: without(state.turnBegan, sessionIds),
         turnTokens: withoutPlaces(state.turnTokens, sessionIds),
         claudeTerminals: without(state.claudeTerminals, sessionIds),
+        terminalsOpen: withoutIds(state.terminalsOpen, sessionIds),
+        renameAsked: of(state.renameAsked),
         queues: without(state.queues, sessionIds),
         queuesHeard: without(state.queuesHeard, sessionIds),
         drafts: without(state.drafts, sessionIds),
@@ -1047,26 +1170,48 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
 }
 
 /**
- * What changes when sessions `sessionIds` go, if the one on screen is among them: the centre
- * moves to the new-task view of `project`, by default the repository the session was in. Every
- * way a session goes comes through here, before anything of it is forgotten, so the centre
- * never holds on to a session that is not there.
+ * What changes when sessions `sessionIds` go, for every one of them on screen, in any pane: its
+ * pane goes, and a sub-agent of it shown goes too, and a focus it had passes to a neighbour
+ * (`withoutSessions`). Once no pane is left, the centre moves to the new-task view of `project`,
+ * by default the repository of the session that had the focus. Every way a session goes comes
+ * through here, before anything of it is forgotten, so the centre never holds on to a session
+ * that is not there.
  */
 function leaving(state: State, sessionIds: number[], project?: string | null): Partial<State> {
     const left = backLeft(state.reviewing, sessionIds);
-    const selected = state.selectedSessionId;
-    if (selected === null || !sessionIds.includes(selected)) {
+    const focused = state.selectedSessionId;
+    const after = withoutSessions(state.panes, focused, sessionIds);
+    if (after.panes === state.panes && after.focused === focused) {
         return left;
     }
-    const session = findSession(state.projects, selected);
-    const home = session && findSessionHome(state.projects, session);
-    return {
-        ...left,
-        selectedSessionId: null,
-        subView: null,
-        // A repository that is gone by then is passed over for the first one left.
-        draftProject: project === undefined ? (home?.project.name ?? null) : project,
-    };
+    if (after.panes.length > 0) {
+        const { subView } = state;
+        const subViewGoes = subView !== null && sessionIds.includes(subView.sessionId);
+        return {
+            ...left,
+            panes: after.panes,
+            selectedSessionId: after.focused,
+            ...(subViewGoes ? { subView: null } : {}),
+        };
+    }
+    return { ...left, ...NOTHING_ON_SCREEN, draftProject: draftLeftFor(state, focused, project) };
+}
+
+/**
+ * The repository of the new-task view once no session is on screen: `project` if given, else
+ * the one of session `focused`, which had the focus.
+ */
+function draftLeftFor(
+    state: State,
+    focused: number | null,
+    project: string | null | undefined,
+): string | null {
+    if (project !== undefined) {
+        return project;
+    }
+    const session = findSession(state.projects, focused);
+    // A repository that is gone by then is passed over for the first one left.
+    return (session && findSessionHome(state.projects, session)?.project.name) ?? null;
 }
 
 /** The pull requests on screen with the session to go back to forgotten, if it goes. */
@@ -1090,6 +1235,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         closing: state.closing === sessionId ? null : state.closing,
         rewinding: state.rewinding?.sessionId === sessionId ? null : state.rewinding,
         snoozing: state.snoozing === sessionId ? null : state.snoozing,
+        renameAsked: state.renameAsked?.sessionId === sessionId ? null : state.renameAsked,
         projects,
         // A task left with snoozed sessions alone folds as one left with none does.
         foldedTasks: foldedWhenSnoozed(
@@ -1106,6 +1252,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
         actionsStarting: without(state.actionsStarting, [sessionId]),
+        terminalsOpen: withoutIds(state.terminalsOpen, [sessionId]),
     };
 }
 
@@ -1145,14 +1292,13 @@ function deleted(state: State, sessionId: number): Partial<State> {
 }
 
 /**
- * What changes when the tree is read again: a session on screen that is not in it has gone, a
- * task left with no open session by something this window did not hear of folds, and the
- * snoozes are looked at again, now: a task whose last awake session was snoozed folds, and one
- * whose session woke unfolds.
+ * What changes when the tree is read again: a session on screen, in any pane, that is not in it
+ * has gone, a task left with no open session by something this window did not hear of folds,
+ * and the snoozes are looked at again, now: a task whose last awake session was snoozed folds,
+ * and one whose session woke unfolds.
  */
 function readAgain(state: State, projects: Project[]): Partial<State> {
-    const selected = state.selectedSessionId;
-    const gone = selected !== null && !findSession(projects, selected);
+    const gone = state.panes.filter((id) => !findSession(projects, id));
     const now = Date.now();
     const emptied = foldedWhenEmptied(state.foldedTasks, state.projects, projects);
     const snoozedBefore = { projects: state.projects, now: state.snoozeNow };
@@ -1175,7 +1321,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         snoozeNow: now,
         snoozedShown: stillListed(state.snoozedShown, projects),
         browserOpen: stillListed(state.browserOpen, projects),
-        ...(gone ? leaving(state, [selected]) : {}),
+        ...(gone.length > 0 ? leaving(state, gone) : {}),
     };
 }
 
@@ -1247,7 +1393,7 @@ function listedOnly<T>(drafts: Record<string, T>, projects: Project[]): Record<s
 function reviewsShown(state: State, project: string): Partial<State> {
     // Shown over another repository's, they go back where those would have.
     const back = state.selectedSessionId ?? state.reviewing?.back ?? null;
-    return { reviewing: { project, back }, selectedSessionId: null, subView: null };
+    return { reviewing: { project, back }, ...NOTHING_ON_SCREEN };
 }
 
 /**
@@ -1297,7 +1443,7 @@ function startedFromPull(state: State, project: string, link: PullLink): Partial
         newTaskDrafts: withDraft(state.newTaskDrafts, project, { text }),
         newTaskPulls: withEntry(state.newTaskPulls, project, link),
         reviewing: null,
-        selectedSessionId: null,
+        ...NOTHING_ON_SCREEN,
         draftProject: project,
     };
 }
@@ -1366,7 +1512,7 @@ function chatStartedWith(state: State, message: string): Partial<State> {
         newTaskDrafts: withDraft(state.newTaskDrafts, CHATS, {
             text: withMessage(draft.text, message),
         }),
-        selectedSessionId: null,
+        ...NOTHING_ON_SCREEN,
         reviewing: null,
         draftProject: CHATS,
     };
@@ -1424,25 +1570,27 @@ async function kept<T>(save: () => Promise<T>, taken: (kept: T) => void) {
     }
 }
 
-/** The text of what waits for `sessionId` (a command, a quote), which `forget` then drops. */
 /**
- * Puts a picked element's token where it goes: into the box of the session on screen, at its
- * caret, which the box does once it is shown; into another session's draft, at its end.
+ * Puts a picked element's token where it goes: into the box of a session on screen, in any
+ * pane, at its caret, which the box does once it is shown in place of its terminal; into
+ * another session's draft, at its end.
  */
 function placedPick(
-    state: Pick<State, "selectedSessionId" | "drafts" | "editDraft">,
+    state: Pick<State, "panes" | "terminalsOpen" | "drafts" | "editDraft">,
     set: (change: Partial<State>) => void,
     sessionId: number,
     token: string,
 ) {
-    if (state.selectedSessionId === sessionId) {
-        set({ terminalOpen: false, pickWaiting: { sessionId, text: token } });
+    if (state.panes.includes(sessionId)) {
+        const terminalsOpen = withoutIds(state.terminalsOpen, [sessionId]);
+        set({ terminalsOpen, pickWaiting: { sessionId, text: token } });
         return;
     }
     const text = state.drafts[sessionId]?.text ?? "";
     state.editDraft(sessionId, { text: withElementToken(text, text.length, token).value });
 }
 
+/** The text of what waits for `sessionId` (a command, a quote), which `forget` then drops. */
 function taken(
     waiting: { sessionId: number; text: string } | null,
     sessionId: number,
@@ -1457,8 +1605,7 @@ function taken(
 
 /**
  * The folded tasks once session `sessionId` is opened: its task unfolds to show its row. Not
- * for the session already on screen, which is only read again, after events were missed say:
- * its task is folded because the user folded it.
+ * for the session that has the focus already: its task is folded because the user folded it.
  */
 function foldedOnOpening(state: State, sessionId: number): number[] {
     return state.selectedSessionId === sessionId
@@ -1468,7 +1615,7 @@ function foldedOnOpening(state: State, sessionId: number): number[] {
 
 /**
  * The Snoozed folds open once session `sessionId` is opened: its task's, if it is snoozed, to
- * show its row. Not for the session already on screen, as for its task's fold.
+ * show its row. Not for the session that has the focus already, as for its task's fold.
  */
 function snoozedOnOpening(state: State, sessionId: number): number[] {
     return state.selectedSessionId === sessionId
@@ -1529,11 +1676,122 @@ async function putTaskAway(
     }
 }
 
+/**
+ * What opening session `sessionId` into `panes` changes: it has the focus, and its row is in
+ * view, a folded task, its Done group and its Snoozed fold unfolding to show it. A session takes
+ * the centre back from a repository's pull requests. A sub-agent shown stays only in a pane
+ * that stays, and not in the session opened, which shows itself again.
+ */
+function openedIn(state: State, sessionId: number, panes: number[]): Partial<State> {
+    return {
+        selectedSessionId: sessionId,
+        panes,
+        subView: subViewKept(state.subView, panes, sessionId),
+        reviewing: null,
+        foldedTasks: foldedOnOpening(state, sessionId),
+        doneShown: doneShownFor(state.doneShown, state.projects, sessionId),
+        snoozedShown: snoozedOnOpening(state, sessionId),
+    };
+}
+
+/**
+ * What taking session `sessionId` out of the split changes: its pane goes, and a focus it had
+ * passes to a neighbour. Nothing, for a session in no pane or in the last one.
+ */
+function takenOut(state: State, sessionId: number): Partial<State> {
+    if (state.panes.length < 2 || !state.panes.includes(sessionId)) {
+        return {};
+    }
+    const after = withoutSessions(state.panes, state.selectedSessionId, [sessionId]);
+    return {
+        panes: after.panes,
+        selectedSessionId: after.focused,
+        subView: subViewKept(state.subView, after.panes),
+    };
+}
+
+/** The sessions whose terminal is shown, with `sessionId`'s too; the same list if it was. */
+function withTerminal(terminalsOpen: number[], sessionId: number): number[] {
+    return terminalsOpen.includes(sessionId) ? terminalsOpen : [...terminalsOpen, sessionId];
+}
+
+/**
+ * How many renames were asked for. Only ever goes up, so that a title never takes a count it
+ * has seen for a new request, even once `renameAsked` was cleared for a session that went.
+ */
+let renamesAsked = 0;
+
+/**
+ * Shows session `sessionId` in its pane as the user opened it there: marks it read, and reads
+ * its history (`historyRead`).
+ */
+async function shown(api: Api, sessionId: number) {
+    useStore.getState().markRead(api, sessionId);
+    await historyRead(api, sessionId);
+}
+
+/** Reads session `sessionId`'s history, unless that was read already or is being read. */
+async function historyRead(api: Api, sessionId: number) {
+    if (useStore.getState().events[sessionId] || loading.has(sessionId)) {
+        return;
+    }
+    try {
+        const history = await readHistory(api, sessionId);
+        useStore.setState((state) => ({
+            events: { ...state.events, [sessionId]: history },
+            subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(history) },
+        }));
+    } catch (error) {
+        useStore.getState().report(error);
+    }
+}
+
+/** What focusing the pane of session `sessionId` changes: nothing, if it is in no pane. */
+function paneFocused(state: State, sessionId: number): Partial<State> {
+    return state.panes.includes(sessionId) ? { selectedSessionId: sessionId } : {};
+}
+
+/**
+ * Turns split view over as `toggleSplit` says, and shows session `next` if it was put beside
+ * the focused one.
+ */
+async function splitTurned(api: Api, next: number | null) {
+    const { panes: before, selectedSessionId } = useStore.getState();
+    const panes = splitToggled(before, selectedSessionId, next);
+    if (panes === before) {
+        return;
+    }
+    useStore.setState((state) => ({ panes, subView: subViewKept(state.subView, panes) }));
+    if (next !== null && panes.includes(next)) {
+        await shown(api, next);
+    }
+}
+
+/**
+ * Places session `sessionId` after the pane of `caller` as `placeBeside` says, and reads its
+ * history. The user did not open it: it is marked read only if the window is being looked at
+ * (`readIfSeen`), as an answer in a pane is.
+ */
+async function placedBeside(api: Api, caller: number, sessionId: number) {
+    const { projects, panes } = useStore.getState();
+    const known = findSession(projects, sessionId) !== undefined;
+    const placed = known ? besideCaller(panes, caller, sessionId) : panes;
+    if (placed === panes) {
+        return;
+    }
+    useStore.setState({ panes: placed });
+    await historyRead(api, sessionId);
+    readIfSeen(api);
+}
+
 /** Opens the existing composer only for a plan that still awaits the user's decision. */
 function planProposed(state: State, id: number, requestId: string): Partial<State> {
     const revision = { requestId };
     return revisionPending(state.events[id], revision)
-        ? { planRevisions: withEntry(state.planRevisions, id, revision), terminalOpen: false }
+        ? {
+              planRevisions: withEntry(state.planRevisions, id, revision),
+              terminalsOpen: withoutIds(state.terminalsOpen, [id]),
+          }
         : {};
 }
 
@@ -1547,6 +1805,8 @@ export const useStore = create<State>((set, get) => ({
     projects: [],
     load: "loading",
     selectedSessionId: null,
+    panes: [],
+    arrangement: readArrangement(),
     draftProject: null,
     drafts: {},
     planRevisions: {},
@@ -1603,7 +1863,7 @@ export const useStore = create<State>((set, get) => ({
                 newTaskIssues: withIssue(state.newTaskIssues, project, link),
                 issuesOf: null,
                 reviewing: null,
-                selectedSessionId: null,
+                ...NOTHING_ON_SCREEN,
                 draftProject: project,
             };
         }),
@@ -1771,16 +2031,17 @@ export const useStore = create<State>((set, get) => ({
         await get().refresh(api);
     },
     statusOpen: readFlag(STATUS_OPEN, true),
-    toggleStatus: () => {
-        const statusOpen = !get().statusOpen;
-        writeFlag(STATUS_OPEN, statusOpen);
-        set({ statusOpen });
-    },
-    terminalOpen: false,
-    toggleTerminal: () => set((state) => ({ terminalOpen: !state.terminalOpen })),
+    statusInSplit: readFlag(STATUS_IN_SPLIT, false),
+    toggleStatus: () => set(statusToggled),
+    terminalsOpen: [],
+    toggleTerminal: (sessionId) =>
+        set((state) => ({ terminalsOpen: toggledId(state.terminalsOpen, sessionId) })),
     quoteWaiting: null,
     quoteReply: (sessionId, words) =>
-        set({ terminalOpen: false, quoteWaiting: { sessionId, text: words } }),
+        set((state) => ({
+            terminalsOpen: withoutIds(state.terminalsOpen, [sessionId]),
+            quoteWaiting: { sessionId, text: words },
+        })),
     takeQuote: (sessionId) =>
         taken(get().quoteWaiting, sessionId, () => set({ quoteWaiting: null })),
     picking: null,
@@ -1793,12 +2054,15 @@ export const useStore = create<State>((set, get) => ({
     terminalCommand: null,
     runInTerminal: (sessionId, text) => {
         get().leaveClaudeTerminal(sessionId);
-        set({ terminalOpen: true, terminalCommand: { sessionId, text } });
+        set((state) => ({
+            terminalsOpen: withTerminal(state.terminalsOpen, sessionId),
+            terminalCommand: { sessionId, text },
+        }));
     },
     claudeTerminals: {},
     openClaudeTerminal: (sessionId, command) =>
         set((state) => ({
-            terminalOpen: true,
+            terminalsOpen: withTerminal(state.terminalsOpen, sessionId),
             claudeTerminals: { ...state.claudeTerminals, [sessionId]: command },
         })),
     leaveClaudeTerminal: (sessionId) =>
@@ -1812,8 +2076,11 @@ export const useStore = create<State>((set, get) => ({
     startAction: (api, sessionId, action) => startedAction(api, sessionId, action),
     actionsChanged: 0,
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
-    renameAsked: 0,
-    askToRename: () => set((state) => ({ renameAsked: state.renameAsked + 1 })),
+    renameAsked: null,
+    askToRename: (sessionId) => {
+        renamesAsked += 1;
+        set({ renameAsked: { sessionId, count: renamesAsked } });
+    },
     settingsOpen: false,
     settingsTab: "appearance",
     showSettings: (open, tab) =>
@@ -1926,34 +2193,39 @@ export const useStore = create<State>((set, get) => ({
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
     open: async (api, sessionId) => {
-        // Opened from anywhere, its row is in view: a folded task unfolds to show it.
-        set((state) => ({
-            selectedSessionId: sessionId,
-            subView: null,
-            // A session takes the centre back from a repository's pull requests.
-            reviewing: null,
-            foldedTasks: foldedOnOpening(state, sessionId),
-            // And the Done group it is in, if its task was put away.
-            doneShown: doneShownFor(state.doneShown, state.projects, sessionId),
-            // And its task's Snoozed fold, if it is snoozed.
-            snoozedShown: snoozedOnOpening(state, sessionId),
-        }));
-        get().markRead(api, sessionId);
-        if (get().events[sessionId] || loading.has(sessionId)) {
-            return;
-        }
-        try {
-            const history = await readHistory(api, sessionId);
-            set((state) => ({
-                events: { ...state.events, [sessionId]: history },
-                subAgents: { ...state.subAgents, [sessionId]: subAgentsIn(history) },
-            }));
-        } catch (error) {
-            get().report(error);
+        set((state) => {
+            const panes = opened(state.panes, state.selectedSessionId, sessionId);
+            return openedIn(state, sessionId, panes);
+        });
+        await shown(api, sessionId);
+    },
+    openBeside: async (api, sessionId) => {
+        set((state) => {
+            const panes = besideFocused(state.panes, state.selectedSessionId, sessionId);
+            return openedIn(state, sessionId, panes);
+        });
+        await shown(api, sessionId);
+    },
+    focusPane: (sessionId) => set((state) => paneFocused(state, sessionId)),
+    toggleSplit: (api, next) => splitTurned(api, next),
+    arrange: (arrangement) => {
+        writeStored(ARRANGEMENT, arrangement);
+        set({ arrangement });
+    },
+    nextArrangement: () => {
+        const { arrangement, panes, arrange } = get();
+        if (panes.length > 1) {
+            arrange(arrangementAfter(arrangement, panes.length));
         }
     },
+    stepPane: (by) =>
+        set((state) => ({
+            selectedSessionId: paneStepped(state.panes, state.selectedSessionId, by),
+        })),
+    takeOutOfSplit: (sessionId) => set((state) => takenOut(state, sessionId)),
+    placeBeside: (api, caller, sessionId) => placedBeside(api, caller, sessionId),
     startNew: (project) =>
-        set({ selectedSessionId: null, reviewing: null, draftProject: project ?? null }),
+        set({ ...NOTHING_ON_SCREEN, reviewing: null, draftProject: project ?? null }),
     apply: (published) => {
         // A queue is not something that was said: it is kept beside the transcript, not in it.
         if (published.event.type === "queue") {
@@ -2396,6 +2668,24 @@ function heardOfConfiguration(api: Api, event: SessionEvent) {
     }
 }
 
+/**
+ * An agent asked to show a session it started beside its own (`beside`), published on the
+ * caller's id and never stored: it is no part of any conversation. The tree is read first, as
+ * the new session may not be in it yet, and then the session is placed after the caller's pane
+ * if there is room (`placeBeside`). Whether the event was that.
+ */
+function heardOfBeside(api: Api, published: SessionEvent): boolean {
+    const { event } = published;
+    if (event.type !== "beside") {
+        return false;
+    }
+    void (async () => {
+        await useStore.getState().refresh(api);
+        await useStore.getState().placeBeside(api, published.session_id, event.session_id);
+    })();
+    return true;
+}
+
 /** Shows what one of Swarmed's own items in the menu bar stands for (`menu.rs`). */
 export function menuChosen(item: string) {
     const { showBanner, showSettings } = useStore.getState();
@@ -2424,6 +2714,47 @@ function openNoticed(api: Api, sessionId: number) {
     }
 }
 
+/**
+ * After dropped events nothing on screen can be trusted: the transcripts are forgotten, and
+ * what shows is read again, the history of every pane among it.
+ */
+function reloaded(api: Api) {
+    const { panes, refresh } = useStore.getState();
+    // A turn's end may be among what was missed, and with it the end of its running count.
+    // The messages shown whole are kept by where they stood in the list read again, whose
+    // places can differ: they fold again.
+    useStore.setState({
+        events: {},
+        planRevisions: {},
+        openMessages: {},
+        accountUsages: null,
+        turnTokens: {},
+    });
+    readAccountUsage(api);
+    readSchedulesIfShown(api);
+    readWatchesIfShown(api);
+    void refresh(api);
+    for (const sessionId of panes) {
+        void shown(api, sessionId);
+    }
+}
+
+/**
+ * Marks every session on screen, in any pane, read, if the window is being looked at: an answer
+ * there is read as it arrives, and otherwise when the window is.
+ */
+function readIfSeen(api: Api) {
+    // A window put away in the Dock can still hold the focus; nobody reads it there.
+    const seen = inView?.document.hasFocus() && inView.document.visibilityState === "visible";
+    if (!seen) {
+        return;
+    }
+    const { panes, markRead } = useStore.getState();
+    for (const sessionId of panes) {
+        markRead(api, sessionId);
+    }
+}
+
 /** Loads the tree and keeps it in step with the sessions. Returns what stops that again. */
 export function connect(api: Api): () => void {
     const { refresh, apply } = useStore.getState();
@@ -2433,43 +2764,19 @@ export function connect(api: Api): () => void {
     void reporting(async () => useStore.setState({ version: await api.version() }));
     void reporting(async () => useStore.setState({ update: await api.updateState() }));
     readAccountUsage(api);
-    // After dropped events nothing on screen can be trusted: forget the transcripts and reload.
-    const reload = () => {
-        const { selectedSessionId, open } = useStore.getState();
-        // A turn's end may be among what was missed, and with it the end of its running count.
-        // The messages shown whole are kept by where they stood in the list read again, whose
-        // places can differ: they fold again.
-        useStore.setState({
-            events: {},
-            planRevisions: {},
-            openMessages: {},
-            accountUsages: null,
-            turnTokens: {},
-        });
-        readAccountUsage(api);
-        readSchedulesIfShown(api);
-        readWatchesIfShown(api);
-        void refresh(api);
-        if (selectedSessionId !== null) {
-            void open(api, selectedSessionId);
-        }
-    };
     // Fresh closures on every call: React mounts twice in development, and an `Api` that tells
     // listeners apart by identity would let the first mount's cleanup remove the second's.
-    // An answer in the session on screen is read as it arrives, if the window is being looked
-    // at; otherwise when the window is.
-    const readIfSeen = () => {
-        const { selectedSessionId, markRead } = useStore.getState();
-        // A window put away in the Dock can still hold the focus; nobody reads it there.
-        const seen = inView?.document.hasFocus() && inView.document.visibilityState === "visible";
-        if (selectedSessionId !== null && seen) {
-            markRead(api, selectedSessionId);
-        }
-    };
-    inView?.addEventListener("focus", readIfSeen);
+    const reload = () => reloaded(api);
+    const seenRead = () => readIfSeen(api);
+    inView?.addEventListener("focus", seenRead);
     const subscriptions = [
         api.onSessionEvent((event) => {
-            if (heardApart(api, event) || heardOfDeletion(api, event)) {
+            // `beside` before `apply`, so that it never enters a transcript.
+            if (
+                heardApart(api, event) ||
+                heardOfDeletion(api, event) ||
+                heardOfBeside(api, event)
+            ) {
                 return;
             }
             readTreeIfChanged(api, event);
@@ -2483,7 +2790,7 @@ export function connect(api: Api): () => void {
             if (movesBackground(event.event)) {
                 useStore.setState((state) => ({ backgroundHeard: state.backgroundHeard + 1 }));
             }
-            readIfSeen();
+            seenRead();
         }),
         api.onNoticeOpened((sessionId) => openNoticed(api, sessionId)),
         api.onEventsLagged(() => reload()),
@@ -2499,7 +2806,7 @@ export function connect(api: Api): () => void {
         api.onMenu(menuChosen),
     ];
     return () => {
-        inView?.removeEventListener("focus", readIfSeen);
+        inView?.removeEventListener("focus", seenRead);
         for (const subscription of subscriptions) {
             void subscription.then((unsubscribe) => unsubscribe());
         }

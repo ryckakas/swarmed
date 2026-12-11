@@ -12,6 +12,7 @@ import { MockActionRuns, placeOf } from "./mockActionRuns";
 import { CURSOR_MODELS, MORE_AGENTS } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
+import { BESIDE_ASKED, BESIDE_REVIEW, BESIDE_TITLE, besideAsked } from "./mockBeside";
 import { browserApi, MockBrowsers } from "./mockBrowser";
 import { builtinMcpApi } from "./mockBuiltinMcp";
 import { MOCK_COMMANDS, mockQuestions, mockSaid, mockScreen, mockScreenOnly } from "./mockCommands";
@@ -142,7 +143,9 @@ import type {
 // refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
 // `long: <command>` runs a command the turn waits on until it is sent to the background or
 // stopped, `helper` starts an interactive helper waiting on a permission prompt in its
-// terminal (`mockHelpers.ts`), `crash` has the agent exit with an error, which Go on carries
+// terminal (`mockHelpers.ts`), `beside` starts a session with `beside` set, which the window
+// shows in a pane after the caller's without taking the focus (`mockBeside.ts`), `crash` has
+// the agent exit with an error, which Go on carries
 // on from, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
@@ -3643,6 +3646,7 @@ class MockAgent {
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
+            beside: () => this.startBeside(id, done),
             crash: () => this.crash(id),
         };
     }
@@ -3696,6 +3700,52 @@ class MockAgent {
         const said = `I started an interactive helper (session ${helper.id}) to read the artifact: it asks you in its terminal before it reads it.`;
         this.later(id, { type: "text", text: said }, "working", 2);
         this.later(id, done, "idle", 3);
+    }
+
+    /**
+     * Starts a session beside session `id`, as `spawn_session` with `beside` does: a new session
+     * of its task that works for it, then the core's `beside` event on `id`, only shown, once
+     * the tree has the new session. The window puts it after `id`'s pane, if that is on screen
+     * and there is room, and the focus stays where it is (`mockBeside.ts`).
+     */
+    private startBeside(id: number, done: AgentEvent) {
+        const home = this.tasks().find((task) => task.sessions.some((one) => one.id === id));
+        if (!home) {
+            throw new Error(`session ${id} not found`);
+        }
+        const call = `spawn-${this.nextId}`;
+        const input = { prompt: BESIDE_ASKED, title: BESIDE_TITLE, beside: true };
+        const asked: AgentEvent = {
+            type: "tool_use",
+            id: call,
+            name: "mcp__swarmed__spawn_session",
+            input,
+        };
+        this.publish(id, asked, "working");
+        const started: Session = {
+            ...this.newSession(home.id),
+            title: BESIDE_TITLE,
+            status: "working",
+            parent: id,
+            spawned: true,
+        };
+        this.events.set(started.id, besideAsked(id));
+        home.sessions.push(started);
+        this.tell(0, { type: "tree_changed" }, null);
+        this.tell(id, { type: "beside", session_id: started.id }, null);
+        const content = `Started session ${started.id}, on the agent's default model at its default effort, shown beside yours.`;
+        const result: AgentEvent = {
+            type: "tool_result",
+            tool_use_id: call,
+            content,
+            is_error: false,
+        };
+        this.later(id, result, "working");
+        const said = `I started session ${started.id} to review the change, beside this one.`;
+        this.later(id, { type: "text", text: said }, "working", 2);
+        this.later(id, done, "idle", 3);
+        this.later(started.id, { type: "text", text: BESIDE_REVIEW }, "working", 4);
+        this.later(started.id, done, "idle", 5);
     }
 
     /**

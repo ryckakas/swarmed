@@ -71,6 +71,14 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   its task's worktree stays where it was. Write to a session afterwards and its agent carries
   on where it left off: Claude Code, Codex, OpenCode, Grok Build and Cursor pick up their own
   conversation.
+- **Split view: up to four sessions on screen.** ⌥-click a session in the sidebar to open it
+  beside the one on screen, up to four. Side by side, stacked or in a grid: choose from the
+  first pane's header, or step through them with ⌘⇧\\. ⌘\\ keeps only the focused session, or
+  puts the next one beside it; ⌘⇧[ and ⌘⇧] move the focus between them. The focused pane is
+  the one the task panel and the shortcuts act on. Status lines are hidden while split; ⌘⇧S
+  brings them back. An agent can open a session it starts beside its own (`beside`), without
+  taking your focus. The split ends when the centre shows something else, such as New task or
+  the pull requests; coming back opens one session.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,

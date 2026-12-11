@@ -45,6 +45,19 @@ describe("matchHotkey", () => {
         expect(matchHotkey(press("?", ["cmd"]))).toBe("shortcuts");
     });
 
+    it("matches split view's keys, with Shift's symbols read as the keys they sit on", () => {
+        expect(matchHotkey(press("\\", ["cmd"]))).toBe("split");
+        expect(matchHotkey(press("\\", ["cmd", "shift"]))).toBe("arrange-panes");
+        expect(matchHotkey(press("|", ["cmd", "shift"]))).toBe("arrange-panes");
+        expect(matchHotkey(press("[", ["cmd", "shift"]))).toBe("previous-pane");
+        expect(matchHotkey(press("{", ["cmd", "shift"]))).toBe("previous-pane");
+        expect(matchHotkey(press("]", ["cmd", "shift"]))).toBe("next-pane");
+        expect(matchHotkey(press("}", ["cmd", "shift"]))).toBe("next-pane");
+        // Without Shift they stay the sidebar's steps.
+        expect(matchHotkey(press("[", ["cmd"]))).toBe("previous-session");
+        expect(matchHotkey(press("]", ["cmd"]))).toBe("next-session");
+    });
+
     it("has no two shortcuts on the same keys", () => {
         const keys = HOTKEYS.map((hotkey) => hotkey.keys);
         expect(new Set(keys).size).toBe(keys.length);
@@ -66,6 +79,7 @@ describe("keyCaps", () => {
         expect(keyCaps("cmd+shift+w")).toEqual(["⌘", "⇧", "W"]);
         expect(keyCaps("ctrl+`")).toEqual(["⌃", "`"]);
         expect(keyCaps("cmd+enter")).toEqual(["⌘", "↩"]);
+        expect(keyCaps("alt+click")).toEqual(["⌥", "Click"]);
     });
 
     it("writes a shortcut of the table in one piece", () => {
@@ -73,6 +87,10 @@ describe("keyCaps", () => {
         expect(writtenHotkey("guide-next")).toBe("⌘⌥→");
         expect(writtenHotkey("guide-back")).toBe("⌘⌥←");
         expect(writtenHotkey("close-session")).toBe("⌘⇧W");
+        expect(writtenHotkey("split")).toBe("⌘\\");
+        expect(writtenHotkey("arrange-panes")).toBe("⌘⇧\\");
+        expect(writtenHotkey("previous-pane")).toBe("⌘⇧[");
+        expect(writtenHotkey("next-pane")).toBe("⌘⇧]");
     });
 });
 

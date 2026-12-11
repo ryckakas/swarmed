@@ -59,14 +59,19 @@ export interface InboxCount {
 
 /**
  * What the count over the sidebar says, which opens the inbox: what `inbox` lists, so the two
- * never disagree, but the session `onScreen`. The window that shows the count shows that session
- * too, and marks it read as it comes forward (`readIfSeen` in `store.ts`): counted, a click on
- * the count would bring the window forward, take the count away and land on nothing, or open an
- * inbox with nothing in it. A session whose agent works on with its earlier answer unread is not
- * counted, as the inbox does not list it; the Dock's count is another matter.
+ * never disagree, but the sessions `onScreen`, in every pane. The window that shows the count
+ * shows those sessions too, and marks them read as it comes forward (`readIfSeen` in
+ * `store.ts`): counted, a click on the count would bring the window forward, take the count away
+ * and land on nothing, or open an inbox with nothing in it. A session whose agent works on with
+ * its earlier answer unread is not counted, as the inbox does not list it; the Dock's count is
+ * another matter.
  */
-export function inboxCount(projects: Project[], now: number, onScreen: number | null): InboxCount {
-    const items = inbox(projects, now).filter((item) => item.session.id !== onScreen);
+export function inboxCount(
+    projects: Project[],
+    now: number,
+    onScreen: readonly number[],
+): InboxCount {
+    const items = inbox(projects, now).filter((item) => !onScreen.includes(item.session.id));
     const unread = items.filter((item) => item.kind === "unread").length;
     return { needYou: items.length - unread, unread };
 }

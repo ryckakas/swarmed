@@ -31,7 +31,7 @@ import {
     withStreamed,
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
-import { findSession, findSessionHome } from "./tree";
+import { findSession, findSessionHome, withSession } from "./tree";
 
 const text = (value: string): AgentEvent => ({ type: "text", text: value });
 const published = (sessionId: number, event: AgentEvent): SessionEvent => ({
@@ -46,6 +46,12 @@ beforeEach(() => {
         events: {},
         planRevisions: {},
         selectedSessionId: null,
+        panes: [],
+        arrangement: "columns",
+        terminalsOpen: [],
+        renameAsked: null,
+        subView: null,
+        reviewing: null,
         problem: null,
     });
 });
@@ -63,9 +69,9 @@ describe("proposing plan changes", () => {
     it("opens the composer without touching its draft or answering, across session switches", async () => {
         const api = createMockApi();
         const draft = { text: "already drafted", files: ["/a"], images: [] };
-        useStore.setState({ terminalOpen: true, drafts: { 3: draft } });
+        useStore.setState({ terminalsOpen: [3, 4], drafts: { 3: draft } });
         useStore.getState().proposePlanChanges(3, "p1");
-        expect(useStore.getState().terminalOpen).toBe(false);
+        expect(useStore.getState().terminalsOpen).toEqual([4]);
         expect(useStore.getState().drafts[3]).toBe(draft);
         expect(useStore.getState().events[3]).toEqual([plan("p1")]);
         const revision = useStore.getState().planRevisions[3];
@@ -644,6 +650,428 @@ describe("the session on screen going", () => {
         await base.sessionDelete(3);
         heard(published(3, { type: "deleted" }));
         expect(centre()).toEqual({ selectedSessionId: null, draftProject: other });
+        disconnect();
+    });
+});
+
+describe("a session in a pane going", () => {
+    const homeOf = (id: number) => {
+        const { projects } = useStore.getState();
+        const session = findSession(projects, id);
+        return session && findSessionHome(projects, session);
+    };
+    const centre = () => {
+        const { panes, selectedSessionId, draftProject } = useStore.getState();
+        return { panes, selectedSessionId, draftProject };
+    };
+    /** Sessions 3 and 4 side by side, of two repositories, with 4 focused. */
+    const split = async (api: Api) => {
+        await useStore.getState().refresh(api);
+        useStore.setState({ draftProject: "fsum" });
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        expect(centre()).toEqual({ panes: [3, 4], selectedSessionId: 4, draftProject: "fsum" });
+        const home = homeOf(4);
+        expect(home?.project.name).not.toBe(homeOf(3)?.project.name);
+        return { project: home?.project.name ?? "", task: home?.task.name ?? "" };
+    };
+    /** The centre with session 3 alone left on screen, focused: nothing else moved. */
+    const threeLeft = { panes: [3], selectedSessionId: 3, draftProject: "fsum" };
+
+    it("takes its pane out when it is closed, and focuses the other", async () => {
+        const api = createMockApi();
+        await split(api);
+        await useStore.getState().close(api, 4, false);
+        expect(centre()).toEqual(threeLeft);
+    });
+
+    it("keeps the focus where it is when the pane closed did not have it", async () => {
+        const api = createMockApi();
+        await split(api);
+        await useStore.getState().close(api, 3, false);
+        expect(centre()).toEqual({ panes: [4], selectedSessionId: 4, draftProject: "fsum" });
+    });
+
+    it("does the same when it is deleted", async () => {
+        const api = createMockApi();
+        await split(api);
+        await useStore.getState().deleteSession(api, 4);
+        expect(centre()).toEqual(threeLeft);
+    });
+
+    it("is taken out as soon as its task's removal starts, with its conversation still there", async () => {
+        const api = createMockApi();
+        const { project, task } = await split(api);
+        useStore.getState().leaveForRemoval({ project, task });
+        expect(centre()).toEqual(threeLeft);
+        expect(useStore.getState().events[4]?.length).toBeGreaterThan(0);
+    });
+
+    it("is taken out when its repository is being removed, the other staying", async () => {
+        const api = createMockApi();
+        const { project } = await split(api);
+        useStore.getState().leaveForRemoval({ project, task: null });
+        expect(centre()).toEqual(threeLeft);
+    });
+
+    it("never stays in a pane with its conversation forgotten", async () => {
+        const api = createMockApi();
+        await split(api);
+        useStore.getState().forgetTasks([homeOf(4)?.task.id ?? -1]);
+        expect(centre()).toEqual(threeLeft);
+    });
+
+    it("is taken out when the tree is read again without it", async () => {
+        const api = createMockApi();
+        const { project, task } = await split(api);
+        await api.taskRemove(project, task, true);
+        await useStore.getState().refresh(api);
+        expect(centre()).toEqual(threeLeft);
+    });
+
+    it("is taken out when another window or an agent closes or deletes it", async () => {
+        const base = createMockApi();
+        let heard: (event: SessionEvent) => void = () => {};
+        const api: Api = {
+            ...base,
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await split(api);
+        await base.sessionClose(4, false);
+        heard(published(4, { type: "closed" }));
+        expect(centre()).toEqual(threeLeft);
+
+        // Session 8 beside 3, focused; 3 goes, and 8 stays focused.
+        await useStore.getState().openBeside(api, 8);
+        await base.sessionDelete(3);
+        heard(published(3, { type: "deleted" }));
+        expect(centre()).toEqual({ panes: [8], selectedSessionId: 8, draftProject: "fsum" });
+        disconnect();
+    });
+
+    it("leaves for the new task of the focused one's repository once every pane is gone", async () => {
+        const api = createMockApi();
+        const { project } = await split(api);
+        useStore.getState().forgetTasks([homeOf(3)?.task.id ?? -1, homeOf(4)?.task.id ?? -1]);
+        expect(centre()).toEqual({ panes: [], selectedSessionId: null, draftProject: project });
+    });
+
+    it("takes its sub-agent away, and leaves the other pane's", async () => {
+        const api = createMockApi();
+        await split(api);
+        await useStore.getState().openSub(api, 4, "agent-1");
+        await useStore.getState().close(api, 3, false);
+        expect(useStore.getState().subView).toEqual({ sessionId: 4, id: "agent-1" });
+        await useStore.getState().openBeside(api, 8);
+        await useStore.getState().close(api, 4, false);
+        expect(useStore.getState().subView).toBeNull();
+    });
+
+    it("forgets its terminal and a rename asked for it", async () => {
+        const api = createMockApi();
+        await split(api);
+        useStore.getState().toggleTerminal(3);
+        useStore.getState().toggleTerminal(4);
+        useStore.getState().askToRename(4);
+        await useStore.getState().close(api, 4, false);
+        expect(useStore.getState().terminalsOpen).toEqual([3]);
+        expect(useStore.getState().renameAsked).toBeNull();
+        await useStore.getState().deleteSession(api, 3);
+        expect(useStore.getState().terminalsOpen).toEqual([]);
+    });
+});
+
+describe("split view", () => {
+    const view = () => {
+        const { panes, selectedSessionId } = useStore.getState();
+        return { panes, focused: selectedSessionId };
+    };
+    const unread = (id: number) => findSession(useStore.getState().projects, id)?.unread;
+    /** Marks session `id` unread again, as an answer of its agent would. */
+    const answered = (id: number) => {
+        const session = findSession(useStore.getState().projects, id);
+        if (!session) {
+            throw new Error(`the sample has session ${id}`);
+        }
+        useStore.setState((state) => ({
+            projects: withSession(state.projects, { ...session, unread: true }),
+        }));
+    };
+
+    it("focuses a session already in a pane, and puts any other in the focused one's place", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        await useStore.getState().open(api, 3);
+        expect(view()).toEqual({ panes: [3, 4], focused: 3 });
+        await useStore.getState().open(api, 8);
+        expect(view()).toEqual({ panes: [8, 4], focused: 8 });
+    });
+
+    it("opens beside the focused pane, and in its place once four are on screen", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        // With nothing on screen, beside is a plain open.
+        await useStore.getState().openBeside(api, 3);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        await useStore.getState().openBeside(api, 4);
+        useStore.getState().focusPane(3);
+        await useStore.getState().openBeside(api, 8);
+        expect(view()).toEqual({ panes: [3, 8, 4], focused: 8 });
+        await useStore.getState().openBeside(api, 1);
+        expect(view()).toEqual({ panes: [3, 8, 1, 4], focused: 1 });
+        await useStore.getState().openBeside(api, 2);
+        expect(view()).toEqual({ panes: [3, 8, 2, 4], focused: 2 });
+        expect(useStore.getState().events[2]?.length).toBeGreaterThan(0);
+    });
+
+    it("marks read what it opens, plainly or beside", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        expect(unread(5)).toBe(true);
+        await useStore.getState().openBeside(api, 5);
+        expect(unread(5)).toBe(false);
+        useStore.getState().focusPane(3);
+        answered(5);
+        // Focusing a pane opens nothing; opening it does.
+        useStore.getState().focusPane(5);
+        expect(unread(5)).toBe(true);
+        await useStore.getState().open(api, 5);
+        expect(unread(5)).toBe(false);
+    });
+
+    it("clears the panes for whatever takes the centre from the sessions", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        const takers: (() => void)[] = [
+            () => useStore.getState().startNew("storefront"),
+            () =>
+                useStore.getState().startFromIssue("storefront", {
+                    number: 7,
+                    title: "Broken",
+                    url: "https://github.com/acme/storefront/issues/7",
+                }),
+            () =>
+                useStore.getState().startFromPull("storefront", {
+                    number: 9,
+                    title: "Fix",
+                    head: "fix",
+                    fork: false,
+                    prompt: "Look at #9",
+                }),
+            () => useStore.getState().startChatWith("Hello"),
+            () => useStore.getState().showReviews("storefront"),
+        ];
+        for (const take of takers) {
+            await useStore.getState().open(api, 3);
+            await useStore.getState().openBeside(api, 4);
+            take();
+            expect(view()).toEqual({ panes: [], focused: null });
+        }
+        // Back from the pull requests, the session focused before is opened again, alone.
+        await useStore.getState().reviewBack(api);
+        expect(view()).toEqual({ panes: [4], focused: 4 });
+    });
+
+    it("turns over, keeping the focused pane alone or putting the next beside it", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().toggleSplit(api, null);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        await useStore.getState().toggleSplit(api, 4);
+        expect(view()).toEqual({ panes: [3, 4], focused: 3 });
+        expect(useStore.getState().events[4]?.length).toBeGreaterThan(0);
+        useStore.getState().focusPane(4);
+        await useStore.getState().toggleSplit(api, 8);
+        expect(view()).toEqual({ panes: [4], focused: 4 });
+    });
+
+    it("steps the focus round the panes, and takes one out of the split", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        await useStore.getState().openBeside(api, 8);
+        useStore.getState().stepPane(1);
+        expect(view().focused).toBe(3);
+        useStore.getState().stepPane(-1);
+        expect(view().focused).toBe(8);
+        useStore.getState().takeOutOfSplit(8);
+        expect(view()).toEqual({ panes: [3, 4], focused: 4 });
+        useStore.getState().takeOutOfSplit(3);
+        expect(view()).toEqual({ panes: [4], focused: 4 });
+        // The last pane has no split to leave.
+        useStore.getState().takeOutOfSplit(4);
+        expect(view()).toEqual({ panes: [4], focused: 4 });
+        expect(findSession(useStore.getState().projects, 3)).toBeDefined();
+    });
+
+    it("keeps the arrangement while nothing is split", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        useStore.getState().nextArrangement();
+        expect(useStore.getState().arrangement).toBe("columns");
+        useStore.getState().startNew();
+        useStore.getState().nextArrangement();
+        expect(useStore.getState().arrangement).toBe("columns");
+        // Split, it moves on from the arrangement kept.
+        await useStore.getState().open(api, 3);
+        await useStore.getState().toggleSplit(api, 4);
+        expect(useStore.getState().panes).toEqual([3, 4]);
+        useStore.getState().nextArrangement();
+        expect(useStore.getState().arrangement).toBe("rows");
+    });
+
+    it("arranges the panes as chosen, and cycles past the grid with two", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        useStore.getState().nextArrangement();
+        expect(useStore.getState().arrangement).toBe("rows");
+        useStore.getState().nextArrangement();
+        expect(useStore.getState().arrangement).toBe("columns");
+        useStore.getState().arrange("grid");
+        expect(useStore.getState().arrangement).toBe("grid");
+    });
+
+    it("keeps each pane's terminal its own", () => {
+        useStore.getState().toggleTerminal(3);
+        useStore.getState().runInTerminal(4, "ls");
+        expect(useStore.getState().terminalsOpen).toEqual([3, 4]);
+        useStore.getState().quoteReply(3, "words");
+        expect(useStore.getState().terminalsOpen).toEqual([4]);
+        useStore.getState().toggleTerminal(4);
+        expect(useStore.getState().terminalsOpen).toEqual([]);
+        useStore.setState({ quoteWaiting: null, terminalCommand: null });
+    });
+
+    it("shows or hides the split view's status lines while split, and the one pane's otherwise", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.setState({ statusOpen: true, statusInSplit: false });
+        const flags = () => {
+            const { statusOpen, statusInSplit } = useStore.getState();
+            return { statusOpen, statusInSplit };
+        };
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        // What ⌘⇧S does.
+        useStore.getState().toggleStatus();
+        expect(flags()).toEqual({ statusOpen: true, statusInSplit: true });
+        useStore.getState().toggleStatus();
+        expect(flags()).toEqual({ statusOpen: true, statusInSplit: false });
+        useStore.getState().takeOutOfSplit(4);
+        useStore.getState().toggleStatus();
+        expect(flags()).toEqual({ statusOpen: false, statusInSplit: false });
+    });
+
+    it("asks the one session named to rename itself", () => {
+        useStore.getState().askToRename(3);
+        const first = useStore.getState().renameAsked;
+        expect(first?.sessionId).toBe(3);
+        useStore.getState().askToRename(3);
+        expect(useStore.getState().renameAsked?.count).toBeGreaterThan(first?.count ?? 0);
+    });
+});
+
+describe("a session shown beside its caller", () => {
+    const view = () => {
+        const { panes, selectedSessionId } = useStore.getState();
+        return { panes, focused: selectedSessionId };
+    };
+
+    it("goes after the caller's pane and leaves the focus where it is", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().openBeside(api, 4);
+        await useStore.getState().placeBeside(api, 3, 8);
+        expect(view()).toEqual({ panes: [3, 8, 4], focused: 4 });
+        expect(useStore.getState().events[8]?.length).toBeGreaterThan(0);
+    });
+
+    it("is not marked read while the window is not looked at, as the user did not open it", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        expect(findSession(useStore.getState().projects, 5)?.unread).toBe(true);
+        await useStore.getState().placeBeside(api, 3, 5);
+        expect(view()).toEqual({ panes: [3, 5], focused: 3 });
+        // Its history is read for its pane all the same.
+        expect(useStore.getState().events[5]?.length).toBeGreaterThan(0);
+        // No window here is looked at (`readIfSeen`): it stays unread.
+        expect(findSession(useStore.getState().projects, 5)?.unread).toBe(true);
+        // Opened by the user, it is read.
+        await useStore.getState().open(api, 5);
+        expect(findSession(useStore.getState().projects, 5)?.unread).toBe(false);
+    });
+
+    it("is not placed when the caller is in no pane, there is no room, or it is not in the tree", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().placeBeside(api, 1, 8);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        await useStore.getState().placeBeside(api, 3, 999);
+        expect(view()).toEqual({ panes: [3], focused: 3 });
+        for (const id of [4, 8, 1]) {
+            await useStore.getState().openBeside(api, id);
+        }
+        const full = useStore.getState().panes;
+        await useStore.getState().placeBeside(api, 3, 2);
+        expect(useStore.getState().panes).toBe(full);
+    });
+
+    it("is placed on the agent's word, which enters no transcript", async () => {
+        const base = createMockApi();
+        let heard: (event: SessionEvent) => void = () => {};
+        const api: Api = {
+            ...base,
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        heard(published(3, { type: "beside", session_id: 8 }));
+        await expect.poll(() => useStore.getState().panes).toEqual([3, 8]);
+        expect(view().focused).toBe(3);
+        await expect.poll(() => useStore.getState().events[8]?.length ?? 0).toBeGreaterThan(0);
+        const said = Object.values(useStore.getState().events).flat();
+        expect(said.some((event) => event.type === "beside")).toBe(false);
+        disconnect();
+    });
+
+    it("reads the tree first, for a session started after it was last read", async () => {
+        const base = createMockApi();
+        let heard: (event: SessionEvent) => void = () => {};
+        const api: Api = {
+            ...base,
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        const setup = { agent: null, model: null, supervision: "ask" as const, effort: null };
+        const started = await base.sessionNew("storefront", "invoice-export", setup);
+        expect(findSession(useStore.getState().projects, started.id)).toBeUndefined();
+        heard(published(3, { type: "beside", session_id: started.id }));
+        await expect.poll(() => useStore.getState().panes).toEqual([3, started.id]);
+        expect(view().focused).toBe(3);
         disconnect();
     });
 });
@@ -1332,6 +1760,7 @@ describe("a task removed by itself", () => {
         useStore.setState({
             problem: null,
             selectedSessionId: session.id,
+            panes: [session.id],
             commitDrafts: { [gone.id]: "Fix the redirect loop", [stays.id]: "Export" },
         });
 
@@ -1660,9 +2089,9 @@ describe("closed sessions", () => {
 
 describe("runInTerminal", () => {
     it("shows the terminal and hands the command over once, to the session it is for", () => {
-        useStore.setState({ terminalOpen: false, terminalCommand: null });
+        useStore.setState({ terminalsOpen: [], terminalCommand: null });
         useStore.getState().runInTerminal(7, "make test");
-        expect(useStore.getState().terminalOpen).toBe(true);
+        expect(useStore.getState().terminalsOpen).toEqual([7]);
         // Another session's terminal leaves it waiting.
         expect(useStore.getState().takeTerminalCommand(8)).toBeNull();
         expect(useStore.getState().takeTerminalCommand(7)).toBe("make test");
@@ -1681,9 +2110,9 @@ describe("runInTerminal", () => {
 
 describe("Claude Code opened in a session's terminal", () => {
     it("shows the terminal with it, for that session only, until the shell is shown again", () => {
-        useStore.setState({ terminalOpen: false, claudeTerminals: { 3: "vim" } });
+        useStore.setState({ terminalsOpen: [], claudeTerminals: { 3: "vim" } });
         useStore.getState().openClaudeTerminal(7, "privacy-settings");
-        expect(useStore.getState().terminalOpen).toBe(true);
+        expect(useStore.getState().terminalsOpen).toEqual([7]);
         expect(useStore.getState().claudeTerminals).toEqual({ 3: "vim", 7: "privacy-settings" });
         useStore.getState().leaveClaudeTerminal(7);
         expect(useStore.getState().claudeTerminals).toEqual({ 3: "vim" });
@@ -1721,10 +2150,14 @@ describe("a picked element's token", () => {
     it("goes to the box of the session on screen, and to another's draft at its end", () => {
         useStore.setState({
             selectedSessionId: 4,
+            panes: [4],
+            terminalsOpen: [4],
             drafts: { 5: { text: "see", files: [], images: [] } },
         });
         const { placePick, takePick } = useStore.getState();
         placePick(4, "[Element 1: li]");
+        // The box takes the terminal's place, to have the token put in.
+        expect(useStore.getState().terminalsOpen).toEqual([]);
         expect(takePick(5)).toBeNull();
         expect(takePick(4)).toBe("[Element 1: li]");
         expect(takePick(4)).toBeNull();

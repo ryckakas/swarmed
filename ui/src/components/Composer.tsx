@@ -93,7 +93,12 @@ function TerminalPane({ id, busy }: { id: number; busy: boolean }) {
                         </button>
                     </>
                 )}
-                <button type="button" className="button" title="Ctrl+`" onClick={toggleTerminal}>
+                <button
+                    type="button"
+                    className="button"
+                    title="Ctrl+`"
+                    onClick={() => toggleTerminal(id)}
+                >
                     Back to the message
                 </button>
             </div>
@@ -127,7 +132,7 @@ export function Composer({ session }: { session: Session }) {
     const editDraft = useStore((state) => state.editDraft);
     const putDraftBack = useStore((state) => state.putDraftBack);
     const putAppContextsBack = useStore((state) => state.putAppContextsBack);
-    const terminal = useStore((state) => state.terminalOpen);
+    const terminal = useStore((state) => state.terminalsOpen.includes(id));
     const toggleTerminal = useStore((state) => state.toggleTerminal);
     const report = useStore((state) => state.report);
     const askToSchedule = useStore((state) => state.askToSchedule);
@@ -145,10 +150,12 @@ export function Composer({ session }: { session: Session }) {
     usePickInto(id, input);
 
     // Answering a permission request removes the button that had focus. Bring it back here, so
-    // the keyboard is never left pointing at nothing.
+    // the keyboard is never left pointing at nothing: in the focused pane only, as a session
+    // beside it that changes status by itself must not take the keyboard, or the focus.
     // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the status changes
     useEffect(() => {
-        if (document.activeElement === document.body) {
+        const focused = useStore.getState().selectedSessionId === id;
+        if (focused && document.activeElement === document.body) {
             input.current?.focus();
         }
     }, [status]);
@@ -237,7 +244,7 @@ export function Composer({ session }: { session: Session }) {
                             className="icon-picker"
                             aria-label="Terminal"
                             title={`Terminal: a shell in the ${words.terms.task}'s ${words.terms.worktree} (Ctrl+\`)`}
-                            onClick={toggleTerminal}
+                            onClick={() => toggleTerminal(id)}
                         >
                             <TerminalIcon />
                         </button>

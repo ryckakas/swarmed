@@ -3315,6 +3315,15 @@ code {
    that is pointed at, open or waiting keeps to that pair (customLayout.ts) and does not go
    over to the palette's own, on which the layout's colour might not be readable. */
 /* Pointed at, a row is lifted by a wash of the text's own colour, which every palette reads. */
+/* On screen in a pane beside the open session: a quieter tint of the open one's background. */
+.session-line[data-on-screen="true"] {
+    background: color-mix(
+        in srgb,
+        var(--sidebar-session-open, var(--raised)) 50%,
+        var(--sidebar-session-background, transparent)
+    );
+}
+
 .session-line:hover {
     background: var(--sidebar-session-pointed, color-mix(in srgb, var(--text) 6%, transparent));
 }
@@ -3845,7 +3854,7 @@ code {
     gap: var(--space-2);
 }
 
-.snoozed-row[data-current="true"] {
+.snoozed-row:is([data-current="true"], [data-on-screen="true"]) {
     color: var(--muted);
 }
 
@@ -4446,11 +4455,13 @@ code {
  * The session's claude.ai artifacts in its header (#614): an icon button with a native menu
  * lying unseen over it, as `.icon-picker` has, which takes the keyboard in the button's place.
  */
-.artifacts-button {
+.artifacts-button,
+.pane-arrange {
     position: relative;
 }
 
-.artifacts-button:has(select:focus-visible) {
+.artifacts-button:has(select:focus-visible),
+.pane-arrange:has(select:focus-visible) {
     background: var(--raised);
     color: var(--text);
 }
@@ -7086,6 +7097,14 @@ code {
 }
 
 /*
+ * Beside the focused pane, a request's keys are not shown: the shortcuts answer the focused
+ * one's only. Their room is kept, so nothing moves as the focus comes and goes.
+ */
+.permission-actions[data-keyed="false"] .permission-key {
+    visibility: hidden;
+}
+
+/*
  * Questions from the agent (QuestionPrompt.tsx): a card washed in pollen, in three bands. Its
  * head says who asks, with the questions as steps; its body the question on screen, under the
  * ones settled already; its foot the buttons and the keys. Options are chosen by number, arrows
@@ -9519,7 +9538,8 @@ code {
 }
 
 .icon-picker select,
-.artifacts-button select {
+.artifacts-button select,
+.pane-arrange select {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -14679,6 +14699,241 @@ kbd {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+}
+
+/*
+ * The sessions on screen (`SessionPane`): one alone fills the column, several are arranged as
+ * the user chose (`paneLayout` in `panes.ts`), every pane as wide and as tall as the others.
+ * Each conversation scrolls inside its own pane.
+ */
+.panes {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+
+.panes:not([data-layout="one"]) {
+    gap: var(--space-1);
+    padding: 0 var(--space-1) var(--space-1);
+}
+
+/* Side by side: one row of columns. */
+.panes[data-layout="columns"] {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+}
+
+/* Stacked: one column of rows. */
+.panes[data-layout="rows"] {
+    grid-template-rows: none;
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(0, 1fr);
+}
+
+/* A grid: two columns, where a third pane alone on the bottom row spans both. */
+.panes[data-layout="grid"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: minmax(0, 1fr);
+}
+
+.panes[data-layout="grid"] > .pane:nth-child(3):last-child {
+    grid-column: 1 / -1;
+}
+
+.pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    /* Sized by its grid track both ways, never by what it holds: so it can be asked how wide and
+       how tall it is. */
+    container: pane / size;
+}
+
+/* What can be changed about a session, among its header's chips: folded away in a small pane. */
+.session-meta-changes {
+    display: contents;
+}
+
+/*
+ * While split, every pane has a border, and the focused one's is in the focus colour: the focus
+ * changes a colour only, so nothing moves as it goes from pane to pane.
+ */
+.pane[data-focused] {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.pane[data-focused="true"] {
+    border-color: var(--focus);
+}
+
+.pane[data-focused] .session-head {
+    padding-top: var(--space-2);
+}
+
+/*
+ * A short pane keeps some room for its conversation, as a sub-agent's does
+ * (`.session.sub-agent`): only where even that does not fit does the pane itself scroll, so
+ * that its message box is never cut off.
+ */
+.pane[data-focused] .session {
+    --transcript-least: min(5lh, 30cqh);
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+/*
+ * Nothing in a pane reaches past its edges: a chip or a menu too wide for it is cut to its
+ * width, and a status too long wraps, as what runs is never cut off.
+ */
+.pane[data-focused] :is(.session-meta, .composer-options) :is(.picker, select, .session-agent) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.pane[data-focused] .session-status {
+    max-width: 100%;
+    white-space: normal;
+}
+
+/* A message box is never most of its pane: past a third of it, it scrolls. */
+.pane[data-focused] .composer-box textarea {
+    max-height: min(40vh, 33cqh);
+}
+
+/*
+ * What a session that has said nothing yet shows scrolls inside its pane, as a transcript does,
+ * rather than push the message box out of a short pane.
+ */
+.pane .facts-wrap {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/*
+ * A pane's crumbs and title stay on one line each, cut short, so that the conversation keeps its
+ * room: the crumbs beside the buttons, the title under them, across the pane.
+ */
+.pane[data-focused] .crumbs {
+    /* Short of this beside the buttons, they go under them rather than to nothing. */
+    min-width: 12ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pane[data-focused] .session-title-row {
+    clear: right;
+    min-width: 0;
+}
+
+.pane[data-focused] .session-head h1 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/*
+ * A small pane folds away what can be changed about its session (its role, whom it works for,
+ * where to clone it) and its agent's name, and keeps its status and what it runs. By its width,
+ * where the header wraps onto more lines, and by its height, where it has few lines to give.
+ */
+@container pane (max-width: 420px) or (max-height: 520px) {
+    .pane[data-focused] :is(.session-meta-changes, .session-agent) {
+        display: none;
+    }
+}
+
+/*
+ * A short pane gives its header one line less: the crumbs go, which the task panel says for the
+ * focused pane, and the title stands beside the buttons, or under them short of room.
+ */
+@container pane (max-height: 320px) {
+    .pane[data-focused] .crumbs {
+        display: none;
+    }
+
+    .pane[data-focused] .session-title-row {
+        clear: none;
+        min-width: 12ch;
+    }
+
+    .pane[data-focused] .session-head {
+        padding-bottom: var(--space-2);
+    }
+
+    .pane[data-focused] .session-meta {
+        margin-top: var(--space-1);
+    }
+
+    .pane[data-focused] .composer {
+        padding-block: var(--space-1) var(--space-2);
+    }
+
+    .pane[data-focused] .session {
+        --transcript-least: min(5lh, 20cqh);
+    }
+}
+
+/* A very narrow pane has its buttons in one row, which scrolls, rather than a column of them. */
+@container pane (max-width: 200px) {
+    .pane[data-focused] .session-head .session-actions {
+        float: none;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        margin: 0 0 var(--space-1);
+        overflow-x: auto;
+        scrollbar-width: thin;
+    }
+}
+
+/*
+ * A small pane gives its conversation more of its width: the room at either side shrinks, and
+ * the header's buttons wrap within it rather than reach past its edge.
+ */
+@container pane (max-width: 560px) {
+    .session-head {
+        padding-inline: var(--space-3);
+    }
+
+    .transcript,
+    .composer,
+    .status-line,
+    .facts-wrap {
+        padding-inline: var(--space-4);
+    }
+
+    .session-actions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        max-width: 100%;
+        margin-right: calc(var(--space-1) * -1);
+    }
+}
+
+@container pane (max-width: 380px) {
+    .session-head {
+        padding-inline: var(--space-2);
+    }
+
+    /* A status wrapped onto two lines is rounded as a card, not as a pill. */
+    .pane[data-focused] .session-status {
+        border-radius: 12px;
+    }
+
+    .transcript,
+    .composer,
+    .status-line,
+    .facts-wrap {
+        padding-inline: var(--space-2);
+    }
 }
 
 /* The browser's edge is in the flow, between the conversation and the browser. */

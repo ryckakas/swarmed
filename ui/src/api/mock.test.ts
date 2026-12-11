@@ -660,6 +660,25 @@ describe("the mock's terminal", () => {
         expect(statuses).toEqual(["working", "idle"]);
     });
 
+    it("starts a session beside its starter, and says so on the starter's id without keeping it", async () => {
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "beside");
+        const told = heard.find(({ event }) => event.type === "beside");
+        expect(told?.session_id).toBe(3);
+        const id = told?.event.type === "beside" ? told.event.session_id : 0;
+        const tasks = (await api.overview()).flatMap((project) => project.tasks);
+        const started = tasks.flatMap((task) => task.sessions).find((one) => one.id === id);
+        expect(started).toMatchObject({ parent: 3, spawned: true, status: "working" });
+        // The tree has the new session before the window is told to show it.
+        const treeChanged = heard.findIndex(({ event }) => event.type === "tree_changed");
+        expect(treeChanged).toBeGreaterThan(-1);
+        expect(treeChanged).toBeLessThan(heard.findIndex(({ event }) => event.type === "beside"));
+        const kept = await api.sessionEvents(3);
+        expect(kept.some((event) => event.type === "beside")).toBe(false);
+    });
+
     it("shows a Claude Code again on the same command, and another run on another", async () => {
         const api = createMockApi();
         const heard: { run: number; ended: boolean }[] = [];

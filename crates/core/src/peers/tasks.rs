@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::{Starting, left_by, refused};
+use super::{Starting, asks_beside, left_by, refused};
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
@@ -43,6 +43,9 @@ pub struct PeerTask<'a> {
     /// How hard its first session thinks, by name (`medium`); without one, its role's
     /// default, else the asking session's.
     pub effort: Option<&'a str>,
+    /// Whether to show its first session beside the asking one where the user sees it
+    /// ([`AgentEvent::Beside`]).
+    pub beside: bool,
 }
 
 impl<'a> PeerTask<'a> {
@@ -63,6 +66,7 @@ impl<'a> PeerTask<'a> {
             role: word("role"),
             model: word("model"),
             effort: word("effort"),
+            beside: asks_beside(arguments),
         }
     }
 }
@@ -83,7 +87,9 @@ impl Core {
     /// `may_start`'s: a role `from`'s may not start is refused, and so is a task asked for by
     /// a session with no role that another session's agent started, and one more while as
     /// many open sessions work for `from` as the settings allow (`room_for_another`). A chat
-    /// starts none, having no repository. Must be called from within a tokio runtime.
+    /// starts none, having no repository. With `beside`, front ends are asked to show its
+    /// session beside `from` once the task is made (`put_beside`). Must be called from within
+    /// a tokio runtime.
     pub async fn peer_start_task(
         self: &Arc<Self>,
         from: i64,
@@ -164,6 +170,7 @@ impl Core {
         }
         // Front ends learn of a task this process made only when told.
         self.live.publish_apart(AgentEvent::TreeChanged);
+        self.put_beside(from, started.session.id, asked.beside);
         Ok(started)
     }
 
@@ -219,7 +226,21 @@ mod tests {
             (None, Some("pr/5028"), None)
         );
         assert_eq!((asked.model, asked.effort), (Some("fable"), None));
+        assert!(!asked.beside, "left out, it is not beside");
         let empty = PeerTask::from_call(&Value::Null);
         assert_eq!((empty.name, empty.prompt), ("", ""));
+        assert!(!empty.beside);
+    }
+
+    #[test]
+    fn beside_is_asked_only_by_a_true() {
+        let beside = |value: Value| {
+            let arguments = serde_json::json!({ "name": "n", "prompt": "p", "beside": value });
+            PeerTask::from_call(&arguments).beside
+        };
+        assert!(beside(Value::Bool(true)));
+        assert!(!beside(Value::Bool(false)));
+        assert!(!beside(Value::String("true".into())));
+        assert!(!beside(Value::Null));
     }
 }

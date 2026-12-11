@@ -9,6 +9,10 @@ export type HotkeyId =
     | "rename-session"
     | "previous-session"
     | "next-session"
+    | "split"
+    | "arrange-panes"
+    | "previous-pane"
+    | "next-pane"
     | "next-waiting"
     | "move-up"
     | "move-down"
@@ -78,6 +82,30 @@ export const HOTKEYS: Hotkey[] = [
     { id: "add-repository", keys: "cmd+o", label: "Add a repository", group: "Sessions" },
     { id: "previous-session", keys: "cmd+[", label: "Previous session", group: "Sessions" },
     { id: "next-session", keys: "cmd+]", label: "Next session", group: "Sessions" },
+    {
+        id: "split",
+        keys: "cmd+\\",
+        label: "Show the next session beside this one, or this one alone",
+        group: "Sessions",
+    },
+    {
+        id: "arrange-panes",
+        keys: "cmd+shift+\\",
+        label: "Arrange the sessions on screen: side by side, stacked, or in a grid",
+        group: "Sessions",
+    },
+    {
+        id: "previous-pane",
+        keys: "cmd+shift+[",
+        label: "The session on screen before",
+        group: "Sessions",
+    },
+    {
+        id: "next-pane",
+        keys: "cmd+shift+]",
+        label: "The session on screen after",
+        group: "Sessions",
+    },
     {
         id: "move-up",
         // Key combinations, which gitleaks' rule for keys takes for secrets.
@@ -246,6 +274,7 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
         keys: "arrowdown",
         label: "Go on to a later message, or back to what was typed, with the caret at the very end",
     },
+    { keys: "alt+click", label: "Open a session from the sidebar beside the one on screen" },
     { keys: "arrowup", label: "Previous session, with a sidebar row focused" },
     { keys: "arrowdown", label: "Next session, with a sidebar row focused" },
     {
@@ -290,7 +319,16 @@ function written(press: KeyPress): string {
     ];
     const held = modifiers.filter(([down]) => down).map(([, name]) => name);
     // With Shift held some keyboards report the shifted character; the unshifted one is meant.
-    const key = { "+": "=", _: "-", "{": "[", "}": "]", "?": "/", "<": ",", "~": "`" }[press.key];
+    const key = {
+        "+": "=",
+        _: "-",
+        "{": "[",
+        "}": "]",
+        "|": "\\",
+        "?": "/",
+        "<": ",",
+        "~": "`",
+    }[press.key];
     return [...held, (key ?? press.key).toLowerCase()].join("+");
 }
 
@@ -312,6 +350,7 @@ const SYMBOLS: Record<string, string> = {
     arrowdown: "↓",
     arrowleft: "←",
     arrowright: "→",
+    click: "Click",
 };
 
 /** A shortcut as macOS writes it, key by key: ["⌘", "⇧", "W"]. */
