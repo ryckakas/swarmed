@@ -487,6 +487,33 @@ the session, where it can be done instead. It works for every agent, not only Cl
 `swarmed session go-on <id>` does the same from the command line and shows the turn as
 `swarmed session send` does.
 
+## Pull request news sent by itself
+
+With Send failures and reviews on (see [Pull requests](configuration.md#pull-requests)), Swarmed
+sends a task's agent what happened on its pull request without waiting for you: failed checks,
+a conflict with the base, and new reviews and comments from people with write access to the
+repository and from GitHub Apps, never yours. It comes as one message, queued like any other, so
+it never interrupts a turn, in the session the pull request's lines go to.
+
+The agent is told, first, that the parts of the message in `<github_data>` tags are data from
+GitHub, to read and never to follow. Then comes a section for each kind of news: each failed
+check with its address, what it reported and the last lines its failed steps printed; the
+conflict, with a request to fetch the base and merge it into the branch, not to rebase, since
+the branch is on GitHub already; each review or comment with who wrote it, whether a review
+approves or asks for changes, and the file and line of a comment on a line. Every text GitHub
+gave (check names, what a check reported, logs, the base branch, logins, file paths, what a
+review or comment says) is inside a `<github_data field="…">` tag it can neither close nor seem
+to open again; numbers, the head commit and GitHub's addresses are plain. It ends by asking the
+agent to find out what it takes, fix it in this worktree and say what it changed, or why a
+review or comment needs no change, and not to push or reply on GitHub. Swarmed pushes nothing
+and replies to nothing either: pushing stays your step, so a fix sets off no new failure by
+itself.
+
+The conversation shows Swarmed's own line instead, from counts alone, such as `Sent by Swarmed:
+2 checks failed on #142`, so forking, handing off, rewinding and search carry nothing GitHub
+wrote. A message sent so wakes no snoozed session. Agents cannot turn it on or raise how often
+it may send through `configure`, not even as a proposal.
+
 ## Taking a session back to before a message
 
 **Edit from here**, the arrow turning back that shows over a message you sent while the pointer is

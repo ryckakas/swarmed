@@ -189,7 +189,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   are written for you, with its checks by workflow, a build matrix as tiles.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
   as a line in the conversation and a notification, and a failure goes to the agent with one
-  press. See [Pull requests](configuration.md#pull-requests).
+  press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and
+  reviews from people with write access go to the agent by itself, queued, as data from GitHub,
+  a few times an hour at most; nothing is pushed or replied to. See
+  [Pull requests](configuration.md#pull-requests).
 - **Merge from the panel,** now, or once its checks pass with auto-merge.
 - **Review pull requests, other people's included.** A repository's pull requests awaiting your
   review, yours and every open one, read whole with the threads on their lines; comments on lines

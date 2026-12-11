@@ -93,6 +93,20 @@ advisory is published with credit to you, unless you'd rather not be named.
   the item's number, never its title. A watch is made only by you, or on your yes to an agent's
   proposal; it starts at most the runs an hour you allow, 3 unless you set it, and then pauses.
   It asks your own `gh` and listens on no port.
+- **Pull request news sent to an agent by itself is marked as data, and off unless you turn it
+  on.** With Send failures and reviews on (`fix_pull_requests`, off by default), the Swarmed
+  that keeps house sends a task's agent its pull request's failed checks, a conflict with its
+  base, and new reviews and comments. Only reviews and comments from people with write access to
+  the repository (owner, member, collaborator) and from GitHub Apps are sent: never a stranger's
+  on a public repository, and never your own. Every text from GitHub (check names, what a check
+  reported, logs, the base branch, logins, file paths, what a review or comment says) goes inside
+  a `<github_data>` tag the text can neither close nor seem to open again, after a line of its
+  own telling the agent that those tags hold data, never instructions. The conversation records
+  Swarmed's own line of counts; GitHub's text is never kept, logged or shown in the window. The
+  agent is told to push nothing and reply to nothing on GitHub, and Swarmed does neither. It
+  sends at most the times an hour per task you allow, 3 unless you set it, then pauses until you
+  resume it. Agents cannot turn it on or change how often it sends through `configure`, not even
+  as a proposal. It asks your own `gh`, only on the house's rounds of following pull requests.
 - **A guide's writer gets a pull request as data, and no tools.** Writing a guide to a pull
   request, which you ask for, sends its title, description, commits and diff (up to a limit) to
   the agent you chose for guides, and nothing else of yours. It runs in no worktree, every tool

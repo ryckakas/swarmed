@@ -17,6 +17,16 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Failed checks and reviews go to the agent by itself.** Turn on Send failures and reviews in
+  Settings, under Pull requests, and a task's failed checks with their logs and what they
+  reported, a conflict with its base, and new reviews and comments from people with write access
+  and GitHub Apps go to the task's agent without you pressing anything, queued, never into a
+  turn. GitHub's text goes to the agent only, marked as data; the conversation shows one line of
+  what was sent. The agent is told to fix it in its worktree and push nothing, and nothing is
+  replied to on GitHub. Off by default, and at most 3 times an hour per task unless you set it;
+  past that it pauses until you press Resume on the pull request, or run
+  `swarmed task pull <repository> <task> --resume`.
+
 - **Split view: up to four sessions on screen at once.** ⌥-click a session in the sidebar to
   open it beside the one you are in, and arrange them side by side, stacked or in a grid from
   the first pane's header or with ⌘⇧\\. ⌘\\ goes back to one session and out again, ⌘⇧[ and
