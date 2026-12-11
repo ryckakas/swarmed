@@ -1302,3 +1302,31 @@ describe("the mock's background actions", () => {
         await expect(api.actionRun(1, "Tests")).rejects.toThrow(/no action that runs/);
     });
 });
+
+describe("the mock's new tasks", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const lowestFree = (slots: number[]) => {
+        let slot = 1;
+        while (slots.includes(slot)) {
+            slot += 1;
+        }
+        return slot;
+    };
+
+    it("take the lowest slot no task holds, so their addresses are small and never another task's", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const tasks = async () => (await api.overview()).flatMap((project) => project.tasks);
+        for (const name of ["csv-export", "csv-import"]) {
+            const free = lowestFree((await tasks()).map((task) => task.slot));
+            const making = api.taskNew("storefront", name, null, "default");
+            await vi.advanceTimersByTimeAsync(60_000);
+            const made = await making;
+            expect(made.slot).toBe(free);
+            expect(made.urls).toEqual([`http://localhost:${3000 + free * 100}`]);
+        }
+        const addresses = (await tasks()).flatMap((task) => task.urls);
+        expect(new Set(addresses).size).toBe(addresses.length);
+    });
+});
