@@ -19,7 +19,7 @@ use tauri::test::{
     INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
 };
 use tauri::webview::InvokeRequest;
-use tauri::{Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
 
 use crate::with_core;
@@ -2842,7 +2842,7 @@ fn the_ui_can_show_the_app_of_a_call_and_call_its_servers_tools() {
     assert_eq!(served["reaches"], json!(["https://api.example.com"]));
     assert_eq!(served["refused"].as_array().map(Vec::len), Some(1));
     let app_id = served["id"].as_str().expect("an id");
-    let core = tauri::Manager::state::<Arc<Core>>(&app.window);
+    let core = Manager::state::<Arc<Core>>(&app.window);
     let found = crate::view_response(&core, &format!("app-{app_id}"), "/");
     assert_eq!(found.status(), 200);
     assert_eq!(found.body().as_ref(), b"<!doctype html><h1>Chart</h1>");
@@ -2985,6 +2985,46 @@ fn the_ui_can_set_the_badge_and_clear_it() {
     let app = app();
     assert_eq!(app.ok("badge_set", json!({ "count": 3 })), json!(null));
     assert_eq!(app.ok("badge_set", json!({ "count": 0 })), json!(null));
+}
+
+/// A session pops out into a window of its own with its draft, which that window takes once,
+/// and docks back with it, as `ui/src/api/tauri.ts` calls them.
+#[test]
+fn a_session_pops_out_into_a_window_of_its_own_and_docks_back() {
+    let app = app();
+    let draft = json!({ "text": "half a thought", "files": [], "images": [] });
+    let opening = json!({ "id": 7, "draft": draft.clone() });
+    assert_eq!(app.ok("session_window_open", opening), json!(true));
+    assert!(app.window.get_webview_window("session-7").is_some());
+    assert_eq!(app.ok("session_windows", json!({})), json!([7]));
+    // A second time, the window there is brought forward, and takes nothing.
+    let again = json!({ "id": 7, "draft": { "text": "other" } });
+    assert_eq!(app.ok("session_window_open", again), json!(false));
+    assert_eq!(app.ok("session_window_draft", json!({ "id": 7 })), draft);
+    assert_eq!(
+        app.ok("session_window_draft", json!({ "id": 7 })),
+        json!(null)
+    );
+
+    let back = json!({ "text": "a whole thought", "files": [], "images": [] });
+    let docking = json!({ "id": 7, "draft": back.clone(), "open": true });
+    assert_eq!(app.ok("session_window_dock", docking), json!(null));
+    assert_eq!(app.ok("session_window_draft", json!({ "id": 7 })), back);
+    // Docking a session that went hands nothing back.
+    let gone = json!({ "id": 8, "draft": null, "open": false });
+    assert_eq!(app.ok("session_window_dock", gone), json!(null));
+    assert_eq!(
+        app.ok("session_window_draft", json!({ "id": 8 })),
+        json!(null)
+    );
+}
+
+/// A session window shows another session where it is, as a clicked notice would.
+#[test]
+fn a_session_is_shown_where_it_is() {
+    let app = app();
+    assert_eq!(app.ok("session_show", json!({ "id": 3 })), json!(null));
+    assert_eq!(app.ok("session_windows", json!({})), json!([]));
 }
 
 #[test]
@@ -3423,10 +3463,10 @@ fn a_call_without_the_windows_key_is_not_answered() {
 }
 
 /// The capability file is read when the app is built, and the mock runtime these tests run
-/// on does not load it: so it is read here as text. Only the main window may be named, no
-/// page from elsewhere, and nothing beyond what the description says.
+/// on does not load it: so it is read here as text. Only the main window and the sessions' own
+/// windows may be named, no page from elsewhere, and nothing beyond what the description says.
 #[test]
-fn the_one_capability_is_the_main_windows_and_names_no_page_from_elsewhere() {
+fn the_one_capability_is_the_app_windows_and_names_no_page_from_elsewhere() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
     let files: Vec<_> = std::fs::read_dir(&folder)
         .expect("capabilities folder")
@@ -3435,7 +3475,7 @@ fn the_one_capability_is_the_main_windows_and_names_no_page_from_elsewhere() {
     assert_eq!(files, ["default.json"]);
     let text = std::fs::read_to_string(folder.join("default.json")).expect("capability file");
     let capability: Value = serde_json::from_str(&text).expect("json");
-    assert_eq!(capability["windows"], json!(["main"]));
+    assert_eq!(capability["windows"], json!(["main", "session-*"]));
     assert_eq!(
         capability["permissions"],
         json!([

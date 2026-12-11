@@ -14702,6 +14702,25 @@ kbd {
 }
 
 /*
+ * A session's own window (`SessionWindow`): its conversation alone, the whole window high. Its
+ * title bar is the system's, so nothing stands in for one, and the header keeps a little room
+ * under it instead.
+ */
+.session-window {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.session-window > .main {
+    flex: 1;
+}
+
+.session-window .session-head {
+    padding-top: var(--space-3);
+}
+
+/*
  * The sessions on screen (`SessionPane`): one alone fills the column, several are arranged as
  * the user chose (`paneLayout` in `panes.ts`), every pane as wide and as tall as the others.
  * Each conversation scrolls inside its own pane.

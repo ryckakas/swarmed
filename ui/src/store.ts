@@ -26,6 +26,7 @@ import type {
     TerminalConfig,
     UpdateState,
     Watch,
+    WindowClosed,
 } from "./api/types";
 import { problemOf } from "./branchPrefix";
 import { type BrowserAsked, openedBy, paneOpenFor, stillAsked } from "./browser";
@@ -110,6 +111,7 @@ import { turnsBegan } from "./turns";
 import { type RunningTokens, runningCount, withTurnTokens } from "./turnTokens";
 import { unlessSame } from "./unchanged";
 import type { WatchAsk } from "./watches";
+import { poppedOut, windowClosed } from "./windows";
 import { wordsFor } from "./wording";
 
 /** What can be shown over the window, from the menu bar or a shortcut, and closed again. */
@@ -151,6 +153,18 @@ interface State {
     panes: number[];
     /** How several panes are arranged, the user's choice, kept on this machine. */
     arrangement: Arrangement;
+    /**
+     * The sessions popped out of the main window into windows of their own (`windows.ts`), in
+     * memory only. A session is in one place at a time: none of these is in `panes`, and
+     * choosing one brings its window forward. Empty in a session's own window.
+     */
+    windowed: number[];
+    /**
+     * The session this window is for, when it is a session's own window (`SessionWindow`):
+     * `panes` hold that session alone for as long as the window lasts, and the window closes
+     * when it leaves them (`leaving`). `null` in the main window.
+     */
+    windowOf: number | null;
     /** The repository preselected on the new-task screen, shown when no session is selected. */
     draftProject: string | null;
     /**
@@ -428,6 +442,16 @@ interface State {
      * caller is on screen, there is room, and the session is in the tree. The focus stays.
      */
     placeBeside(api: Api, caller: number, sessionId: number): Promise<void>;
+    /**
+     * Pops session `sessionId` out of the main window into a window of its own, its draft with
+     * it: out of whichever pane held it, as a session going is, though it is not gone.
+     */
+    popOut(api: Api, sessionId: number): Promise<void>;
+    /**
+     * Puts the session of this window, a session's own, back into the main window's focused
+     * pane, its draft with it, and closes this window.
+     */
+    dockBack(api: Api): Promise<void>;
     /** Shows the new-task screen, for `project` if one is given. */
     startNew(project?: string): void;
     apply(event: SessionEvent): void;
@@ -1773,8 +1797,10 @@ async function splitTurned(api: Api, next: number | null) {
  * (`readIfSeen`), as an answer in a pane is.
  */
 async function placedBeside(api: Api, caller: number, sessionId: number) {
-    const { projects, panes } = useStore.getState();
-    const known = findSession(projects, sessionId) !== undefined;
+    const { projects, panes, windowed, windowOf } = useStore.getState();
+    // A session's own window holds that session alone, and one in a window is not put in a pane.
+    const placeable = windowOf === null && !windowed.includes(sessionId);
+    const known = placeable && findSession(projects, sessionId) !== undefined;
     const placed = known ? besideCaller(panes, caller, sessionId) : panes;
     if (placed === panes) {
         return;
@@ -1782,6 +1808,117 @@ async function placedBeside(api: Api, caller: number, sessionId: number) {
     useStore.setState({ panes: placed });
     await historyRead(api, sessionId);
     readIfSeen(api);
+}
+
+/**
+ * Opens session `sessionId` into the panes `placing` makes of them, and shows it there, unless
+ * it is shown elsewhere (`shownElsewhere`).
+ */
+async function openedWith(
+    api: Api,
+    sessionId: number,
+    placing: (panes: number[], focused: number | null, id: number) => number[],
+) {
+    if (shownElsewhere(api, useStore.getState(), sessionId)) {
+        return;
+    }
+    useStore.setState((state) => {
+        const panes = placing(state.panes, state.selectedSessionId, sessionId);
+        return openedIn(state, sessionId, panes);
+    });
+    await shown(api, sessionId);
+}
+
+/** Docks the session of this window back as `dockBack` says; nothing in the main window. */
+async function dockedBack(api: Api) {
+    const { windowOf, drafts, report } = useStore.getState();
+    if (windowOf !== null) {
+        await api.sessionWindowDock(windowOf, drafts[windowOf] ?? null, true).catch(report);
+    }
+}
+
+/**
+ * Shows session `sessionId` where it is instead of opening it here, if it is elsewhere: from
+ * the main window, a session in a window of its own has its window brought forward; from a
+ * session's own window, any other session is shown where it is, its window or the main one,
+ * as a clicked notice is. Whether it was.
+ */
+function shownElsewhere(api: Api, state: State, sessionId: number): boolean {
+    const { windowOf, windowed, report } = state;
+    if (windowOf !== null && windowOf !== sessionId) {
+        api.sessionShow(sessionId).catch(report);
+        return true;
+    }
+    if (windowOf === null && windowed.includes(sessionId)) {
+        api.sessionWindowOpen(sessionId, null).catch(report);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * What popping session `sessionId` out of the main window changes there (`poppedOut`): its pane
+ * goes, a focus it had passes to a neighbour, and it is listed as windowed. Once no pane is left,
+ * the centre moves to the new-task view of its repository, as when a session goes. Its draft is
+ * taken out, to go with it.
+ */
+function poppedOutHere(state: State, sessionId: number): Partial<State> {
+    const placed = poppedOut(state.panes, state.selectedSessionId, state.windowed, sessionId);
+    const drafts = without(state.drafts, [sessionId]);
+    if (placed.panes.length > 0) {
+        const subView = subViewKept(state.subView, placed.panes);
+        const { panes, focused, windowed } = placed;
+        return { panes, selectedSessionId: focused, windowed, subView, drafts };
+    }
+    const draftProject = draftLeftFor(state, sessionId, undefined);
+    return { ...NOTHING_ON_SCREEN, windowed: placed.windowed, drafts, draftProject };
+}
+
+/**
+ * Pops session `sessionId` out as `popOut` says, its draft handed over to its window. Its draft
+ * stays here if its window was there already, which takes none; if the window cannot open, the
+ * session is no longer windowed, its draft is back in its box and the reason is said.
+ */
+async function poppedOutOf(api: Api, sessionId: number) {
+    const before = useStore.getState();
+    if (before.windowOf !== null || !findSession(before.projects, sessionId)) {
+        return;
+    }
+    const draft = before.drafts[sessionId] ?? null;
+    useStore.setState((state) => poppedOutHere(state, sessionId));
+    try {
+        const opened = await api.sessionWindowOpen(sessionId, draft);
+        if (!opened && draft !== null) {
+            useStore.getState().putDraftBack(sessionId, draft);
+        }
+    } catch (error) {
+        useStore.setState((state) => ({ windowed: windowClosed(state.windowed, sessionId) }));
+        if (draft !== null) {
+            useStore.getState().putDraftBack(sessionId, draft);
+        }
+        useStore.getState().report(error);
+    }
+}
+
+/**
+ * What the main window does once session `session`'s own window went: it is no longer
+ * windowed, the draft its window handed back goes into its box, unless something was written
+ * there meanwhile, and it opens here if it was docked back (`open`). Nothing of a session that
+ * went with its window.
+ */
+async function windowWent(api: Api, { session, open }: WindowClosed) {
+    useStore.setState((state) => ({ windowed: windowClosed(state.windowed, session) }));
+    const draft = await api.sessionWindowDraft(session).catch(() => null);
+    const store = useStore.getState();
+    if (!findSession(store.projects, session)) {
+        return;
+    }
+    if (draft !== null) {
+        store.putDraftBack(session, draft);
+    }
+    if (open) {
+        await store.open(api, session);
+    }
 }
 
 /** Opens the existing composer only for a plan that still awaits the user's decision. */
@@ -1807,6 +1944,8 @@ export const useStore = create<State>((set, get) => ({
     selectedSessionId: null,
     panes: [],
     arrangement: readArrangement(),
+    windowed: [],
+    windowOf: null,
     draftProject: null,
     drafts: {},
     planRevisions: {},
@@ -2192,20 +2331,8 @@ export const useStore = create<State>((set, get) => ({
     deleting: null,
     askToDelete: (session) => set({ deleting: session }),
     refresh: (api) => readTree(api, set),
-    open: async (api, sessionId) => {
-        set((state) => {
-            const panes = opened(state.panes, state.selectedSessionId, sessionId);
-            return openedIn(state, sessionId, panes);
-        });
-        await shown(api, sessionId);
-    },
-    openBeside: async (api, sessionId) => {
-        set((state) => {
-            const panes = besideFocused(state.panes, state.selectedSessionId, sessionId);
-            return openedIn(state, sessionId, panes);
-        });
-        await shown(api, sessionId);
-    },
+    open: (api, sessionId) => openedWith(api, sessionId, opened),
+    openBeside: (api, sessionId) => openedWith(api, sessionId, besideFocused),
     focusPane: (sessionId) => set((state) => paneFocused(state, sessionId)),
     toggleSplit: (api, next) => splitTurned(api, next),
     arrange: (arrangement) => {
@@ -2224,6 +2351,8 @@ export const useStore = create<State>((set, get) => ({
         })),
     takeOutOfSplit: (sessionId) => set((state) => takenOut(state, sessionId)),
     placeBeside: (api, caller, sessionId) => placedBeside(api, caller, sessionId),
+    popOut: (api, sessionId) => poppedOutOf(api, sessionId),
+    dockBack: (api) => dockedBack(api),
     startNew: (project) =>
         set({ ...NOTHING_ON_SCREEN, reviewing: null, draftProject: project ?? null }),
     apply: (published) => {
@@ -2755,8 +2884,75 @@ function readIfSeen(api: Api) {
     }
 }
 
-/** Loads the tree and keeps it in step with the sessions. Returns what stops that again. */
+/**
+ * Loads the tree and keeps it in step with the sessions, in the main window: it also hears the
+ * menu bar and the sessions' own windows going. Returns what stops that again.
+ */
 export function connect(api: Api): () => void {
+    const stop = connected(api);
+    void reporting(async () => {
+        const windowed = await api.sessionWindows();
+        useStore.setState({ windowed });
+    });
+    const subscriptions = [
+        api.onMenu(menuChosen),
+        api.onSessionWindowClosed((closed) => void windowWent(api, closed)),
+    ];
+    return () => {
+        stop();
+        unsubscribed(subscriptions);
+    };
+}
+
+/**
+ * Loads the tree and keeps it in step with the sessions in session `sessionId`'s own window,
+ * whose panes hold it alone: it takes the draft handed over with the session, hands its draft
+ * back when the user closes the window, and closes the window once the session leaves its
+ * panes, which it does only by going, in whichever way (`leaving`). Returns what stops that.
+ */
+export function connectWindow(api: Api, sessionId: number): () => void {
+    useStore.setState({ windowOf: sessionId, panes: [sessionId], selectedSessionId: sessionId });
+    const stop = connected(api);
+    void historyRead(api, sessionId);
+    void (async () => {
+        const draft = await api.sessionWindowDraft(sessionId).catch(() => null);
+        if (draft !== null) {
+            useStore.getState().putDraftBack(sessionId, draft);
+        }
+    })();
+    const docked = (draft: Draft | null) =>
+        api.sessionWindowDock(sessionId, draft, false).catch(useStore.getState().report);
+    const subscriptions = [
+        api.onWindowCloseAsked(() => void docked(useStore.getState().drafts[sessionId] ?? null)),
+    ];
+    const unwatch = useStore.subscribe((state, before) => {
+        if (before.panes.includes(sessionId) && !state.panes.includes(sessionId)) {
+            // Gone: nothing of it is handed back.
+            void docked(null);
+        } else if (before.load !== "ready" && state.load === "ready") {
+            // Its row is in the tree only now: read as the window is looked at, as an answer is.
+            readIfSeen(api);
+        }
+    });
+    return () => {
+        unwatch();
+        stop();
+        unsubscribed(subscriptions);
+    };
+}
+
+/** Stops what `subscriptions` listen to, once each has started. */
+function unsubscribed(subscriptions: Promise<() => void>[]) {
+    for (const subscription of subscriptions) {
+        void subscription.then((unsubscribe) => unsubscribe());
+    }
+}
+
+/**
+ * Loads the tree and keeps it in step with the sessions, in any window. Returns what stops that
+ * again.
+ */
+function connected(api: Api): () => void {
     const { refresh, apply } = useStore.getState();
     void refresh(api);
     problemsSaid = "";
@@ -2803,12 +2999,9 @@ export function connect(api: Api): () => void {
             })),
         ),
         api.onUpdateState((update) => useStore.setState({ update })),
-        api.onMenu(menuChosen),
     ];
     return () => {
         inView?.removeEventListener("focus", seenRead);
-        for (const subscription of subscriptions) {
-            void subscription.then((unsubscribe) => unsubscribe());
-        }
+        unsubscribed(subscriptions);
     };
 }

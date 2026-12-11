@@ -36,6 +36,7 @@ use swarmed_core::{
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 use crate::update::{self, UpdateState, Updates};
+use crate::windows::{self, SessionWindows};
 
 /// The event a hook's output lines are emitted as while a task is created or removed.
 pub(crate) const HOOK_OUTPUT: &str = "hook-output";
@@ -1974,6 +1975,52 @@ pub(crate) fn badge_set<R: Runtime>(app: AppHandle<R>, count: i64) {
     };
     // Not every system has a badge to set, and nothing depends on it.
     window.set_badge_count((count > 0).then_some(count)).ok();
+}
+
+/// Pops session `id` out into a window of its own, its unsent `draft` handed over with it, or
+/// brings its window forward if it has one already. Whether a window was opened, and so took the
+/// draft. Off the main thread, where a window is built without waiting on itself.
+#[tauri::command(async)]
+pub(crate) fn session_window_open<R: Runtime>(
+    app: AppHandle<R>,
+    windows: State<'_, SessionWindows>,
+    id: i64,
+    draft: Option<Value>,
+) -> Command<bool> {
+    windows::open(&app, &windows, id, draft).map_err(CommandError)
+}
+
+/// Takes the unsent draft handed over for session `id`, once: a session window's as it starts,
+/// the main window's once a session window went.
+#[tauri::command]
+pub(crate) fn session_window_draft(windows: State<'_, SessionWindows>, id: i64) -> Option<Value> {
+    windows.take(id)
+}
+
+/// Closes session `id`'s own window, its unsent `draft` handed back to the main window, which
+/// opens the session if `open` says so.
+#[tauri::command]
+pub(crate) fn session_window_dock<R: Runtime>(
+    app: AppHandle<R>,
+    windows: State<'_, SessionWindows>,
+    id: i64,
+    draft: Option<Value>,
+    open: bool,
+) {
+    windows::dock(&app, &windows, id, draft, open);
+}
+
+/// Shows session `id` where it is, as a clicked notice does: its own window if it has one, else
+/// the main window, which opens it.
+#[tauri::command]
+pub(crate) fn session_show<R: Runtime>(app: AppHandle<R>, id: i64) {
+    crate::open_session(&app, id);
+}
+
+/// The sessions that have a window of their own: the main window's list as it starts.
+#[tauri::command]
+pub(crate) fn session_windows<R: Runtime>(app: AppHandle<R>) -> Vec<i64> {
+    windows::sessions(&app)
 }
 
 /// Hands over an HTML document for a sandboxed frame and returns the id the frame loads it by.

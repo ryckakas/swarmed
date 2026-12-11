@@ -31,12 +31,14 @@ import {
     ArtifactIcon,
     CloudIcon,
     ColumnsIcon,
+    DockIcon,
     EndIcon,
     ForkIcon,
     GlobeIcon,
     GridIcon,
     IconButton,
     PanelIcon,
+    PopOutIcon,
     RowsIcon,
     SnoozeIcon,
     TakeOutIcon,
@@ -95,6 +97,18 @@ export function SessionPane() {
             {shown.map((id, place) => (
                 <Pane key={id} sessionId={id} count={count} first={place === 0} />
             ))}
+        </div>
+    );
+}
+
+/**
+ * The centre of a session's own window: that session alone, in the one pane it has, and
+ * nothing in its place while the tree is read or once it went, when the window closes.
+ */
+export function WindowPane({ sessionId }: { sessionId: number }) {
+    return (
+        <div className="panes" data-layout="one">
+            <Pane sessionId={sessionId} count={1} first={true} />
         </div>
     );
 }
@@ -296,6 +310,8 @@ function SessionActions({
     const askToSnooze = useStore((state) => state.askToSnooze);
     const panelOpen = useStore((state) => state.panelOpen);
     const togglePanel = useStore((state) => state.togglePanel);
+    // In a session's own window there is no task panel or browser pane to show.
+    const ownWindow = useStore((state) => state.windowOf !== null);
     const words = useWords();
     return (
         <div className="session-actions">
@@ -311,12 +327,13 @@ function SessionActions({
                     usageShown={usageShown}
                 />
             )}
-            <BrowserButton task={home.task.id} running={home.task.browser} />
-            {!panelOpen && (
+            {!ownWindow && <BrowserButton task={home.task.id} running={home.task.browser} />}
+            {!(panelOpen || ownWindow) && (
                 <IconButton label={`Show the ${words.terms.task} panel`} onClick={togglePanel}>
                     <PanelIcon />
                 </IconButton>
             )}
+            <WindowButton sessionId={session.id} ownWindow={ownWindow} />
             <IconButton
                 label={`Snooze: out of the sidebar's list and the inbox until a time (${writtenHotkey("snooze")})`}
                 onClick={() => askToSnooze(session.id)}
@@ -333,6 +350,34 @@ function SessionActions({
                 <EndIcon />
             </IconButton>
         </div>
+    );
+}
+
+/**
+ * Pops the session out into a window of its own, or in its own window, docks it back into the
+ * main window's focused pane: its draft goes with it either way.
+ */
+function WindowButton({ sessionId, ownWindow }: { sessionId: number; ownWindow: boolean }) {
+    const words = useWords();
+    const popOut = useStore((state) => state.popOut);
+    const dockBack = useStore((state) => state.dockBack);
+    if (ownWindow) {
+        return (
+            <IconButton
+                label={`Dock back: the ${words.session} goes back into the main window, in its focused pane`}
+                onClick={() => void dockBack(api)}
+            >
+                <DockIcon />
+            </IconButton>
+        );
+    }
+    return (
+        <IconButton
+            label={`Open in a window of its own: the ${words.session} leaves this window for its own (⌘-click in the sidebar)`}
+            onClick={() => void popOut(api, sessionId)}
+        >
+            <PopOutIcon />
+        </IconButton>
     );
 }
 

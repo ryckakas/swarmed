@@ -114,6 +114,32 @@ export function TakeOutIcon() {
     );
 }
 
+/**
+ * A window behind another, an arrow leaving it up and to the right: a session opened in a window
+ * of its own.
+ */
+export function PopOutIcon() {
+    return (
+        <>
+            <path d="M7 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V9" />
+            <path d="M10 2h4v4M14 2L8 8" />
+        </>
+    );
+}
+
+/**
+ * A window, an arrow coming into it down and to the left: a session's own window put back into
+ * the main one.
+ */
+export function DockIcon() {
+    return (
+        <>
+            <path d="M7 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5V9" />
+            <path d="M8 4v4h4M14 2L8 8" />
+        </>
+    );
+}
+
 /** A cross. */
 export function CloseIcon() {
     return <path d="M4 4l8 8M12 4l-8 8" />;

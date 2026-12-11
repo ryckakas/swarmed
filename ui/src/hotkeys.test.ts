@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
     HOTKEYS,
+    type HotkeyId,
     keyCaps,
     listedHotkeys,
     matchHotkey,
     stepThrough,
+    worksInSessionWindow,
     writtenHotkey,
 } from "./hotkeys";
 
@@ -104,5 +106,19 @@ describe("stepThrough", () => {
     it("starts at the first when nothing is selected, and has nowhere to go in an empty list", () => {
         expect(stepThrough([4, 7], null, 1)).toBe(4);
         expect(stepThrough([], 4, 1)).toBeNull();
+    });
+});
+
+describe("worksInSessionWindow", () => {
+    it("lets the shortcuts that act on the session in it work there", () => {
+        for (const id of ["allow", "deny", "toggle-terminal", "close-session", "focus-message"]) {
+            expect(worksInSessionWindow(id as HotkeyId)).toBe(true);
+        }
+    });
+
+    it("leaves the sidebar's, the panes' and the dialogs' to the main window", () => {
+        for (const id of ["session-1", "next-session", "split", "search", "inbox", "new-task"]) {
+            expect(worksInSessionWindow(id as HotkeyId)).toBe(false);
+        }
     });
 });

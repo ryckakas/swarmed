@@ -299,8 +299,9 @@ into one feature's details has them moved to that module.
 - **Core and sidebar count the same siblings** (`session_siblings` in `order.rs`,
   `nestedSessions` in `tree.ts`), or a drag lands short.
 - **The centre never holds on to a session that is gone.** Every way a session on screen, in
-  any pane, goes (closed, deleted, its task or repository removed, here, elsewhere or by an
-  agent) passes through `leaving` in `store.ts` before anything of it is forgotten.
+  any pane or a window of its own, goes (closed, deleted, its task or repository removed, here,
+  elsewhere or by an agent) passes through `leaving` in `store.ts` before anything of it is
+  forgotten; a session's own window closes then (`connectWindow`).
 - **References under a message follow one pattern** (`mentions.ts`, `githubMentions.ts`,
   `attach.rs`): a menu opened by a sign, a token in the text, a fixed list under the words that
   front ends read back. A new kind reuses it. Sending asks the network nothing.

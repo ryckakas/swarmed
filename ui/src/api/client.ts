@@ -1,3 +1,4 @@
+import type { Draft } from "../sending";
 import type {
     AccountUsage,
     Action,
@@ -96,6 +97,7 @@ import type {
     UsageAsk,
     Viewport,
     Watch,
+    WindowClosed,
 } from "./types";
 
 /** Stops a subscription. */
@@ -989,4 +991,28 @@ export interface Api {
     onEventsLagged(listener: () => void): Promise<Unsubscribe>;
     /** Calls `listener` with the id of one of Swarmed's own items in the menu bar, when chosen. */
     onMenu(listener: (item: string) => void): Promise<Unsubscribe>;
+    /**
+     * Pops session `id` out into a window of its own, with `draft`, what its message box held,
+     * handed over in memory; or brings its window forward if it has one, which takes nothing.
+     * Whether a window was opened, and so took the draft.
+     */
+    sessionWindowOpen(id: number, draft: Draft | null): Promise<boolean>;
+    /** Takes the draft handed over for session `id`, once; `null` when there is none. */
+    sessionWindowDraft(id: number): Promise<Draft | null>;
+    /**
+     * Closes session `id`'s own window, with `draft` handed back to the main window, which opens
+     * the session if `open` says so.
+     */
+    sessionWindowDock(id: number, draft: Draft | null, open: boolean): Promise<void>;
+    /**
+     * Shows session `id` where it is, as a clicked notice does: in its own window if it has one,
+     * else in the main window.
+     */
+    sessionShow(id: number): Promise<void>;
+    /** The sessions that have a window of their own. */
+    sessionWindows(): Promise<number[]>;
+    /** Calls `listener` in the main window when a session's own window went. */
+    onSessionWindowClosed(listener: (closed: WindowClosed) => void): Promise<Unsubscribe>;
+    /** Calls `listener` in a session's own window when the user asked to close it. */
+    onWindowCloseAsked(listener: () => void): Promise<Unsubscribe>;
 }

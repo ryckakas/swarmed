@@ -79,6 +79,15 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   brings them back. An agent can open a session it starts beside its own (`beside`), without
   taking your focus. The split ends when the centre shows something else, such as New task or
   the pull requests; coming back opens one session.
+- **A session in a window of its own.** ⌘-click a session in the sidebar, or press "Open in a
+  window of its own" in its header, and it leaves the main window for a window of its own, with
+  what you had typed in its message box. A session is in one place at a time: choosing it in the
+  sidebar, a notice or a shortcut brings its window forward. "Dock back" in its header puts it
+  back into the main window's focused pane, its unsent message with it; closing the window hands
+  that back too. Closing it ends nothing: its agent and terminal go on. The window closes by
+  itself once its session is closed or deleted. In it, the shortcuts of a session work (Allow,
+  Deny, the terminal, rename, close); the others belong to the main window. Windows do not come
+  back after a restart.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,

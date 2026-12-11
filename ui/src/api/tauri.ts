@@ -2,7 +2,9 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
+import type { Draft } from "../sending";
 import type { Api } from "./client";
 import type {
     AccountUsage,
@@ -75,6 +77,7 @@ import type {
     Usage,
     UsageAsk,
     Watch,
+    WindowClosed,
 } from "./types";
 
 /** The real app: commands and events of the Tauri shell in crates/app. */
@@ -439,8 +442,24 @@ export const tauriApi: Api = {
     sessionReopen: (id) => invoke<Session>("session_reopen", { id }),
     onSessionEvent: (listener) =>
         listen<SessionEvent>("session-event", (event) => listener(event.payload)),
-    onNoticeOpened: (listener) =>
-        listen<number>("notice-opened", (event) => listener(event.payload)),
+    onNoticeOpened: (listener) => listenHere<number>("notice-opened", listener),
     onEventsLagged: (listener) => listen("session-events-lagged", () => listener()),
-    onMenu: (listener) => listen<string>("menu", (event) => listener(event.payload)),
+    onMenu: (listener) => listenHere<string>("menu", listener),
+    sessionWindowOpen: (id, draft) => invoke<boolean>("session_window_open", { id, draft }),
+    sessionWindowDraft: (id) => invoke<Draft | null>("session_window_draft", { id }),
+    sessionWindowDock: (id, draft, open) => invoke("session_window_dock", { id, draft, open }),
+    sessionShow: (id) => invoke("session_show", { id }),
+    sessionWindows: () => invoke<number[]>("session_windows"),
+    onSessionWindowClosed: (listener) =>
+        listenHere<WindowClosed>("session-window-closed", listener),
+    onWindowCloseAsked: (listener) => listenHere<null>("window-close-asked", () => listener()),
 };
+
+/**
+ * Listens for an event the app sends to this window alone (`emit_to`): a notice clicked for a
+ * session it shows, the menu, a session window's coming and going. The global `listen` would
+ * hear what is sent to every other window too, as it listens to any target.
+ */
+function listenHere<T>(event: string, listener: (payload: T) => void) {
+    return getCurrentWebviewWindow().listen<T>(event, (heard) => listener(heard.payload));
+}

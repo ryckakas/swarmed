@@ -46,6 +46,7 @@ import {
 import { newVersion, updateLine } from "../updates";
 import { useNow } from "../useNow";
 import { useWords } from "../useWords";
+import { onScreen } from "../windows";
 import { capitalized, type Words, withArticle, wordsFor } from "../wording";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
@@ -81,8 +82,9 @@ export function Sidebar() {
     const fresh = newVersion(update);
     // A snoozed session does not count until it wakes.
     const now = useStore((state) => state.snoozeNow);
-    const onScreen = useStore((state) => state.panes);
-    const { needYou, unread } = inboxCount(projects, now, onScreen);
+    const panes = useStore((state) => state.panes);
+    const windowed = useStore((state) => state.windowed);
+    const { needYou, unread } = inboxCount(projects, now, onScreen(panes, windowed));
     const words = useStore((state) => wordsFor(state.settings?.style));
     const startDrag = useRowDrag(moveRow);
     const chats = chatsOf(projects);
@@ -1178,12 +1180,25 @@ function SnoozedSessions({ task, sessions }: { task: number; sessions: Session[]
 
 /**
  * What pressing a session's row does: opens it plainly, or with ⌥ held beside the session on
- * screen (`openBeside`), in a pane of its own.
+ * screen (`openBeside`), in a pane of its own, or with ⌘ held in a window of its own (`popOut`).
+ * One in a window of its own has its window brought forward, however it is pressed.
  */
 function useRowOpen(id: number): (event: MouseEvent) => void {
     const open = useStore((state) => state.open);
     const openBeside = useStore((state) => state.openBeside);
-    return (event) => void (event.altKey ? openBeside(api, id) : open(api, id));
+    const popOut = useStore((state) => state.popOut);
+    return (event) => {
+        if (event.metaKey && !useStore.getState().windowed.includes(id)) {
+            void popOut(api, id);
+        } else {
+            void (event.altKey ? openBeside(api, id) : open(api, id));
+        }
+    };
+}
+
+/** Whether session `id` is on screen: in a pane of the main window, or in a window of its own. */
+function isOnScreen(state: { panes: number[]; windowed: number[] }, id: number): boolean {
+    return state.panes.includes(id) || state.windowed.includes(id);
 }
 
 /**
@@ -1194,7 +1209,7 @@ function useRowOpen(id: number): (event: MouseEvent) => void {
 function SnoozedRow({ session }: { session: Session }) {
     const words = useWords();
     const selected = useStore((state) => state.selectedSessionId === session.id);
-    const onScreen = useStore((state) => state.panes.includes(session.id));
+    const onScreen = useStore((state) => isOnScreen(state, session.id));
     const open = useRowOpen(session.id);
     const title = session.title || words.untitled;
     const until = session.snoozed_until ?? 0;
@@ -1293,7 +1308,7 @@ function SessionRow(props: { session: Session; nested: boolean; elsewhere: numbe
     const { session, nested, elsewhere } = props;
     const words = useWords();
     const selected = useStore((state) => state.selectedSessionId === session.id);
-    const onScreen = useStore((state) => state.panes.includes(session.id));
+    const onScreen = useStore((state) => isOnScreen(state, session.id));
     const open = useRowOpen(session.id);
     const title = session.title || words.untitled;
     return (

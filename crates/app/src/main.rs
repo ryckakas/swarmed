@@ -12,6 +12,7 @@ mod menu;
 mod navigation;
 mod notify;
 mod update;
+mod windows;
 
 use std::borrow::Cow;
 use std::io::Write;
@@ -39,7 +40,8 @@ const TERMINAL_OUTPUT: &str = "terminal-output";
 const CLAUDE_TERMINAL_OUTPUT: &str = "claude-terminal-output";
 /// What the tasks' browsers show: pictures of the tab in the pane, its tabs, what it logged.
 const BROWSER_EVENT: &str = "browser-event";
-/// The label of the app's one window.
+/// The label of the app's main window. Sessions popped out of it have windows of their own
+/// (`windows.rs`).
 const MAIN_WINDOW: &str = "main";
 /// The event that tells the UI which session a clicked notification was about.
 const NOTICE_OPENED: &str = "notice-opened";
@@ -70,23 +72,14 @@ fn core_on(paths: Paths) -> swarmed_core::Result<Core> {
     Ok(core)
 }
 
-/// Whether the user has `window` in front of them. A window put away in the Dock or hidden
-/// can still count as the focused one, as long as no other window of Swarmed took its place.
-fn is_looked_at<R: Runtime>(window: &tauri::WebviewWindow<R>) -> bool {
-    let focused = window.is_focused().unwrap_or(false);
-    let put_away = window.is_minimized().unwrap_or(false);
-    let shown = window.is_visible().unwrap_or(true);
-    focused && shown && !put_away
-}
-
 /// Tells the user, through the system, about an event worth it, unless they are looking at
-/// Swarmed already. A notification that cannot be shown is not an error: the app shows the same.
+/// one of Swarmed's windows already. A notification that cannot be shown is not an error: the
+/// app shows the same.
 fn notify<R: Runtime>(app: &AppHandle<R>, core: &Core, event: &SessionEvent) {
     let Ok(Some(notice)) = core.notice_for(event) else {
         return;
     };
-    let window = app.get_webview_window(MAIN_WINDOW);
-    let looking = window.as_ref().is_some_and(is_looked_at);
+    let looking = windows::any_looked_at(app);
     notify::trace(&format!("{}: looking={looking}", notice.title));
     if looking {
         return;
@@ -98,22 +91,23 @@ fn notify<R: Runtime>(app: &AppHandle<R>, core: &Core, event: &SessionEvent) {
     );
 }
 
-/// Brings Swarmed to the front on the session a notification was about.
+/// Brings forward the window that shows the session a notification was about, its own if it
+/// has one, else the main window, and tells that window alone which session it was.
 fn open_session<R: Runtime>(app: &AppHandle<R>, session: i64) {
-    bring_forward(app);
-    app.emit(NOTICE_OPENED, session).ok();
-}
-
-/// Shows Swarmed's window again, wherever it was put: hidden, or in the Dock.
-fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        window.unminimize().ok();
-        window.show().ok();
-        window.set_focus().ok();
+    if let Some(window) = windows::showing(app, session) {
+        windows::bring_forward(&window);
+        app.emit_to(window.label(), NOTICE_OPENED, session).ok();
     }
 }
 
-/// Hides Swarmed's window without ending anything.
+/// Shows Swarmed's main window again, wherever it was put: hidden, or in the Dock.
+fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        windows::bring_forward(&window);
+    }
+}
+
+/// Hides Swarmed's main window without ending anything.
 fn put_away<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         window.hide().ok();
@@ -212,13 +206,15 @@ fn view_response(core: &Core, host: &str, path: &str) -> Response<Cow<'static, [
     response
 }
 
-/// Gives a Tauri app the core, the guard on where its window may go, and the scheme agents'
-/// views are served from.
+/// Gives a Tauri app the core, the guard on where its windows may go, what the session windows
+/// hand each other, and the scheme agents' views are served from.
 fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     builder
         .plugin(navigation::guard())
         .manage(Arc::clone(&core))
         .manage(update::Updates::default())
+        .manage(windows::SessionWindows::default())
+        .on_window_event(windows::window_event)
         .register_uri_scheme_protocol(VIEW_SCHEME, move |_context, request| {
             let uri = request.uri();
             view_response(&core, uri.host().unwrap_or_default(), uri.path())
@@ -316,6 +312,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::browser_text, commands::browser_go, commands::browser_tab_new,
         commands::browser_tab_close, commands::browser_dialog, commands::browser_console,
         commands::browser_pick, commands::browser_pick_end, commands::session_elements,
+        commands::session_window_open, commands::session_window_draft,
+        commands::session_window_dock, commands::session_show, commands::session_windows,
     ])
 }
 
@@ -445,12 +443,14 @@ fn main() {
                 tauri::async_runtime::block_on(leaving.leave());
                 update::install_ready(app);
             }
-            // Closing the window puts Swarmed away, as it does for most apps on a Mac: the
-            // sessions carry on and tell the user when they need them. Quitting is ⌘Q.
+            // Closing the main window puts Swarmed away, as it does for most apps on a Mac: the
+            // sessions carry on and tell the user when they need them. Quitting is ⌘Q. A
+            // session's own window closes (`windows.rs`).
             tauri::RunEvent::WindowEvent {
+                label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
-            } if cfg!(target_os = "macos") => {
+            } if cfg!(target_os = "macos") && label == MAIN_WINDOW => {
                 api.prevent_close();
                 put_away(app);
             }

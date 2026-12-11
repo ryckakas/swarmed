@@ -358,6 +358,15 @@ export function keyCaps(keys: string): string[] {
     return keys.split("+").map((key) => SYMBOLS[key] ?? key.toUpperCase());
 }
 
+/**
+ * Whether a shortcut works in a session's own window: those of the "In a session" group, which
+ * act on the session in it. The rest are the main window's, which has the sidebar, the panes and
+ * the dialogs they open.
+ */
+export function worksInSessionWindow(id: HotkeyId): boolean {
+    return HOTKEYS.find((hotkey) => hotkey.id === id)?.group === "In a session";
+}
+
 /** A shortcut of the table written in one piece, as the shortcuts list shows it: "⌘⌥↑". */
 export function writtenHotkey(id: HotkeyId): string {
     const hotkey = HOTKEYS.find((each) => each.id === id);

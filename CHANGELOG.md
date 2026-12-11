@@ -22,6 +22,10 @@ notice adds its line under Unreleased.
   the first pane's header or with ⌘⇧\\. ⌘\\ goes back to one session and out again, ⌘⇧[ and
   ⌘⇧] move between them, and the task panel and the shortcuts follow the one you are in. An
   agent can open a session it starts beside its own.
+- **A session in a window of its own.** ⌘-click a session in the sidebar, or use the button in
+  its header, to pop it out into a window of its own, with what you had typed; "Dock back" puts
+  it back into the main window. Choosing a popped-out session brings its window forward, and no
+  notice is shown while you are looking at any of Swarmed's windows.
 
 ### Changed
 

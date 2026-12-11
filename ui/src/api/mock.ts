@@ -75,6 +75,7 @@ import {
     SAMPLE_WATCHED_TASK,
     watchesApi,
 } from "./mockWatches";
+import { windowsApi } from "./mockWindows";
 import type {
     AccountUsage,
     Action,
@@ -278,6 +279,10 @@ import type {
 //   by hand, Goose with 288 models from OpenRouter, so that "Also run on…" on the new-task
 //   screen has hundreds to search. Cursor offers Opus and Sonnet by the same names as Claude
 //   Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
+// - Sessions in windows of their own (`mockWindows.ts`): ⌘-click a session in the sidebar, or
+//   "Open in a window of its own" in its header, and its window's page opens in a new tab,
+//   `?session=<id>`; open that address directly to see the window's view on the sample. Each
+//   tab has its own sample and memory: no draft travels, and Dock back closes the tab.
 
 /** How long the sample's branches take to read, so that the list shows it is reading them. */
 const BRANCHES_READ = 600;
@@ -5514,5 +5519,6 @@ export function createMockApi(): Api {
         onEventsLagged: async () => () => undefined,
         // A browser has no menu bar.
         onMenu: async () => () => undefined,
+        ...windowsApi(),
     };
 }

@@ -13,7 +13,7 @@ import { inSidebarOrder } from "./chats";
 import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { guideSteps } from "./guide";
-import { type HotkeyId, matchHotkey, stepThrough } from "./hotkeys";
+import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { draftKey } from "./reviewing";
@@ -51,25 +51,25 @@ function current() {
 
 /**
  * Opens the session `by` steps from the focused one in the sidebar's order, passing over those
- * the other panes show: they are on screen already.
+ * the other panes and the sessions' own windows show: they are on screen already.
  */
 function step(by: number) {
-    const { projects, selectedSessionId, snoozeNow, panes } = useStore.getState();
-    const others = panes.filter((id) => id !== selectedSessionId);
+    const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
+    const others = [...panes, ...windowed].filter((id) => id !== selectedSessionId);
     const ids = sessionIds(projects, snoozeNow).filter((id) => !others.includes(id));
     openSession(stepThrough(ids, selectedSessionId, by));
 }
 
 /**
  * The first session after the focused one in the sidebar's order, going round, that is not on
- * screen: what ⌘\\ puts beside it.
+ * screen, in a pane or a window of its own: what ⌘\\ puts beside it.
  */
 function nextOffScreen(): number | null {
-    const { projects, selectedSessionId, snoozeNow, panes } = useStore.getState();
+    const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
     const ids = sessionIds(projects, snoozeNow);
     const at = selectedSessionId === null ? -1 : ids.indexOf(selectedSessionId);
     const after = [...ids.slice(at + 1), ...ids.slice(0, at + 1)];
-    return after.find((id) => !panes.includes(id)) ?? null;
+    return after.find((id) => !(panes.includes(id) || windowed.includes(id))) ?? null;
 }
 
 /** Opens the next session that needs the user or holds an unread answer; a snoozed one waits. */
@@ -312,10 +312,14 @@ const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
 /**
  * Whether a key press is a shortcut for the window to act on: not one something else acted on
- * already, nor one the message box acts on itself, and over a dialog only those that work there.
+ * already, nor one the message box acts on itself, over a dialog only those that work there,
+ * and in a session's own window only those that act on its session (`worksInSessionWindow`).
  */
 function forTheWindow(id: HotkeyId | null, event: KeyboardEvent): id is HotkeyId {
     if (id === null || event.isComposing || event.defaultPrevented || IN_THE_MESSAGE_BOX.has(id)) {
+        return false;
+    }
+    if (useStore.getState().windowOf !== null && !worksInSessionWindow(id)) {
         return false;
     }
     return !document.querySelector("dialog[open]") || OVER_A_DIALOG.has(id);

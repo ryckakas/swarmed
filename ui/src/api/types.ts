@@ -2367,6 +2367,15 @@ export interface SessionEvent {
     event: AgentEvent;
 }
 
+/**
+ * What the main window hears when a session's own window went (`windows.rs` in the app crate):
+ * the session, and whether to open it there, as Dock back asks.
+ */
+export interface WindowClosed {
+    session: number;
+    open: boolean;
+}
+
 /** A piece of what a session's terminal printed. */
 export interface TerminalOutput {
     session_id: number;

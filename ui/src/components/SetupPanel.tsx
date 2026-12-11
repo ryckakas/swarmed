@@ -128,6 +128,9 @@ function runAgain(project: string, task: Task): void {
 /** What can be done about a setup: stop one under way; or act on one that did not finish. */
 function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
     const { report, refresh, askToRemove } = useStore.getState();
+    // A task is removed from the main window, which leaves its sessions first: a session's own
+    // window closes once its task is gone.
+    const ownWindow = useStore((now) => now.windowOf !== null);
     const waits = task.sessions.some((session) => session.waits_for_setup);
     if (state === "running") {
         return (
@@ -176,13 +179,15 @@ function SetupActions({ project, task, state, shown, onShow }: ActionsProps) {
             <button type="button" className="button" aria-expanded={shown} onClick={onShow}>
                 {shown ? "Hide log" : "Show log"}
             </button>
-            <button
-                type="button"
-                className="button button-danger"
-                onClick={() => askToRemove({ project, task: task.name })}
-            >
-                Remove task
-            </button>
+            {!ownWindow && (
+                <button
+                    type="button"
+                    className="button button-danger"
+                    onClick={() => askToRemove({ project, task: task.name })}
+                >
+                    Remove task
+                </button>
+            )}
         </div>
     );
 }
