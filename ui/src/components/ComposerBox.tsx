@@ -13,7 +13,7 @@ import {
 import { api } from "../api";
 import type { SlashCommand, Template } from "../api/types";
 import { type Edit, editFor } from "../editing";
-import { type HotkeyId, matchHotkey } from "../hotkeys";
+import { boxShortcut, matchHotkey } from "../hotkeys";
 import type { PastedImage } from "../images";
 import { signAt } from "../mentions";
 import { isLargePaste, tokenFor, withToken } from "../pastes";
@@ -328,16 +328,12 @@ interface Typing {
 
 /**
  * The shortcuts that send what is typed, now or later: in the table with the rest, they act
- * here, where the text is. Whether `event` was one of them, and acted on.
+ * here, where the text is (`boxShortcut`). Whether `event` was one of them, and acted on.
  */
 function sentByShortcut(event: KeyboardEvent<HTMLTextAreaElement>, typing: Typing): boolean {
     const id = event.nativeEvent.isComposing ? null : matchHotkey(event);
-    const acts: Partial<Record<HotkeyId, (() => void) | undefined>> = {
-        "send-now": typing.onSendNow,
-        "send-later": typing.onSendLater,
-    };
-    const act = id === null ? undefined : acts[id];
-    if (act === undefined) {
+    const act = boxShortcut(id, { sendNow: typing.onSendNow, sendLater: typing.onSendLater });
+    if (act === null) {
         return false;
     }
     event.preventDefault();

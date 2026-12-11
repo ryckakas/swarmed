@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
-import type { PausedKind, RunKind, Schedule, SessionSetup } from "./api/types";
+import type { PausedKind, RoleInfo, RunKind, Schedule, SessionSetup, TaskSetup } from "./api/types";
 import {
     clockOf,
     dayAndTime,
@@ -8,30 +8,43 @@ import {
     formProblem,
     inListOrder,
     keptChoice,
+    keptWhole,
     lastSaid,
     missedSaid,
+    type NewTaskAsk,
     newForm,
+    newTaskLines,
+    newTaskSaveLabel,
+    newTaskSaveProblem,
+    newTaskSchedules,
+    newTaskStarts,
     nextFullHour,
     nextSaid,
+    oneOffChoices,
+    oneOffProblem,
+    PLAIN_TASK,
     pausable,
     placeFor,
     placesFor,
     repositoryChoices,
     ruleSaid,
     runTone,
+    type ScheduleCalls,
     type ScheduleForm,
+    saveAllOrNone,
     scheduledSaid,
     scheduleOf,
     sessionChoices,
     sessionToReopen,
     taskChoices,
+    taskSetupLines,
     timesSaid,
     whenSaid,
     whyPaused,
     withDay,
     withWhen,
 } from "./schedules";
-import { fieldTime } from "./snooze";
+import { fieldTime, snoozeChoices } from "./snooze";
 import { wordsFor } from "./wording";
 
 // Noon on Saturday 28 November 2026, in the time zone the tests run in.
@@ -400,5 +413,239 @@ describe("where a schedule goes", () => {
         expect(keptChoice(into, "new_session")).toEqual(["4", "Fix login (demo / one)"]);
         expect(keptChoice(into, "session")).toBeNull();
         expect(keptChoice(null, "session")).toBeNull();
+    });
+});
+
+describe("Send later in New task", () => {
+    const words = wordsFor("plain");
+    const ROLE: SessionSetup = { ...START, role: "reviewer" };
+    const CODEX: SessionSetup = {
+        ...START,
+        agent: "codex",
+        model: "gpt-6.2-sol",
+        role: "reviewer",
+    };
+    const task = (change: Partial<TaskSetup> = {}): TaskSetup => ({ ...PLAIN_TASK, ...change });
+    const IMAGE = { key: 1, format: "png" as const, data: "iVBORw0KGgo=" };
+    const ask = (change: Partial<NewTaskAsk> = {}): NewTaskAsk => ({
+        project: "storefront",
+        projectId: 1,
+        typed: "Fix the [#142 VAT column] export",
+        prompt: "Fix the [#142 VAT column] export",
+        issue: { number: 142, title: "VAT column", prompt: "" },
+        pull: null,
+        starts: [ROLE, CODEX],
+        task: task({ issue: 142, environment: { named: "staging" }, files: ["/a/b.ts"] }),
+        images: [IMAGE],
+        ...change,
+    });
+    const named = {
+        agent: (start: SessionSetup) =>
+            start.agent === null ? "Claude Code" : `Codex, ${start.model ?? ""}`,
+        modes: {
+            ask: "Ask before commands",
+            auto: "Auto mode",
+            bypass: "Never ask",
+            plan: "Plan mode",
+        },
+    };
+    const reviewer: RoleInfo = {
+        name: "reviewer",
+        description: "reads and reviews",
+        supervision: "plan",
+        approved_supervision: null,
+        changes_files: false,
+        starts: [],
+        child: null,
+    };
+
+    it("starts the other agents only on a new branch of the task's own", () => {
+        expect(newTaskStarts(ROLE, [CODEX], task())).toEqual([ROLE, CODEX]);
+        expect(newTaskStarts(ROLE, [CODEX], task({ branch: "feature/vat" }))).toEqual([ROLE]);
+        expect(newTaskStarts(ROLE, [CODEX], task({ pull: 433 }))).toEqual([ROLE]);
+    });
+
+    it("makes a one-off into a new task for each agent, the same in all but the agent", () => {
+        const when = at(2026, 10, 29, 9, 0);
+        const made = newTaskSchedules(ask(), when);
+        expect(made).toHaveLength(2);
+        expect(made.map((one) => one.target.kind === "new_task" && one.target.start)).toEqual([
+            ROLE,
+            CODEX,
+        ]);
+        for (const one of made) {
+            expect(one.prompt).toBe("Fix the [#142 VAT column] export");
+            expect(one.rule).toEqual({ kind: "once", at: when });
+            expect(one.target).toMatchObject({ kind: "new_task", project_id: 1, task: ask().task });
+            expect(one.images).toEqual(["iVBORw0KGgo="]);
+        }
+        const none = newTaskSchedules(ask({ images: [], starts: [ROLE] }), when);
+        expect(none).toHaveLength(1);
+        expect(none[0]).not.toHaveProperty("images");
+    });
+
+    it("says how many schedules Save saves, and that none was when one is refused", () => {
+        expect(newTaskSaveLabel(ask({ starts: [ROLE] }))).toBe("Save schedule");
+        expect(newTaskSaveLabel(ask())).toBe("Save 2 schedules");
+        expect(newTaskSaveProblem(new Error("no such environment"))).toBe(
+            "Nothing was saved: no such environment",
+        );
+        expect(newTaskSaveProblem("gone")).toBe("Nothing was saved: gone");
+    });
+
+    /**
+     * Schedule calls kept in memory, as the core answers them, the `refused`-th add (counted
+     * from 1) refused; with every call made, in order.
+     */
+    function calls(refused: number | null = null) {
+        let listed: Schedule[] = [schedule({ id: 7 })];
+        let added = 0;
+        const made: string[] = [];
+        const said: ScheduleCalls = {
+            list: async () => listed,
+            add: async (one) => {
+                added += 1;
+                if (added === refused) {
+                    made.push(`refused ${added}`);
+                    throw new Error("no such environment");
+                }
+                const id = 100 + added;
+                made.push(`add ${id}`);
+                listed = [...listed, schedule({ ...one, id })];
+                return listed;
+            },
+            remove: async (id) => {
+                made.push(`remove ${id}`);
+                listed = listed.filter((one) => one.id !== id);
+                return listed;
+            },
+        };
+        return { said, made, listed: () => listed.map((one) => one.id) };
+    }
+
+    it("saves every schedule, in order, and only then hands the list on", async () => {
+        const { said, made, listed } = calls();
+        const handed: number[][] = [];
+        const three = newTaskSchedules(
+            ask({ starts: [ROLE, CODEX, START] }),
+            at(2026, 10, 29, 9, 0),
+        );
+        await saveAllOrNone(three, said, (all) => {
+            handed.push(all.map((one) => one.id));
+        });
+        expect(made).toEqual(["add 101", "add 102", "add 103"]);
+        expect(handed).toEqual([[7, 101, 102, 103]]);
+        expect(listed()).toEqual([7, 101, 102, 103]);
+    });
+
+    it("removes what it saved when one is refused, and hands nothing on, so nothing is emptied", async () => {
+        const { said, made, listed } = calls(2);
+        let emptied = false;
+        const three = newTaskSchedules(
+            ask({ starts: [ROLE, CODEX, START] }),
+            at(2026, 10, 29, 9, 0),
+        );
+        const saving = saveAllOrNone(three, said, () => {
+            emptied = true;
+        });
+        await expect(saving).rejects.toThrow("no such environment");
+        expect(made).toEqual(["add 101", "refused 2", "remove 101"]);
+        expect(listed()).toEqual([7]);
+        expect(emptied).toBe(false);
+    });
+
+    it("removes nothing when the first is refused, and still throws when a removal fails", async () => {
+        const first = calls(1);
+        const one = newTaskSchedules(ask({ starts: [ROLE] }), at(2026, 10, 29, 9, 0));
+        await expect(saveAllOrNone(one, first.said, () => undefined)).rejects.toThrow("no such");
+        expect(first.made).toEqual(["refused 1"]);
+        const stuck = calls(2);
+        stuck.said.remove = async () => {
+            throw new Error("busy");
+        };
+        const two = newTaskSchedules(ask(), at(2026, 10, 29, 9, 0));
+        await expect(saveAllOrNone(two, stuck.said, () => undefined)).rejects.toThrow(
+            "no such environment",
+        );
+    });
+
+    it("tells a task set up beyond its repository's default", () => {
+        expect(keptWhole(undefined)).toBe(false);
+        expect(keptWhole(null)).toBe(false);
+        expect(keptWhole(task())).toBe(false);
+        expect(keptWhole(task({ environment: "own" }))).toBe(true);
+        expect(keptWhole(task({ issue: 7 }))).toBe(true);
+        expect(keptWhole(task({ images: ["pasted-1.png"] }))).toBe(true);
+        expect(keptWhole(task({ name: "feature-vat", branch: "feature/vat" }))).toBe(true);
+    });
+
+    it("keeps a new task's setup through the editor, its images by name", () => {
+        const kept = task({ issue: 142, images: ["pasted-1.png"] });
+        const made = form({ where: "new_task", task: kept });
+        expect(scheduleOf(made).target).toEqual({
+            kind: "new_task",
+            project_id: 1,
+            start: START,
+            task: kept,
+        });
+        expect(formOf(scheduleOf(made), newForm(NOW, PLACE, START))).toEqual(made);
+        expect(scheduleOf(form({ where: "new_task" })).target).not.toHaveProperty("task");
+    });
+
+    it("shows what the task is set up with, line by line", () => {
+        const links = { issue: { number: 142, title: "VAT column", prompt: "" }, pull: null };
+        expect(taskSetupLines(task({ issue: 142, branch: "feature/vat" }), words, links)).toEqual([
+            ["Environment", "The repository's default"],
+            ["Branch", "feature/vat"],
+            ["Issue", "#142 VAT column"],
+        ]);
+        const kept = task({ environment: { named: "staging" }, pull: 433, images: ["a", "b"] });
+        expect(taskSetupLines(kept, words)).toEqual([
+            ["Environment", "staging"],
+            ["Pull request", "#433"],
+            ["Pasted images", "2"],
+        ]);
+        expect(taskSetupLines(task({ environment: "own" }), words)[0]).toEqual([
+            "Environment",
+            "Repository's own setup",
+        ]);
+    });
+
+    it("shows the repository, each agent, the mode the role holds and the role", () => {
+        expect(newTaskLines(ask(), named, [reviewer], words).slice(0, 5)).toEqual([
+            ["Repository", "storefront"],
+            ["Agents", "Claude Code · Codex, gpt-6.2-sol (a task each)"],
+            ["Mode", "Plan mode"],
+            ["Role", "Reviewer"],
+            ["Environment", "staging"],
+        ]);
+        const alone = newTaskLines(ask({ starts: [START] }), named, [], words);
+        expect(alone.slice(1, 3)).toEqual([
+            ["Agent", "Claude Code"],
+            ["Mode", "Auto mode"],
+        ]);
+    });
+
+    it("offers a one-off the times snoozing offers, as the date field holds them", () => {
+        const hours = { morning: 9, evening: 18 };
+        const choices = oneOffChoices(NOW, hours);
+        expect(choices.map((choice) => choice.label)).toEqual(
+            snoozeChoices(NOW, hours).map((choice) => choice.label),
+        );
+        expect(choices[0]).toEqual({
+            label: "In 1 hour",
+            field: "2026-11-28T13:00",
+            when: expect.any(String),
+        });
+        expect(choices.find((one) => one.label === "Tomorrow morning")?.field).toBe(
+            "2026-11-29T09:00",
+        );
+    });
+
+    it("refuses a one-off's time that has passed, or none", () => {
+        const now = NOW.getTime();
+        expect(oneOffProblem("2026-11-28T13:00", now)).toBeNull();
+        expect(oneOffProblem("2026-11-28T11:00", now)).toMatch(/has passed/);
+        expect(oneOffProblem("", now)).toMatch(/Choose the date/);
     });
 });

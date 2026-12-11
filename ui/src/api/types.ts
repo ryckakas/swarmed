@@ -612,14 +612,50 @@ export type ScheduleTarget =
     | { kind: "session"; session_id: number }
     /** A new session of the task each run, started as `start` says. */
     | { kind: "new_session"; task_id: number; start: SessionSetup }
-    /** A new task of the repository, for a schedule that runs once only. */
-    | { kind: "new_task"; project_id: number; start: SessionSetup };
+    /**
+     * A new task of the repository, for a schedule that runs once only, set up as `task` says;
+     * always there when read, and left out when sent for a task set up as the repository's
+     * default.
+     */
+    | { kind: "new_task"; project_id: number; start: SessionSetup; task?: TaskSetup };
+
+/**
+ * What a new task a schedule starts is set up with beyond its first session's setup, as New
+ * task sets one up (`TaskSetup` in `schedules.rs`).
+ */
+export interface TaskSetup {
+    /**
+     * Its name, as New task gives it on an existing branch or a pull request; `null` for one
+     * named at the run.
+     */
+    name: string | null;
+    /** An existing branch to check out instead of making one. */
+    branch: string | null;
+    environment: EnvironmentChoice;
+    /** The number of the repository's issue the task is for. */
+    issue: number | null;
+    /** The number of the repository's pull request it works on. Never with `branch`. */
+    pull: number | null;
+    /** The files its first message points the agent at. */
+    files: string[];
+    /** The sessions its first message mentions, by id. */
+    sessions: number[];
+    /** The pull requests and issues its first message mentions, by number: read at the run. */
+    github: number[];
+    /** Images pasted into its first message, by the names the schedule keeps them under. */
+    images: string[];
+}
 
 /** A schedule as it is made or changed: a prompt, a time, and where it goes. */
 export interface NewSchedule {
     prompt: string;
     rule: ScheduleRule;
     target: ScheduleTarget;
+    /**
+     * Pasted images to keep until a new task's run, each in base64: added to its
+     * `target.task.images`. Only for a new task.
+     */
+    images?: string[];
 }
 
 /**
@@ -1710,8 +1746,8 @@ export interface Usage {
 
 /**
  * A kind of thing a clean-up deletes: tasks put away, removed with their branch; removed
- * tasks' worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, and
- * the checkpoints and browsers of tasks that are gone.
+ * tasks' worktrees not deleted yet, branches of removed tasks, stale worktrees, snapshots, the
+ * checkpoints and browsers of tasks that are gone, and the pasted images of schedules that are.
  */
 export type CleanupKind =
     | "put_away"
@@ -1720,7 +1756,8 @@ export type CleanupKind =
     | "stale"
     | "snapshots"
     | "checkpoints"
-    | "browsers";
+    | "browsers"
+    | "schedule_images";
 
 /** One thing a clean-up can delete, as the core lists it. */
 export interface CleanupItem {

@@ -1,14 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Session } from "../api/types";
-import {
-    DEFAULT_SNOOZE_HOURS,
-    fieldTime,
-    snoozeChoices,
-    snoozed,
-    timeOfField,
-    wakeTime,
-} from "../snooze";
+import { fieldTime, snoozeChoices, snoozed, snoozeHours, timeOfField, wakeTime } from "../snooze";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
@@ -37,11 +30,7 @@ function SnoozeChoices({ session }: { session: Session }) {
     const asleep = useStore((state) => snoozed(session, state.snoozeNow));
     // The choices are those of the moment the dialog opened, as shown.
     const [now] = useState(() => new Date());
-    const hours = {
-        morning: settings?.snooze_morning_hour ?? DEFAULT_SNOOZE_HOURS.morning,
-        evening: settings?.snooze_evening_hour ?? DEFAULT_SNOOZE_HOURS.evening,
-    };
-    const choices = snoozeChoices(now, hours);
+    const choices = snoozeChoices(now, snoozeHours(settings));
     const [own, setOwn] = useState(() => fieldTime(choices.at(-1)?.at ?? now.getTime() / 1000));
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);

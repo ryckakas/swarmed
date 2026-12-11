@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Cleanup, CleanupItem, CleanupRun } from "./api/types";
 import {
     age,
+    CLEANUP_KINDS,
     cleanableBytes,
     cleanupLeft,
     deleteLabel,
@@ -89,6 +90,7 @@ describe("cleanableBytes", () => {
             snapshots: [],
             checkpoints: [],
             browsers: [],
+            schedule_images: [],
         };
         expect(cleanableBytes(none)).toBe(0);
         const some = {
@@ -454,6 +456,7 @@ describe("cleanupLeft", () => {
         snapshots: [],
         checkpoints: [],
         browsers: [],
+        schedule_images: [],
     };
     const listed: Cleanup = {
         ...none,
@@ -490,6 +493,7 @@ describe("listingAfter", () => {
         snapshots: [],
         checkpoints: [],
         browsers: [],
+        schedule_images: [],
     };
     const listed: Cleanup = {
         ...none,
@@ -599,5 +603,13 @@ describe("kindWording", () => {
         );
         expect(kindWording("put_away", wordsFor("plain")).label).toBe("Put-away tasks");
         expect(kindWording("put_away", wordsFor("colony")).title).toBe("Remove put-away broods?");
+        const images = kindWording("schedule_images", wordsFor("plain"));
+        expect(images.label).toBe("Pasted images of schedules that are gone");
+        expect(images.detail).toBe("kept for new tasks never started");
+    });
+
+    it("lists every kind, the schedules' pasted images last", () => {
+        expect(CLEANUP_KINDS.at(-1)).toBe("schedule_images");
+        expect(new Set(CLEANUP_KINDS).size).toBe(CLEANUP_KINDS.length);
     });
 });

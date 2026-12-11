@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    boxShortcut,
     HOTKEYS,
     type HotkeyId,
     keyCaps,
@@ -109,9 +110,31 @@ describe("stepThrough", () => {
     });
 });
 
+describe("boxShortcut", () => {
+    const sendNow = () => undefined;
+    const sendLater = () => undefined;
+
+    it("sends now, or opens Send later, where the box offers it", () => {
+        expect(boxShortcut("send-now", { sendNow, sendLater })).toBe(sendNow);
+        expect(boxShortcut("send-later", { sendNow, sendLater })).toBe(sendLater);
+    });
+
+    it("takes Send later where it is not offered, doing nothing, so Enter never sends", () => {
+        const act = boxShortcut("send-later", { sendNow, sendLater: undefined });
+        expect(act).not.toBeNull();
+        expect(act?.()).toBeUndefined();
+    });
+
+    it("leaves every other key to the window, or to Enter", () => {
+        expect(boxShortcut(null, { sendNow, sendLater })).toBeNull();
+        expect(boxShortcut("search", { sendNow, sendLater })).toBeNull();
+    });
+});
+
 describe("worksInSessionWindow", () => {
     it("lets the shortcuts that act on the session in it work there", () => {
-        for (const id of ["allow", "deny", "toggle-terminal", "close-session", "focus-message"]) {
+        const ids = ["allow", "deny", "toggle-terminal", "close-session", "focus-message"];
+        for (const id of [...ids, "send-now", "send-later"]) {
             expect(worksInSessionWindow(id as HotkeyId)).toBe(true);
         }
     });

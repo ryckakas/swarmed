@@ -177,7 +177,7 @@ export const HOTKEYS: Hotkey[] = [
         id: "send-later",
         // A key combination, which gitleaks' rule for keys takes for a secret.
         keys: "cmd+alt+enter", // gitleaks:allow
-        label: "Send what is typed later, at a time you choose",
+        label: "Send what is typed later, at a time you choose: in a session, or from New task",
         group: "In a session",
     },
     {
@@ -371,6 +371,33 @@ export function worksInSessionWindow(id: HotkeyId): boolean {
 export function writtenHotkey(id: HotkeyId): string {
     const hotkey = HOTKEYS.find((each) => each.id === id);
     return hotkey ? keyCaps(hotkey.keys).join("") : "";
+}
+
+/** What a message box does for the shortcuts it acts on itself, where the text is. */
+export interface BoxShortcuts {
+    /** Stops the agent and sends now. */
+    sendNow(): void;
+    /** Opens Send later; absent where it is not offered, as in a chat's New task. */
+    sendLater: (() => void) | undefined;
+}
+
+/** What a shortcut does where its box offers nothing for it. */
+const NOTHING = () => undefined;
+
+/**
+ * What a message box does for shortcut `id`; `null` for one it leaves to the window, or a key
+ * that is none, which Enter and the rest then act on. Send later where it is not offered does
+ * nothing and is still taken: it must never fall through to Enter, which would send now.
+ */
+export function boxShortcut(id: HotkeyId | null, acts: BoxShortcuts): (() => void) | null {
+    switch (id) {
+        case "send-now":
+            return acts.sendNow;
+        case "send-later":
+            return acts.sendLater ?? NOTHING;
+        default:
+            return null;
+    }
 }
 
 /** The id one step from `current` in `ids`, wrapping round; the first if `current` is not there. */

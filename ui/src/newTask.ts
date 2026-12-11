@@ -3,7 +3,7 @@
 // so it can be tested.
 
 import type { Issue, IssueList, Template } from "./api/types";
-import { HOTKEYS, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
+import { HOTKEYS, type HotkeyId, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
 import { uncapitalized, type Words } from "./wording";
 
 /** How many issues, and how many sessions to go back to, the screen lists under the box. */
@@ -117,20 +117,26 @@ function localKeys(label: string): string | null {
     return LOCAL_HOTKEYS.find((hotkey) => hotkey.label === label)?.keys ?? null;
 }
 
+/** The keys of a shortcut in the table, by its id. */
+function tableKeys(id: HotkeyId): string | null {
+    return HOTKEYS.find((hotkey) => hotkey.id === id)?.keys ?? null;
+}
+
 /**
  * The keys the new-task screen lists at its foot, from the shortcuts table so they stay true:
  * what sends, named as the style names starting a task ("new brood") or, with no repository, a
- * chat; a new line; and search.
+ * chat; what starts it later, for a task in a repository only, as a chat is not scheduled; a
+ * new line; and search.
  */
 export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
-    const search = HOTKEYS.find((hotkey) => hotkey.id === "search")?.keys ?? null;
     const listed: [string | null, string][] = [
         [
             localKeys("Send the message"),
             chat ? `new ${words.chat}` : uncapitalized(words.startTask),
         ],
+        [chat ? null : tableKeys("send-later"), "start later"],
         [localKeys("New line in the message"), "new line"],
-        [search, uncapitalized(words.searchPlaceholder)],
+        [tableKeys("search"), uncapitalized(words.searchPlaceholder)],
     ];
     return listed.flatMap(([keys, does]) =>
         keys === null ? [] : [{ keys: [keyCaps(keys).join("")], does }],

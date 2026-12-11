@@ -1,6 +1,16 @@
 import { useId, useState } from "react";
 import { api } from "../api";
-import type { Project, SessionSetup, Supervision, Weekday } from "../api/types";
+import type {
+    AgentInfo,
+    Project,
+    SessionSetup,
+    Supervision,
+    TaskSetup,
+    Weekday,
+} from "../api/types";
+import { variantLabel } from "../broadcast";
+import type { PastedImage } from "../images";
+import { mentionsAsWords } from "../mentions";
 import { expandTokens, forgetTokens } from "../pastes";
 import {
     type Choice,
@@ -8,29 +18,45 @@ import {
     formOf,
     formProblem,
     keptChoice,
+    keptWhole,
+    type NewTaskAsk,
     newForm,
+    newTaskLines,
+    newTaskSaveLabel,
+    newTaskSaveProblem,
+    newTaskSchedules,
+    nextFullHour,
+    oneOffChoices,
+    oneOffProblem,
     placeFor,
     placesFor,
     repositoryChoices,
     type ScheduleAsk,
+    type ScheduleCalls,
     type ScheduleForm,
+    type SetupLine,
+    type StartsNamed,
+    saveAllOrNone,
     scheduleOf,
     sessionChoices,
     taskChoices,
+    taskSetupLines,
     WEEKDAYS,
     type When,
     type Where,
     withDay,
     withWhen,
 } from "../schedules";
-import { fieldTime } from "../snooze";
+import { NO_DRAFT } from "../sending";
+import { fieldTime, snoozeHours, timeOfField } from "../snooze";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
 import { Dialog } from "./Dialog";
+import { FileChips } from "./FileChips";
 import { ModePicker } from "./ModePicker";
 import { AgentPickers, setupFor } from "./NewTask";
-import { CLAUDE, useAgents } from "./options";
+import { CLAUDE, SUPERVISION_LABELS, useAgents, useRoles } from "./options";
 import { Picker } from "./Picker";
 
 /** The form's id, so that Save, below what scrolls, can submit it. */
@@ -38,8 +64,9 @@ const FORM_ID = "schedule-form";
 
 /**
  * Adds a schedule or changes one: its prompt, when it runs and where it goes. Opened from the
- * list (`SchedulesDialog`), and by Send later in a session's message box, holding the box's
- * words for a one-off into that session; the box is emptied once it is saved.
+ * list (`SchedulesDialog`), by Send later in a session's message box, holding the box's words
+ * for a one-off into that session, and by Send later in New task, holding all New task holds
+ * for a one-off into a new task (`SendLaterEditor`). The box is emptied once it is saved.
  */
 export function ScheduleDialog() {
     const ask = useStore((state) => state.scheduling);
@@ -47,6 +74,10 @@ export function ScheduleDialog() {
         return null;
     }
     // Asked for another, it starts again: nothing typed for the last carries over.
+    if (ask.fromNewTask !== null) {
+        const { project } = ask.fromNewTask;
+        return <SendLaterEditor key={`new-task-${project}`} ask={ask.fromNewTask} />;
+    }
     const key = ask.editing === null ? `new-${ask.fromBox?.sessionId ?? ""}` : ask.editing.id;
     return <ScheduleEditor key={key} ask={ask} />;
 }
@@ -145,6 +176,160 @@ function ScheduleEditor({ ask }: { ask: ScheduleAsk }) {
                 more than a day late is missed, not sent.
             </p>
         </Dialog>
+    );
+}
+
+/**
+ * Send later in New task: the task New task would start now, to start once at a time to
+ * choose, with everything it holds, shown as it is. Only the time is chosen here; Edit in New
+ * task goes back to change the rest, saving nothing. Each agent chosen makes a schedule of its
+ * own, at the same time, all or none (`saveAllOrNone`): New task's box is emptied only once
+ * every one is saved, and kept as it is when one is refused.
+ */
+function SendLaterEditor({ ask }: { ask: NewTaskAsk }) {
+    const words = useWords();
+    const agents = useAgents();
+    const roles = useRoles();
+    const askToSchedule = useStore((state) => state.askToSchedule);
+    const [at, setAt] = useState(() => fieldTime(nextFullHour(new Date())));
+    const [problem, setProblem] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const blocked = oneOffProblem(at, Date.now());
+    const close = () => askToSchedule(null);
+    const save = async () => {
+        const time = timeOfField(at);
+        if (blocked !== null || time === null) {
+            setProblem(blocked);
+            return;
+        }
+        setBusy(true);
+        const { readSchedules } = useStore.getState();
+        try {
+            await saveAllOrNone(newTaskSchedules(ask, time), SCHEDULE_CALLS, async (listed) => {
+                await readSchedules(api, Promise.resolve(listed));
+                emptyNewTask(ask);
+                close();
+            });
+        } catch (error) {
+            // Those it made are gone again: the list says so, and the box keeps everything.
+            await readSchedules(api).catch(() => undefined);
+            setProblem(newTaskSaveProblem(error));
+            setBusy(false);
+        }
+    };
+    return (
+        <Dialog
+            title="Send later"
+            size="medium"
+            onClose={close}
+            dismiss="Cancel"
+            problem={problem}
+            busy={busy}
+            aside={
+                <button type="button" className="button" disabled={busy} onClick={close}>
+                    Edit in New task
+                </button>
+            }
+            actions={
+                <button
+                    type="submit"
+                    form={FORM_ID}
+                    className="button button-primary"
+                    disabled={blocked !== null}
+                    title={blocked ?? undefined}
+                >
+                    {newTaskSaveLabel(ask)}
+                </button>
+            }
+        >
+            <form
+                id={FORM_ID}
+                className="environment-form schedule-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    void save();
+                }}
+            >
+                <div className="schedule-field">
+                    <span className="settings-label">When</span>
+                    <OneOffTimes at={at} onAt={setAt} startsHere={true} />
+                    <label className="schedule-line schedule-words">
+                        A time of your own
+                        <input
+                            className="key-input schedule-at"
+                            type="datetime-local"
+                            min={fieldTime(Date.now() / 1000)}
+                            value={at}
+                            onChange={(event) => setAt(event.target.value)}
+                        />
+                    </label>
+                </div>
+                <div className="schedule-field">
+                    <span className="settings-label">{capitalized(words.terms.prompt)}</span>
+                    <p className="schedule-kept-prompt">{mentionsAsWords(ask.prompt)}</p>
+                </div>
+                <div className="schedule-field">
+                    <span className="settings-label">Starts with</span>
+                    <KeptTask
+                        lines={newTaskLines(ask, startsNamed(agents), roles, words)}
+                        files={ask.task.files}
+                        images={ask.images}
+                    />
+                </div>
+            </form>
+            {blocked !== null && <p className="schedule-blocked">{blocked}</p>}
+            <p className="schedule-note">
+                It goes once, while Swarmed runs: a new {words.terms.task} for each{" "}
+                {words.terms.agent}, set up as it would be now. One that cannot start then, such as
+                when its {words.terms.pullRequest} cannot be read, is paused and you are told; more
+                than a day late, it is missed, not sent.
+            </p>
+        </Dialog>
+    );
+}
+
+/** How a session's agent and model, and its mode, are named: as an added agent and the menu are. */
+function startsNamed(agents: AgentInfo[]): StartsNamed {
+    return {
+        agent: (start) =>
+            variantLabel({ agent: start.agent ?? CLAUDE, model: start.model ?? "" }, agents),
+        modes: SUPERVISION_LABELS,
+    };
+}
+
+/** The calls Send later saves its schedules with, all or none (`saveAllOrNone`). */
+const SCHEDULE_CALLS: ScheduleCalls = {
+    list: () => api.schedules(),
+    add: (schedule) => api.scheduleAdd(schedule),
+    remove: (id) => api.scheduleRemove(id),
+};
+
+/** Empties New task's box a schedule was made from, once every one of its schedules is saved. */
+function emptyNewTask(ask: NewTaskAsk) {
+    const { editNewTaskDraft, linkIssue, linkPull } = useStore.getState();
+    editNewTaskDraft(ask.project, NO_DRAFT);
+    linkIssue(ask.project, null);
+    linkPull(ask.project, null);
+    forgetTokens(ask.typed);
+}
+
+/**
+ * What a schedule's new task starts with, shown as it is, not to be changed here: line by line,
+ * then its files and pasted images as chips, with no way to take one off.
+ */
+function KeptTask(props: { lines: SetupLine[]; files: string[]; images?: PastedImage[] }) {
+    return (
+        <>
+            <dl className="schedule-kept">
+                {props.lines.map(([what, value]) => (
+                    <div key={what} className="schedule-kept-line">
+                        <dt>{what}</dt>
+                        <dd>{value}</dd>
+                    </div>
+                ))}
+            </dl>
+            <FileChips files={props.files} images={props.images ?? []} />
+        </>
     );
 }
 
@@ -270,10 +455,37 @@ function WhenField({ form, onChange, startsHere }: FieldProps) {
                     />
                 )}
             </div>
+            {form.when === "once" && <OneOffTimes at={form.at} onAt={(at) => set({ at })} />}
             {form.when === "weekdays" && (
                 <Days chosen={form.days} onToggle={(day) => onChange(withDay(form, day))} />
             )}
         </div>
+    );
+}
+
+/**
+ * The times a one-off can be set to at a click, as snoozing a session offers them, by the same
+ * hours: each fills the date field, and shows itself chosen while the field holds it. As of
+ * when the editor opened.
+ */
+function OneOffTimes(props: { at: string; onAt(at: string): void; startsHere?: boolean }) {
+    const settings = useStore((state) => state.settings);
+    const [now] = useState(() => new Date());
+    return (
+        <fieldset className="schedule-days" aria-label="Soon">
+            {oneOffChoices(now, snoozeHours(settings)).map((choice, index) => (
+                <button
+                    key={choice.label}
+                    type="button"
+                    className="schedule-day"
+                    aria-pressed={choice.field === props.at}
+                    data-dialog-start={props.startsHere && index === 0 ? "" : undefined}
+                    onClick={() => props.onAt(choice.field)}
+                >
+                    {choice.label} <span className="schedule-day-when">{choice.when}</span>
+                </button>
+            ))}
+        </fieldset>
     );
 }
 
@@ -360,28 +572,72 @@ function WhereField({
                     />
                 )}
                 {form.where === "new_task" && (
-                    <Picker
-                        label={capitalized(words.terms.repository)}
-                        value={String(form.projectId ?? "")}
-                        onChange={(value) => set({ projectId: idOf(value) })}
-                        options={choosing(
-                            repositoryChoices(projects, kept),
-                            String(form.projectId ?? ""),
-                            `Choose a ${words.terms.repository}`,
-                        )}
+                    <RepositoryField
+                        form={form}
+                        onProject={(value) => set({ projectId: idOf(value) })}
+                        kept={kept}
                     />
                 )}
             </div>
             {form.where !== "session" && (
                 <StartPickers start={form.start} onStart={(start) => set({ start })} />
             )}
-            {form.where === "new_task" && (
-                <span className="settings-hint">
-                    Named as a new {words.terms.task} is, and set up in the {words.terms.repository}
-                    's default environment.
-                </span>
-            )}
+            {form.where === "new_task" && <NewTaskSetup task={form.task} />}
         </div>
+    );
+}
+
+/**
+ * The repository a one-off starts a new task in: a menu, except for a task set up in New task,
+ * which stays in its repository, as its environment, branch and issue are that repository's.
+ */
+function RepositoryField(props: {
+    form: ScheduleForm;
+    onProject(value: string): void;
+    kept: Choice | null;
+}) {
+    const words = useWords();
+    const projects = useStore((state) => state.projects);
+    const { form, kept } = props;
+    const value = String(form.projectId ?? "");
+    const choices = repositoryChoices(projects, kept);
+    if (keptWhole(form.task)) {
+        const named = choices.find(([id]) => id === value)?.[1] ?? "";
+        return <span className="schedule-words">{named}</span>;
+    }
+    return (
+        <Picker
+            label={capitalized(words.terms.repository)}
+            value={value}
+            onChange={props.onProject}
+            options={choosing(choices, value, `Choose a ${words.terms.repository}`)}
+        />
+    );
+}
+
+/**
+ * What a one-off's new task is set up with: as its repository's default, or, for one set up in
+ * New task, all it holds, shown as it is (its pasted images by how many).
+ */
+function NewTaskSetup({ task }: { task: TaskSetup | null }) {
+    const words = useWords();
+    const { terms } = words;
+    if (!keptWhole(task)) {
+        return (
+            <span className="settings-hint">
+                Named as a new {terms.task} is, and set up in the {terms.repository}'s default
+                environment.
+            </span>
+        );
+    }
+    return (
+        <>
+            <KeptTask lines={taskSetupLines(task, words)} files={task.files} />
+            <span className="settings-hint">
+                Set up as it was in New task: only when it goes, the {terms.prompt} and how its{" "}
+                {words.session} starts can change here.
+            </span>
+        </>
     );
 }
 
