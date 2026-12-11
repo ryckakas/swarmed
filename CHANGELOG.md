@@ -46,6 +46,14 @@ notice adds its line under Unreleased.
   longer upgrades your weapon or repairs the barrier. A run you left in the middle comes back
   with no shields or medkits kept yet.
 
+### Fixed
+
+- **`serde_json` 1.0.157, for RUSTSEC-2026-0650:** in 1.0.154, JSON crafted around serde_json's
+  private RawValue key got past its nesting limit, so such JSON in an agent's or a tool's output
+  could overflow the stack and end the app. The key is special only with serde_json's
+  `raw_value` feature, which Tauri turns on. 1.0.157 also fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0659.
+
 ## [0.4.26] - 2026-12-10
 
 ### Added
