@@ -9100,6 +9100,20 @@ code {
     border-radius: 50%;
 }
 
+/*
+ * One sized by words, unseen (`Skeleton`'s `words`): the words' own lines, each a bar, so text of
+ * as many lines takes its place without moving anything.
+ */
+.skeleton-words {
+    display: inline;
+    height: auto;
+    vertical-align: baseline;
+    color: transparent;
+    user-select: none;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
 @keyframes skeleton-breathe {
     50% {
         opacity: 0.45;

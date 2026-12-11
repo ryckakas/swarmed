@@ -200,7 +200,7 @@ function namesSaid(names: string[]): string {
 /**
  * What changed on a pull request, as one line of the transcript: which checks, or who. Never
  * what a review or comment says, which the core does not keep. Sending its news by itself
- * paused, or resumed (`pullFixes.ts`), is said here too.
+ * paused, resumed, or not delivered (`pullFixes.ts`), is said here too.
  */
 export function pullChangeSaid(
     number: number,
@@ -231,6 +231,8 @@ export function pullChangeSaid(
             return `${capitalized(pull)}'s news went to the ${words.terms.agent} unasked ${timesSaid(change.per_hour)} in an hour: paused until resumed on its card`;
         case "fixes_resumed":
             return `${capitalized(pull)}'s news goes to the ${words.terms.agent} unasked again`;
+        case "fix_not_sent":
+            return `Could not send ${pull}'s news to the ${words.terms.agent}: ${change.why}`;
     }
 }
 

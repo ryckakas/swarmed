@@ -35,8 +35,9 @@ function listed(parts: string[]): string {
 
 /**
  * What a message Swarmed sent by itself held, in counts, under `lead`: "Sent by Swarmed: 2
- * failed checks and 3 comments on pull request #142". Never GitHub's text, which went to the
- * agent alone.
+ * failed checks, a conflict with its base and 3 reviews and comments on pull request #142",
+ * the nouns of the line the core records, with the style's words for the pull request. Never
+ * GitHub's text, which went to the agent alone.
  */
 export function pullFixSaid(
     fix: PullFix,
@@ -46,7 +47,9 @@ export function pullFixSaid(
     const parts = [
         ...(fix.checks > 0 ? [counted(fix.checks, "failed check", "failed checks")] : []),
         ...(fix.conflicts ? ["a conflict with its base"] : []),
-        ...(fix.remarks > 0 ? [counted(fix.remarks, "comment", "comments")] : []),
+        ...(fix.remarks > 0
+            ? [counted(fix.remarks, "review or comment", "reviews and comments")]
+            : []),
     ];
     const pull = `${words.terms.pullRequest} #${fix.number}`;
     return parts.length === 0 ? `${lead}: news of ${pull}` : `${lead}: ${listed(parts)} on ${pull}`;
@@ -103,8 +106,8 @@ function sentByItself(event: AgentEvent): boolean {
 /**
  * The task whose pull request news `published` is, for its card to ask again how sending by
  * itself stands: a reading of its pull request, a change of it recorded in one of its sessions
- * (a pause among them), or its news sent into one of them, which counts. `null` for anything
- * else.
+ * (a pause, or news not delivered, among them), or its news sent into one of them, which
+ * counts. `null` for anything else.
  */
 export function pullNewsTask(projects: Project[], published: SessionEvent): number | null {
     const { event } = published;

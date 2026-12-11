@@ -182,6 +182,16 @@ describe("pullChangeSaid", () => {
             "Pull request #12's news goes to the agent unasked again",
         );
     });
+
+    it("says why news due could not be sent to the agent", () => {
+        const change = { kind: "fix_not_sent" as const, why: "the session is closed" };
+        expect(pullChangeSaid(142, change)).toBe(
+            "Could not send pull request #142's news to the agent: the session is closed",
+        );
+        expect(pullChangeSaid(142, change, wordsFor("colony"))).toBe(
+            "Could not send offering #142's news to the species: the session is closed",
+        );
+    });
 });
 
 describe("withMessage", () => {

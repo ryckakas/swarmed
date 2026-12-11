@@ -295,7 +295,7 @@ import type {
 //   Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
 // - A task's pull request news sent to its agent by itself (`mockPullFixes.ts`), on in the
 //   sample's settings though off by default in the core, at most 3 an hour per task.
-//   `fix-login-redirect` sent once twenty minutes before the window opened; when its check
+//   `fix-login-redirect` last sent two hours before the window opened; when its check
 //   fails (`CHECK_FAILS_AFTER`), the failure waits in the queue of the session that waits on a
 //   push, marked as Swarmed's, and goes once that is answered, drawn as Swarmed's line with the
 //   agent's answer, as its card's count of the last hour moves. `issue-57`'s #96 sent three

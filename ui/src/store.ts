@@ -14,6 +14,7 @@ import type {
     NoteTarget,
     Project,
     Pull,
+    PullFixes,
     QueuedMessage,
     RemoveTarget,
     Schedule,
@@ -721,6 +722,18 @@ interface State {
      */
     pullNews: Record<number, number>;
     /**
+     * How sending each task's pull request news to its agent by itself stands, by the task's
+     * id, as the window last asked the core: in memory only, asked when its card shows and
+     * again as `pullNews` moves. Absent until first answered; `null` when nothing is kept.
+     */
+    pullFixes: Record<number, PullFixes | null>;
+    /** Asks the core how sending a task's news by itself stands. A failed ask keeps `null`. */
+    readPullFixes(api: Api, project: string, task: string, taskId: number): Promise<void>;
+    /** The tasks whose Resume is under way, so their button waits. */
+    pullResuming: number[];
+    /** Ends a task's pause of sending its news by itself, and keeps how it stands after. */
+    resumePullFixes(api: Api, project: string, task: string, taskId: number): Promise<void>;
+    /**
      * What each task's failed checks reported, by the task's id, as the window last asked the
      * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
      */
@@ -1192,6 +1205,8 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
         pullNews: without(state.pullNews, taskIds),
+        pullFixes: without(state.pullFixes, taskIds),
+        pullResuming: withoutIds(state.pullResuming, taskIds),
         checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
@@ -2350,6 +2365,22 @@ export const useStore = create<State>((set, get) => ({
         }
     },
     pullNews: {},
+    pullFixes: {},
+    readPullFixes: (api, project, task, taskId) =>
+        takePullFixes(
+            taskId,
+            api.taskPullFixes(project, task).catch(() => null),
+        ),
+    pullResuming: [],
+    resumePullFixes: (api, project, task, taskId) =>
+        reporting(async () => {
+            set((state) => ({ pullResuming: [...state.pullResuming, taskId] }));
+            try {
+                await takePullFixes(taskId, api.taskPullResume(project, task));
+            } finally {
+                set((state) => ({ pullResuming: withoutIds(state.pullResuming, [taskId]) }));
+            }
+        }),
     checkReports: {},
     readCheckReports: (api, project, task, taskId, pull) =>
         readCheckReports(api, project, task, taskId, pull),
@@ -2542,6 +2573,24 @@ const stylesheetAnswers = answersInOrder();
 
 /** Every list of schedules, read or answered to a change, taken in the order asked. */
 const scheduleAnswers = answersInOrder();
+
+/**
+ * The answers about each task's sending of its pull request news by itself, by the task's id,
+ * each task's taken in the order asked: a read asked before a Resume, or before news moved,
+ * may answer after it.
+ */
+const pullFixesAnswers = new Map<number, ReturnType<typeof answersInOrder>>();
+
+/** Keeps how sending task `taskId`'s news stands, unless an answer asked later was kept first. */
+async function takePullFixes(taskId: number, answer: Promise<PullFixes | null>) {
+    const order = pullFixesAnswers.get(taskId) ?? answersInOrder();
+    pullFixesAnswers.set(taskId, order);
+    const read = order.ask();
+    const fixes = await answer;
+    if (order.takes(read)) {
+        useStore.setState((state) => ({ pullFixes: { ...state.pullFixes, [taskId]: fixes } }));
+    }
+}
 
 /**
  * Asks the core what a task's failed checks reported, if `pull` shows a failure not asked about

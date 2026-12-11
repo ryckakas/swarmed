@@ -273,7 +273,7 @@ describe("toItems", () => {
         const items = toItems([
             {
                 type: "user_message",
-                text: "Sent by Swarmed: 2 checks failed, a conflict with the base, 1 comment on #142",
+                text: "Sent by Swarmed: 2 failed checks, a conflict with its base and 1 review or comment on pull request #142",
                 pull_fix: pullFix,
             },
             { type: "user_message", text: "typed" },

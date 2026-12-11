@@ -198,35 +198,30 @@ function PullNotes({ pull }: { pull: Pull }) {
 /**
  * With the setting on, a quiet line under an open pull request: its failures, conflicts and
  * reviews go to the agent unasked, and how often they went in the last hour; or, paused past
- * the hourly cap, why, with Resume. A line holds its room while it is first asked.
+ * the hourly cap, why, with Resume. What it says is kept by task in the store (`pullFixes`).
+ * Until the task's first answer, the line it says with nothing kept holds its room, unseen, in
+ * as many lines as it takes at the panel's width.
  */
 function PullFixesLine({ project, task }: { project: string; task: Task }) {
     const words = useWords();
     const perHour = useStore((state) => state.settings?.fix_pull_requests_per_hour ?? 3);
-    const report = useStore((state) => state.report);
-    const { fixes, resume } = usePullFixes(project, task);
-    const [resuming, setResuming] = useState(false);
+    const resuming = useStore((state) => state.pullResuming.includes(task.id));
+    const resumePullFixes = useStore((state) => state.resumePullFixes);
+    const fixes = usePullFixes(project, task);
     const now = useNow(typeof fixes?.last_sent_at === "number", 60_000);
     if (fixes === undefined) {
         return (
-            <div className="pull-fixes" aria-busy={true}>
-                <p className="unseen">Reading whether its news goes to the agent unasked…</p>
-                <p aria-hidden="true">
-                    <Skeleton width="80%" />
-                </p>
-            </div>
+            <p className="pull-fixes" aria-busy={true}>
+                <span className="unseen">Reading whether its news goes to the agent unasked…</span>
+                <Skeleton words={pullFixesSaid(null, perHour, 0, words)} />
+            </p>
         );
     }
     const said = pullFixesSaid(fixes, perHour, Math.floor(now / 1000), words);
     if (!fixes?.paused) {
         return <p className="pull-fixes">{said}</p>;
     }
-    const resumeNow = () => {
-        setResuming(true);
-        resume()
-            .catch(report)
-            .finally(() => setResuming(false));
-    };
+    const resumeNow = () => void resumePullFixes(api, project, task.name, task.id);
     return (
         <div className="pull-fixes pull-fixes-paused" role="status">
             <p className="pull-fixes-said">{said}</p>

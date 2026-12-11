@@ -128,7 +128,11 @@ describe("a snoozed session", () => {
             conflicts: false,
             remarks: 0,
         };
-        const news = { ...typed, text: "Sent by Swarmed: 2 checks failed on #142", pull_fix };
+        const news = {
+            ...typed,
+            text: "Sent by Swarmed: 2 failed checks on pull request #142",
+            pull_fix,
+        };
         expect(wakesSnoozed(news, "working")).toBe(false);
         const asked = {
             type: "permission_request" as const,

@@ -10,6 +10,7 @@ import type {
     CleanupRun,
     Guide,
     Project,
+    PullFixes,
     SessionEvent,
     Style,
 } from "./api/types";
@@ -2812,5 +2813,48 @@ describe("a session's own window", () => {
         expect(useStore.getState().panes).toEqual([4]);
         expect(api.sessionWindowDock).not.toHaveBeenCalled();
         disconnect();
+    });
+});
+
+describe("how sending a task's pull request news by itself stands", () => {
+    const stands = (paused: boolean): PullFixes => ({
+        paused,
+        per_hour: 3,
+        sent_last_hour: paused ? 3 : 0,
+        last_sent_at: null,
+    });
+    // Each ask waits on an answer the test gives, by the task it is for.
+    const held = () => {
+        const answers: { task: string; answer: (fixes: PullFixes | null) => void }[] = [];
+        const ask = (_project: string, task: string) =>
+            new Promise<PullFixes | null>((answer) => answers.push({ task, answer }));
+        const api: Api = { ...createMockApi(), taskPullFixes: ask, taskPullResume: ask };
+        return { api, answers };
+    };
+
+    it("is kept apart for each task, and an answer asked earlier never replaces a later one", async () => {
+        useStore.setState({ pullFixes: {}, pullResuming: [] });
+        const { api, answers } = held();
+        const store = useStore.getState();
+        const first = store.readPullFixes(api, "bonsai-lint", "issue-57", 9);
+        const other = store.readPullFixes(api, "storefront", "fix-login-redirect", 1);
+        expect(useStore.getState().pullFixes).toEqual({});
+        const resumed = store.resumePullFixes(api, "bonsai-lint", "issue-57", 9);
+        expect(useStore.getState().pullResuming).toEqual([9]);
+        // Resume answers before the read asked ahead of it: the read's answer comes too late.
+        answers[2]?.answer(null);
+        await resumed;
+        answers[0]?.answer(stands(true));
+        answers[1]?.answer(stands(false));
+        await Promise.all([first, other]);
+        expect(useStore.getState().pullFixes).toEqual({ 9: null, 1: stands(false) });
+        expect(useStore.getState().pullResuming).toEqual([]);
+    });
+
+    it("goes with its task", async () => {
+        useStore.setState({ pullFixes: { 1: stands(false), 9: null }, pullResuming: [9] });
+        useStore.getState().forgetTasks([9]);
+        expect(useStore.getState().pullFixes).toEqual({ 1: stands(false) });
+        expect(useStore.getState().pullResuming).toEqual([]);
     });
 });

@@ -1459,16 +1459,16 @@ describe("the mock's pull request news sent by itself", () => {
         const api = createMockApi();
         expect(await api.taskPullFixes("storefront", "fix-login-redirect")).toMatchObject({
             paused: false,
-            sent_last_hour: 1,
+            sent_last_hour: 0,
         });
         await vi.advanceTimersByTimeAsync(16_000);
         const [queued] = await api.sessionQueue(1);
         expect(queued).toMatchObject({
-            text: "Sent by Swarmed: 1 check failed on #412",
+            text: "Sent by Swarmed: 1 failed check on pull request #412",
             pull_fix: { number: 412, checks: 1, conflicts: false, remarks: 0 },
         });
         expect(await api.taskPullFixes("storefront", "fix-login-redirect")).toMatchObject({
-            sent_last_hour: 2,
+            sent_last_hour: 1,
         });
     });
 

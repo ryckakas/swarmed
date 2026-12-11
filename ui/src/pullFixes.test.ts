@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
+import { pullFixRecorded } from "./api/mockPullFixes";
 import type { PullFix, PullFixes, SessionEvent } from "./api/types";
 import { pullFixesSaid, pullFixSaid, pullNewsHeard, pullNewsTask, timesSaid } from "./pullFixes";
 import { wordsFor } from "./wording";
@@ -35,10 +36,32 @@ describe("pullFixSaid", () => {
             "Sent by Swarmed: 2 failed checks on pull request #142",
         );
         expect(pullFixSaid(fix({ checks: 1, conflicts: true, remarks: 3 }))).toBe(
-            "Sent by Swarmed: 1 failed check, a conflict with its base and 3 comments on pull request #142",
+            "Sent by Swarmed: 1 failed check, a conflict with its base and 3 reviews and comments on pull request #142",
+        );
+        expect(pullFixSaid(fix({ conflicts: true, remarks: 1 }))).toBe(
+            "Sent by Swarmed: a conflict with its base and 1 review or comment on pull request #142",
         );
         expect(pullFixSaid(fix({ remarks: 1 }), "From Swarmed")).toBe(
-            "From Swarmed: 1 comment on pull request #142",
+            "From Swarmed: 1 review or comment on pull request #142",
+        );
+    });
+
+    it("says in plain words what the core records, for every mix of parts", () => {
+        for (const checks of [0, 1, 2]) {
+            for (const conflicts of [false, true]) {
+                for (const remarks of [0, 1, 3]) {
+                    const news = fix({ checks, conflicts, remarks });
+                    if (checks + remarks > 0 || conflicts) {
+                        expect(pullFixSaid(news)).toBe(pullFixRecorded(news));
+                    }
+                }
+            }
+        }
+        expect(pullFixRecorded(fix({ checks: 2, conflicts: true, remarks: 3 }))).toBe(
+            "Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and comments on pull request #142",
+        );
+        expect(pullFixRecorded(fix({ checks: 1, remarks: 1 }))).toBe(
+            "Sent by Swarmed: 1 failed check and 1 review or comment on pull request #142",
         );
     });
 
@@ -99,6 +122,9 @@ describe("pullNewsTask", () => {
         const paused = { kind: "fixes_paused" as const, per_hour: 3 };
         const changed = published(2, { type: "pull_changed", number: 412, url, change: paused });
         expect(pullNewsTask(projects, changed)).toBe(1);
+        const notSent = { kind: "fix_not_sent" as const, why: "session 1 runs in another Swarmed" };
+        const failed = published(1, { type: "pull_changed", number: 412, url, change: notSent });
+        expect(pullNewsTask(projects, failed)).toBe(1);
         const news = fix({ number: 412, url, checks: 1 });
         const sent = published(1, {
             type: "user_message",

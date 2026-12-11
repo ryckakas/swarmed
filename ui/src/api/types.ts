@@ -1017,7 +1017,8 @@ export interface ReviewerList {
 /**
  * What changed on a task's pull request: who reviewed or commented, never what they wrote.
  * `fixes_paused` once its news went to the agent by itself `per_hour` times in an hour, and
- * stops going until resumed; `fixes_resumed` once it was.
+ * stops going until resumed; `fixes_resumed` once it was; `fix_not_sent` when news due could
+ * not be delivered to the session, `why` in Swarmed's words, and nothing was counted.
  */
 export type PullChange =
     | { kind: "checks_failed"; checks: string[] }
@@ -1030,7 +1031,8 @@ export type PullChange =
     | { kind: "merged" }
     | { kind: "closed" }
     | { kind: "fixes_paused"; per_hour: number }
-    | { kind: "fixes_resumed" };
+    | { kind: "fixes_resumed" }
+    | { kind: "fix_not_sent"; why: string };
 
 /**
  * What a message Swarmed sent by itself with a pull request's news held: how many failed

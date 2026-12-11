@@ -57,18 +57,24 @@ const SENT_BEFORE_PAUSE: PullFix = {
     remarks: 2,
 };
 
-/** The line the core records for a message it sent by itself: counts only, never GitHub's text. */
+/**
+ * The line the core records for a message it sent by itself, word for word: counts only, never
+ * GitHub's text. "Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and
+ * comments on pull request #142", each part there only when it counts.
+ */
 export function pullFixRecorded(fix: PullFix): string {
     const parts = [
         ...(fix.checks > 0
-            ? [`${fix.checks} ${fix.checks === 1 ? "check" : "checks"} failed`]
+            ? [`${fix.checks} ${fix.checks === 1 ? "failed check" : "failed checks"}`]
             : []),
-        ...(fix.conflicts ? ["a conflict with the base"] : []),
+        ...(fix.conflicts ? ["a conflict with its base"] : []),
         ...(fix.remarks > 0
-            ? [`${fix.remarks} ${fix.remarks === 1 ? "comment" : "comments"}`]
+            ? [`${fix.remarks} ${fix.remarks === 1 ? "review or comment" : "reviews and comments"}`]
             : []),
     ];
-    return `Sent by Swarmed: ${parts.join(", ")} on #${fix.number}`;
+    const last = parts.pop() ?? "";
+    const listed = parts.length === 0 ? last : `${parts.join(", ")} and ${last}`;
+    return `Sent by Swarmed: ${listed} on pull request #${fix.number}`;
 }
 
 /** What the agent answers news sent by itself with, having been told not to push or reply. */
@@ -108,8 +114,9 @@ interface Kept {
 }
 
 /**
- * The sample's tasks' sending by itself. `fix-login-redirect` sent once twenty minutes before
- * the window opened; `issue-57` sent three times in the last hour, and paused.
+ * The sample's tasks' sending by itself. `fix-login-redirect` last sent two hours before the
+ * window opened, so its card says only that news goes; `issue-57` sent three times in the last
+ * hour, and paused.
  */
 export class MockPullFixes {
     private readonly kept = new Map<string, Kept>();
@@ -118,7 +125,7 @@ export class MockPullFixes {
     perHour = 3;
 
     constructor(now: number) {
-        this.kept.set("fix-login-redirect", { sent: [now - 20 * MINUTE], paused: false });
+        this.kept.set("fix-login-redirect", { sent: [now - 2 * HOUR], paused: false });
         this.kept.set(SAMPLE_WATCHED_TASK.name, {
             sent: [now - 52 * MINUTE, now - 31 * MINUTE, now - 14 * MINUTE],
             paused: true,

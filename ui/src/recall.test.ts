@@ -111,7 +111,7 @@ describe("sentMessages", () => {
     it("leaves out a pull request's news Swarmed sent by itself", () => {
         const sent: AgentEvent = {
             type: "user_message",
-            text: "Sent by Swarmed: 2 checks failed on #142",
+            text: "Sent by Swarmed: 2 failed checks on pull request #142",
             pull_fix: {
                 number: 142,
                 url: "https://github.com/o/r/pull/142",
