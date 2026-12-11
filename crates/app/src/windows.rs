@@ -255,6 +255,7 @@ mod tests {
     fn a_draft_handed_over_is_taken_once_and_never_printed() {
         let windows = SessionWindows::default();
         let draft = serde_json::json!({ "text": "a secret: hunter2", "files": [], "images": [] }); // gitleaks:allow
+        assert_eq!(format!("{:?}", Draft(draft.clone())), "Draft(..)");
         windows.hand(3, Some(draft.clone()));
         assert!(!format!("{windows:?}").contains("hunter2"));
         assert_eq!(windows.take(3), Some(draft));

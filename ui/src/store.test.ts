@@ -2656,6 +2656,15 @@ describe("a session's own window", () => {
         disconnect();
     });
 
+    it("places nothing beside its session when an agent asks, though one pane leaves room", async () => {
+        const { api, disconnect } = windowFor(4);
+        await useStore.getState().refresh(api);
+        await useStore.getState().placeBeside(api, 4, 8);
+        const { panes, selectedSessionId } = useStore.getState();
+        expect({ panes, selectedSessionId }).toEqual({ panes: [4], selectedSessionId: 4 });
+        disconnect();
+    });
+
     it("docks back with its draft, and hands it back when the user closes it", async () => {
         const { api, heard, disconnect } = windowFor(4);
         await useStore.getState().refresh(api);
