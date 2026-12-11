@@ -30,6 +30,7 @@ swarmed session role 12 reviewer                      # what session 12 is for n
 swarmed session close 7 --with-workers                # and every session that works for it, however far down
 swarmed session snooze 12 --until 09:00               # out of sight until then (or --for 2h); `wake` brings it back
 swarmed schedule add "Run the flaky tests" --session 12 --weekdays mon,thu --time 09:00   # the app sends it then
+swarmed schedule add "Fix the login" --new-task shop --at 22:00 --issue 12 --role planner --file notes.md   # a task tonight, set up as `task new` sets one up
 swarmed watch add shop "Fix {{run.name}}: {{run.url}}" --failed-runs --branch main --new-task   # the app starts it per failed run
 swarmed pr list shop login                            # the pull requests and issues # offers
 swarmed pr list shop --requested                      # open pull requests awaiting your review (or --mine, --open)
@@ -165,8 +166,8 @@ cleanup branches --delete` deletes every branch of a removed task that loses no 
 shop:jd/spike`. `swarmed cleanup put-away --delete` removes every task put away whose removal
 loses no work, as `task rm --force --delete-branch` does, and prints what a removal kept, such
 as a branch with commits found nowhere else. The kinds are `put-away`, `removed`, `branches`,
-`stale`, `snapshots`, `checkpoints` and `browsers`. `swarmed usage` marks the worktrees of tasks
-put away.
+`stale`, `snapshots`, `checkpoints`, `browsers` and `schedule-images`. `swarmed usage` marks the
+worktrees of tasks put away.
 
 `session run` and `session send` print the conversation as it happens and ask on the terminal
 when the agent wants permission (`[y/N]`). Ctrl-C stops the turn, not the session. Typing `bg`
@@ -200,14 +201,14 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `note` | print or replace the note on a project or a task |
 | `action` | manage the buttons of your own that send a prompt or run a command (`save --background` keeps one whose command runs out of sight); `run SESSION NAME` runs one that runs in the background in that session's task, prints what it prints and ends with its exit code; Ctrl-C stops it, and so does closing its session or removing its task, here or in the app |
 | `prompt` | saved prompts: `list` them in their order, one line each with name, label and first line; `save` one (`--label` for the few words New task's chip shows it by, empty to take it away); `move` one (`--by`, negative for earlier); `remove` one. New task offers the first few as chips |
-| `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
+| `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort`, `--supervision` and `--role` say, a new task set up with `--issue N`, `--pr N` (or `--pull`), `--environment NAME` or `--no-environment`, and `--file PATH` (more than once), as `task new` takes them; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
 | `watch` | prompts started when something happens on GitHub: `add` one on a repository for failed runs (`--failed-runs`, with `--branch` or `--workflow`), new issues (`--issues`, with `--label`) or new pull requests (`--pulls`, with `--not-mine`), into a session (`--session`), a new session in one of its tasks (`--task TASK`) or a new task each time (`--new-task`), at most `--per-hour` runs an hour (3 unless set, 1 to 20), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with what it looks for, where, its limit, its last look, what it last started and why one is paused; `pause`, `resume` and `remove` one. Only the app looks, with your own `gh`: [Watches](configuration.md#watches) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
-| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches |
+| `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, and the images pasted for schedules that are gone |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it

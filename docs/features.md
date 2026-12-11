@@ -130,9 +130,14 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   or remove. One runs once at a date and time, every few hours, daily, or on chosen weekdays,
   in local time, and goes into a session, into a new session of a task each run, or, for a
   one-off, into a new task. **Send later…**, the clock in a session's message box (⌘⌥↩), makes a
-  one-off of what you typed. Schedules run while Swarmed runs: a run missed while it did not, or
-  while the previous one was still busy, is counted and skipped, and the transcript marks what a
-  schedule sent. `swarmed schedule` does the same from the command line.
+  one-off of what you typed. In New task, **Send later…** (⌘⌥↩, or the clock in its box) starts
+  the task later, with everything chosen there: the editor shows what the task starts with, you
+  pick only the time, from the same choices as snoozing or a time of your own, and **Edit in
+  New task** goes back to change the rest. The box empties once the schedule is saved. Several
+  agents make one schedule each, a task each, at the same time. A chat cannot be started later.
+  Schedules run while Swarmed runs: a run missed while it did not, or while the previous one was
+  still busy, is counted and skipped, and the transcript marks what a schedule sent. `swarmed
+  schedule` does the same from the command line.
 - **Watches: a prompt when something happens on GitHub.** The same clock lists them under
   Watches. A watch looks at one repository for workflow runs that failed (on main or one
   workflow, passing over branches your tasks are on), new issues (with a label) or new pull

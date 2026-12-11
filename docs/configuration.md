@@ -33,6 +33,7 @@ In the data directory:
 | `checkpoints/<task id>/` | what each turn changed in a task's worktree, below; deleted with the task |
 | `spool/` | HTML views, and updates to them, that agents hand over through Swarmed's `show_html` tool |
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
+| `schedules/<schedule id>/` | images pasted for a schedule into a new task, kept until its run starts the task, readable by you alone; deleted with the schedule |
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
 | `run/` | stacks' logs and what Swarmed is running |
@@ -172,8 +173,9 @@ activity, in **Clean up**: [tasks put away](#finished-tasks), which are removed 
 or could not be; the branches Swarmed made for removed tasks and kept; stale worktrees, which
 are folders beside your tasks' worktrees that no task owns and git's records of worktrees whose
 folder is gone; snapshots; the checkpoints of tasks that are gone, which a removal cut short
-can leave; and the browsers of tasks that are gone, each with its cache, or the cache alone
-that earlier versions left on macOS. **On disk**, beside it, lists the worktrees under
+can leave; the browsers of tasks that are gone, each with its cache, or the cache alone
+that earlier versions left on macOS; and the images pasted for schedules that are gone, which
+deleting a repository leaves behind. **On disk**, beside it, lists the worktrees under
 **Worktrees**, the largest of tasks at work first, then those of tasks put away together in a
 line apart, with how much they take: like the cost of each model under **By model**, that list
 is folded when the settings open, its line showing how many there are and their total.
@@ -680,18 +682,33 @@ clocks it comes an hour earlier or later on the wall.
 - **A new session in a task**, each time, running on the agent, model, effort and supervision
   chosen for it. While the task is being set up, the prompt waits for the setup; while another
   Swarmed sets it up, the run waits to be made until that setup is over.
-- **A new task in a repository**, named as a new task is, in the repository's default
-  environment, with its first session as chosen; its prompt goes once the task is set up. Only
-  a schedule that runs once can start a task: each would make a worktree and run `setup`.
+- **A new task in a repository**, with its first session as chosen; its prompt goes once the
+  task is set up. Only a schedule that runs once can start a task: each would make a worktree
+  and run `setup`. Made with **Send later** in New task, it keeps what New task chose: the
+  role, the issue, the pull request or existing branch, the environment, attached files,
+  mentions and pasted images, and the task it starts has each, as New task's would. Otherwise
+  it is named as a new task is, in the repository's default environment.
 
 A run that comes due while the previous run of the same schedule still works (its message still
 waiting in the queue, its session busy with it, or the session it started still busy or waiting
 for its setup) is skipped and counted as missed.
 
+**A new task kept until its run.** Nothing asks GitHub when it is saved: an issue's text is not
+read then, as New task writes it into the prompt, and the task records the issue's number. A
+pull request and `#` mentions are read when it runs, through your `gh`. Pasted images are kept
+in a folder of the schedule's own in the data directory, `schedules/<schedule id>/`, readable by
+you alone, and moved into the new session when it runs. They count with pasted images in
+Storage and activity and go when the schedule is removed; a folder left behind, as when the
+repository is deleted, is listed by **Clean up**. A Swarmed of another version that cannot read
+all of such a schedule does not list it and leaves it alone.
+
 **Paused when it cannot go.** A schedule whose session is closed, whose task was removed or
 whose repository is gone, or whose new session cannot start (its agent or role is not there any
-more), pauses and says why, with a notification, once. Its run is not used up: fix what stopped
-it and resume it. For a closed session the list offers **Reopen and resume**, which does both. A
+more), pauses and says why, with a notification, once. So does one whose new task cannot start:
+a pull request that cannot be read, an environment or a file gone since. A task kept from
+starting by one of these is not made, and its pasted images are kept. Its run is not used up:
+fix what stopped it and resume it. Resuming is refused while an environment or a file it names
+is still missing. For a closed session the list offers **Reopen and resume**, which does both. A
 one-off whose time passed while it was paused goes when it is resumed, marked as late, up to a
 day late; later than that it is marked missed. A session a run made and could not start is
 deleted again. Editing a schedule to go elsewhere takes such a pause off; a pause of yours stays
