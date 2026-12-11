@@ -891,7 +891,7 @@ fn pass_on_stdin(typed: &UnboundedSender<std::io::Result<String>>) {
 }
 
 /// `files` as typed in a terminal, which means them from where the terminal is.
-fn from_here(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+pub(crate) fn from_here(files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let files = files.iter().map(std::path::absolute);
     Ok(files.collect::<std::io::Result<_>>()?)
 }

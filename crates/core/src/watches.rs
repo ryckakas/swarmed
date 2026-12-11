@@ -34,6 +34,8 @@
 //!   a pull request checks out the pull request's branch when that is in this repository and no
 //!   task is on it, and otherwise starts from the base, its prompt saying which pull request it
 //!   is. A new task is named after the item (`issue-12`), never after what GitHub says of it.
+//!   It is set up from what was found, so a watch takes a plain new task only, never one kept
+//!   whole as a schedule's can be ([`crate::TaskSetup`]).
 //! - **Sent as a schedule's are** (`schedules/sending.rs`): looked at before anything is taken,
 //!   through the queue, never into a turn; a new session made for nothing is deleted again.
 //! - **Limits** (the user's decision). A watch starts at most `per_hour` runs in any hour, 3
@@ -470,6 +472,13 @@ impl Core {
         looks_for.checked()?;
         filling::places_checked(&new.prompt, looks_for.kind())?;
         self.watched_repository(new.project_id)?;
+        if matches!(&new.target, ScheduleTarget::NewTask { task, .. } if !task.is_plain()) {
+            return Err(Error::WatchInvalid(
+                "a watch sets its new task up from what it found: start it with its session's \
+                 setup alone"
+                    .to_string(),
+            ));
+        }
         self.target_checked(&new.target)?;
         self.target_within(new.project_id, &new.target)?;
         Ok(NewWatch {

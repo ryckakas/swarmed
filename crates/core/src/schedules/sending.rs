@@ -15,8 +15,11 @@
 //! - **A new session made for nothing goes again:** one that fails to start, or to be sent
 //!   its prompt, is deleted, and said ([`Went::Paused`]) for the sender to pause, so that an
 //!   agent removed since does not leave an empty session behind every run. A new task is
-//!   started as the window's New task starts one, its prompt waiting for the setup.
+//!   started as the window's New task starts one, its prompt waiting for the setup, with what
+//!   the sender set it up with ([`NewTaskPlan`]): the pull requests and issues its prompt
+//!   mentions are read first, as the window reads them before it sends.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::kinds::{Pause, PausedKind, Ran, RunKind};
@@ -127,6 +130,18 @@ pub(crate) struct NewTaskPlan<'a> {
     pub(crate) issue: Option<u64>,
     /// The branch it checks out instead of making one from the base.
     pub(crate) existing_branch: Option<&'a str>,
+    /// The environment it is set up in.
+    pub(crate) environment: EnvironmentChoice,
+    /// The pull request whose branch it is made on.
+    pub(crate) pull: Option<u64>,
+    /// The files its first message points the agent at.
+    pub(crate) files: Vec<PathBuf>,
+    /// The sessions its first message mentions.
+    pub(crate) sessions: Vec<i64>,
+    /// The pull requests and issues its first message mentions, read before it starts.
+    pub(crate) github: Vec<u64>,
+    /// Images pasted for its first message, each in base64.
+    pub(crate) images: Vec<String>,
 }
 
 impl Core {
@@ -136,9 +151,9 @@ impl Core {
         match target {
             ScheduleTarget::Session { session_id } => self.session_blocked(*session_id),
             ScheduleTarget::NewSession { task_id, start } => self.task_blocked(*task_id, start),
-            ScheduleTarget::NewTask { project_id, start } => {
-                self.repository_blocked(*project_id, start)
-            }
+            ScheduleTarget::NewTask {
+                project_id, start, ..
+            } => self.repository_blocked(*project_id, start),
         }
     }
 
@@ -259,10 +274,13 @@ impl Core {
         }
     }
 
-    /// Starts a task in repository `project_id` as the window's New task does, in the
-    /// repository's default environment, with a first session as `start` says, whose prompt
-    /// goes once the task is set up. It is named as `plan` says, or as a new task is, or after
-    /// its prompt.
+    /// Starts a task in repository `project_id` as the window's New task does, set up as
+    /// `plan` says, with a first session as `start` says, whose prompt goes once the task is
+    /// set up. It is named as `plan` says, or as a new task is, or after its prompt. The pull
+    /// requests and issues its prompt mentions are read first. Anything that keeps the task
+    /// from starting is an error: what is checked before anything is made (the mentions,
+    /// files, images, agent and environment, the pull request read and fetched) leaves nothing
+    /// made, and a later step that fails leaves the task as far as it got.
     pub(crate) async fn deliver_new_task(
         self: &Arc<Self>,
         (project_id, start): (i64, &SessionSetup),
@@ -273,6 +291,10 @@ impl Core {
         let project = self.store().project_by_id(project_id)?;
         let project =
             project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {project_id}")))?;
+        if !plan.github.is_empty() {
+            self.project_github_read(&project.name, &plan.github)
+                .await?;
+        }
         let (name, title, named) = match plan.named {
             Some((name, title)) => (name, title, true),
             None => {
@@ -281,9 +303,10 @@ impl Core {
             }
         };
         let options = NewTaskOptions {
-            environment: EnvironmentChoice::Default,
+            environment: plan.environment,
             free_name: true,
             issue: plan.issue,
+            pull: plan.pull,
             existing_branch: plan.existing_branch,
             ..NewTaskOptions::default()
         };
@@ -293,7 +316,10 @@ impl Core {
                 ..start.options()
             },
             prompt: prompt.to_string(),
-            ..FirstSession::default()
+            files: plan.files,
+            sessions: plan.sessions,
+            github: plan.github,
+            images: plan.images,
         };
         let handed = Handed {
             first,

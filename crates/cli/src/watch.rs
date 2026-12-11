@@ -176,7 +176,11 @@ fn target_of(core: &Core, args: &AddArgs, project_id: i64) -> Result<ScheduleTar
         return Ok(ScheduleTarget::NewSession { task_id, start });
     }
     if place.new_task {
-        return Ok(ScheduleTarget::NewTask { project_id, start });
+        return Ok(ScheduleTarget::NewTask {
+            project_id,
+            start,
+            task: swarmed_core::TaskSetup::default(),
+        });
     }
     Err(anyhow!("say where: --session, --task or --new-task"))
 }

@@ -10,8 +10,8 @@ use std::time::Duration;
 use swarmed_core::agent::{AgentEvent, FakeBackend, Supervision};
 use swarmed_core::{
     Core, Error, NewTaskOptions, NewWatch, PausedKind, RemoveOptions, RunKind, ScheduleTarget,
-    SessionEvent, SessionOptions, SessionSetup, TargetParts, Watch, WatchFor, Watched, WatchedKind,
-    hooks,
+    SessionEvent, SessionOptions, SessionSetup, TargetParts, TaskSetup, Watch, WatchFor, Watched,
+    WatchedKind, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -512,6 +512,7 @@ async fn a_new_task_records_its_issue_and_one_is_refused_past_max_stacks() {
     let target = ScheduleTarget::NewTask {
         project_id,
         start: plain_setup(),
+        task: TaskSetup::default(),
     };
     let watch = added(
         &core,
@@ -587,6 +588,7 @@ async fn tasks_one_look_starts_count_toward_max_stacks_and_refused_ones_toward_n
     let target = ScheduleTarget::NewTask {
         project_id: project_id(&core),
         start: plain_setup(),
+        task: TaskSetup::default(),
     };
     let watch = added(
         &core,
@@ -722,6 +724,7 @@ async fn a_prompt_kept_for_a_setup_through_a_restart_still_names_what_the_watch_
     let target = ScheduleTarget::NewTask {
         project_id: project_id(&core),
         start: plain_setup(),
+        task: TaskSetup::default(),
     };
     let prompt = "Fix {{issue.title}}";
     let watch = added(&core, &watch_for(&core, issues(), prompt, target));
@@ -773,6 +776,7 @@ async fn a_new_task_for_a_pull_request_checks_out_its_branch_when_it_can() {
     let target = ScheduleTarget::NewTask {
         project_id: project_id(&core),
         start: plain_setup(),
+        task: TaskSetup::default(),
     };
     let pulls = WatchFor::Pulls { not_mine: false };
     let watch = added(&core, &watch_for(&core, pulls, "Review it", target));
@@ -948,10 +952,24 @@ async fn a_watch_that_cannot_look_is_refused() {
     let elsewhere = ScheduleTarget::NewTask {
         project_id: project_id(&core) + 100,
         start: plain_setup(),
+        task: TaskSetup::default(),
     };
     assert!(matches!(
         refused(&watch_for(&core, issues(), "Look", elsewhere)),
         Error::ScheduleNowhere(_)
+    ));
+    // Its new task is set up from what it found, never kept whole as a schedule's.
+    let kept_whole = ScheduleTarget::NewTask {
+        project_id: project_id(&core),
+        start: plain_setup(),
+        task: TaskSetup {
+            issue: Some(3),
+            ..TaskSetup::default()
+        },
+    };
+    assert!(matches!(
+        refused(&watch_for(&core, issues(), "Look", kept_whole)),
+        Error::WatchInvalid(_)
     ));
     assert!(matches!(
         core.watch_remove(77),

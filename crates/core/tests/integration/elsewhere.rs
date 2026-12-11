@@ -444,6 +444,7 @@ async fn a_schedule_added_elsewhere_has_front_ends_read_the_schedules_again() {
         target: ScheduleTarget::Session {
             session_id: session.id,
         },
+        images: Vec::new(),
     };
     there.schedule_add(&schedule).expect("adds");
     let seen = noticed(&here, &mut bus, |event| {

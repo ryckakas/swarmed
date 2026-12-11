@@ -2239,6 +2239,7 @@ fn the_ui_can_clean_up_what_removed_tasks_left() {
     );
     assert_eq!(listed["stale"], json!([]));
     assert_eq!(listed["snapshots"], json!([]));
+    assert_eq!(listed["schedule_images"], json!([]));
     let key = branches[0]["key"].clone();
     let cleaned = app.ok(
         "cleanup_clean",
@@ -3239,6 +3240,70 @@ fn the_ui_can_keep_edit_pause_run_and_remove_a_schedule() {
     assert_eq!(app.ok("schedule_remove", json!({ "id": id })), json!([]));
     app.invoke("schedule_run_now", json!({ "id": id }))
         .expect_err("gone");
+}
+
+#[test]
+fn the_ui_can_keep_a_new_task_whole_with_its_pasted_images_until_it_runs() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let project_id = app.ok("overview", json!({}))[0]["id"].clone();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs();
+    let later = i64::try_from(now).expect("fits") + 3600;
+    let file = app.repo.join("README.md");
+    let start = json!({
+        "agent": null, "model": null, "supervision": "auto", "effort": null, "fast": false,
+        "role": "planner",
+    });
+    // As Send later in New task sends it: the task set up whole, images newly pasted apart.
+    let task = json!({ "issue": 12, "files": [file], "environment": "default" });
+    let target =
+        json!({ "kind": "new_task", "project_id": project_id, "start": start, "task": task });
+    let schedule = json!({
+        "prompt": "Fix the login",
+        "rule": { "kind": "once", "at": later },
+        "target": target,
+        "images": [PNG],
+    });
+    let kept = app.ok("schedule_add", json!({ "schedule": schedule }));
+    let id = kept[0]["id"].clone();
+    let whole = json!({
+        "name": null, "branch": null, "environment": "default", "issue": 12, "pull": null,
+        "files": [file], "sessions": [], "github": [], "images": ["pasted-1.png"],
+    });
+    assert_eq!(kept[0]["target"]["task"], whole);
+    assert_eq!(kept[0]["target"]["start"]["role"], "planner");
+    let folder = app.data_dir().join("schedules").join(id.to_string());
+    assert!(folder.join("pasted-1.png").is_file());
+    // An edit names the images it keeps, and pastes none anew.
+    let edited = json!({
+        "prompt": "Fix the login, then the logout",
+        "rule": { "kind": "once", "at": later },
+        "target": { "kind": "new_task", "project_id": project_id, "start": start, "task": whole },
+    });
+    let kept = app.ok("schedule_edit", json!({ "id": id, "schedule": edited }));
+    assert_eq!(kept[0]["target"]["task"], whole);
+    assert!(folder.join("pasted-1.png").is_file());
+
+    // The images of a schedule that is there are none to clean up; a gone one's are.
+    assert_eq!(app.ok("cleanup", json!({}))["schedule_images"], json!([]));
+    let gone = app.data_dir().join("schedules").join("9999");
+    std::fs::create_dir_all(&gone).expect("folder");
+    std::fs::write(gone.join("pasted-1.png"), "image").expect("image");
+    let listed = app.ok("cleanup", json!({}))["schedule_images"].clone();
+    let key = listed[0]["key"].clone();
+    assert_eq!(key, json!(gone.to_string_lossy()), "{listed}");
+    let cleaned = app.ok(
+        "cleanup_clean",
+        json!({ "kind": "schedule_images", "keys": [key], "atRisk": [] }),
+    );
+    assert_eq!(cleaned["deleted"], json!([key]));
+    assert!(!gone.exists());
+
+    assert_eq!(app.ok("schedule_remove", json!({ "id": id })), json!([]));
+    assert!(!folder.exists());
 }
 
 #[test]

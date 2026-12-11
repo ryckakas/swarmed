@@ -207,7 +207,7 @@ pub use rewind::{RewindCheck, RewindDone};
 pub use roles::{ROLES, Role};
 pub use schedules::{
     NewSchedule, PausedKind, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled,
-    SessionSetup, TargetParts, Weekday, follow_schedules,
+    SessionSetup, TargetParts, TaskSetup, Weekday, follow_schedules,
 };
 pub use search::SearchHit;
 pub use secrets::ApiKeyInfo;

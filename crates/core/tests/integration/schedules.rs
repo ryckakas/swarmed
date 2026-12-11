@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
-    Core, DoneWhy, Error, NewSchedule, NewTaskOptions, PausedKind, RemoveOptions, RunKind,
-    Schedule, ScheduleRule, ScheduleTarget, Scheduled, Session, SessionEvent, SessionOptions,
-    SessionSetup, Settings, TargetParts, hooks,
+    Core, DoneWhy, EnvironmentChoice, Error, NewSchedule, NewTaskOptions, PausedKind,
+    RemoveOptions, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled, Session,
+    SessionEvent, SessionOptions, SessionSetup, Settings, TargetParts, TaskSetup, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -48,6 +48,7 @@ fn into_session(id: i64, prompt: &str, rule: ScheduleRule) -> NewSchedule {
         prompt: prompt.to_string(),
         rule,
         target: ScheduleTarget::Session { session_id: id },
+        images: Vec::new(),
     }
 }
 
@@ -244,6 +245,7 @@ async fn a_run_is_skipped_while_the_session_the_last_one_started_works() {
                 task_id: task.id,
                 start: plain_setup(),
             },
+            images: Vec::new(),
         },
     );
     due_at(&fx, schedule.id, now());
@@ -278,6 +280,7 @@ async fn each_run_makes_a_new_session_in_its_task() {
                 task_id: task.id,
                 start: plain_setup(),
             },
+            images: Vec::new(),
         },
     );
     assert_eq!(schedule.place, "A new session in demo / one");
@@ -320,7 +323,9 @@ async fn a_one_off_starts_a_new_task_and_a_repeating_one_may_not() {
         target: ScheduleTarget::NewTask {
             project_id,
             start: plain_setup(),
+            task: TaskSetup::default(),
         },
+        images: Vec::new(),
     };
     assert!(matches!(
         core.schedule_add(&new_task(hourly())),
@@ -524,6 +529,7 @@ async fn removing_its_task_or_deleting_its_session_deletes_a_schedule() {
                 task_id: two.id,
                 start: plain_setup(),
             },
+            images: Vec::new(),
         },
     );
     let one = new_session(&core).id;
@@ -628,6 +634,7 @@ async fn a_schedule_that_cannot_run_is_refused() {
             task_id: 999,
             start: plain_setup(),
         },
+        images: Vec::new(),
     };
     assert!(matches!(refused(&gone_task), Error::ScheduleNowhere(_)));
     // Run now, edit and remove name a schedule that is there.
@@ -897,6 +904,7 @@ async fn a_new_session_that_cannot_start_pauses_its_schedule_and_leaves_no_sessi
                 task_id: task.id,
                 start: plain_setup(),
             },
+            images: Vec::new(),
         },
     );
     // Its agent was taken out since.
@@ -1026,6 +1034,7 @@ async fn a_new_session_while_its_task_is_set_up_waits_for_the_setup() {
                 task_id: started.task.id,
                 start: plain_setup(),
             },
+            images: Vec::new(),
         },
     );
     due_at(&fx, schedule.id, now());
@@ -1158,7 +1167,9 @@ async fn deleting_a_repository_deletes_its_schedules() {
             target: ScheduleTarget::NewTask {
                 project_id,
                 start: plain_setup(),
+                task: TaskSetup::default(),
             },
+            images: Vec::new(),
         },
     );
     assert_eq!(core.schedules().expect("lists").len(), 2);
@@ -1207,4 +1218,397 @@ async fn an_agent_neither_sees_nor_reaches_the_schedules_of_another_repository()
     let (ok, said) = configure(&socket, session.id, unknown).await;
     assert!(!ok && said.contains("list, save, remove"), "{said}");
     assert_eq!(core.schedules().expect("lists").len(), 1);
+}
+
+/// A `gh` that answers `pr view` and `issue view` from `pr-<n>.json` and `issue-<n>.json`
+/// beside it, and fails as `gh` does for a number it has no file for.
+const GH: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+kind="$1"
+case "$1 $2" in
+  "pr view"|"issue view")
+    file="$here/$kind-$3.json"
+    if [ -f "$file" ]; then cat "$file"; else
+      echo "GraphQL: Could not resolve to a PullRequest with the number of $3." >&2; exit 1; fi ;;
+  *) echo "unexpected: $*" >&2; exit 2 ;;
+esac
+"#;
+
+/// Issue 12, as `gh issue view` prints it.
+const ISSUE_12: &str = r#"{"number": 12, "title": "Login loops", "state": "OPEN",
+    "url": "https://github.com/o/r/issues/12", "updatedAt": "2026-11-22T10:00:00Z"}"#;
+
+/// A small PNG, in base64, as the window hands a pasted one over.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUg==";
+
+/// The folder the stand-in `gh` is in, with issue 12 there to read.
+fn stand_in_gh(fx: &common::Fixture) -> std::path::PathBuf {
+    let tools = fx.repo.with_file_name("tools");
+    std::fs::create_dir_all(&tools).expect("dir");
+    common::executable(&tools.join("gh"), GH);
+    std::fs::write(tools.join("issue-12.json"), ISSUE_12).expect("writes");
+    tools
+}
+
+/// A core on the fixture that keeps house, with a task `one`, asking `gh` in `tools`.
+async fn house_with_gh(fx: &common::Fixture, tools: &std::path::Path) -> Arc<Core> {
+    let mut core = core_with_project(fx).await;
+    core.set_tool_dirs(vec![tools.to_path_buf()]);
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    core.arrive().expect("arrives");
+    Arc::new(core)
+}
+
+/// What New task holds, sent later: a role, an issue, an environment, a branch, a file, a
+/// session and an issue mentioned, and a pasted image. Makes the environment, the branch, the
+/// file and the session it names.
+fn set_up_whole(core: &Core, fx: &common::Fixture) -> NewSchedule {
+    core.environment_save("demo", "staging", &swarmed_core::Environment::default())
+        .expect("saves");
+    common::git(&fx.repo, &["branch", "feature"]);
+    let file = fx.repo.with_file_name("notes.md");
+    std::fs::write(&file, "the plan\n").expect("writes");
+    let mentioned = new_session(core).id;
+    NewSchedule {
+        prompt: "Pick up the login work".to_string(),
+        rule: in_an_hour(),
+        target: ScheduleTarget::NewTask {
+            project_id: core.project("demo").expect("there").id,
+            start: SessionSetup {
+                role: Some("implementer".to_string()),
+                ..plain_setup()
+            },
+            task: TaskSetup {
+                name: Some("feature".to_string()),
+                branch: Some("feature".to_string()),
+                environment: EnvironmentChoice::Named("staging".to_string()),
+                issue: Some(21),
+                files: vec![file],
+                sessions: vec![mentioned],
+                github: vec![12],
+                ..TaskSetup::default()
+            },
+        },
+        images: vec![PNG.to_string()],
+    }
+}
+
+/// The task schedule `schedule`'s place sets up.
+fn task_of(schedule: &Schedule) -> TaskSetup {
+    match &schedule.target {
+        ScheduleTarget::NewTask { task, .. } => task.clone(),
+        other => panic!("not a new task: {other:?}"),
+    }
+}
+
+/// Checks that `text`, the first message of session `id`, names everything `setup` holds,
+/// and the image kept for it, which the session keeps as its own.
+fn sent_with_everything(fx: &common::Fixture, setup: &TaskSetup, id: i64, text: &str) {
+    let image = fx.paths.attachments(id).join("pasted-1.png");
+    for said in [
+        "Pick up the login work".to_string(),
+        format!("session {}", setup.sessions[0]),
+        "issue #12".to_string(),
+        setup.files[0].display().to_string(),
+        image.display().to_string(),
+    ] {
+        assert!(text.contains(&said), "{said} in {text}");
+    }
+    assert!(image.is_file());
+}
+
+/// Runs `schedule`, due now, and checks that the task it started has everything it was set
+/// up with, that its prompt went with all of it once the task was set up, and that the
+/// images kept for it went into its session.
+async fn runs_with_everything(core: &Arc<Core>, fx: &common::Fixture, schedule: &Schedule) {
+    let mut bus = core.subscribe();
+    due_at(fx, schedule.id, now());
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(schedule.id));
+    let after = core.schedule(schedule.id).expect("kept");
+    assert_eq!(after.last.as_deref(), Some("Started task feature"));
+    assert_eq!(after.last_kind, Some(RunKind::StartedTask));
+    let (_, task) = core.task("demo", "feature").expect("started");
+    assert_eq!(task.branch, "feature");
+    assert_eq!(task.environment.as_deref(), Some("staging"));
+    assert_eq!(task.issue, Some(21));
+    let id = after.last_session.expect("its session");
+    let session = core.session(id).expect("there");
+    assert_eq!(session.role.as_deref(), Some("implementer"));
+    assert_eq!(session.title, "Pick up the login work");
+    let events = turn(&mut bus, id).await;
+    let (text, run) = scheduled_message(&events).expect("sent");
+    assert_eq!(run.schedule, schedule.id);
+    sent_with_everything(fx, &task_of(schedule), id, &text);
+    // Handed on: the schedule's own folder is gone, and its row names no image.
+    assert!(!fx.paths.schedule_images(schedule.id).exists());
+    assert_eq!(task_of(&after).images, Vec::<String>::new());
+    assert_eq!(task_of(&after).issue, Some(21));
+}
+
+#[tokio::test]
+async fn a_one_off_into_a_new_task_keeps_everything_it_was_set_up_with() {
+    let fx = fixture();
+    let tools = stand_in_gh(&fx);
+    let core = house_with_gh(&fx, &tools).await;
+    let new = set_up_whole(&core, &fx);
+    let schedule = added(&core, &new);
+    // The pasted image is kept in the schedule's own folder, for the user alone, by its name.
+    assert_eq!(task_of(&schedule).images, ["pasted-1.png"]);
+    let folder = fx.paths.schedule_images(schedule.id);
+    let mode = |path: &std::path::Path| {
+        let permissions = std::fs::metadata(path).expect("there").permissions();
+        std::os::unix::fs::PermissionsExt::mode(&permissions) & 0o777
+    };
+    assert_eq!(mode(&folder), 0o700);
+    assert_eq!(mode(&folder.join("pasted-1.png")), 0o600);
+    assert_eq!(schedule.place, "A new task in demo");
+    let usage = core.usage().await.expect("measures");
+    assert!(usage.images_bytes > 0);
+    runs_with_everything(&core, &fx, &schedule).await;
+}
+
+#[tokio::test]
+async fn a_new_task_kept_whole_starts_with_everything_after_a_restart() {
+    let fx = fixture();
+    let tools = stand_in_gh(&fx);
+    let core = house_with_gh(&fx, &tools).await;
+    let new = set_up_whole(&core, &fx);
+    let schedule = added(&core, &new);
+    // Swarmed quits before its time, and starts again.
+    drop(core);
+    let mut core =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    core.set_tool_dirs(vec![tools.clone()]);
+    core.arrive().expect("arrives");
+    let core = Arc::new(core);
+    let read = core.schedule(schedule.id).expect("kept");
+    assert_eq!(read.target, schedule.target);
+    runs_with_everything(&core, &fx, &read).await;
+}
+
+/// Runs `id`, due two hours ago, and checks that it paused saying `why` and made no task.
+async fn pauses_and_starts_nothing(core: &Arc<Core>, fx: &common::Fixture, id: i64, why: &str) {
+    let tasks = core.tasks("demo", false).expect("lists").len();
+    let mut bus = core.subscribe();
+    once_at(fx, id, now() - 2 * 3600);
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(id));
+    let paused = core.schedule(id).expect("kept");
+    assert_eq!(paused.paused_kind, Some(PausedKind::StartFailed));
+    let words = paused.paused.expect("paused");
+    assert!(
+        words.starts_with("It could not start its session: ") && words.contains(why),
+        "{words}"
+    );
+    assert_eq!(paused.last_kind, Some(RunKind::NotSent));
+    assert_eq!(paused.next_at, None);
+    assert_eq!(pauses(heard(&mut bus)).len(), 1);
+    assert_eq!(core.tasks("demo", false).expect("lists").len(), tasks);
+    // Its images stay for when it is resumed.
+    assert_eq!(
+        task_of(&core.schedule(id).expect("kept")).images,
+        ["pasted-1.png"]
+    );
+    assert!(fx.paths.schedule_images(id).join("pasted-1.png").is_file());
+}
+
+#[tokio::test]
+async fn a_new_task_that_cannot_start_pauses_keeps_its_images_and_goes_late_once_resumed() {
+    let fx = fixture();
+    let tools = stand_in_gh(&fx);
+    let core = house_with_gh(&fx, &tools).await;
+    let project_id = core.project("demo").expect("there").id;
+
+    // A pull request `gh` cannot read: nothing starts, and why is said.
+    let for_pull = added(
+        &core,
+        &NewSchedule {
+            prompt: "Review it".to_string(),
+            rule: in_an_hour(),
+            target: ScheduleTarget::NewTask {
+                project_id,
+                start: plain_setup(),
+                task: TaskSetup {
+                    pull: Some(7),
+                    ..TaskSetup::default()
+                },
+            },
+            images: vec![PNG.to_string()],
+        },
+    );
+    pauses_and_starts_nothing(&core, &fx, for_pull.id, "Could not resolve").await;
+
+    // An environment removed since it was saved.
+    let mut new = set_up_whole(&core, &fx);
+    let ScheduleTarget::NewTask { task, .. } = &mut new.target else {
+        panic!("a new task");
+    };
+    task.github.clear();
+    let staging = added(&core, &new);
+    core.environment_remove("demo", "staging").expect("removes");
+    pauses_and_starts_nothing(&core, &fx, staging.id, "no environment `staging`").await;
+    // It cannot be resumed while its environment is not there.
+    let refused = core.schedule_pause(staging.id, false);
+    assert!(
+        matches!(refused, Err(Error::EnvironmentNotFound { .. })),
+        "{refused:?}"
+    );
+    core.environment_save("demo", "staging", &swarmed_core::Environment::default())
+        .expect("saves");
+    core.schedule_pause(staging.id, false).expect("resumes");
+    assert_eq!(core.schedules_due().await.expect("runs"), Some(staging.id));
+    let went = core.schedule(staging.id).expect("kept");
+    assert_eq!(went.last.as_deref(), Some("Started task feature, 2 h late"));
+    assert!(!fx.paths.schedule_images(staging.id).exists());
+    assert_eq!(task_of(&went).images, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn what_a_new_task_cannot_start_with_is_refused_when_it_is_saved() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let project_id = core.project("demo").expect("there").id;
+    let with = |task: TaskSetup, images: Vec<String>| NewSchedule {
+        prompt: "Start it".to_string(),
+        rule: in_an_hour(),
+        target: ScheduleTarget::NewTask {
+            project_id,
+            start: plain_setup(),
+            task,
+        },
+        images,
+    };
+    let refused = |new: &NewSchedule| core.schedule_add(new).expect_err("refused");
+    let unknown = with(
+        TaskSetup {
+            environment: EnvironmentChoice::Named("nowhere".to_string()),
+            ..TaskSetup::default()
+        },
+        vec![],
+    );
+    assert!(matches!(
+        refused(&unknown),
+        Error::EnvironmentNotFound { .. }
+    ));
+    let both = with(
+        TaskSetup {
+            branch: Some("main".to_string()),
+            pull: Some(7),
+            ..TaskSetup::default()
+        },
+        vec![],
+    );
+    assert!(matches!(refused(&both), Error::ScheduleInvalid(_)));
+    let missing = with(
+        TaskSetup {
+            files: vec![fx.repo.join("missing.md")],
+            ..TaskSetup::default()
+        },
+        vec![],
+    );
+    assert!(matches!(refused(&missing), Error::NoSuchAttachment(_)));
+    let relative = with(
+        TaskSetup {
+            files: vec!["README.md".into()],
+            ..TaskSetup::default()
+        },
+        vec![],
+    );
+    assert!(matches!(refused(&relative), Error::NoSuchAttachment(_)));
+    // Names of images not kept for it: a new schedule has none kept.
+    let named = with(
+        TaskSetup {
+            images: vec!["pasted-1.png".to_string()],
+            ..TaskSetup::default()
+        },
+        vec![],
+    );
+    assert!(matches!(refused(&named), Error::ScheduleInvalid(_)));
+    let not_an_image = with(TaskSetup::default(), vec!["SUkqAA==".to_string()]);
+    assert!(matches!(refused(&not_an_image), Error::ImageNotRead(_)));
+    // Images only for a new task.
+    let session = new_session(&core).id;
+    let mut into_it = into_session(session, "look", in_an_hour());
+    into_it.images = vec![PNG.to_string()];
+    assert!(matches!(refused(&into_it), Error::ScheduleInvalid(_)));
+    // Nothing was kept of what was refused.
+    assert_eq!(core.schedules().expect("lists").len(), 0);
+    assert!(!fx.paths.schedules_root().exists());
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_images_it_names_and_removal_or_a_gone_repository_takes_them() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let project_id = core.project("demo").expect("there").id;
+    let new = NewSchedule {
+        prompt: "Start it".to_string(),
+        rule: in_an_hour(),
+        target: ScheduleTarget::NewTask {
+            project_id,
+            start: plain_setup(),
+            task: TaskSetup::default(),
+        },
+        images: vec![PNG.to_string(), PNG.to_string()],
+    };
+    let schedule = added(&core, &new);
+    let folder = fx.paths.schedule_images(schedule.id);
+    assert_eq!(task_of(&schedule).images, ["pasted-1.png", "pasted-2.png"]);
+
+    // Keeps the second, drops the first, adds one.
+    let mut edited = NewSchedule {
+        images: vec![PNG.to_string()],
+        ..new.clone()
+    };
+    if let ScheduleTarget::NewTask { task, .. } = &mut edited.target {
+        task.images = vec!["pasted-2.png".to_string()];
+    }
+    core.schedule_edit(schedule.id, &edited).expect("edits");
+    let kept = core.schedule(schedule.id).expect("kept");
+    assert_eq!(task_of(&kept).images, ["pasted-2.png", "pasted-3.png"]);
+    assert!(!folder.join("pasted-1.png").exists());
+    assert!(folder.join("pasted-3.png").is_file());
+    // A name not kept for it is refused, and nothing changes.
+    if let ScheduleTarget::NewTask { task, .. } = &mut edited.target {
+        task.images = vec!["pasted-1.png".to_string()];
+    }
+    let refused = core.schedule_edit(schedule.id, &edited);
+    assert!(
+        matches!(refused, Err(Error::ScheduleInvalid(_))),
+        "{refused:?}"
+    );
+    assert_eq!(core.schedule(schedule.id).expect("kept"), kept);
+
+    // Removal deletes its folder.
+    core.schedule_remove(schedule.id).expect("removes");
+    assert!(!folder.exists());
+
+    // Deleting its repository deletes the schedule, and leaves the folder for clean-up.
+    let other = added(&core, &new);
+    let left = fx.paths.schedule_images(other.id);
+    assert!(left.is_dir());
+    let listed = core
+        .cleanup_items(swarmed_core::CleanupKind::ScheduleImages)
+        .await
+        .expect("lists");
+    assert_eq!(listed.len(), 0, "its schedule is there");
+    core.project_remove("demo", true, &hooks::discard)
+        .await
+        .expect("removes");
+    assert_eq!(core.schedules().expect("lists").len(), 0);
+    assert!(left.is_dir());
+    let listed = core
+        .cleanup_items(swarmed_core::CleanupKind::ScheduleImages)
+        .await
+        .expect("lists");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, left.display().to_string());
+    assert!(listed[0].bytes.is_some_and(|bytes| bytes > 0));
+    let cleaned = core
+        .cleanup_clean(swarmed_core::CleanupKind::ScheduleImages, None, None)
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted.len(), 1);
+    assert!(!left.exists());
 }

@@ -12,21 +12,31 @@
 //! - **Sent as a watch's are** (`sending.rs`): through the queue, never into a turn; a new
 //!   session that cannot start is deleted, and the schedule paused, so that an agent removed
 //!   since does not leave an empty session behind every run; a new task is started as the
-//!   window's New task starts one, its prompt waiting for the setup.
+//!   window's New task starts one, with everything it was set up with, its prompt waiting for
+//!   the setup.
+//! - **A new task that cannot start pauses** (the user's decision, #721): whatever keeps it
+//!   from starting (a pull request or a mention `gh` cannot read, an environment removed
+//!   since, a file or an image gone, a git error) pauses the schedule, saying why. What is
+//!   checked before anything is made (the mentions, files, images, agent and environment, the
+//!   pull request read and fetched) fails with nothing made; a step after the task is written
+//!   down that fails leaves the task as it got, with nothing undone. Its images stay; resumed
+//!   within a day, it goes late, as any paused one-off does. Once the task is started, the
+//!   images kept for it are deleted and its row names none.
 
 use std::sync::Arc;
 
 use jiff::tz::TimeZone;
 
 use super::kinds::{Pause, Ran, RunKind};
-use super::rows::{Asking, Kept, Taken, Took};
+use super::rows::{self, Asking, Kept, Taken, Took};
 use super::sending::{Blocked, NewTaskPlan, Went};
 use super::times::{self, GRACE, Run};
-use super::{MISSED, SKIPPED, Schedule, ScheduleTarget, Scheduled};
+use super::{MISSED, SKIPPED, Schedule, ScheduleTarget, Scheduled, SessionSetup, TaskSetup};
 use crate::Core;
 use crate::agent::AgentEvent;
-use crate::error::Result;
-use crate::sessions::{Origin, is_busy_status};
+use crate::error::{Error, Result};
+use crate::pasted;
+use crate::sessions::{Origin, is_busy_status, title_from};
 
 /// How a run whose schedule a newer Swarmed changed, as it was taken, went.
 pub(super) const UNREADABLE: &str = "Failed: a newer Swarmed changed this schedule as it ran";
@@ -238,10 +248,14 @@ impl Core {
                 let options = start.options();
                 self.deliver_new_session((*task_id, &options), prompt, origin)?
             }
-            ScheduleTarget::NewTask { project_id, start } => {
-                let plan = NewTaskPlan::default();
-                self.deliver_new_task((*project_id, start), plan, prompt, origin)
-                    .await?
+            ScheduleTarget::NewTask {
+                project_id,
+                start,
+                task,
+            } => {
+                let new_task = (*project_id, start, task);
+                let started = self.start_new_task(schedule, new_task, origin).await;
+                started.unwrap_or_else(|error| Went::Paused(Pause::start_failed(&error)))
             }
         };
         if let Went::Paused(pause) = &went {
@@ -249,6 +263,60 @@ impl Core {
             self.told_paused(schedule.id, paused, pause);
         }
         Ok(went)
+    }
+
+    /// Starts `schedule`'s new task in repository `project_id`, its session as `start` says,
+    /// set up as `task` says, with the images kept for it; once it is started, those are
+    /// deleted and the row names none.
+    async fn start_new_task(
+        self: &Arc<Self>,
+        schedule: &Schedule,
+        (project_id, start, task): (i64, &SessionSetup, &TaskSetup),
+        origin: Origin,
+    ) -> Result<Went> {
+        let folder = self.paths.schedule_images(schedule.id);
+        let images = pasted::read_back(&folder, &task.images).map_err(|error| match error {
+            Error::NotPastedImage(_) => Error::ScheduleInvalid(
+                "an image pasted for it is not kept any more: edit it and paste it again"
+                    .to_string(),
+            ),
+            error => error,
+        })?;
+        let prompt = schedule.prompt.as_str();
+        let plan = NewTaskPlan {
+            named: task.name.clone().map(|name| (name, title_from(prompt))),
+            issue: task.issue,
+            existing_branch: task.branch.as_deref(),
+            environment: task.environment.clone(),
+            pull: task.pull,
+            files: task.files.clone(),
+            sessions: task.sessions.clone(),
+            github: task.github.clone(),
+            images,
+        };
+        let went = self
+            .deliver_new_task((project_id, start), plan, prompt, origin)
+            .await?;
+        if matches!(went, Went::StartedTask { .. }) && !task.images.is_empty() {
+            // The task is started whatever this comes to: images left go with the schedule.
+            self.images_handed_on(schedule.id, start, task).ok();
+        }
+        Ok(went)
+    }
+
+    /// Empties the names of the images kept for schedule `id`, whose run started its task set
+    /// up as `task` says, on its row, and deletes them, unless an edit, a pause or Run now came
+    /// meanwhile: that run goes again, with them.
+    fn images_handed_on(&self, id: i64, start: &SessionSetup, task: &TaskSetup) -> Result<()> {
+        let none = TaskSetup {
+            images: Vec::new(),
+            ..task.clone()
+        };
+        let (was, now) = (rows::whole_of(start, task)?, rows::whole_of(start, &none)?);
+        if self.store().schedule_images_handed_on(id, &was, &now)? {
+            self.schedule_images_forget(id);
+        }
+        Ok(())
     }
 
     /// Whether the previous run of `schedule` still works: its message waits in its session's

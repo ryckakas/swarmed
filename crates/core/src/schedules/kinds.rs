@@ -34,7 +34,9 @@ pub enum PausedKind {
     TaskRemoved,
     /// Its repository is not there any more.
     RepositoryGone,
-    /// The new session it makes could not start: its agent or its role is not there.
+    /// The new session or the new task it makes could not start: its agent or its role is not
+    /// there, or what the task is set up with cannot be had (a pull request or a mention that
+    /// cannot be read, an environment, a file or an image that is gone).
     StartFailed,
     /// A watch that started as many runs in an hour as it may.
     AtLimit,
