@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { Check, Pull, Task } from "../api/types";
 import { type CheckReports, failureReports, NO_REPORTS } from "../checkReports";
 import { mergeable } from "../merging";
+import { pullFixesSaid } from "../pullFixes";
 import {
     checksSummary,
     failedChecks,
@@ -16,13 +17,15 @@ import {
 } from "../pulls";
 import { putAwayBesidePull } from "../putAway";
 import { useStore } from "../store";
-import { useCheckReports, usePull, useReadPullOnce } from "../usePull";
+import { useNow } from "../useNow";
+import { useCheckReports, usePull, usePullFixes, useReadPullOnce } from "../usePull";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { Checks, OutcomeIcon } from "./Checks";
 import { OpenOutIcon } from "./IconButton";
 import { MergeDialog } from "./MergeDialog";
 import { PutAwayButton } from "./PutAway";
+import { Skeleton } from "./Skeleton";
 
 /**
  * A task's pull request in the sidebar: its number, coloured by how its checks stand. What it
@@ -92,6 +95,7 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     const reports = useCheckReports(project, task, pull);
     const report = useStore((state) => state.report);
     const sessionId = useStore((state) => state.selectedSessionId);
+    const fixing = useStore((state) => state.settings?.fix_pull_requests === true);
     const [merging, setMerging] = useState<Pull | null>(null);
     if (!pull) {
         return null;
@@ -129,6 +133,7 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                 onOpen={(name) => void open(name)}
             />
             <PullNotes pull={pull} />
+            {fixing && pull.state === "open" && <PullFixesLine project={project} task={task} />}
             <PullActions
                 project={project}
                 task={task}
@@ -188,6 +193,54 @@ function PullNotes({ pull }: { pull: Pull }) {
             : "";
     const notes = `${conflicts}${auto}`.trim();
     return notes ? <p className="pull-notes">{notes}</p> : null;
+}
+
+/**
+ * With the setting on, a quiet line under an open pull request: its failures, conflicts and
+ * reviews go to the agent unasked, and how often they went in the last hour; or, paused past
+ * the hourly cap, why, with Resume. A line holds its room while it is first asked.
+ */
+function PullFixesLine({ project, task }: { project: string; task: Task }) {
+    const words = useWords();
+    const perHour = useStore((state) => state.settings?.fix_pull_requests_per_hour ?? 3);
+    const report = useStore((state) => state.report);
+    const { fixes, resume } = usePullFixes(project, task);
+    const [resuming, setResuming] = useState(false);
+    const now = useNow(typeof fixes?.last_sent_at === "number", 60_000);
+    if (fixes === undefined) {
+        return (
+            <div className="pull-fixes" aria-busy={true}>
+                <p className="unseen">Reading whether its news goes to the agent unasked…</p>
+                <p aria-hidden="true">
+                    <Skeleton width="80%" />
+                </p>
+            </div>
+        );
+    }
+    const said = pullFixesSaid(fixes, perHour, Math.floor(now / 1000), words);
+    if (!fixes?.paused) {
+        return <p className="pull-fixes">{said}</p>;
+    }
+    const resumeNow = () => {
+        setResuming(true);
+        resume()
+            .catch(report)
+            .finally(() => setResuming(false));
+    };
+    return (
+        <div className="pull-fixes pull-fixes-paused" role="status">
+            <p className="pull-fixes-said">{said}</p>
+            <button
+                type="button"
+                className="button"
+                disabled={resuming}
+                title="Sends what comes from now on; what came while paused is not sent"
+                onClick={resumeNow}
+            >
+                Resume
+            </button>
+        </div>
+    );
 }
 
 interface ActionsProps {

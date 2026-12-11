@@ -179,6 +179,11 @@ function workEntries(words: Words): SettingEntry[] {
             label: `Finished ${terms.tasks}`,
             hint: "put away, merged, idle, remove",
         },
+        {
+            tab: "sessions",
+            label: "Send failures and reviews",
+            hint: `${terms.pullRequest}, failed checks, conflicts, comments, fix by itself`,
+        },
         { tab: "sessions", label: "Browser", hint: "Chrome, program, pane, window" },
         { tab: "agents", label: capitalized(terms.agents), hint: "Claude Code, Codex, install" },
         {

@@ -7,6 +7,7 @@ import { githubOf, typedAgain } from "../githubMentions";
 import { splitAppContexts, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, nothingWritten, tokensAgain, withToken } from "../pastes";
+import { pullFixSaid } from "../pullFixes";
 import { editingAfter, queueHeading } from "../queue";
 import { scheduledSaid } from "../schedules";
 import { type Draft, filesWith, githubRead } from "../sending";
@@ -185,26 +186,25 @@ function QueuedRow(props: RowProps) {
         return (
             <div className="queue-row">
                 <div className="queue-said">
-                    {message.scheduled && (
-                        <p className="queue-from">
-                            {scheduledSaid(message.scheduled, new Date(), "From a schedule")}
-                        </p>
+                    <QueuedFrom message={message} />
+                    {/* Swarmed's own line, which its mark says already: nothing typed to edit. */}
+                    {!message.pull_fix && (
+                        <QueuedText
+                            text={shown}
+                            sessionId={sessionId}
+                            onEdit={() => {
+                                // Its pastes and quotes behind tokens again, sent in full once saved.
+                                const editing = {
+                                    ...said,
+                                    text: tokensAgain(said.text),
+                                    images: [],
+                                };
+                                opened.current = editing;
+                                setDraft(editing);
+                                onEditing(true);
+                            }}
+                        />
                     )}
-                    {/* Its title is anyone's on GitHub: text alone. Edited, it is the user's. */}
-                    {message.watched && (
-                        <p className="queue-from">{watchedSaid(message.watched, "From a watch")}</p>
-                    )}
-                    <QueuedText
-                        text={shown}
-                        sessionId={sessionId}
-                        onEdit={() => {
-                            // Its pastes and quotes behind tokens again, sent in full once saved.
-                            const editing = { ...said, text: tokensAgain(said.text), images: [] };
-                            opened.current = editing;
-                            setDraft(editing);
-                            onEditing(true);
-                        }}
-                    />
                     <FileChips files={said.files} sessionId={sessionId} />
                 </div>
                 {onTellNow && <TellNow onClick={onTellNow} />}
@@ -249,6 +249,32 @@ function QueuedRow(props: RowProps) {
             onCancel={close}
         />
     );
+}
+
+/**
+ * Where a waiting message came from, over its words, when it was not typed: a schedule, a
+ * watch, or Swarmed by itself with a pull request's news, whose line is all that is shown of it.
+ */
+function QueuedFrom({ message }: { message: QueuedMessage }) {
+    const words = useWords();
+    if (message.pull_fix) {
+        return (
+            <p className="queue-from queue-from-swarmed">
+                {pullFixSaid(message.pull_fix, "From Swarmed", words)}
+            </p>
+        );
+    }
+    if (message.scheduled) {
+        return (
+            <p className="queue-from">
+                {scheduledSaid(message.scheduled, new Date(), "From a schedule")}
+            </p>
+        );
+    }
+    // Its title is anyone's on GitHub: text alone. Edited, it is the user's.
+    return message.watched ? (
+        <p className="queue-from">{watchedSaid(message.watched, "From a watch")}</p>
+    ) : null;
 }
 
 /**

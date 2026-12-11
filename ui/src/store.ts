@@ -68,6 +68,7 @@ import {
     withoutSessions,
 } from "./panes";
 import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
+import { pullNewsHeard } from "./pullFixes";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
 import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
@@ -714,6 +715,12 @@ interface State {
     /** Asks again for a task's pull request. Not hearing back changes nothing. */
     loadPull(api: Api, project: string, task: string, taskId: number): Promise<void>;
     /**
+     * How many readings or changes of each task's pull request were heard, by the task's id,
+     * in memory only: what shows how sending its news by itself stands asks again when its
+     * count moves (`pullFixes.ts`), never on a timer.
+     */
+    pullNews: Record<number, number>;
+    /**
      * What each task's failed checks reported, by the task's id, as the window last asked the
      * core: in memory only, asked once per head commit and failure (`checkReports.ts`).
      */
@@ -1184,6 +1191,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         commitDrafts: without(state.commitDrafts, taskIds),
         reviews: without(state.reviews, taskIds),
         pulls: without(state.pulls, taskIds),
+        pullNews: without(state.pullNews, taskIds),
         checkReports: without(state.checkReports, taskIds),
         foldedTasks: withoutIds(state.foldedTasks, taskIds),
         snoozedShown: withoutIds(state.snoozedShown, taskIds),
@@ -2341,6 +2349,7 @@ export const useStore = create<State>((set, get) => ({
             set((state) => ({ pulls: { ...state.pulls, [taskId]: pull } }));
         }
     },
+    pullNews: {},
     checkReports: {},
     readCheckReports: (api, project, task, taskId, pull) =>
         readCheckReports(api, project, task, taskId, pull),
@@ -2412,6 +2421,7 @@ export const useStore = create<State>((set, get) => ({
     startNew: (project) =>
         set({ ...NOTHING_ON_SCREEN, reviewing: null, draftProject: project ?? null }),
     apply: (published) => {
+        heardPullNews(published);
         // A queue is not something that was said: it is kept beside the transcript, not in it.
         if (published.event.type === "queue") {
             return get().setQueue(published.session_id, published.event.messages);
@@ -2696,6 +2706,18 @@ async function cleanUpFollowed(api: Api, ask: CleanupAsk) {
 }
 
 /**
+ * Counts `published` for the task whose pull request news it is (`pullFixes.ts`), if it is any:
+ * its card asks again how sending by itself stands. Nothing changes for anything else.
+ */
+function heardPullNews(published: SessionEvent) {
+    const { pullNews, projects } = useStore.getState();
+    const counted = pullNewsHeard(pullNews, projects, published);
+    if (counted !== pullNews) {
+        useStore.setState({ pullNews: counted });
+    }
+}
+
+/**
  * Something that belongs to no session, which comes with session id 0: repositories, tasks,
  * sessions or cloud tasks put in another order, here or in another window, or changed by
  * another Swarmed process such as the command line, and the tree is read again; the account's
@@ -2725,6 +2747,7 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "pull_read") {
         const { task_id, pull } = heard;
         useStore.setState((state) => ({ pulls: { ...state.pulls, [task_id]: pull } }));
+        heardPullNews(event);
     } else if (heard.type === "setup") {
         heardOfSetup(api, heard.progress);
     } else if (heard.type === "cleanup") {

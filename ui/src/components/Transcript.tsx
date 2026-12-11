@@ -1,12 +1,13 @@
 import { memo, useMemo, useRef, useState } from "react";
 import { editFromMessage, forkFromMessage } from "../actions";
 import { api } from "../api";
-import type { AgentEvent, TokenPhase, Tokens } from "../api/types";
+import type { AgentEvent, PullFix, TokenPhase, Tokens } from "../api/types";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
 import { type Mentioned, mentionedApart } from "../mentions";
 import { regroupedSaid } from "../parents";
 import { type MessagePart, messageParts } from "../pastes";
+import { pullFixSaid } from "../pullFixes";
 import { failedChecks, pullChangeSaid } from "../pulls";
 import { offersPutAway } from "../putAway";
 import { resetWhen } from "../rateLimit";
@@ -446,6 +447,16 @@ function UserSaid(props: {
 }) {
     const { item, sessionId, place, folded } = props;
     const words = useWords();
+    if (item.pullFix) {
+        return (
+            <SwarmedSaid
+                fix={item.pullFix}
+                itemKey={item.key}
+                sessionId={sessionId}
+                folded={folded}
+            />
+        );
+    }
     return (
         <div className="said">
             {item.remote && <p className="said-from">Typed on claude.ai</p>}
@@ -493,6 +504,37 @@ function UserSaid(props: {
                         </svg>
                     </button>
                     <CopyButton text={item.text} label="Copy the message" inline={true} />
+                </div>
+            )}
+        </div>
+    );
+}
+
+/**
+ * A pull request's news Swarmed sent by itself (`pullFixes.ts`): set apart as Swarmed's, one
+ * line of what it held, in counts. Its recorded text is that same line, so it is not repeated,
+ * and GitHub's text went to the agent alone. A fork from here is offered as under the user's
+ * own; editing is not, as nothing of it was typed.
+ */
+function SwarmedSaid(props: { fix: PullFix; itemKey: number; sessionId: number; folded: boolean }) {
+    const { fix, itemKey, sessionId, folded } = props;
+    const words = useWords();
+    return (
+        <div className="said said-swarmed">
+            <p className="said-from">{pullFixSaid(fix, "Sent by Swarmed", words)}</p>
+            {!folded && (
+                <div className="said-actions">
+                    <button
+                        type="button"
+                        className="said-action"
+                        aria-label={words.forkHere}
+                        title={`${words.forkHere}: ${uncapitalized(words.forkHereHint)}`}
+                        onClick={() => void forkFromMessage(sessionId, itemKey)}
+                    >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                            <ForkIcon />
+                        </svg>
+                    </button>
                 </div>
             )}
         </div>

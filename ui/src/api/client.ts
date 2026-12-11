@@ -56,6 +56,7 @@ import type {
     Project,
     Pull,
     PullDraft,
+    PullFixes,
     PullUnderReview,
     QueuedMessage,
     Reachable,
@@ -460,6 +461,16 @@ export interface Api {
     taskPullCheckSummaries(project: string, name: string): Promise<Check[]>;
     /** Opens a task's pull request in the browser, or the details of its check `check`. */
     taskPullOpen(project: string, name: string, check: string | null): Promise<void>;
+    /**
+     * How sending a task's pull request news to its agent by itself stands; `null` while the
+     * setting is off, or before anything was kept for the task.
+     */
+    taskPullFixes(project: string, name: string): Promise<PullFixes | null>;
+    /**
+     * Ends a task's pause of sending its pull request news by itself, and says how it stands.
+     * What came during the pause is not sent: the next look takes stock anew.
+     */
+    taskPullResume(project: string, name: string): Promise<PullFixes | null>;
     /**
      * The repository's GitHub issues that `filter` picks, the latest changed first, through the
      * user's own `gh`. Without `gh`, or off GitHub, the list is empty and says why.

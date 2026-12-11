@@ -1014,7 +1014,11 @@ export interface ReviewerList {
     cut: boolean;
 }
 
-/** What changed on a task's pull request: who reviewed or commented, never what they wrote. */
+/**
+ * What changed on a task's pull request: who reviewed or commented, never what they wrote.
+ * `fixes_paused` once its news went to the agent by itself `per_hour` times in an hour, and
+ * stops going until resumed; `fixes_resumed` once it was.
+ */
 export type PullChange =
     | { kind: "checks_failed"; checks: string[] }
     | { kind: "checks_passed" }
@@ -1024,7 +1028,32 @@ export type PullChange =
     | { kind: "commented"; by: string[] }
     | { kind: "conflicts" }
     | { kind: "merged" }
-    | { kind: "closed" };
+    | { kind: "closed" }
+    | { kind: "fixes_paused"; per_hour: number }
+    | { kind: "fixes_resumed" };
+
+/**
+ * What a message Swarmed sent by itself with a pull request's news held: how many failed
+ * checks, whether a conflict with the base, how many review comments. Only counts: GitHub's
+ * text went to the agent alone.
+ */
+export interface PullFix {
+    number: number;
+    url: string;
+    checks: number;
+    conflicts: boolean;
+    remarks: number;
+}
+
+/** How sending a task's pull request news by itself stands. */
+export interface PullFixes {
+    /** Whether it paused, having sent `per_hour` times in the last hour, until resumed. */
+    paused: boolean;
+    per_hour: number;
+    sent_last_hour: number;
+    /** When it last sent, in seconds since 1970; `null` if it has not. */
+    last_sent_at: number | null;
+}
 
 /**
  * Which environment a new task is set up in: the project's default one (or its own setup when
@@ -1383,6 +1412,17 @@ export interface Settings {
     /** Whether a session a usage limit stopped goes on by itself when it resets, unasked. */
     continue_after_limit: boolean;
     /**
+     * Whether the news of a task's pull request (failed checks, a conflict with its base, review
+     * comments from people with write access and GitHub Apps) goes to the task's agent unasked.
+     * Off unless turned on. Agents cannot change it.
+     */
+    fix_pull_requests: boolean;
+    /**
+     * How many times an hour, from 1 to 20, that news goes to one task's agent before sending
+     * pauses for the task until Resume. Three unless changed. Agents cannot change it.
+     */
+    fix_pull_requests_per_hour: number;
+    /**
      * Whether Claude Code sessions start with Claude Code's Artifact tools on, which read,
      * comment on and publish claude.ai artifacts by their link. A `CLAUDE_CODE_ARTIFACT` in the
      * environment Swarmed was started from wins over it.
@@ -1576,6 +1616,8 @@ export interface QueuedMessage {
     scheduled?: Scheduled;
     /** What a watch saw that put it there, if one did; `text` is the prompt as written. */
     watched?: Watched;
+    /** The pull request news Swarmed put there by itself; `text` is Swarmed's own line. */
+    pull_fix?: PullFix;
 }
 
 /** What a new task and its first session are called, as a model named them. */
@@ -2009,8 +2051,9 @@ export type AgentEvent =
      * when Swarmed sent it by itself as the usage limit that stopped the session reset,
      * `after_error` when Swarmed sent it because the user chose Go on after the agent stopped
      * with an error, `from_session` the session whose agent left it (`send_message`), and
-     * `scheduled` the schedule that sent it; all absent for the user's own. Only the user's
-     * own, and the one sent when they chose Go on, wake a snoozed session.
+     * `scheduled` the schedule that sent it, and `pull_fix` what of a pull request's news
+     * Swarmed sent by itself; all absent for the user's own. Only the user's own, and the one
+     * sent when they chose Go on, wake a snoozed session.
      */
     | {
           type: "user_message";
@@ -2022,6 +2065,8 @@ export type AgentEvent =
           scheduled?: Scheduled;
           /** What a watch saw that sent it; `text` is then the prompt as written, unfilled. */
           watched?: Watched;
+          /** What news it held; `text` is then Swarmed's own line, never GitHub's text. */
+          pull_fix?: PullFix;
       }
     | {
           type: "init";

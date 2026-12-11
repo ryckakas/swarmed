@@ -912,6 +912,27 @@ code {
     font-size: var(--text-sm);
 }
 
+/* Whether its news goes to the agent unasked: a quiet line, as the notes are. */
+.pull-fixes,
+.pull-fixes p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* Paused past the hourly cap: why, in pollen, beside the way to resume. */
+.pull-fixes-paused {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.pull-fixes-paused .pull-fixes-said {
+    flex: 1;
+    min-width: 0;
+    color: var(--pollen);
+}
+
 .pull-fold-chevron {
     flex: none;
     width: 9px;
@@ -7750,6 +7771,13 @@ code {
     font-size: var(--text-xs);
 }
 
+/* A pull request's news Swarmed put there by itself: its line is the whole of it, in teal. */
+.queue-from-swarmed {
+    padding-bottom: var(--space-1);
+    color: var(--teal);
+    font-size: var(--text-sm);
+}
+
 .queue-editing {
     display: flex;
     flex-direction: column;
@@ -8760,6 +8788,17 @@ code {
     margin-bottom: var(--space-1);
     color: var(--muted);
     font-size: var(--text-xs);
+}
+
+/* A pull request's news Swarmed sent by itself: a teal edge, and its one line is all it says. */
+.said-swarmed {
+    border-left: 3px solid var(--teal);
+    white-space: normal;
+}
+
+.said-swarmed > .said-from {
+    margin-bottom: 0;
+    color: var(--teal);
 }
 
 .remote-line .link-button,
