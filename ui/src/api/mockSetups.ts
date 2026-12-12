@@ -10,6 +10,7 @@ import type {
     AgentEvent,
     EnvironmentChoice,
     Project,
+    RoleDefault,
     Session,
     SetupEnd,
     SetupLog,
@@ -231,6 +232,8 @@ export interface SetupDeps {
     ): Promise<Task>;
     /** A new session in task `taskId`, which nothing has been said to. */
     newSession(taskId: number): Session;
+    /** The Role defaults as the settings keep them now, for the mode a role holds. */
+    roleDefaults(): Record<string, RoleDefault> | undefined;
     /** Keeps images pasted into a first message as session `id`'s own; their paths. */
     keepImages(id: number, images: string[]): Promise<string[]>;
     enqueue(id: number, text: string): void;
@@ -299,8 +302,8 @@ export function taskSetupApi(
                 title: start.title ?? titleFrom(mentionsAsWords(start.prompt)),
                 waits_for_setup: project !== CHATS,
             };
-            // A role that changes no files starts in plan mode, as the core starts one.
-            session.supervision = sampleStartsIn(session.id, session.role, session.supervision);
+            // A role that changes no files starts in the mode it holds, as the core starts one.
+            session.supervision = sampleStartsIn(session, deps.roleDefaults());
             const kept = await deps.keepImages(session.id, start.images);
             const prompt = withFiles(said, [...start.files, ...kept]);
             task.sessions.push(session);

@@ -268,6 +268,18 @@ pub enum Error {
         /// The models the agents offer, joined by commas.
         offered: String,
     },
+    /// A supervision in a role's defaults that its sessions cannot be set to start in: only a
+    /// role that changes no files can be, and only in plan mode or Auto.
+    #[error(
+        "the {role}'s sessions cannot be set to start in `{supervision}`: only a role that \
+         changes no files can be, and only in `plan` or `auto`"
+    )]
+    RoleSupervisionRefused {
+        /// The role it was chosen for.
+        role: String,
+        /// The supervision chosen, as the settings name it.
+        supervision: String,
+    },
     /// A note longer than notes may be.
     #[error("a note can hold at most {0} bytes")]
     NoteTooLong(usize),

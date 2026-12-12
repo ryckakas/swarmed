@@ -1,12 +1,13 @@
 //! What a session is for: its role, as the user chooses and changes it, what its agent hears of
-//! it, and what a session with a role may start.
+//! it, the supervision it starts in, and what a session with a role may start.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use swarmed_core::agent::{AgentEvent, Auth, PLAN_TOOL, Supervision};
+use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, PLAN_TOOL, Supervision};
 use swarmed_core::{
-    Attached, Core, Error, MAX_DEPTH, NewTaskOptions, Session, SessionOptions, SessionSettings,
-    hooks,
+    AgentInfo, Attached, Core, Error, MAX_DEPTH, NewTaskOptions, PeerTask, RoleDefault, Session,
+    SessionOptions, SessionSettings, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, next, turn};
@@ -99,8 +100,8 @@ async fn a_role_changed_while_a_session_runs_is_recorded_and_told_with_the_next_
             .any(|heard| heard.session_id == 0 && heard.event == AgentEvent::TreeChanged),
         "{heard:?}"
     );
-    // A reviewer plans first; the user would rather it asked, and their choice wins.
-    assert_eq!(set.supervision, Supervision::Plan);
+    // A reviewer starts in Auto; the user would rather it asked, and their choice wins.
+    assert_eq!(set.supervision, Supervision::Auto);
     core.session_configure(session.id, &by_hand(&set, Supervision::Ask))
         .expect("chooses");
     core.session_start(session.id, Auth::Subscription)
@@ -234,11 +235,12 @@ async fn a_session_starts_only_the_roles_its_own_may() {
     assert_eq!(implementer.role.as_deref(), Some("implementer"));
     assert_eq!(implementer.parent, Some(planner.id));
     turn(&mut bus, implementer.id).await;
-    // A reviewer plans first, and waits for its plan to be approved: no turn ends.
+    // A reviewer starts in Auto, and its turn ends as an implementer's does.
     let reviewer = core
         .peer_spawn(planner.id, "review it", None, Some("reviewer"))
         .expect("spawns");
     assert_eq!(reviewer.role.as_deref(), Some("reviewer"));
+    turn(&mut bus, reviewer.id).await;
     let refused = core.peer_spawn(planner.id, "shape it all", None, Some("architect"));
     assert!(
         matches!(&refused, Err(Error::Peers(why)) if why.contains("may start only implementer or reviewer")),
@@ -258,32 +260,16 @@ async fn a_session_starts_only_the_roles_its_own_may() {
         "{refused:?}"
     );
 
-    // A reviewer hands the fixes it was asked for to implementers, and starts nothing else.
+    // A reviewer reports its findings and starts nothing: the session it works for hands the
+    // fixes on.
     let reviewing = new_session(&core, Some("reviewer"));
-    let fixer = core
-        .peer_spawn(reviewing.id, "fix the finding", None, None)
-        .expect("spawns");
-    assert_eq!(fixer.role.as_deref(), Some("implementer"));
-    turn(&mut bus, fixer.id).await;
-    let refused = core.peer_spawn(reviewing.id, "plan it", None, Some("planner"));
-    assert!(
-        matches!(&refused, Err(Error::Peers(why)) if why.contains("may start only implementer")),
-        "{refused:?}"
-    );
-    // Under an architect's planner it is the third with a role in a row and starts nobody: it
-    // is told to ask the session it works for, to which its rules have it report the fixes.
-    let architect = new_session(&core, Some("architect"));
-    let part = new_session(&core, Some("planner"));
-    let deep = new_session(&core, Some("reviewer"));
-    core.session_set_parent(part.id, Some(architect.id))
-        .expect("works for it");
-    core.session_set_parent(deep.id, Some(part.id))
-        .expect("works for it");
-    let refused = core.peer_spawn(deep.id, "fix the finding", None, None);
-    assert!(
-        matches!(&refused, Err(Error::Peers(why)) if why.contains("at most 3 in a row") && why.contains("ask the session you work for")),
-        "{refused:?}"
-    );
+    for asked in [None, Some("implementer")] {
+        let refused = core.peer_spawn(reviewing.id, "fix the finding", None, asked);
+        assert!(
+            matches!(&refused, Err(Error::Peers(why)) if why.contains("whose role is reviewer starts no sessions")),
+            "{refused:?}"
+        );
+    }
 
     // With no role, as before: none by default, any role asked for.
     let free = new_session(&core, None);
@@ -332,8 +318,21 @@ fn supervision_of(core: &Core, id: i64) -> Supervision {
     core.session(id).expect("reads").supervision
 }
 
+/// Keeps the reviewer's sessions in plan mode by the user's role defaults.
+fn reviewer_held_in_plan_mode(core: &Core) {
+    let mut settings = core.settings().expect("reads");
+    let chosen = RoleDefault {
+        supervision: Some(Supervision::Plan),
+        ..RoleDefault::default()
+    };
+    settings
+        .role_defaults
+        .insert("reviewer".to_string(), chosen);
+    core.set_settings(&settings).expect("saves");
+}
+
 #[tokio::test]
-async fn a_role_that_changes_no_files_holds_its_session_in_plan_mode() {
+async fn a_role_that_changes_no_files_holds_its_session_in_the_supervision_it_starts_in() {
     let fx = fixture();
     let core = core_with_task(&fx).await;
 
@@ -345,17 +344,33 @@ async fn a_role_that_changes_no_files_holds_its_session_in_plan_mode() {
     assert_eq!(supervision_of(&core, planner.id), Supervision::Auto);
     assert_eq!(supervision_changes(&core, planner.id), [Supervision::Auto]);
 
+    // A reviewer in Auto, whatever was asked, plan mode too, and back as asked once the role
+    // is taken off.
+    let reviewer = supervised(&core, Some("reviewer"), Supervision::Ask);
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+    core.session_set_role(reviewer.id, None)
+        .expect("takes it off");
+    assert_eq!(supervision_of(&core, reviewer.id), Supervision::Ask);
+    let asked_to_plan = supervised(&core, Some("reviewer"), Supervision::Plan);
+    assert_eq!(asked_to_plan.supervision, Supervision::Auto);
+    core.session_set_role(asked_to_plan.id, None)
+        .expect("takes it off");
+    assert_eq!(supervision_of(&core, asked_to_plan.id), Supervision::Plan);
+
     // A role that changes files holds nothing.
     let implementer = supervised(&core, Some("implementer"), Supervision::Auto);
     assert_eq!(implementer.supervision, Supervision::Auto);
 
-    // Set while it runs: held, through a change to another role that holds the same, and put
-    // back when one that holds none takes its place.
+    // Set while it runs: held, through changes to roles that hold another and the same, and
+    // put back when one that holds none takes its place.
     let session = supervised(&core, None, Supervision::Ask);
     core.session_set_role(session.id, Some("reviewer"))
         .expect("sets");
-    assert_eq!(supervision_of(&core, session.id), Supervision::Plan);
+    assert_eq!(supervision_of(&core, session.id), Supervision::Auto);
     core.session_set_role(session.id, Some("architect"))
+        .expect("changes");
+    assert_eq!(supervision_of(&core, session.id), Supervision::Plan);
+    core.session_set_role(session.id, Some("planner"))
         .expect("changes");
     assert_eq!(supervision_of(&core, session.id), Supervision::Plan);
     core.session_set_role(session.id, Some("implementer"))
@@ -363,7 +378,7 @@ async fn a_role_that_changes_no_files_holds_its_session_in_plan_mode() {
     assert_eq!(supervision_of(&core, session.id), Supervision::Ask);
     assert_eq!(
         supervision_changes(&core, session.id),
-        [Supervision::Plan, Supervision::Ask]
+        [Supervision::Auto, Supervision::Plan, Supervision::Ask]
     );
 
     // The user's own choice wins: taking the role off later leaves it.
@@ -431,9 +446,9 @@ async fn a_session_with_a_role_uses_swarmed_s_session_tools_unasked_in_plan_mode
     let fx = fixture();
     let core = core_with_task(&fx).await;
     let mut bus = core.subscribe();
-    let reviewer = new_session(&core, Some("reviewer"));
-    assert_eq!(reviewer.supervision, Supervision::Plan);
-    core.session_start(reviewer.id, Auth::Subscription)
+    let planner = new_session(&core, Some("planner"));
+    assert_eq!(planner.supervision, Supervision::Plan);
+    core.session_start(planner.id, Auth::Subscription)
         .expect("starts");
     for tool in [
         "send_message",
@@ -443,28 +458,28 @@ async fn a_session_with_a_role_uses_swarmed_s_session_tools_unasked_in_plan_mode
     ] {
         let call = format!("call: mcp__swarmed__{tool}");
         assert_eq!(
-            answer(&core, &mut bus, reviewer.id, &call).await,
+            answer(&core, &mut bus, planner.id, &call).await,
             "called it"
         );
     }
-    let events = core.session_events(reviewer.id).expect("reads");
+    let events = core.session_events(planner.id).expect("reads");
     let asked = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
     assert!(!events.iter().any(asked), "never put to the user");
 
     // Anything else is put to the user as before, and in plan mode so is starting a session
-    // or a task: a reviewer stays there, so each implementer it starts is the user's to allow.
+    // or a task: until a plan is approved, each session it starts is the user's to allow.
     for asked in [
         "Bash",
         "mcp__swarmed__spawn_session",
         "mcp__swarmed__start_task",
     ] {
         let call = format!("call: {asked}");
-        core.session_send(reviewer.id, &call).expect("sends");
+        core.session_send(planner.id, &call).expect("sends");
         let (request, tool) = requested(&mut bus).await;
         assert_eq!(tool, asked);
-        core.session_deny(reviewer.id, &request, "Not now.")
+        core.session_deny(planner.id, &request, "Not now.")
             .expect("denies");
-        turn(&mut bus, reviewer.id).await;
+        turn(&mut bus, planner.id).await;
     }
 
     // And so are the session tools, in a session with no role.
@@ -477,6 +492,162 @@ async fn a_session_with_a_role_uses_swarmed_s_session_tools_unasked_in_plan_mode
     assert_eq!(tool, "mcp__swarmed__send_message");
     core.session_allow(plain.id, &request).expect("allows");
     turn(&mut bus, plain.id).await;
+}
+
+#[tokio::test]
+async fn a_reviewer_in_auto_uses_its_session_tools_unasked_and_starts_none() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let reviewer = new_session(&core, Some("reviewer"));
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+    core.session_start(reviewer.id, Auth::Subscription)
+        .expect("starts");
+    for tool in ["send_message", "read_session", "list_sessions"] {
+        let call = format!("call: mcp__swarmed__{tool}");
+        assert_eq!(
+            answer(&core, &mut bus, reviewer.id, &call).await,
+            "called it"
+        );
+    }
+    let events = core.session_events(reviewer.id).expect("reads");
+    let asked = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+    assert!(!events.iter().any(asked), "never put to the user");
+
+    // A session or a task it asks for is refused, as an implementer's is.
+    let refused = core.peer_spawn(reviewer.id, "fix the finding", None, None);
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("starts no sessions")),
+        "{refused:?}"
+    );
+    let task = PeerTask {
+        name: "fixes",
+        prompt: "Fix the findings.",
+        ..PeerTask::default()
+    };
+    let refused = core.peer_start_task(reviewer.id, task).await;
+    assert!(
+        matches!(&refused, Err(Error::Peers(why)) if why.contains("starts no sessions")),
+        "{refused:?}"
+    );
+    assert!(core.task("demo", "fixes").is_err());
+
+    // It is told that nothing but its rules keeps it from changing files, and what it may run.
+    let guidance = answer(&core, &mut bus, reviewer.id, "instructions").await;
+    assert!(
+        guidance.contains("Your role starts you in Auto mode"),
+        "{guidance}"
+    );
+    assert!(
+        !guidance.contains("your role starts you in plan mode"),
+        "{guidance}"
+    );
+    assert!(
+        guidance.contains("using the task's browser to see the change work"),
+        "{guidance}"
+    );
+    assert!(
+        guidance.contains("The session you work for hands the fixes on"),
+        "{guidance}"
+    );
+}
+
+#[tokio::test]
+async fn a_reviewer_on_an_agent_other_than_claude_code_starts_in_plan_mode() {
+    let fx = fixture();
+    let mut core = core_with_task(&fx).await;
+    let codex = AgentInfo {
+        id: "codex".into(),
+        name: "Codex".into(),
+        models: vec![],
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    };
+    core.add_agent(codex, Arc::new(FakeBackend::default()));
+    let mut bus = core.subscribe();
+    let on_codex = |role: Option<&str>| {
+        let options = SessionOptions {
+            agent: Some("codex".into()),
+            role: role.map(String::from),
+            supervision: Supervision::Ask,
+            ..SessionOptions::default()
+        };
+        core.session_new("demo", "one", &options).expect("creates")
+    };
+
+    // Its Auto would edit without asking there, or allow everything: it plans instead.
+    let reviewer = on_codex(Some("reviewer"));
+    assert_eq!(reviewer.supervision, Supervision::Plan);
+    let later = on_codex(None);
+    let later = core
+        .session_set_role(later.id, Some("reviewer"))
+        .expect("sets");
+    assert_eq!(later.supervision, Supervision::Plan);
+    core.session_start(reviewer.id, Auth::Subscription)
+        .expect("starts");
+    let guidance = answer(&core, &mut bus, reviewer.id, "instructions").await;
+    assert!(
+        guidance.contains("your role starts you in plan mode"),
+        "{guidance}"
+    );
+    assert!(
+        !guidance.contains("Your role starts you in Auto mode"),
+        "{guidance}"
+    );
+
+    // So does a planner the user's role defaults set to Auto.
+    let mut settings = core.settings().expect("reads");
+    let chosen = RoleDefault {
+        supervision: Some(Supervision::Auto),
+        ..RoleDefault::default()
+    };
+    settings.role_defaults.insert("planner".to_string(), chosen);
+    core.set_settings(&settings).expect("saves");
+    assert_eq!(on_codex(Some("planner")).supervision, Supervision::Plan);
+    assert_eq!(
+        new_session(&core, Some("planner")).supervision,
+        Supervision::Auto,
+        "on Claude Code"
+    );
+}
+
+#[tokio::test]
+async fn a_reviewer_moved_to_another_agent_before_it_begins_is_held_as_on_that_one() {
+    let fx = fixture();
+    let mut core = core_with_task(&fx).await;
+    let codex = AgentInfo {
+        id: "codex".into(),
+        name: "Codex".into(),
+        models: vec![],
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    };
+    core.add_agent(codex, Arc::new(FakeBackend::default()));
+    let reviewer = supervised(&core, Some("reviewer"), Supervision::Ask);
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+
+    // Auto would edit unasked there: plan mode instead, and Auto again back on Claude Code.
+    let moved = core.session_set_agent(reviewer.id, "codex").expect("moves");
+    assert_eq!(moved.supervision, Supervision::Plan);
+    let back = core
+        .session_set_agent(reviewer.id, "claude")
+        .expect("moves");
+    assert_eq!(back.supervision, Supervision::Auto);
+    // What it took the place of is still put back when the role goes.
+    core.session_set_role(reviewer.id, None)
+        .expect("takes it off");
+    assert_eq!(supervision_of(&core, reviewer.id), Supervision::Ask);
+
+    // A role that holds the same on both leaves the user's own choice as it is.
+    let planner = new_session(&core, Some("planner"));
+    core.session_configure(planner.id, &by_hand(&planner, Supervision::Auto))
+        .expect("chooses");
+    let moved = core.session_set_agent(planner.id, "codex").expect("moves");
+    assert_eq!(moved.supervision, Supervision::Auto);
 }
 
 #[tokio::test]
@@ -563,6 +734,8 @@ async fn plan_feedback_keeps_role_restrictions_until_and_after_approval() {
     let fx = fixture();
     let core = core_with_task(&fx).await;
     let mut bus = core.subscribe();
+    // A reviewer plans only where the user's role defaults hold it in plan mode.
+    reviewer_held_in_plan_mode(&core);
     for (role, after) in [
         ("planner", Supervision::Auto),
         ("reviewer", Supervision::Plan),
@@ -626,8 +799,11 @@ async fn approving_the_plan_of_a_role_that_changes_no_files_hands_it_on() {
         .expect("takes it off");
     assert_eq!(supervision_of(&core, planner.id), Supervision::Ask);
 
-    // A reviewer has nothing to follow: it stays in plan mode and reports.
+    // A reviewer held in plan mode by the user's role defaults has nothing to follow: it stays
+    // there and reports.
+    reviewer_held_in_plan_mode(&core);
     let reviewer = new_session(&core, Some("reviewer"));
+    assert_eq!(reviewer.supervision, Supervision::Plan);
     let (told, _) = approved(&core, &mut bus, reviewer.id, "review the export").await;
     assert!(
         told.contains("You stay in the mode that keeps you from it."),
@@ -667,10 +843,12 @@ async fn a_role_that_starts_sessions_may_though_it_was_started_by_one_up_to_a_de
     assert_eq!(implementer.role.as_deref(), Some("implementer"));
     assert_eq!(implementer.supervision, Supervision::Auto);
     turn(&mut bus, implementer.id).await;
+    // A reviewer it starts is in Auto, and goes to work at once.
     let reviewer = core
         .peer_spawn(planner.id, "review the form", None, Some("reviewer"))
         .expect("spawns");
-    assert_eq!(reviewer.supervision, Supervision::Plan);
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+    turn(&mut bus, reviewer.id).await;
 
     // Without a role, a session another one started still starts none.
     let helper = core

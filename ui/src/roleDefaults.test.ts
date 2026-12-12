@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { MOCK_ROLES } from "./api/mockRoles";
 import type { AgentInfo } from "./api/types";
-import { roleModelChoices, withRoleDefault } from "./roleDefaults";
+import {
+    roleModelChoices,
+    roleStartsInChoices,
+    startsInOffered,
+    withRoleDefault,
+} from "./roleDefaults";
 
 const agent = (id: string, models: string[]): AgentInfo => ({
     id,
@@ -42,5 +48,31 @@ describe("withRoleDefault", () => {
         const kept = { reviewer: { model: "fable" } };
         expect(withRoleDefault(kept, "reviewer", { model: "" })).toEqual({});
         expect(withRoleDefault(undefined, "reviewer", { effort: "" })).toEqual({});
+    });
+
+    it("keeps a role with only the mode it starts in, and takes it out once that goes", () => {
+        const plan = withRoleDefault(undefined, "reviewer", { supervision: "plan" });
+        expect(plan).toEqual({ reviewer: { supervision: "plan" } });
+        const model = withRoleDefault(plan, "reviewer", { model: "fable" });
+        expect(model.reviewer).toEqual({ model: "fable", supervision: "plan" });
+        const back = withRoleDefault(model, "reviewer", { supervision: "" });
+        expect(back).toEqual({ reviewer: { model: "fable" } });
+        expect(withRoleDefault(plan, "reviewer", { supervision: "" })).toEqual({});
+    });
+});
+
+describe("the mode a role starts in", () => {
+    it("is offered only on a role that holds one", () => {
+        const offered = MOCK_ROLES.filter(startsInOffered).map((role) => role.name);
+        expect(offered).toEqual(["architect", "planner", "reviewer"]);
+    });
+
+    it("offers the role's own, then plan mode and Auto", () => {
+        expect(roleStartsInChoices("auto")).toEqual([
+            ["", "Default (Auto mode)"],
+            ["plan", "Plan mode"],
+            ["auto", "Auto mode"],
+        ]);
+        expect(roleStartsInChoices("plan")[0]).toEqual(["", "Default (Plan mode)"]);
     });
 });

@@ -1,13 +1,13 @@
 //! What a session runs on: the model and effort an agent chooses for a session it starts, and
-//! a role's defaults from the user's settings, whoever starts the session. Against the
-//! scripted agent.
+//! a role's defaults from the user's settings, the supervision it starts in included, whoever
+//! starts the session. Against the scripted agent.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use swarmed_core::agent::{AgentEvent, Auth, Effort};
+use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     Attached, Core, Error, NewTaskOptions, PeerSpawn, RoleDefault, Session, SessionOptions, hooks,
 };
@@ -56,6 +56,7 @@ fn reviewer_on(model: Option<&str>, effort: Option<Effort>) -> BTreeMap<String, 
     let chosen = RoleDefault {
         model: model.map(String::from),
         effort,
+        supervision: None,
     };
     BTreeMap::from([("reviewer".to_string(), chosen)])
 }
@@ -302,7 +303,7 @@ async fn a_role_default_is_checked_when_it_is_saved() {
 
     let critic = RoleDefault {
         model: Some("opus".to_string()),
-        effort: None,
+        ..RoleDefault::default()
     };
     settings.role_defaults = BTreeMap::from([("critic".to_string(), critic)]);
     let refused = core.set_settings(&settings);
@@ -332,6 +333,143 @@ async fn a_role_default_is_checked_when_it_is_saved() {
     core.set_settings(&settings).expect("saves");
     let kept = core.settings().expect("reads").role_defaults;
     assert_eq!(kept, reviewer_on(Some("haiku"), Some(Effort::High)));
+}
+
+/// A role default that names only the supervision `role`'s sessions start in.
+fn starting_in(role: &str, supervision: &str) -> (String, RoleDefault) {
+    let chosen = RoleDefault {
+        supervision: Supervision::parse(supervision),
+        ..RoleDefault::default()
+    };
+    (role.to_string(), chosen)
+}
+
+#[tokio::test]
+async fn a_role_s_supervision_is_saved_read_back_and_applied_whoever_starts_the_session() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    // Without one, the role's own: a reviewer in Auto, a planner in plan mode.
+    let reviewer = user_session_with(&core, "reviewer", None);
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+    let planner = user_session_with(&core, "planner", None);
+    assert_eq!(planner.supervision, Supervision::Plan);
+
+    let roles = BTreeMap::from([
+        starting_in("reviewer", "plan"),
+        starting_in("planner", "auto"),
+    ]);
+    defaults_kept(&core, roles.clone());
+    assert_eq!(core.settings().expect("reads").role_defaults, roles);
+    let text = std::fs::read_to_string(core.paths().settings()).expect("reads");
+    assert!(
+        text.contains("[role_defaults.reviewer]\nsupervision = \"plan\""),
+        "{text}"
+    );
+
+    // The user, asking for Auto or nothing: the role's default wins, as the role's own does.
+    let asked = SessionOptions {
+        role: Some("reviewer".to_string()),
+        supervision: Supervision::Auto,
+        ..SessionOptions::default()
+    };
+    assert_eq!(new_session(&core, &asked).supervision, Supervision::Plan);
+    let planner = user_session_with(&core, "planner", None);
+    assert_eq!(planner.supervision, Supervision::Auto);
+    // An agent, starting one: the same.
+    let parent = starter_on(&core, "opus", Effort::Xhigh);
+    let reviewer = core
+        .peer_spawn(parent.id, "Review it.", None, Some("reviewer"))
+        .expect("spawns");
+    assert_eq!(reviewer.supervision, Supervision::Plan);
+    // And a role given later.
+    let later = new_session(&core, &SessionOptions::default());
+    let later = core
+        .session_set_role(later.id, Some("planner"))
+        .expect("sets");
+    assert_eq!(later.supervision, Supervision::Auto);
+
+    // None for a role that changes files, and none other than plan mode or Auto.
+    for (role, supervision) in [("implementer", "auto"), ("architect", "ask")] {
+        let mut settings = core.settings().expect("reads");
+        settings
+            .role_defaults
+            .extend([starting_in(role, supervision)]);
+        let refused = core.set_settings(&settings).expect_err("refused");
+        let said = format!("the {role}'s sessions cannot be set to start in `{supervision}`");
+        assert!(
+            matches!(refused, Error::RoleSupervisionRefused { .. }),
+            "{refused:?}"
+        );
+        assert!(refused.to_string().starts_with(&said), "{refused}");
+    }
+    assert_eq!(core.settings().expect("reads").role_defaults, roles);
+}
+
+#[tokio::test]
+async fn a_role_s_supervision_it_cannot_start_in_is_said_kept_and_stops_no_other_setting() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    // Written by hand: one no role starts in, and one for a role that changes files.
+    let file = "[role_defaults.reviewer]\nsupervision = \"ask\"\n\
+                [role_defaults.implementer]\nsupervision = \"auto\"\n";
+    std::fs::write(core.paths().settings(), file).expect("writes");
+    let problems = core.config_problems().expect("reads").join("\n");
+    assert!(
+        problems.contains("`role_defaults.reviewer.supervision` is `ask`"),
+        "{problems}"
+    );
+    assert!(
+        problems.contains("`role_defaults.implementer.supervision` is for a role that changes"),
+        "{problems}"
+    );
+
+    // Not applied: each starts as it would without it.
+    let reviewer = user_session_with(&core, "reviewer", None);
+    assert_eq!(reviewer.supervision, Supervision::Auto);
+    let asked = SessionOptions {
+        role: Some("implementer".to_string()),
+        supervision: Supervision::Ask,
+        ..SessionOptions::default()
+    };
+    assert_eq!(new_session(&core, &asked).supervision, Supervision::Ask);
+
+    // Kept as it was, it stops no other setting from being saved.
+    let mut settings = core.settings().expect("reads");
+    settings.editor = "zed".to_string();
+    core.set_settings(&settings).expect("saves");
+    let kept = core.settings().expect("reads");
+    assert_eq!(kept.editor, "zed");
+    assert_eq!(
+        kept.role_defaults,
+        BTreeMap::from([
+            starting_in("implementer", "auto"),
+            starting_in("reviewer", "ask"),
+        ])
+    );
+
+    // Nor that role's model, which the window sends with it.
+    let mut settings = kept;
+    let implementer = settings.role_defaults.get_mut("implementer").expect("kept");
+    implementer.model = Some("opus".to_string());
+    let chosen = implementer.clone();
+    core.set_settings(&settings).expect("saves");
+    let kept = core.settings().expect("reads").role_defaults;
+    assert_eq!(kept.get("implementer"), Some(&chosen));
+
+    // A new one the role cannot start in is still refused.
+    settings
+        .role_defaults
+        .extend([starting_in("reviewer", "bypass")]);
+    let refused = core.set_settings(&settings).expect_err("refused");
+    assert!(
+        matches!(refused, Error::RoleSupervisionRefused { .. }),
+        "{refused:?}"
+    );
+    let kept = core.settings().expect("reads").role_defaults;
+    assert_eq!(
+        kept.get("reviewer"),
+        Some(&starting_in("reviewer", "ask").1)
+    );
 }
 
 #[tokio::test]

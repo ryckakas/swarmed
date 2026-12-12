@@ -190,6 +190,7 @@ function SendLaterEditor({ ask }: { ask: NewTaskAsk }) {
     const words = useWords();
     const agents = useAgents();
     const roles = useRoles();
+    const roleDefaults = useStore((state) => state.settings?.role_defaults);
     const askToSchedule = useStore((state) => state.askToSchedule);
     const [at, setAt] = useState(() => fieldTime(nextFullHour(new Date())));
     const [problem, setProblem] = useState<string | null>(null);
@@ -271,7 +272,7 @@ function SendLaterEditor({ ask }: { ask: NewTaskAsk }) {
                 <div className="schedule-field">
                     <span className="settings-label">Starts with</span>
                     <KeptTask
-                        lines={newTaskLines(ask, startsNamed(agents), roles, words)}
+                        lines={newTaskLines(ask, startsNamed(agents), roles, roleDefaults, words)}
                         files={ask.task.files}
                         images={ask.images}
                     />

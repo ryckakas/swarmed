@@ -180,10 +180,13 @@ exit non-zero when the turn is stopped or fails, so a script can tell.
 A session runs on Claude Code unless `--agent` names another (`swarmed agents` lists them).
 `--ask`, `--auto` and `--plan` choose how it is supervised; without one, the settings' default
 applies. `--role` gives it a role: `architect`, `planner`, `implementer` or `reviewer` (see
-[Roles](coding-agents.md#roles)). An architect, a planner or a reviewer starts in plan mode
-whatever `--ask` or `--auto` says, and goes back to that when the role is taken off. Without
-`--model` or `--effort`, a session with a role starts on the role's defaults from the settings,
-if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-effort)). `SWARMED_FAKE_AGENT=1` swaps in a scripted agent that spends no tokens.
+[Roles](coding-agents.md#roles)). An architect or a planner starts in plan mode, and a reviewer
+in Auto, whatever `--ask`, `--auto` or `--plan` says, unless
+[Role defaults](configuration.md#role-defaults) choose otherwise, and goes back to the one chosen
+with them when the role is taken off. Auto counts only on Claude Code: on another agent a
+reviewer starts in plan mode too. Without `--model` or `--effort`, a session with a role starts
+on the role's defaults from the settings, if it has any
+([A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode)). `SWARMED_FAKE_AGENT=1` swaps in a scripted agent that spends no tokens.
 
 ## Commands
 

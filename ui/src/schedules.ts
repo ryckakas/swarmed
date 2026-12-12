@@ -35,6 +35,7 @@ import type {
     NewSchedule,
     PausedKind,
     Project,
+    RoleDefault,
     RoleInfo,
     RunKind,
     Schedule,
@@ -47,6 +48,7 @@ import type {
     Weekday,
 } from "./api/types";
 import { repositoriesOf } from "./chats";
+import { CLAUDE } from "./claude";
 import type { PillTone } from "./components/Pill";
 import type { PastedImage } from "./images";
 import type { IssueLink } from "./issues";
@@ -840,18 +842,22 @@ function agentsSaid(starts: SessionSetup[], named: StartsNamed, words: Words): s
 
 /**
  * What Send later in New task starts, line by line, as its editor shows it: the repository, the
- * agents, the mode (plan mode where the role holds it so), the role, then what the task is set
- * up with (`taskSetupLines`).
+ * agents, the mode (the one the role holds on the first agent, by `roleHolds` with the Role
+ * `defaults`, where it holds one), the role, then what the task is set up with
+ * (`taskSetupLines`). The mode is the first agent's alone, as New task's menu shows it: a task
+ * on another agent may start in another, such as plan mode on Codex where it says Auto.
  */
 export function newTaskLines(
     ask: NewTaskAsk,
     named: StartsNamed,
     roles: RoleInfo[],
+    defaults: Record<string, RoleDefault> | undefined,
     words: Words,
 ): SetupLine[] {
     const first = ask.starts[0];
     const role = first?.role ?? null;
-    const mode = roleHolds(role, roles) ?? first?.supervision ?? "auto";
+    const held = roleHolds(role, roles, defaults, first?.agent ?? CLAUDE);
+    const mode = held ?? first?.supervision ?? "auto";
     const { agent, agents, repository } = words.terms;
     const lines: (SetupLine | null)[] = [
         [capitalized(repository), ask.project],

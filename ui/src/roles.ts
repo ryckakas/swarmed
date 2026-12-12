@@ -1,9 +1,10 @@
 // What a session is for, as the window says it: the menu that chooses a session's role, the
 // chip on its row, the line a change leaves in its conversation, and what the role keeps it to
-// (plan mode, and a plan handed on once approved, in the mode its role names). Pure, so it can
-// be tested.
+// (the mode it starts in, plan or Auto as the role and Role defaults say, and a plan handed on
+// once approved, in the mode its role names). Pure, so it can be tested.
 
-import type { RoleInfo, Supervision } from "./api/types";
+import type { RoleDefault, RoleInfo, Supervision } from "./api/types";
+import { CLAUDE } from "./claude";
 import type { Words } from "./wording";
 
 /** A change of a session's role, as the transcript keeps it. */
@@ -48,13 +49,30 @@ export function roleAbout(name: string, roles: RoleInfo[], words: Words): string
     return role ? `${words.role(name)}: ${role.description}` : words.role(name);
 }
 
+/** The supervisions Role defaults may start a role that holds one in (`STARTS_IN`). */
+const STARTS_IN: readonly Supervision[] = ["plan", "auto"];
+
 /**
- * The supervision role `name` holds a session in, as the core starts one with it: a role that
- * changes no files starts in plan mode, which an agent without one takes as its read-only mode.
- * `null` for no role, a role that holds none, or one the window does not know.
+ * The supervision role `name` holds a session on `agent` in, as the core starts one with it
+ * (`holds` in `roles.rs`): a role that changes no files holds its own (plan mode for an architect
+ * or a planner, Auto for a reviewer), or the plan or Auto its entry in `defaults` chooses. Auto
+ * counts only on Claude Code, whose classifier decides what is safe: on any other agent it is
+ * plan mode, which an agent without one takes as its read-only mode. `null` for no role, a role
+ * that holds none, or one the window does not know.
  */
-export function roleHolds(name: string | null, roles: RoleInfo[]): Supervision | null {
-    return roles.find((role) => role.name === name)?.supervision ?? null;
+export function roleHolds(
+    name: string | null,
+    roles: RoleInfo[],
+    defaults: Record<string, RoleDefault> | undefined,
+    agent: string,
+): Supervision | null {
+    const own = roles.find((role) => role.name === name)?.supervision ?? null;
+    if (name === null || own === null) {
+        return null;
+    }
+    const chosen = defaults?.[name]?.supervision ?? null;
+    const held = chosen !== null && STARTS_IN.includes(chosen) ? chosen : own;
+    return held === "auto" && agent !== CLAUDE ? "plan" : held;
 }
 
 /**
@@ -76,12 +94,18 @@ export function handsOnIn(name: string | null, roles: RoleInfo[]): Supervision |
 }
 
 /**
- * Why the supervision menu of a new session is fixed while its role `name` holds it, as the
- * menu says when pointed at; `null` while it is the user's to choose.
+ * Why the supervision menu of a new session is fixed while its role `name` holds it in `held`
+ * (`roleHolds`), as the menu says when pointed at, naming the mode by `label`; `null` while it is
+ * the user's to choose.
  */
-export function heldSaid(name: string | null, roles: RoleInfo[], words: Words): string | null {
-    return name !== null && roleHolds(name, roles) !== null
-        ? words.roleHolds(words.role(name))
+export function heldSaid(
+    name: string | null,
+    held: Supervision | null,
+    words: Words,
+    label: (supervision: Supervision) => string,
+): string | null {
+    return name !== null && held !== null
+        ? words.roleHolds(words.role(name), held, label(held))
         : null;
 }
 

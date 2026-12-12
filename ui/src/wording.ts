@@ -7,6 +7,7 @@ import type {
     SessionStatus,
     StackState,
     Style,
+    Supervision,
 } from "./api/types";
 import { DEFAULT_STYLE } from "./appearance";
 
@@ -195,9 +196,10 @@ export interface Words {
     noRole: string;
     /**
      * Why the supervision menu of a new session is fixed while its role, as `role` says it,
-     * holds it in plan mode, and what its plan's approval does instead of the usual.
+     * holds it in `held`, named `mode` (plan mode, or Auto), and what its plan's approval does
+     * instead of the usual.
      */
-    roleHolds: (role: string) => string;
+    roleHolds: (role: string, held: Supervision, mode: string) => string;
     planKept: (role: string) => string;
     /** What approving the plan of a role that hands it on in `mode`, a supervision's name, does. */
     planHandedOn: (role: string, mode: string) => string;
@@ -457,10 +459,10 @@ const PLAIN: Words = {
     roleShort: (name) => PLAIN_ROLES_SHORT[name] ?? name,
     roleMenu: "Role",
     noRole: "No role",
-    roleHolds: (role) =>
-        `${role}: starts in plan mode, or its agent's read-only mode, and changes no files. Change it once the session runs.`,
+    roleHolds: (role, held, mode) =>
+        `${role}: starts in ${mode.toLowerCase()}${readOnlyToo(held)} and changes no files. Change it once the session runs, or in Role defaults.`,
     planKept: (role) =>
-        `${role}: once approved, it stays in plan mode and hands the plan on, changing no files itself.`,
+        `${role}: once approved, it stays in plan mode and reports its findings, changing no files itself.`,
     planHandedOn: (role, mode) =>
         `${role}: once approved, plan mode ends (${mode.toLowerCase()}) so that it starts and follows the sessions that carry the plan out, changing no files itself.`,
     inBackground: ({ agents, commands }) =>
@@ -650,10 +652,10 @@ const SWARM: Words = {
     roleShort: (name) => SWARM_ROLES[name]?.[1] ?? name,
     roleMenu: "Caste",
     noRole: "No caste",
-    roleHolds: (role) =>
-        `${role}: starts in plan mode, or its agent's read-only mode, and touches nothing. Change it once the spawn hatches.`,
+    roleHolds: (role, held, mode) =>
+        `${role}: starts in ${mode.toLowerCase()}${readOnlyToo(held)} and touches nothing. Change it once the spawn hatches, or in Role defaults.`,
     planKept: (role) =>
-        `${role}: once approved, it stays in plan mode and passes the plan to the swarm, touching nothing itself.`,
+        `${role}: once approved, it stays in plan mode and reports its findings, touching nothing itself.`,
     planHandedOn: (role, mode) =>
         `${role}: once approved, plan mode ends (${mode.toLowerCase()}) so that it hatches and tends the swarm that carries the plan out, touching nothing itself.`,
     inBackground: ({ agents, commands }) =>
@@ -830,7 +832,7 @@ const ROLES_FOR: [name: string, what: string][] = [
     ],
     [
         "reviewer",
-        "reads and reviews what it is pointed at, changes nothing itself, and reports its findings or hands their fixes to implementers",
+        "reads and reviews what it is pointed at, changes nothing itself, and reports its findings",
     ],
 ];
 
@@ -1021,6 +1023,14 @@ function counted(things: [count: number, one: string, many: string][]): string {
         .filter(([count]) => count > 0)
         .map(([count, one, many]) => `${count} ${count === 1 ? one : many}`)
         .join(", ");
+}
+
+/**
+ * What plan mode is on an agent without one, said after it where a role holds a session in it;
+ * nothing for Auto, which a role holds only on Claude Code.
+ */
+function readOnlyToo(held: Supervision): string {
+    return held === "plan" ? ", or its agent's read-only mode," : "";
 }
 
 /** Which mark a session gets: unread only counts while it is idle, as the rest says more. */

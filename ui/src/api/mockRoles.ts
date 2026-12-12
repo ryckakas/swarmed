@@ -1,7 +1,11 @@
 // What sessions are for in the sample, as the core keeps it (`roles.rs`): its built-in roles,
 // and the roles of bonsai-lint's sample tree.
 
-import type { AgentEvent, Project, RoleInfo, Session, Supervision } from "./types";
+import { CLAUDE } from "../claude";
+import type { AgentEvent, Project, RoleDefault, RoleInfo, Session, Supervision } from "./types";
+
+/** The sample's Role defaults, by role, as the settings keep them. */
+type Defaults = Record<string, RoleDefault> | undefined;
 
 /** The roles the core has built in, in the order it offers them. */
 export const MOCK_ROLES: RoleInfo[] = [
@@ -38,12 +42,12 @@ export const MOCK_ROLES: RoleInfo[] = [
     {
         name: "reviewer",
         description:
-            "reads and reviews what it is pointed at, changes nothing itself, and reports its findings or hands their fixes to implementers",
-        supervision: "plan",
+            "reads and reviews what it is pointed at, changes nothing itself, and reports its findings",
+        supervision: "auto",
         approved_supervision: null,
         changes_files: false,
-        starts: ["implementer"],
-        child: "implementer",
+        starts: [],
+        child: null,
     },
 ];
 
@@ -60,9 +64,19 @@ export const SAMPLE_ROLES: Partial<Record<number, string>> = {
     13: "planner",
 };
 
-/** The supervision a role holds its sessions in, if it holds one: a role that changes no files. */
-function holds(role: string | null): Supervision | null {
-    return MOCK_ROLES.find((known) => known.name === role)?.supervision ?? null;
+/**
+ * The supervision a role holds its sessions on `agent` in, if it holds one, as the core has it
+ * (`holds` in `roles.rs`): a role that changes no files holds its own, or the plan or Auto its
+ * Role default chooses; Auto is plan mode on any agent but Claude Code.
+ */
+function holds(role: string | null, agent: string, defaults: Defaults): Supervision | null {
+    const own = MOCK_ROLES.find((known) => known.name === role)?.supervision ?? null;
+    if (role === null || own === null) {
+        return null;
+    }
+    const chosen = defaults?.[role]?.supervision;
+    const held = chosen === "plan" || chosen === "auto" ? chosen : own;
+    return held === "auto" && agent !== CLAUDE ? "plan" : held;
 }
 
 /**
@@ -71,9 +85,12 @@ function holds(role: string | null): Supervision | null {
  */
 const heldFrom = new Map<number, Supervision>();
 
-/** The supervision sample session `id` starts in: its role's, if it holds one, else asking. */
-export function sampleSupervision(id: number): Supervision {
-    const held = holds(SAMPLE_ROLES[id] ?? null);
+/**
+ * The supervision sample session `id` on `agent` starts in: its role's, if it holds one, else
+ * asking. The sample starts with no Role defaults.
+ */
+export function sampleSupervision(id: number, agent: string): Supervision {
+    const held = holds(SAMPLE_ROLES[id] ?? null, agent, undefined);
     if (held === null) {
         return "ask";
     }
@@ -82,11 +99,13 @@ export function sampleSupervision(id: number): Supervision {
 }
 
 /**
- * The supervision a new sample session with `role` starts in when it was asked to start as
- * `asked`, as the core starts one: the role's, if it holds one, remembering what to put back.
+ * The supervision new sample session `session` starts in when it was asked to start as its
+ * `supervision`, as the core starts one: what its role holds on its agent with the Role
+ * `defaults`, if it holds one, remembering what to put back.
  */
-export function sampleStartsIn(id: number, role: string | null, asked: Supervision): Supervision {
-    const held = holds(role);
+export function sampleStartsIn(session: Session, defaults: Defaults): Supervision {
+    const { id, role, agent, supervision: asked } = session;
+    const held = holds(role, agent, defaults);
     if (held === null || held === asked) {
         return asked;
     }
@@ -100,13 +119,13 @@ export function sampleSupervisionChosen(id: number) {
 }
 
 /**
- * Puts `session` under what its role `role` holds, or back under what an earlier role took the
- * place of, as the core does when a role is set (`held` in `roles.rs`). The supervision it has
- * now if that changed it; else `null`.
+ * Puts `session` under what its role `role` holds on its agent with the Role `defaults`, or
+ * back under what an earlier role took the place of, as the core does when a role is set (`held`
+ * in `roles.rs`). The supervision it has now if that changed it; else `null`.
  */
-function heldBy(session: Session, role: string | null): Supervision | null {
+function heldBy(session: Session, role: string | null, defaults: Defaults): Supervision | null {
     const now = session.supervision;
-    const held = holds(role);
+    const held = holds(role, session.agent, defaults);
     const before = heldFrom.get(session.id);
     if (held !== null && held !== now) {
         heldFrom.set(session.id, before ?? now);
@@ -116,6 +135,26 @@ function heldBy(session: Session, role: string | null): Supervision | null {
     const next = held ?? before ?? now;
     session.supervision = next;
     return next === now ? null : next;
+}
+
+/**
+ * Holds `session`, just put on another agent from agent `from`, in what its role holds on the
+ * new one, as the core does when a session that has not begun changes agent, but only where the
+ * role holds another supervision there than on `from`: a reviewer moved off Claude Code goes to
+ * plan mode, and back to Auto, still keeping what its role took the place of, while a planner
+ * the user put in Auto by hand stays so. The supervision it has now if that changed it; else
+ * `null`.
+ */
+export function sampleAgentSet(
+    session: Session,
+    from: string,
+    defaults: Defaults,
+): Supervision | null {
+    const { role, agent } = session;
+    if (holds(role, from, defaults) === holds(role, agent, defaults)) {
+        return null;
+    }
+    return heldBy(session, role, defaults);
 }
 
 /** Whether a sample session with `role` hands its plan on once it is approved. */
@@ -134,13 +173,15 @@ export function sampleHandsOnIn(role: string | null): Supervision | null {
 /**
  * Gives sample session `id` the role `role`, or with `null` none, as the core does: one there
  * is not is refused, and the change is recorded only once something was said in the session.
- * A role that changes no files holds it in plan mode, and taking it off puts back what it had.
+ * A role that changes no files holds it in its mode (`holds`, with the Role `defaults`), and
+ * taking it off puts back what it had.
  */
 export function sampleRoleSet(
     projects: Project[],
     id: number,
     role: string | null,
     said: boolean,
+    defaults: Defaults,
 ): { session: Session; event: AgentEvent | null; supervision: Supervision | null } {
     const sessions = projects.flatMap((project) => project.tasks).flatMap((task) => task.sessions);
     const session = sessions.find((one) => one.id === id);
@@ -157,5 +198,5 @@ export function sampleRoleSet(
     }
     session.role = role;
     const event: AgentEvent | null = said ? { type: "role_changed", role, previous } : null;
-    return { session, event, supervision: heldBy(session, role) };
+    return { session, event, supervision: heldBy(session, role, defaults) };
 }

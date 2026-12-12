@@ -55,9 +55,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   the sidebar shows the tree and the header counts everyone below. See
   [Who works for whom](coding-agents.md#who-works-for-whom).
 - **Roles.** Architect, planner, implementer or reviewer: an architect splits a feature into
-  tasks, a planner hands each change to implementers, a reviewer reports or gets its findings
-  fixed. Each role can have a model and effort of its own. See [Roles](coding-agents.md#roles)
-  and [Role defaults](configuration.md#role-defaults).
+  tasks, a planner hands each change to implementers, a reviewer reports its findings with the
+  fix for each, which its planner hands on. An architect and a planner start in plan mode, and a
+  reviewer on Claude Code in Auto, so that it can run the app, its tests and the task's browser
+  to see the change work. Each role can have a model and effort of its own, and those three the
+  mode they start in. See [Roles](coding-agents.md#roles) and
+  [Role defaults](configuration.md#role-defaults).
 - **One prompt, several agents.** Send the same prompt to several agents or models at once, each
   in a task of its own, and compare what two tasks changed.
 - **Cloud and phone.** Hand work to a Codex cloud agent or a Claude Code cloud session, from a

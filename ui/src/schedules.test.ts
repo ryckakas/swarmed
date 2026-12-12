@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
-import type { PausedKind, RoleInfo, RunKind, Schedule, SessionSetup, TaskSetup } from "./api/types";
+import type {
+    PausedKind,
+    RoleDefault,
+    RoleInfo,
+    RunKind,
+    Schedule,
+    SessionSetup,
+    TaskSetup,
+} from "./api/types";
 import {
     clockOf,
     dayAndTime,
@@ -612,18 +620,29 @@ describe("Send later in New task", () => {
     });
 
     it("shows the repository, each agent, the mode the role holds and the role", () => {
-        expect(newTaskLines(ask(), named, [reviewer], words).slice(0, 5)).toEqual([
+        expect(newTaskLines(ask(), named, [reviewer], undefined, words).slice(0, 5)).toEqual([
             ["Repository", "storefront"],
             ["Agents", "Claude Code · Codex, gpt-6.2-sol (a task each)"],
             ["Mode", "Plan mode"],
             ["Role", "Reviewer"],
             ["Environment", "staging"],
         ]);
-        const alone = newTaskLines(ask({ starts: [START] }), named, [], words);
+        const alone = newTaskLines(ask({ starts: [START] }), named, [], undefined, words);
         expect(alone.slice(1, 3)).toEqual([
             ["Agent", "Claude Code"],
             ["Mode", "Auto mode"],
         ]);
+    });
+
+    it("shows Auto where the role holds it on Claude Code, and plan mode elsewhere", () => {
+        const auto: RoleInfo = { ...reviewer, supervision: "auto" };
+        const mode = (change: Partial<NewTaskAsk>, defaults?: Record<string, RoleDefault>) =>
+            newTaskLines(ask(change), named, [auto], defaults, words)[2];
+        const asked = { ...ROLE, supervision: "ask" as const };
+        expect(mode({ starts: [asked] })).toEqual(["Mode", "Auto mode"]);
+        expect(mode({ starts: [CODEX, ROLE] })).toEqual(["Mode", "Plan mode"]);
+        const held = { reviewer: { supervision: "plan" as const } };
+        expect(mode({ starts: [asked] }, held)).toEqual(["Mode", "Plan mode"]);
     });
 
     it("offers a one-off the times snoozing offers, as the date field holds them", () => {

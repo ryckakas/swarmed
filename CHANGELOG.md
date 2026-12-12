@@ -25,6 +25,11 @@ notice adds its line under Unreleased.
   searches what was said for the words typed. `swarmed find` finds the same places from the
   command line, one line each.
 
+- **Role defaults choose the mode a role starts in.** Settings, Sessions, Role defaults has a
+  Starts in menu for the architect, the planner and the reviewer, the roles that change no files:
+  plan mode or Auto. Unless you change it, the first two start in plan mode and the reviewer in
+  Auto (`supervision` under `[role_defaults.<role>]` in `settings.toml`). Auto counts only on
+  Claude Code; on other agents these roles start in plan mode. Agents cannot change it.
 - **Failed checks and reviews go to the agent by itself.** Turn on Send failures and reviews in
   Settings, under Pull requests, and a task's failed checks with their logs and what they
   reported, a conflict with its base, and new reviews and comments from people with write access
@@ -53,6 +58,14 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **Reviewers start in Auto mode.** On Claude Code a reviewer now starts in Auto instead of plan
+  mode, so it runs the app, its tests and the task's browser to see a change work without asking
+  you about each step. Its rules still keep it from changing files itself. On other agents it
+  starts in plan mode as before. To keep reviewers in plan mode, set Starts in to Plan mode under
+  Role defaults.
+- **A reviewer no longer hands fixes to implementers.** It reports its findings, each with the
+  fix to make, to the session it works for, and the planner hands them on. A reviewer starts no
+  sessions at all.
 - **⌘⌥↩ never sends at once.** In a message box with nothing to send later, such as a chat's New
   task, it now does nothing instead of sending what you typed at once.
 - **Swarmed, the game, lets you keep power-ups for when you need them.** Super weapons, shields

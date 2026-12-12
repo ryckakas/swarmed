@@ -21,9 +21,10 @@
 //!   session at (`snooze_morning_hour`, `snooze_evening_hour`): the user sets them once, and they
 //!   are not worth a line in a description every agent is sent. Nor how many sessions may work for one
 //!   (`max_workers`): it caps how many agents one session keeps running, and so what it can
-//!   spend, and an agent must not raise its own ceiling. Nor the model and effort each role's
-//!   sessions start on (`role_defaults`): they decide what agents cost, and an agent picks
-//!   those of a session it starts in its call, where the user sees it. Nor the model each
+//!   spend, and an agent must not raise its own ceiling. Nor the model, effort and supervision
+//!   each role's sessions start on (`role_defaults`): they decide what agents cost and what
+//!   they do unasked, and an agent picks the model and effort of a session it starts in its
+//!   call, where the user sees it. Nor the model each
 //!   agent names on (`naming_models`), which decides what naming costs, nor the agent and model
 //!   that write guided readings of pull requests (`guide_agent`, `guide_model`), which decide
 //!   what guides cost. Nor the rules that put
@@ -822,8 +823,8 @@ impl Core {
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, schedule, watch. \
                  API keys, MCP servers, sign-ins, permissions, notes, how many sessions may \
-                 work for one, the roles' models and efforts and the user's own stylesheet \
-                 cannot be changed by an agent.",
+                 work for one, the roles' models, efforts and modes and the user's own \
+                 stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.

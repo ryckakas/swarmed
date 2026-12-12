@@ -1190,17 +1190,19 @@ impl Core {
     }
 
     /// Makes a session in task `task_id` as `options` say, under the supervision its role
-    /// holds if it holds one, keeping the one asked for to put back when the role is taken
-    /// off. A role there is not is refused.
+    /// holds on its agent if it holds one (`roles::holds`), keeping the one asked for to put
+    /// back when the role is taken off. A role there is not is refused.
     ///
     /// A model or effort `options` leave to the agent is the role's default from the user's
     /// settings, where it has one and the agent offers its model (`role_defaults`): whoever
-    /// makes the session, a choice of theirs wins over the role's.
+    /// makes the session, a choice of theirs wins over the role's. The supervision a role
+    /// that changes no files starts in is its default there too, plan mode or Auto, and wins
+    /// over the one asked for, as the role's own does.
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let role = options.role.as_deref().map(roles::known).transpose()?;
-        let (supervision, before) = roles::starts_in(role, options.supervision);
         let agent = options.agent.as_deref().unwrap_or(CLAUDE);
         let defaults = self.role_defaults(role, agent)?;
+        let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
         let options = SessionOptions {
             supervision,
             model: options.model.clone().or(defaults.model),
@@ -1410,7 +1412,8 @@ impl Core {
         let relations = self.store().relations(session.id)?;
         let reach = self.tool_server.is_some().then_some(&relations);
         let role = session.role.as_deref().and_then(roles::find);
-        let team = roles::section(role, reach);
+        let holds = roles::holds_by(&settings, role, &session.agent);
+        let team = roles::section(role, holds, reach);
         let told = Guided {
             browser: browser.as_ref(),
             team: team.as_deref(),
@@ -1651,7 +1654,8 @@ impl Core {
         // too: the agent is told how to hand it on, in an answer that keeps it planning, since
         // allowing the plan would end its plan mode with the go-ahead to start changing things.
         // A role that hands its plan on to sessions it starts and follows then leaves plan mode
-        // for the supervision its role names, so that the user is not asked about each step.
+        // for the supervision its role names, so that the user is not asked about each step;
+        // a reviewer held in plan mode, by the user's role defaults or its agent, stays there.
         let kept = if plan_approved {
             self.approved_kept(id)?
         } else {
@@ -1719,6 +1723,11 @@ impl Core {
     /// Only before the first message reaches an agent: from then on the agent holds the
     /// conversation, and another would not know what was said. A fork has not begun either,
     /// since what it starts from is handed to its agent as text.
+    ///
+    /// A role whose supervision differs on the new agent holds the session again there
+    /// (`roles::holds`): a reviewer's Auto counts only on Claude Code, and is plan mode on any
+    /// other agent. One that holds the same on both leaves it as it is, the user's own choice
+    /// included.
     pub fn session_set_agent(&self, id: i64, agent: &str) -> Result<Session> {
         let session = self.session(id)?;
         if session.agent == agent {
@@ -1730,6 +1739,10 @@ impl Core {
             return Err(Error::SessionBegun(id));
         }
         self.store().session_set_agent(id, agent)?;
+        let role = session.role.as_deref().and_then(roles::find);
+        if self.role_holds(role, &session.agent)? != self.role_holds(role, agent)? {
+            self.role_supervision(&self.session(id)?, role)?;
+        }
         self.session(id)
     }
 
@@ -2201,7 +2214,9 @@ pub(crate) fn send_text(
     let message = match role_changed {
         Some((now, previous)) => {
             let now = now.as_deref().and_then(roles::find);
-            format!("{message}\n\n{}", roles::note(now, previous.as_deref()))
+            let holds = role_holds(store, paths, id, now);
+            let note = roles::note(now, holds, previous.as_deref());
+            format!("{message}\n\n{note}")
         }
         None => message,
     };
@@ -2266,6 +2281,29 @@ pub(crate) fn skill_called(
     let task = store.task_by_id(session.task_id).ok()??;
     drop(store);
     paths.skill_called(&session.agent, &task.worktree_path, text)
+}
+
+/// The supervision `role`, the role of session `id` now, holds it in on its agent by the
+/// user's role defaults (`roles::holds`), for what its agent is told of the role. Worked out
+/// once the message is recorded, so it never fails: settings that cannot be read leave the
+/// role's own, and a session that cannot be read counts as on Claude Code, every session's
+/// default agent.
+fn role_holds(
+    store: &Mutex<Store>,
+    paths: &Paths,
+    id: i64,
+    role: Option<&roles::Role>,
+) -> Option<Supervision> {
+    if role.is_none_or(|role| role.supervision.is_none()) {
+        return None;
+    }
+    let agent = lock(store)
+        .session_by_id(id)
+        .map_or_else(|_| CLAUDE.to_string(), |session| session.agent);
+    Settings::load(&paths.settings()).map_or_else(
+        |_| roles::holds(role, None, &agent),
+        |settings| roles::holds_by(&settings, role, &agent),
+    )
 }
 
 /// Passes on the settings that differ from what the session had. A model left open is passed
@@ -3329,9 +3367,10 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
 
 /// Allows what `event` asks at once, instead of putting it to the user, if it asks to use one
 /// of Swarmed's session tools in a session whose role makes them its work
-/// ([`roles::uses_unasked`]): all of them out of plan mode, and in it all but the two that
-/// start a session and a message that reopens one. Says whether it did: the agent was then
-/// sent its answer, and nothing of the request is stored; the call and its result are.
+/// ([`roles::uses_unasked`]): all of them out of plan mode, as for a reviewer in Auto from its
+/// start, and in it all but the two that start a session and a message that reopens one. Says
+/// whether it did: the agent was then sent its answer, and nothing of the request is stored;
+/// the call and its result are.
 fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
     let AgentEvent::PermissionRequest {
         request_id,
