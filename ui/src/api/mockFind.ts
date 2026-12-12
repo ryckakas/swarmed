@@ -68,12 +68,14 @@ function branchNamed(branches: string[], words: string[]): string | null {
     return named ?? branches[0] ?? null;
 }
 
+/** A session of a task, open or closed. */
+interface Listed {
+    session: Session;
+    closed: boolean;
+}
+
 /** Task `place` found, or its session `session`, closed or not. */
-function foundIn(
-    place: TaskPlace,
-    words: string[],
-    session: { session: Session; closed: boolean } | null,
-): Found {
+function foundIn(place: TaskPlace, words: string[], session: Listed | null): Found {
     const { project, task } = place;
     return {
         kind: session ? "session" : "task",
@@ -108,14 +110,35 @@ function projectFound(project: Project): Found {
     };
 }
 
-/** Those of a task's sessions, open then closed, that `words` find by their title. */
+/**
+ * Where session `one` stands against `other` in the core's order, `pinned DESC, position, id`:
+ * below zero for before. The mock keeps no position; it makes sessions in the order of their ids.
+ */
+function sessionOrder(one: Session, other: Session): number {
+    return Number(other.pinned) - Number(one.pinned) || one.id - other.id;
+}
+
+/**
+ * A task's sessions in the core's order: the open ones as the sidebar lists them, and each
+ * closed one where it stands among them. A closed interactive helper is left out, as the core
+ * leaves it: it cannot be reopened, so it cannot be gone to.
+ */
+function inSessionOrder(open: Session[], closed: Session[]): Listed[] {
+    const rest = closed.filter((session) => !session.interactive).sort(sessionOrder);
+    const listed: Listed[] = [];
+    for (const session of open) {
+        const after = rest.findIndex((one) => sessionOrder(one, session) > 0);
+        const before = rest.splice(0, after === -1 ? rest.length : after);
+        listed.push(...before.map((one) => ({ session: one, closed: true })));
+        listed.push({ session, closed: false });
+    }
+    return [...listed, ...rest.map((session) => ({ session, closed: true }))];
+}
+
+/** Those of a task's sessions, open or closed, that `words` find by their title. */
 function sessionsFound(place: TaskPlace, closed: Session[], words: string[]): Found[] {
     const around = [...place.own, ...place.around];
-    const sessions = [
-        ...place.task.sessions.map((session) => ({ session, closed: false })),
-        ...closed.map((session) => ({ session, closed: true })),
-    ];
-    return sessions
+    return inSessionOrder(place.task.sessions, closed)
         .filter(({ session }) => hit(words, [session.title.toLowerCase()], around))
         .map((one) => foundIn(place, words, one));
 }
@@ -123,8 +146,8 @@ function sessionsFound(place: TaskPlace, closed: Session[], words: string[]): Fo
 /**
  * The sample's repositories, tasks and sessions that `text` names, as the core's find has them:
  * every word, in any case, in what a place is called or in the places it is in, and at least
- * one in what it is called; removed tasks and the home of the chats never found; open places
- * first, then put-away tasks and closed sessions; at most fifty.
+ * one in what it is called; removed tasks, the home of the chats and closed interactive helpers
+ * never found; open places first, then put-away tasks and closed sessions; at most fifty.
  */
 export function sampleFind(text: string, places: FindPlaces): Found[] {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);

@@ -1543,3 +1543,31 @@ describe("the mock's find", () => {
         expect(await api.find("   ")).toEqual([]);
     });
 });
+
+describe("the mock's find, among closed sessions", () => {
+    it("lists a task's closed sessions in the core's order, not the order they were closed in", async () => {
+        const api = createMockApi();
+        await api.sessionClose(3, false);
+        await api.sessionClose(8, false);
+        const found = await api.find("export");
+        expect(found.map((one) => [one.kind, one.session_id, one.closed])).toEqual([
+            ["task", null, false],
+            ["session", 3, true],
+            ["session", 8, true],
+        ]);
+    });
+
+    it("leaves out a closed interactive helper, which cannot be reopened", async () => {
+        const api = createMockApi();
+        await api.sessionSend(3, "helper");
+        const helperOf = async () => {
+            const found = await api.find("pricing");
+            return found.find((one) => one.kind === "session");
+        };
+        await expect.poll(helperOf).toBeDefined();
+        const helper = await helperOf();
+        expect(helper).toMatchObject({ title: "Read the pricing artifact", closed: false });
+        await api.sessionClose(helper?.session_id ?? 0, false);
+        expect(await api.find("pricing")).toEqual([]);
+    });
+});
