@@ -2,6 +2,7 @@ import { lastDays } from "../analytics";
 import { CHATS } from "../chats";
 import { CLAUDE } from "../claude";
 import { deepestFirst, descendantsOf, type KeptSession } from "../closing";
+import { EXPORT_ENDING } from "../exportFile";
 import { movedAmong, pinnedAmong } from "../ordering";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
@@ -107,6 +108,7 @@ import type {
     CustomLayout,
     Environment,
     EnvironmentChoice,
+    ExportFormat,
     FileChange,
     FileDiff,
     FileListing,
@@ -318,6 +320,27 @@ import type {
 //   `412`, `shop-142` by its issue's `#142` or `you/shop-150`, the branch its worktree went on,
 //   `rule-engine` by `you/rule-engine-spike`, a branch it was on that is gone since
 //   (`SAMPLE_BRANCHES`), and "Draft the release notes", closed, after the open ones.
+// - Export… in any session's header runs the whole flow: Save… offers the title as the name,
+//   "saves" it on the Desktop after `EXPORT_WRITES_IN`, and closes; nothing is written.
+
+/** How long the sample takes to write an export, so that Save… shows it is busy. */
+const EXPORT_WRITES_IN = 600;
+
+/**
+ * Exports a sample session after `EXPORT_WRITES_IN`: a browser has nowhere to write it, so
+ * nothing is, but what the core refuses is refused, a session it lacks and a path that does
+ * not end as the format does.
+ */
+async function sampleExport(tasks: Task[], id: number, format: ExportFormat, path: string) {
+    const sessions = tasks.flatMap((task) => task.sessions);
+    if (!sessions.some((session) => session.id === id)) {
+        throw new Error(`no session ${id}`);
+    }
+    if (!path.endsWith(EXPORT_ENDING[format])) {
+        throw new Error(`an export is saved as a file ending in ${EXPORT_ENDING[format]}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, EXPORT_WRITES_IN));
+}
 
 /** How long the sample's branches take to read, so that the list shows it is reading them. */
 const BRANCHES_READ = 600;
@@ -5435,6 +5458,8 @@ export function createMockApi(): Api {
         ],
         onFilesDropped: async () => () => undefined,
         pickFolder: async () => "/Users/you/code/new-repo",
+        pickSavePath: async (name) => `/Users/you/Desktop/${name}`,
+        sessionExport: (id, format, _parts, path) => sampleExport(tasks(), id, format, path),
         projectAdd: async (path) => {
             const name = path.split("/").pop() ?? "repo";
             if (agent.projects.some((project) => project.name === name)) {

@@ -2632,6 +2632,26 @@ export interface SessionSettings {
 /** How hard the model thinks before it answers. */
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
+/** The kind of file a conversation is exported as: Markdown, or one self-contained HTML page. */
+export type ExportFormat = "markdown" | "html";
+
+/**
+ * What an export puts in beside what was said, which always goes in: each off unless asked.
+ * Claude Code's screens and images tools returned never go in.
+ */
+export interface ExportParts {
+    /** What the model thought. */
+    thinking: boolean;
+    /** Tool calls, by name and input. */
+    tools: boolean;
+    /** What tools returned, which can hold anything a file or command showed. */
+    results: boolean;
+    /** What the session's terminal printed that went to the agent with a message. */
+    terminal: boolean;
+    /** Images pasted into messages: carried in an HTML file, named in a Markdown one. */
+    images: boolean;
+}
+
 export interface SessionSetup {
     /** An agent id, or `null` for Claude Code. */
     agent: string | null;

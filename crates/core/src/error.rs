@@ -434,6 +434,15 @@ pub enum Error {
     /// one of its tools returned.
     #[error("{} is not an image kept for this session", .0.display())]
     NotPastedImage(PathBuf),
+    /// A conversation is exported only to a whole path that ends as its kind of file does, so
+    /// that an export never writes over a file of another kind (`export.rs`).
+    #[error("an export goes to a whole path ending in {endings}, not {}", .path.display())]
+    ExportPath {
+        /// The path that was refused.
+        path: PathBuf,
+        /// The endings the file may have, such as `.md or .markdown`.
+        endings: String,
+    },
     /// A command of the agent's that Swarmed does not send on: it has its own way to do what
     /// the command does in a terminal, or does not leave it to the agent at all.
     #[error("/{command} is not sent. {instead}")]

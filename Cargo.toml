@@ -32,6 +32,8 @@ clap = { version = "4.6.8", features = ["derive"] }
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
 jiff = "1.0.3"
 pty-process = { version = "0.5.4", features = ["async"] }
+# Markdown drawn as HTML, for a conversation exported as a file (`export/html.rs`).
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustix = { version = "1.1.6", features = ["fs"] }
 security-framework = "3.7.0"

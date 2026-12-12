@@ -7,11 +7,11 @@
 //! same way and can read back to show the files as such.
 
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::agent::Auth;
 use crate::error::{Error, Result};
-use crate::{Core, QueuedMessage};
+use crate::{Core, QueuedMessage, pasted};
 
 /// The line that opens the list of attached files in a message.
 pub const ATTACHED_FILES: &str = "Attached files:";
@@ -46,6 +46,55 @@ pub fn with_files(text: &str, files: &[PathBuf]) -> Result<String> {
         write!(message, "\n- {}", file.display()).ok();
     }
     Ok(message)
+}
+
+/// Where the list of attached files [`with_files`] wrote under a message starts: at the last
+/// line that is its heading alone.
+fn list_start(message: &str) -> Option<usize> {
+    let heading = |&(at, _): &(usize, &str)| {
+        let starts_line = at == 0 || message[..at].ends_with('\n');
+        let rest = &message[at + ATTACHED_FILES.len()..];
+        starts_line && (rest.is_empty() || rest.starts_with('\n'))
+    };
+    let (at, _) = message.rmatch_indices(ATTACHED_FILES).find(heading)?;
+    Some(at)
+}
+
+/// `message` without the pasted images of its list of attached files, and those images in the
+/// order they were listed. A pasted image is a file right in `folder`, a session's own, named
+/// as pasted images are (`pasted.rs`): an image a tool returned is kept there too, and stays
+/// in the list as any other file. A list left with no file goes too. A message that lists none
+/// comes back as it is.
+pub(crate) fn without_pasted(message: &str, folder: &Path) -> (String, Vec<PathBuf>) {
+    let pasted_in = |line: &str| {
+        let path = Path::new(line.strip_prefix("- ")?);
+        let name = path.file_name()?.to_str()?;
+        (path.parent() == Some(folder) && pasted::is_pasted_name(name)).then(|| path.to_path_buf())
+    };
+    let Some(start) = list_start(message) else {
+        return (message.to_string(), Vec::new());
+    };
+    let (words, list) = message.split_at(start);
+    let (pasted, kept): (Vec<&str>, Vec<&str>) = list
+        .lines()
+        .skip(1)
+        .partition(|line| pasted_in(line).is_some());
+    if pasted.is_empty() {
+        return (message.to_string(), Vec::new());
+    }
+    let mut text = words.trim_end().to_string();
+    let kept: Vec<&str> = kept.into_iter().filter(|line| !line.is_empty()).collect();
+    if !kept.is_empty() {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(ATTACHED_FILES);
+        for line in kept {
+            text.push('\n');
+            text.push_str(line);
+        }
+    }
+    (text, pasted.into_iter().filter_map(pasted_in).collect())
 }
 
 /// What a message points the agent at besides its words.
@@ -185,6 +234,44 @@ mod tests {
             format!("Attached files:\n- {}", dir.path().display())
         );
         assert_eq!(with_files("just words", &[]).expect("valid"), "just words");
+    }
+
+    #[test]
+    fn pasted_images_and_only_those_are_taken_out_of_the_list_of_attached_files() {
+        let folder = Path::new("/data/attachments/7");
+        let message = "look\n\nAttached files:\n- /data/attachments/7/pasted-1.png\n- \
+                       /repo/notes.md\n- /data/attachments/7/pasted-2.gif\n- \
+                       /data/attachments/8/pasted-1.png\n- /data/attachments/7/deeper/x.png";
+        let (text, pasted) = without_pasted(message, folder);
+        assert_eq!(
+            text,
+            "look\n\nAttached files:\n- /repo/notes.md\n- /data/attachments/8/pasted-1.png\n- \
+             /data/attachments/7/deeper/x.png"
+        );
+        assert_eq!(
+            pasted,
+            [folder.join("pasted-1.png"), folder.join("pasted-2.gif")]
+        );
+        // A list left empty goes with them, and so do the blank lines before it.
+        let only = "see\n\nAttached files:\n- /data/attachments/7/pasted-1.png";
+        assert_eq!(
+            without_pasted(only, folder),
+            ("see".to_string(), vec![folder.join("pasted-1.png")])
+        );
+        let alone = "Attached files:\n- /data/attachments/7/pasted-1.png";
+        assert_eq!(without_pasted(alone, folder).0, "");
+        // A message with no pasted image, or no list, comes back as it is; so does a heading
+        // that is only words in a line. An image a tool returned, kept in the same folder, is
+        // no pasted image, and neither is a file named otherwise.
+        for same in [
+            "words only",
+            "Attached files:\n- /repo/notes.md",
+            "Attached files:\n- /data/attachments/7/tool-x-1.png",
+            "Attached files:\n- /data/attachments/7/notes.png",
+            "Attached files: none\n- /data/attachments/7/pasted-1.png",
+        ] {
+            assert_eq!(without_pasted(same, folder), (same.to_string(), vec![]));
+        }
     }
 
     #[test]
