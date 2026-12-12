@@ -9,6 +9,7 @@ import type {
     CleanupKind,
     CleanupRun,
     CustomLayout,
+    DictationEvent,
     Guide,
     Issue,
     NoteTarget,
@@ -43,6 +44,21 @@ import { CLAUDE } from "./claude";
 import { laterRun, refusedRun, removedTasks } from "./cleanup";
 import type { CloudTarget } from "./cloud";
 import type { Comparison } from "./components/CompareDialog";
+import {
+    asked,
+    caretNoted,
+    type Dictation,
+    type DictationAsk,
+    type DictationChange,
+    type DictationNotice,
+    type DictationTarget,
+    heard as dictationHeard,
+    droppedFor,
+    letGo,
+    NO_DICTATION,
+    noticeKept,
+    stopped,
+} from "./dictation";
 import { withElementToken } from "./elements";
 import {
     type GuideHeld,
@@ -622,6 +638,46 @@ interface State {
     putPrompt(text: string): void;
     /** The prompt waiting to go into box `into`, once: `null` if none. */
     takePrompt(into: PromptBox): string | null;
+    /**
+     * Whether voice input can listen on this Mac (`dictationAvailable`), read once with the
+     * settings as the window starts, so that a message box draws its microphone from the first;
+     * `null` until it is read.
+     */
+    dictationAvailable: boolean | null;
+    /**
+     * Voice input in this window (`dictation.ts`): the run going, in one message box, and a run
+     * asked for while it ends. In memory only: what is heard lives in the drafts, as typed text.
+     */
+    dictation: Dictation;
+    /** What the last run could not do, said under its box until another starts or it is dismissed. */
+    dictationNotice: DictationNotice | null;
+    /** A run the key held to talk asked for, waiting for the message box on screen to take it. */
+    dictationAsked: { into: PromptBox; byHold: boolean } | null;
+    /** Starts voice input as `ask` says: at once, or once a run still ending has ended. */
+    dictate(api: Api, ask: DictationAsk): void;
+    /**
+     * Stops voice input in `target`'s box, or in any with `null`. `drop` also leaves unplaced
+     * what it says from then on, for a draft sent or a box gone from the screen.
+     */
+    stopDictation(api: Api, target: DictationTarget | null, drop: boolean): void;
+    /**
+     * Stops what holding the key to talk started, as it is let go of, or once the window can no
+     * longer hear it let go of; a run started by a click goes on.
+     */
+    letGoOfDictation(api: Api): void;
+    /** Takes in what a run of voice input says: its words into its box's draft. */
+    hearDictation(api: Api, event: DictationEvent): void;
+    /** Notes where the caret of `target`'s box stands, for words heard after an edit. */
+    noteDictationCaret(target: DictationTarget, at: number): void;
+    /** Takes the notice under the box away. */
+    dismissDictationNotice(): void;
+    /**
+     * Asks the message box on screen (`promptBox`) for a run, as holding the key to talk does:
+     * a session's box takes its terminal's place. Nothing when no box is on screen.
+     */
+    askToDictate(byHold: boolean): void;
+    /** The run asked for box `into`, once: `null` if none was. */
+    takeDictationAsk(into: PromptBox): { byHold: boolean } | null;
     /**
      * A pick under way in the Browser pane: the page of `task` in Chrome's inspect mode, for an
      * element to point session `session`'s agent at. `null` while nothing is picked.
@@ -1274,6 +1330,9 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         actionsStarting: without(state.actionsStarting, sessionIds),
         recentSessions: withoutIds(state.recentSessions, sessionIds),
         promptWaiting: promptKept(state.promptWaiting, sessionIds),
+        dictation: droppedFor(state.dictation, sessionIds),
+        dictationNotice: noticeKept(state.dictationNotice, sessionIds),
+        dictationAsked: promptKept(state.dictationAsked, sessionIds),
         subView: of(state.subView),
         terminalCommand: of(state.terminalCommand),
         edits: without(state.edits, taskIds),
@@ -1382,6 +1441,9 @@ function closed(state: State, sessionId: number): Partial<State> {
         // Closed, it leaves the palette's first list; the palette still finds it by its title.
         recentSessions: withoutIds(state.recentSessions, [sessionId]),
         promptWaiting: promptKept(state.promptWaiting, [sessionId]),
+        dictation: droppedFor(state.dictation, [sessionId]),
+        dictationNotice: noticeKept(state.dictationNotice, [sessionId]),
+        dictationAsked: promptKept(state.dictationAsked, [sessionId]),
     };
 }
 
@@ -1733,9 +1795,112 @@ function taken(
     return waiting.text;
 }
 
-/** A prompt waiting for a box, unless that box is the box of one of `sessionIds`, which go. */
-function promptKept(waiting: State["promptWaiting"], sessionIds: number[]): State["promptWaiting"] {
+/**
+ * What waits for a box, a prompt or a run of voice input, unless that box is the box of one of
+ * `sessionIds`, which go.
+ */
+function promptKept<T extends { into: PromptBox }>(
+    waiting: T | null,
+    sessionIds: number[],
+): T | null {
     return typeof waiting?.into === "number" && sessionIds.includes(waiting.into) ? null : waiting;
+}
+
+/** The text of `target`'s message box. */
+function boxText(state: State, target: DictationTarget): string {
+    const drafts = "session" in target ? state.drafts[target.session] : undefined;
+    const draft = "newTask" in target ? state.newTaskDrafts[target.newTask] : drafts;
+    return (draft ?? NO_DRAFT).text;
+}
+
+/**
+ * Keeps what changed of voice input, and asks the app for what it needs: a run started, which
+ * takes the notice of the last away, or stopped. A run the app would not start, or stop, is
+ * said under its box and ended here, as it never will be by the app.
+ */
+function dictationChanged(api: Api, change: DictationChange) {
+    if (change.dictation !== useStore.getState().dictation) {
+        const notice = change.start ? { dictationNotice: null } : {};
+        useStore.setState({ dictation: change.dictation, ...notice });
+    }
+    const failed = (error: unknown) => {
+        dictationHeardBy(api, { kind: "failed", reason: problemOf(error) });
+        dictationHeardBy(api, { kind: "ended" });
+    };
+    if (change.start) {
+        api.dictationStart().catch(failed);
+    }
+    if (change.stop) {
+        api.dictationStop().catch(() => dictationHeardBy(api, { kind: "ended" }));
+    }
+}
+
+/**
+ * Takes in what a run of voice input says (`heard`): its words written into its box's draft,
+ * with what the run makes of them in the same change, so the box sees both at once; what it
+ * could not do said; and a run asked for while it ended started.
+ */
+function dictationHeardBy(api: Api, event: DictationEvent) {
+    const state = useStore.getState();
+    const { run } = state.dictation;
+    const said = dictationHeard(state.dictation, event, run ? boxText(state, run.target) : "");
+    useStore.setState((now) => ({
+        dictation: said.dictation,
+        ...(said.notice === null ? {} : { dictationNotice: said.notice }),
+        ...(said.text === null ? {} : boxWritten(now, said.text.target, said.text.value)),
+    }));
+    if (said.start !== null) {
+        state.dictate(api, said.start);
+    }
+}
+
+/** What writing `text` into `target`'s message box changes: its draft, as typing does. */
+function boxWritten(state: State, target: DictationTarget, text: string): Partial<State> {
+    return "session" in target
+        ? { drafts: withDraft(state.drafts, target.session, { text }) }
+        : { newTaskDrafts: withDraft(state.newTaskDrafts, target.newTask, { text }) };
+}
+
+/**
+ * Lets go of what holding the key to talk started: an ask no box took yet, and the run it
+ * started, which stops.
+ */
+function dictationLetGo(api: Api) {
+    if (useStore.getState().dictationAsked?.byHold === true) {
+        useStore.setState({ dictationAsked: null });
+    }
+    dictationChanged(api, letGo(useStore.getState().dictation));
+}
+
+/** The state with the caret of `target`'s box noted; the same state where nothing changes. */
+function caretNotedIn(state: State, target: DictationTarget, at: number): State | Partial<State> {
+    const dictation = caretNoted(state.dictation, target, at);
+    return dictation === state.dictation ? state : { dictation };
+}
+
+/** The run asked for box `into`, forgotten once taken; `null` if none was asked for it. */
+function dictationAskTaken(into: PromptBox): { byHold: boolean } | null {
+    const waiting = useStore.getState().dictationAsked;
+    if (waiting === null || waiting.into !== into) {
+        return null;
+    }
+    useStore.setState({ dictationAsked: null });
+    return { byHold: waiting.byHold };
+}
+
+/**
+ * What asking the message box on screen for a run of voice input changes: the ask waits for
+ * that box, and a session's box takes its terminal's place, as for a prompt. Nothing with no
+ * box on screen.
+ */
+function dictationAskPut(state: State, byHold: boolean): Partial<State> {
+    const into = promptBox(state);
+    if (into === null) {
+        return {};
+    }
+    const terminalsOpen =
+        into === "new-task" ? state.terminalsOpen : withoutIds(state.terminalsOpen, [into]);
+    return { terminalsOpen, dictationAsked: { into, byHold } };
 }
 
 /** What opening or closing the search changes: with `words`, they are what it searches for. */
@@ -2496,6 +2661,22 @@ export const useStore = create<State>((set, get) => ({
     putPrompt: (text) => set((state) => promptPut(state, text)),
     takePrompt: (into) =>
         promptTaken(get().promptWaiting, into, () => set({ promptWaiting: null })),
+    dictationAvailable: null,
+    dictation: NO_DICTATION,
+    dictationNotice: null,
+    dictationAsked: null,
+    dictate: (api, ask) => {
+        const state = get();
+        dictationChanged(api, asked(state.dictation, ask, boxText(state, ask.target)));
+    },
+    stopDictation: (api, target, drop) =>
+        dictationChanged(api, stopped(get().dictation, target, drop)),
+    letGoOfDictation: (api) => dictationLetGo(api),
+    hearDictation: (api, event) => dictationHeardBy(api, event),
+    noteDictationCaret: (target, at) => set((state) => caretNotedIn(state, target, at)),
+    dismissDictationNotice: () => set({ dictationNotice: null }),
+    askToDictate: (byHold) => set((state) => dictationAskPut(state, byHold)),
+    takeDictationAsk: (into) => dictationAskTaken(into),
     picking: null,
     notePicking: (picking) => set({ picking }),
     pickAsked: false,
@@ -2778,8 +2959,17 @@ function readConfiguration(api: Api) {
     // What is the same as before is kept as it was: a file written anywhere has all of it read
     // again, and a terminal is built anew for a configuration that only looks new.
     void reporting(async () => {
-        const settings = await api.settings();
-        useStore.setState((state) => ({ settings: unlessSame(state.settings, settings) }));
+        // Whether voice input can listen is read once, with the settings it is shown by, so a
+        // message box draws its microphone from the first and it never comes in later.
+        const known = useStore.getState().dictationAvailable;
+        const [settings, dictationAvailable] = await Promise.all([
+            api.settings(),
+            known ?? api.dictationAvailable().catch(() => false),
+        ]);
+        useStore.setState((state) => ({
+            settings: unlessSame(state.settings, settings),
+            dictationAvailable,
+        }));
     });
     void reporting(async () => {
         const said = configProblemsSaid(await api.configProblems());
@@ -3340,6 +3530,9 @@ function connected(api: Api): () => void {
     void reporting(async () => useStore.setState({ version: await api.version() }));
     void reporting(async () => useStore.setState({ update: await api.updateState() }));
     readAccountUsage(api);
+    // A run of voice input this window started before it was loaded again has no box here to
+    // write into, and nobody sees it listen: it stops. The app stops only this window's own.
+    void api.dictationStop().catch(() => undefined);
     // Fresh closures on every call: React mounts twice in development, and an `Api` that tells
     // listeners apart by identity would let the first mount's cleanup remove the second's.
     const reload = () => reloaded(api);
@@ -3379,6 +3572,7 @@ function connected(api: Api): () => void {
             })),
         ),
         api.onUpdateState((update) => useStore.setState({ update })),
+        api.onDictation((event) => useStore.getState().hearDictation(api, event)),
     ];
     return () => {
         inView?.removeEventListener("focus", seenRead);

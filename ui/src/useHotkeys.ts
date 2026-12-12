@@ -15,7 +15,7 @@ import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { focusSide } from "./components/SideChat";
 import { guideSteps } from "./guide";
-import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
+import { type HotkeyId, letsGoOf, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
 import {
     doesSomethingNow,
     type HotkeysNow,
@@ -26,6 +26,7 @@ import {
 } from "./hotkeysNow";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
+import { promptBox } from "./promptBox";
 import { draftKey } from "./reviewing";
 import { awakeSessions, snoozed } from "./snooze";
 import { useStore } from "./store";
@@ -244,6 +245,16 @@ function pullsOf(): string | null {
 }
 
 /**
+ * Whether holding the key to talk would listen now: voice input on this Mac and turned on, and
+ * a message box on screen for the words (`promptBox`).
+ */
+function dictatesNow(): boolean {
+    const state = useStore.getState();
+    const on = state.dictationAvailable === true && state.settings?.voice_input === true;
+    return on && promptBox(state) !== null;
+}
+
+/**
  * What a shortcut's guard and its action read of the window, at one moment, each part read the
  * first time it is asked for (`hotkeysRead`): a shortcut pressed reads only what its own guard
  * asks, and its action acts on what the guard saw.
@@ -282,6 +293,7 @@ function readings(): Readings {
         toDeny: () => requests().deny !== null,
         guide: guideAt,
         textScale: () => useStore.getState().settings?.text_scale ?? TEXT_NORMAL,
+        dictates: dictatesNow,
     });
     return { now, requests };
 }
@@ -383,6 +395,8 @@ const ACTIONS: Partial<Record<HotkeyId, (read: Readings) => void>> = {
     "text-larger": () => resize(TEXT_STEP),
     "text-smaller": () => resize(-TEXT_STEP),
     "text-reset": () => resize(null),
+    // The box on screen takes it, and starts listening at its caret, or stops a run going there.
+    dictate: () => useStore.getState().askToDictate(true),
 };
 
 /**
@@ -431,17 +445,45 @@ const IN_THE_MESSAGE_BOX = new Set<HotkeyId>(["send-now", "send-later"]);
 
 /**
  * Whether a key press is a shortcut for the window to act on: not one something else acted on
- * already, nor one the message box acts on itself, over a dialog only those that work there,
- * and in a session's own window only those that act on its session (`worksInSessionWindow`).
+ * already, nor one the message box acts on itself, nor the key held to talk repeating as it is
+ * held, over a dialog only those that work there, and in a session's own window only those that
+ * act on its session (`worksInSessionWindow`).
  */
 function forTheWindow(id: HotkeyId | null, event: KeyboardEvent): id is HotkeyId {
     if (id === null || event.isComposing || event.defaultPrevented || IN_THE_MESSAGE_BOX.has(id)) {
+        return false;
+    }
+    // A key held repeats its press: the key held to talk listens once, until it is let go of.
+    if (id === "dictate" && event.repeat) {
         return false;
     }
     if (useStore.getState().windowOf !== null && !worksInSessionWindow(id)) {
         return false;
     }
     return !document.querySelector("dialog[open]") || OVER_A_DIALOG.has(id);
+}
+
+/** Letting go of any of the keys held to talk stops what holding them started. */
+function onKeyUp(event: KeyboardEvent) {
+    if (letsGoOf("dictate", event.key)) {
+        useStore.getState().letGoOfDictation(api);
+    }
+}
+
+/**
+ * Lets go of what holding the key to talk started once the window can no longer hear the keys
+ * let go of: it lost the keyboard, to ⌘Tab or to the system's permission prompt. A run started
+ * by a click goes on: it is shown, and stopped as it was started.
+ */
+function onWindowLeft() {
+    useStore.getState().letGoOfDictation(api);
+}
+
+/** As `onWindowLeft`, for the window hidden. */
+function onVisibility() {
+    if (document.visibilityState === "hidden") {
+        onWindowLeft();
+    }
 }
 
 /** Listens for the keyboard shortcuts for as long as the app is on screen. */
@@ -474,6 +516,15 @@ export function useHotkeys() {
         // Heard on the way down, before whatever is typed into: only so can an answer keep its
         // key from the message box, and the terminal cannot take a shortcut for its shell.
         window.addEventListener("keydown", onKeyDown, true);
-        return () => window.removeEventListener("keydown", onKeyDown, true);
+        window.addEventListener("keyup", onKeyUp, true);
+        // The window's own, not its fields': `blur` does not bubble, and is not caught here.
+        window.addEventListener("blur", onWindowLeft);
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
+            window.removeEventListener("blur", onWindowLeft);
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
     }, []);
 }

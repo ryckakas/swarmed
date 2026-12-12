@@ -40,6 +40,7 @@ import {
 } from "./options";
 import { Picker } from "./Picker";
 import { focusSide } from "./SideChat";
+import { VoiceNotice, voiceDropped } from "./VoiceInput";
 
 // The terminal emulator is a large library; it is only fetched when a terminal is first shown.
 const TerminalBox = lazy(async () => {
@@ -240,6 +241,7 @@ export function Composer({ session }: { session: Session }) {
                         onRecall={recalling.recall}
                         mentionFrom={{ session: id }}
                         githubFrom={repository}
+                        dictateInto={{ session: id }}
                     >
                         <SessionPickers session={session} />
                         <button
@@ -257,13 +259,14 @@ export function Composer({ session }: { session: Session }) {
                             aria-label="Send later…"
                             title={`Send later…: what is typed, at a time you choose (${writtenHotkey("send-later")})`}
                             disabled={later === undefined}
-                            onClick={later}
+                            onClick={voiceDropped({ session: id }, later)}
                         >
                             <svg viewBox="0 0 16 16" aria-hidden="true">
                                 <ClockIcon />
                             </svg>
                         </button>
                     </ComposerBox>
+                    <VoiceNotice target={{ session: id }} />
                 </>
             )}
         </div>

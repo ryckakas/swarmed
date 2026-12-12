@@ -62,6 +62,11 @@ export interface HotkeysNow {
     guide: { at: number; count: number } | null;
     /** The text size, in percent. */
     textScale: number;
+    /**
+     * Whether holding the key to talk would listen: voice input on this Mac and turned on, and
+     * a message box on screen to put the words in (`promptBox`).
+     */
+    dictates: boolean;
 }
 
 /** How each field of `HotkeysNow` is read from the window. */
@@ -99,6 +104,7 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
     const toDeny = readOnce(reads.toDeny);
     const guide = readOnce(reads.guide);
     const textScale = readOnce(reads.textScale);
+    const dictates = readOnce(reads.dictates);
     return {
         get open() {
             return open();
@@ -148,6 +154,9 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
         get textScale() {
             return textScale();
         },
+        get dictates() {
+            return dictates();
+        },
     };
 }
 
@@ -191,6 +200,7 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
     "text-larger": (now) => now.textScale < TEXT_RANGE.max,
     "text-smaller": (now) => now.textScale > TEXT_RANGE.min,
     "text-reset": (now) => now.textScale !== TEXT_NORMAL,
+    dictate: (now) => now.dictates,
 };
 
 /**

@@ -39,9 +39,12 @@ impl Core {
     /// runs, and every stack and browser if this was the first Swarmed to
     /// [`arrive`](Core::arrive), and otherwise only the ones it started itself. The built-in
     /// repolore's page goes too, which only that first one starts, and so do the actions it
-    /// runs in the background (`action_runs.rs`), which only the one that started them holds.
+    /// runs in the background (`action_runs.rs`), which only the one that started them holds,
+    /// and the dictation it runs (`dictation.rs`).
     pub async fn leave(&self) {
         lock(&self.session_tools).take();
+        // The microphone goes off with the window that asked for it.
+        self.dictate_stop();
         self.repolore_page_leave();
         // A setup under way goes first: it would start its stack once done.
         self.setups_stop_all().await;

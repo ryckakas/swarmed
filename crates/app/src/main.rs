@@ -20,12 +20,13 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
-    BrowserEvent, Core, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY,
-    follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
-    follow_watches, serve_tools,
+    BrowserEvent, Core, DICTATE_ARG, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput,
+    VIEW_POLICY, follow_browsers, follow_others, follow_pulls, follow_put_away, follow_resets,
+    follow_schedules, follow_watches, serve_dictation, serve_tools,
 };
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use tauri::http::{HeaderValue, Response, StatusCode};
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -65,8 +66,10 @@ fn core_on(paths: Paths) -> swarmed_core::Result<Core> {
         return Core::with_backend(paths, Arc::new(FakeBackend::default()));
     }
     let mut core = Core::open(paths)?;
-    // An agent starts this same executable to reach Swarmed's own tools.
+    // An agent starts this same executable to reach Swarmed's own tools, and the window to
+    // listen for what the user dictates.
     if let Ok(executable) = std::env::current_exe() {
+        core.set_dictation_program(executable.clone());
         core.set_tool_server(executable);
     }
     Ok(core)
@@ -107,10 +110,30 @@ fn bring_forward<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Hides Swarmed's main window without ending anything.
+/// Hides Swarmed's main window without ending anything but its dictation: the microphone is
+/// not left on behind a window the user put away.
 fn put_away<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         window.hide().ok();
+    }
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        core.dictate_stop_for(MAIN_WINDOW);
+    }
+}
+
+/// Refuses every webview the microphone, the camera and the screen, which `wry` grants without
+/// asking where no answer is set. Dictation listens in a process of its own
+/// (`dictation.rs`), never through a webview; and once the app may use the microphone, an
+/// agent's view or an MCP app could otherwise reach it.
+fn media_refused<R: Runtime>(
+    _webview: tauri::Webview<R>,
+    kind: PermissionKind,
+) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
+            PermissionResponse::Deny
+        }
+        _ => PermissionResponse::Default,
     }
 }
 
@@ -215,6 +238,7 @@ fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         .manage(update::Updates::default())
         .manage(windows::SessionWindows::default())
         .on_window_event(windows::window_event)
+        .on_permission_request(media_refused)
         .register_uri_scheme_protocol(VIEW_SCHEME, move |_context, request| {
             let uri = request.uri();
             view_response(&core, uri.host().unwrap_or_default(), uri.path())
@@ -317,19 +341,38 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::browser_pick, commands::browser_pick_end, commands::session_elements,
         commands::session_window_open, commands::session_window_forward,
         commands::session_window_draft, commands::session_window_dock, commands::session_show,
-        commands::session_windows,
+        commands::session_windows, commands::dictation_available, commands::dictation_languages,
+        commands::dictation_start, commands::dictation_stop,
     ])
 }
 
-fn main() {
-    // Started by an agent as Swarmed's tool server: answer it and never open a window.
-    if std::env::args().nth(1).as_deref() == Some(TOOL_SERVER_ARG) {
-        let served = serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
-        return served.unwrap_or_else(|e| panic!("the tool server stopped: {e}"));
+/// Answers the arguments that make this executable something other than the app, and says
+/// whether it did: then there is no window to open.
+fn served_without_window() -> bool {
+    match std::env::args().nth(1).as_deref() {
+        // Started by the app itself to listen for what the user dictates: print what is heard.
+        // Its parent going closes stdin, which ends it.
+        Some(DICTATE_ARG) => {
+            let input = std::io::stdin();
+            serve_dictation(std::env::args().skip(2), input, std::io::stdout().lock()).ok();
+        }
+        // Started by an agent as Swarmed's tool server: answer it.
+        Some(TOOL_SERVER_ARG) => {
+            let served = serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
+            served.unwrap_or_else(|e| panic!("the tool server stopped: {e}"));
+        }
+        Some(NOTIFY_CHECK_ARG) => {
+            let found = tauri::async_runtime::block_on(notify::check());
+            writeln!(std::io::stdout(), "{found}").unwrap_or_default();
+        }
+        _ => return false,
     }
-    if std::env::args().nth(1).as_deref() == Some(NOTIFY_CHECK_ARG) {
-        let found = tauri::async_runtime::block_on(notify::check());
-        return writeln!(std::io::stdout(), "{found}").unwrap_or_default();
+    true
+}
+
+fn main() {
+    if served_without_window() {
+        return;
     }
     // Asked first, while the user is surely still holding it as they start Swarmed.
     let option_held = keys::option_held();

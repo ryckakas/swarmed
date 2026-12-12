@@ -27,6 +27,8 @@ fail() {
 
 check_system() {
     [ "$(uname -s)" = Darwin ] || fail "Swarmed runs on macOS only"
+    major=$(sw_vers -productVersion 2>/dev/null | cut -d . -f 1)
+    [ "${major:-0}" -ge 13 ] 2>/dev/null || fail "Swarmed needs macOS 13 (Ventura) or later"
     for tool in curl ditto shasum; do
         command -v "$tool" >/dev/null 2>&1 || fail "$tool is missing"
     done

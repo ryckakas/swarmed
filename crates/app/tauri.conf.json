@@ -35,7 +35,11 @@
             "icons/icon.ico"
         ],
         "category": "DeveloperTool",
-        "macOS": { "signingIdentity": "-" }
+        "macOS": {
+            "signingIdentity": "-",
+            "minimumSystemVersion": "13.0",
+            "entitlements": "Entitlements.plist"
+        }
     },
     "plugins": {
         "updater": {

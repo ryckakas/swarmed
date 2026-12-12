@@ -16,16 +16,17 @@
 //! that does not answer in a moment, its page not loaded or stuck, is closed all the same, unless
 //! it was asked again since. However a session window goes, the main window hears it
 //! (`SESSION_WINDOW_CLOSED`), with whether to open the session there, and takes back the draft.
-//! Nothing that runs ends with a window: the session's agent and terminal go on. The main window
-//! gone, which happens where closing it quits rather than puts it away, every session window goes
-//! with it, so that Swarmed quits as it did with one window.
+//! Nothing that runs ends with a window but the dictation it listens for, so that the microphone
+//! is not left on behind it: the session's agent and terminal go on. The main window gone, which
+//! happens where closing it quits rather than puts it away, every session window goes with it, so
+//! that Swarmed quits as it did with one window.
 //!
 //! A session window's title bar is drawn in the app's theme, light or dark, or the system's.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -34,6 +35,8 @@ use tauri::{
     AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
 };
+
+use swarmed_core::Core;
 
 use crate::MAIN_WINDOW;
 
@@ -259,9 +262,13 @@ pub(crate) fn dock<R: Runtime>(
 
 /// Acts on what happens to Swarmed's windows: a session window asked to close is asked to dock
 /// first, and the main window hears of one gone; the main window gone takes every session window
-/// with it.
+/// with it. Any window gone stops the dictation it was listening for.
 pub(crate) fn window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
+    // The microphone goes off with the window it was listening for.
+    if let (WindowEvent::Destroyed, Some(core)) = (event, app.try_state::<Arc<Core>>()) {
+        core.dictate_stop_for(window.label());
+    }
     if window.label() == MAIN_WINDOW {
         if matches!(event, WindowEvent::Destroyed) {
             close_all(app);

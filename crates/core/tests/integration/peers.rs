@@ -884,6 +884,41 @@ async fn an_agent_cannot_change_how_many_sessions_may_work_for_one() {
 }
 
 #[tokio::test]
+async fn an_agent_cannot_turn_voice_input_on_or_choose_its_language() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    let off = Settings {
+        voice_input: false,
+        ..Settings::default()
+    };
+    core.set_settings(&off).expect("saves");
+    let voice = || {
+        let settings = core.settings().expect("reads");
+        (settings.voice_input, settings.voice_language)
+    };
+
+    // Given among the looks, it is not one of them: the rest is changed, this is not.
+    let asked = serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest",
+        "voice_input": true, "voice_language": "de-DE" });
+    let (ok, said) = configure(&socket, session.id, asked).await;
+    assert!(ok, "{said}");
+    assert!(!said.contains("voice"), "{said}");
+    assert_eq!(core.settings().expect("reads").palette, Palette::Forest);
+    assert_eq!(voice(), (false, String::new()));
+
+    // Nor is there a kind of its own, and the refusal says it is out of reach.
+    for kind in ["voice_input", "voice", "dictation", "microphone"] {
+        let asked = serde_json::json!({ "kind": kind, "op": "save", "voice_input": true });
+        let (ok, said) = configure(&socket, session.id, asked).await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("voice input"), "{said}");
+    }
+    assert_eq!(voice(), (false, String::new()));
+}
+
+#[tokio::test]
 async fn an_agent_cannot_turn_on_removing_put_away_tasks() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);

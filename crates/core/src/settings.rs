@@ -88,6 +88,14 @@ pub struct Settings {
     /// Whether the system shows a notification when a session needs the user, finishes or
     /// fails while they look elsewhere.
     pub notifications: bool,
+    /// Whether the message boxes offer voice input: a microphone button and a key held to talk,
+    /// which put what the user says into the box as text (`dictation.rs`). Recognised on the
+    /// Mac only. Not reachable through `configure`: no agent turns the microphone on.
+    pub voice_input: bool,
+    /// The language voice input listens for, as a BCP-47 id such as `en-US`, or empty for the
+    /// system's. One with no model on the Mac is refused, never sent to a server. Not reachable
+    /// through `configure`, as `voice_input`.
+    pub voice_language: String,
     /// Whether agents are told they may answer with small HTML views, and those are shown.
     pub html_views: bool,
     /// Whether Claude Code sessions are started with Claude Code's `Artifact` tools on, which
@@ -362,6 +370,8 @@ impl Default for Settings {
             max_workers: MAX_SPAWNED,
             role_defaults: BTreeMap::new(),
             notifications: true,
+            voice_input: true,
+            voice_language: String::new(),
             html_views: true,
             claude_artifacts: true,
             tool_calls: ToolCalls::Folded,
@@ -495,6 +505,7 @@ impl Settings {
         self.snooze_morning_hour = self.snooze_morning_hour.min(LAST_HOUR);
         self.snooze_evening_hour = self.snooze_evening_hour.min(LAST_HOUR);
         self.branch_prefix = crate::prefix::trimmed(&self.branch_prefix).to_string();
+        self.voice_language = self.voice_language.trim().to_string();
         chosen_only(&mut self.role_defaults);
         // A blank agent is the default one; a blank model is the agent's own.
         self.guide_agent = match self.guide_agent.trim() {
@@ -905,6 +916,8 @@ mod tests {
                 },
             )]),
             notifications: false,
+            voice_input: false,
+            voice_language: "de-DE".to_string(),
             html_views: false,
             claude_artifacts: false,
             tool_calls: ToolCalls::Hidden,
@@ -940,6 +953,36 @@ mod tests {
         };
         assert!(matches!(endless.save(&path), Err(Error::RulesTooLong(_))));
         assert_eq!(Settings::load(&path).expect("loads"), chosen);
+    }
+
+    #[test]
+    fn voice_input_is_on_in_the_systems_language_unless_chosen_otherwise() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        assert_eq!(
+            (defaults.voice_input, defaults.voice_language.as_str()),
+            (true, "")
+        );
+        // A value that cannot be read costs only its own key, and is said.
+        let written = "voice_input = \"yes\"\nvoice_language = 7\ntheme = \"dark\"";
+        std::fs::write(&path, written).expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        let read = (settings.voice_input, settings.voice_language.as_str());
+        assert_eq!((read, settings.theme), ((true, ""), Theme::Dark));
+        for key in ["`voice_input`", "`voice_language`"] {
+            assert!(
+                problems.iter().any(|said| said.contains(key)),
+                "{problems:?}"
+            );
+        }
+        // A language is kept without the spaces around it.
+        std::fs::write(&path, "voice_input = false\nvoice_language = \" sv-SE \"").expect("writes");
+        let chosen = Settings::load(&path).expect("loads");
+        assert_eq!(
+            (chosen.voice_input, chosen.voice_language.as_str()),
+            (false, "sv-SE")
+        );
     }
 
     #[test]

@@ -114,6 +114,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   it; ↑ brings back what you sent.
 - **Attach, paste and quote.** Pick or drop files, paste a screenshot, or quote part of a reply
   and write what you make of it under it.
+- **Voice input.** Say what to write instead of typing it: press the microphone beside Attach
+  files in a session's message box or New task's, or hold ⌘⇧M there and let go to stop. The
+  words go in at the caret as they are recognised, as text you can still change, and nothing is
+  sent until you send it: saying "send" is a word like any other. Speech is recognised on the Mac
+  itself, and the sound never leaves it. The button pulses while it listens and is still once it
+  stops; Esc stops it too. See [Voice input](configuration.md#voice-input).
 - **Mentions.** Type `@` to point the agent at another session, or `#` at a pull request or an
   issue. See [Mentioning another session](coding-agents.md#mentioning-another-session) and
   [Mentioning a pull request or an issue](coding-agents.md#mentioning-a-pull-request-or-an-issue).

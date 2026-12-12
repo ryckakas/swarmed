@@ -1529,7 +1529,31 @@ export interface Settings {
     browser_idle_minutes: number;
     /** Where a task's browser is shown: drawn in the pane, or as a Chrome window of its own. */
     browser_display: BrowserDisplay;
+    /**
+     * Whether the message box offers voice input: its microphone button and the key held to
+     * talk. On unless turned off. Agents cannot change it.
+     */
+    voice_input: boolean;
+    /**
+     * The language voice input recognises, as a BCP-47 id such as `en-US`; empty for the
+     * system's. Agents cannot change it.
+     */
+    voice_language: string;
 }
+
+/**
+ * What a run of voice input says, as the app hears it from its recogniser on the Mac
+ * (`dictation.rs`), sent to the window that started the run alone. `ended` is always a run's
+ * last; `text` is the whole of what was heard so far in the run, each one in place of the last.
+ */
+export type DictationEvent =
+    | { kind: "listening" }
+    | { kind: "text"; text: string }
+    | { kind: "refused"; what: "microphone" | "speech_recognition" }
+    | { kind: "no_local_model"; language: string }
+    | { kind: "unavailable" }
+    | { kind: "failed"; reason: string }
+    | { kind: "ended" };
 
 /**
  * Where a task's browser is shown. Either way it is the same Chrome on the task's profile, and

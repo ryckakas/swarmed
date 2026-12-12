@@ -23,6 +23,7 @@ import {
     mockRefusal,
     resetToWaitFor,
 } from "./mockContinuation";
+import { dictationApi } from "./mockDictation";
 import { SAMPLE_BRANCHES, sampleFind } from "./mockFind";
 import { githubApi } from "./mockGithub";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
@@ -320,6 +321,15 @@ import type {
 //   `412`, `shop-142` by its issue's `#142` or `you/shop-150`, the branch its worktree went on,
 //   `rule-engine` by `you/rule-engine-spike`, a branch it was on that is gone since
 //   (`SAMPLE_BRANCHES`), and "Draft the release notes", closed, after the open ones.
+// - Voice input (`mockDictation.ts`), with no microphone: the microphone beside Attach files in
+//   a session's box or New task's, or ⌘⇧M held there, listens after a moment and hears `SAID`
+//   a word at a time (`PACE`), at the caret, ending in "then send", which stays text; then it
+//   listens on in silence until stopped (the button again, Esc, or letting go of the keys),
+//   when it says it once more with a full stop. Settings → Sessions → Voice input lists a few
+//   languages after a moment (`SAMPLE_LANGUAGES`): with `xx` chosen there is no model on the
+//   device for it, with `zz` the microphone is refused, and with `yy` it hears silence and fails
+//   with no speech detected, as a refused microphone does in the app (`SILENCE`), each said
+//   under the box; with voice input off the box offers none.
 // - Export… in any session's header runs the whole flow: Save… offers the title as the name,
 //   "saves" it on the Desktop after `EXPORT_WRITES_IN`, and closes; nothing is written.
 
@@ -5339,6 +5349,8 @@ export function createMockApi(): Api {
         browser_program: "",
         browser_idle_minutes: 30,
         browser_display: "pane",
+        voice_input: true,
+        voice_language: "",
     };
     const browserHost = {
         projects: () => agent.projects,
@@ -5572,6 +5584,7 @@ export function createMockApi(): Api {
         version: async () => "0.1.0",
         // A newer version is out in the sample, so the About view has something to show.
         ...updateApi(),
+        ...dictationApi(() => settings),
         setBadge: async () => {},
         setSettings: async (changed) => {
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };

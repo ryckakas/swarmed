@@ -80,6 +80,7 @@ import { Picker, PickerFace } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { RoleMenu } from "./Role";
 import { Skeleton } from "./Skeleton";
+import { VoiceNotice, voiceDropped } from "./VoiceInput";
 
 /** The value of the branch choice that means "create a new branch". */
 const NEW_BRANCH = "";
@@ -242,6 +243,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         commands={commands}
                         mentionFrom={{ project: home }}
                         githubFrom={repository?.name}
+                        dictateInto={{ newTask: home }}
                         above={
                             <>
                                 <IssueChip issue={issue} onRemove={() => linkIssue(home, null)} />
@@ -303,9 +305,13 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 effort={effort}
                                 onEffort={setEffort}
                             />
-                            <SendLaterButton later={later} chat={repository === null} />
+                            <SendLaterButton
+                                later={voiceDropped({ newTask: home }, later)}
+                                chat={repository === null}
+                            />
                         </span>
                     </ComposerBox>
+                    <VoiceNotice target={{ newTask: home }} />
                     <AgentNotice agentId={agentId} />
                     <ForkNote pull={pull} />
                     <p className="new-task-note" aria-live="polite">

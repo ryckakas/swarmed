@@ -38,6 +38,7 @@ export type HotkeyId =
     | "deny"
     | "send-now"
     | "send-later"
+    | "dictate"
     | "quote"
     | "side-chat"
     | "toggle-panel"
@@ -186,6 +187,12 @@ export const HOTKEYS: Hotkey[] = [
         // A key combination, which gitleaks' rule for keys takes for a secret.
         keys: "cmd+alt+enter", // gitleaks:allow
         label: "Send what is typed later, at a time you choose: in a session, or from New task",
+        group: "In a session",
+    },
+    {
+        id: "dictate",
+        keys: "cmd+shift+m",
+        label: "Hold to say what to write into the message box; let go to stop",
         group: "In a session",
     },
     {
@@ -412,6 +419,25 @@ export function boxShortcut(id: HotkeyId | null, acts: BoxShortcuts): (() => voi
         default:
             return null;
     }
+}
+
+/** The modifiers as `KeyboardEvent.key` names them, in lower case. */
+const MODIFIER_KEYS: Record<Modifier, string> = {
+    cmd: "meta",
+    ctrl: "control",
+    shift: "shift",
+    alt: "alt",
+};
+
+/**
+ * Whether letting go of `key`, as `KeyboardEvent.key` gives it, lets go of shortcut `id`, which
+ * is held: any one of its keys, a modifier as well. On macOS WebKit often sends no keyup for a
+ * letter while ⌘ is held, so letting go of ⌘ or ⇧ has to count too.
+ */
+export function letsGoOf(id: HotkeyId, key: string): boolean {
+    const keys = HOTKEYS.find((hotkey) => hotkey.id === id)?.keys.split("+") ?? [];
+    const named = keys.map((part) => MODIFIER_KEYS[part as Modifier] ?? part);
+    return named.includes(key.toLowerCase());
 }
 
 /** The id one step from `current` in `ids`, wrapping round; the first if `current` is not there. */

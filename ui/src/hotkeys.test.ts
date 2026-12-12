@@ -4,6 +4,7 @@ import {
     HOTKEYS,
     type HotkeyId,
     keyCaps,
+    letsGoOf,
     listedHotkeys,
     matchHotkey,
     stepThrough,
@@ -155,5 +156,23 @@ describe("worksInSessionWindow", () => {
         for (const id of ["session-1", "next-session", "split", "search", "inbox", "new-task"]) {
             expect(worksInSessionWindow(id as HotkeyId)).toBe(false);
         }
+    });
+});
+
+describe("letsGoOf", () => {
+    it("lets go of the key held to talk with any of its keys, ⌘ and ⇧ too", () => {
+        for (const key of ["m", "M", "Meta", "Shift"]) {
+            expect(letsGoOf("dictate", key), key).toBe(true);
+        }
+    });
+
+    it("keeps holding it for any other key", () => {
+        for (const key of ["n", "Alt", "Control", "Enter", "Escape"]) {
+            expect(letsGoOf("dictate", key), key).toBe(false);
+        }
+    });
+
+    it("works in a session's own window, where its box is", () => {
+        expect(worksInSessionWindow("dictate")).toBe(true);
     });
 });

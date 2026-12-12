@@ -818,6 +818,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doom-fish-utils"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ae0c359a5058039843557499a8a8704d8fd8c71f9d02c49aec64a3cf06a4baf"
+
+[[package]]
 name = "dpi"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3599,6 +3605,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "speech"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5a298a04bc447c12e3a9be038fa197fcde6550f71b65ceb2b31e05023591431"
+dependencies = [
+ "doom-fish-utils",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sqlite-wasm-rs"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3723,6 +3740,7 @@ dependencies = [
  "serde",
  "serde_ignored",
  "serde_json",
+ "speech",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

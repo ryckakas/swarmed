@@ -39,10 +39,11 @@
 //!   (`continue_after_limit`, `continuation.rs`), and whether a task's pull request news is
 //!   sent to its agent by itself, and how often (`fix_pull_requests`,
 //!   `fix_pull_requests_per_hour`, `pull_fixes.rs`), on text anyone with write access or a
-//!   GitHub App wrote. The custom
-//!   layout is reachable because it can hide nothing. An agent that asks for it is told where
-//!   the file is: written there, it waits for the user's yes in the window, which shows what
-//!   changed.
+//!   GitHub App wrote. Nor voice input, whether it is offered or the language it listens for
+//!   (`voice_input`, `voice_language`, `dictation.rs`): no agent turns the microphone on. The
+//!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
+//!   where the file is: written there, it waits for the user's yes in the window, which shows
+//!   what changed.
 //!
 //! The values of an environment's variables are never told to an agent, only their names.
 
@@ -823,9 +824,9 @@ impl Core {
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, schedule, watch. \
-                 API keys, MCP servers, sign-ins, permissions, notes, how many sessions may \
-                 work for one, the roles' models, efforts and modes and the user's own \
-                 stylesheet cannot be changed by an agent.",
+                 API keys, MCP servers, sign-ins, permissions, notes, voice input, how many \
+                 sessions may work for one, the roles' models, efforts and modes and the user's \
+                 own stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.

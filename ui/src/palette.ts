@@ -85,6 +85,7 @@ export const LEFT_OUT: ReadonlyMap<HotkeyId, string> = new Map<HotkeyId, string>
     ["allow", ANSWER],
     ["deny", ANSWER],
     ["quote", "the palette's box takes the selection away"],
+    ["dictate", "it listens while its keys are held, which a choice in a list cannot do"],
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n): [HotkeyId, string] => [
         `session-${n}` as HotkeyId,
         NUMBERED,
