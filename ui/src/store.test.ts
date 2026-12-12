@@ -3206,3 +3206,130 @@ describe("the actions kept per repository", () => {
         expect(Object.keys(useStore.getState().actionsOf)).toEqual(["storefront"]);
     });
 });
+
+describe("voice input", () => {
+    const box = { session: 3 } as const;
+    /** An app that counts what it is asked to do, and whose answers come when the test says. */
+    const listening = () => {
+        const asked = { start: 0, stop: 0 };
+        const api: Api = {
+            ...createMockApi(),
+            dictationStart: async () => {
+                asked.start += 1;
+            },
+            dictationStop: async () => {
+                asked.stop += 1;
+            },
+        };
+        const hear = (event: Parameters<State["hearDictation"]>[1]) =>
+            useStore.getState().hearDictation(api, event);
+        return { api, asked, hear };
+    };
+    type State = ReturnType<typeof useStore.getState>;
+    const draft = () => useStore.getState().drafts[3]?.text ?? "";
+
+    beforeEach(() =>
+        useStore.setState({
+            drafts: { 3: { ...NO_DRAFT, text: "Fix" } },
+            newTaskDrafts: {},
+            dictation: { run: null, next: null },
+            dictationNotice: null,
+            dictationAsked: null,
+        }),
+    );
+
+    it("writes what is heard into the box's draft, at the caret, and never sends", async () => {
+        const { api, asked, hear } = listening();
+        const sent = vi.spyOn(api, "sessionSend");
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        expect(asked.start).toBe(1);
+        hear({ kind: "listening" });
+        hear({ kind: "text", text: "the bug" });
+        hear({ kind: "text", text: "the bug then send" });
+        expect(draft()).toBe("Fix the bug then send");
+        expect(useStore.getState().dictation.run?.shown?.caret).toBe(21);
+        expect(sent).not.toHaveBeenCalled();
+    });
+
+    it("places nothing more once the draft is sent, and lets the run end", () => {
+        const { api, asked, hear } = listening();
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        hear({ kind: "text", text: "the bug" });
+        // Sent as the box shows it: the box drops the run first.
+        useStore.getState().stopDictation(api, box, true);
+        useStore.getState().editDraft(3, NO_DRAFT);
+        hear({ kind: "text", text: "the bug in login" });
+        expect(draft()).toBe("");
+        expect(asked.stop).toBe(1);
+        hear({ kind: "ended" });
+        expect(useStore.getState().dictation).toEqual({ run: null, next: null });
+    });
+
+    it("starts a run asked for while one ends only once that one has ended", () => {
+        const { api, asked, hear } = listening();
+        const other = { newTask: "storefront" };
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        useStore.getState().dictate(api, { target: other, selection: null, byHold: false });
+        expect(asked).toEqual({ start: 1, stop: 1 });
+        // What the first says before its end is still its own.
+        hear({ kind: "text", text: "now" });
+        expect(draft()).toBe("Fix now");
+        hear({ kind: "ended" });
+        expect(asked.start).toBe(2);
+        hear({ kind: "text", text: "a new task" });
+        expect(useStore.getState().newTaskDrafts.storefront?.text).toBe("a new task");
+    });
+
+    it("says under the box what was refused, until another run starts", () => {
+        const { api, hear } = listening();
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        hear({ kind: "refused", what: "speech_recognition" });
+        hear({ kind: "ended" });
+        expect(useStore.getState().dictationNotice?.text).toContain("Speech Recognition");
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        expect(useStore.getState().dictationNotice).toBeNull();
+    });
+
+    it("says a start the app refused, and ends the run", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            dictationStart: async () => {
+                throw new Error("no recogniser");
+            },
+        };
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        await vi.waitFor(() => expect(useStore.getState().dictation.run).toBeNull());
+        expect(useStore.getState().dictationNotice?.text).toContain("no recogniser");
+    });
+
+    it("stops a run the window left listening before it was loaded again", () => {
+        const { api, asked } = listening();
+        const disconnect = connect(api);
+        expect(asked.stop).toBe(1);
+        disconnect();
+    });
+
+    it("lets go of a run held to talk, but not of one started by a click", () => {
+        const { api, asked } = listening();
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: false });
+        useStore.getState().letGoOfDictation(api);
+        expect(asked.stop).toBe(0);
+        expect(useStore.getState().dictation.run?.phase).toBe("starting");
+    });
+
+    it("asks the box on screen for a run held to talk, which letting go takes back", () => {
+        useStore.setState({ projects: sampleProjects(), panes: [3], selectedSessionId: 3 });
+        useStore.getState().askToDictate(true);
+        expect(useStore.getState().dictationAsked).toEqual({ into: 3, byHold: true });
+        expect(useStore.getState().takeDictationAsk(4)).toBeNull();
+        expect(useStore.getState().takeDictationAsk(3)).toEqual({ byHold: true });
+        expect(useStore.getState().takeDictationAsk(3)).toBeNull();
+        const { api, asked } = listening();
+        useStore.getState().askToDictate(true);
+        useStore.getState().letGoOfDictation(api);
+        expect(useStore.getState().dictationAsked).toBeNull();
+        useStore.getState().dictate(api, { target: box, selection: null, byHold: true });
+        useStore.getState().letGoOfDictation(api);
+        expect(asked.stop).toBe(1);
+    });
+});

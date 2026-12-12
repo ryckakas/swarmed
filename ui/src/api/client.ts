@@ -28,6 +28,7 @@ import type {
     Costs,
     CustomLayout,
     Descendant,
+    DictationEvent,
     Environment,
     EnvironmentChoice,
     FileChange,
@@ -622,6 +623,25 @@ export interface Api {
     updateRestart(): Promise<void>;
     /** Calls `listener` whenever where updating stands changes. */
     onUpdateState(listener: (state: UpdateState) => void): Promise<Unsubscribe>;
+    /**
+     * Whether this Mac can recognise speech for the message box: Swarmed's own app, on macOS.
+     * Asks nothing of the system, so it is read at the start.
+     */
+    dictationAvailable(): Promise<boolean>;
+    /**
+     * The languages voice input can recognise on this Mac alone, as BCP-47 ids: those with a
+     * model on the device. Starts a process to ask, so it is read only where it is shown.
+     */
+    dictationLanguages(): Promise<string[]>;
+    /**
+     * Starts listening for the message box of this window, ending a run already going. What is
+     * heard comes as `onDictation`'s events, to this window alone; nothing is ever sent.
+     */
+    dictationStart(): Promise<void>;
+    /** Stops listening: the run says what it heard last, then `ended`. */
+    dictationStop(): Promise<void>;
+    /** Calls `listener` with what each run of voice input this window started says. */
+    onDictation(listener: (event: DictationEvent) => void): Promise<Unsubscribe>;
     /** The user's configuration of the terminal. */
     terminalConfig(): Promise<TerminalConfig>;
     /** Keeps `text`, JSON as written, as the terminal's configuration; fails with the reason if it cannot be used. */

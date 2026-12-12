@@ -12,6 +12,7 @@ import {
 } from "react";
 import { api } from "../api";
 import type { SlashCommand, Template } from "../api/types";
+import type { DictationTarget } from "../dictation";
 import { type Edit, editFor } from "../editing";
 import { boxShortcut, matchHotkey } from "../hotkeys";
 import type { PastedImage } from "../images";
@@ -34,6 +35,7 @@ import { useWords } from "../useWords";
 import { FileChips } from "./FileChips";
 import { GitHubMenu, useGitHubMenu } from "./GitHubMenu";
 import { type MentionFrom, MentionMenu, useMentionMenu } from "./MentionMenu";
+import { useVoiceInput, VoiceButton, type VoiceInput } from "./VoiceInput";
 
 /** What the box's owner can do to it from outside it. */
 export interface ComposerHandle {
@@ -91,11 +93,20 @@ interface Props {
      * is only a character.
      */
     githubFrom?: string | undefined;
+    /**
+     * The box voice input writes into: a session's or New task's, whose draft it edits. Without
+     * one the box offers no voice input.
+     */
+    dictateInto?: DictationTarget;
 }
 
-/** The message box: text that grows with what is typed, options below it, and one round button. */
+/**
+ * The message box: text that grows with what is typed, options below it, and one round button.
+ * Voice input, where it is offered, writes into it as typing does, and never sends: sending
+ * stops it, and what is sent is what the box showed.
+ */
 export function ComposerBox(props: Props) {
-    const { value, onChange, onSend, onStop, canSend, placeholder, children } = props;
+    const { value, onChange, onStop, canSend, placeholder, children } = props;
     const { files, onFiles, images, onImages } = props;
     const offered = value === "" && !props.disabled ? props.suggestion : null;
     const own = useRef<HTMLTextAreaElement>(null);
@@ -115,6 +126,8 @@ export function ComposerBox(props: Props) {
     const { mentions, github } = useMentionLists(value, at, props, changeTo);
     const attach = useAttaching(files, onFiles);
     const takeImages = usePastedImages(images, onImages);
+    const voice = useVoiceInput(props.dictateInto, own, value);
+    const sends = stoppingVoice(voice, canSend, props);
 
     // Grow with the text, up to the limit the stylesheet sets, then scroll.
     useFitOnResize(own);
@@ -132,9 +145,11 @@ export function ComposerBox(props: Props) {
     }, [value]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        // The lists go first: while one is open, ↑ and ↓ move in it.
+        // Voice input first, which Esc stops before anything else it does; then the lists:
+        // while one is open, ↑ and ↓ move in it.
         const recalling = { value, onRecall: props.onRecall, dismiss: menu.dismiss, toSelect };
         const lists = [
+            voice.onKeyDown,
             menu.onKeyDown,
             mentions.onKeyDown,
             github.onKeyDown,
@@ -145,9 +160,9 @@ export function ComposerBox(props: Props) {
                 value,
                 offered,
                 onChange,
-                onSend,
-                onSendNow: props.onSendNow ?? onSend,
-                onSendLater: props.onSendLater,
+                onSend: sends.send,
+                onSendNow: sends.sendNow,
+                onSendLater: sends.sendLater,
                 onStop,
             });
         }
@@ -158,7 +173,7 @@ export function ComposerBox(props: Props) {
             className="composer-box"
             onSubmit={(event) => {
                 event.preventDefault();
-                onSend();
+                sends.send();
             }}
         >
             {menu.matches.length > 0 && (
@@ -207,9 +222,13 @@ export function ComposerBox(props: Props) {
                 autoFocus={props.autoFocus}
                 onChange={(event) => {
                     setCaret(caretIn(event.target));
+                    voice.noteCaret(event.target);
                     onChange(event.target.value);
                 }}
-                onSelect={(event) => setCaret(caretIn(event.currentTarget))}
+                onSelect={(event) => {
+                    setCaret(caretIn(event.currentTarget));
+                    voice.noteCaret(event.currentTarget);
+                }}
                 onPaste={(event) => onPaste(event, onChange, takeImages)}
                 onKeyDown={onKeyDown}
             />
@@ -227,12 +246,29 @@ export function ComposerBox(props: Props) {
                             <path d="M8 3v10M3 8h10" />
                         </svg>
                     </button>
+                    <VoiceButton voice={voice} />
                     {children}
                 </div>
                 <ActionButton onStop={onStop} canSend={canSend} label={props.sendLabel ?? "Send"} />
             </div>
         </form>
     );
+}
+
+/**
+ * What sends the draft, as Enter and Send do, now or later: each stops voice input in the box
+ * first, so nothing heard after it goes is placed (`VoiceInput.sending`).
+ */
+function stoppingVoice(
+    voice: VoiceInput,
+    canSend: boolean,
+    props: Pick<Props, "onSend" | "onSendNow" | "onSendLater">,
+) {
+    return {
+        send: voice.sending(props.onSend, canSend),
+        sendNow: voice.sending(props.onSendNow ?? props.onSend, canSend),
+        sendLater: props.onSendLater && voice.sending(props.onSendLater, canSend),
+    };
 }
 
 /** What the box's owner can do to it from outside (`ComposerHandle`), given what it holds. */

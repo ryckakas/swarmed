@@ -29,6 +29,7 @@ import type {
     ConsoleLine,
     Costs,
     Descendant,
+    DictationEvent,
     Environment,
     FileChange,
     FileDiff,
@@ -455,6 +456,12 @@ export const tauriApi: Api = {
     onSessionEvent: (listener) =>
         listen<SessionEvent>("session-event", (event) => listener(event.payload)),
     onNoticeOpened: (listener) => listenHere<number>("notice-opened", listener),
+    dictationAvailable: () => invoke<boolean>("dictation_available"),
+    dictationLanguages: () => invoke<string[]>("dictation_languages"),
+    dictationStart: () => invoke("dictation_start"),
+    dictationStop: () => invoke("dictation_stop"),
+    // Sent to the window that started the run alone.
+    onDictation: (listener) => listenHere<DictationEvent>("dictation", listener),
     onEventsLagged: (listener) => listen("session-events-lagged", () => listener()),
     onMenu: (listener) => listenHere<string>("menu", listener),
     sessionWindowOpen: (id, draft) => invoke<boolean>("session_window_open", { id, draft }),
@@ -472,8 +479,9 @@ export const tauriApi: Api = {
 
 /**
  * Listens for an event the app sends to this window alone (`emit_to`): a notice clicked for a
- * session it shows, the menu, a session window's coming and going. The global `listen` would
- * hear what is sent to every other window too, as it listens to any target.
+ * session it shows, the menu, a session window's coming and going, what voice input started here
+ * heard. The global `listen` would hear what is sent to every other window too, as it listens to
+ * any target.
  */
 function listenHere<T>(event: string, listener: (payload: T) => void) {
     return getCurrentWebviewWindow().listen<T>(event, (heard) => listener(heard.payload));

@@ -34,6 +34,7 @@ import { SkillsSettings } from "./SkillsSettings";
 import { SwarmDictionary } from "./SwarmDictionary";
 import { TemplatesSettings } from "./TemplatesSettings";
 import { UsageSettings } from "./UsageSettings";
+import { VoiceInputRow } from "./VoiceInputSettings";
 
 /**
  * What holds for every tab: a choice applies at once, and typed text once it is kept, by its
@@ -266,6 +267,7 @@ function Sessions({ settings }: { settings: Settings }) {
                     onChange={(event) => void change(api, { notifications: event.target.checked })}
                 />
             </Row>
+            <VoiceInputRow settings={settings} />
             <SnoozeTimes settings={settings} />
             <Row
                 label="HTML views"

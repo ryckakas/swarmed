@@ -170,6 +170,11 @@ function workEntries(words: Words): SettingEntry[] {
         { tab: "sessions", label: "Math", hint: "formulas, TeX, dollars" },
         { tab: "sessions", label: "Name new sessions", hint: "titles, named automatically" },
         { tab: "sessions", label: "Notifications", hint: "tell me when it needs me, finishes" },
+        {
+            tab: "sessions",
+            label: "Voice input",
+            hint: "dictation, microphone, speak, talk, language",
+        },
         { tab: "sessions", label: "Snooze times", hint: "morning, evening, hour" },
         { tab: "sessions", label: "HTML views", hint: "interactive views from agents" },
         { tab: "sessions", label: "claude.ai artifacts", hint: "Artifact tools, publish" },

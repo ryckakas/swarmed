@@ -27,6 +27,7 @@ const EMPTY: HotkeysNow = {
     toDeny: false,
     guide: null,
     textScale: 100,
+    dictates: false,
 };
 
 /** One session open alone, as after clicking it in the sidebar. */
@@ -174,6 +175,11 @@ describe("doesSomethingNow", () => {
         expect(does("text-larger", { textScale: TEXT_RANGE.min })).toBe(true);
     });
 
+    it("holds to talk only with voice input on and a message box on screen", () => {
+        expect(does("dictate")).toBe(false);
+        expect(does("dictate", { dictates: true })).toBe(true);
+    });
+
     it("answers for every shortcut there is, and does each with everything at hand", () => {
         const everything: HotkeysNow = {
             open: 3,
@@ -192,6 +198,7 @@ describe("doesSomethingNow", () => {
             toDeny: true,
             guide: { at: 1, count: 3 },
             textScale: 110,
+            dictates: true,
         };
         for (const { id } of HOTKEYS) {
             expect(doesSomethingNow(id, everything), id).toBe(true);
@@ -226,6 +233,7 @@ describe("hotkeysRead", () => {
             toDeny: reader("toDeny"),
             guide: reader("guide"),
             textScale: reader("textScale"),
+            dictates: reader("dictates"),
         };
         return { now: hotkeysRead(readers), reads };
     };

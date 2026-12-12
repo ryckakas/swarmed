@@ -48,6 +48,7 @@ const EMPTY: HotkeysNow = {
     toDeny: false,
     guide: null,
     textScale: 100,
+    dictates: false,
 };
 
 /** Session 3 open alone, as after clicking it in the sidebar. */
@@ -71,6 +72,7 @@ const EVERYTHING: HotkeysNow = {
     toDeny: true,
     guide: { at: 1, count: 3 },
     textScale: 110,
+    dictates: true,
 };
 
 const PLAIN = wordsFor("plain");

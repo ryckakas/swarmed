@@ -110,6 +110,13 @@ describe("findSettings", () => {
         expect(found.length).toBeGreaterThan(5);
     });
 
+    it("finds voice input by what people call it", () => {
+        for (const words of ["dictation", "microphone", "voice"]) {
+            const [found] = findSettings(entries, words, colony);
+            expect(found, words).toMatchObject({ tab: "sessions", label: "Voice input" });
+        }
+    });
+
     it("finds sending pull request news by itself where it is, under Finished tasks", () => {
         const [found] = findSettings(entries, "failed checks", colony);
         expect(found).toMatchObject({ tab: "sessions", label: "Send failures and reviews" });
