@@ -1482,3 +1482,64 @@ describe("the mock's pull request news sent by itself", () => {
         expect(await api.sessionQueue(1)).toEqual([]);
     });
 });
+
+describe("the mock's find", () => {
+    it("finds a task by its own branch", async () => {
+        const found = await createMockApi().find("you/rule-engine");
+        expect(found).toEqual([
+            expect.objectContaining({
+                kind: "task",
+                project: "bonsai-lint",
+                task: "rule-engine",
+                branch: "you/rule-engine",
+            }),
+        ]);
+    });
+
+    it("finds a task by its pull request's number", async () => {
+        const found = await createMockApi().find("412");
+        expect(found).toEqual([
+            expect.objectContaining({
+                kind: "task",
+                task: "fix-login-redirect",
+                pull: 412,
+                pull_title: "Fix the redirect loop after login",
+            }),
+        ]);
+    });
+
+    it("finds a task by a branch its worktree was on, and says that branch", async () => {
+        const found = await createMockApi().find("spike");
+        expect(found).toEqual([
+            expect.objectContaining({ task: "rule-engine", branch: "you/rule-engine-spike" }),
+        ]);
+    });
+
+    it("finds a closed session, marked closed, after the open ones", async () => {
+        const found = await createMockApi().find("draft");
+        const closed = found.find((one) => one.session_id === 14);
+        expect(closed).toMatchObject({
+            kind: "session",
+            title: "Draft the release notes",
+            closed: true,
+        });
+        expect(found.at(-1)).toBe(closed);
+    });
+
+    it("lists a repository for its name, not each of its tasks", async () => {
+        const found = await createMockApi().find("Storefront");
+        expect(found.map((one) => [one.kind, one.title])).toEqual([["project", "storefront"]]);
+    });
+
+    it("needs every word, one of them in what the place is called", async () => {
+        const api = createMockApi();
+        // The task by its name, and its session by its title, each with the repository around.
+        const found = await api.find("storefront login");
+        expect(found.map((one) => [one.kind, one.title])).toEqual([
+            ["task", "fix-login-redirect"],
+            ["session", "Fix the redirect loop after login"],
+        ]);
+        expect(await api.find("login nothing-like-it")).toEqual([]);
+        expect(await api.find("   ")).toEqual([]);
+    });
+});
