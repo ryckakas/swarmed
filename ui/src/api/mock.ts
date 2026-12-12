@@ -30,6 +30,13 @@ import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
+import {
+    MockPullFixes,
+    PULL_FIX_REPLY,
+    pausedEvents,
+    pausedPull,
+    pullFixRecorded,
+} from "./mockPullFixes";
 import { bringBack, putAwayApi, secondsNow } from "./mockPutAway";
 import { reviewsApi, writerOf } from "./mockReviews";
 import { rewindApi } from "./mockRewind";
@@ -107,6 +114,8 @@ import type {
     Pull,
     PullChange,
     PullDraft,
+    PullFix,
+    PullFixes,
     QueuedMessage,
     RemoteState,
     Scheduled,
@@ -284,6 +293,16 @@ import type {
 //   by hand, Goose with 288 models from OpenRouter, so that "Also run on…" on the new-task
 //   screen has hundreds to search. Cursor offers Opus and Sonnet by the same names as Claude
 //   Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
+// - A task's pull request news sent to its agent by itself (`mockPullFixes.ts`), on in the
+//   sample's settings though off by default in the core, at most 3 an hour per task.
+//   `fix-login-redirect` last sent two hours before the window opened; when its check
+//   fails (`CHECK_FAILS_AFTER`), the failure waits in the queue of the session that waits on a
+//   push, marked as Swarmed's, and goes once that is answered, drawn as Swarmed's line with the
+//   agent's answer, as its card's count of the last hour moves. `issue-57`'s #96 sent three
+//   times in the last hour and paused: its session holds the last news sent and the pause, and
+//   its card says why, with Resume, which forgets what was kept and says it resumed; its tests
+//   failed after it paused, unsent, which Send to this session still puts in the message box.
+//   Turned off in Settings, the cards say nothing of it, and nothing is sent.
 // - Sessions in windows of their own (`mockWindows.ts`): ⌘-click a session in the sidebar, or
 //   "Open in a window of its own" in its header, and its window's page opens in a new tab,
 //   `?session=<id>`; open that address directly to see the window's view on the sample. Each
@@ -2314,6 +2333,7 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
             INIT,
             { type: "text", text: WATCHED_ANSWER },
             { type: "turn_done", is_error: false, result: null, cost_usd: 0.02, duration_ms: 6100 },
+            ...pausedEvents(),
         ];
     }
     if (sessionId === 9) {
@@ -2439,10 +2459,10 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
 type Listener = (event: SessionEvent) => void;
 
 /**
- * What marks a message Swarmed sent, not typed: by itself at a usage limit's reset or for a
- * schedule, or when the user chose Go on after an error.
+ * What marks a message Swarmed sent, not typed: by itself at a usage limit's reset, with a pull
+ * request's news or for a schedule, or when the user chose Go on after an error.
  */
-type Marks = Pick<QueuedMessage, "at_reset" | "after_error" | "scheduled">;
+type Marks = Pick<QueuedMessage, "at_reset" | "after_error" | "scheduled" | "pull_fix">;
 
 /** The marks a message is recorded with: only those it has, none for one the user typed. */
 function marked(marks: Marks): Marks {
@@ -2450,6 +2470,7 @@ function marked(marks: Marks): Marks {
         ...(marks.at_reset === true ? { at_reset: true } : {}),
         ...(marks.after_error === true ? { after_error: true } : {}),
         ...(marks.scheduled === undefined ? {} : { scheduled: marks.scheduled }),
+        ...(marks.pull_fix === undefined ? {} : { pull_fix: marks.pull_fix }),
     };
 }
 
@@ -2518,13 +2539,15 @@ const SAMPLE_DRAFT: PullDraft = {
 };
 
 /**
- * Five sample tasks have a pull request: one open with a check still running, which fails
- * {@link CHECK_FAILS_AFTER} after the window opens, two merged, one a draft with no checks
- * yet, which is grey beside the merged one's lilac, and one closed without merging, grey too
- * and struck through. The others have none.
+ * Six sample tasks have a pull request: one open with a check still running, which fails
+ * {@link CHECK_FAILS_AFTER} after the window opens, another open whose news stopped going to
+ * its agent by itself (`mockPullFixes.ts`), two merged, one a draft with no checks yet, which
+ * is grey beside the merged one's lilac, and one closed without merging, grey too and struck
+ * through. The others have none.
  */
 const SAMPLE_PULLS: Record<string, () => Pull> = {
     "fix-login-redirect": openPull,
+    [SAMPLE_WATCHED_TASK.name]: pausedPull,
     "rust-support": () => ({
         number: 87,
         title: "Lint Rust files",
@@ -2997,6 +3020,8 @@ class MockAgent {
     );
     /** Whether every refused turn goes on by itself when its limit resets, as the setting says. */
     continueAfterLimit = false;
+    /** Sending tasks' pull request news by itself, as the settings have it (`mockPullFixes.ts`). */
+    readonly pullFixes = new MockPullFixes(secondsNow());
     /** When Claude Code last fetched the usage, which it answers from for a minute after. */
     private usageFetchedAt: number | null = null;
     private readonly continuations = new MockContinuations((id) => this.continueNow(id));
@@ -3076,7 +3101,44 @@ class MockAgent {
         if (pull?.state === "open") {
             const change = { kind: "checks_failed" as const, checks: [FAILING_CHECK] };
             this.pullTakenIn(name, withFailedCheck(pull), change);
+            this.pullNewsDue(name, { number: pull.number, url: pull.url, checks: 1 });
         }
+    }
+
+    /**
+     * News of a task's pull request is due, as the core's follower finds it with the setting
+     * on: sent into the task's session the user wrote to last, last in its queue, or, at the
+     * cap, sending pauses and the session says so once. Nothing while off or paused.
+     */
+    private pullNewsDue(name: string, news: Pick<PullFix, "number" | "url" | "checks">) {
+        const session = this.tasks().find((task) => task.name === name)?.sessions[0];
+        const due = this.pullFixes.due(name, secondsNow());
+        if (!session || due === "none") {
+            return;
+        }
+        const { number, url } = news;
+        if (due === "paused") {
+            const change = { kind: "fixes_paused" as const, per_hour: this.pullFixes.perHour };
+            this.publish(session.id, { type: "pull_changed", number, url, change }, null);
+            return;
+        }
+        const fix: PullFix = { ...news, conflicts: false, remarks: 0 };
+        this.deliverMarked(session.id, pullFixRecorded(fix), { pull_fix: fix });
+    }
+
+    /**
+     * Ends a task's pause of sending its pull request news by itself, as the core does: what
+     * was kept is forgotten, and the task's session says it resumed. How it stands after.
+     */
+    pullResume(name: string): PullFixes | null {
+        const task = this.tasks().find((known) => known.name === name);
+        const session = task?.sessions[0];
+        if (this.pullFixes.resume(name) && task?.pull && session) {
+            const { number, url } = task.pull;
+            const change = { kind: "fixes_resumed" as const };
+            this.publish(session.id, { type: "pull_changed", number, url, change }, null);
+        }
+        return this.pullFixes.stands(name, secondsNow());
     }
 
     /**
@@ -3357,7 +3419,15 @@ class MockAgent {
      * idle session with nothing waiting, else behind what waits. Whether it went at once.
      */
     deliverScheduled(id: number, text: string, scheduled: Scheduled): boolean {
-        const message = { id: this.nextId++, text, scheduled };
+        return this.deliverMarked(id, text, { scheduled });
+    }
+
+    /**
+     * Sends what Swarmed sends by itself through session `id`'s queue, as the core does: at once
+     * to an idle session with nothing waiting, else behind what waits. Whether it went at once.
+     */
+    deliverMarked(id: number, text: string, marks: Marks): boolean {
+        const message = { id: this.nextId++, text, ...marked(marks) };
         const waiting = this.queue(id);
         this.setQueue(id, [...waiting, message]);
         if (this.isBusy(id) || waiting.length > 0) {
@@ -3620,6 +3690,10 @@ class MockAgent {
                 const stopped: AgentEvent = { ...done, is_error: true, result: "interrupted" };
                 this.publish(id, counting ? withTokens(stopped, counting()) : stopped, "idle");
             });
+        } else if (marks.pull_fix) {
+            // Told GitHub's text as data, and to fix it here without pushing or replying.
+            this.later(id, { type: "text", text: PULL_FIX_REPLY }, "working");
+            this.later(id, done, "idle");
         } else if (this.configure(id, {}).supervision === "plan") {
             this.presentPlan(id, text, done);
         } else if (!this.scripted(id, text, done)) {
@@ -5186,6 +5260,9 @@ export function createMockApi(): Api {
         math: "standard",
         limit_warnings: "frequent",
         continue_after_limit: false,
+        // On in the sample, off by default in the core, so the cards say how it stands.
+        fix_pull_requests: true,
+        fix_pull_requests_per_hour: 3,
         claude_artifacts: true,
         notifications: true,
         rules: "",
@@ -5403,6 +5480,8 @@ export function createMockApi(): Api {
         taskPullFailure: async (_project, name) => agent.pullFailure(name),
         taskPullCheckSummaries: (_project, name) => agent.pullCheckSummaries(name),
         taskPullOpen: async () => undefined,
+        taskPullFixes: async (_project, name) => agent.pullFixes.stands(name, secondsNow()),
+        taskPullResume: async (_project, name) => agent.pullResume(name),
         ...mergeApi(agent),
         taskChanges: sampleChanges,
         taskDiff: sampleDiff,
@@ -5430,6 +5509,8 @@ export function createMockApi(): Api {
         setSettings: async (changed) => {
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
+            agent.pullFixes.on = changed.fix_pull_requests;
+            agent.pullFixes.perHour = changed.fix_pull_requests_per_hour;
         },
         branchExample: async (prefix) => sampleBranch(prefix, "fix-login"),
         terminalConfig: async () => ({ ...terminalConfig }),

@@ -7,7 +7,7 @@ import type { SettingsTab } from "../settingsMenu";
 import { movedItem, STATUS_ITEMS, statusItemName, withItem } from "../statusline";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { capitalized } from "../wording";
+import { capitalized, type Words } from "../wording";
 import { About, lookForUpdate } from "./About";
 import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
@@ -96,6 +96,7 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
                     <Sessions settings={settings} />
                     <RoleDefaultsSettings settings={settings} />
                     <FinishedTasks settings={settings} />
+                    <PullRequestNews settings={settings} />
                     <BrowserSettings settings={settings} />
                 </>
             );
@@ -469,6 +470,51 @@ function FinishedTasks({ settings }: { settings: Settings }) {
     );
 }
 
+/**
+ * Sending a task's pull request news to its agent by itself: off unless turned on, and at most
+ * so many times an hour per task. The hint lists all it changes. Agents cannot change either.
+ */
+function PullRequestNews({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const { task, pullRequest, agent } = words.terms;
+    const perHour = settings.fix_pull_requests_per_hour;
+    const label = `Send ${pullRequest} failures and reviews to the ${agent} unasked`;
+    return (
+        <section className="settings-group" aria-label={pullRequestsTitle(words)}>
+            <h3>{pullRequestsTitle(words)}</h3>
+            <Row
+                label="Send failures and reviews"
+                hint={`Failed checks with their logs and summaries, conflicts with the base, and reviews and comments from people with write access and GitHub Apps go to the ${task}'s ${agent} unasked, queued, as data from GitHub, never your own comments. At most ${perHour} an hour per ${task}; past that, sending pauses until you resume it on the ${pullRequest}'s card. Nothing is pushed or replied to on GitHub. Agents cannot change this.`}
+            >
+                <span className="rule-days">
+                    <input
+                        type="checkbox"
+                        aria-label={label}
+                        checked={settings.fix_pull_requests}
+                        onChange={(event) =>
+                            void change(api, { fix_pull_requests: event.target.checked })
+                        }
+                    />
+                    <DaysInput
+                        label={`${label}: at most how many times an hour`}
+                        days={perHour}
+                        least={1}
+                        most={20}
+                        onDays={(kept) => void change(api, { fix_pull_requests_per_hour: kept })}
+                    />
+                    <span className="rule-days-unit">an hour</span>
+                </span>
+            </Row>
+        </section>
+    );
+}
+
+/** The heading pull request settings are under, in the style's words: "Pull requests". */
+function pullRequestsTitle(words: Words): string {
+    return `${capitalized(words.terms.pullRequest)}s`;
+}
+
 interface RuleDaysProps {
     label: string;
     on: boolean;
@@ -532,14 +578,19 @@ interface DaysInputProps {
     days: number;
     /** The fewest days it takes. */
     least: number;
+    /** The most it takes: 365 unless said, for a count of something else. */
+    most?: number;
     onDays(days: number): void;
 }
 
-/** A number of days, up to 365, kept once typed: on leaving the field, or with Enter. */
-function DaysInput({ label, days, least, onDays }: DaysInputProps) {
+/**
+ * A number of days, up to 365, or of something else up to `most`, kept once typed: on leaving
+ * the field, or with Enter.
+ */
+function DaysInput({ label, days, least, most = 365, onDays }: DaysInputProps) {
     const [typed, setTyped] = useState(String(days));
     const keep = () => {
-        const kept = daysWithin(typed, least);
+        const kept = daysWithin(typed, least, most);
         setTyped(String(kept));
         if (kept !== days) {
             onDays(kept);
@@ -552,7 +603,7 @@ function DaysInput({ label, days, least, onDays }: DaysInputProps) {
             type="number"
             inputMode="numeric"
             min={least}
-            max={365}
+            max={most}
             step={1}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}

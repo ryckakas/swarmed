@@ -2,6 +2,7 @@
 // Pure, so it can be tested.
 
 import type { Check, CheckCounts, Project, Pull, PullChange } from "./api/types";
+import { timesSaid } from "./pullFixes";
 import { capitalized, type Words, wordsFor } from "./wording";
 
 /** How a pull request's checks stand as a whole. */
@@ -198,7 +199,8 @@ function namesSaid(names: string[]): string {
 
 /**
  * What changed on a pull request, as one line of the transcript: which checks, or who. Never
- * what a review or comment says, which the core does not keep.
+ * what a review or comment says, which the core does not keep. Sending its news by itself
+ * paused, resumed, or not delivered (`pullFixes.ts`), is said here too.
  */
 export function pullChangeSaid(
     number: number,
@@ -225,6 +227,12 @@ export function pullChangeSaid(
             return `${capitalized(pull)} was merged`;
         case "closed":
             return `${capitalized(pull)} was closed`;
+        case "fixes_paused":
+            return `${capitalized(pull)}'s news went to the ${words.terms.agent} unasked ${timesSaid(change.per_hour)} in an hour: paused until resumed on its card`;
+        case "fixes_resumed":
+            return `${capitalized(pull)}'s news goes to the ${words.terms.agent} unasked again`;
+        case "fix_not_sent":
+            return `Could not send ${pull}'s news to the ${words.terms.agent}: ${change.why}`;
     }
 }
 

@@ -11,10 +11,10 @@
 // it, on a permission request or a question, when it stops with an error, and when it is closed;
 // the window mirrors that from the events (`wakesSnoozed`, applied in `applySessionEvent` in
 // `tree.ts`). Only what the user wrote wakes it: a message another session left it, the one
-// Swarmed sends by itself as a usage limit resets, or one a schedule or a watch sent, does not. Nor does a
-// turn that ends well. It wakes on time with nothing stored changing: the window keeps the time
-// it goes by (`snoozeNow` in the store), and a timer (`useSnoozeWakes`) moves that on when the
-// next one is due, which only draws again.
+// Swarmed sends by itself as a usage limit resets or with a pull request's news, or one a
+// schedule or a watch sent, does not. Nor does a turn that ends well. It wakes on time with
+// nothing stored changing: the window keeps the time it goes by (`snoozeNow` in the store), and
+// a timer (`useSnoozeWakes`) moves that on when the next one is due, which only draws again.
 //
 // A task folds by itself as its last awake open session is snoozed, and unfolds when one of its
 // sessions wakes, only as that happens (`foldedWhenSnoozed`), so that a task the user unfolds
@@ -43,13 +43,17 @@ const AFTER_WAKE_MS = 500;
  * Whether `event`, published with `status`, wakes its session from a snooze, as the core has it:
  * the user writing to it, or choosing Go on after an error (`after_error`), a permission
  * request or a question, or an error. A message another session left (`from_session`), the one
- * sent as a usage limit resets (`at_reset`) or one a schedule or a watch sent (`scheduled`,
- * `watched`) is not the user's, and wakes nothing; nor does a turn that ends well.
+ * sent as a usage limit resets (`at_reset`), one a schedule or a watch sent (`scheduled`,
+ * `watched`) or one with a pull request's news (`pull_fix`) is not the user's, and wakes
+ * nothing; nor does a turn that ends well.
  */
 export function wakesSnoozed(event: AgentEvent, status: SessionStatus | null): boolean {
     if (event.type === "user_message") {
         const byItself =
-            event.at_reset === true || event.scheduled !== undefined || event.watched !== undefined;
+            event.at_reset === true ||
+            event.scheduled !== undefined ||
+            event.watched !== undefined ||
+            event.pull_fix !== undefined;
         return !byItself && event.from_session === undefined;
     }
     return event.type === "permission_request" || status === "errored";

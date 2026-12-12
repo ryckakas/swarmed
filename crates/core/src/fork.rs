@@ -264,6 +264,7 @@ mod tests {
             from_session: None,
             scheduled: None,
             watched: None,
+            pull_fix: None,
         }
     }
 

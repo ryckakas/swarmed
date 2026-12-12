@@ -1268,6 +1268,9 @@ fn the_ui_can_ask_to_merge_a_tasks_pull_request_and_for_a_review() {
     let reported = app.invoke("task_pull_check_summaries", target.clone());
     let reported = reported.expect_err("no pull request");
     assert!(!reported.to_string().contains("invalid args"), "{reported}");
+    // Sending its news by itself: off unless turned on, so nothing is kept and none resumes.
+    assert_eq!(app.ok("task_pull_fixes", target.clone()), json!(null));
+    assert_eq!(app.ok("task_pull_resume", target), json!(null));
 }
 
 /// A task's files are listed folder by folder, and nothing above its worktree is.
@@ -1572,6 +1575,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "put_away_merged": false, "put_away_merged_days": 1, "put_away_idle": false,
             "put_away_idle_days": 14, "put_away_closes_sessions": false,
             "put_away_remove_days": 0,
+            "fix_pull_requests": false, "fix_pull_requests_per_hour": 3,
             "browser_program": "", "browser_idle_minutes": 30, "browser_display": "pane",
             "snooze_morning_hour": 9, "snooze_evening_hour": 18,
         })

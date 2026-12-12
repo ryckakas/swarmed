@@ -27,6 +27,7 @@ fn user_message(text: String) -> AgentEvent {
         from_session: None,
         scheduled: None,
         watched: None,
+        pull_fix: None,
     }
 }
 

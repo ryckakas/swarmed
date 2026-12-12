@@ -67,6 +67,14 @@ const PULLS: Record<string, GitHubItem[]> = {
         pull("bonsai-lint", 87, "Lint Rust files", "merged", "rust-support", 20),
         pull("bonsai-lint", 93, "A threshold per folder", "open", "folder-threshold", 2),
         pull("bonsai-lint", 90, "Document the rule format", "closed", "rule-docs", 9),
+        pull(
+            "bonsai-lint",
+            96,
+            "Keep no-unused from crashing on an empty file",
+            "open",
+            "issue-57",
+            1,
+        ),
     ],
 };
 

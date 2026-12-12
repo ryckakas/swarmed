@@ -85,6 +85,7 @@ async fn a_session_that_stopped_with_an_error_goes_on_when_asked() {
         from_session: None,
         scheduled: None,
         watched: None,
+        pull_fix: None,
     };
     assert!(events.contains(&sent), "{events:?}");
     assert!(events.contains(&AgentEvent::Text {

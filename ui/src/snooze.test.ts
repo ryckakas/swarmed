@@ -120,6 +120,20 @@ describe("a snoozed session", () => {
             title: "Login loops",
         };
         expect(wakesSnoozed({ ...typed, watched }, "working")).toBe(false);
+        // Nor a pull request's news Swarmed sent by itself.
+        const pull_fix = {
+            number: 142,
+            url: "https://github.com/o/r/pull/142",
+            checks: 2,
+            conflicts: false,
+            remarks: 0,
+        };
+        const news = {
+            ...typed,
+            text: "Sent by Swarmed: 2 failed checks on pull request #142",
+            pull_fix,
+        };
+        expect(wakesSnoozed(news, "working")).toBe(false);
         const asked = {
             type: "permission_request" as const,
             request_id: "r",

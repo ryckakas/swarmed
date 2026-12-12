@@ -34,6 +34,13 @@
 //!   asks for reads it (`pulls::view_on_demand`). The follower's readings carry it over from
 //!   the one kept, check by check ([`step`]), and a change in it alone is no news: it is not a
 //!   change to the pull request.
+//! - **Sent to the agent by itself only with the setting on** (`Settings::fix_pull_requests`,
+//!   `pull_fixes.rs`). The setting is read once a round; with it on, each task's step comes
+//!   after its reading is taken in, against what is kept, and an error of it never fails the
+//!   round. With it off, nothing more is asked of `gh`, and what each task kept of it is
+//!   forgotten every round (a write to the database only), so turning it on takes stock,
+//!   by hand in the file too; saving the settings with it off forgets it at once. Settings that
+//!   cannot be read at a round leave what is kept as it is, and send nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -136,6 +143,20 @@ pub enum PullChange {
     Merged,
     /// It was closed without being merged.
     Closed,
+    /// Sending its news to the agent by itself paused for the task, having sent as many times
+    /// in the last hour as the settings allow (`pull_fixes.rs`), until the user resumes it.
+    FixesPaused {
+        /// How many times an hour it may send.
+        per_hour: u32,
+    },
+    /// The user resumed sending its news by itself for the task.
+    FixesResumed,
+    /// News that was to be sent to the agent by itself could not be (`pull_fixes.rs`): its
+    /// session closed or went since, or its agent did not start. It is not sent again.
+    FixNotSent {
+        /// Why, in the error's words: never anything GitHub said.
+        why: String,
+    },
 }
 
 /// One reading of a pull request, from `gh pr view` or `gh pr list`.
@@ -164,7 +185,7 @@ pub(crate) struct Seen {
     pub(crate) branch: String,
     /// Its head commit.
     #[serde(default)]
-    head: String,
+    pub(crate) head: String,
     /// Up to when its reviews and comments were taken in: what came later is news.
     #[serde(default)]
     heard: String,
@@ -250,7 +271,7 @@ fn all_passed(pull: &Pull) -> bool {
 }
 
 /// Whether some check still runs.
-fn running(pull: &Pull) -> bool {
+pub(crate) fn running(pull: &Pull) -> bool {
     pull.checks
         .iter()
         .any(|c| c.outcome == CheckOutcome::Running)
@@ -556,7 +577,7 @@ impl Store {
 
     /// The session what changed on a task's pull request is recorded in: of its open
     /// sessions, the one the user wrote to last, or with none the latest.
-    fn session_for_news(&self, task: i64) -> Result<Option<i64>> {
+    pub(crate) fn session_for_news(&self, task: i64) -> Result<Option<i64>> {
         // The event's type is the first thing in its JSON, which keeps this prefix match.
         let sql = "SELECT s.id FROM sessions s LEFT JOIN (\
                      SELECT session_id, MAX(id) AS last FROM session_events \
@@ -620,7 +641,7 @@ fn tail(log: &str) -> String {
 
 /// The tail of what a failed GitHub Actions job's failed steps printed, if `check` is one and
 /// `gh` gives it.
-async fn failed_log(gh: &Path, dir: &Path, check: &Check) -> Option<String> {
+pub(crate) async fn failed_log(gh: &Path, dir: &Path, check: &Check) -> Option<String> {
     let (run, job) = check.url.as_deref().and_then(actions_job)?;
     let args = ["run", "view", run, "--job", job, "--log-failed"];
     let printed = ask_gh(gh, dir, &args).await.ok()?;
@@ -735,7 +756,7 @@ impl Core {
 
     /// Records what changed on a task's pull request in the session it goes to, if the task
     /// has an open one.
-    fn tell_news(&self, task: i64, pull: &Pull, news: Vec<PullChange>) -> Result<()> {
+    pub(crate) fn tell_news(&self, task: i64, pull: &Pull, news: Vec<PullChange>) -> Result<()> {
         if news.is_empty() {
             return Ok(());
         }
@@ -882,29 +903,45 @@ impl Core {
     }
 
     /// One round of following: lists each repository that is due, and takes in what changed.
-    /// Only the Swarmed that keeps house follows, and only where `gh` is installed.
+    /// Only the Swarmed that keeps house follows, and only where `gh` is installed. Whether
+    /// news is sent to agents by itself is read once, for the whole round; while it is not,
+    /// what each task kept of it is forgotten (`pull_fixes.rs`), and while the settings cannot
+    /// be read, nothing is either forgotten or sent.
     pub async fn pulls_follow(&self) -> Result<()> {
         if lock(&self.house).is_none() {
             return Ok(());
         }
+        // Settings that cannot be read now neither forget what tasks kept nor send this round.
+        let fixes = self.fixes_per_hour();
+        if matches!(fixes, Ok(None)) {
+            // Made again at the next round if it failed.
+            self.store().pull_fixes_forget_all().ok();
+        }
+        let fixes = fixes.unwrap_or(None);
         let Some(gh) = find_program("gh", &self.tool_dirs) else {
             return Ok(());
         };
         for (project, tasks) in self.followable()? {
-            self.follow_if_due(&gh, &project, &tasks).await;
+            self.follow_if_due((&gh, fixes), &project, &tasks).await;
         }
         Ok(())
     }
 
-    /// Lists a repository if it is due, and sets when it is next.
-    async fn follow_if_due(&self, gh: &Path, project: &Project, tasks: &[Task]) {
+    /// Lists a repository if it is due, and sets when it is next. `fixes` is how many times
+    /// an hour news may be sent to a task's agent by itself, if it may at all.
+    async fn follow_if_due(
+        &self,
+        (gh, fixes): (&Path, Option<u32>),
+        project: &Project,
+        tasks: &[Task],
+    ) {
         let pace = lock(&self.following.paces).get(&project.id).copied();
         let woken = lock(&self.following.woken).contains(&project.id);
         if !due(pace.as_ref(), woken, Instant::now()) {
             return;
         }
         lock(&self.following.woken).remove(&project.id);
-        let looked = self.look_at(gh, project, tasks).await;
+        let looked = self.look_at((gh, fixes), project, tasks).await;
         let (followed, running) = self.follows(tasks);
         let listed = match looked {
             Ok(moved) => Listed::Done {
@@ -920,7 +957,12 @@ impl Core {
 
     /// Lists a repository's open pull requests of the user's and takes in what each of its
     /// tasks has; says whether anything moved.
-    async fn look_at(&self, gh: &Path, project: &Project, tasks: &[Task]) -> Result<bool> {
+    async fn look_at(
+        &self,
+        (gh, fixes): (&Path, Option<u32>),
+        project: &Project,
+        tasks: &[Task],
+    ) -> Result<bool> {
         let args = [
             "pr", "list", "--state", "open", "--author", "@me", "--limit", LISTED, "--json", FIELDS,
         ];
@@ -928,7 +970,7 @@ impl Core {
         let listed = parse_list(&printed.map_err(|GhFailed(said)| Error::Pull(said))?)?;
         let mut moved = false;
         for task in tasks {
-            moved |= self.look_at_task(gh, task, &listed).await?;
+            moved |= self.look_at_task((gh, fixes), task, &listed).await?;
         }
         // After the listed ones, so that what is open shows first.
         for task in tasks {
@@ -969,8 +1011,14 @@ impl Core {
 
     /// Takes in what a task's pull request is now, by the list of its repository's: the one of
     /// the branch its worktree is on, or a followed one that left the list, read on its own.
-    /// One whose worktree left its branch is let go. Says whether anything moved.
-    async fn look_at_task(&self, gh: &Path, task: &Task, listed: &[Reading]) -> Result<bool> {
+    /// One whose worktree left its branch is let go. With `fixes`, what is due goes to the
+    /// task's agent then (`pull_fixes.rs`). Says whether anything moved.
+    async fn look_at_task(
+        &self,
+        (gh, fixes): (&Path, Option<u32>),
+        task: &Task,
+        listed: &[Reading],
+    ) -> Result<bool> {
         // On no branch, as in the middle of a rebase, it is left as it was.
         let Ok(Some(branch)) = git::current_branch(&task.worktree_path).await else {
             return Ok(false);
@@ -993,7 +1041,13 @@ impl Core {
             _ => None,
         };
         let remarks = more.as_ref().map(|(remarks, me)| (remarks, me.as_str()));
+        let updated_at = reading.as_ref().map(|reading| reading.updated_at.clone());
         let now = self.pull_take_in(task, reading, remarks)?;
+        if let (Some(per_hour), Some(seen), Some(updated_at)) = (fixes, &now, updated_at) {
+            // What fails here is tried again at the next round, and fails nothing else.
+            let at = (seen, updated_at.as_str());
+            self.pull_fix_step(gh, task, at, per_hour).await.ok();
+        }
         Ok(now != kept)
     }
 

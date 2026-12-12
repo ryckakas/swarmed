@@ -411,7 +411,8 @@ enum TaskCommand {
     },
     /// Bring a task that was put away back to the others. Nothing is started.
     Undone { project: String, name: String },
-    /// Show the pull request of the task's branch and how its checks stand.
+    /// Show the pull request of the task's branch and how its checks stand, or resume sending
+    /// its news to the agent by itself.
     Pull(pull::PullArgs),
     /// Merge the pull request of the task's branch as it is now, or have GitHub merge it once
     /// its requirements are met. No branch is deleted.

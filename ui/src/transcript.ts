@@ -2,6 +2,7 @@ import type {
     AgentEvent,
     AppCsp,
     PullChange,
+    PullFix,
     Scheduled,
     ScreenSection,
     Tokens,
@@ -48,6 +49,11 @@ export type Item =
           scheduled?: Scheduled;
           /** What a watch saw that sent it, its title GitHub's: plain text only; absent if typed. */
           watched?: Watched;
+          /**
+           * What of a pull request's news Swarmed sent by itself, in counts; `text` is then
+           * Swarmed's own line, and GitHub's text went to the agent alone. Absent if typed.
+           */
+          pullFix?: PullFix;
           /** What apps shown in the conversation left for the agent with it. */
           contexts?: SentContext[];
       }
@@ -331,6 +337,7 @@ interface MessageFrom {
     afterError?: true;
     scheduled?: Scheduled;
     watched?: Watched;
+    pullFix?: PullFix;
 }
 
 /** A message as the transcript shows it: the user's own, or one another session left. */
@@ -403,6 +410,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
                 ...(event.after_error === true ? { afterError: true as const } : {}),
                 ...(event.scheduled === undefined ? {} : { scheduled: event.scheduled }),
                 ...(event.watched === undefined ? {} : { watched: event.watched }),
+                ...(event.pull_fix === undefined ? {} : { pullFix: event.pull_fix }),
             });
         case "text":
             return textItem(event.text, key, false);

@@ -246,6 +246,15 @@ pub enum Error {
         most = crate::WORKER_LIMITS.end()
     )]
     WorkersOutOfRange(usize),
+    /// A number of times an hour a task's pull request news may be sent by itself outside what
+    /// the settings take ([`FIX_LIMITS`](crate::FIX_LIMITS)).
+    #[error(
+        "how many times an hour a task's pull request news may be sent by itself is from \
+         {fewest} to {most}, not {0}",
+        fewest = crate::FIX_LIMITS.start(),
+        most = crate::FIX_LIMITS.end()
+    )]
+    FixesPerHourOutOfRange(u32),
     /// A role's default model in the settings that none of the agents offers.
     #[error(
         "no agent offers the model `{model}` chosen for the {role}'s sessions; the models \

@@ -46,6 +46,7 @@ import type {
     Project,
     Pull,
     PullDraft,
+    PullFixes,
     PullUnderReview,
     QueuedMessage,
     Reachable,
@@ -236,6 +237,10 @@ export const tauriApi: Api = {
         invoke<Check[]>("task_pull_check_summaries", { project, name }),
     taskPullOpen: (project, name, check) =>
         invoke<void>("task_pull_open", { project, name, check }),
+    taskPullFixes: (project, name) =>
+        invoke<PullFixes | null>("task_pull_fixes", { project, name }),
+    taskPullResume: (project, name) =>
+        invoke<PullFixes | null>("task_pull_resume", { project, name }),
     projectIssues: (project, filter) => invoke<IssueList>("project_issues", { project, filter }),
     projectIssue: (project, issue) =>
         invoke<IssueDetail>("project_issue", { project, number: issue }),

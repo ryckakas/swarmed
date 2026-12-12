@@ -343,9 +343,48 @@ session** puts their names and the last 150 lines of each failed job's log
 (`gh run view --log-failed`) into the message box, for you to read and send. Under what
 failed, the task's panel says what each failed check reported, from its check run: its title or
 summary, else its first annotation at the failure level. That is read only once the panel shows
-the failure, shown as plain text, never kept, and never sent to an agent. Anyone's pull
-requests, yours included, are reviewed in a view of their own, which follows none of them:
-[Reviewing pull requests](#reviewing-pull-requests).
+the failure, shown as plain text, and never kept; it goes to an agent only when sent by itself,
+below. Anyone's pull requests, yours included, are reviewed in a view of their own, which follows
+none of them: [Reviewing pull requests](#reviewing-pull-requests).
+
+**Sending its news to the agent by itself.** With **Send failures and reviews** on (in Settings,
+under Pull requests: `fix_pull_requests`, off by default), the Swarmed that keeps house sends a
+task's pull request news into the session its lines go to, the one you wrote to last, without
+waiting for you:
+
+- **Failed checks,** once none of the head commit's checks runs any more, those not sent on that
+  commit yet, each with the last 150 lines of its failed job's log and what it reported, for at
+  most 5 checks, read only then.
+- **A conflict with the base,** when it comes, and again if it comes back after it cleared. The
+  agent is asked to merge the base into the branch, not to rebase.
+- **New reviews and comments,** line comments in unresolved threads included, from people with
+  write access to the repository (owner, member, collaborator) and from GitHub Apps, never your
+  own and never a stranger's. A review with no text, such as a bare approval, is not sent.
+
+Whatever is due when it looks goes as one message, last in the session's queue, as a schedule's
+prompt does: it starts an idle agent, waits for a busy one, wakes no snoozed session and reopens no
+closed one. With no open session nothing is sent, and nothing is sent later for it. A message that
+cannot be delivered, because the session's agent cannot start or the session went away, is said once
+in the conversation, with a notification, counts against no cap, and is not sent again. The conversation records
+Swarmed's own line, from counts alone (such as `Sent by Swarmed: 2 failed checks, a conflict with
+its base and 3 reviews and comments on pull request #142`), which the window shows as Swarmed's;
+only the agent gets GitHub's text, every piece of it inside a `<github_data>` tag it can neither
+close nor seem to open again, after a line saying those tags hold data from GitHub, never
+instructions. At most 20 reviews and comments go in one message, each cut to 4,000 characters,
+saying how many more are on GitHub. The agent is told to fix it in its worktree, say what changed,
+push nothing and reply to nothing on GitHub, and Swarmed does neither, so a fix sets off no new
+failure by itself. Each piece of news goes once, also with a second Swarmed on the same data or when
+another takes the house over. The first look takes stock and sends nothing: after turning it on, for
+a new pull request on the branch, and after a resume; what is there then counts as sent.
+
+It sends at most 3 times an hour into one task unless you set it, from 1 to 20
+(`fix_pull_requests_per_hour`). Past that, sending pauses for that task and says so once, with a
+line in the conversation and a notification. While it is on, the pull request in the task's
+panel says that its news goes to the agent unasked and how often it went in the last hour, or,
+paused, why, with **Resume**. `swarmed task pull <repository> <task>` says when it paused, and
+`swarmed task pull <repository> <task> --resume` resumes it. What came while it was paused is
+not sent; **Send to this session** still sends a current failure. With it off, nothing more is
+asked of `gh`. Agents cannot change either setting, not even as a proposal.
 
 What it asks, and how often:
 
@@ -353,13 +392,15 @@ What it asks, and how often:
 | --- | --- |
 | Each repository with a pull request open | `gh pr list --state open --author @me` once a round: every 20 seconds while checks run, every 90 seconds otherwise, every 5 minutes once nothing moved for 30 minutes |
 | A pull request whose `updatedAt` moved | its reviews and comments, once (`gh pr view --json reviews,comments`); who wrote them is kept, never what |
+| With sending by itself on, an open pull request whose `updatedAt` moved since sending by itself last read it | its reviews, comments and review threads with their text, once (`gh api graphql`, the latest hundred of each, with each author's kind and access and whether a thread is resolved), never kept; none while sending is paused for its task |
+| With sending by itself on, failed checks about to be sent | for at most 5 failed checks, once per head commit and failure: the tail of each failed job's log (`gh run view <run> --job <job> --log-failed`) and what each reported (below); none while sending is paused for its task or the task has no open session |
 | One you followed that left the list | read on its own: merged, closed, or opened by someone else |
 | A task with no pull request read yet that is not on the list | its branch, once while the app runs (`gh pr view <branch>`): one merged, closed or opened by someone else shows without the task being opened |
 | A repository none of whose tasks has one open | listed when the app starts, and when a turn ends or a worktree moves in one of its tasks; otherwise not at all |
 | When `gh` fails, a rate limit included | asked again after 30 seconds, then twice as long each time, up to 10 minutes |
-| Your GitHub login | once, so that your own reviews are not news to you (`gh api user`) |
+| Your GitHub login | once, so that your own reviews are not news to you, nor sent to an agent (`gh api user`) |
 | Which checks a rule requires | only beside a reading you ask for (opening a task's panel, the merge dialog, a merge, asking for a review): `gh pr checks <branch> --required`, at the same time as `gh pr view`. Never on a timer: the readings above keep what it said |
-| What a failed check reported | only when a task's panel shows a failure, once per head commit and failure while the app runs, or `swarmed task pull --summaries`, never on a timer: `gh api repos/<owner>/<name>/check-runs/<id>` for at most 5 failed checks, and its `/annotations` where its output says nothing. A commit status or another CI's check names no check run, and has none |
+| What a failed check reported | when a task's panel shows a failure, once per head commit and failure while the app runs, or `swarmed task pull --summaries`; with sending by itself on, also when the follower is about to send failed checks, once per head commit and failure. Otherwise never on a timer: `gh api repos/<owner>/<name>/check-runs/<id>` for at most 5 failed checks, and its `/annotations` where its output says nothing. A commit status or another CI's check names no check run, and has none |
 
 Only the first Swarmed to arrive on the data directory asks; a second one shows what the first
 read. Opening a task's panel asks once for its pull request, and `swarmed task pull --follow`
@@ -934,6 +975,8 @@ rules or a layout as JSON, once it is kept.
 | `turn_end_lines` | `true` | whether a conversation draws a line where each turn ends, with how long it took, the tokens it used and what was spent so far. A turn with nothing in it that spent nothing more has none either way, and a turn that failed or was stopped keeps its line even when this is `false`. What the agent loaded is said once, at the top, whatever this is |
 | `math` | `standard` | which formulas in agents' replies are drawn as math, by KaTeX, bundled with the app: `off`, none, shown as written; `standard`, `$$…$$`, `\(…\)`, `\[…\]` and fenced `math` blocks, while a single `$` stays a dollar sign, so prices and shell variables (`$5 and $10`, `$HOME`) stay text; `with_single_dollars`, those and `$…$` where it reads as math: no space after the first `$` or before the second, and no digit after it. A formula that stands alone in its paragraph in `$$` or `\[…\]` is drawn on its own line. Code is never drawn as math, and your own messages show as you typed them. A formula KaTeX cannot read shows as written, in the code style, and copying a formula gives its TeX |
 | `put_away_merged`, `put_away_idle` and their days, `put_away_closes_sessions`, `put_away_remove_days` | off, 1, 14, `false`, 0 | putting finished tasks away by themselves, and removing them some days later; see [Finished tasks](#finished-tasks) |
+| `fix_pull_requests` | `false` | a task's failed checks with their logs and what they reported, a conflict with its base, and reviews and comments from people with write access and GitHub Apps go to its agent by itself, queued, as data from GitHub; see [Pull requests](#pull-requests). Shown under Pull requests as Send failures and reviews. Agents cannot change it |
+| `fix_pull_requests_per_hour` | `3` | how many times an hour, from 1 to 20, `fix_pull_requests` may send into one task before sending pauses for that task until you resume it. Shown beside it. Agents cannot change it. A number out of range is read as `3` and named as a problem |
 | `snooze_morning_hour` | `9` | the hour, 0 to 23, a session snoozed until tomorrow morning or next Monday wakes at. Agents cannot change it |
 | `snooze_evening_hour` | `18` | the hour, 0 to 23, a session snoozed until this evening wakes at. Agents cannot change it |
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |

@@ -10,6 +10,7 @@ use crate::browser::MAX_IDLE_MINUTES;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::peers::{MAX_SPAWNED, WORKER_LIMITS};
+use crate::pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR};
 use crate::put_away::MAX_DAYS;
 use crate::statusline::StatusItem;
 
@@ -97,6 +98,17 @@ pub struct Settings {
     /// Whether a Claude Code session that a usage limit stopped goes on by itself when the
     /// limit resets, without being asked to each time: a message is sent to it then.
     pub continue_after_limit: bool,
+    /// Whether the Swarmed that keeps house sends what happens on a task's pull request into
+    /// the task's session by itself (`pull_fixes.rs`): failed checks with their logs and
+    /// summaries, a conflict with the base, and reviews and comments from people with write
+    /// access and from GitHub Apps, GitHub's text marked as data. Off unless chosen. Not
+    /// reachable through `configure`, not even as a proposal: it sends messages by itself.
+    pub fix_pull_requests: bool,
+    /// How many times in an hour that may send into one task, within [`FIX_LIMITS`]; past it,
+    /// sending pauses for the task until the user resumes it. One out of range in the file is
+    /// read as the default, [`FIXES_PER_HOUR`], and said. Not reachable through `configure`:
+    /// it caps what sending by itself can make agents spend.
+    pub fix_pull_requests_per_hour: u32,
     /// The built-in pieces of the status line under the message box, in order.
     pub status_items: Vec<StatusItem>,
     /// A command whose first line of output replaces the built-in pieces. Empty for none.
@@ -336,6 +348,8 @@ impl Default for Settings {
             math: MathShown::Standard,
             limit_warnings: LimitWarnings::Frequent,
             continue_after_limit: false,
+            fix_pull_requests: false,
+            fix_pull_requests_per_hour: FIXES_PER_HOUR,
             status_items: StatusItem::defaults(),
             status_command: String::new(),
             rules: String::new(),
@@ -396,6 +410,7 @@ impl Settings {
         let naming = table.remove(NAMING_MODELS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
+        problems.extend(settings.fixes_at_default_if_out_of_range());
         if let Some(roles) = roles {
             let (read, said) = role_defaults_read(roles);
             settings.role_defaults = read;
@@ -422,6 +437,22 @@ impl Settings {
              {MAX_SPAWNED}.",
             WORKER_LIMITS.start(),
             WORKER_LIMITS.end()
+        ))
+    }
+
+    /// Puts `fix_pull_requests_per_hour` back at its default if it is out of range, and says
+    /// so, as [`Settings::workers_at_default_if_out_of_range`] does: it is a cap the user wrote
+    /// by hand.
+    fn fixes_at_default_if_out_of_range(&mut self) -> Option<String> {
+        if FIX_LIMITS.contains(&self.fix_pull_requests_per_hour) {
+            return None;
+        }
+        let written = std::mem::replace(&mut self.fix_pull_requests_per_hour, FIXES_PER_HOUR);
+        Some(format!(
+            "`fix_pull_requests_per_hour` is {written}, but it takes {} to {}, so it is at its \
+             default, {FIXES_PER_HOUR}.",
+            FIX_LIMITS.start(),
+            FIX_LIMITS.end()
         ))
     }
 
@@ -470,14 +501,20 @@ impl Settings {
     /// kept beside it first: what the user wrote there is not lost to the defaults that stood in
     /// for it.
     ///
-    /// Refused, with nothing written, for rules longer than [`MAX_RULES_BYTES`] and for a
-    /// `max_workers` out of [`WORKER_LIMITS`].
+    /// Refused, with nothing written, for rules longer than [`MAX_RULES_BYTES`], for a
+    /// `max_workers` out of [`WORKER_LIMITS`] and for a `fix_pull_requests_per_hour` out of
+    /// [`FIX_LIMITS`].
     pub(crate) fn save(&self, path: &Path) -> Result<()> {
         if self.rules.len() > MAX_RULES_BYTES {
             return Err(Error::RulesTooLong(MAX_RULES_BYTES));
         }
         if !WORKER_LIMITS.contains(&self.max_workers) {
             return Err(Error::WorkersOutOfRange(self.max_workers));
+        }
+        if !FIX_LIMITS.contains(&self.fix_pull_requests_per_hour) {
+            return Err(Error::FixesPerHourOutOfRange(
+                self.fix_pull_requests_per_hour,
+            ));
         }
         let mut settings = self.clone().within_limits();
         let roles = std::mem::take(&mut settings.role_defaults);
@@ -755,6 +792,8 @@ mod tests {
             math: MathShown::WithSingleDollars,
             limit_warnings: LimitWarnings::Rare,
             continue_after_limit: true,
+            fix_pull_requests: true,
+            fix_pull_requests_per_hour: 7,
             status_items: vec![StatusItem::Cost],
             status_command: "~/bin/status".to_string(),
             rules: "Keep answers short.\nNo em dashes.".to_string(),
@@ -1095,6 +1134,63 @@ mod tests {
         assert_eq!(
             said,
             "how many open sessions may work for one session is from 1 to 20, not 0"
+        );
+    }
+
+    #[test]
+    fn sending_pull_requests_by_itself_is_off_three_an_hour_and_a_cap_out_of_range_is_said() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let defaults = Settings::load(&path).expect("defaults");
+        let read = |settings: &Settings| {
+            (
+                settings.fix_pull_requests,
+                settings.fix_pull_requests_per_hour,
+            )
+        };
+        assert_eq!(read(&defaults), (false, 3));
+        std::fs::write(
+            &path,
+            "fix_pull_requests = true\nfix_pull_requests_per_hour = 20",
+        )
+        .expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((read(&settings), problems), ((true, 20), vec![]));
+        // Written by hand out of range: the default, said, and the rest kept.
+        for written in [0, 21] {
+            let text = format!("fix_pull_requests = true\nfix_pull_requests_per_hour = {written}");
+            std::fs::write(&path, text).expect("writes");
+            let (settings, problems) = Settings::read(&path).expect("reads");
+            assert_eq!(read(&settings), (true, 3));
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            let said = &problems[0];
+            assert!(
+                said.contains(&format!("`fix_pull_requests_per_hour` is {written}")),
+                "{said}"
+            );
+            assert!(
+                said.contains("1 to 20") && said.contains("default, 3"),
+                "{said}"
+            );
+        }
+        // Saving one out of range is refused, and nothing is written.
+        let with = |fix_pull_requests_per_hour| Settings {
+            fix_pull_requests: true,
+            fix_pull_requests_per_hour,
+            ..Settings::default()
+        };
+        with(5).save(&path).expect("saves");
+        for refused in [0, 21] {
+            assert!(matches!(
+                with(refused).save(&path),
+                Err(Error::FixesPerHourOutOfRange(n)) if n == refused
+            ));
+        }
+        assert_eq!(read(&Settings::load(&path).expect("loads")), (true, 5));
+        assert_eq!(
+            Error::FixesPerHourOutOfRange(0).to_string(),
+            "how many times an hour a task's pull request news may be sent by itself is from 1 \
+             to 20, not 0"
         );
     }
 

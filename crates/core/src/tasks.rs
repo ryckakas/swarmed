@@ -842,6 +842,9 @@ impl Core {
     /// So is a role default other than the one kept: one for a role there is not is refused
     /// (`Error::UnknownRole`), and so is a model no agent offers
     /// (`Error::RoleModelNotOffered`).
+    ///
+    /// Saved with `fix_pull_requests` off, what every task kept of sending its pull request's
+    /// news by itself is forgotten, so that turning it on again takes stock.
     pub fn set_settings(&self, settings: &Settings) -> Result<()> {
         let kept = self.settings()?;
         let prefix = prefix::trimmed(&settings.branch_prefix);
@@ -849,7 +852,14 @@ impl Core {
             prefix::branch_example(prefix)?;
         }
         self.role_defaults_check(settings, &kept)?;
-        settings.save(&self.paths.settings())
+        settings.save(&self.paths.settings())?;
+        // Turned off, sending pull request news by itself forgets what tasks kept at once, so
+        // that turned on again it takes stock, whether a round of the follower came between
+        // or not (`pull_fixes.rs`).
+        if !settings.fix_pull_requests {
+            self.store().pull_fixes_forget_all()?;
+        }
+        Ok(())
     }
 
     /// Refuses the role defaults of `settings` that differ from those `kept` has if they name

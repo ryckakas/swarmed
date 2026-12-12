@@ -121,13 +121,16 @@ export function removedIds(projects: Project[], removed: Pick<Removed, "project"
     return tasks.map((task) => task.id);
 }
 
-/** The days a rule waits, as the settings keep them: whole, and within what the core takes. */
-export function daysWithin(typed: string, least: number): number {
+/**
+ * The days a rule waits, or another count a setting keeps, as the settings keep it: whole, and
+ * within what the core takes, up to 365 days unless `most` says otherwise.
+ */
+export function daysWithin(typed: string, least: number, most = 365): number {
     const days = Math.round(Number(typed));
     if (!Number.isFinite(days)) {
         return least;
     }
-    return Math.min(365, Math.max(least, days));
+    return Math.min(most, Math.max(least, days));
 }
 
 /**

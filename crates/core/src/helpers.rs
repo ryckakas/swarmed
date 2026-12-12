@@ -319,6 +319,7 @@ impl Core {
             from_session: Some(parent),
             scheduled: None,
             watched: None,
+            pull_fix: None,
         };
         let command = pty_process::Command::new(&launch.program)
             .args(&launch.args)

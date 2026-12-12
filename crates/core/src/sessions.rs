@@ -45,8 +45,8 @@ use crate::toolserver::{
     take_views,
 };
 use crate::{
-    Core, Scheduled, Watched, elsewhere, git, lock, parents, peers, publish, remote, returned,
-    roles, snooze, views,
+    Core, PullFix, Scheduled, Watched, elsewhere, git, lock, parents, peers, publish, remote,
+    returned, roles, snooze, views,
 };
 
 /// How long a session title derived from the first message may be.
@@ -2079,9 +2079,12 @@ pub(crate) struct Origin {
     pub(crate) scheduled: Option<Scheduled>,
     /// What a watch saw on GitHub that sent it, if one did (`watches.rs`).
     pub(crate) watched: Option<Watched>,
+    /// What of its task's pull request Swarmed sent by itself, if it did (`pull_fixes.rs`).
+    pub(crate) pull_fix: Option<PullFix>,
     /// What the agent is told in place of the text recorded, if that differs: a watch's
-    /// prompt with what it saw filled in, GitHub's words marked as data. Kept in memory only,
-    /// and never shown: the message recorded is the prompt the user wrote.
+    /// prompt with what it saw filled in, or the news of a pull request sent by itself,
+    /// GitHub's words marked as data either way. Kept in memory only, and never shown: the
+    /// message recorded is the prompt the user wrote, or Swarmed's own line.
     pub(crate) filled: Option<String>,
 }
 
@@ -2123,7 +2126,8 @@ pub(crate) fn send_text(
 ) -> Result<()> {
     let commands = live.sender(id)?;
     let no_rewind = live.not_taking_back(store, id)?;
-    // What a watch filled in is the agent's alone: what is recorded is the prompt as written.
+    // What a watch filled in, or a pull request's news sent by itself, is the agent's alone:
+    // what is recorded is the prompt as written, or Swarmed's own line.
     let typed = text;
     let told = origin.filled.as_deref().unwrap_or(text);
     // A message that calls a skill the agent would not know by name is sent with what the
@@ -2151,6 +2155,7 @@ pub(crate) fn send_text(
         from_session: origin.from_session,
         scheduled: origin.scheduled,
         watched: origin.watched,
+        pull_fix: origin.pull_fix,
     };
     live.note(store, id, event)?;
     drop(no_rewind);
@@ -3370,6 +3375,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                     from_session: told.origin.from_session,
                     scheduled: told.origin.scheduled,
                     watched: told.origin.watched,
+                    pull_fix: told.origin.pull_fix,
                 });
             }
             // Sent from here, and recorded then. What is neither came through Remote Control,
@@ -3386,6 +3392,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 from_session: None,
                 scheduled: None,
                 watched: None,
+                pull_fix: None,
             })
         }
         AgentEvent::Exited { .. } => {

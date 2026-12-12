@@ -591,6 +591,7 @@ pub(crate) mod tests {
             from_session: None,
             scheduled: None,
             watched: None,
+            pull_fix: None,
         };
         let renamed = AgentEvent::Renamed {
             title: "Fix it".into(),
