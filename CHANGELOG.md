@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.27] - 2026-12-12
+
 ### Added
 
 - **Ask about a session on the side: /btw.** `/btw` and a question in any session's message box,
@@ -1857,7 +1859,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.26...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.27...HEAD
+[0.4.27]: https://github.com/ryckakas/swarmed/compare/v0.4.26...v0.4.27
 [0.4.26]: https://github.com/ryckakas/swarmed/compare/v0.4.25...v0.4.26
 [0.4.25]: https://github.com/ryckakas/swarmed/compare/v0.4.24...v0.4.25
 [0.4.24]: https://github.com/ryckakas/swarmed/compare/v0.4.23...v0.4.24
