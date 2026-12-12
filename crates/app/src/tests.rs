@@ -2727,6 +2727,12 @@ fn the_ui_can_ask_a_side_question_and_keep_the_side_chat_as_a_fork() {
         "{said}"
     );
 
+    // Closing the side chat stops a question still being answered; none is, which is fine.
+    assert_eq!(
+        app.ok("session_side_stop", json!({ "id": id })),
+        json!(null)
+    );
+
     let side = json!([{ "question": "what was decided?", "answer": "To drop the cache." }]);
     let fork = app.ok("session_side_keep", json!({ "id": id, "side": side }));
     assert_ne!(fork["id"], *id);

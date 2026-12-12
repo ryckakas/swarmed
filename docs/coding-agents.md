@@ -591,12 +591,19 @@ its agent to know.
 - **Nothing is stored in the session.** No message is added, the session's agent never hears of
   it, and the session's status and unread mark stay as they are. The side chat lives in the window
   only while its pane is open: closing the pane throws it away, and the pane says so.
+- **Closing the pane stops a question still being answered**, and so does closing or deleting the
+  session, or removing its task or repository: whoever was asked is ended, so nothing goes on
+  answering where you cannot see it. One question is answered at a time.
 - **During a turn**, it is given what the agent has finished saying so far, and told that the turn
   is still under way. The turn goes on, and a message you send the session still waits in its
   queue; the side answer does not wait.
 - **On the session's agent and model**, unless Side question model under Agents
   (`side_models`, see [Settings](configuration.md#settings)) names another for that agent: a
-  cheaper model trades understanding for cost.
+  cheaper model trades understanding for cost. A session with no model chosen answers on the one
+  its agent last said it runs on, which for Claude Code may come from your own Claude Code
+  settings. One that has not run yet answers on the agent's default: for Claude Code the one it
+  comes with, not a `model` from its own settings, so choose one under Side question model to
+  answer on it.
 - **Keep as a fork** makes the side chat a fork of the session: a new session in the same task
   that starts with what was said and then each side question and its answer, whose agent is given
   all of it with your first message there. The session stays as it was.

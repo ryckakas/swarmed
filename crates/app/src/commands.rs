@@ -1853,6 +1853,13 @@ pub(crate) async fn session_side_question(
     Ok(core.session_side_question(id, &earlier, &question).await?)
 }
 
+/// Stops the side question about session `id` still being answered, if one is: its side chat
+/// was closed. Only a lock is taken, so it stays on the main thread.
+#[tauri::command]
+pub(crate) fn session_side_stop(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.session_side_stop(id)?)
+}
+
 /// Keeps a side chat about session `id` as a fork of it, after what was said in it.
 #[tauri::command(async)]
 pub(crate) fn session_side_keep(

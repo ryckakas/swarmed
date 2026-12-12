@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::task::AbortHandle;
 
 use crate::agent::{AgentBackend, AgentCommand, AgentEvent, SessionSpec, Supervision};
 
@@ -35,8 +36,22 @@ async fn reply(
     None
 }
 
+/// Ends the tasks that drive an agent and hold its process when it is dropped: when the answer
+/// came, when the time ran out, or when whoever waited for the answer went away, as a side
+/// question that is stopped does (`side.rs`).
+struct Ending(Vec<AbortHandle>);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        for task in &self.0 {
+            task.abort();
+        }
+    }
+}
+
 /// Starts `backend` as `spec` says, asks it `question` and returns what it answered, if it
-/// did within `limit`. The agent is gone again when this returns.
+/// did within `limit`. The agent is gone again when this returns, or when the future is
+/// dropped before it does.
 ///
 /// What it is asked about may be anything, a diff somebody else wrote for one, so it is held
 /// to words whatever `spec` says of supervision: put into the mode of its own that plans or
@@ -54,16 +69,14 @@ pub(crate) async fn ask(
         ..spec
     };
     let mut handle = backend.start(spec).ok()?;
+    // Nobody listens to it once this ends, however it ends. An agent that took too long, or
+    // was refused a tool and waits, would otherwise stay: it is ended for certain.
+    let _ending = Ending(handle.tasks.clone());
     handle
         .commands
         .send(AgentCommand::UserMessage(question))
         .ok()?;
     let answer = tokio::time::timeout(limit, reply(&mut handle.events, &handle.commands)).await;
-    // Nobody listens to it any more. An agent that took too long, or was refused a tool and
-    // waits, would otherwise stay: it is ended for certain.
-    for task in &handle.tasks {
-        task.abort();
-    }
     answer.ok().flatten()
 }
 
@@ -122,6 +135,20 @@ mod tests {
         let answer = ask(Arc::new(silent), spec, "name this".into(), limit).await;
         assert_eq!(answer, None);
         // Aborted, which takes effect once the task is next looked at.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(ended.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn an_agent_whose_answer_nobody_waits_for_any_more_is_ended() {
+        let silent = Silent::default();
+        let ended = Arc::clone(&silent.ended);
+        let limit = Duration::from_secs(600);
+        let spec = SessionSpec::default();
+        let asking = ask(Arc::new(silent), spec, "name this".into(), limit);
+        // Whoever waited went away long before the limit: the future is dropped mid-wait.
+        let gone = tokio::time::timeout(Duration::from_millis(20), asking).await;
+        assert!(gone.is_err(), "the silent agent answered");
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(ended.load(Ordering::SeqCst));
     }

@@ -20,8 +20,9 @@ notice adds its line under Unreleased.
 - **Ask about a session on the side: /btw.** `/btw` and a question in any session's message box,
   or ⌘;, opens a side pane where the session's agent answers from what was said, without tools
   and without adding anything to the conversation: the session's agent never hears of it, and a
-  turn under way goes on. Quote an answer into the message box, or keep the side chat as a fork.
-  Side questions run on the session's model unless Settings, Agents names a cheaper one per agent.
+  turn under way goes on. Quote an answer into the message box, or keep the side chat as a fork;
+  closing the pane stops a question still being answered. Side questions run on the model the
+  session runs on, as its agent last said, unless Settings, Agents names a cheaper one per agent.
   `swarmed session btw` asks from the command line, and `--keep` keeps the answer as a fork.
 
 - **Go anywhere, run anything: ⌘K.** A box that goes to any repository, task or session by

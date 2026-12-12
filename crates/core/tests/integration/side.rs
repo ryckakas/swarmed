@@ -4,12 +4,14 @@
 //! cannot be asked or answered; kept as a fork when asked; and never sent on as a message.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, Namer, Naming};
 use swarmed_core::{
-    AgentInfo, Attached, Core, Error, NewTaskOptions, SessionEvent, SessionOptions, SessionStatus,
-    Settings, SideTurn, hooks,
+    AgentInfo, Attached, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
+    SessionStatus, Settings, SideTurn, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -219,7 +221,8 @@ async fn a_question_asked_during_a_turn_hears_what_is_stored_and_that_it_is_unde
         .expect("answers");
     let heard = answerer.heard();
     let (input, model) = &heard[0];
-    assert_eq!(*model, None);
+    // No model was chosen for the session: the one its agent said it runs on.
+    assert_eq!(model.as_deref(), Some("fake"));
     assert!(
         input.contains(
             "Assistant:\nworking…\n</conversation>\n\nThe conversation's last turn is \
@@ -497,4 +500,152 @@ async fn btw_is_swarmeds_own_and_never_sent_to_claude_code_or_another_agent() {
     let other = fixture();
     let (core, id) = on_the_scripted_agent(&other, scripted_agent(&[])).await;
     btw_is_never_sent(&core, id);
+}
+
+/// Counts what it is dropped by: a question's future that went.
+struct Dropped(Arc<AtomicUsize>);
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// A stand-in for Claude Code's one call whose answer never comes, counting the questions it
+/// was asked and those whose futures were dropped, as a call that is killed is.
+#[derive(Debug, Default, Clone)]
+struct Hanging {
+    asked: Arc<AtomicUsize>,
+    dropped: Arc<AtomicUsize>,
+}
+
+impl Hanging {
+    /// Waits until it has been asked `count` questions.
+    async fn until_asked(&self, count: usize) {
+        tokio::time::timeout(Duration::from_secs(5), self.asked_at_least(count))
+            .await
+            .expect("the question was never asked");
+    }
+
+    async fn asked_at_least(&self, count: usize) {
+        while self.asked.load(Ordering::SeqCst) < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn dropped(&self) -> usize {
+        self.dropped.load(Ordering::SeqCst)
+    }
+}
+
+impl Namer for Hanging {
+    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+        Box::pin(async { None })
+    }
+
+    fn side(&self, _input: String, _model: Option<String>) -> Naming {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let held = Dropped(Arc::clone(&self.dropped));
+        Box::pin(async move {
+            let _held = held;
+            std::future::pending::<Option<String>>().await
+        })
+    }
+}
+
+/// Whether `asked` was refused as stopped.
+fn was_stopped(asked: &Result<swarmed_core::SideAnswer, Error>) -> bool {
+    matches!(asked, Err(Error::SideQuestion(why)) if why == "the side question was stopped")
+}
+
+/// A core whose Claude Code never answers a side question, with a session on it.
+async fn hanging(fx: &common::Fixture) -> (Core, Hanging, i64) {
+    let (mut core, _answerer, id) = asking(fx, None).await;
+    let hanging = Hanging::default();
+    core.set_namer(Arc::new(hanging.clone()));
+    (core, hanging, id)
+}
+
+#[tokio::test]
+async fn a_stopped_side_question_says_so_and_whoever_was_asked_is_ended() {
+    let fx = fixture();
+    let (core, hanging, id) = hanging(&fx).await;
+    let asked = core.session_side_question(id, &[], "what?");
+    let stopping = async {
+        hanging.until_asked(1).await;
+        core.session_side_stop(id).expect("stops");
+    };
+    let (asked, ()) = tokio::join!(asked, stopping);
+    assert!(was_stopped(&asked), "{asked:?}");
+    // What was asking went with it, as Claude Code's call is killed.
+    assert_eq!(hanging.dropped(), 1);
+    // Stopping when nothing is being answered is no mistake.
+    core.session_side_stop(id).expect("nothing to stop");
+    core.session_side_stop(9_999).expect("nothing to stop");
+}
+
+#[tokio::test]
+async fn a_side_question_is_stopped_by_a_newer_one_and_goes_with_its_session() {
+    let fx = fixture();
+    let (core, hanging, id) = hanging(&fx).await;
+    // A newer question on the session stops the one before; closing the session stops it.
+    let first = core.session_side_question(id, &[], "first?");
+    let second = async {
+        hanging.until_asked(1).await;
+        core.session_side_question(id, &[], "second?").await
+    };
+    let closing = async {
+        hanging.until_asked(2).await;
+        core.session_close(id, false).expect("closes");
+    };
+    let (first, second, ()) = tokio::join!(first, second, closing);
+    assert!(was_stopped(&first), "{first:?}");
+    assert!(was_stopped(&second), "{second:?}");
+    assert_eq!(hanging.dropped(), 2);
+
+    // Deleting a session stops its question too.
+    let options = SessionOptions::default();
+    let other = core.session_new("demo", "one", &options).expect("creates");
+    let asked = core.session_side_question(other.id, &[], "what?");
+    let deleting = async {
+        hanging.until_asked(3).await;
+        core.session_delete(other.id).expect("deletes");
+    };
+    let (asked, ()) = tokio::join!(asked, deleting);
+    assert!(was_stopped(&asked), "{asked:?}");
+    assert_eq!(hanging.dropped(), 3);
+
+    // And so does removing its task, which a repository's removal goes through.
+    let last = core.session_new("demo", "one", &options).expect("creates");
+    let asked = core.session_side_question(last.id, &[], "what?");
+    let removing = async {
+        hanging.until_asked(4).await;
+        let force = RemoveOptions {
+            force: true,
+            delete_branch: false,
+        };
+        core.task_remove("demo", "one", force, &hooks::discard)
+            .await
+            .expect("removes");
+    };
+    let (asked, ()) = tokio::join!(asked, removing);
+    assert!(was_stopped(&asked), "{asked:?}");
+    assert_eq!(hanging.dropped(), 4);
+}
+
+#[tokio::test]
+async fn a_skill_named_btw_does_not_make_it_sent() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    core.skill_save("btw", "Say what is going on.", "Sum it up.")
+        .expect("saves");
+    let session = core
+        .session_new("demo", "one", &SessionOptions::default())
+        .expect("creates");
+    // Swarmed's own command wins over the skill, sent and queued alike: the window would open
+    // the side chat for it, so nothing else sends it.
+    btw_is_never_sent(&core, session.id);
 }

@@ -245,6 +245,12 @@ fn handling(agent: &str, name: &str) -> Option<Handling> {
     (agent == CLAUDE).then(|| claude_handling(name)).flatten()
 }
 
+/// Whether `name` is one of Swarmed's own commands ([`OWN_COMMANDS`]), which win over a skill
+/// by the same name: the window opens Swarmed's own for it, so nothing else may send it.
+fn is_own(name: &str) -> bool {
+    OWN_COMMANDS.iter().any(|(own, _)| *own == name)
+}
+
 /// What is done with Claude Code's command `name`, by its name or another it goes by.
 fn claude_handling(name: &str) -> Option<Handling> {
     let alias = CLAUDE_ALIASES.iter().find(|(alias, _)| *alias == name);
@@ -503,7 +509,7 @@ impl Core {
             Some(Remote) => AT_ONCE,
             _ => return Ok(()),
         };
-        if self.calls_skill(id, text) {
+        if !is_own(name) && self.calls_skill(id, text) {
             return Ok(());
         }
         Err(Error::TerminalOnly {
@@ -524,8 +530,9 @@ impl Core {
         };
         let how = match handling(&session.agent, name) {
             None | Some(Send) => return Ok(false),
-            // A skill of the user's by a command's name is what they call: it is sent.
-            Some(_) if self.calls_skill(id, text) => return Ok(false),
+            // A skill of the user's by a command's name is what they call: it is sent. Not by
+            // the name of one of Swarmed's own, which the window opens whatever skill there is.
+            Some(_) if !is_own(name) && self.calls_skill(id, text) => return Ok(false),
             Some(Terminal(instead) | Choice(instead)) => {
                 return Err(Error::TerminalOnly {
                     command: name.to_string(),
@@ -857,8 +864,14 @@ mod tests {
             assert_eq!(btws.len(), 1, "{agent}: {listed:?}");
             assert_eq!(btws[0].kind, CommandKind::Choice, "{agent}");
         }
+    }
+
+    #[test]
+    fn swarmeds_own_commands_are_apart_from_claude_codes_and_say_what_to_do() {
         // It is Swarmed's, not Claude Code's: a skill by its name is not taken for one of
         // Claude Code's commands, and no screen of Claude Code's is opened for it.
+        assert!(is_own("btw"));
+        assert!(!is_own("rewind"));
         assert!(!is_claude_command("btw"));
         assert!(!opens_its_screen(CLAUDE, "btw"));
         let names: Vec<&str> = OWN_COMMANDS.iter().map(|(name, _)| *name).collect();

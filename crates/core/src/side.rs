@@ -20,7 +20,17 @@
 //!   and supervision with them.
 //! - **The session's agent, on the session's model**, unless `Settings::side_models` names
 //!   another for that agent: a cheaper one trades understanding for cost. It is not reachable
-//!   through `configure` nor the command line.
+//!   through `configure` nor the command line. A session that leaves its model open runs on
+//!   whatever its agent chose, which for Claude Code may come from the user's own settings, and
+//!   Claude Code's call here reads none of them: so it answers on the model the session's agent
+//!   last said it runs on ([`AgentEvent::Applied`], or its `Init`), and only a session that has
+//!   never run on the agent's default (for Claude Code, the one it comes with).
+//! - **One at a time per session, stopped when nobody waits for it** ([`SideQuestions`]): a new
+//!   question on a session stops the one before, closing the side chat in the window stops one
+//!   still being answered (`Core::session_side_stop`), and so do closing and deleting the
+//!   session, and removing its task or repository. Whoever was asked is ended with it: Claude
+//!   Code's call is killed when it is dropped, any other agent's conversation is ended
+//!   (`asking.rs`). Running work is never hidden, and a side chat closed is gone from sight.
 //! - **Nothing of it is stored in the session, nor published.** It is no `UserMessage` of the
 //!   session, whose agent never hears of it, and the session's events, status and unread flag
 //!   stay as they were. The side chat lives in the front end that asks (the window's store, in
@@ -33,9 +43,12 @@
 //! resumed with `--resume --fork-session`: that would run a second Claude Code on a
 //! conversation whose own may still run, which no lock of Swarmed's (`claim_run`) covers.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 
 use crate::agent::{
     AgentBackend, AgentEvent, Effort, Namer, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec,
@@ -45,7 +58,7 @@ use crate::error::Error;
 use crate::fork::{self, Fork, MAX_CARRIED};
 use crate::sessions::{Session, SessionStatus};
 use crate::watches::tags_escaped;
-use crate::{Core, Result, asking, rewind};
+use crate::{Core, Result, asking, lock, rewind};
 
 /// One question asked on the side about a session, with its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,8 +131,73 @@ fn input(events: &[AgentEvent], under_way: bool, earlier: &[SideTurn], question:
     parts.join("\n\n")
 }
 
+/// The model the session's agent last said it runs on, where it said one: what a session that
+/// leaves its model open runs on.
+fn reported_model(events: &[AgentEvent]) -> Option<String> {
+    events.iter().rev().find_map(|event| match event {
+        AgentEvent::Applied { model, .. } | AgentEvent::Init { model, .. } => {
+            let model = model.trim();
+            (!model.is_empty()).then(|| model.to_string())
+        }
+        _ => None,
+    })
+}
+
 fn refused(why: impl Into<String>) -> Error {
     Error::SideQuestion(why.into())
+}
+
+/// What a side question that was stopped before its answer came says.
+const STOPPED: &str = "the side question was stopped";
+
+/// The side questions this process is waiting on an answer to, at most one per session, each
+/// by the number it was asked under, so that one that ends never takes a newer one's place
+/// away. Dropping a question's sender stops it.
+#[derive(Debug, Default)]
+pub(crate) struct SideQuestions {
+    asked: Mutex<HashMap<i64, (u64, oneshot::Sender<()>)>>,
+    next: AtomicU64,
+}
+
+impl SideQuestions {
+    /// Notes a question about session `id`, in place of one asked before, which is stopped.
+    fn begin(&self, id: i64) -> Asked<'_> {
+        let number = self.next.fetch_add(1, Ordering::Relaxed);
+        let (stop, stopped) = oneshot::channel();
+        lock(&self.asked).insert(id, (number, stop));
+        Asked {
+            questions: self,
+            id,
+            number,
+            stopped,
+        }
+    }
+
+    /// Stops the question about session `id` being answered, if one is.
+    pub(crate) fn stop(&self, id: i64) {
+        lock(&self.asked).remove(&id);
+    }
+}
+
+/// A question being answered, noted in [`SideQuestions`] until it is dropped.
+struct Asked<'a> {
+    questions: &'a SideQuestions,
+    id: i64,
+    number: u64,
+    /// Ends once the question is stopped: its sender is gone.
+    stopped: oneshot::Receiver<()>,
+}
+
+impl Drop for Asked<'_> {
+    fn drop(&mut self) {
+        let mut asked = lock(&self.questions.asked);
+        if asked
+            .get(&self.id)
+            .is_some_and(|(number, _)| *number == self.number)
+        {
+            asked.remove(&self.id);
+        }
+    }
 }
 
 /// Why no answer came back, each way that happens: the agent failed, as one not signed in
@@ -162,7 +240,9 @@ impl Core {
     /// The agent is held to words, in no worktree, on the model `Settings::side_models` names
     /// for it or else the session's. Nothing is recorded or published: the session's events,
     /// status and unread flag stay as they were. Refused for an empty question, an interactive
-    /// helper, an agent that is not set up, and when no answer comes back.
+    /// helper, an agent that is not set up, and when no answer comes back; refused as stopped
+    /// when [`Core::session_side_stop`] stops it, a newer question about the session is asked,
+    /// or the session goes (closed, deleted, or its task or repository removed).
     pub async fn session_side_question(
         &self,
         id: i64,
@@ -174,23 +254,44 @@ impl Core {
             return Err(Error::EmptyMessage);
         }
         let session = self.side_of(id)?;
-        let model = self.side_model(&session)?;
+        let events = self.session_events(id)?;
+        let model = self.side_model(&session, &events)?;
         let asker = self.side_asker(&session.agent, model.clone())?;
         let under_way = matches!(
             session.status,
             SessionStatus::Working | SessionStatus::Waiting
         );
-        let input = input(&self.session_events(id)?, under_way, earlier, question);
-        let answer = asker.answer(input).await.ok_or_else(none_came_back)?;
+        let input = input(&events, under_way, earlier, question);
+        let answer = self.side_answered(id, asker, input).await?;
+        Ok(SideAnswer {
+            answer,
+            agent: session.agent,
+            model,
+        })
+    }
+
+    /// Stops the side question about session `id` that is being answered, if one is: it is
+    /// refused as stopped, and whoever was asked is ended. Stopping none is no mistake.
+    pub fn session_side_stop(&self, id: i64) -> Result<()> {
+        self.side_questions.stop(id);
+        Ok(())
+    }
+
+    /// What `asker` answers to `input` about session `id`, unless the question is stopped
+    /// first: then what was asking is dropped, which ends it.
+    async fn side_answered(&self, id: i64, asker: Asker, input: String) -> Result<String> {
+        // Noted until it ends, however it ends.
+        let mut noted = self.side_questions.begin(id);
+        let answer = tokio::select! {
+            answer = asker.answer(input) => answer,
+            _ = &mut noted.stopped => return Err(refused(STOPPED)),
+        };
+        let answer = answer.ok_or_else(none_came_back)?;
         let answer = answer.trim();
         if answer.is_empty() {
             return Err(none_came_back());
         }
-        Ok(SideAnswer {
-            answer: answer.to_string(),
-            agent: session.agent,
-            model,
-        })
+        Ok(answer.to_string())
     }
 
     /// Keeps a side chat about session `id` as a fork of it: a new session in the same task
@@ -225,14 +326,16 @@ impl Core {
         Ok(session)
     }
 
-    /// The model a side question about `session` is answered on: the one the settings name for
-    /// its agent, or else the session's own, or else what a session on the agent that leaves
-    /// it open runs on, where Swarmed decides that.
-    fn side_model(&self, session: &Session) -> Result<Option<String>> {
+    /// The model a side question about `session`, which says `events`, is answered on: the one
+    /// the settings name for its agent, or else the session's own, or else the one its agent
+    /// last said it runs on, or else what a session on the agent that leaves it open runs on,
+    /// where Swarmed decides that.
+    fn side_model(&self, session: &Session, events: &[AgentEvent]) -> Result<Option<String>> {
         let chosen = self.settings()?.side_models.remove(&session.agent);
         let own = || session.model.clone();
+        let reported = || reported_model(events);
         let open = || self.agents_now().default_model(&session.agent);
-        Ok(chosen.or_else(own).or_else(open))
+        Ok(chosen.or_else(own).or_else(reported).or_else(open))
     }
 
     /// Who answers a side question for a session on `agent`: Claude Code through the namer,
@@ -378,6 +481,64 @@ mod tests {
         assert!(said.contains("the end\n</conversation>"));
         assert!(said.contains("the last answer\n</side_chat>"));
         assert!(said.chars().count() < MAX_CARRIED + MAX_SIDE + 200);
+    }
+
+    #[test]
+    fn the_model_a_session_runs_on_is_the_one_its_agent_last_said() {
+        let init = |model: &str| AgentEvent::Init {
+            agent_session_id: "s1".to_string(),
+            model: model.to_string(),
+            permission_mode: "default".to_string(),
+            api_key_source: "none".to_string(),
+            mcp_servers: vec![],
+            skills: 0,
+            slash_commands: vec![],
+            capabilities: vec![],
+        };
+        let applied = |model: &str| AgentEvent::Applied {
+            model: model.to_string(),
+            effort: None,
+        };
+        assert_eq!(reported_model(&[user("hi")]), None);
+        assert_eq!(reported_model(&[init(" ")]), None);
+        let events = [
+            init("claude-sonnet-5-5"),
+            applied("claude-opus-5-5"),
+            user("hi"),
+        ];
+        assert_eq!(reported_model(&events).as_deref(), Some("claude-opus-5-5"));
+        let later = [applied("claude-opus-5-5"), init("claude-haiku-5-5")];
+        assert_eq!(reported_model(&later).as_deref(), Some("claude-haiku-5-5"));
+    }
+
+    #[test]
+    fn a_question_noted_is_stopped_by_a_newer_one_or_a_stop_and_never_unnotes_a_newer_one() {
+        let questions = SideQuestions::default();
+        let mut first = questions.begin(7);
+        let mut second = questions.begin(7);
+        // The newer one stopped the first, and the first going takes nothing of the newer.
+        assert!(matches!(
+            first.stopped.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        ));
+        drop(first);
+        assert!(matches!(
+            second.stopped.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
+        questions.stop(7);
+        assert!(matches!(
+            second.stopped.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        ));
+        drop(second);
+        assert!(lock(&questions.asked).is_empty());
+        // Another session's is its own.
+        let other = questions.begin(8);
+        questions.stop(7);
+        assert_eq!(lock(&questions.asked).len(), 1);
+        drop(other);
+        assert!(lock(&questions.asked).is_empty());
     }
 
     #[test]

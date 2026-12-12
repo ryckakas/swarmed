@@ -307,6 +307,8 @@ pub struct Core {
     repolore_page: Mutex<builtin_mcp::PageSlot>,
     /// The clean-up this process runs, or the last one it ran (`cleanup.rs`).
     cleaning: Mutex<Option<CleanupRun>>,
+    /// The side questions this process waits on an answer to (`side.rs`).
+    side_questions: side::SideQuestions,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -361,6 +363,7 @@ impl Core {
             stylesheet_left_out: std::sync::atomic::AtomicBool::new(false),
             repolore_page: Mutex::default(),
             cleaning: Mutex::default(),
+            side_questions: side::SideQuestions::default(),
         })
     }
 
