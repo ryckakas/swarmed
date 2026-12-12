@@ -670,6 +670,11 @@ export interface Api {
      * with what was said there and then the side questions and answers `side`.
      */
     sessionSideKeep(id: number, side: SideTurn[]): Promise<Session>;
+    /**
+     * Stops the side question asked about session `id`, if one is being answered: its pane was
+     * closed, and nobody waits for the answer. Its call ends refused.
+     */
+    sessionSideStop(id: number): Promise<void>;
     /** Everything the session has said and been told, oldest first. */
     sessionEvents(id: number): Promise<AgentEvent[]>;
     /**

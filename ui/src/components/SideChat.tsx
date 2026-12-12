@@ -1,13 +1,13 @@
 import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { api } from "../api";
-import type { SideTurn } from "../api/types";
 import { writtenHotkey } from "../hotkeys";
 import { agentName } from "../providerIcons";
-import { type SideChat as Chat, sideKeepable, sideLoses } from "../side";
+import { type SideChat as Chat, type SideAnswered, sideKeepable, sideLoses } from "../side";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { CloseIcon, IconButton } from "./IconButton";
 import { Markdown } from "./Markdown";
+import { modelLabel } from "./options";
 import { QuoteButton } from "./QuoteButton";
 import { Spawning } from "./Spawning";
 
@@ -92,7 +92,10 @@ function useNewestInView(scroller: RefObject<HTMLDivElement | null>, chat: Chat 
     }, [newest]);
 }
 
-/** The pane's title, and what it offers: keeping it as a fork, and closing it. */
+/**
+ * The pane's title, and what it offers: keeping it as a fork, once, shown at work while it
+ * keeps, and closing it.
+ */
 function SideHead({ sessionId, chat }: { sessionId: number; chat: Chat }) {
     const keepSide = useStore((state) => state.keepSide);
     const closeSide = useStore((state) => state.closeSide);
@@ -104,9 +107,11 @@ function SideHead({ sessionId, chat }: { sessionId: number; chat: Chat }) {
                 type="button"
                 className="button side-chat-keep"
                 disabled={!keepable}
+                aria-busy={chat.keeping}
                 title="Keep as a fork: a new session that starts with this conversation and then these questions and answers"
                 onClick={() => void keepSide(api, sessionId)}
             >
+                {chat.keeping && <Spawning />}
                 Keep as a fork
             </button>
             <IconButton
@@ -115,7 +120,7 @@ function SideHead({ sessionId, chat }: { sessionId: number; chat: Chat }) {
                         ? `Close: ${LOST_ON_CLOSE}`
                         : `Close the side chat (${writtenHotkey("side-chat")} opens it again)`
                 }
-                onClick={() => closeSide(sessionId)}
+                onClick={() => closeSide(api, sessionId)}
             >
                 <CloseIcon />
             </IconButton>
@@ -123,9 +128,14 @@ function SideHead({ sessionId, chat }: { sessionId: number; chat: Chat }) {
     );
 }
 
-/** A question asked on the side and its answer, which can be quoted from, in part or whole. */
-function AnsweredTurn({ sessionId, turn, at }: { sessionId: number; turn: SideTurn; at: number }) {
+/**
+ * A question asked on the side and its answer, which can be quoted from, in part or whole, and
+ * under it, quietly, who answered: the agent, and the model it answered on.
+ */
+function AnsweredTurn(props: { sessionId: number; turn: SideAnswered; at: number }) {
+    const { sessionId, turn, at } = props;
     const quoteReply = useStore((state) => state.quoteReply);
+    const model = turn.model === null ? "its default model" : modelLabel(turn.model);
     return (
         <li className="side-chat-turn">
             <p className="side-chat-question">{turn.question}</p>
@@ -133,14 +143,19 @@ function AnsweredTurn({ sessionId, turn, at }: { sessionId: number; turn: SideTu
             <div className="side-chat-answer" data-quote-into={sessionId} data-key={`side-${at}`}>
                 <Markdown text={turn.answer} />
             </div>
-            <button
-                type="button"
-                className="button side-chat-quote"
-                title="Quote the whole answer into the session's message, to send it there"
-                onClick={() => quoteReply(sessionId, turn.answer)}
-            >
-                Quote
-            </button>
+            <div className="side-chat-after">
+                <button
+                    type="button"
+                    className="button side-chat-quote"
+                    title="Quote the whole answer into the session's message, to send it there"
+                    onClick={() => quoteReply(sessionId, turn.answer)}
+                >
+                    Quote
+                </button>
+                <span className="side-chat-by">
+                    {agentName(turn.agent)}, {model}
+                </span>
+            </div>
         </li>
     );
 }
@@ -175,12 +190,13 @@ function Pending({ chat, agent }: { chat: Chat; agent: string }) {
 
 /**
  * The box for the next question, its words in the store so they outlast the pane, and what
- * closing would throw away. Enter asks, Shift+Enter starts a new line; one question at a time.
+ * closing would throw away. Enter asks, Shift+Enter starts a new line; one question at a time,
+ * and none while Keep makes the fork, which closes the chat: what is asked then would be lost.
  */
 function SideBox({ sessionId, chat }: { sessionId: number; chat: Chat }) {
     const editSideDraft = useStore((state) => state.editSideDraft);
     const askSide = useStore((state) => state.askSide);
-    const canAsk = chat.asking === null && chat.draft.trim() !== "";
+    const canAsk = chat.asking === null && !chat.keeping && chat.draft.trim() !== "";
     const ask = () => {
         if (canAsk) {
             void askSide(api, sessionId, chat.draft);
@@ -201,6 +217,7 @@ function SideBox({ sessionId, chat }: { sessionId: number; chat: Chat }) {
                         chat.turns.length === 0 ? "Ask on the side" : "Ask a follow-up on the side"
                     }
                     rows={1}
+                    disabled={chat.keeping}
                     value={chat.draft}
                     onChange={(event) => editSideDraft(sessionId, event.target.value)}
                     onKeyDown={onKeyDown}

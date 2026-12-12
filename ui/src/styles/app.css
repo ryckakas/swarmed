@@ -15106,9 +15106,32 @@ kbd {
     overflow-wrap: anywhere;
 }
 
+/* Under an answer: its Quote, and quietly who answered it, cut short where the pane is narrow. */
+.side-chat-after {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
 .side-chat-quote {
-    align-self: flex-start;
     font-size: var(--text-xs);
+}
+
+.side-chat-by {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--faint);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* While it keeps, the agent's cell at work comes before its words. */
+.side-chat-keep {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
 }
 
 /* The answer's room while it comes, held, with the agent at work in it. */

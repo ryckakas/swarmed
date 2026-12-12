@@ -28,6 +28,11 @@ export interface HotkeysNow {
     open: number | null;
     /** Whether that session's agent takes plan mode (`takesPlan`). */
     takesPlan: boolean;
+    /**
+     * Whether that session holds a conversation to ask about on the side: an interactive
+     * helper's terminal is the user's eyes only, and every side question about it is refused.
+     */
+    conversation: boolean;
     /** Whether a pick of an element on a task's page is under way, which the pick key stops. */
     picking: boolean;
     /** The sessions on screen, one per pane, in order. */
@@ -80,6 +85,7 @@ export function readOnce<T>(read: () => T): () => T {
 export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
     const open = readOnce(reads.open);
     const takesPlan = readOnce(reads.takesPlan);
+    const conversation = readOnce(reads.conversation);
     const picking = readOnce(reads.picking);
     const panes = readOnce(reads.panes);
     const previous = readOnce(reads.previous);
@@ -99,6 +105,9 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
         },
         get takesPlan() {
             return takesPlan();
+        },
+        get conversation() {
+            return conversation();
         },
         get picking() {
             return picking();
@@ -165,7 +174,7 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
     highlight: (now) => now.row?.highlightable === true,
     snooze: (now) => now.row?.session === true,
     "toggle-terminal": sessionOpen,
-    "side-chat": sessionOpen,
+    "side-chat": (now) => now.open !== null && now.conversation,
     "toggle-plan": (now) => now.open !== null && now.takesPlan,
     allow: (now) => now.toAllow,
     deny: (now) => now.toDeny,

@@ -326,6 +326,7 @@ export const tauriApi: Api = {
     sessionSideQuestion: (id, earlier, question) =>
         invoke<SideAnswer>("session_side_question", { id, earlier, question }),
     sessionSideKeep: (id, side) => invoke<Session>("session_side_keep", { id, side }),
+    sessionSideStop: (id) => invoke("session_side_stop", { id }),
     sessionNew: (project, task, { agent, role, ...how }) =>
         invoke<Session>("session_new", { project, task, agent, role: role ?? null, how }),
     sessionEvents: (id) => invoke<AgentEvent[]>("session_events", { id }),

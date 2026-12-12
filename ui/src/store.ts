@@ -98,8 +98,10 @@ import {
     sideAsked,
     sideDrafted,
     sideKeepable,
+    sideKeeping,
     sideOpened,
     sideRefused,
+    sideTurnsSaid,
 } from "./side";
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
@@ -222,11 +224,15 @@ interface State {
     askSide(api: Api, sessionId: number, question: string): Promise<void>;
     /**
      * Keeps session `sessionId`'s side chat as a fork, as Fork does with the conversation and
-     * the side chat after it, opens the fork, and closes the side chat.
+     * the side chat after it, opens the fork, and closes the side chat. Once: pressed again while
+     * it keeps, it makes no second fork.
      */
     keepSide(api: Api, sessionId: number): Promise<void>;
-    /** Closes session `sessionId`'s side chat, throwing away what it holds. */
-    closeSide(sessionId: number): void;
+    /**
+     * Closes session `sessionId`'s side chat, throwing away what it holds, and stops the question
+     * it asks, if any: work nobody sees any more does not run on.
+     */
+    closeSide(api: Api, sessionId: number): void;
     /**
      * What apps shown in each session's conversation left for the agent, to go with the user's
      * next message there (`ui/update-model-context`). In memory only, and forgotten with the
@@ -1937,29 +1943,37 @@ async function sideAsk(api: Api, sessionId: number, question: string) {
     const taken = (change: (chats: SideChats) => SideChats) =>
         useStore.setState((state) => ({ sideChats: change(state.sideChats) }));
     try {
-        const said = await api.sessionSideQuestion(sessionId, turns, question.trim());
-        taken((chats) => sideAnswered(chats, sessionId, opened, said.answer));
+        const earlier = sideTurnsSaid(turns);
+        const said = await api.sessionSideQuestion(sessionId, earlier, question.trim());
+        taken((chats) => sideAnswered(chats, sessionId, opened, said));
     } catch (error) {
         taken((chats) => sideRefused(chats, sessionId, opened, problemOf(error)));
     }
 }
 
-/** Keeps session `sessionId`'s side chat as a fork and opens it (`keepSide`). */
+/** Keeps session `sessionId`'s side chat as a fork and opens it, once (`keepSide`). */
 async function sideKeep(api: Api, sessionId: number) {
     const { sideChats, refresh, open, closeSide, report } = useStore.getState();
     const chat = sideChats[sessionId];
     if (!(chat && sideKeepable(chat))) {
         return;
     }
+    const { opened } = chat;
+    const keeping = (now: boolean) =>
+        useStore.setState((state) => ({
+            sideChats: sideKeeping(state.sideChats, sessionId, opened, now),
+        }));
+    keeping(true);
     try {
-        const fork = await api.sessionSideKeep(sessionId, chat.turns);
+        const fork = await api.sessionSideKeep(sessionId, sideTurnsSaid(chat.turns));
         await refresh(api);
         await open(api, fork.id);
         // Only the chat that was kept: one opened again meanwhile is not the user's to lose.
-        if (useStore.getState().sideChats[sessionId]?.opened === chat.opened) {
-            closeSide(sessionId);
+        if (useStore.getState().sideChats[sessionId]?.opened === opened) {
+            closeSide(api, sessionId);
         }
     } catch (error) {
+        keeping(false);
         report(error);
     }
 }
@@ -2237,8 +2251,13 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ sideChats: sideDrafted(state.sideChats, sessionId, draft) })),
     askSide: (api, sessionId, question) => sideAsk(api, sessionId, question),
     keepSide: (api, sessionId) => sideKeep(api, sessionId),
-    closeSide: (sessionId) =>
-        set((state) => ({ sideChats: without(state.sideChats, [sessionId]) })),
+    closeSide: (api, sessionId) => {
+        const asking = get().sideChats[sessionId]?.asking != null;
+        set((state) => ({ sideChats: without(state.sideChats, [sessionId]) }));
+        if (asking) {
+            api.sessionSideStop(sessionId).catch(get().report);
+        }
+    },
     appContexts: {},
     keepAppContext: (sessionId, toolUseId, context) =>
         set((state) => ({

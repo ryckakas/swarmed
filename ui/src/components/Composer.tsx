@@ -202,7 +202,7 @@ export function Composer({ session }: { session: Session }) {
                 putAppContextsBack(id, contexts);
             });
     };
-    const send = useSendOrChoose(id, draft, commands, sendMessage);
+    const send = useSendOrChoose(session, draft, commands, sendMessage);
     const stop = () => void api.sessionInterrupt(id).catch(report);
     // A one-off of what is typed, into this session, at a time to choose.
     const later = text.trim() === "" ? undefined : () => askToSchedule(sendLaterAsk(id, text));
@@ -432,37 +432,53 @@ function useRecall(id: number, spawned: boolean, now: Draft) {
  * `send`, unless the box holds a command the window opens a choice for. `/btw` opens the side
  * chat, asking at once what follows it, and the box keeps its files and images, which a side
  * question does not take. `/rewind` alone asks how far to take the session back, and the box
- * is emptied. Nothing of either is sent.
+ * is emptied. Nothing of either is sent, but for `/btw` in an interactive helper's.
  */
 function useSendOrChoose(
-    id: number,
+    session: Session,
     draft: Draft,
     commands: SlashCommand[],
     send: (now?: boolean) => void,
 ): (now?: boolean) => void {
+    const { id, interactive } = session;
     const editDraft = useStore((state) => state.editDraft);
     const askToRewind = useStore((state) => state.askToRewind);
-    const openSide = useStore((state) => state.openSide);
-    const askSide = useStore((state) => state.askSide);
+    const askOnTheSide = useAskOnTheSide(id);
     return (now = false) => {
         // What was pasted large or quoted is asked in full, as a message would send it.
         const side = sideQuestionOf(expandTokens(draft.text));
-        if (side !== null) {
-            forgetTokens(draft.text);
-            editDraft(id, { text: "" });
-            openSide(id);
-            if (side !== "") {
-                void askSide(api, id, side);
-            }
-            focusSide(id);
+        if (side !== null && !interactive) {
+            askOnTheSide(draft.text, side);
             return;
         }
-        if (!boxOpensChoice(draft, commands)) {
+        // An interactive helper's terminal has no conversation to ask about: `/btw` goes to
+        // the core as typed, which refuses it and says why, and opens no other choice.
+        if (side !== null || !boxOpensChoice(draft, commands)) {
             send(now);
             return;
         }
         editDraft(id, NO_DRAFT);
         askToRewind({ sessionId: id, message: null });
+    };
+}
+
+/**
+ * Opens session `id`'s side chat from its message box, which held `typed`: the box's words go,
+ * its files and images stay, `question` is asked at once if it has words, and the side chat's
+ * box takes the keyboard.
+ */
+function useAskOnTheSide(id: number) {
+    const editDraft = useStore((state) => state.editDraft);
+    const openSide = useStore((state) => state.openSide);
+    const askSide = useStore((state) => state.askSide);
+    return (typed: string, question: string) => {
+        forgetTokens(typed);
+        editDraft(id, { text: "" });
+        openSide(id);
+        if (question !== "") {
+            void askSide(api, id, question);
+        }
+        focusSide(id);
     };
 }
 

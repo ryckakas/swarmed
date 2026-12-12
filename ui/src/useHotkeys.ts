@@ -268,6 +268,7 @@ function readings(): Readings {
             const shown = open();
             return shown !== null && takesPlan(shown.session.agent);
         },
+        conversation: () => open()?.session.interactive === false,
         picking: () => useStore.getState().picking !== null,
         panes: () => useStore.getState().panes,
         previous: () => stepTarget(-1),

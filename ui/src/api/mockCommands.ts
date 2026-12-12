@@ -33,7 +33,7 @@ export const MOCK_COMMANDS: SlashCommand[] = [
     {
         name: "btw",
         kind: "choice",
-        note: "Asked on the side with /btw in the window's message box, or with `swarmed session btw`.",
+        note: "A side question is asked with /btw in the window's message box, or with `swarmed session btw`.",
     },
 ];
 

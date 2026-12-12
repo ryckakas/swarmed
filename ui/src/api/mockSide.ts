@@ -85,8 +85,29 @@ function asSaid(side: SideTurn[]): AgentEvent[] {
     ]);
 }
 
-/** Side questions about the sample sessions, as the core answers and keeps them. */
-export function sideApi(host: SideHost): Pick<Api, "sessionSideQuestion" | "sessionSideKeep"> {
+/** What stops each side question being answered now, by its session, as the core's stop does. */
+type Stops = Map<number, () => void>;
+
+/** Waits as long as the sample takes to answer, unless the question is stopped first. */
+function answerTime(stops: Stops, id: number): Promise<void> {
+    return new Promise((done, fail) => {
+        const timer = setTimeout(() => {
+            stops.delete(id);
+            done();
+        }, SIDE_ANSWERED);
+        stops.set(id, () => {
+            clearTimeout(timer);
+            stops.delete(id);
+            fail(new Error("the side question was stopped"));
+        });
+    });
+}
+
+/** Side questions about the sample sessions, as the core answers, stops and keeps them. */
+export function sideApi(
+    host: SideHost,
+): Pick<Api, "sessionSideQuestion" | "sessionSideKeep" | "sessionSideStop"> {
+    const stops: Stops = new Map();
     return {
         sessionSideQuestion: async (id, earlier, question) => {
             const session = sessionOf(host, id);
@@ -94,7 +115,7 @@ export function sideApi(host: SideHost): Pick<Api, "sessionSideQuestion" | "sess
             if (refused !== null) {
                 throw new Error(refused);
             }
-            await new Promise((done) => setTimeout(done, SIDE_ANSWERED));
+            await answerTime(stops, id);
             if (question.includes("fail")) {
                 throw new Error(
                     "the side question had no answer: the agent ended without one. Ask again, or on another model in Settings → Agents",
@@ -114,5 +135,7 @@ export function sideApi(host: SideHost): Pick<Api, "sessionSideQuestion" | "sess
             }
             return host.fork(id, asSaid(side));
         },
+        // Nothing being answered, nothing is stopped.
+        sessionSideStop: async (id) => stops.get(id)?.(),
     };
 }
