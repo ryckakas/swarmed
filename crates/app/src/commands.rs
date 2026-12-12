@@ -23,16 +23,16 @@ use swarmed_core::{
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
     BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
-    FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue,
-    IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
-    MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
-    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
-    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
-    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
-    Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill,
-    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
-    TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch,
-    hooks,
+    ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem,
+    GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput,
+    McpServerView, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule,
+    NewTaskOptions, NewWatch, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
+    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
+    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
+    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn,
+    Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -1697,6 +1697,20 @@ pub(crate) fn session_images_keep(
 #[tauri::command(async)]
 pub(crate) fn session_image(core: CoreState<'_>, id: i64, path: PathBuf) -> Command<String> {
     Ok(core.session_image(id, &path)?)
+}
+
+/// Writes a session's conversation as a Markdown or HTML file to the path the save dialog
+/// chose: only a whole path ending as the format's files do. Off the main thread: it reads the
+/// whole conversation, and the images it carries.
+#[tauri::command(async)]
+pub(crate) fn session_export(
+    core: CoreState<'_>,
+    id: i64,
+    format: ExportFormat,
+    parts: ExportParts,
+    path: PathBuf,
+) -> Command<()> {
+    Ok(core.session_export_to(id, format, parts, &path)?)
 }
 
 /// Opens an image pasted into a session in the system's viewer.

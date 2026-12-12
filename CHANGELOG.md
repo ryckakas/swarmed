@@ -25,6 +25,11 @@ notice adds its line under Unreleased.
   the first time you dictate. Turn it off, or choose its language, in Settings; agents can do
   neither.
 
+- **Export a conversation as a file.** **Export…** in a session's header saves what was said as
+  Markdown or as one HTML file that runs and loads nothing, to keep or hand on. Thinking, tool
+  calls, tool results, terminal output and pasted images go in only if you tick them; what a
+  rewind took back never does. `swarmed session export` prints it from the command line.
+
 ### Changed
 
 - **macOS 13 (Ventura) or later.** Voice input's recogniser needs it. 0.4.27 is the last version

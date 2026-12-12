@@ -152,6 +152,12 @@ fn number_of(name: &str) -> Option<u64> {
     rest.split_once('.')?.0.parse().ok()
 }
 
+/// Whether `name` is a pasted image's file name, `pasted-3.png`: not that of an image a tool
+/// returned, which is kept in the same folder (`returned.rs`).
+pub(crate) fn is_pasted_name(name: &str) -> bool {
+    number_of(name).is_some()
+}
+
 /// The number after the highest one in `folder`, so that no image takes another's name.
 fn next_number(folder: &Path) -> Result<u64> {
     let mut highest = 0;

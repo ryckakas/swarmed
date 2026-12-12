@@ -22,6 +22,7 @@ dictation = ["dep:speech"]
 base64 = { workspace = true }
 jiff = { workspace = true }
 pty-process = { workspace = true }
+pulldown-cmark = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_ignored = { workspace = true }

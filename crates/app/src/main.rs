@@ -308,7 +308,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::config_problems,
         commands::set_settings, commands::branch_example, commands::custom_layout, commands::custom_layout_save, commands::stylesheet, commands::stylesheet_save, commands::stylesheet_accept, commands::stylesheet_open, commands::stylesheet_left_out, commands::terminal_config, commands::terminal_config_save, commands::session_new, commands::session_events, commands::session_reachable, commands::project_reachable, commands::project_github_items, commands::project_github_read,
         commands::session_send, commands::session_images_keep, commands::session_image,
-        commands::session_image_open, commands::attachments_root,
+        commands::session_image_open, commands::attachments_root, commands::session_export,
         commands::session_mark_read, commands::session_queue,
         commands::session_enqueue, commands::session_queue_edit, commands::session_queue_hold,
         commands::session_queue_let_go, commands::session_send_queued,
@@ -416,8 +416,9 @@ fn main() {
     let terminals = core.subscribe_terminals();
     let claude_terminals = core.subscribe_claude_terminals();
     let browsers = core.subscribe_browsers();
-    // The dialog plugin is the native folder picker, for adding a repository; the updater
-    // fetches and checks new versions (`update.rs`).
+    // The dialog plugin is the native folder picker, for adding a repository, and the save
+    // dialog, for where an exported conversation goes; the updater fetches and checks new
+    // versions (`update.rs`).
     let plugins = Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build());

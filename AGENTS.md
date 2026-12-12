@@ -207,7 +207,9 @@ into one feature's details has them moved to that module.
   (`helpers.rs`), what a background command printed (`background.rs`), what a background
   action printed (`action_runs.rs`), an image a tool returned (`returned.rs`), what dictation
   hears (`dictation.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
-  logged, or handed to an agent, another session, a fork, the cloud or search.
+  logged, or handed to an agent, another session, a fork, the cloud or search. An export of a
+  conversation (`export.rs`) leaves them out too, and has the terminal output that went to the
+  agent and pasted images only if asked.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the

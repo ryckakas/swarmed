@@ -39,6 +39,7 @@ mod effort;
 mod elsewhere;
 mod environments;
 mod error;
+mod export;
 mod files;
 mod find;
 mod following;
@@ -164,6 +165,7 @@ pub use dictation::{
 pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};
 pub use error::{Error, Result};
+pub use export::{ExportFormat, ExportParts};
 pub use files::{FileEntry, FileListing};
 pub use find::{Found, FoundKind};
 pub use following::{

@@ -26,6 +26,7 @@ import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
+import { ExportButton } from "./ExportDialog";
 import { HelperView } from "./HelperView";
 import {
     ArtifactIcon,
@@ -258,13 +259,19 @@ function SessionView({
                         <ProviderMark icon={iconForAgent(session.agent)} />
                         {agentName(session.agent)}
                     </p>
-                    {/* What can be changed about it, apart from what it is: folded away in a
-                        small pane, where the conversation needs the room more. */}
+                    {/* What can be changed about it, apart from what it is, and saving it as a
+                        file: folded away in a small pane, where the conversation needs the room
+                        more. */}
                     <span className="session-meta-changes">
                         <span className="session-meta-rule" aria-hidden="true" />
                         <SessionRole session={session} />
                         <WorksForPicker session={session} />
-                        {!session.interactive && <CloneTo session={session} />}
+                        {!session.interactive && (
+                            <>
+                                <CloneTo session={session} />
+                                <ExportButton session={session} />
+                            </>
+                        )}
                     </span>
                 </div>
                 <WorkingWith session={session} />

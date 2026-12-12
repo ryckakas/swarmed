@@ -31,6 +31,8 @@ import type {
     DictationEvent,
     Environment,
     EnvironmentChoice,
+    ExportFormat,
+    ExportParts,
     FileChange,
     FileDiff,
     FileListing,
@@ -275,6 +277,11 @@ export interface Api {
     onFilesDropped(listener: (files: string[]) => void): Promise<Unsubscribe>;
     /** Lets the user choose a folder; `null` if they cancelled. */
     pickFolder(): Promise<string | null>;
+    /**
+     * Lets the user choose where to save a file of `format`, offering `name` as its name; the
+     * path chosen, or `null` if they cancelled.
+     */
+    pickSavePath(name: string, format: ExportFormat): Promise<string | null>;
     /** Registers the git repository containing `path`. */
     projectAdd(path: string): Promise<Project>;
     /**
@@ -743,6 +750,17 @@ export interface Api {
     sessionImageOpen(id: number, path: string): Promise<void>;
     /** The folder that holds every session's pasted images, a folder named by its id each. */
     attachmentsRoot(): Promise<string>;
+    /**
+     * Writes session `id`'s conversation as it counts now (what a rewind took back is left out)
+     * to `path`, as a Markdown file or one self-contained HTML page, with what was said and the
+     * `parts` asked for. Rejects a path that is not absolute or does not end as `format` does.
+     */
+    sessionExport(
+        id: number,
+        format: ExportFormat,
+        parts: ExportParts,
+        path: string,
+    ): Promise<void>;
     /**
      * Tells a waiting message to the agent now, in the middle of its turn, without stopping
      * it: only for an agent that `hears_mid_turn`.

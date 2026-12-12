@@ -468,6 +468,47 @@ fn the_ui_can_paste_an_image_into_a_message_and_show_it_again() {
 }
 
 #[test]
+fn the_ui_can_export_a_conversation_to_the_path_the_save_dialog_chose() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    app.ok(
+        "task_new",
+        json!({ "project": "demo", "name": "one", "branch": null }),
+    );
+    let session = app.ok(
+        "session_new",
+        json!({ "project": "demo", "task": "one", "agent": null, "how": { "model": null, "supervision": "ask", "effort": null } }),
+    );
+    let id = &session["id"];
+    app.ok("session_send", json!({ "id": id, "text": "hello there" }));
+    app.wait_for_event(id, "turn_done");
+    let parts = json!({ "thinking": false, "tools": true, "results": false, "terminal": false, "images": false });
+    let path = app.data_dir().join("conversation.md");
+    let saved = app.ok(
+        "session_export",
+        json!({ "id": id, "format": "markdown", "parts": parts, "path": path }),
+    );
+    assert_eq!(saved, Value::Null);
+    let written = std::fs::read_to_string(&path).expect("written");
+    assert!(written.starts_with("# hello there\n"), "{written}");
+    assert!(written.contains("### User\n\nhello there\n"), "{written}");
+    // Only a whole path ending as the format's files do is written to.
+    let text = app.data_dir().join("conversation.txt");
+    let refused = app.invoke(
+        "session_export",
+        json!({ "id": id, "format": "markdown", "parts": parts, "path": text }),
+    );
+    assert_eq!(
+        refused,
+        Err(json!(format!(
+            "an export goes to a whole path ending in .md or .markdown, not {}",
+            text.display()
+        )))
+    );
+    assert!(!text.exists());
+}
+
+#[test]
 fn the_ui_can_show_the_image_a_tool_returned_from_the_path_on_its_result() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
@@ -3693,7 +3734,8 @@ fn the_one_capability_is_the_app_windows_and_names_no_page_from_elsewhere() {
         json!([
             "core:default",
             "core:window:allow-start-dragging",
-            "dialog:allow-open"
+            "dialog:allow-open",
+            "dialog:allow-save"
         ])
     );
     // No address beyond the app's own, no other webview, no other platform's rules.
