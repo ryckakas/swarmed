@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Draft } from "../sending";
 import type { Api } from "./client";
 import type {
@@ -30,6 +30,7 @@ import type {
     Costs,
     Descendant,
     Environment,
+    ExportFormat,
     FileChange,
     FileDiff,
     Found,
@@ -82,6 +83,12 @@ import type {
     Watch,
     WindowClosed,
 } from "./types";
+
+/** What the save dialog offers to save an export as, by its format: the ending the core takes. */
+const SAVE_FILTERS: Record<ExportFormat, { name: string; extensions: string[] }> = {
+    markdown: { name: "Markdown", extensions: ["md"] },
+    html: { name: "HTML", extensions: ["html"] },
+};
 
 /** The real app: commands and events of the Tauri shell in crates/app. */
 /** What a message points at besides its words, as the core's commands take it: none for each left out. */
@@ -161,6 +168,12 @@ export const tauriApi: Api = {
             }
         }),
     pickFolder: () => open({ directory: true, multiple: false, title: "Add a repository" }),
+    pickSavePath: (name, format) =>
+        save({
+            title: "Export the conversation",
+            defaultPath: name,
+            filters: [SAVE_FILTERS[format]],
+        }),
     projectAdd: (path) => invoke<Project>("project_add", { path, name: null }),
     projectRemove: (name, force) => invoke("project_remove", { name, force }),
     projectMove: (project, by) => invoke<void>("project_move", { project, by }),
@@ -342,6 +355,8 @@ export const tauriApi: Api = {
     sessionImage: (id, path) => invoke<string>("session_image", { id, path }),
     sessionImageOpen: (id, path) => invoke<void>("session_image_open", { id, path }),
     attachmentsRoot: () => invoke<string>("attachments_root"),
+    sessionExport: (id, format, parts, path) =>
+        invoke<void>("session_export", { id, format, parts, path }),
     sessionTellNow: (id, message) => invoke<void>("session_tell_now", { id, message }),
     sessionMessageNow: (id, text, files, sessions, github, elements) =>
         invoke("session_message_now", {

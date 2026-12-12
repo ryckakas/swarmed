@@ -11798,6 +11798,61 @@ button.issue-task:focus-visible {
     gap: 4px;
 }
 
+/*
+ * Exporting a conversation (`ExportDialog.tsx`): the format, then what goes in, each choice on a
+ * row of its own with what it means under it.
+ */
+.export-form {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.export-choices {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.export-choices legend {
+    margin-bottom: var(--space-1);
+    padding: 0;
+    font-weight: 600;
+}
+
+.export-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+.export-choice input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--focus);
+}
+
+.export-choice-said {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.export-choice .settings-hint {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.export-note {
+    margin: var(--space-4) 0 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
 .review-send-list h3 {
     margin: 0 0 var(--space-1);
     font-size: var(--text-sm);
