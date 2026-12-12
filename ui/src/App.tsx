@@ -7,6 +7,7 @@ import { BrowserColumn, useBrowserAsked } from "./components/BrowserPane";
 import { CloseSessionDialog } from "./components/CloseSessionDialog";
 import { CloudDialog } from "./components/CloudDialog";
 import { CloudDiffDialog } from "./components/CloudDiffDialog";
+import { CommandPaletteDialog } from "./components/CommandPaletteDialog";
 import { CompareDialog } from "./components/CompareDialog";
 import { EnvironmentsDialog } from "./components/EnvironmentsDialog";
 import { InboxDialog } from "./components/InboxDialog";
@@ -101,6 +102,7 @@ export function App() {
             <CompareDialog />
             <CloudDiffDialog />
             <SearchDialog />
+            <CommandPaletteDialog />
             <NoteDialog />
             <SnoozeDialog />
             <SchedulesDialog />

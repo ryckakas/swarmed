@@ -17,6 +17,14 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Go anywhere, run anything: ⌘K.** A box that goes to any repository, task or session by
+  typing part of its name, a branch its worktree was on, or its pull request or issue number,
+  closed sessions and put-away tasks included, and runs any shortcut, action, saved prompt or
+  setting. It offers only what would do something now; a saved prompt goes into the message box
+  without being sent. With nothing typed it lists the sessions you opened last, and its last row
+  searches what was said for the words typed. `swarmed find` finds the same places from the
+  command line, one line each.
+
 - **Failed checks and reviews go to the agent by itself.** Turn on Send failures and reviews in
   Settings, under Pull requests, and a task's failed checks with their logs and what they
   reported, a conflict with its base, and new reviews and comments from people with write access
