@@ -31,6 +31,8 @@ describe("matchHotkey", () => {
         expect(matchHotkey(press("L", ["cmd", "shift"]))).toBe("quote");
         expect(matchHotkey(press("ArrowRight", ["cmd", "alt"]))).toBe("guide-next");
         expect(matchHotkey(press("ArrowLeft", ["cmd", "alt"]))).toBe("guide-back");
+        expect(matchHotkey(press("k", ["cmd"]))).toBe("palette");
+        expect(matchHotkey(press("K", ["cmd"]))).toBe("palette");
         // Plain arrows stay with the sidebar, which moves the focus between its rows.
         expect(matchHotkey(press("ArrowUp"))).toBeNull();
     });
@@ -74,6 +76,14 @@ describe("listedHotkeys", () => {
         const nine = listed.find((hotkey) => hotkey.keys === "cmd+1…9");
         expect(nine?.group).toBe("Sessions");
         expect(keyCaps(nine?.keys ?? "")).toEqual(["⌘", "1…9"]);
+    });
+
+    it("lists the palette right after the search, as ⌘K", () => {
+        const ids = HOTKEYS.map((hotkey) => hotkey.id);
+        expect(ids.indexOf("palette")).toBe(ids.indexOf("search") + 1);
+        const palette = listedHotkeys().find((hotkey) => hotkey.keys === "cmd+k");
+        expect(palette?.group).toBe("Sessions");
+        expect(keyCaps(palette?.keys ?? "")).toEqual(["⌘", "K"]);
     });
 });
 

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendOrQueue } from "./actions";
+import { pressAction, sendOrQueue } from "./actions";
 import { api } from "./api";
 import { sampleProjects } from "./api/mock";
-import type { AgentEvent } from "./api/types";
+import type { Action, AgentEvent } from "./api/types";
 import { filesWith, NOTHING_ATTACHED } from "./sending";
 import { useStore } from "./store";
 import { PLAN_TOOL } from "./transcript";
@@ -160,5 +160,52 @@ describe("sending plan feedback", () => {
             sendOrQueue(3, "feedback", NOTHING_ATTACHED, false, false, revision),
         ).rejects.toThrow("handover failed");
         expect(useStore.getState().planRevisions[3]).toBeUndefined();
+    });
+});
+
+describe("pressing an action", () => {
+    const action = (change: Partial<Action>): Action => ({
+        name: "Review",
+        icon: "",
+        prompt: "",
+        command: "",
+        background: false,
+        of_project: false,
+        ...change,
+    });
+    /** Lets what pressing started go as far as it goes by itself. */
+    const settled = () => new Promise((done) => setTimeout(done, 0));
+
+    it("sends a prompt, which waits its turn behind the request open", async () => {
+        pressAction(3, action({ prompt: "Review the diff" }));
+        await settled();
+        expect(vi.mocked(api.sessionEnqueue).mock.calls[0]?.slice(0, 2)).toEqual([
+            3,
+            "Review the diff",
+        ]);
+        expect(api.sessionSend).not.toHaveBeenCalled();
+    });
+
+    it("says a prompt that could not be handed over", async () => {
+        useStore.setState({ problem: null });
+        vi.mocked(api.sessionEnqueue).mockRejectedValueOnce(new Error("offline"));
+        pressAction(3, action({ prompt: "Review the diff" }));
+        await settled();
+        expect(useStore.getState().problem).toBe("Error: offline");
+    });
+
+    it("types a command into the session's terminal", () => {
+        const typed = vi.spyOn(useStore.getState(), "runInTerminal").mockImplementation(() => {});
+        pressAction(3, action({ command: "make test" }));
+        expect(typed).toHaveBeenCalledExactlyOnceWith(3, "make test");
+    });
+
+    it("starts a background command out of sight", () => {
+        const started = vi.spyOn(useStore.getState(), "startAction").mockResolvedValue();
+        const typed = vi.spyOn(useStore.getState(), "runInTerminal").mockImplementation(() => {});
+        const watch = action({ command: "make watch", background: true });
+        pressAction(3, watch);
+        expect(started).toHaveBeenCalledExactlyOnceWith(api, 3, watch);
+        expect(typed).not.toHaveBeenCalled();
     });
 });

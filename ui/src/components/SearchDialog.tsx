@@ -59,7 +59,10 @@ export function SearchDialog() {
     const openSession = useStore((state) => state.open);
     const refresh = useStore((state) => state.refresh);
     const report = useStore((state) => state.report);
-    const [query, setQuery] = useState("");
+    // In the store, so that it lasts while the dialog is closed, and the palette can open the
+    // search with words of its own (`showSearch`).
+    const query = useStore((state) => state.searchWords);
+    const setQuery = useStore((state) => state.setSearchWords);
     const hits = useSearch(open ? query : "");
 
     if (!open) {

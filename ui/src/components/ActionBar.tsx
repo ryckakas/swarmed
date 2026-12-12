@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
-import { actionLabel, actionTooltip, isStarting, pressed, splitActions } from "../actionbar";
-import { sendOrQueue } from "../actions";
+import { useEffect } from "react";
+import { actionLabel, actionTooltip, isStarting, splitActions } from "../actionbar";
+import { pressAction } from "../actions";
 import { api } from "../api";
 import type { Action } from "../api/types";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { Picker } from "./Picker";
+
+/** No actions: one list, so that a repository with none read yet draws the same each time. */
+const NONE: Action[] = [];
 
 /**
  * The user's own buttons for the session on screen: those kept for every repository and those
@@ -19,17 +22,12 @@ export function ActionBar({ project }: { project: string }) {
     const sessionId = useStore((state) => state.selectedSessionId);
     const changed = useStore((state) => state.actionsChanged);
     const starting = useStore((state) => state.actionsStarting);
-    const [actions, setActions] = useState<Action[]>([]);
+    // Kept in the store, where the palette finds them too as it opens.
+    const actions = useStore((state) => state.actionsOf[project]) ?? NONE;
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: read again when the actions were changed
     useEffect(() => {
-        let current = true;
-        api.actions(project)
-            .then((offered) => current && setActions(offered))
-            .catch(useStore.getState().report);
-        return () => {
-            current = false;
-        };
+        void useStore.getState().readActions(api, project);
     }, [project, changed]);
 
     if (actions.length === 0) {
@@ -37,17 +35,8 @@ export function ActionBar({ project }: { project: string }) {
     }
     const waits = (action: Action) => isStarting(starting, sessionId, action.name);
     const run = (action: Action) => {
-        if (sessionId === null) {
-            return;
-        }
-        const { report, runInTerminal, startAction } = useStore.getState();
-        const how = pressed(action);
-        if (how === "prompt") {
-            sendOrQueue(sessionId, action.prompt).catch(report);
-        } else if (how === "background") {
-            void startAction(api, sessionId, action);
-        } else {
-            runInTerminal(sessionId, action.command);
+        if (sessionId !== null) {
+            pressAction(sessionId, action);
         }
     };
     const [shown, rest] = splitActions(actions);

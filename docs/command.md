@@ -50,6 +50,7 @@ swarmed task pull shop fix-login --resume             # its news to the agent by
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
 swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
+swarmed find shop 142                                 # the task with pull request #142, put away or not
 swarmed task done shop fix-login                      # put away: agents and stack stopped, nothing deleted
 swarmed task done shop api --close-workers            # and close the sessions of other tasks that work for it
 swarmed task undone shop fix-login                    # back with the others
@@ -206,6 +207,7 @@ if it has any ([A role's model and effort](coding-agents.md#a-roles-model-and-ef
 | `watch` | prompts started when something happens on GitHub: `add` one on a repository for failed runs (`--failed-runs`, with `--branch` or `--workflow`), new issues (`--issues`, with `--label`) or new pull requests (`--pulls`, with `--not-mine`), into a session (`--session`), a new session in one of its tasks (`--task TASK`) or a new task each time (`--new-task`), at most `--per-hour` runs an hour (3 unless set, 1 to 20), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with what it looks for, where, its limit, its last look, what it last started and why one is paused; `pause`, `resume` and `remove` one. Only the app looks, with your own `gh`: [Watches](configuration.md#watches) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |
+| `find` | find a repository, task or session by its name or title, a branch its worktree was on, a pull request's number or title, or an issue's number: one line each, put-away tasks and closed sessions marked after the open ones |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |

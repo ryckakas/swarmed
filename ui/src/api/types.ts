@@ -885,6 +885,42 @@ export interface SearchHit {
     matches: number;
 }
 
+/** What kind of place a find found: a repository, a task or a chat, or a session. */
+export type FoundKind = "project" | "task" | "session";
+
+/**
+ * A repository, task or session found by what it is called: its name or title, a branch its
+ * worktree was on, its pull request's number or title, or its issue's number.
+ */
+export interface Found {
+    kind: FoundKind;
+    /** The repository it is, or is in. */
+    project: string;
+    /** Whether that is the home of the chats, not a repository. */
+    chats: boolean;
+    /** The task it is, or is in; `null` for a repository. */
+    task: string | null;
+    /** The session it is; `null` for a repository or a task. */
+    session_id: number | null;
+    /** The session's title, else the task's name, else the repository's name. */
+    title: string;
+    /**
+     * The first of the task's branches, its own then those its worktree was seen on, that a word
+     * stands in, else its own; `null` for a repository or a chat, which has no branch.
+     */
+    branch: string | null;
+    /** The number of the task's pull request, as last read. */
+    pull: number | null;
+    /** Its title. */
+    pull_title: string | null;
+    /** The number of the GitHub issue the task was started for. */
+    issue: number | null;
+    /** Whether the task, or the session's task, is put away. */
+    put_away: boolean;
+    /** Whether the session is closed, and has to be reopened to be gone to. */
+    closed: boolean;
+}
+
 /** What of a task's work has not left its worktree yet. */
 export interface Unpublished {
     /** How many files are changed, added or removed and not committed. */

@@ -126,7 +126,7 @@ function tableKeys(id: HotkeyId): string | null {
  * The keys the new-task screen lists at its foot, from the shortcuts table so they stay true:
  * what sends, named as the style names starting a task ("new brood") or, with no repository, a
  * chat; what starts it later, for a task in a repository only, as a chat is not scheduled; a
- * new line; and search.
+ * new line; search; and the palette, which goes anywhere from here.
  */
 export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
     const listed: [string | null, string][] = [
@@ -137,6 +137,7 @@ export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
         [chat ? null : tableKeys("send-later"), "start later"],
         [localKeys("New line in the message"), "new line"],
         [tableKeys("search"), uncapitalized(words.searchPlaceholder)],
+        [tableKeys("palette"), "go to or run anything"],
     ];
     return listed.flatMap(([keys, does]) =>
         keys === null ? [] : [{ keys: [keyCaps(keys).join("")], does }],

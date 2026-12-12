@@ -5,6 +5,7 @@ import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import type {
     AccountUsage,
+    Action,
     ActionRun,
     AgentEvent,
     CleanupRun,
@@ -2856,5 +2857,175 @@ describe("how sending a task's pull request news by itself stands", () => {
         useStore.getState().forgetTasks([9]);
         expect(useStore.getState().pullFixes).toEqual({ 1: stands(false) });
         expect(useStore.getState().pullResuming).toEqual([]);
+    });
+});
+
+describe("the sessions opened last", () => {
+    beforeEach(() => useStore.setState({ recentSessions: [] }));
+
+    it("puts each session opened first, once, the newest first", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().open(api, 4);
+        await useStore.getState().openBeside(api, 9);
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().recentSessions).toEqual([3, 9, 4]);
+    });
+
+    it("keeps ten at most", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+            await useStore.getState().open(api, id);
+        }
+        expect(useStore.getState().recentSessions).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    });
+
+    it("lets a session go once it is closed, deleted, or its task forgotten", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [1, 2, 3, 4, 9]) {
+            await useStore.getState().open(api, id);
+        }
+        await useStore.getState().close(api, 9, false);
+        expect(useStore.getState().recentSessions).toEqual([4, 3, 2, 1]);
+        await useStore.getState().deleteSession(api, 4);
+        expect(useStore.getState().recentSessions).toEqual([3, 2, 1]);
+        // fix-login-redirect, task 1, holds sessions 1 and 2.
+        useStore.getState().forgetTasks([1]);
+        expect(useStore.getState().recentSessions).toEqual([3]);
+    });
+});
+
+describe("a saved prompt put into the message box on screen", () => {
+    beforeEach(() => useStore.setState({ promptWaiting: null, terminalsOpen: [], drafts: {} }));
+
+    it("waits for the open session's box, which takes its terminal's place, and is taken once", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        useStore.setState({ terminalsOpen: [3, 4] });
+        useStore.getState().putPrompt("Review {{what}}");
+        expect(useStore.getState().promptWaiting).toEqual({ into: 3, text: "Review {{what}}" });
+        expect(useStore.getState().terminalsOpen).toEqual([4]);
+        // Another box leaves it waiting; nothing is sent, and no draft is touched here.
+        expect(useStore.getState().takePrompt("new-task")).toBeNull();
+        expect(useStore.getState().takePrompt(4)).toBeNull();
+        expect(useStore.getState().takePrompt(3)).toBe("Review {{what}}");
+        expect(useStore.getState().takePrompt(3)).toBeNull();
+        expect(useStore.getState().drafts).toEqual({});
+    });
+
+    it("waits for New task's box when no session is on screen", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().startNew("storefront");
+        useStore.getState().putPrompt("Plan it");
+        expect(useStore.getState().takePrompt("new-task")).toBe("Plan it");
+    });
+
+    it("goes nowhere with no box on screen", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().showReviews("storefront");
+        useStore.getState().putPrompt("Plan it");
+        expect(useStore.getState().promptWaiting).toBeNull();
+    });
+
+    it("goes with the session it waits for", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        useStore.getState().putPrompt("Plan it");
+        await useStore.getState().close(api, 3, false);
+        expect(useStore.getState().promptWaiting).toBeNull();
+    });
+});
+
+describe("the search and the palette", () => {
+    beforeEach(() => useStore.setState({ searchOpen: false, searchWords: "", paletteOpen: false }));
+
+    it("keeps the last words searched for, unless the search is opened with others", () => {
+        const { showSearch, setSearchWords } = useStore.getState();
+        setSearchWords("redirect");
+        showSearch(false);
+        showSearch(true);
+        expect(useStore.getState()).toMatchObject({ searchOpen: true, searchWords: "redirect" });
+        showSearch(true, "vat column");
+        expect(useStore.getState()).toMatchObject({ searchOpen: true, searchWords: "vat column" });
+    });
+
+    it("opens and closes the palette", () => {
+        useStore.getState().showPalette(true);
+        expect(useStore.getState().paletteOpen).toBe(true);
+        useStore.getState().showPalette(false);
+        expect(useStore.getState().paletteOpen).toBe(false);
+    });
+});
+
+describe("the actions kept per repository", () => {
+    beforeEach(() => useStore.setState({ actionsOf: {}, problem: null }));
+
+    const action = (name: string): Action => ({
+        name,
+        icon: "",
+        prompt: `Do ${name}.`,
+        command: "",
+        background: false,
+        of_project: false,
+    });
+
+    it("are read into the store by repository, for the action bar and the palette alike", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            actions: async (project) => [action(`${project ?? "none"} one`)],
+        };
+        await useStore.getState().readActions(api, "storefront");
+        await useStore.getState().readActions(api, CHATS);
+        expect(useStore.getState().actionsOf).toEqual({
+            storefront: [action("storefront one")],
+            [CHATS]: [action(`${CHATS} one`)],
+        });
+    });
+
+    it("keep the read asked for last, whichever answers first", async () => {
+        const answers: ((actions: Action[]) => void)[] = [];
+        const api: Api = {
+            ...createMockApi(),
+            actions: () => new Promise((resolve) => answers.push(resolve)),
+        };
+        const first = useStore.getState().readActions(api, "storefront");
+        const second = useStore.getState().readActions(api, "storefront");
+        answers[1]?.([action("new")]);
+        await second;
+        answers[0]?.([action("old")]);
+        await first;
+        expect(useStore.getState().actionsOf.storefront).toEqual([action("new")]);
+    });
+
+    it("say what went wrong, and keep what was read before, or none", async () => {
+        const failing: Api = {
+            ...createMockApi(),
+            actions: async () => {
+                throw new Error("actions.toml: cannot be read");
+            },
+        };
+        await useStore.getState().readActions(failing, "storefront");
+        expect(useStore.getState().actionsOf.storefront).toEqual([]);
+        expect(useStore.getState().problem).toContain("cannot be read");
+        useStore.setState({ actionsOf: { storefront: [action("kept")] } });
+        await useStore.getState().readActions(failing, "storefront");
+        expect(useStore.getState().actionsOf.storefront).toEqual([action("kept")]);
+    });
+
+    it("go with their repository once it is removed", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().readActions(api, "storefront");
+        await useStore.getState().readActions(api, "bonsai-lint");
+        await api.projectRemove("bonsai-lint", false);
+        await useStore.getState().refresh(api);
+        expect(Object.keys(useStore.getState().actionsOf)).toEqual(["storefront"]);
     });
 });

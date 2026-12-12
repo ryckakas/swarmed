@@ -30,6 +30,7 @@ export type HotkeyId =
     | "session-9"
     | "inbox"
     | "search"
+    | "palette"
     | "focus-message"
     | "toggle-terminal"
     | "toggle-plan"
@@ -148,6 +149,12 @@ export const HOTKEYS: Hotkey[] = [
         id: "search",
         keys: "cmd+shift+f",
         label: "Search what was said, in any session",
+        group: "Sessions",
+    },
+    {
+        id: "palette",
+        keys: "cmd+k",
+        label: "Go to a repository, task or session, or run a shortcut, action or prompt",
         group: "Sessions",
     },
     ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(session),

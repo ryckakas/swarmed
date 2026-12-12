@@ -33,6 +33,7 @@ import type {
     FileChange,
     FileDiff,
     FileListing,
+    Found,
     GitHubItem,
     GitHubItems,
     Guide,
@@ -973,9 +974,14 @@ export interface Api {
     sessionSetRole(id: number, role: string | null): Promise<Session>;
     /** Puts a mark on a session; the colour `none` takes it off. */
     sessionMark(id: number, colour: MarkColour | "none", label: string): Promise<Session>;
-    /** A task's closed sessions, the one closed last first. */
     /** The sessions in which `query` was said, closed ones included. */
     sessionsSearch(query: string): Promise<SearchHit[]>;
+    /**
+     * Repositories, tasks and sessions whose name, title, branch, pull request or issue number
+     * hold every word; put-away tasks and closed sessions after open ones.
+     */
+    find(words: string): Promise<Found[]>;
+    /** A task's closed sessions, the one closed last first. */
     sessionsClosed(project: string, task: string): Promise<Session[]>;
     /** Puts a closed session back in the tree, with its conversation as it was. */
     sessionReopen(id: number): Promise<Session>;

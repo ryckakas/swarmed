@@ -380,12 +380,22 @@ function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): v
 /**
  * Choosing a saved prompt from its chip under the box: it goes in as the `/` list puts it there,
  * its first place to fill in selected, with what was typed kept under it (`withChosenPrompt`).
+ * A prompt put in from elsewhere for New task's box (`putPrompt`), as from the palette, goes in
+ * the same way. Never sent.
  */
 function usePromptChoice(prompt: string) {
     const box = useRef<ComposerHandle>(null);
     const templates = useStore((state) => state.templates);
     const choose = (text: string) =>
         box.current?.put(withChosenPrompt(prompt, templates, text), firstPlaceholder(text));
+    const waiting = useStore((state) => state.promptWaiting);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: takes a prompt as one comes, into what is typed then
+    useEffect(() => {
+        const text = waiting === null ? null : useStore.getState().takePrompt("new-task");
+        if (text !== null) {
+            choose(text);
+        }
+    }, [waiting]);
     return { box, templates, choose };
 }
 

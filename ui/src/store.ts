@@ -69,6 +69,7 @@ import {
     withoutSessions,
 } from "./panes";
 import { type PlanRevision, revisionPending, revisionsAfter } from "./pending";
+import { type PromptBox, promptBox } from "./promptBox";
 import { pullNewsHeard } from "./pullFixes";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
@@ -573,6 +574,18 @@ interface State {
     /** The words waiting to be quoted into session `sessionId`'s box, once: `null` if none. */
     takeQuote(sessionId: number): string | null;
     /**
+     * A saved prompt waiting to go into a message box (`promptBox`), once that box is drawn:
+     * after what is typed there, never sent.
+     */
+    promptWaiting: { into: PromptBox; text: string } | null;
+    /**
+     * Puts `text` into the message box on screen (`promptBox`), the focused session's, which
+     * takes its terminal's place, or New task's; nothing when none is on screen.
+     */
+    putPrompt(text: string): void;
+    /** The prompt waiting to go into box `into`, once: `null` if none. */
+    takePrompt(into: PromptBox): string | null;
+    /**
      * A pick under way in the Browser pane: the page of `task` in Chrome's inspect mode, for an
      * element to point session `session`'s agent at. `null` while nothing is picked.
      */
@@ -626,6 +639,18 @@ interface State {
     /** Goes up whenever the user's actions were changed, so what shows them reads them again. */
     actionsChanged: number;
     noteActionsChanged(): void;
+    /**
+     * The actions offered in each repository, by its name, as last read (`readActions`): those
+     * for every repository, then its own. What the action bar shows and the palette lists, so
+     * that the palette has them as it opens. In memory, and forgotten with the repository.
+     */
+    actionsOf: Record<string, Action[]>;
+    /**
+     * Reads the actions offered in repository `project` into `actionsOf`, again whenever
+     * `actionsChanged` goes up for what shows them. Of two reads of one repository, the one
+     * asked for last is kept. What went wrong is said, and leaves what was read before.
+     */
+    readActions(api: Api, project: string): Promise<void>;
     /**
      * The session the user last asked to rename, from wherever, with a count that goes up each
      * time a rename is asked for: only that session's title starts an edit.
@@ -793,7 +818,20 @@ interface State {
     askToWatch(ask: WatchAsk | null): void;
     /** Whether the search across conversations is open. */
     searchOpen: boolean;
-    showSearch(open: boolean): void;
+    /** The words searched for last, kept for the next time the search opens; in memory. */
+    searchWords: string;
+    /** Opens or closes the search; opening with `words` searches for them, else for the last. */
+    showSearch(open: boolean, words?: string): void;
+    setSearchWords(words: string): void;
+    /** Whether the command palette is open. */
+    paletteOpen: boolean;
+    showPalette(open: boolean): void;
+    /**
+     * The sessions opened last, newest first, `RECENT_SESSIONS` at most: what the palette lists
+     * before anything is typed. In memory only, and forgotten with the session, as its draft
+     * is, and when it is closed.
+     */
+    recentSessions: number[];
     /** Whether the list of everything that waits for the user is open. */
     inboxOpen: boolean;
     showInbox(open: boolean): void;
@@ -1196,6 +1234,8 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
         actionsStarting: without(state.actionsStarting, sessionIds),
+        recentSessions: withoutIds(state.recentSessions, sessionIds),
+        promptWaiting: promptKept(state.promptWaiting, sessionIds),
         subView: of(state.subView),
         terminalCommand: of(state.terminalCommand),
         edits: without(state.edits, taskIds),
@@ -1300,6 +1340,9 @@ function closed(state: State, sessionId: number): Partial<State> {
         workersShown: withoutIds(state.workersShown, [sessionId]),
         actionsStarting: without(state.actionsStarting, [sessionId]),
         terminalsOpen: withoutIds(state.terminalsOpen, [sessionId]),
+        // Closed, it leaves the palette's first list; the palette still finds it by its title.
+        recentSessions: withoutIds(state.recentSessions, [sessionId]),
+        promptWaiting: promptKept(state.promptWaiting, [sessionId]),
     };
 }
 
@@ -1355,6 +1398,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         pulls: pullsOf(projects),
         newTaskDrafts: listedOnly(state.newTaskDrafts, projects),
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
+        actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
@@ -1650,6 +1694,43 @@ function taken(
     return waiting.text;
 }
 
+/** A prompt waiting for a box, unless that box is the box of one of `sessionIds`, which go. */
+function promptKept(waiting: State["promptWaiting"], sessionIds: number[]): State["promptWaiting"] {
+    return typeof waiting?.into === "number" && sessionIds.includes(waiting.into) ? null : waiting;
+}
+
+/** What opening or closing the search changes: with `words`, they are what it searches for. */
+function searchShown(open: boolean, words: string | undefined): Partial<State> {
+    return words === undefined ? { searchOpen: open } : { searchOpen: open, searchWords: words };
+}
+
+/** The prompt waiting for box `into`, forgotten once taken; `null` if none waits for it. */
+function promptTaken(
+    waiting: State["promptWaiting"],
+    into: PromptBox,
+    forget: () => void,
+): string | null {
+    if (waiting === null || waiting.into !== into) {
+        return null;
+    }
+    forget();
+    return waiting.text;
+}
+
+/**
+ * What putting prompt `text` into the box on screen changes: it waits for that box, and a
+ * session's box takes its terminal's place, as a quote's does. Nothing with no box on screen.
+ */
+function promptPut(state: State, text: string): Partial<State> {
+    const into = promptBox(state);
+    if (into === null) {
+        return {};
+    }
+    const terminalsOpen =
+        into === "new-task" ? state.terminalsOpen : withoutIds(state.terminalsOpen, [into]);
+    return { terminalsOpen, promptWaiting: { into, text } };
+}
+
 /**
  * The folded tasks once session `sessionId` is opened: its task unfolds to show its row. Not
  * for the session that has the focus already: its task is folded because the user folded it.
@@ -1723,15 +1804,55 @@ async function putTaskAway(
     }
 }
 
+/** The latest read of each repository's actions asked for (`readActions`), by its name. */
+const actionReads = new Map<string, number>();
+
+/**
+ * Reads repository `project`'s actions into `actionsOf`, unless another read of them was asked
+ * for meanwhile, whose answer is the one kept. A read that fails leaves what was read before,
+ * or none, so that nothing waits for it.
+ */
+async function actionsRead(api: Api, project: string): Promise<void> {
+    const asked = (actionReads.get(project) ?? 0) + 1;
+    actionReads.set(project, asked);
+    const keep = (actions: (known: Action[] | undefined) => Action[]) => {
+        if (actionReads.get(project) === asked) {
+            useStore.setState((state) => ({
+                actionsOf: { ...state.actionsOf, [project]: actions(state.actionsOf[project]) },
+            }));
+        }
+    };
+    try {
+        const offered = await api.actions(project);
+        keep(() => offered);
+    } catch (error) {
+        useStore.getState().report(error);
+        keep((known) => known ?? []);
+    }
+}
+
+/** How many sessions opened last are kept, for the palette to list. */
+export const RECENT_SESSIONS = 10;
+
+/** The sessions opened last, with `sessionId` first now, `RECENT_SESSIONS` at most. */
+function withRecent(recent: number[], sessionId: number): number[] {
+    if (recent[0] === sessionId) {
+        return recent;
+    }
+    return [sessionId, ...recent.filter((id) => id !== sessionId)].slice(0, RECENT_SESSIONS);
+}
+
 /**
  * What opening session `sessionId` into `panes` changes: it has the focus, and its row is in
  * view, a folded task, its Done group and its Snoozed fold unfolding to show it. A session takes
  * the centre back from a repository's pull requests. A sub-agent shown stays only in a pane
- * that stays, and not in the session opened, which shows itself again.
+ * that stays, and not in the session opened, which shows itself again. It is the one opened
+ * last.
  */
 function openedIn(state: State, sessionId: number, panes: number[]): Partial<State> {
     return {
         selectedSessionId: sessionId,
+        recentSessions: withRecent(state.recentSessions, sessionId),
         panes,
         subView: subViewKept(state.subView, panes, sessionId),
         reviewing: null,
@@ -2262,6 +2383,10 @@ export const useStore = create<State>((set, get) => ({
         })),
     takeQuote: (sessionId) =>
         taken(get().quoteWaiting, sessionId, () => set({ quoteWaiting: null })),
+    promptWaiting: null,
+    putPrompt: (text) => set((state) => promptPut(state, text)),
+    takePrompt: (into) =>
+        promptTaken(get().promptWaiting, into, () => set({ promptWaiting: null })),
     picking: null,
     notePicking: (picking) => set({ picking }),
     pickAsked: false,
@@ -2294,6 +2419,8 @@ export const useStore = create<State>((set, get) => ({
     startAction: (api, sessionId, action) => startedAction(api, sessionId, action),
     actionsChanged: 0,
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
+    actionsOf: {},
+    readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
     askToRename: (sessionId) => {
         renamesAsked += 1;
@@ -2411,7 +2538,12 @@ export const useStore = create<State>((set, get) => ({
     watching: null,
     askToWatch: (ask) => set({ watching: ask }),
     searchOpen: false,
-    showSearch: (open) => set({ searchOpen: open }),
+    searchWords: "",
+    showSearch: (open, words) => set(searchShown(open, words)),
+    setSearchWords: (words) => set({ searchWords: words }),
+    paletteOpen: false,
+    showPalette: (open) => set({ paletteOpen: open }),
+    recentSessions: [],
     inboxOpen: false,
     showInbox: (open) => set({ inboxOpen: open }),
     gameOpen: false,

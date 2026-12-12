@@ -10751,6 +10751,100 @@ code {
     font-size: var(--text-sm);
 }
 
+/* The command palette (⌘K): a box that stays put over a list in sections that scrolls alone. */
+.palette-top {
+    flex: none;
+    padding: var(--space-4) var(--space-4) var(--space-2);
+}
+
+.palette-box {
+    width: 100%;
+    padding: 6px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--dusk);
+    color: var(--text);
+    font: inherit;
+}
+
+/* Positioned, so that its rows are measured from its top when the active one is scrolled to. */
+.palette-list {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 var(--space-4) var(--space-4);
+}
+
+.palette-section + .palette-section {
+    margin-top: var(--space-2);
+}
+
+/* A section's heading, quieter than its rows. */
+.dialog .palette-heading {
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+/* A row: label and marks, the hint giving way, the keys at the end. The active row and the one
+   under the pointer differ by colour alone, so nothing moves. */
+.palette-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: 5px var(--space-2);
+    border-radius: 6px;
+    color: var(--text);
+    cursor: default;
+}
+
+.palette-row:hover {
+    background: color-mix(in srgb, var(--raised) 55%, transparent);
+}
+
+.palette-row[aria-selected="true"] {
+    background: var(--raised);
+}
+
+.palette-icon {
+    flex: none;
+}
+
+/* A mark (closed, put away) no taller than the text beside it, so that a row with one is as
+   tall as the rows held for it while Go to is read. */
+.palette-row .pill {
+    min-height: 0;
+}
+
+.palette-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.palette-hint {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Keys as the shortcuts list draws them. */
+.palette-keys {
+    flex: none;
+    display: flex;
+    gap: 3px;
+}
+
 /* A repository's issues: the filters and the list on the left, the issue picked on the right. */
 .issues-main {
     flex: 1;

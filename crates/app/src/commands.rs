@@ -23,7 +23,7 @@ use swarmed_core::{
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
     BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
-    FileChange, FileDiff, FileListing, FirstSession, GitHubItem, GitHubItems, Guide, Issue,
+    FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue,
     IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput, McpServerView, MergeMethod,
     MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch,
     PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
@@ -1798,6 +1798,12 @@ pub(crate) async fn session_send_now(core: CoreState<'_>, id: i64, message: u64)
 #[tauri::command(async)]
 pub(crate) fn sessions_search(core: CoreState<'_>, query: String) -> Command<Vec<SearchHit>> {
     Ok(core.sessions_search(&query)?)
+}
+
+/// The repositories, tasks and sessions that `words` name, open ones first.
+#[tauri::command(async)]
+pub(crate) fn find(core: CoreState<'_>, words: String) -> Command<Vec<Found>> {
+    Ok(core.find(&words)?)
 }
 
 /// A task's closed sessions, the one closed last first.

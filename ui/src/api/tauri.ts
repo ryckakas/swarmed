@@ -32,6 +32,7 @@ import type {
     Environment,
     FileChange,
     FileDiff,
+    Found,
     GitHubItem,
     GitHubItems,
     Guide,
@@ -443,6 +444,7 @@ export const tauriApi: Api = {
     sessionDescendants: (id, closed) => invoke<Descendant[]>("session_descendants", { id, closed }),
     sessionDelete: (id) => invoke("session_delete", { id }),
     sessionsSearch: (query) => invoke<SearchHit[]>("sessions_search", { query }),
+    find: (words) => invoke<Found[]>("find", { words }),
     sessionsClosed: (project, task) => invoke<Session[]>("sessions_closed", { project, task }),
     sessionReopen: (id) => invoke<Session>("session_reopen", { id }),
     onSessionEvent: (listener) =>

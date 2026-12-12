@@ -110,6 +110,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   are listed, readable and stoppable, and a running command or sub-agent can be sent to the
   background as Ctrl+B does in Claude Code. So are the actions you run in the background. See
   [Sub-agents and work left running](coding-agents.md#sub-agents-and-work-left-running).
+- **Go anywhere, run anything: ⌘K.** Type a few words to go to any repository, task or session
+  by its name, a branch its worktree was on, or its pull request or issue number, closed
+  sessions and put-away tasks too, or to run any shortcut, action, saved prompt or setting. Only
+  what would do something now is offered, and a saved prompt goes into the message box unsent.
+  With nothing typed it lists the sessions you opened last; its last row searches what was said
+  for the words typed. `swarmed find` goes by the same names from the command line.
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
   marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
   everything that waits, says what each asks and for how long, allows a plain tool request

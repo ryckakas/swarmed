@@ -5,6 +5,7 @@ import {
     moveFocusedRow,
     newSession,
     pinFocusedRow,
+    rowInHandNow,
     snoozeFocusedRow,
 } from "./actions";
 import { api } from "./api";
@@ -14,6 +15,14 @@ import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { guideSteps } from "./guide";
 import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
+import {
+    doesSomethingNow,
+    type HotkeysNow,
+    hotkeysRead,
+    readOnce,
+    TEXT_NORMAL,
+    TEXT_RANGE,
+} from "./hotkeysNow";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { draftKey } from "./reviewing";
@@ -22,9 +31,8 @@ import { useStore } from "./store";
 import { toItems } from "./transcript";
 import { findSession, findSessionHome, nestedSessions } from "./tree";
 
-/** Text sizes the shortcuts step through, in percent; the same range the settings allow. */
+/** How far the text size shortcuts step, in percent. */
 const TEXT_STEP = 10;
-const TEXT_RANGE = { min: 80, max: 150 };
 
 /** The ids of the sessions in the order the sidebar lists them, the snoozed ones left out. */
 function sessionIds(projects: Project[], now: number): number[] {
@@ -50,14 +58,16 @@ function current() {
 }
 
 /**
- * Opens the session `by` steps from the focused one in the sidebar's order, passing over those
- * the other panes and the sessions' own windows show: they are on screen already.
+ * The session `by` steps from the focused one in the sidebar's order, passing over those the
+ * other panes and the sessions' own windows show, which are on screen already: what ⌘[ and ⌘]
+ * open. `null` for none, or for the focused one itself, which is open already.
  */
-function step(by: number) {
+function stepTarget(by: number): number | null {
     const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
     const others = [...panes, ...windowed].filter((id) => id !== selectedSessionId);
     const ids = sessionIds(projects, snoozeNow).filter((id) => !others.includes(id));
-    openSession(stepThrough(ids, selectedSessionId, by));
+    const target = stepThrough(ids, selectedSessionId, by);
+    return target === selectedSessionId ? null : target;
 }
 
 /**
@@ -72,27 +82,43 @@ function nextOffScreen(): number | null {
     return after.find((id) => !(panes.includes(id) || windowed.includes(id))) ?? null;
 }
 
-/** Opens the next session that needs the user or holds an unread answer; a snoozed one waits. */
-function nextWaiting() {
-    const { projects, selectedSessionId, snoozeNow } = useStore.getState();
-    const waiting = projects
+/** The sessions that need the user or hold an unread answer; a snoozed one waits. */
+function waitingIds(): number[] {
+    const { projects, snoozeNow } = useStore.getState();
+    return projects
         .flatMap((project) => project.tasks)
         .flatMap((task) => task.sessions)
         .filter((session) => !snoozed(session, snoozeNow))
         .filter((session) => session.status === "waiting" || session.unread)
         .map((session) => session.id);
-    openSession(stepThrough(waiting, selectedSessionId, 1));
 }
 
-/** The request of the open session that a shortcut would allow, or with `allow` false deny. */
-function pendingRequest(allow: boolean): (ShortcutRequest & { id: number }) | null {
+/** Opens the next session that needs the user or holds an unread answer. */
+function nextWaiting() {
+    openSession(stepThrough(waitingIds(), useStore.getState().selectedSessionId, 1));
+}
+
+/** A request of the open session a shortcut answers, with the session's id. */
+type Pending = ShortcutRequest & { id: number };
+
+/** The open session's requests ⌘↩ would allow and ⌘⌫ deny, read from one list of its items. */
+interface Requests {
+    allow: Pending | null;
+    deny: Pending | null;
+}
+
+function requestsNow(): Requests {
     const { selectedSessionId: id, events } = useStore.getState();
-    const request = id === null ? null : shortcutRequest(toItems(events[id] ?? []), allow);
-    return id !== null && request ? { id, ...request } : null;
+    if (id === null) {
+        return { allow: null, deny: null };
+    }
+    const items = toItems(events[id] ?? []);
+    const of = (request: ShortcutRequest | null) => request && { id, ...request };
+    return { allow: of(shortcutRequest(items, true)), deny: of(shortcutRequest(items, false)) };
 }
 
-function answer(allow: boolean) {
-    const pending = pendingRequest(allow);
+/** Allows request `pending`, or with `allow` false denies it. */
+function answer(pending: Pending | null, allow: boolean) {
     if (!pending) {
         return;
     }
@@ -119,8 +145,8 @@ function togglePlan() {
 
 function resize(by: number | null) {
     const { settings, changeSettings } = useStore.getState();
-    const now = settings?.text_scale ?? 100;
-    const wanted = by === null ? 100 : now + by;
+    const now = settings?.text_scale ?? TEXT_NORMAL;
+    const wanted = by === null ? TEXT_NORMAL : now + by;
     const text_scale = Math.min(TEXT_RANGE.max, Math.max(TEXT_RANGE.min, wanted));
     void changeSettings(api, { text_scale });
 }
@@ -195,8 +221,83 @@ function stepGuideShown(by: number) {
     }
 }
 
-/** What each shortcut does. Those that act on a session do nothing when none is open. */
-const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
+/** The guide on screen with the step it is at, as `stepGuide` counts them; `null` for none. */
+function guideAt(): HotkeysNow["guide"] {
+    const shown = guideShown();
+    return shown && { at: useStore.getState().guideAt[shown.key] ?? 0, count: shown.count };
+}
+
+/** The repository whose issues ⌘⇧I lists. */
+function issuesOf(): string | null {
+    const { projects, selectedSessionId, draftProject } = useStore.getState();
+    return issuesRepository(projects, selectedSessionId, draftProject);
+}
+
+/**
+ * The repository whose pull requests ⌘⇧U shows: the one whose pull requests are on screen, if
+ * they are, stays.
+ */
+function pullsOf(): string | null {
+    const { projects, selectedSessionId, draftProject, reviewing } = useStore.getState();
+    return issuesRepository(projects, selectedSessionId, reviewing?.project ?? draftProject);
+}
+
+/**
+ * What a shortcut's guard and its action read of the window, at one moment, each part read the
+ * first time it is asked for (`hotkeysRead`): a shortcut pressed reads only what its own guard
+ * asks, and its action acts on what the guard saw.
+ */
+interface Readings {
+    /** What the guards ask (`doesSomethingNow`). */
+    now: HotkeysNow;
+    /** The requests ⌘↩ and ⌘⌫ answer, read once for the guard and the answer alike. */
+    requests(): Requests;
+}
+
+/**
+ * The window's readings now, by the same helpers the actions use, so that whether a shortcut is
+ * offered and whether it acts never disagree.
+ */
+function readings(): Readings {
+    const open = readOnce(current);
+    const requests = readOnce(requestsNow);
+    const now = hotkeysRead({
+        open: () => open()?.session.id ?? null,
+        takesPlan: () => {
+            const shown = open();
+            return shown !== null && takesPlan(shown.session.agent);
+        },
+        picking: () => useStore.getState().picking !== null,
+        panes: () => useStore.getState().panes,
+        previous: () => stepTarget(-1),
+        next: () => stepTarget(1),
+        offScreen: nextOffScreen,
+        waiting: () => waitingIds().length > 0,
+        row: rowInHandNow,
+        issuesOf,
+        pullsOf,
+        toAllow: () => requests().allow !== null,
+        toDeny: () => requests().deny !== null,
+        guide: guideAt,
+        textScale: () => useStore.getState().settings?.text_scale ?? TEXT_NORMAL,
+    });
+    return { now, requests };
+}
+
+/**
+ * What the shortcuts' guards ask of the window now (`doesSomethingNow`), every part read at
+ * once: what the palette offers is of the moment it opened, before it took the keyboard from
+ * the row that had it.
+ */
+export function hotkeysNow(): HotkeysNow {
+    return { ...readings().now };
+}
+
+/**
+ * What each shortcut does, given what its guard read. Those that act on a session do nothing
+ * when none is open.
+ */
+const ACTIONS: Partial<Record<HotkeyId, (read: Readings) => void>> = {
     "new-task": () => useStore.getState().startNew(),
     "new-session": () => {
         const open = current();
@@ -217,9 +318,9 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askToRename(open.session.id);
         }
     },
-    "previous-session": () => step(-1),
-    "next-session": () => step(1),
-    split: () => void useStore.getState().toggleSplit(api, nextOffScreen()),
+    "previous-session": (read) => openSession(read.now.previous),
+    "next-session": (read) => openSession(read.now.next),
+    split: (read) => void useStore.getState().toggleSplit(api, read.now.offScreen),
     "arrange-panes": () => useStore.getState().nextArrangement(),
     "previous-pane": () => useStore.getState().stepPane(-1),
     "next-pane": () => useStore.getState().stepPane(1),
@@ -230,6 +331,7 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     highlight: highlightFocusedRow,
     snooze: snoozeFocusedRow,
     search: () => useStore.getState().showSearch(!useStore.getState().searchOpen),
+    palette: () => useStore.getState().showPalette(!useStore.getState().paletteOpen),
     inbox: () => useStore.getState().showInbox(!useStore.getState().inboxOpen),
     "focus-message": focusMessage,
     "toggle-terminal": () => {
@@ -239,8 +341,8 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
         }
     },
     "toggle-plan": togglePlan,
-    allow: () => answer(true),
-    deny: () => answer(false),
+    allow: (read) => answer(read.requests().allow, true),
+    deny: (read) => answer(read.requests().deny, false),
     quote: () => void quoteSelected(),
     "toggle-panel": () => useStore.getState().togglePanel(),
     "open-editor": () => openTask("editor"),
@@ -252,21 +354,16 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askForNote({ project: open.project.name, task: open.task.name });
         }
     },
-    issues: () => {
-        const { projects, selectedSessionId, draftProject, showIssues } = useStore.getState();
-        const project = issuesRepository(projects, selectedSessionId, draftProject);
+    issues: (read) => {
+        const project = read.now.issuesOf;
         if (project !== null) {
-            showIssues({ project, issue: null });
+            useStore.getState().showIssues({ project, issue: null });
         }
     },
-    pulls: () => {
-        const { projects, selectedSessionId, draftProject, reviewing, showReviews } =
-            useStore.getState();
-        // The repository whose pull requests are on screen, if they are, stays.
-        const shown = reviewing?.project ?? draftProject;
-        const project = issuesRepository(projects, selectedSessionId, shown);
+    pulls: (read) => {
+        const project = read.now.pullsOf;
         if (project !== null) {
-            showReviews(project);
+            useStore.getState().showReviews(project);
         }
     },
     "guide-next": () => stepGuideShown(1),
@@ -279,14 +376,27 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     "text-reset": () => resize(null),
 };
 
-function run(id: HotkeyId) {
+/**
+ * Does what shortcut `id` does, as pressing its keys would: nothing when it would do nothing now
+ * (`doesSomethingNow`). What the palette runs a shortcut through.
+ */
+export function runHotkey(id: HotkeyId): void {
+    run(id, readings());
+}
+
+/** Does what shortcut `id` does with what was read of the window, if that does something. */
+function run(id: HotkeyId, read: Readings) {
+    if (!doesSomethingNow(id, read.now)) {
+        return;
+    }
     const nth = /^session-(\d)$/.exec(id);
     if (nth) {
         const { projects, snoozeNow } = useStore.getState();
         const ids = sessionIds(projects, snoozeNow);
-        return openSession(ids[Number(nth[1]) - 1] ?? null);
+        openSession(ids[Number(nth[1]) - 1] ?? null);
+        return;
     }
-    ACTIONS[id]?.();
+    ACTIONS[id]?.(read);
 }
 
 /** Shortcuts that still work while a dialog is open; the rest wait until it is closed. */
@@ -301,10 +411,10 @@ const GUIDE_STEPS = new Set<HotkeyId>(["guide-next", "guide-back"]);
  * Whether a guide's shortcut has a guide to step through: one on screen, and the keyboard not
  * in a field, where a comment being written would go with its step.
  */
-function guideStepsHere(event: KeyboardEvent): boolean {
+function guideStepsHere(event: KeyboardEvent, now: HotkeysNow): boolean {
     const field =
         event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
-    return !field && guideShown() !== null;
+    return !field && now.guide !== null;
 }
 
 /** Shortcuts the message box acts on itself, where what is typed is: left to it here. */
@@ -333,13 +443,16 @@ export function useHotkeys() {
             if (!forTheWindow(id, event)) {
                 return;
             }
+            // Read as the guards ask, once for this press: the checks here, the guard and the
+            // action share what was read.
+            const read = readings();
             // Without a guide on screen, these keys keep what they mean elsewhere.
-            if (GUIDE_STEPS.has(id) && !guideStepsHere(event)) {
+            if (GUIDE_STEPS.has(id) && !guideStepsHere(event, read.now)) {
                 return;
             }
             if (ANSWERS.has(id)) {
                 // Without a request to answer, these keys keep what they mean in a text field.
-                if (!pendingRequest(id === "allow")) {
+                if (!doesSomethingNow(id, read.now)) {
                     return;
                 }
                 // With one, the key is the answer and nothing else: the message box, which has
@@ -347,7 +460,7 @@ export function useHotkeys() {
                 event.stopPropagation();
             }
             event.preventDefault();
-            run(id);
+            run(id, read);
         };
         // Heard on the way down, before whatever is typed into: only so can an answer keep its
         // key from the message box, and the terminal cannot take a shortcut for its shell.

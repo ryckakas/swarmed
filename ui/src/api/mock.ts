@@ -22,6 +22,7 @@ import {
     mockRefusal,
     resetToWaitFor,
 } from "./mockContinuation";
+import { SAMPLE_BRANCHES, sampleFind } from "./mockFind";
 import { githubApi } from "./mockGithub";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
@@ -307,6 +308,11 @@ import type {
 //   "Open in a window of its own" in its header, and its window's page opens in a new tab,
 //   `?session=<id>`; open that address directly to see the window's view on the sample. Each
 //   tab has its own sample and memory: no draft travels, and Dock back closes the tab.
+// - Going to a place by what it is called (`mockFind.ts`, the palette's Go to), by the core's
+//   rules: `fix-login-redirect` by its branch `you/fix-login-redirect` or its pull request's
+//   `412`, `shop-142` by its issue's `#142` or `you/shop-150`, the branch its worktree went on,
+//   `rule-engine` by `you/rule-engine-spike`, a branch it was on that is gone since
+//   (`SAMPLE_BRANCHES`), and "Draft the release notes", closed, after the open ones.
 
 /** How long the sample's branches take to read, so that the list shows it is reading them. */
 const BRANCHES_READ = 600;
@@ -5611,6 +5617,15 @@ export function createMockApi(): Api {
         sessionSetRole: async (id, role) => agent.setRole(id, role),
         sessionMark: async (id, colour, label) => agent.mark(id, colour, label),
         sessionsSearch: async (query) => sampleSearch(agent.projects, query),
+        find: async (words) =>
+            sampleFind(words, {
+                projects: agent.projects,
+                closed: (taskId) => agent.closed(taskId),
+                seen: (task) => [
+                    ...(SAMPLE_BRANCHES[task.name] ?? []),
+                    ...(alsoOn.get(task.name) ?? []),
+                ],
+            }),
         ...closingApi(agent),
         onSessionEvent: async (listener) => {
             agent.listeners.add(listener);

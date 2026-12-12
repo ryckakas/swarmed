@@ -92,12 +92,13 @@ describe("withChosenPrompt", () => {
 });
 
 describe("newTaskKeys", () => {
-    it("lists sending, starting later, a new line and search, with the table's keys", () => {
+    it("lists sending, starting later, a new line, search and the palette, with the table's keys", () => {
         expect(newTaskKeys(wordsFor("colony"), false)).toEqual([
             { keys: ["↩"], does: "new brood" },
             { keys: ["⌘⌥↩"], does: "start later" },
             { keys: ["⇧↩"], does: "new line" },
             { keys: ["⌘⇧F"], does: "search what was said, in any spawn" },
+            { keys: ["⌘K"], does: "go to or run anything" },
         ]);
     });
 
