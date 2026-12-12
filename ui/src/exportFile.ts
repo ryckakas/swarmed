@@ -39,13 +39,21 @@ export const EXPORT_FORMATS: readonly ExportChoice<ExportFormat>[] = [
 /** The parts offered beside what was said, in the order the dialog lists them. */
 export const EXPORT_PARTS: readonly ExportChoice<keyof ExportParts>[] = [
     { value: "thinking", label: "What the model thought" },
-    { value: "tools", label: "Tool calls" },
+    {
+        value: "tools",
+        label: "Tool calls",
+        hint: "Their inputs can hold secrets too: a file written, or a command with a token.",
+    },
     {
         value: "results",
         label: "Tool results",
         hint: "They can hold anything a file or command showed, secrets in a .env included.",
     },
-    { value: "terminal", label: "Terminal output sent to the agent" },
+    {
+        value: "terminal",
+        label: "Terminal output sent to the agent",
+        hint: "It can show secrets, as anything printed can.",
+    },
     {
         value: "images",
         label: "Pasted images",

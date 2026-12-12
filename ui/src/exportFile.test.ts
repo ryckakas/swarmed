@@ -66,8 +66,8 @@ describe("the export's choices", () => {
         expect(Object.values(NO_PARTS).every((on) => !on)).toBe(true);
     });
 
-    it("warn that tool results can hold secrets", () => {
-        const results = EXPORT_PARTS.find((choice) => choice.value === "results");
-        expect(results?.hint).toMatch(/secrets/);
+    it("warn of secrets on every part that can hold them", () => {
+        const warned = EXPORT_PARTS.filter((choice) => /secrets/.test(choice.hint ?? ""));
+        expect(warned.map((choice) => choice.value)).toEqual(["tools", "results", "terminal"]);
     });
 });
