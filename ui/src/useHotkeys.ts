@@ -15,7 +15,14 @@ import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { guideSteps } from "./guide";
 import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
-import { doesSomethingNow, type HotkeysNow, TEXT_NORMAL, TEXT_RANGE } from "./hotkeysNow";
+import {
+    doesSomethingNow,
+    type HotkeysNow,
+    hotkeysRead,
+    readOnce,
+    TEXT_NORMAL,
+    TEXT_RANGE,
+} from "./hotkeysNow";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { draftKey } from "./reviewing";
@@ -91,15 +98,27 @@ function nextWaiting() {
     openSession(stepThrough(waitingIds(), useStore.getState().selectedSessionId, 1));
 }
 
-/** The request of the open session that a shortcut would allow, or with `allow` false deny. */
-function pendingRequest(allow: boolean): (ShortcutRequest & { id: number }) | null {
-    const { selectedSessionId: id, events } = useStore.getState();
-    const request = id === null ? null : shortcutRequest(toItems(events[id] ?? []), allow);
-    return id !== null && request ? { id, ...request } : null;
+/** A request of the open session a shortcut answers, with the session's id. */
+type Pending = ShortcutRequest & { id: number };
+
+/** The open session's requests ⌘↩ would allow and ⌘⌫ deny, read from one list of its items. */
+interface Requests {
+    allow: Pending | null;
+    deny: Pending | null;
 }
 
-function answer(allow: boolean) {
-    const pending = pendingRequest(allow);
+function requestsNow(): Requests {
+    const { selectedSessionId: id, events } = useStore.getState();
+    if (id === null) {
+        return { allow: null, deny: null };
+    }
+    const items = toItems(events[id] ?? []);
+    const of = (request: ShortcutRequest | null) => request && { id, ...request };
+    return { allow: of(shortcutRequest(items, true)), deny: of(shortcutRequest(items, false)) };
+}
+
+/** Allows request `pending`, or with `allow` false denies it. */
+function answer(pending: Pending | null, allow: boolean) {
     if (!pending) {
         return;
     }
@@ -223,44 +242,62 @@ function pullsOf(): string | null {
     return issuesRepository(projects, selectedSessionId, reviewing?.project ?? draftProject);
 }
 
-/** Whether the open session has a request to allow, and one to deny, read from one list. */
-function requestsToAnswer(): { toAllow: boolean; toDeny: boolean } {
-    const { selectedSessionId: id, events } = useStore.getState();
-    const items = id === null ? [] : toItems(events[id] ?? []);
-    return {
-        toAllow: shortcutRequest(items, true) !== null,
-        toDeny: shortcutRequest(items, false) !== null,
-    };
+/**
+ * What a shortcut's guard and its action read of the window, at one moment, each part read the
+ * first time it is asked for (`hotkeysRead`): a shortcut pressed reads only what its own guard
+ * asks, and its action acts on what the guard saw.
+ */
+interface Readings {
+    /** What the guards ask (`doesSomethingNow`). */
+    now: HotkeysNow;
+    /** The requests ⌘↩ and ⌘⌫ answer, read once for the guard and the answer alike. */
+    requests(): Requests;
 }
 
 /**
- * What the shortcuts' guards ask of the window now (`doesSomethingNow`), read from the store
- * and the row that has the keyboard by the same helpers the actions use, so that whether a
- * shortcut is offered and whether it acts never disagree.
+ * The window's readings now, by the same helpers the actions use, so that whether a shortcut is
+ * offered and whether it acts never disagree.
  */
-export function hotkeysNow(): HotkeysNow {
-    const { panes, picking, settings } = useStore.getState();
-    const open = current();
-    return {
-        open: open?.session.id ?? null,
-        takesPlan: open !== null && takesPlan(open.session.agent),
-        picking: picking !== null,
-        panes,
-        previous: stepTarget(-1),
-        next: stepTarget(1),
-        offScreen: nextOffScreen(),
-        waiting: waitingIds().length > 0,
-        row: rowInHandNow(),
-        issuesOf: issuesOf(),
-        pullsOf: pullsOf(),
-        ...requestsToAnswer(),
-        guide: guideAt(),
-        textScale: settings?.text_scale ?? TEXT_NORMAL,
-    };
+function readings(): Readings {
+    const open = readOnce(current);
+    const requests = readOnce(requestsNow);
+    const now = hotkeysRead({
+        open: () => open()?.session.id ?? null,
+        takesPlan: () => {
+            const shown = open();
+            return shown !== null && takesPlan(shown.session.agent);
+        },
+        picking: () => useStore.getState().picking !== null,
+        panes: () => useStore.getState().panes,
+        previous: () => stepTarget(-1),
+        next: () => stepTarget(1),
+        offScreen: nextOffScreen,
+        waiting: () => waitingIds().length > 0,
+        row: rowInHandNow,
+        issuesOf,
+        pullsOf,
+        toAllow: () => requests().allow !== null,
+        toDeny: () => requests().deny !== null,
+        guide: guideAt,
+        textScale: () => useStore.getState().settings?.text_scale ?? TEXT_NORMAL,
+    });
+    return { now, requests };
 }
 
-/** What each shortcut does. Those that act on a session do nothing when none is open. */
-const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
+/**
+ * What the shortcuts' guards ask of the window now (`doesSomethingNow`), every part read at
+ * once: what the palette offers is of the moment it opened, before it took the keyboard from
+ * the row that had it.
+ */
+export function hotkeysNow(): HotkeysNow {
+    return { ...readings().now };
+}
+
+/**
+ * What each shortcut does, given what its guard read. Those that act on a session do nothing
+ * when none is open.
+ */
+const ACTIONS: Partial<Record<HotkeyId, (read: Readings) => void>> = {
     "new-task": () => useStore.getState().startNew(),
     "new-session": () => {
         const open = current();
@@ -281,9 +318,9 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askToRename(open.session.id);
         }
     },
-    "previous-session": () => openSession(stepTarget(-1)),
-    "next-session": () => openSession(stepTarget(1)),
-    split: () => void useStore.getState().toggleSplit(api, nextOffScreen()),
+    "previous-session": (read) => openSession(read.now.previous),
+    "next-session": (read) => openSession(read.now.next),
+    split: (read) => void useStore.getState().toggleSplit(api, read.now.offScreen),
     "arrange-panes": () => useStore.getState().nextArrangement(),
     "previous-pane": () => useStore.getState().stepPane(-1),
     "next-pane": () => useStore.getState().stepPane(1),
@@ -304,8 +341,8 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
         }
     },
     "toggle-plan": togglePlan,
-    allow: () => answer(true),
-    deny: () => answer(false),
+    allow: (read) => answer(read.requests().allow, true),
+    deny: (read) => answer(read.requests().deny, false),
     quote: () => void quoteSelected(),
     "toggle-panel": () => useStore.getState().togglePanel(),
     "open-editor": () => openTask("editor"),
@@ -317,14 +354,14 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askForNote({ project: open.project.name, task: open.task.name });
         }
     },
-    issues: () => {
-        const project = issuesOf();
+    issues: (read) => {
+        const project = read.now.issuesOf;
         if (project !== null) {
             useStore.getState().showIssues({ project, issue: null });
         }
     },
-    pulls: () => {
-        const project = pullsOf();
+    pulls: (read) => {
+        const project = read.now.pullsOf;
         if (project !== null) {
             useStore.getState().showReviews(project);
         }
@@ -344,7 +381,12 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
  * (`doesSomethingNow`). What the palette runs a shortcut through.
  */
 export function runHotkey(id: HotkeyId): void {
-    if (!doesSomethingNow(id, hotkeysNow())) {
+    run(id, readings());
+}
+
+/** Does what shortcut `id` does with what was read of the window, if that does something. */
+function run(id: HotkeyId, read: Readings) {
+    if (!doesSomethingNow(id, read.now)) {
         return;
     }
     const nth = /^session-(\d)$/.exec(id);
@@ -354,7 +396,7 @@ export function runHotkey(id: HotkeyId): void {
         openSession(ids[Number(nth[1]) - 1] ?? null);
         return;
     }
-    ACTIONS[id]?.();
+    ACTIONS[id]?.(read);
 }
 
 /** Shortcuts that still work while a dialog is open; the rest wait until it is closed. */
@@ -369,10 +411,10 @@ const GUIDE_STEPS = new Set<HotkeyId>(["guide-next", "guide-back"]);
  * Whether a guide's shortcut has a guide to step through: one on screen, and the keyboard not
  * in a field, where a comment being written would go with its step.
  */
-function guideStepsHere(event: KeyboardEvent): boolean {
+function guideStepsHere(event: KeyboardEvent, now: HotkeysNow): boolean {
     const field =
         event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement;
-    return !field && guideShown() !== null;
+    return !field && now.guide !== null;
 }
 
 /** Shortcuts the message box acts on itself, where what is typed is: left to it here. */
@@ -401,13 +443,16 @@ export function useHotkeys() {
             if (!forTheWindow(id, event)) {
                 return;
             }
+            // Read as the guards ask, once for this press: the checks here, the guard and the
+            // action share what was read.
+            const read = readings();
             // Without a guide on screen, these keys keep what they mean elsewhere.
-            if (GUIDE_STEPS.has(id) && !guideStepsHere(event)) {
+            if (GUIDE_STEPS.has(id) && !guideStepsHere(event, read.now)) {
                 return;
             }
             if (ANSWERS.has(id)) {
                 // Without a request to answer, these keys keep what they mean in a text field.
-                if (!pendingRequest(id === "allow")) {
+                if (!doesSomethingNow(id, read.now)) {
                     return;
                 }
                 // With one, the key is the answer and nothing else: the message box, which has
@@ -415,7 +460,7 @@ export function useHotkeys() {
                 event.stopPropagation();
             }
             event.preventDefault();
-            runHotkey(id);
+            run(id, read);
         };
         // Heard on the way down, before whatever is typed into: only so can an answer keep its
         // key from the message box, and the terminal cannot take a shortcut for its shell.

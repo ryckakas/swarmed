@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { HOTKEYS, type HotkeyId } from "./hotkeys";
-import { doesSomethingNow, type HotkeysNow, TEXT_RANGE } from "./hotkeysNow";
+import {
+    doesSomethingNow,
+    type HotkeysNow,
+    type HotkeysReads,
+    hotkeysRead,
+    readOnce,
+    TEXT_RANGE,
+} from "./hotkeysNow";
 
 /** A window with nothing on screen, nothing to step to and nothing in hand. */
 const EMPTY: HotkeysNow = {
@@ -181,5 +188,76 @@ describe("doesSomethingNow", () => {
         for (const { id } of HOTKEYS) {
             expect(doesSomethingNow(id, everything), id).toBe(true);
         }
+    });
+});
+
+describe("hotkeysRead", () => {
+    /** Readers of `values`, counting how often each field was read from the window. */
+    const counted = (values: HotkeysNow) => {
+        const reads: Partial<Record<keyof HotkeysNow, number>> = {};
+        const reader =
+            <K extends keyof HotkeysNow>(key: K) =>
+            () => {
+                reads[key] = (reads[key] ?? 0) + 1;
+                return values[key];
+            };
+        const readers: HotkeysReads = {
+            open: reader("open"),
+            takesPlan: reader("takesPlan"),
+            picking: reader("picking"),
+            panes: reader("panes"),
+            previous: reader("previous"),
+            next: reader("next"),
+            offScreen: reader("offScreen"),
+            waiting: reader("waiting"),
+            row: reader("row"),
+            issuesOf: reader("issuesOf"),
+            pullsOf: reader("pullsOf"),
+            toAllow: reader("toAllow"),
+            toDeny: reader("toDeny"),
+            guide: reader("guide"),
+            textScale: reader("textScale"),
+        };
+        return { now: hotkeysRead(readers), reads };
+    };
+
+    it("reads nothing for a shortcut without a guard", () => {
+        const { now, reads } = counted(ONE_OPEN);
+        expect(doesSomethingNow("new-task", now)).toBe(true);
+        expect(reads).toEqual({});
+    });
+
+    it("reads only what a guard asks, and each part once", () => {
+        const { now, reads } = counted({ ...EMPTY, toAllow: true });
+        expect(doesSomethingNow("allow", now)).toBe(true);
+        expect(doesSomethingNow("allow", now)).toBe(true);
+        expect(now.toAllow).toBe(true);
+        expect(reads).toEqual({ toAllow: 1 });
+        expect(doesSomethingNow("split", now)).toBe(false);
+        expect(reads).toEqual({ toAllow: 1, panes: 1, open: 1, offScreen: 1 });
+    });
+
+    it("reads every part at once when spread, as the palette takes it", () => {
+        const { now, reads } = counted(ONE_OPEN);
+        const taken = { ...now };
+        expect(taken).toEqual(ONE_OPEN);
+        expect(Object.values(reads)).toEqual(Object.keys(ONE_OPEN).map(() => 1));
+        // What was read is kept: reading the fields again reads nothing more.
+        expect(now.open).toBe(3);
+        expect(reads.open).toBe(1);
+    });
+});
+
+describe("readOnce", () => {
+    it("reads the first time it is asked, and keeps what it read, null too", () => {
+        let reads = 0;
+        const read = readOnce(() => {
+            reads += 1;
+            return null;
+        });
+        expect(reads).toBe(0);
+        expect(read()).toBeNull();
+        expect(read()).toBeNull();
+        expect(reads).toBe(1);
     });
 });

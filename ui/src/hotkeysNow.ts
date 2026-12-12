@@ -2,9 +2,9 @@ import type { HotkeyId } from "./hotkeys";
 import { splitToggled } from "./panes";
 
 // Whether a shortcut would do something if it were pressed now: what the window's own guards in
-// `useHotkeys.ts` ask, read once into `HotkeysNow` (`hotkeysNow` there), and answered here, so
-// that a shortcut runs only when this holds and the palette offers it only then. The two can
-// never disagree. Pure, so it can be tested.
+// `useHotkeys.ts` ask, read into `HotkeysNow` (`hotkeysRead`, from the readers there), and
+// answered here, so that a shortcut runs only when this holds and the palette offers it only
+// then. The two can never disagree. Pure, so it can be tested.
 
 /** Text sizes the shortcuts step through, in percent; the same range the settings allow. */
 export const TEXT_RANGE = { min: 80, max: 150 };
@@ -57,6 +57,89 @@ export interface HotkeysNow {
     guide: { at: number; count: number } | null;
     /** The text size, in percent. */
     textScale: number;
+}
+
+/** How each field of `HotkeysNow` is read from the window. */
+export type HotkeysReads = { [K in keyof HotkeysNow]: () => HotkeysNow[K] };
+
+/** `read`'s answer, read the first time it is asked for and kept from then on. */
+export function readOnce<T>(read: () => T): () => T {
+    let kept: { value: T } | undefined;
+    return () => {
+        kept ??= { value: read() };
+        return kept.value;
+    };
+}
+
+/**
+ * `HotkeysNow` read as it is asked for: each field by its own function the first time it is
+ * read, and kept. A shortcut pressed then reads only what its guard asks, such as the open
+ * session's requests only for ⌘↩ and ⌘⌫, and its action acts on what the guard saw. Spread
+ * (`{ ...read }`), every field is read at once: a snapshot of the moment.
+ */
+export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
+    const open = readOnce(reads.open);
+    const takesPlan = readOnce(reads.takesPlan);
+    const picking = readOnce(reads.picking);
+    const panes = readOnce(reads.panes);
+    const previous = readOnce(reads.previous);
+    const next = readOnce(reads.next);
+    const offScreen = readOnce(reads.offScreen);
+    const waiting = readOnce(reads.waiting);
+    const row = readOnce(reads.row);
+    const issuesOf = readOnce(reads.issuesOf);
+    const pullsOf = readOnce(reads.pullsOf);
+    const toAllow = readOnce(reads.toAllow);
+    const toDeny = readOnce(reads.toDeny);
+    const guide = readOnce(reads.guide);
+    const textScale = readOnce(reads.textScale);
+    return {
+        get open() {
+            return open();
+        },
+        get takesPlan() {
+            return takesPlan();
+        },
+        get picking() {
+            return picking();
+        },
+        get panes() {
+            return panes();
+        },
+        get previous() {
+            return previous();
+        },
+        get next() {
+            return next();
+        },
+        get offScreen() {
+            return offScreen();
+        },
+        get waiting() {
+            return waiting();
+        },
+        get row() {
+            return row();
+        },
+        get issuesOf() {
+            return issuesOf();
+        },
+        get pullsOf() {
+            return pullsOf();
+        },
+        get toAllow() {
+            return toAllow();
+        },
+        get toDeny() {
+            return toDeny();
+        },
+        get guide() {
+            return guide();
+        },
+        get textScale() {
+            return textScale();
+        },
+    };
 }
 
 const sessionOpen = (now: HotkeysNow) => now.open !== null;
