@@ -840,8 +840,9 @@ impl Core {
     /// why when a task is made with it.
     ///
     /// So is a role default other than the one kept: one for a role there is not is refused
-    /// (`Error::UnknownRole`), and so is a model no agent offers
-    /// (`Error::RoleModelNotOffered`).
+    /// (`Error::UnknownRole`), and so are a model no agent offers
+    /// (`Error::RoleModelNotOffered`) and a supervision the role cannot be set to start in
+    /// (`Error::RoleSupervisionRefused`).
     ///
     /// Saved with `fix_pull_requests` off, what every task kept of sending its pull request's
     /// news by itself is forgotten, so that turning it on again takes stock.
@@ -863,11 +864,33 @@ impl Core {
     }
 
     /// Refuses the role defaults of `settings` that differ from those `kept` has if they name
-    /// a role there is not, or a model no agent offers.
+    /// a role there is not, a supervision the role cannot be set to start in (one other than
+    /// plan mode or Auto, or any for a role that changes files), or a model no agent offers.
+    ///
+    /// A supervision is checked only where it differs from the one kept for that role: one
+    /// written by hand that the role cannot start in is said and not applied
+    /// (`Core::config_problems`), and must not stop the user from choosing that role's model
+    /// or effort, which the window sends with it.
     fn role_defaults_check(&self, settings: &Settings, kept: &Settings) -> Result<()> {
         let new = settings.role_defaults_new(kept);
         for (role, _) in &new {
             crate::roles::known(role)?;
+        }
+        let refused = new.iter().find_map(|(role, chosen)| {
+            let was = kept
+                .role_defaults
+                .get(role)
+                .and_then(|kept| kept.supervision);
+            let supervision = chosen.supervision.filter(|now| was != Some(*now))?;
+            let known = crate::roles::find(role)?;
+            let refused = !crate::roles::may_start_in(known, supervision);
+            refused.then(|| Error::RoleSupervisionRefused {
+                role: role.clone(),
+                supervision: supervision.as_str().to_string(),
+            })
+        });
+        if let Some(refused) = refused {
+            return Err(refused);
         }
         let offered = self.agents_now().every_model();
         let not_offered = new.into_iter().find_map(|(role, chosen)| {

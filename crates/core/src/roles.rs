@@ -10,6 +10,18 @@
 //! agent has the role in its guidance ([`section`]), with what each of the other roles is for
 //! and who works with it.
 //!
+//! A role that changes no files starts its sessions in a supervision of its own ([`holds`]):
+//! the architect and the planner in plan mode, the reviewer in Auto, so that it runs the app,
+//! its tests and the task's browser without the user approving each step. A reviewer only
+//! reports what it found: the session it works for hands the fixes on, and it starts no
+//! sessions of its own, so that it never orchestrates anything unasked. The user's role
+//! defaults may set any of the three to plan mode or Auto instead
+//! (`RoleDefault::supervision`). Auto counts only on Claude Code, whose auto mode has a
+//! classifier decide what is safe: on any other agent the role starts in plan mode, which an
+//! agent without one takes as its read-only mode (`acp.rs`), since another agent's Auto edits
+//! without asking, or allows everything. In Auto nothing but its rules keeps the role from
+//! changing files, and its agent is told so ([`KEPT_IN_AUTO`]).
+//!
 //! Swarmed's session tools are a role's work, so a session with a role uses them without the
 //! user being asked ([`uses_unasked`]), in plan mode too: Claude Code holds every MCP tool that
 //! is not read-only at a question there, whatever its allow rules say. The two that start a
@@ -19,8 +31,8 @@
 //!
 //! Tried with Claude Code 2.1.332: in plan mode it holds such a tool at a question before it
 //! reads the allow rules (`planModeWriteFloor`), and runs it once the permission prompt allows
-//! it. Its model calls an MCP tool there only when told it may (`KEPT_FROM_CHANGES`), and an
-//! edit there is asked about, not refused.
+//! it. Its model calls an MCP tool there only when told it may (`SESSION_TOOLS_TOLD`,
+//! `READING_TOOLS_TOLD`), and an edit there is asked about, not refused.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -31,10 +43,11 @@ use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
 use crate::peers;
 use crate::sessions::Session;
+use crate::settings::Settings;
 
 /// What a session made with a role starts on where nothing else was chosen for it: the role's
 /// defaults in the user's settings (`Settings::role_defaults`), the model only where the
-/// session's agent offers it.
+/// session's agent offers it, and the supervision the role holds it in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Defaults {
     /// The role's model, if the agent offers it.
@@ -43,6 +56,9 @@ pub(crate) struct Defaults {
     pub(crate) effort: Option<Effort>,
     /// The role's model, where the agent does not offer it and it was passed over.
     pub(crate) passed_over: Option<String>,
+    /// The supervision the role holds the session in on its agent ([`holds`]); `None` for no
+    /// role or one that holds none.
+    pub(crate) holds: Option<Supervision>,
 }
 
 /// A role a session can have: what its agent is for, and what it keeps to.
@@ -55,7 +71,9 @@ pub struct Role {
     /// The rules its agent keeps to, in its guidance.
     #[serde(skip)]
     pub instructions: &'static str,
-    /// The supervision it starts in; `None` for what was chosen for the session.
+    /// The supervision it starts in, unless the user's role defaults choose another of
+    /// `STARTS_IN` for it, and Auto only on Claude Code (`holds`); `None` for what was
+    /// chosen for the session, and then the role defaults choose none either.
     pub supervision: Option<Supervision>,
     /// The supervision it goes on in once the user approves a plan it presented, for a role
     /// that changes no files and hands its plan on to sessions it starts and follows: asked
@@ -110,8 +128,9 @@ const PLANNER: Role = Role {
 change, which tests show it works, and in what order. Hand every change to an implementer with \
 `spawn_session` (its `role` is `implementer` unless you name another): they share this worktree, \
 so give each a part that does not touch the same files as another's. Check what each reports \
-back against the plan, have a reviewer read the whole when it is worth one, and report to the \
-session you work for, or to the user if you work for none. You change no files, run nothing that \
+back against the plan, have a reviewer read the whole when it is worth one and hand the fixes it \
+reports to implementers, and report to the session you work for, or to the user if you work for \
+none. You change no files, run nothing that \
 changes anything, and do not implement through sub-agents of your own either: a change you would \
 make, an implementer makes. If the design does not hold, say so to whom you report rather than \
 change it alone.",
@@ -143,30 +162,27 @@ cannot decide. You start no sessions and no tasks.",
     approved: None,
 };
 
-/// The reviewer: reads, and changes nothing.
+/// The reviewer: reads, and changes nothing. It reports what it found, and the session it
+/// works for hands the fixes on: it starts no sessions.
 const REVIEWER: Role = Role {
     name: "reviewer",
     description: "reads and reviews what it is pointed at, changes nothing itself, and reports \
-                  its findings or hands their fixes to implementers",
+                  its findings",
     instructions: "Read and review what you were asked to: whether it is correct, whether it does \
 what was asked, and whether it reads clearly. You change no files and run nothing that changes \
-anything; running tests and checks is fine. Report your findings to the session you work for \
-with `send_message`, or to the user if you work for none: each with where it is and why it \
-matters, the most severe first. When you were asked to get them fixed as well, hand the fixes to \
-implementers with `spawn_session` (its `role` is `implementer`), in parts that do not touch the \
-same files, check what each reports back, and then report what was found and fixed. Where you \
-cannot start one, as when you work for a planner that itself works for an architect, report the \
-fixes to make to the session you work for instead, which hands them on. Start no tasks.",
-    supervision: Some(Supervision::Plan),
+anything; running the app, its tests and checks is fine, and so is using the task's browser to see \
+the change work, to make sure of a finding before you report it. Report your findings to the \
+session you work for with `send_message`, or to the user if you work for none: each with where it \
+is, why it matters and the fix to make, the most severe first. The session you work for hands the \
+fixes on: you start no sessions and no tasks.",
+    supervision: Some(Supervision::Auto),
     approved_supervision: None,
     changes_files: false,
-    starts: &["implementer"],
-    child: Some("implementer"),
+    starts: &[],
+    child: None,
     approved: Some(
         "Report your findings now to the session you work for with `send_message`, or to the \
-         user if you work for none, or hand their fixes to implementers with `spawn_session` if \
-         you were asked to get them fixed. If you cannot start an implementer, report the fixes \
-         to make to the session you work for instead.",
+         user if you work for none.",
     ),
 };
 
@@ -240,17 +256,63 @@ fn with_article(name: &str) -> String {
     format!("{} {name}", if vowel { "An" } else { "A" })
 }
 
-/// How a role that changes no files is kept to it, as its agent is told.
-const KEPT_FROM_CHANGES: &str = "Swarmed keeps you to that: your role starts you in plan mode, or \
-in your agent's read-only mode where it has no plan mode, either of which keeps you from changing \
-files. Swarmed's session tools (`list_sessions`, `read_session`, `send_message`, `spawn_session`, \
-`start_task`, `close_session`) change none of your files and are your role's work, so they are \
-yours to use in that mode, even where it says to run nothing that changes anything, and the user \
-is not asked about them, but for one thing: while you are in plan mode the user is asked about \
-each session or task you start (`spawn_session`, `start_task`), since what you start changes \
-files. Swarmed knows them by the names Claude Code gives them, so if your agent asks about one \
-under another name, the user may be asked after all. When the user approves a plan you present, you are told how to hand it on: an approval is \
-never a go-ahead to change anything yourself.";
+/// How a role that changes no files is kept to it when it holds its session in plan mode, as
+/// its agent is told.
+const KEPT_IN_PLAN: &str = "Swarmed keeps you to that: your role starts you in plan mode, or in \
+your agent's read-only mode where it has no plan mode, either of which keeps you from changing \
+files.";
+
+/// How a role that changes no files is kept to it when it holds its session in Auto, as its
+/// agent is told: by its rules alone.
+const KEPT_IN_AUTO: &str = "Your role starts you in Auto mode, so that running the app, its \
+tests and the task's browser needs no approval of each step; nothing but these rules keeps you \
+from changing files there, so keep to them.";
+
+/// What a role that changes no files and starts sessions is told of Swarmed's session tools,
+/// whatever mode it is in: that they are its work, in plan mode too.
+const SESSION_TOOLS_TOLD: &str = "Swarmed's session tools (`list_sessions`, `read_session`, \
+`send_message`, `spawn_session`, `start_task`, `close_session`) change none of your files and are \
+your role's work, so they are yours to use, in plan mode too, even where it says to run nothing \
+that changes anything, and the user is not asked about them, but for one thing: while you are in \
+plan mode the user is asked about each session or task you start (`spawn_session`, \
+`start_task`), since what you start changes files. Swarmed knows them by the names Claude Code \
+gives them, so if your agent asks about one under another name, the user may be asked after all. \
+When the user approves a plan you present, you are told how to hand it on: an approval is never \
+a go-ahead to change anything yourself.";
+
+/// What a role that changes no files and starts no sessions, as a reviewer, is told of
+/// Swarmed's session tools: only those it uses, which are its work in plan mode too.
+const READING_TOOLS_TOLD: &str = "Swarmed's session tools for seeing, reading and telling the \
+others (`list_sessions`, `read_session`, `send_message`) change none of your files and are your \
+role's work, so they are yours to use, in plan mode too, even where it says to run nothing that \
+changes anything, and the user is not asked about them. Swarmed knows them by the names Claude \
+Code gives them, so if your agent asks about one under another name, the user may be asked after \
+all. When the user approves a plan you present, you are told how to go on: an approval is never a \
+go-ahead to change anything yourself.";
+
+/// How a role that changes no files is kept to it, as its agent is told, when its role holds
+/// it in `holds`: by plan mode, or by its rules alone in Auto; then which of Swarmed's session
+/// tools are its work, those that start sessions only for a role that starts any.
+///
+/// `holds` is what the role holds the session in under the settings as they are now, not the
+/// session's own supervision, which the user or an approved plan may have changed since: a
+/// planner in Auto once its plan was approved is still a role that starts in plan mode, and is
+/// told so. Its limit: a reviewer started in Auto, whose role default the user then sets to
+/// plan mode, is told at its next start that plan mode keeps it from changing files, though
+/// it still runs in Auto until the user changes that too.
+fn kept(role: &Role, holds: Option<Supervision>) -> String {
+    let opening = if holds == Some(Supervision::Auto) {
+        KEPT_IN_AUTO
+    } else {
+        KEPT_IN_PLAN
+    };
+    let tools = if role.starts.is_empty() {
+        READING_TOOLS_TOLD
+    } else {
+        SESSION_TOOLS_TOLD
+    };
+    format!("{opening} {tools}")
+}
 
 /// Swarmed's session tools, as Claude Code names them: by server, then by tool. Each is a
 /// role's work: seeing and reading the others, telling them, starting them and closing them.
@@ -280,17 +342,17 @@ fn starts_one(tool_name: &str, input: &Value) -> bool {
     STARTING_TOOLS.contains(&tool_name) || (tool_name == REOPENING_TOOL && peers::reopens(input))
 }
 
-/// The rules of `role`, as its agent keeps to them: what it is, its own rules, how Swarmed keeps
-/// it from changing files if it changes none, and what it may start, then what every role is
-/// for.
-fn rules(role: &Role) -> String {
+/// The rules of `role`, as its agent keeps to them: what it is, its own rules, how it is kept
+/// from changing files if it changes none, by the supervision it `holds` the session in, and
+/// what it may start, then what every role is for.
+fn rules(role: &Role, holds: Option<Supervision>) -> String {
     let opening = format!(
         "Your role in this session is {}. {} {}.",
         role.name,
         with_article(role.name),
         role.description
     );
-    let kept = (!role.changes_files).then(|| KEPT_FROM_CHANGES.to_string());
+    let kept = (!role.changes_files).then(|| kept(role, holds));
     let parts = [
         Some(opening),
         Some(role.instructions.to_string()),
@@ -329,9 +391,12 @@ pub(crate) fn approval(role: &Role) -> Option<String> {
 /// In plan mode the two that start a session are still put to the user, and so is a message
 /// that reopens a closed one, which starts its agent again ([`starts_one`]). An architect or a
 /// planner leaves plan mode once its plan is approved and starts unasked from then on; until
-/// then it could start implementers, which change files, with nothing approved. A reviewer
-/// stays in plan mode for good, so each implementer it starts is the user's to allow: of all
-/// roles it reads the most that nobody vouches for.
+/// then it could start implementers, which change files, with nothing approved. One the
+/// user's role defaults start in Auto starts unasked from the first, as Claude Code's
+/// classifier decides that call itself there; one held in plan mode, by the user's role
+/// defaults or its agent, is asked about each start as long as it stays there. A reviewer,
+/// which starts in Auto on Claude Code, uses the rest unasked and starts none at all: a start
+/// it asks for is refused ([`of_child`]), whatever its supervision.
 pub(crate) fn uses_unasked(
     role: Option<&Role>,
     supervision: Supervision,
@@ -344,63 +409,125 @@ pub(crate) fn uses_unasked(
     supervision != Supervision::Plan || !starts_one(tool_name, input)
 }
 
-/// The supervision a session supervised as `now` has once its role is `role`, and what to keep
-/// as the supervision its role took the place of, given `before`, what an earlier role took the
-/// place of if one did: a role that holds a supervision puts the session in it and remembers
-/// what it took the place of, the first it did; one that holds none puts that back, and
-/// remembers nothing.
-pub(crate) fn held(
+/// The supervisions a role that changes no files may be set to start in by the user's role
+/// defaults (`RoleDefault::supervision`).
+pub(crate) const STARTS_IN: [Supervision; 2] = [Supervision::Plan, Supervision::Auto];
+
+/// Whether `role`'s sessions may be set to start in `supervision` by the user's role defaults:
+/// one of [`STARTS_IN`], for a role that holds a supervision of its own.
+pub(crate) fn may_start_in(role: &Role, supervision: Supervision) -> bool {
+    role.supervision.is_some() && STARTS_IN.contains(&supervision)
+}
+
+/// The supervision `role` holds a session on `agent` in, given `chosen`, the one the user's
+/// role defaults name for it: none for no role or one that holds none, which ignores the
+/// setting; else the one chosen if it is one of [`STARTS_IN`], else the role's own. Auto counts
+/// only on Claude Code, whose auto mode has a classifier decide what is safe: on any other
+/// agent it is plan mode, since another agent's Auto edits without asking, or allows
+/// everything.
+pub(crate) fn holds(
     role: Option<&Role>,
+    chosen: Option<Supervision>,
+    agent: &str,
+) -> Option<Supervision> {
+    let own = role?.supervision?;
+    let held = chosen
+        .filter(|chosen| STARTS_IN.contains(chosen))
+        .unwrap_or(own);
+    let elsewhere = held == Supervision::Auto && agent != crate::agents::CLAUDE;
+    Some(if elsewhere { Supervision::Plan } else { held })
+}
+
+/// The supervision `role` holds a session on `agent` in by `settings` ([`holds`]), with the
+/// one its role default there chooses.
+pub(crate) fn holds_by(
+    settings: &Settings,
+    role: Option<&Role>,
+    agent: &str,
+) -> Option<Supervision> {
+    let chosen = role
+        .and_then(|role| settings.role_defaults.get(role.name))
+        .and_then(|chosen| chosen.supervision);
+    holds(role, chosen, agent)
+}
+
+/// The supervision a session supervised as `now` has once its role holds it in `holds`
+/// ([`holds`]), and what to keep as the supervision its role took the place of, given
+/// `before`, what an earlier role took the place of if one did: a role that holds a
+/// supervision puts the session in it and remembers what it took the place of, the first it
+/// did; one that holds none puts that back, and remembers nothing.
+pub(crate) fn held(
+    holds: Option<Supervision>,
     now: Supervision,
     before: Option<Supervision>,
 ) -> (Supervision, Option<Supervision>) {
-    match role.and_then(|role| role.supervision) {
+    match holds {
         Some(own) if own == now => (own, before),
         Some(own) => (own, Some(before.unwrap_or(now))),
         None => (before.unwrap_or(now), None),
     }
 }
 
-/// The supervision a new session with `role` starts in when it was asked to start as `asked`,
-/// and what to put back when its role is taken off: the role's own if it holds one.
+/// The supervision a new session whose role holds it in `holds` starts in when it was asked
+/// to start as `asked`, and what to put back when its role is taken off: the one its role
+/// holds, if it holds one.
 pub(crate) fn starts_in(
-    role: Option<&Role>,
+    holds: Option<Supervision>,
     asked: Supervision,
 ) -> (Supervision, Option<Supervision>) {
-    held(role, asked, None)
+    held(holds, asked, None)
 }
 
-/// What the agent of a session with `role` is told at its start of its role and of who works
-/// with it, which `relations` says where the session can reach the others.
-pub(crate) fn instructions(role: &Role, relations: Option<&Relations>) -> String {
+/// What the agent of a session with `role`, which holds it in `holds`, is told at its start of
+/// its role and of who works with it, which `relations` says where the session can reach the
+/// others.
+pub(crate) fn instructions(
+    role: &Role,
+    holds: Option<Supervision>,
+    relations: Option<&Relations>,
+) -> String {
     let heading = format!("# Your role: {}", role.name);
     let team = relations.and_then(parents::sentences);
     let team = team.map(|said| format!("## Who you work with\n\n{said}"));
-    let parts = [Some(heading), Some(rules(role)), team];
+    let parts = [Some(heading), Some(rules(role, holds)), team];
     let parts: Vec<String> = parts.into_iter().flatten().collect();
     parts.join("\n\n")
 }
 
 /// What the agent of a session is told at its start of what it is for and who works with it:
-/// its role's section with `role`, else who works with it, if anyone does. `relations` only
-/// where the session can reach the others.
-pub(crate) fn section(role: Option<&Role>, relations: Option<&Relations>) -> Option<String> {
+/// its role's section with `role`, which holds it in `holds`, else who works with it, if anyone
+/// does. `relations` only where the session can reach the others.
+pub(crate) fn section(
+    role: Option<&Role>,
+    holds: Option<Supervision>,
+    relations: Option<&Relations>,
+) -> Option<String> {
     match role {
-        Some(role) => Some(instructions(role, relations)),
+        Some(role) => Some(instructions(role, holds, relations)),
         None => relations.and_then(parents::guidance),
     }
 }
 
 /// What an agent is told along with its next message when its role changed from `previous` to
-/// `now` since its last: the new role and its rules, and that the old one's no longer apply.
-pub(crate) fn note(now: Option<&Role>, previous: Option<&str>) -> String {
+/// `now`, which holds it in `holds`, since its last: the new role and its rules, and that the
+/// old one's no longer apply.
+pub(crate) fn note(
+    now: Option<&Role>,
+    holds: Option<Supervision>,
+    previous: Option<&str>,
+) -> String {
     let before = previous.map_or_else(
         || "Until now you had no role, and worked as the user asked.".to_string(),
         |name| format!("The rules of your role until now, the {name}'s, no longer apply."),
     );
     let after = now.map_or_else(
         || "You have no role now: work as the user asks.".to_string(),
-        |role| format!("From this message on, keep to these:\n\n{}", rules(role)),
+        |role| {
+            format!(
+                "From this message on, keep to these:\n\n{}",
+                rules(role, holds)
+            )
+        },
     );
     format!("<role>\nThe user changed your role in this session. {before} {after}\n</role>")
 }
@@ -461,10 +588,12 @@ impl Core {
     /// [`AgentEvent::RoleChanged`], where the transcript shows the new rules start, and the
     /// agent is told along with its next message. Front ends are told to read the tree again.
     ///
-    /// A role that changes no files holds the session in plan mode, which an agent without one
-    /// takes as its read-only mode (`acp.rs`), and taking it off puts back the supervision it
-    /// took the place of, unless the user chose another meanwhile: their choice wins. Either is
-    /// recorded as [`AgentEvent::SupervisionChanged`] and told to a running agent at once.
+    /// A role that changes no files holds the session in the supervision it starts in on the
+    /// session's agent, by the user's role defaults (`holds`): plan mode, which an agent
+    /// without one takes as its read-only mode (`acp.rs`), or Auto on Claude Code. Taking it
+    /// off puts back the supervision it took the place of, unless the user chose another
+    /// meanwhile: their choice wins. Either is recorded as [`AgentEvent::SupervisionChanged`]
+    /// and told to a running agent at once.
     pub fn session_set_role(&self, id: i64, role: Option<&str>) -> Result<Session> {
         let session = self.session(id)?;
         if self.store().session_is_closed(id)? {
@@ -492,11 +621,13 @@ impl Core {
         self.session(id)
     }
 
-    /// Puts `session` under the supervision `role`, its role now, holds, or back under the one
-    /// its earlier role took the place of ([`held`]).
-    fn role_supervision(&self, session: &Session, role: Option<&Role>) -> Result<()> {
+    /// Puts `session` under the supervision `role`, its role now, holds on the session's agent
+    /// by the user's role defaults, or back under the one its earlier role took the place of
+    /// ([`held`]).
+    pub(crate) fn role_supervision(&self, session: &Session, role: Option<&Role>) -> Result<()> {
+        let holds = self.role_holds(role, &session.agent)?;
         let before = self.store().session_supervision_before_role(session.id)?;
-        let (supervision, before) = held(role, session.supervision, before);
+        let (supervision, before) = held(holds, session.supervision, before);
         self.store()
             .session_set_supervision_before_role(session.id, before)?;
         if supervision != session.supervision {
@@ -505,18 +636,17 @@ impl Core {
         Ok(())
     }
 
-    /// The model and effort the user's settings give `role`'s sessions on `agent` ([`Defaults`]):
-    /// nothing for no role or a role with none. A model the agent does not offer is passed
-    /// over, and the session starts as if the role had none: on the model of the agent that
-    /// started it, or the agent's own default.
+    /// The model and effort the user's settings give `role`'s sessions on `agent`, and the
+    /// supervision the role holds them in there ([`Defaults`]): nothing for no role, and only
+    /// the role's own supervision for a role with no defaults. A model the agent does not offer
+    /// is passed over, and the session starts as if the role had none: on the model of the
+    /// agent that started it, or the agent's own default.
     pub(crate) fn role_defaults(&self, role: Option<&Role>, agent: &str) -> Result<Defaults> {
         let Some(role) = role else {
             return Ok(Defaults::default());
         };
         let mut settings = self.settings()?;
-        let Some(chosen) = settings.role_defaults.remove(role.name) else {
-            return Ok(Defaults::default());
-        };
+        let chosen = settings.role_defaults.remove(role.name).unwrap_or_default();
         let offered = |model: &String| self.agents_now().models(agent).contains(model);
         let (model, passed_over) = match chosen.model {
             Some(model) if !offered(&model) => (None, Some(model)),
@@ -526,7 +656,21 @@ impl Core {
             model,
             effort: chosen.effort,
             passed_over,
+            holds: holds(Some(role), chosen.supervision, agent),
         })
+    }
+
+    /// The supervision `role` holds a session on `agent` in, by the user's role defaults
+    /// ([`holds`]): `None` for no role or one that holds none.
+    pub(crate) fn role_holds(
+        &self,
+        role: Option<&Role>,
+        agent: &str,
+    ) -> Result<Option<Supervision>> {
+        if role.is_none_or(|role| role.supervision.is_none()) {
+            return Ok(None);
+        }
+        Ok(holds_by(&self.settings()?, role, agent))
     }
 
     /// What becomes of the plan of session `id` that the user approved, if its role changes no
@@ -586,7 +730,7 @@ mod tests {
     #[test]
     fn a_role_s_section_holds_its_rules_every_role_and_who_works_with_it() {
         let planner = find("planner").expect("built in");
-        let alone = instructions(planner, None);
+        let alone = instructions(planner, planner.supervision, None);
         assert!(alone.starts_with(
             "# Your role: planner\n\nYour role in this session is planner. A planner plans one"
         ));
@@ -600,15 +744,15 @@ mod tests {
         assert!(!alone.contains("## Who you work with"));
 
         let implementer = find("implementer").expect("built in");
-        let told = instructions(implementer, None);
+        let told = instructions(implementer, None, None);
         assert!(told.contains("You start no sessions."));
         assert!(told.contains("An implementer builds the part"));
 
         let nobody = Relations::default();
-        assert_eq!(section(None, Some(&nobody)), None);
-        assert_eq!(section(None, None), None);
+        assert_eq!(section(None, None, Some(&nobody)), None);
+        assert_eq!(section(None, None, None), None);
         assert!(
-            !section(Some(planner), Some(&nobody))
+            !section(Some(planner), planner.supervision, Some(&nobody))
                 .expect("a role")
                 .contains("## Who you work with")
         );
@@ -641,14 +785,19 @@ mod tests {
     #[test]
     fn the_note_names_the_new_rules_and_drops_the_old() {
         let reviewer = find("reviewer");
-        let said = note(reviewer, Some("implementer"));
+        let auto = Some(Supervision::Auto);
+        let said = note(reviewer, auto, Some("implementer"));
         assert!(said.starts_with("<role>\n") && said.ends_with("\n</role>"));
         assert!(said.contains("the implementer's, no longer apply"));
         assert!(said.contains("Your role in this session is reviewer. A reviewer reads"));
-        let off = note(None, Some("planner"));
+        let off = note(None, None, Some("planner"));
         assert!(off.contains("the planner's, no longer apply"));
         assert!(off.contains("You have no role now"));
-        assert!(note(reviewer, None).contains("Until now you had no role"));
+        assert!(note(reviewer, auto, None).contains("Until now you had no role"));
+        assert!(
+            said.contains(KEPT_IN_AUTO),
+            "told what its role holds it in"
+        );
     }
 
     #[test]
@@ -679,20 +828,30 @@ mod tests {
                 .to_string()
                 .contains("may start only implementer or reviewer")
         );
-        let implementer = with(Some("implementer"));
-        let refused = of_child(&implementer, None).expect_err("starts none");
-        assert!(refused.to_string().contains("starts no sessions"));
+        // An implementer and a reviewer start none, not even the role a planner starts.
+        let starting_none = ["implementer", "reviewer"]
+            .into_iter()
+            .flat_map(|role| [None, Some("implementer")].map(|asked| (role, asked)));
+        for (role, asked) in starting_none {
+            let refused = of_child(&with(Some(role)), asked).expect_err("starts none");
+            assert!(refused.to_string().contains("starts no sessions"), "{role}");
+        }
         assert!(of_child(&planner, Some("boss")).is_err());
     }
 
     #[test]
     fn a_role_that_changes_no_files_holds_a_supervision_and_is_told_how_it_is_kept() {
         for role in ROLES {
-            let holds = role.supervision == Some(Supervision::Plan);
-            assert_eq!(holds, !role.changes_files, "{}", role.name);
+            assert_eq!(
+                role.supervision.is_some(),
+                !role.changes_files,
+                "{}",
+                role.name
+            );
             assert_eq!(role.approved.is_none(), role.changes_files, "{}", role.name);
-            let told = instructions(&role, None);
-            assert_eq!(told.contains(KEPT_FROM_CHANGES), !role.changes_files);
+            let told = instructions(&role, role.supervision, None);
+            let kept = kept(&role, role.supervision);
+            assert_eq!(told.contains(&kept), !role.changes_files, "{}", role.name);
             assert_eq!(approval(&role).is_some(), !role.changes_files);
         }
         let planner = find("planner").expect("built in");
@@ -700,15 +859,113 @@ mod tests {
         assert!(approved.starts_with("The user approved your plan. Your role, the planner's,"));
         assert!(approved.contains("You are out of plan mode now"));
         assert!(approved.ends_with(planner.approved.expect("kept")));
-        assert!(note(Some(planner), None).contains(KEPT_FROM_CHANGES));
-        // A reviewer has no sessions to follow once approved: it stays where it reads.
+        let plan = Some(Supervision::Plan);
+        assert!(note(Some(planner), plan, None).contains(&kept(planner, plan)));
+        // A reviewer has no sessions to follow once approved: it stays where it reads, and
+        // reports; the session it works for hands the fixes on.
         let reviewing = find("reviewer").expect("built in");
         let reviewer = approval(reviewing).expect("kept");
         assert!(reviewer.contains("You stay in the mode that keeps you from it."));
-        // Third in a row it starts nobody, so it is told where its fixes go then, both times.
-        let back = "report the fixes to make to the session you work for instead";
-        assert!(reviewing.instructions.contains(back));
-        assert!(reviewer.contains(back));
+        assert!(reviewer.ends_with(
+            "Report your findings now to the session you work for with `send_message`, or to the \
+             user if you work for none."
+        ));
+        assert!(
+            reviewing
+                .instructions
+                .contains("why it matters and the fix to make")
+        );
+        let hands_on = "The session you work for hands the fixes on: you start no sessions";
+        assert!(reviewing.instructions.contains(hands_on));
+    }
+
+    /// Each role is told how what it holds keeps it from changing files: plan mode, or in Auto
+    /// its rules alone, and the session tools as its work either way.
+    #[test]
+    fn a_role_is_told_how_the_supervision_it_holds_keeps_it_from_changes() {
+        let claude = crate::agents::CLAUDE;
+        let told = |name: &str, agent: &str| {
+            let role = find(name).expect("built in");
+            instructions(role, holds(Some(role), None, agent), None)
+        };
+        let planning = told("planner", claude);
+        assert!(planning.contains(KEPT_IN_PLAN), "{planning}");
+        assert!(!planning.contains(KEPT_IN_AUTO), "{planning}");
+        let reviewing = told("reviewer", claude);
+        assert!(reviewing.contains(KEPT_IN_AUTO), "{reviewing}");
+        assert!(!reviewing.contains(KEPT_IN_PLAN), "{reviewing}");
+        assert!(reviewing.contains("running the app, its tests and checks is fine"));
+        assert!(reviewing.contains("the task's browser to see the change work"));
+        for said in [&planning, &reviewing] {
+            assert!(said.contains("yours to use, in plan mode too,"));
+        }
+        // Of the session tools, a reviewer is told only of those it uses: it starts none.
+        assert!(reviewing.contains("You start no sessions."));
+        assert!(planning.contains(SESSION_TOOLS_TOLD));
+        assert!(reviewing.contains(READING_TOOLS_TOLD));
+        assert!(!reviewing.contains(SESSION_TOOLS_TOLD));
+        // Held in plan mode on another agent, a reviewer is told so.
+        assert!(told("reviewer", "codex").contains(KEPT_IN_PLAN));
+    }
+
+    /// A role holds its own supervision, or the one the user's role defaults choose of those it
+    /// may start in; Auto counts only on Claude Code.
+    #[test]
+    fn a_role_holds_its_own_supervision_or_the_one_chosen_and_auto_only_on_claude_code() {
+        let (ask, auto, bypass, plan) = (
+            Supervision::Ask,
+            Supervision::Auto,
+            Supervision::Bypass,
+            Supervision::Plan,
+        );
+        let (claude, codex) = (crate::agents::CLAUDE, "codex");
+        let (reviewer, planner) = (find("reviewer"), find("planner"));
+        assert_eq!(holds(reviewer, None, claude), Some(auto));
+        assert_eq!(holds(reviewer, None, codex), Some(plan));
+        assert_eq!(holds(planner, None, claude), Some(plan));
+        assert_eq!(holds(find("architect"), None, claude), Some(plan));
+        // Chosen in the role defaults, plan mode or Auto overrides the role's own.
+        assert_eq!(holds(reviewer, Some(plan), claude), Some(plan));
+        assert_eq!(holds(planner, Some(auto), claude), Some(auto));
+        assert_eq!(holds(find("architect"), Some(auto), claude), Some(auto));
+        assert_eq!(holds(planner, Some(auto), codex), Some(plan));
+        // Any other is none a role may start in, and is ignored.
+        for other in [ask, bypass] {
+            assert_eq!(holds(reviewer, Some(other), claude), Some(auto));
+            assert_eq!(holds(planner, Some(other), claude), Some(plan));
+        }
+        // A role that holds none ignores the setting, and so does a session with no role.
+        for chosen in [None, Some(plan), Some(auto)] {
+            assert_eq!(holds(find("implementer"), chosen, claude), None);
+            assert_eq!(holds(None, chosen, claude), None);
+        }
+    }
+
+    /// What a role may be set to start in, and how the settings set it: by its own entry.
+    #[test]
+    fn a_role_that_holds_a_supervision_may_be_set_to_plan_mode_or_auto_in_the_settings() {
+        let (auto, plan) = (Supervision::Auto, Supervision::Plan);
+        for role in ROLES {
+            let own = role.supervision.is_none_or(|own| may_start_in(&role, own));
+            assert!(own, "{} starts in one it may be set to", role.name);
+            let set = [Supervision::Ask, Supervision::Bypass, plan, auto]
+                .into_iter()
+                .filter(|supervision| may_start_in(&role, *supervision));
+            let expected = STARTS_IN.into_iter().filter(|_| !role.changes_files);
+            assert!(set.eq(expected), "{}", role.name);
+        }
+        let claude = crate::agents::CLAUDE;
+        let (reviewer, planner) = (find("reviewer"), find("planner"));
+        let mut settings = Settings::default();
+        assert_eq!(holds_by(&settings, reviewer, claude), Some(auto));
+        let chosen = crate::settings::RoleDefault {
+            supervision: Some(plan),
+            ..crate::settings::RoleDefault::default()
+        };
+        settings.role_defaults.insert("reviewer".into(), chosen);
+        assert_eq!(holds_by(&settings, reviewer, claude), Some(plan));
+        assert_eq!(holds_by(&settings, planner, claude), Some(plan));
+        assert_eq!(holds_by(&settings, None, claude), None);
     }
 
     #[test]
@@ -775,18 +1032,33 @@ mod tests {
         assert!(SESSION_TOOLS.contains(&REOPENING_TOOL));
     }
 
-    /// A start is asked about exactly until an approved plan takes the session out of plan mode.
+    /// A start is asked about exactly while the session is in plan mode: until an approved plan
+    /// takes it out, or never for one the user's role defaults start in Auto on Claude Code. A
+    /// role that starts nothing, as a reviewer, is refused whatever it is asked about.
     #[test]
     fn a_role_starts_sessions_unasked_only_once_it_is_out_of_plan_mode() {
         let starts_unasked = |role: &Role, supervision: Option<Supervision>| {
             supervision.map(|supervision| put_to_user(role, supervision).is_empty())
         };
-        for role in ROLES {
-            let starting = starts_unasked(&role, role.supervision);
-            assert_ne!(starting, Some(true), "{} as it starts", role.name);
-            let approved = starts_unasked(&role, role.approved_supervision);
-            assert_ne!(approved, Some(false), "{} once approved", role.name);
+        let claude = crate::agents::CLAUDE;
+        let starters = ROLES.iter().filter(|role| !role.starts.is_empty());
+        let names: Vec<&str> = starters.clone().map(|role| role.name).collect();
+        assert_eq!(names, ["architect", "planner"]);
+        for role in starters {
+            let starting = starts_unasked(role, role.supervision);
+            assert_eq!(starting, Some(false), "{} as it starts", role.name);
+            let approved = starts_unasked(role, role.approved_supervision);
+            assert_eq!(approved, Some(true), "{} once approved", role.name);
+            let set_to_auto = holds(Some(role), Some(Supervision::Auto), claude);
+            assert_eq!(
+                starts_unasked(role, set_to_auto),
+                Some(true),
+                "{}",
+                role.name
+            );
         }
+        let reviewer = find("reviewer").expect("built in");
+        assert_eq!((reviewer.starts, reviewer.child), (&[][..], None));
         assert!(
             STARTING_TOOLS
                 .iter()
@@ -806,15 +1078,20 @@ mod tests {
 
     #[test]
     fn a_role_s_supervision_is_held_and_what_it_took_the_place_of_put_back() {
-        let (planner, implementer) = (find("planner"), find("implementer"));
+        let own = |name: &str| holds(find(name), None, crate::agents::CLAUDE);
+        let (planner, implementer) = (own("planner"), own("implementer"));
+        let reviewer = own("reviewer");
         let (ask, auto, plan) = (Supervision::Ask, Supervision::Auto, Supervision::Plan);
         assert_eq!(starts_in(planner, auto), (plan, Some(auto)));
         assert_eq!(starts_in(planner, plan), (plan, None));
+        assert_eq!(starts_in(reviewer, ask), (auto, Some(ask)));
+        assert_eq!(starts_in(reviewer, auto), (auto, None));
         assert_eq!(starts_in(implementer, auto), (auto, None));
         assert_eq!(starts_in(None, ask), (ask, None));
         // Set, it remembers what it took the place of the first time only.
         assert_eq!(held(planner, ask, None), (plan, Some(ask)));
-        assert_eq!(held(find("reviewer"), plan, Some(ask)), (plan, Some(ask)));
+        assert_eq!(held(planner, plan, Some(ask)), (plan, Some(ask)));
+        assert_eq!(held(reviewer, plan, Some(ask)), (auto, Some(ask)));
         // Taken off, or for one that holds none, that is put back.
         assert_eq!(held(None, plan, Some(ask)), (ask, None));
         assert_eq!(held(implementer, plan, Some(auto)), (auto, None));

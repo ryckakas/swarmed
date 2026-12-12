@@ -68,6 +68,7 @@ import { NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskPar
 import {
     CLAUDE,
     modelChoices,
+    SUPERVISION_LABELS,
     takesEffort,
     takesFast,
     useAgents,
@@ -109,8 +110,13 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const [effort, setEffort] = useState<Effort | null>(null);
     const [fast, setFast] = useState(false);
     const [role, setRole] = useState<string | null>(null);
-    // A role that changes no files starts in plan mode whatever the menu says (`roles.rs`).
+    // A role that changes no files starts in the mode it holds whatever the menu says: its own
+    // or what Role defaults choose, Auto only on Claude Code (`roles.rs`). The menu shows it for
+    // the first agent alone: a variant on another agent may start in another, such as plan mode
+    // on Codex where the menu shows Auto, as the core holds each on its own agent.
     const roles = useRoles();
+    const roleDefaults = useStore((state) => state.settings?.role_defaults);
+    const held = roleHolds(role, roles, roleDefaults, agentId);
     // More agents to run the same prompt on, each in a task of its own.
     const [variants, setVariants] = useState<Variant[]>([]);
     const agents = useAgents();
@@ -272,10 +278,10 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             />
                         )}
                         <ModePicker
-                            value={roleHolds(role, roles) ?? supervision}
+                            value={held ?? supervision}
                             agentId={agentId}
                             onChange={setSupervision}
-                            held={heldSaid(role, roles, words)}
+                            held={heldSaid(role, held, words, (mode) => SUPERVISION_LABELS[mode])}
                         />
                         <AgentPicker agents={agents} agentId={agentId} onAgent={chooseAgent} />
                         {takesFast(agentId) && <FastToggle on={fast} onChange={setFast} />}

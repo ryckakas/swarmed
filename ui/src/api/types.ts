@@ -1429,9 +1429,9 @@ export interface Settings {
      */
     max_workers: number;
     /**
-     * The model and effort the sessions of a role start on where nothing else was chosen, by
-     * the role's name: whoever starts them, the user or an agent. Left out while there are
-     * none. Agents cannot change it.
+     * The model and effort the sessions of a role start on where nothing else was chosen, and
+     * the mode a role that changes no files starts them in, by the role's name: whoever starts
+     * them, the user or an agent. Left out while there are none. Agents cannot change it.
      */
     role_defaults?: Record<string, RoleDefault>;
     /** Whether agents may answer with small HTML views, and those are shown. */
@@ -2624,14 +2624,21 @@ export interface SessionSetup {
 }
 
 /**
- * A role's own model and effort (`RoleDefault`); either left out is the agent's own, or that of
- * the agent that starts the session. A model the session's agent does not offer is passed over.
+ * A role's own model, effort and mode (`RoleDefault`); a model or effort left out is the agent's
+ * own, or that of the agent that starts the session, and a mode left out is the role's own. A
+ * model the session's agent does not offer is passed over.
  */
 export interface RoleDefault {
     /** A model by the name its agent offers it under, such as `fable`. */
     model?: string | null;
     /** How hard the model thinks. */
     effort?: Effort | null;
+    /**
+     * The mode a role that changes no files starts its sessions in: `plan` or `auto`, Auto only
+     * on Claude Code (plan mode on any other agent). The core passes over any other, and this
+     * on a role that holds no supervision, such as the implementer.
+     */
+    supervision?: Supervision | null;
 }
 
 /** A role a session can have, as the core keeps it (`roles.rs`). */

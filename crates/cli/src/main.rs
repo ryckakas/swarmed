@@ -348,7 +348,9 @@ struct NewArgs {
     #[arg(long, requires = "prompt")]
     model: Option<String>,
     /// What the first session is for: architect, planner, implementer or reviewer; an
-    /// architect, a planner or a reviewer starts in plan mode. Without it, it has no role.
+    /// architect or a planner starts in plan mode and a reviewer in Auto, unless the role
+    /// defaults in the settings say otherwise; Auto only on Claude Code. Without it, it has no
+    /// role.
     #[arg(long, requires = "prompt")]
     role: Option<String>,
     /// The number of the repository's GitHub issue the task is for, which it records: its

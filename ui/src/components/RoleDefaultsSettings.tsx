@@ -1,6 +1,12 @@
 import { api } from "../api";
-import type { Effort, Settings } from "../api/types";
-import { roleModelChoices, withRoleDefault } from "../roleDefaults";
+import type { Effort, Settings, Supervision } from "../api/types";
+import {
+    type RoleChoice,
+    roleModelChoices,
+    roleStartsInChoices,
+    startsInOffered,
+    withRoleDefault,
+} from "../roleDefaults";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
@@ -8,10 +14,14 @@ import { EFFORT_CHOICES, useAgents, useRoles } from "./options";
 import { Picker } from "./Picker";
 import { Row } from "./SettingsRow";
 
+/** The name of the menu of the mode a role starts in, as the docs call it. */
+const STARTS_IN = "Starts in";
+
 /**
  * The model and effort each role's sessions start on, whoever starts them: the user, or an agent
- * with `spawn_session` or `start_task`. A choice made for the session wins. Agents cannot change
- * these.
+ * with `spawn_session` or `start_task`, and the mode a role that changes no files starts them in
+ * (Starts in), offered only on a role that holds one. A model or effort chosen for the session
+ * wins; the mode is the role's whatever the session asked for. Agents cannot change these.
  */
 export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
@@ -19,7 +29,7 @@ export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
     const agents = useAgents();
     const roles = useRoles();
     const defaults = settings.role_defaults;
-    const keep = (role: string, chosen: { model?: string; effort?: Effort | "" }) =>
+    const keep = (role: string, chosen: RoleChoice) =>
         void change(api, { role_defaults: withRoleDefault(defaults, role, chosen) });
     return (
         <section className="settings-group" aria-label="Role defaults">
@@ -28,7 +38,10 @@ export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
                 The model and effort a new session with a role starts on, whether you start it or an{" "}
                 {words.terms.agent} does, unless one is chosen for it. A model its{" "}
                 {words.terms.agent} does not offer is passed over. Giving a session a role later
-                changes neither. {capitalized(words.terms.agents)} cannot change these.
+                changes neither. A role that changes no files also holds its sessions in a mode,
+                from the start or once given the role: plan mode, or Auto, which counts only on
+                Claude Code (on other {words.terms.agents} it is plan mode).{" "}
+                {capitalized(words.terms.agents)} cannot change these.
             </p>
             {roles.map((role) => {
                 const chosen = defaults?.[role.name];
@@ -50,6 +63,19 @@ export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
                                 }
                                 options={EFFORT_CHOICES}
                             />
+                            {startsInOffered(role) && (
+                                <Picker
+                                    label={`${name}: ${STARTS_IN}`}
+                                    prefix={STARTS_IN}
+                                    value={chosen?.supervision ?? ""}
+                                    onChange={(supervision) =>
+                                        keep(role.name, {
+                                            supervision: supervision as Supervision | "",
+                                        })
+                                    }
+                                    options={roleStartsInChoices(role.supervision)}
+                                />
+                            )}
                         </span>
                     </Row>
                 );

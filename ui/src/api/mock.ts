@@ -44,6 +44,7 @@ import { rewindApi } from "./mockRewind";
 import {
     MOCK_ROLES,
     SAMPLE_ROLES,
+    sampleAgentSet,
     sampleHandsOnIn,
     sampleHandsPlanOn,
     sampleRoleSet,
@@ -511,7 +512,7 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         title,
         agent_session_id: `mock-${id}`,
         model: null,
-        supervision: sampleSupervision(id),
+        supervision: sampleSupervision(id, SAMPLE_AGENTS[id] ?? "claude"),
         effort: null,
         status,
         // One sample session has answered and not been looked at.
@@ -4181,7 +4182,9 @@ class MockAgent {
     /**
      * In plan mode the agent only proposes; approving the plan ends plan mode. A role that
      * changes no files hands the plan on instead of carrying it out, as the core has it: an
-     * architect or a planner in auto mode, a reviewer in plan mode still.
+     * architect or a planner goes on in auto mode, and a reviewer kept in plan mode (by Role
+     * defaults, or on an agent other than Claude Code) stays there. A reviewer in Auto, as it
+     * starts on Claude Code, presents no plan.
      */
     private presentPlan(id: number, text: string, done: AgentEvent) {
         const plan = `## ${text}\n\n1. Read the code this touches.\n2. Make the change in \`src/\`.\n3. Run the tests.\n\nNothing is changed until you approve.`;
@@ -4638,12 +4641,28 @@ class MockAgent {
     }
 
     /**
+     * Puts a session on another agent with that agent's default model and no fast mode, and
+     * has its role hold it in what it holds on that agent where that differs from the one it
+     * left (`sampleAgentSet`), as the core does.
+     */
+    setAgent(id: number, to: string, defaults: Settings["role_defaults"]): Session {
+        const from = this.configure(id, {}).agent;
+        const session = this.configure(id, { agent: to, model: null, fast: false });
+        const supervision = sampleAgentSet(session, from, defaults);
+        if (supervision) {
+            this.publish(id, { type: "supervision_changed", supervision }, null);
+        }
+        return session;
+    }
+
+    /**
      * Gives a session a role, recorded as the core records it once something was said in it,
      * and has the window read the tree again.
      */
-    setRole(id: number, role: string | null): Session {
+    setRole(id: number, role: string | null, defaults: Settings["role_defaults"]): Session {
         const said = this.history(id).some((event) => event.type === "user_message");
-        const { session, event, supervision } = sampleRoleSet(this.projects, id, role, said);
+        const sampled = sampleRoleSet(this.projects, id, role, said, defaults);
+        const { session, event, supervision } = sampled;
         if (event) {
             this.publish(id, event, null);
         }
@@ -5335,6 +5354,7 @@ export function createMockApi(): Api {
             return created;
         },
         newSession: (taskId) => agent.newSession(taskId),
+        roleDefaults: () => settings.role_defaults,
         keepImages: (id, data) => images.sessionImagesKeep(id, data),
         enqueue: (id, text) => agent.enqueue(id, text),
         sendQueued: (id) => agent.sendQueued(id),
@@ -5544,7 +5564,7 @@ export function createMockApi(): Api {
                 ...setup,
                 agent: setup.agent ?? "claude",
             };
-            created.supervision = sampleStartsIn(created.id, created.role, created.supervision);
+            created.supervision = sampleStartsIn(created, settings.role_defaults);
             home.sessions.push(created);
             return created;
         },
@@ -5586,8 +5606,7 @@ export function createMockApi(): Api {
         sessionCommandAnswer: async (id, requestId, answers) =>
             agent.answerCommand(id, requestId, answers),
         sessionConfigure: async (id, settings) => agent.chooseSettings(id, settings),
-        sessionSetAgent: async (id, to) =>
-            agent.configure(id, { agent: to, model: null, fast: false }),
+        sessionSetAgent: async (id, to) => agent.setAgent(id, to, settings.role_defaults),
         // A browser has no custom scheme; a blob address is enough to see the view.
         viewUrl: async (document) =>
             URL.createObjectURL(new Blob([document], { type: "text/html" })),
@@ -5614,7 +5633,7 @@ export function createMockApi(): Api {
         sessionRename: async (id, title) => agent.rename(id, title),
         sessionSetParent: async (id, parent) => agent.setParent(id, parent),
         roles: async () => MOCK_ROLES,
-        sessionSetRole: async (id, role) => agent.setRole(id, role),
+        sessionSetRole: async (id, role) => agent.setRole(id, role, settings.role_defaults),
         sessionMark: async (id, colour, label) => agent.mark(id, colour, label),
         sessionsSearch: async (query) => sampleSearch(agent.projects, query),
         find: async (words) =>

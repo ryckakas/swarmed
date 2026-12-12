@@ -1042,8 +1042,9 @@ session runs on the proposing session's agent and settings, which the proposal s
 proposes looks at its own repository, goes where a schedule would or into a new task each time,
 and shows what it looks for and how many runs an hour it may start. API keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
 tells an agent the names of an environment's variables, never their values. Nor can it change
-how many sessions may work for one, nor the [roles' models and efforts](#a-roles-model-and-effort):
-an agent must not raise its own ceiling, nor choose what every session of a role costs. Nor
+how many sessions may work for one, nor the [role defaults](#a-roles-model-effort-and-mode):
+an agent must not raise its own ceiling, nor choose what every session of a role costs or may
+do. Nor
 [your own stylesheet](configuration.md#your-own-stylesheet), not even as a proposal: CSS can hide
 anything in the window. An agent that asks is told where `style.css` is, so it can write it for
 you, and the window shows you the change and applies it once you press Apply.
@@ -1070,7 +1071,7 @@ model has to be one the agent offers, as its menu in the window lists them (for 
 `opus`, `sonnet`, `haiku` and `fable`), and the effort one of `low`, `medium`, `high`, `xhigh`
 and `max`; anything else is refused with the list, so the agent can choose again. There is no
 cap: an agent may give a helper a larger model or a higher effort than its own. Each one left
-out is the [role's default](#a-roles-model-and-effort), if the role has one, else the starting
+out is the [role's default](#a-roles-model-effort-and-mode), if the role has one, else the starting
 session's own, as before. The new session always runs on the starting session's agent, and its
 fast mode is the starter's: neither is chosen this way.
 
@@ -1158,7 +1159,7 @@ keeps to them. Without one, a session works as you ask, as every session did bef
 | `architect` | shapes a whole feature across tasks: splits it into parts, each one task, one branch and one pull request, and starts a planner for each |
 | `planner` | plans one part inside one task, hands every change to implementers in its worktree, and checks what they report against the plan |
 | `implementer` | builds the part it was given and nothing beside it, and reports back when done or stuck |
-| `reviewer` | reads and reviews what it is pointed at, changes nothing itself, and reports its findings or hands their fixes to implementers |
+| `reviewer` | reads and reviews what it is pointed at, changes nothing itself, and reports its findings |
 
 An architect and a planner are told apart by level. For a change that fits one pull request,
 start a planner and no architect.
@@ -1182,77 +1183,103 @@ apply, along with your next message.
 Every agent is given the same table, so it knows which role a piece of work belongs to. A
 session with a role starts only the roles its own may: an architect starts planners (a task for
 each part, with `start_task`) and reviewers, a planner starts implementers (with
-`spawn_session`, in its own worktree) and reviewers, a reviewer starts implementers for the fixes
-it was asked to get made, and an implementer starts nobody. Without a role asked for, an
-architect's session is a planner, and a planner's or a reviewer's an implementer. A session with
+`spawn_session`, in its own worktree) and reviewers, and an implementer and a reviewer start
+nobody. A reviewer reports its findings, each with the fix to make, to the session it works for,
+or to you, and a planner hands the fixes its reviewer reports to implementers. Without a role
+asked for, an architect's session is a planner, and a planner's an implementer. A session with
 no role may start any role, or none. A fork keeps its session's role. Only you choose a role:
 `configure` cannot set one.
 
-#### A role's model and effort
+#### A role's model, effort and mode
 
 **Role defaults** in Settings, Sessions give each role a model and an effort of its own, such as
-a reviewer on Fable at medium effort (`role_defaults` in `settings.toml`, see
-[Settings](configuration.md#settings)). A new session with that role starts on them, whoever
-starts it: you in the new-task view or with `swarmed session run --role`, or an agent with
-`spawn_session` or `start_task`. A model or effort chosen for the session wins over the role's:
-your choice in the new-task view's menus (Default model leaves it to the role), `--model` and
-`--effort`, or the agent's `model` and `effort`. Either one the role leaves out is the agent's
-own default, or, for a session an agent starts, the starting session's.
+a reviewer on Fable at medium effort, and an architect, a planner and a reviewer the mode they
+start in (`role_defaults` in `settings.toml`, see [Settings](configuration.md#settings)). A new
+session with that role starts on them, whoever starts it: you in the new-task view or with
+`swarmed session run --role`, or an agent with `spawn_session` or `start_task`. A model or
+effort chosen for the session wins over the role's: your choice in the new-task view's menus
+(Default model leaves it to the role), `--model` and `--effort`, or the agent's `model` and
+`effort`. Either one the role leaves out is the agent's own default, or, for a session an agent
+starts, the starting session's.
 
 A role's model that the session's agent does not offer, such as Fable for a Codex session, is
 passed over, and the session starts as if the role had none; the agent that started it is told
 so, and the session's header shows what it runs on. Giving a session a role once it was made,
 or another role, changes neither its model nor its effort. A fork keeps its session's; a clone
-onto another agent starts on its role's. Agents cannot change the role defaults: they decide
-what agents cost.
+onto another agent starts on its role's.
+
+**Starts in**, for the roles that change no files, chooses whether an architect's, a planner's
+or a reviewer's sessions start in plan mode or in Auto: unless you change it, an architect and a
+planner start in plan mode and a reviewer in Auto. Unlike a model, the mode is the role's, not
+the session's: such a session starts in its role's mode whatever supervision the new-task view
+or `--ask`, `--auto` and `--plan` chose, and you change it once the session runs. Auto counts
+only on Claude Code: on any other agent these roles start in plan mode (see
+[How a role is kept to](#how-a-role-is-kept-to)). An implementer has no such setting: it works
+under the supervision chosen for its session.
+
+Agents cannot change the role defaults: they decide what agents cost and what they may do.
 
 #### How a role is kept to
 
-An architect, a planner and a reviewer change no files themselves, and Swarmed keeps them from it
-while they plan, not only tells them:
+An architect, a planner and a reviewer change no files themselves. Their rules say so, and while
+they plan Swarmed keeps them from it, not only tells them:
 
-- **They start in plan mode.** Claude Code and Cursor are put in their plan mode; an agent
-  without one in its read-only mode where it has one (Codex's `read-only`), else in Ask before
-  commands, with the role's rules alone. Choosing such a role for a session that runs puts it in
-  plan mode, and taking the role off, or choosing an implementer, puts back the supervision it
-  had before. While such a role is chosen in the new-task view, its supervision menu shows plan
-  mode and cannot be changed; change it once the session runs. A supervision you choose yourself
-  wins: taking the role off later leaves it as you chose.
+- **An architect and a planner start in plan mode.** Claude Code and Cursor are put in their
+  plan mode; an agent without one in its read-only mode where it has one (Codex's `read-only`),
+  else in Ask before commands, with the role's rules alone.
+- **A reviewer starts in Auto mode, on Claude Code.** A review often needs to see the change
+  work: in Auto a reviewer runs the app, its tests and checks, and drives the task's browser
+  through its Playwright or Chrome DevTools MCP, without you approving each step. Claude Code
+  decides what is safe, and only the reviewer's rules keep it from changing files; they say
+  running the app, its tests and checks and the task's browser is fine. On any other agent a
+  reviewer starts in plan mode, as an architect and a planner do: there Auto is a mode that edits
+  without asking (Codex's and Cursor's `agent`), or, for an agent with no modes such as Grok
+  Build, one where Swarmed allows every request.
+- **Role defaults can choose otherwise.** Their Starts in menu
+  ([A role's model, effort and mode](#a-roles-model-effort-and-mode)) starts any of the three in
+  plan mode or in Auto; Auto counts only on Claude Code there too. Choosing such a role for a
+  session that runs puts it in the mode its role starts in, and taking the role off, or choosing
+  an implementer, puts back the supervision it had before. Putting a session on another agent
+  before it begins holds it again: a reviewer moved from Claude Code to Codex or Cursor goes to
+  plan mode, and back to Auto on Claude Code. While such a role is chosen in the new-task view,
+  its supervision menu shows that mode and cannot be changed; change it once the session runs. A
+  supervision you choose yourself wins: taking the role off later leaves it as you chose.
 - **Their session tools do not ask, but for a start in plan mode.** Reading, telling and
   closing the sessions they work with is what these roles are for, so a session with a role
   uses Swarmed's session tools without asking you, in plan mode too. Allow rules of your own
   cannot do this: in plan mode Claude Code asks before every MCP tool that is not read-only,
-  whatever they say. Starting a session or a task (`spawn_session`, `start_task`) is the
-  exception: what is started changes files, so in plan mode, where you approved nothing yet,
-  you are asked about each start. Out of plan mode a start goes through unasked like the rest.
-  A reviewer stays in plan mode, so you are asked about every implementer it starts. Anything
-  else that would change a file, Claude Code still asks you about. Swarmed knows these tools by
-  the names Claude Code gives them (`mcp__swarmed__send_message` and the like), so an agent
-  that names them otherwise when it asks may still ask you about them.
+  whatever they say. Starting a session or a task (`spawn_session`, `start_task`), or reopening
+  a closed one with `send_message`, is the exception: what is started changes files, so in plan
+  mode, where you approved nothing yet, you are asked about each start. Out of plan mode a start
+  goes through unasked like the rest. In plan mode Claude Code still asks you about anything
+  else that would change a file. Swarmed knows these tools by the
+  names Claude Code gives them (`mcp__swarmed__send_message` and the like), so an agent that
+  names them otherwise when it asks may still ask you about them.
 - **Approving their plan does not send them building.** Approving the plan of an architect, a
   planner or a reviewer tells its agent to hand the plan on instead of the usual go-ahead: an
   architect starts a task for each part, a planner hands each change to an implementer, a
-  reviewer reports its findings, or hands their fixes to implementers if it was asked to get them
-  fixed. The prompt says so.
+  reviewer reports its findings, each with the fix to make. The prompt says so. A reviewer in
+  Auto presents no plan: it reports once its review is done.
 - **An architect and a planner then leave plan mode.** Once its plan is approved, an architect
   or a planner goes on in Auto mode, so that starting, following and closing the sessions that
   carry the plan out, and checking their work, needs no approval of each step. From then on only
-  its rules keep it from changing files itself. A reviewer stays in plan mode. Taking the role
-  off later still puts back the supervision it had before its role. An implementer, or a session
-  with no role, carries its plan out as before.
+  its rules keep it from changing files itself. A reviewer held in plan mode, by Role defaults,
+  on an agent other than Claude Code or because you put it there, stays in plan mode once its
+  plan is approved, and reports. Taking the role off later still puts back the supervision it
+  had before its role. An implementer, or a session with no role, carries its plan out as
+  before.
 
 A session with a role may start sessions and tasks if its role starts any, even one another
 session started: a planner an architect or another session started starts its implementers.
 Sessions with a role work for one another at most three in a row (an architect, its planner and
 the planner's implementers), and while as many open sessions work for a session as
 [Workers per session](#how-many-may-work-for-one) allows, six unless you change it, its agent
-starts no more, in its own task or as new tasks. A reviewer that works for an architect's planner is
-already the third, so it starts no implementers: it reports the fixes to make to its planner,
-which hands them on. A session
-with no role that another session started starts nothing, as before, and a session with no role
-counts for nothing in a row, so a chain of tasks where each starts the next is not limited by
-it. The sessions a session with a role starts begin under the supervision it had before its own
-role's, so an implementer a planner starts is not held in the planner's plan mode.
+starts no more, in its own task or as new tasks. A session with no role that another session
+started starts nothing, as before, and a session with no role counts for nothing in a row, so a
+chain of tasks where each starts the next is not limited by it. The sessions a session with a
+role starts begin under the supervision it had before its own role's, so an implementer a
+planner starts is not held in the planner's plan mode; one whose own role starts it in a mode,
+such as a reviewer, starts in that.
 
 ### Mentioning another session
 

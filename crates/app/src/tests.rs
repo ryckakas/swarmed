@@ -827,6 +827,14 @@ fn the_ui_can_give_a_session_a_role_at_its_start_and_after() {
     assert_eq!(roles[1]["child"], "implementer");
     assert_eq!(roles[1]["changes_files"], false);
     assert_eq!(roles[1]["approved_supervision"], "auto");
+    // A reviewer starts in Auto, and starts no sessions: the session it works for hands its
+    // fixes on.
+    let reviewer = (
+        &roles[3]["supervision"],
+        &roles[3]["starts"],
+        &roles[3]["child"],
+    );
+    assert_eq!(reviewer, (&json!("auto"), &json!([]), &json!(null)));
     assert_eq!(roles[3]["approved_supervision"], json!(null));
     assert!(roles[1]["description"].is_string());
 
@@ -839,6 +847,7 @@ fn the_ui_can_give_a_session_a_role_at_its_start_and_after() {
     let id = &session["id"];
     let changed = app.ok("session_set_role", json!({ "id": id, "role": "reviewer" }));
     assert_eq!(changed["role"], "reviewer");
+    assert_eq!(changed["supervision"], "auto");
     let tree = app.ok("overview", json!({}));
     assert_eq!(tree[0]["tasks"][0]["sessions"][0]["role"], "reviewer");
     app.invoke("session_set_role", json!({ "id": id, "role": "boss" }))
@@ -1660,7 +1669,9 @@ fn the_ui_sets_a_role_s_default_model_and_effort_and_is_told_what_no_agent_offer
     let mut settings = app.ok("settings", json!({}));
     // None yet, and none is left out.
     assert_eq!(settings.get("role_defaults"), None);
-    let reviewer = json!({ "reviewer": { "model": "fable", "effort": "medium" } });
+    let reviewer = json!({
+        "reviewer": { "model": "fable", "effort": "medium", "supervision": "plan" },
+    });
     settings["role_defaults"] = reviewer.clone();
     app.ok("set_settings", json!({ "settings": settings.clone() }));
     assert_eq!(app.ok("settings", json!({}))["role_defaults"], reviewer);
@@ -1682,12 +1693,27 @@ fn the_ui_sets_a_role_s_default_model_and_effort_and_is_told_what_no_agent_offer
         "{said}"
     );
     settings["role_defaults"] = json!({ "critic": { "effort": "low" } });
-    let refused = app.invoke("set_settings", json!({ "settings": settings }));
+    let refused = app.invoke("set_settings", json!({ "settings": settings.clone() }));
     assert!(refused.is_err(), "{refused:?}");
+
+    // A supervision only for a role that changes no files, and only plan mode or Auto.
+    for (role, supervision) in [("implementer", "auto"), ("planner", "bypass")] {
+        settings["role_defaults"] = json!({ role: { "supervision": supervision } });
+        let refused = app.invoke("set_settings", json!({ "settings": settings.clone() }));
+        let said = refused.expect_err("refused");
+        let said = said.as_str().expect("words");
+        let start = format!("the {role}'s sessions cannot be set to start in `{supervision}`");
+        assert!(said.starts_with(&start), "{said}");
+    }
     assert_eq!(
         app.ok("settings", json!({}))["role_defaults"],
         json!({ "reviewer": { "effort": "low" } })
     );
+    // One alone is kept.
+    let planner = json!({ "planner": { "supervision": "auto" } });
+    settings["role_defaults"] = planner.clone();
+    app.ok("set_settings", json!({ "settings": settings }));
+    assert_eq!(app.ok("settings", json!({}))["role_defaults"], planner);
 }
 
 #[test]

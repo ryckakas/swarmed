@@ -961,7 +961,7 @@ rules or a layout as JSON, once it is kept.
 | `terminal_app` | `Terminal` | the application "Open in Terminal" uses |
 | `default_supervision` | `auto` | how new sessions are supervised: `ask`, `auto` or `plan`; `bypass`, which allows everything, is not offered in Settings |
 | `max_workers` | `6` | how many open sessions may work for one session, from 1 to 20, before its agent starts no more until one is closed; see [How many may work for one](coding-agents.md#how-many-may-work-for-one). Shown as Workers per session. Agents cannot change it. A number out of range is read as `6` and named as a problem |
-| `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, as a table per role (below); see [A role's model and effort](coding-agents.md#a-roles-model-and-effort). Shown as Role defaults. Agents cannot change it |
+| `role_defaults` | none | the model and effort each role's new sessions start on unless one is chosen for them, and the mode an architect's, a planner's and a reviewer's start in (plan mode, plan mode and Auto unless set), as a table per role (below); see [A role's model, effort and mode](coding-agents.md#a-roles-model-effort-and-mode). Shown as Role defaults. Agents cannot change it |
 | `auto_title` | `true` | each new task and session is named after its first message by the agent it runs on, with that agent's own login; with no usable answer, the name is the start of the message |
 | `naming_models` | none | the model each agent names on, as a table by agent id, such as `[naming_models]` with `claude = "haiku"`; an agent without an entry names on its default model, the one a session that leaves the model open runs on. Claude Code names with nothing of your setup, so its default here is the one it comes with, not a `model` from its own settings: choose that model here to name on it. Shown under Agents, in each agent's own section, as Naming model. An agent other than Claude Code names in a short conversation of its own, held to words, which it may keep in its own history. Agents cannot change it |
 | `guide_agent` | `claude` | the agent that writes guides to pull requests, by its id; see [A guide to a pull request](#a-guide-to-a-pull-request). Shown under Agents as Pull request guides. Agents cannot change it |
@@ -994,20 +994,29 @@ A key Swarmed does not know stays in `settings.toml` when the settings are saved
 ### Role defaults
 
 Each role can have a model and an effort its new sessions start on, whoever starts them, unless
-one is chosen for the session:
+one is chosen for the session, and an architect, a planner and a reviewer the mode they start
+in. Here reviewers run on Fable at medium effort, and start in plan mode instead of Auto:
 
 ```toml
 [role_defaults.reviewer]
 model = "fable"
 effort = "medium"
+supervision = "plan"
 ```
 
-The roles are `architect`, `planner`, `implementer` and `reviewer`; either key can be left out.
+The roles are `architect`, `planner`, `implementer` and `reviewer`; any key can be left out.
 `model` is a model by the name its agent offers it under, and saving one that no agent offers is
 refused; one an agent stopped offering since is kept, and passed over for that agent's sessions.
-`effort` is `low`, `medium`, `high`, `xhigh` or `max`. A role's entry that cannot be read is
-left out and named as a problem, without costing the others; one for a role this version does
-not know is kept and not applied.
+`effort` is `low`, `medium`, `high`, `xhigh` or `max`. `supervision`, shown as Starts in, is the
+mode the role's sessions start in, `plan` or `auto`, whatever supervision was chosen for the
+session; see [How a role is kept to](coding-agents.md#how-a-role-is-kept-to). It applies to the
+`architect`, the `planner` and the `reviewer`, the roles that change no files, and left out they
+start in `plan`, `plan` and `auto`. `auto` counts only on Claude Code: on any other agent the
+session starts in plan mode. The `implementer` has none: it works under the supervision chosen
+for its session. Any other value, or one for the `implementer`, is named as a problem and not
+applied, and saving one is refused. A role's entry that cannot be read is left out and named as
+a problem, without costing the others; one for a role this version does not know is kept and not
+applied.
 
 ### The custom layout
 

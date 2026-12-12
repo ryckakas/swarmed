@@ -67,13 +67,15 @@ pub struct Settings {
     /// `configure`: an agent must not raise its own ceiling.
     pub max_workers: usize,
     /// The model and effort a session made with a role starts on, by the role's name, where
-    /// nothing else was chosen for it (`RoleDefault`).
+    /// nothing else was chosen for it, and the supervision a role that changes no files starts
+    /// it in (`RoleDefault`).
     ///
     /// Whoever makes the session, the user or an agent: a model or effort chosen for it wins,
     /// and one the session's agent does not offer is passed over. Read entry by entry, so one
     /// that cannot be read costs only itself; one for a role this version does not know is
-    /// kept and not applied. Not reachable through `configure`, nor the command line: it
-    /// decides what agents cost. Left out of what is written while there are none.
+    /// kept and not applied, and so is a supervision a role cannot be set to start in. Not
+    /// reachable through `configure`, nor the command line: it decides what agents cost and
+    /// what they do unasked. Left out of what is written while there are none.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub role_defaults: BTreeMap<String, RoleDefault>,
     /// Whether the system shows a notification when a session needs the user, finishes or
@@ -299,8 +301,10 @@ pub enum UpdateMode {
     WhenAsked,
 }
 
-/// The model and effort a role's sessions start on unless another is chosen for them; either
-/// left out is the agent's own, or the starting agent's for a session an agent starts.
+/// What a role's sessions start on unless something else is chosen for them.
+///
+/// A model or effort left out is the agent's own, or the starting agent's for a session an
+/// agent starts, and a supervision left out is the role's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RoleDefault {
@@ -310,6 +314,12 @@ pub struct RoleDefault {
     /// How hard the model thinks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
+    /// The supervision its sessions start in, plan mode or Auto, for a role that changes no
+    /// files (the architect, the planner and the reviewer). Auto counts only on Claude Code: on
+    /// any other agent the session starts in plan mode (`roles::holds`). Another supervision,
+    /// or one for a role that changes files, is kept and not applied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supervision: Option<Supervision>,
 }
 
 /// The key the role defaults are kept under, a table of their own.
@@ -564,7 +574,8 @@ fn tabular(value: &toml::Value) -> bool {
 
 /// The role defaults in `value`, entry by entry, with what could not be understood, said for
 /// the user: an entry that cannot be read is left out, and one for a role there is not is kept,
-/// and not applied.
+/// and not applied, as is a supervision a role cannot be set to start in
+/// ([`supervision_problem`]).
 fn role_defaults_read(value: toml::Value) -> (BTreeMap<String, RoleDefault>, Problems) {
     let toml::Value::Table(table) = value else {
         let said = format!("`{ROLE_DEFAULTS}` is not a table of roles, so it is at its default.");
@@ -580,7 +591,33 @@ fn role_defaults_read(value: toml::Value) -> (BTreeMap<String, RoleDefault>, Pro
              perhaps one a newer version has: it is kept, and not applied."
         )
     }));
+    let supervisions = read
+        .iter()
+        .filter_map(|(role, chosen)| supervision_problem(role, chosen));
+    problems.extend(supervisions);
     (read, problems)
+}
+
+/// What is wrong with the supervision `chosen` names for the role called `role`, said for the
+/// user: one no role is set to start in, or one for a role that changes files, which holds
+/// none. Either is kept, and not applied (`roles::holds`).
+fn supervision_problem(role: &str, chosen: &RoleDefault) -> Option<String> {
+    let supervision = chosen.supervision?;
+    let at = format!("`{ROLE_DEFAULTS}.{role}.supervision`");
+    if !crate::roles::STARTS_IN.contains(&supervision) {
+        return Some(format!(
+            "{at} is `{}`, but a role is set to start only in `plan` or `auto`: it is kept, and \
+             not applied.",
+            supervision.as_str()
+        ));
+    }
+    let holds_none = crate::roles::find(role).is_some_and(|role| role.supervision.is_none());
+    holds_none.then(|| {
+        format!(
+            "{at} is for a role that changes files, whose sessions start as chosen for them: it \
+             is kept, and not applied."
+        )
+    })
 }
 
 /// The naming models in `value`, entry by entry, with what could not be understood, said for
@@ -594,13 +631,15 @@ fn naming_models_read(value: toml::Value) -> (BTreeMap<String, String>, Problems
 }
 
 /// Trims each role's model, takes a blank one for none, and leaves out a role left with
-/// neither a model nor an effort.
+/// neither a model, an effort nor a supervision.
 fn chosen_only(roles: &mut BTreeMap<String, RoleDefault>) {
     for chosen in roles.values_mut() {
         let model = chosen.model.take().map(|model| model.trim().to_string());
         chosen.model = model.filter(|model| !model.is_empty());
     }
-    roles.retain(|_, chosen| chosen.model.is_some() || chosen.effort.is_some());
+    roles.retain(|_, chosen| {
+        chosen.model.is_some() || chosen.effort.is_some() || chosen.supervision.is_some()
+    });
 }
 
 /// The role defaults to write, from those `chosen` and the entries the file has (`written`):
@@ -650,8 +689,9 @@ fn overlaid(
     let RoleDefault {
         model: _,
         effort: _,
+        supervision: _,
     } = now;
-    for known in ["model", "effort"] {
+    for known in ["model", "effort", "supervision"] {
         entry.remove(known);
     }
     if let toml::Value::Table(chosen) = toml::Value::try_from(now)? {
@@ -782,6 +822,7 @@ mod tests {
                 RoleDefault {
                     model: Some("fable".to_string()),
                     effort: Some(Effort::Medium),
+                    supervision: Some(Supervision::Plan),
                 },
             )]),
             notifications: false,
@@ -1198,6 +1239,7 @@ mod tests {
         let chosen = RoleDefault {
             model: model.map(String::from),
             effort,
+            supervision: None,
         };
         ("reviewer".to_string(), chosen)
     }
@@ -1222,7 +1264,7 @@ mod tests {
         assert_eq!(settings.theme, Theme::Dark);
         let critic = RoleDefault {
             model: Some("opus".to_string()),
-            effort: None,
+            ..RoleDefault::default()
         };
         // The planner's cannot be read and costs only itself; a blank model is none, and an
         // entry left with nothing is none either.
@@ -1339,8 +1381,8 @@ mod tests {
         // taken out is gone.
         let mut settings = Settings::load(&path).expect("reads");
         let planner = RoleDefault {
-            model: None,
             effort: Some(Effort::High),
+            ..RoleDefault::default()
         };
         settings.role_defaults = BTreeMap::from([("planner".to_string(), planner.clone())]);
         settings.save(&path).expect("saves");
@@ -1358,6 +1400,54 @@ mod tests {
             read.role_defaults,
             BTreeMap::from([("planner".to_string(), planner)])
         );
+    }
+
+    #[test]
+    fn a_role_s_supervision_is_read_and_one_it_cannot_start_in_is_said_and_kept() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let written = "[role_defaults.reviewer]\nsupervision = \"plan\"\n\
+            [role_defaults.planner]\nsupervision = \"bypass\"\n\
+            [role_defaults.implementer]\nsupervision = \"auto\"\n";
+        std::fs::write(&path, written).expect("writes");
+        let starting = |supervision| RoleDefault {
+            supervision: Some(supervision),
+            ..RoleDefault::default()
+        };
+        // Each is read, a supervision alone too; two are said, and not applied (`roles::holds`).
+        let (mut settings, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(
+            settings.role_defaults,
+            BTreeMap::from([
+                ("implementer".to_string(), starting(Supervision::Auto)),
+                ("planner".to_string(), starting(Supervision::Bypass)),
+                ("reviewer".to_string(), starting(Supervision::Plan)),
+            ])
+        );
+        let said = problems.join("\n");
+        assert!(
+            said.contains("`role_defaults.planner.supervision` is `bypass`"),
+            "{said}"
+        );
+        assert!(
+            said.contains("`role_defaults.implementer.supervision` is for a role that changes"),
+            "{said}"
+        );
+        assert_eq!(problems.len(), 2, "{problems:?}");
+
+        // Saved, each is kept as it was, and the one the user changed is written as chosen.
+        settings
+            .role_defaults
+            .insert("reviewer".to_string(), starting(Supervision::Auto));
+        settings.save(&path).expect("saves");
+        let text = std::fs::read_to_string(&path).expect("reads");
+        let table: toml::Table = text.parse().expect("toml");
+        let written = |role: &str| table[ROLE_DEFAULTS][role]["supervision"].as_str();
+        assert_eq!(written("reviewer"), Some("auto"), "{text}");
+        assert_eq!(written("planner"), Some("bypass"), "{text}");
+        assert_eq!(written("implementer"), Some("auto"), "{text}");
+        let read = Settings::load(&path).expect("reads");
+        assert_eq!(read.role_defaults, settings.role_defaults);
     }
 
     #[test]

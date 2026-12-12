@@ -12349,12 +12349,22 @@ button.issue-task:focus-visible {
     gap: var(--space-2);
 }
 
-/* A role's default model and effort, side by side. */
+/*
+ * A role's default model, effort and mode, side by side. Where the row is short of room they
+ * wrap under each other, kept to the right, before the role's name and what it is for are
+ * squeezed to a sliver.
+ */
 .role-default {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
+}
+
+.settings-row:has(> .role-default) > :first-child {
+    flex: 1 0 10em;
 }
 
 .rule-days-count {

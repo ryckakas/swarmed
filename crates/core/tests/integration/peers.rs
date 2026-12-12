@@ -943,12 +943,15 @@ async fn an_agent_cannot_turn_on_sending_pull_request_news_by_itself_nor_change_
 }
 
 #[tokio::test]
-async fn an_agent_cannot_change_the_models_and_efforts_of_roles() {
+async fn an_agent_cannot_change_the_models_efforts_and_supervisions_of_roles() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);
     let session = new_session(&core);
     let socket = core.serve_session_tools().expect("serves");
-    let defaults = serde_json::json!({ "reviewer": { "model": "opus", "effort": "max" } });
+    let defaults = serde_json::json!({
+        "reviewer": { "model": "opus", "effort": "max", "supervision": "auto" },
+        "planner": { "supervision": "auto" },
+    });
 
     // Given among the looks, it is not one of them.
     let among = serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest",
@@ -965,7 +968,7 @@ async fn an_agent_cannot_change_the_models_and_efforts_of_roles() {
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(
-            said.contains("the roles' models and efforts and the user's own stylesheet cannot"),
+            said.contains("the roles' models, efforts and modes and the user's own stylesheet"),
             "{said}"
         );
     }

@@ -110,8 +110,9 @@ struct Start {
     #[arg(long, value_parser = supervision, conflicts_with = "session")]
     supervision: Option<Supervision>,
     /// What the new session is for: architect, planner, implementer or reviewer; an
-    /// architect, a planner or a reviewer starts in plan mode. Without it, or with `none`, it
-    /// has no role.
+    /// architect or a planner starts in plan mode and a reviewer in Auto, unless the role
+    /// defaults in the settings say otherwise; Auto only on Claude Code. Without it, or with
+    /// `none`, it has no role.
     #[arg(long, conflicts_with = "session")]
     role: Option<String>,
 }

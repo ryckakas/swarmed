@@ -173,7 +173,11 @@ function workEntries(words: Words): SettingEntry[] {
         { tab: "sessions", label: "Snooze times", hint: "morning, evening, hour" },
         { tab: "sessions", label: "HTML views", hint: "interactive views from agents" },
         { tab: "sessions", label: "claude.ai artifacts", hint: "Artifact tools, publish" },
-        { tab: "sessions", label: "Role defaults", hint: `${words.roleMenu}, caste, role` },
+        {
+            tab: "sessions",
+            label: "Role defaults",
+            hint: `${words.roleMenu}, caste, role, model, effort, Starts in, plan mode, auto mode`,
+        },
         {
             tab: "sessions",
             label: `Finished ${terms.tasks}`,
