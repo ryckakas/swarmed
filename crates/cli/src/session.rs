@@ -11,8 +11,9 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, SESSION_ENV, Scheduled, Session,
-    SessionEvent, SessionOptions, SessionSettings, SettingsReach, nested_sessions,
+    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, ExportFormat, ExportParts, SESSION_ENV,
+    Scheduled, Session, SessionEvent, SessionOptions, SessionSettings, SettingsReach,
+    nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -74,6 +75,11 @@ pub(crate) enum SessionCommand {
     List { project: String, task: String },
     /// Print everything a session has said and been told.
     Show { id: i64 },
+    /// Print a session's conversation as a Markdown or HTML file: what was said, without what
+    /// a rewind took back. Views and apps are a line each, and the HTML file runs and loads
+    /// nothing. Thinking, tool calls, tool results, terminal output and pasted images go in
+    /// only when asked for.
+    Export(ExportArgs),
     /// List the turns of a session whose checkpoints are kept, each with the files it changed:
     /// the worktree as it was before its message went, against when it ended.
     Turns { id: i64 },
@@ -285,6 +291,63 @@ pub(crate) struct SendArgs {
     auth: AuthMode,
 }
 
+/// What `swarmed session export` writes, and what goes into it besides what was said.
+#[derive(Debug, Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of its own, as each is a choice of its own in the export dialog"
+)]
+pub(crate) struct ExportArgs {
+    id: i64,
+    /// The kind of file.
+    #[arg(long, value_enum, default_value_t)]
+    format: ExportKind,
+    /// What the model thought.
+    #[arg(long)]
+    thinking: bool,
+    /// The tools the agent called, by name and input.
+    #[arg(long)]
+    tools: bool,
+    /// What the tools returned, which can hold anything a file or a command showed, secrets
+    /// included.
+    #[arg(long)]
+    results: bool,
+    /// What the session's terminal printed that went to the agent with a message.
+    #[arg(long)]
+    terminal: bool,
+    /// The images pasted into messages: named in Markdown, carried in the HTML file.
+    #[arg(long)]
+    images: bool,
+}
+
+/// The kind of file `swarmed session export` writes.
+#[derive(Debug, Clone, Copy, Default, ValueEnum)]
+pub(crate) enum ExportKind {
+    /// Markdown.
+    #[default]
+    Md,
+    /// One HTML file that holds all it shows.
+    Html,
+}
+
+/// Prints a session's conversation as the file `args` asks for.
+fn export(core: &Core, args: &ExportArgs) -> Result<()> {
+    let format = match args.format {
+        ExportKind::Md => ExportFormat::Markdown,
+        ExportKind::Html => ExportFormat::Html,
+    };
+    let parts = ExportParts {
+        thinking: args.thinking,
+        tools: args.tools,
+        results: args.results,
+        terminal: args.terminal,
+        images: args.images,
+    };
+    let text = core.session_export(args.id, format, parts)?;
+    say(text.trim_end_matches('\n'));
+    Ok(())
+}
+
 /// Where the agent's credentials come from.
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
 pub(crate) enum AuthMode {
@@ -489,6 +552,7 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             into,
         } => fork(core, id, (from, agent.as_deref()), into.as_deref()),
         SessionCommand::Show { id } => show(core, id),
+        SessionCommand::Export(args) => export(core, &args),
         SessionCommand::Turns { id } => turns(core, id).await,
         SessionCommand::TurnDiff { id, message, path } => turn_diff(core, id, message, path).await,
         SessionCommand::Rewind(args) => crate::rewind::rewind(core, args).await,

@@ -94,6 +94,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   after a restart.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
+- **Export a conversation.** **Export…** in a session's header, beside **Clone to**, saves what
+  was said as a Markdown file or one HTML file that holds all it shows and runs and loads
+  nothing. What the model thought, tool calls, tool results (which can hold secrets), terminal
+  output sent to the agent and pasted images go in only if you tick them. What a rewind took
+  back, Claude Code's screens and images tools returned never do, and a view or an app is a line
+  saying it was shown. `swarmed session export` prints the same.
 - **Ask on the side: /btw.** `/btw` and a question, or ⌘;, asks the session's agent about what was
   said in a side pane, without adding to the conversation or waiting for a turn under way. Quote
   an answer into the message box, or keep the side chat as a fork. See
