@@ -55,6 +55,7 @@ mod roles;
 mod schedules;
 mod sessions;
 mod setups;
+mod side;
 mod skills;
 mod snooze;
 mod tasks;

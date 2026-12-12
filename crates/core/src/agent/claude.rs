@@ -26,7 +26,7 @@ use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
     COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard,
     HelperLaunch, McpServerInfo, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
-    RemoteState, SessionSpec, Supervision, UsageLimit,
+    RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision, UsageLimit,
 };
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
@@ -111,7 +111,20 @@ impl ClaudeNamer {
     /// request's diff can be far longer than one argument may be (128 KiB on Linux); Claude
     /// Code reads up to 10 MB from its standard input.
     fn guide_command(&self, model: Option<&str>) -> Command {
-        let mut command = self.asking(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, model);
+        self.on_standard_input(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, model)
+    }
+
+    /// The call that answers a side question about a session (`side.rs`): as a guide's, with
+    /// the conversation, the side chat and the question on its standard input, which a long
+    /// conversation needs as a diff does.
+    fn side_command(&self, model: Option<&str>) -> Command {
+        self.on_standard_input(SIDE_INSTRUCTIONS, SIDE_PROMPT, model)
+    }
+
+    /// One call under `instructions`, as [`ClaudeNamer::asking`], with what it is about to come
+    /// on its standard input and only the short `prompt` among its arguments.
+    fn on_standard_input(&self, instructions: &str, prompt: &str, model: Option<&str>) -> Command {
+        let mut command = self.asking(instructions, prompt, model);
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         command
     }
@@ -121,6 +134,11 @@ impl ClaudeNamer {
 /// standard input.
 const GUIDE_PROMPT: &str = "Write the guided reading of the pull request given on standard \
                             input, as your instructions say.";
+
+/// What the call that answers a side question is asked in its arguments; the conversation, the
+/// side chat and the question come on its standard input.
+const SIDE_PROMPT: &str = "Answer the side question given on standard input, as your \
+                           instructions say.";
 
 impl Namer for ClaudeNamer {
     fn name(&self, prompt: String, model: Option<String>) -> Naming {
@@ -141,6 +159,11 @@ impl Namer for ClaudeNamer {
     fn guide(&self, pull: String, model: Option<String>) -> Naming {
         let command = self.guide_command(model.as_deref());
         Box::pin(answer_to(command, pull, GUIDE_TIMEOUT))
+    }
+
+    fn side(&self, input: String, model: Option<String>) -> Naming {
+        let command = self.side_command(model.as_deref());
+        Box::pin(answer_to(command, input, SIDE_TIMEOUT))
     }
 }
 
@@ -1983,6 +2006,43 @@ mod tests {
         // Only the short prompt is an argument: the pull request goes on standard input.
         assert_eq!(args.last().map(String::as_str), Some(GUIDE_PROMPT));
         let open = namer.guide_command(None);
+        assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
+    }
+
+    #[test]
+    fn a_side_question_is_asked_with_no_tools_and_the_conversation_on_standard_input() {
+        let namer = ClaudeNamer::default();
+        let command = namer.side_command(Some("opus"));
+        let args: Vec<_> = command
+            .as_std()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let line = args.join(" ");
+        assert!(line.starts_with("-p --model opus"), "{line}");
+        let tools = args.iter().position(|arg| arg == "--tools");
+        assert_eq!(
+            tools.and_then(|at| args.get(at + 1)).map(String::as_str),
+            Some("")
+        );
+        assert!(
+            line.contains("--setting-sources  --strict-mcp-config"),
+            "{line}"
+        );
+        // Claude Code keeps nothing of it, and a question such as `/btw` runs no command.
+        assert!(line.contains("--no-session-persistence"), "{line}");
+        assert!(
+            args.iter().any(|arg| arg == "--disable-slash-commands"),
+            "{line}"
+        );
+        let prompt = args.iter().position(|arg| arg == "--system-prompt");
+        let told = prompt.and_then(|at| args.get(at + 1)).map(String::as_str);
+        assert_eq!(told, Some(SIDE_INSTRUCTIONS));
+        // Only the short prompt is an argument: the conversation goes on standard input.
+        assert_eq!(args.last().map(String::as_str), Some(SIDE_PROMPT));
+        let std = command.as_std();
+        assert_eq!(std.get_current_dir(), Some(std::env::temp_dir().as_path()));
+        let open = namer.side_command(None);
         assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
     }
 

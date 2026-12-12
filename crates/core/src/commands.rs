@@ -10,6 +10,10 @@
 //! sent on: a skill, a command of the user's own, or one that only opens a screen in the
 //! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
 //! questions and a refusal start no turn and record no message.
+//!
+//! A few commands are Swarmed's own on every agent, checked before the agent's table
+//! ([`OWN_COMMANDS`]): `/btw` opens a side question (`side.rs`) in the window and is never
+//! sent, whatever the agent, and whether or not the agent lists a `/btw` of its own.
 
 use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -81,6 +85,8 @@ const MODE_MENU: &str = "What an agent may do without asking is chosen in the se
 const FORK: &str = "A session is forked from one of its messages.";
 const REWIND: &str = "A session is taken back with Edit from here on one of its messages, or with \
                       `swarmed session rewind`.";
+const BTW: &str = "A side question is asked with /btw in the window's message box, or with \
+                   `swarmed session btw`.";
 const SIGN_IN: &str = "Swarmed handles no sign-in: run `claude` in a terminal for it.";
 const CLOSE: &str = "A session is closed with the button in its header.";
 const NEW_SESSION: &str = "For an empty conversation, start a new session in the task.";
@@ -203,6 +209,14 @@ const CLAUDE_COMMANDS: &[(&str, Handling)] = &[
     ),
 ];
 
+/// Swarmed's own commands, the same on every agent, each in the one kind it is handled as. They
+/// are looked up before an agent's own table, so they stand in for a command of the agent's by
+/// the same name.
+const OWN_COMMANDS: &[(&str, Handling)] = &[
+    // Opens a side question about the session, which adds nothing to its conversation.
+    ("btw", Choice(BTW)),
+];
+
 /// The other names Claude Code takes for commands in the table, each with the command it
 /// stands for: `/new` clears a conversation as `/clear` does.
 const CLAUDE_ALIASES: &[(&str, &str)] = &[
@@ -221,21 +235,28 @@ const CLAUDE_ALIASES: &[(&str, &str)] = &[
     ("undo", "rewind"),
 ];
 
-/// What is done with command `name` of `agent`, by its name or another it goes by, if the
-/// agent's commands are known here.
+/// What is done with command `name` of `agent`, by its name or another it goes by: one of
+/// Swarmed's own on any agent, or one of the agent's if its commands are known here.
 fn handling(agent: &str, name: &str) -> Option<Handling> {
-    if agent != CLAUDE {
-        return None;
+    let own = OWN_COMMANDS.iter().find(|(own, _)| *own == name);
+    if let Some((_, how)) = own {
+        return Some(*how);
     }
+    (agent == CLAUDE).then(|| claude_handling(name)).flatten()
+}
+
+/// What is done with Claude Code's command `name`, by its name or another it goes by.
+fn claude_handling(name: &str) -> Option<Handling> {
     let alias = CLAUDE_ALIASES.iter().find(|(alias, _)| *alias == name);
     let name = alias.map_or(name, |(_, command)| *command);
     let known = CLAUDE_COMMANDS.iter().find(|(known, _)| *known == name);
     known.map(|(_, how)| *how)
 }
 
-/// Whether `name` is one of Claude Code's own commands, by any name it goes by.
+/// Whether `name` is one of Claude Code's own commands, by any name it goes by. Swarmed's own
+/// ([`OWN_COMMANDS`]) are not.
 pub(crate) fn is_claude_command(name: &str) -> bool {
-    handling(CLAUDE, name).is_some()
+    claude_handling(name).is_some()
 }
 
 /// Commands Swarmed shows a part of, whose screen in Claude Code's terminal does the rest:
@@ -277,6 +298,8 @@ fn kind_of(how: Handling) -> (CommandKind, &'static str) {
 /// handed to it, each with what Swarmed does with it, then the screens, settings and switches
 /// Swarmed has for the agent that the agent did not list itself. Run without its screen, Claude Code
 /// leaves out the commands that need one, such as `/status`, which Swarmed can still show.
+/// Swarmed's own commands ([`OWN_COMMANDS`]) are offered for every agent, as Swarmed's even
+/// where the agent lists one by the same name.
 pub(crate) fn offered(agent: &str, names: Vec<String>) -> Vec<SlashCommand> {
     let entry = |name: String, how: Option<Handling>| {
         let (kind, note) = how.map_or((CommandKind::Prompt, ""), kind_of);
@@ -284,11 +307,13 @@ pub(crate) fn offered(agent: &str, names: Vec<String>) -> Vec<SlashCommand> {
         SlashCommand { name, kind, note }
     };
     let listed: HashSet<String> = names.iter().cloned().collect();
-    let own = CLAUDE_COMMANDS
+    let claude = CLAUDE_COMMANDS.iter().filter(|_| agent == CLAUDE);
+    let own = OWN_COMMANDS
         .iter()
+        .chain(claude)
         .filter(|(name, how)| {
             let own = matches!(how, Show(_) | Ask(_) | Remote | Choice(_));
-            agent == CLAUDE && own && !listed.contains(*name)
+            own && !listed.contains(*name)
         })
         .map(|(name, how)| entry((*name).to_string(), Some(*how)));
     let reported = names.into_iter().map(|name| {
@@ -816,6 +841,39 @@ mod tests {
     }
 
     #[test]
+    fn a_side_question_is_swarmeds_own_choice_on_every_agent() {
+        // Never sent: on Claude Code, on any other agent, and in place of an agent's own.
+        for agent in [CLAUDE, "codex", "cursor", "scripted"] {
+            assert_eq!(handling(agent, "btw"), Some(Choice(BTW)), "{agent}");
+            let menu = offered(agent, vec![]);
+            let btw = menu.iter().find(|command| command.name == "btw");
+            assert_eq!(
+                btw.map(|command| (command.kind, command.note.as_str())),
+                Some((CommandKind::Choice, BTW)),
+                "{agent}"
+            );
+            let listed = offered(agent, vec!["btw".to_string(), "plan".to_string()]);
+            let btws: Vec<_> = listed.iter().filter(|c| c.name == "btw").collect();
+            assert_eq!(btws.len(), 1, "{agent}: {listed:?}");
+            assert_eq!(btws[0].kind, CommandKind::Choice, "{agent}");
+        }
+        // It is Swarmed's, not Claude Code's: a skill by its name is not taken for one of
+        // Claude Code's commands, and no screen of Claude Code's is opened for it.
+        assert!(!is_claude_command("btw"));
+        assert!(!opens_its_screen(CLAUDE, "btw"));
+        let names: Vec<&str> = OWN_COMMANDS.iter().map(|(name, _)| *name).collect();
+        for (name, _) in CLAUDE_COMMANDS {
+            assert!(!names.contains(name), "/{name} is in both tables");
+        }
+        for (name, how) in OWN_COMMANDS {
+            assert!(
+                !matches!(how, Terminal(instead) | Choice(instead) if instead.is_empty()),
+                "/{name}"
+            );
+        }
+    }
+
+    #[test]
     fn a_command_called_by_another_name_is_handled_as_itself() {
         for (alias, command) in CLAUDE_ALIASES {
             assert!(
@@ -948,9 +1006,10 @@ mod tests {
         assert_eq!(menu[0].name, "usage");
         assert_eq!(menu[3].name, "rename");
 
-        // Another agent's commands are all its own to answer.
+        // Another agent's commands are all its own to answer, and only Swarmed's own follow.
         let other = offered("codex", vec!["usage".to_string()]);
-        assert_eq!(other.len(), 1);
+        let names: Vec<&str> = other.iter().map(|command| command.name.as_str()).collect();
+        assert_eq!(names, ["usage", "btw"]);
         assert_eq!(other[0].kind, CommandKind::Prompt);
     }
 

@@ -300,6 +300,10 @@ pub enum Error {
     /// Says why.
     #[error("{0}")]
     Guide(String),
+    /// A side question about a session could not be answered, or its side chat could not be
+    /// kept as a fork (`side.rs`). Says why.
+    #[error("{0}")]
+    SideQuestion(String),
     /// A prompt could not be kept. Says why.
     #[error("{0}")]
     Template(String),

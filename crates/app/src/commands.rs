@@ -29,9 +29,10 @@ use swarmed_core::{
     PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
     PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
     ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
-    Session, SessionOptions, SessionSettings, Settings, SetupLog, Skill, SlashCommand, Snapshot,
-    Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn,
-    TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
+    Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill,
+    SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig,
+    TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch,
+    hooks,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -1838,6 +1839,28 @@ pub(crate) fn session_fork_into(
     task: String,
 ) -> Command<Session> {
     Ok(core.session_fork_into(id, &project, &task)?)
+}
+
+/// Asks the agent of session `id` a side question about it, with the side chat so far
+/// (`earlier`), and returns the answer. Nothing is added to the session.
+#[tauri::command]
+pub(crate) async fn session_side_question(
+    core: CoreState<'_>,
+    id: i64,
+    earlier: Vec<SideTurn>,
+    question: String,
+) -> Command<SideAnswer> {
+    Ok(core.session_side_question(id, &earlier, &question).await?)
+}
+
+/// Keeps a side chat about session `id` as a fork of it, after what was said in it.
+#[tauri::command(async)]
+pub(crate) fn session_side_keep(
+    core: CoreState<'_>,
+    id: i64,
+    side: Vec<SideTurn>,
+) -> Command<Session> {
+    Ok(core.session_side_keep(id, &side)?)
 }
 
 /// Puts a closed session back in the lists.

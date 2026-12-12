@@ -94,6 +94,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   after a restart.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
+- **Ask on the side: /btw.** `/btw` and a question, or ⌘;, asks the session's agent about what was
+  said in a side pane, without adding to the conversation or waiting for a turn under way. Quote
+  an answer into the message box, or keep the side chat as a fork. See
+  [A side question](coding-agents.md#a-side-question-btw).
 - **See what one turn changed.** The Changes tab shows the whole task or one turn of a session,
   edits made by shell commands included. See
   [What a turn changed](configuration.md#what-a-turn-changed).

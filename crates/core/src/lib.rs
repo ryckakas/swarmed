@@ -100,6 +100,7 @@ mod sessions;
 mod settings;
 mod setups;
 mod shellenv;
+mod side;
 mod skills;
 mod snapshots;
 mod snooze;
@@ -225,6 +226,7 @@ pub use settings::{
     ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
+pub use side::{SideAnswer, SideTurn};
 pub use skills::Skill;
 pub use snapshots::Snapshot;
 pub use stacks::StackState;
