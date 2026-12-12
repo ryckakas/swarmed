@@ -570,6 +570,49 @@ does not undo what shell commands changed. From the command line:
 `swarmed session rewind <id> <message> [--files]` (`--check` says what it would do) and
 `swarmed session put-back <id>`.
 
+## A side question: /btw
+
+`/btw` and a question in any session's message box, or ⌘;, opens a side chat beside the
+conversation: a question about the session, answered by its agent without adding to its
+conversation. `/btw` is Swarmed's own on every agent and is never sent on, not even as a queued
+message. An answer can be quoted into the message box, for you to send to the session if you want
+its agent to know.
+
+- **What the side answer is given:** what was said in the session, as text, read as a fork reads
+  it: what you and others sent into it and what its agent said, without what a rewind took the
+  session back from, what tools returned, screens, terminal and background output, or images. A
+  very long conversation is cut to its last 60,000 characters. Then the side chat so far (its last
+  20,000 characters), then the question.
+- **Words only.** No tools and no worktree, whatever the session's mode. Claude Code is asked in
+  one call with nothing of your setup (no settings, MCP servers or skills), and keeps nothing of
+  it. Any other agent answers in a short conversation of its own, held to planning or reading
+  with every tool refused, which it may keep in its own history. So it answers from what was said,
+  not from the files: "where is that function" is answered only if the conversation says.
+- **Nothing is stored in the session.** No message is added, the session's agent never hears of
+  it, and the session's status and unread mark stay as they are. The side chat lives in the window
+  only while its pane is open: closing the pane throws it away, and the pane says so.
+- **Closing the pane stops a question still being answered**, and so does closing or deleting the
+  session, or removing its task or repository: whoever was asked is ended, so nothing goes on
+  answering where you cannot see it. One question is answered at a time.
+- **During a turn**, it is given what the agent has finished saying so far, and told that the turn
+  is still under way. The turn goes on, and a message you send the session still waits in its
+  queue; the side answer does not wait.
+- **On the session's agent and model**, unless Side question model under Agents
+  (`side_models`, see [Settings](configuration.md#settings)) names another for that agent: a
+  cheaper model trades understanding for cost. A session with no model chosen answers on the one
+  its agent last said it runs on, which for Claude Code may come from your own Claude Code
+  settings. One that has not run yet answers on the agent's default: for Claude Code the one it
+  comes with, not a `model` from its own settings, so choose one under Side question model to
+  answer on it.
+- **Keep as a fork** makes the side chat a fork of the session: a new session in the same task
+  that starts with what was said and then each side question and its answer, whose agent is given
+  all of it with your first message there. The session stays as it was.
+
+Refused, with the reason: an empty question, an interactive helper, an agent that is not set up
+here, and no answer within 3 minutes (an agent that is not signed in, or one that cannot be held
+to words). From the command line: `swarmed session btw <id> "<question>"` prints the answer, and
+with `--keep` the question and answer are kept as a fork, whose id and title it prints.
+
 ## Sub-agents and work left running
 
 Agents can start sub-agents for parts of their work, and leave commands running past a turn.

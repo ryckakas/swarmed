@@ -1203,6 +1203,22 @@ export interface RewindCheck {
     commits_since: number | null;
 }
 
+/** One question asked on the side of a session (`/btw`), and its answer. */
+export interface SideTurn {
+    question: string;
+    answer: string;
+}
+
+/**
+ * The answer to a side question, and who gave it: the session's agent, on the model the
+ * settings choose for it, or the session's own (`null`: the agent's default).
+ */
+export interface SideAnswer {
+    answer: string;
+    agent: string;
+    model: string | null;
+}
+
 /** What came of taking a session back. */
 export interface RewindDone {
     to: number;
@@ -1403,6 +1419,12 @@ export interface Settings {
      * entry names on its default. Left out while there are none. Agents cannot change it.
      */
     naming_models?: Record<string, string>;
+    /**
+     * The model each agent answers a side question about a session on (`/btw`), by the agent's
+     * id; an agent without an entry answers on the session's own model. Left out while there are
+     * none. Agents cannot change it.
+     */
+    side_models?: Record<string, string>;
     /** The agent that writes pull request guides, by its id. Agents cannot change it. */
     guide_agent: string;
     /** The model it writes them on; empty for the agent's default. Agents cannot change it. */

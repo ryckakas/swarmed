@@ -60,6 +60,7 @@ import {
 } from "./mockSchedules";
 import { mockCheck } from "./mockScreenshot";
 import { MockSetups, taskSetupApi } from "./mockSetups";
+import { sideApi } from "./mockSide";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
 import {
     ACP_TURN_TOKENS,
@@ -169,7 +170,10 @@ import type {
 // its own tab there, which the pane goes to, and `live` shows a view of errors under an id with
 // `show_html`, then sends it new data alone three times, a second or so apart, which the view
 // redraws in place, keeping its sort and filter, with a line where each update came
-// (`LIVE_VIEW`). In plan mode it
+// (`LIVE_VIEW`). `/btw <question>` in any session's box, or ⌘;, asks on the side
+// (`mockSide.ts`): the scripted agent answers after a second and a half with what was asked and
+// the session's last message, a question with `fail` in it is refused, and Keep as a fork makes
+// a fork that ends with the side chat. In plan mode it
 // presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
@@ -4808,19 +4812,23 @@ function sampleSearch(projects: Project[], query: string): SearchHit[] {
     );
 }
 
-/** A new sample session holding what was said in session `id`, as the core's fork does. */
 /** Where message number `number` stands among `events`; their end, if there is no such message. */
 function eventOfMessage(events: AgentEvent[], number: number): number {
     const places = events.flatMap((event, at) => (event.type === "user_message" ? [at] : []));
     return places[number] ?? events.length;
 }
 
+/**
+ * A new sample session holding what was said in session `id`, as the core's fork does, and then
+ * `after`: the side questions and answers a side chat kept as a fork adds (`mockSide.ts`).
+ */
 function sampleFork(
     agent: MockAgent,
     tasks: Task[],
     id: number,
     from: number | null,
     onAgent?: string,
+    after: AgentEvent[] = [],
 ): Session {
     const home = tasks.find((task) => task.sessions.some((one) => one.id === id));
     const source = home?.sessions.find((one) => one.id === id);
@@ -4835,7 +4843,7 @@ function sampleFork(
     const history = agent.history(id);
     const said = history.slice(from === null ? 0 : eventOfMessage(history, from));
     const kept = said.filter((event) => ["user_message", "text"].includes(event.type));
-    agent.events.set(fork.id, [...kept, { type: "forked", from: id }]);
+    agent.events.set(fork.id, [...kept, ...after, { type: "forked", from: id }]);
     home.sessions.push(fork);
     return fork;
 }
@@ -5271,6 +5279,8 @@ export function createMockApi(): Api {
         auto_title: true,
         guide_agent: CLAUDE,
         guide_model: "sonnet",
+        // Side questions on the sample OpenCode are answered on a model of their own.
+        side_models: { opencode: "openrouter/google/gemini-3-pro" },
         theme: "system",
         palette: "swarm",
         style: "swarm",
@@ -5457,6 +5467,12 @@ export function createMockApi(): Api {
             history: (id) => agent.history(id),
             publish: (id, event) => agent.publish(id, event, null),
             stop: (id) => agent.stopAgent(id),
+        }),
+        ...sideApi({
+            projects: () => agent.projects,
+            settings: () => settings,
+            history: (id) => agent.history(id),
+            fork: (id, after) => sampleFork(agent, tasks(), id, null, undefined, after),
         }),
         ...browserApi(browsers, browserHost),
         ...putAwayApi({

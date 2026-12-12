@@ -30,6 +30,11 @@ export const MOCK_COMMANDS: SlashCommand[] = [
         note: "A session is taken back with Edit from here on one of its messages, or with `swarmed session rewind`.",
     },
     { name: "rename", kind: "terminal", note: "A session is renamed by pressing its title." },
+    {
+        name: "btw",
+        kind: "choice",
+        note: "A side question is asked with /btw in the window's message box, or with `swarmed session btw`.",
+    },
 ];
 
 /** Commands the sample agent only has a screen for in its own terminal, as Claude Code does. */

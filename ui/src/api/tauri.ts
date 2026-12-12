@@ -64,6 +64,7 @@ import type {
     SessionEvent,
     Settings,
     SetupLog,
+    SideAnswer,
     Skill,
     SlashCommand,
     Task,
@@ -322,6 +323,10 @@ export const tauriApi: Api = {
         invoke<Session>("session_fork", { id, from, agent: agent ?? null }),
     sessionForkInto: (id, project, task) =>
         invoke<Session>("session_fork_into", { id, project, task }),
+    sessionSideQuestion: (id, earlier, question) =>
+        invoke<SideAnswer>("session_side_question", { id, earlier, question }),
+    sessionSideKeep: (id, side) => invoke<Session>("session_side_keep", { id, side }),
+    sessionSideStop: (id) => invoke("session_side_stop", { id }),
     sessionNew: (project, task, { agent, role, ...how }) =>
         invoke<Session>("session_new", { project, task, agent, role: role ?? null, how }),
     sessionEvents: (id) => invoke<AgentEvent[]>("session_events", { id }),

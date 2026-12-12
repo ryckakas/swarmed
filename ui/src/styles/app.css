@@ -14976,6 +14976,223 @@ kbd {
     container: pane / size;
 }
 
+/*
+ * What a pane holds, in a row: the conversation, and while one is open its side chat beside it
+ * (`SideChat.tsx`).
+ */
+.pane-row {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+
+.pane-row > .session {
+    min-width: 0;
+}
+
+/*
+ * A session's side chat: about a third of its pane, never narrower than the sidebar nor much
+ * wider, its questions and answers scrolling between its head and the box at its foot.
+ */
+.side-chat {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: clamp(var(--sidebar-width), 33cqw, calc(var(--sidebar-width) * 1.75));
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+}
+
+/* While split, it keeps to the rounded corners of its pane's border. */
+.pane[data-focused] .side-chat {
+    border-start-end-radius: 7px;
+    border-end-end-radius: 7px;
+}
+
+/* A small pane lays it over the conversation, across the pane, which has no room for both. */
+@container pane (max-width: 640px) {
+    .side-chat {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        width: auto;
+        border-left: 0;
+    }
+
+    .pane[data-focused] .side-chat {
+        border-radius: 7px;
+    }
+}
+
+.side-chat-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--line);
+}
+
+.side-chat-head h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--text-md);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Where a selection's Quote button is placed (`QuoteButton`). */
+.side-chat-frame {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.side-chat-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-3) var(--space-4);
+}
+
+.side-chat-empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+/* What was asked and answered is read and selected, to be quoted, as a conversation is. */
+.side-chat-turns {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    user-select: text;
+}
+
+.side-chat-turn {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+/* A question, set apart as what you say in a conversation is. */
+.side-chat-question {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--bright);
+    font-size: var(--text-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.side-chat-answer {
+    min-width: 0;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+}
+
+/* Under an answer: its Quote, and quietly who answered it, cut short where the pane is narrow. */
+.side-chat-after {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.side-chat-quote {
+    font-size: var(--text-xs);
+}
+
+.side-chat-by {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--faint);
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* While it keeps, the agent's cell at work comes before its words. */
+.side-chat-keep {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+/* The answer's room while it comes, held, with the agent at work in it. */
+.side-chat-asking {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    min-height: 4lh;
+    margin: 0;
+    color: var(--busy);
+    font-size: var(--text-sm);
+}
+
+.side-chat-problem {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-left: 3px solid var(--clay);
+    color: var(--text);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+}
+
+.side-chat-foot {
+    flex: none;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    border-top: 1px solid var(--line);
+}
+
+.side-chat-box {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+}
+
+/* As tall as its question, where the webview can do that, and never most of the pane. */
+.side-chat-box textarea {
+    flex: 1;
+    min-width: 0;
+    max-height: min(8lh, 25cqh);
+    padding: 4px var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--dusk);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--text-sm);
+    resize: none;
+    field-sizing: content;
+}
+
+/* Its room is kept while there is nothing to lose, so that the box never moves. */
+.side-chat-lost {
+    margin: var(--space-1) 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.side-chat-lost[data-shown="false"] {
+    visibility: hidden;
+}
+
 /* What can be changed about a session, among its header's chips: folded away in a small pane. */
 .session-meta-changes {
     display: contents;

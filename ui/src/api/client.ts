@@ -78,6 +78,8 @@ import type {
     SessionSetup,
     Settings,
     SetupLog,
+    SideAnswer,
+    SideTurn,
     Skill,
     SlashCommand,
     Snapshot,
@@ -657,6 +659,22 @@ export interface Api {
      * repository. The first session stays as it is.
      */
     sessionForkInto(id: number, project: string, task: string): Promise<Session>;
+    /**
+     * Asks a question about session `id` on the side (`/btw`): its agent answers from what was
+     * said there and the side questions `earlier`, with no tools, and nothing of it is kept in
+     * the session, whose agent never hears it.
+     */
+    sessionSideQuestion(id: number, earlier: SideTurn[], question: string): Promise<SideAnswer>;
+    /**
+     * Keeps a side chat on session `id` as a fork: a new session in the same task that starts
+     * with what was said there and then the side questions and answers `side`.
+     */
+    sessionSideKeep(id: number, side: SideTurn[]): Promise<Session>;
+    /**
+     * Stops the side question asked about session `id`, if one is being answered: its pane was
+     * closed, and nobody waits for the answer. Its call ends refused.
+     */
+    sessionSideStop(id: number): Promise<void>;
     /** Everything the session has said and been told, oldest first. */
     sessionEvents(id: number): Promise<AgentEvent[]>;
     /**

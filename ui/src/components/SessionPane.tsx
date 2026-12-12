@@ -52,6 +52,7 @@ import { RemoteButton } from "./RemoteButton";
 import { SessionRole } from "./Role";
 import { SessionTitle } from "./SessionTitle";
 import { SetupPanel } from "./SetupPanel";
+import { SideChat } from "./SideChat";
 import { StatusLine } from "./StatusLine";
 import { Egg, StatusMark, useStatusParts } from "./StatusMark";
 import { SubAgentPane } from "./SubAgentPane";
@@ -140,7 +141,12 @@ function Pane({ sessionId, count, first }: { sessionId: number; count: number; f
             onPointerDownCapture={focus}
             onFocusCapture={focus}
         >
-            <SessionView sessionId={sessionId} count={count} first={first} />
+            {/* The side chat stands beside the conversation, in the pane's own row: so it is
+                there in split view too, and a small pane lays it over the conversation. */}
+            <div className="pane-row">
+                <SessionView sessionId={sessionId} count={count} first={first} />
+                <SideChat sessionId={sessionId} />
+            </div>
         </div>
     );
 }

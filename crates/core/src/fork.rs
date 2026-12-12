@@ -2,7 +2,9 @@
 //!
 //! No agent can be handed another's memory, so the fork is given the conversation as text. What
 //! was said is copied into the new session, for the user to read, and goes to its agent with
-//! the first message, whatever agent that is.
+//! the first message, whatever agent that is. A side chat kept as a fork (`side.rs`) follows
+//! what was said, each question as a message and each answer as the agent's, so the fork's
+//! agent is handed it with the rest.
 
 use std::collections::HashSet;
 
@@ -10,11 +12,13 @@ use crate::agent::{AgentEvent, Supervision};
 use crate::agent_setup::plans_first;
 use crate::rewind;
 use crate::sessions::{Session, SessionOptions};
+use crate::side::SideTurn;
 use crate::{Core, Result};
 
 /// The most of an earlier conversation an agent is handed, in characters. Its end matters
-/// most, so that is what is kept.
-const MAX_CARRIED: usize = 60_000;
+/// most, so that is what is kept. A side question is given as much of the session's
+/// (`side.rs`).
+pub(crate) const MAX_CARRIED: usize = 60_000;
 
 /// Where a fork that starts from message number `from` begins in a conversation, counting
 /// from 0 every message sent into it: at that message, or at the very start if no message
@@ -74,6 +78,39 @@ fn reaches_a_view<'a>(event: &'a AgentEvent, shown: &mut HashSet<&'a str>) -> bo
 fn transcript<'a>(events: impl IntoIterator<Item = &'a AgentEvent>) -> String {
     let turns: Vec<String> = events.into_iter().filter_map(turn).collect();
     joined(&turns, MAX_CARRIED)
+}
+
+/// A side chat as a fork keeps it, after what was said: each question as a message the user
+/// sent and each answer as the agent's, a blank one left out.
+pub(crate) fn side_said(side: &[SideTurn]) -> Vec<AgentEvent> {
+    let said = |turn: &SideTurn| {
+        let question = turn.question.trim();
+        let answer = turn.answer.trim();
+        let asked = (!question.is_empty()).then(|| AgentEvent::UserMessage {
+            text: question.to_string(),
+            remote: false,
+            at_reset: false,
+            after_error: false,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+            pull_fix: None,
+        });
+        let answered = (!answer.is_empty()).then(|| AgentEvent::Text {
+            text: answer.to_string(),
+        });
+        asked.into_iter().chain(answered)
+    };
+    side.iter().flat_map(said).collect()
+}
+
+/// The title a fork of `source` gets: its own, marked as a fork.
+pub(crate) fn fork_title(source: &Session) -> String {
+    if source.title.is_empty() {
+        "Fork".to_string()
+    } else {
+        format!("{} (fork)", source.title)
+    }
 }
 
 /// What an event says in a conversation written out as text, under who said it.
@@ -159,13 +196,15 @@ impl Core {
         agent: Option<&str>,
     ) -> Result<Session> {
         let source = self.session(id)?;
-        let title = if source.title.is_empty() {
-            "Fork".to_string()
-        } else {
-            format!("{} (fork)", source.title)
-        };
+        let title = fork_title(&source);
         let task = source.task_id;
-        self.fork_to(&source, &Fork { from, agent, task }, title)
+        let fork = Fork {
+            from,
+            agent,
+            task,
+            side: &[],
+        };
+        self.fork_to(&source, &fork, title)
     }
 
     /// A new session in task `task` of `project`, on the same agent and under the same title,
@@ -180,12 +219,22 @@ impl Core {
             from: None,
             agent: None,
             task: task.id,
+            side: &[],
         };
         self.fork_to(&source, &fork, title)
     }
 
-    fn fork_to(&self, source: &Session, fork: &Fork<'_>, title: String) -> Result<Session> {
+    /// A new session that starts as `fork` says from `source`, under `title`. A side chat it
+    /// takes follows what was said, before the mark that it is a fork, so the fork's agent is
+    /// handed it with the rest ([`carried`]).
+    pub(crate) fn fork_to(
+        &self,
+        source: &Session,
+        fork: &Fork<'_>,
+        title: String,
+    ) -> Result<Session> {
         let mut earlier = kept(&self.session_events(source.id)?, fork.from);
+        earlier.extend(side_said(fork.side));
         let forked = match fork.agent.filter(|agent| *agent != source.agent) {
             None => {
                 let options = SessionOptions {
@@ -243,11 +292,13 @@ impl Core {
     }
 }
 
-/// Where a fork goes and what it takes: from which message, on which agent, in which task.
-struct Fork<'a> {
-    from: Option<usize>,
-    agent: Option<&'a str>,
-    task: i64,
+/// Where a fork goes and what it takes: from which message, on which agent, in which task,
+/// and the side chat it takes after what was said.
+pub(crate) struct Fork<'a> {
+    pub(crate) from: Option<usize>,
+    pub(crate) agent: Option<&'a str>,
+    pub(crate) task: i64,
+    pub(crate) side: &'a [SideTurn],
 }
 
 #[cfg(test)]
@@ -409,6 +460,38 @@ mod tests {
         assert_eq!(carried(&[user("one")]), None);
         // A fork of nothing has nothing to hand on.
         assert_eq!(carried(&[forked]), None);
+    }
+
+    #[test]
+    fn a_side_chat_follows_as_messages_and_answers_and_is_carried_with_the_rest() {
+        let side = [
+            SideTurn {
+                question: " what about the cache? ".to_string(),
+                answer: "It is dropped.".to_string(),
+            },
+            SideTurn {
+                question: "and then?".to_string(),
+                answer: "  ".to_string(),
+            },
+        ];
+        assert_eq!(
+            side_said(&side),
+            [
+                user("what about the cache?"),
+                reply("It is dropped."),
+                user("and then?")
+            ]
+        );
+        let mut events = vec![user("one"), reply("two"), done()];
+        events.extend(side_said(&side));
+        events.push(AgentEvent::Forked { from: 7 });
+        let carried = carried(&events).expect("carries the conversation");
+        assert!(
+            carried.ends_with(
+                "User:\nwhat about the cache?\n\nAssistant:\nIt is dropped.\n\nUser:\nand then?"
+            ),
+            "{carried}"
+        );
     }
 
     #[test]

@@ -1838,6 +1838,8 @@ impl Core {
         let mut endings = vec![];
         for &id in &ids {
             self.session_stop(id);
+            // Nobody sees its side chat any more: a question still being answered is stopped.
+            self.side_questions.stop(id);
             // An interactive helper goes without a word: its parent goes with the task.
             self.helper_forget(id);
             self.terminal_close(id);
@@ -1997,6 +1999,8 @@ impl Core {
         self.remote_control_closing(id)?;
         continuation::cancel(&self.store, &self.live, id)?;
         self.session_stop(id);
+        // Its side chat is no longer shown: a question still being answered is stopped.
+        self.side_questions.stop(id);
         // Before its terminal goes, which ends an interactive helper: who closed it decides
         // whether the session it works for is told.
         self.helper_closing(id, by);
@@ -2017,6 +2021,7 @@ impl Core {
         self.none_pinned(&[id])?;
         self.none_run_elsewhere(&[id])?;
         self.session_stop(id);
+        self.side_questions.stop(id);
         // Its conversation is going, so the agent is not given time to finish anything: it
         // is killed, and whatever it still says meanwhile is dropped. That holds for an
         // earlier run that is still on its way out too.

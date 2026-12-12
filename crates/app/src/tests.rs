@@ -2701,6 +2701,65 @@ fn the_ui_can_list_closed_sessions_and_reopen_one() {
 }
 
 #[test]
+fn the_ui_can_ask_a_side_question_and_keep_the_side_chat_as_a_fork() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    app.ok(
+        "task_new",
+        json!({ "project": "demo", "name": "one", "branch": null }),
+    );
+    let session = app.ok(
+        "session_new",
+        json!({ "project": "demo", "task": "one", "agent": null, "how": { "model": null, "supervision": "ask", "effort": null } }),
+    );
+    let id = &session["id"];
+    // The scripted agent has no namer to answer Claude Code's side questions: the core says
+    // so, which it does only once the arguments were taken.
+    let earlier = json!([{ "question": "why?", "answer": "It was stale." }]);
+    let asked = json!({ "id": id, "earlier": earlier, "question": "what was decided?" });
+    let refused = app
+        .invoke("session_side_question", asked)
+        .expect_err("nothing answers");
+    let said = refused.to_string();
+    assert!(!said.contains("invalid args"), "{said}");
+    assert!(
+        said.contains("nothing here can answer a side question"),
+        "{said}"
+    );
+
+    // Closing the side chat stops a question still being answered; none is, which is fine.
+    assert_eq!(
+        app.ok("session_side_stop", json!({ "id": id })),
+        json!(null)
+    );
+
+    let side = json!([{ "question": "what was decided?", "answer": "To drop the cache." }]);
+    let fork = app.ok("session_side_keep", json!({ "id": id, "side": side }));
+    assert_ne!(fork["id"], *id);
+    assert_eq!(fork["title"], json!("Fork"));
+    let events = app.ok("session_events", json!({ "id": fork["id"] }));
+    let kinds: Vec<&str> = events
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|event| event["type"].as_str())
+        .collect();
+    assert_eq!(kinds, ["user_message", "text", "forked"]);
+    assert_eq!(events[0]["text"], "what was decided?");
+    assert_eq!(events[1]["text"], "To drop the cache.");
+    // The session asked about has nothing of it.
+    assert_eq!(app.ok("session_events", json!({ "id": id })), json!([]));
+    let nothing = json!({ "id": id, "side": [] });
+    let refused = app
+        .invoke("session_side_keep", nothing)
+        .expect_err("nothing to keep");
+    assert!(
+        refused.to_string().contains("no side question to keep"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn the_ui_can_find_a_task_by_its_name() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));

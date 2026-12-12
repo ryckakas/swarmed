@@ -38,6 +38,13 @@ pub struct Settings {
     /// Left out of what is written while there are none.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub naming_models: BTreeMap<String, String>,
+    /// The model each agent answers side questions on (`/btw`, `side.rs`), by the agent's id.
+    /// An agent without an entry answers on the session's own model.
+    ///
+    /// Not reachable through `configure`, nor the command line: it decides what side questions
+    /// cost. Left out of what is written while there are none.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub side_models: BTreeMap<String, String>,
     /// The agent that writes guided readings of pull requests, by its id (`guides.rs`).
     ///
     /// Not reachable through `configure`, nor the command line: it decides what guides cost.
@@ -328,6 +335,9 @@ const ROLE_DEFAULTS: &str = "role_defaults";
 /// The key the naming models are kept under, a table of their own.
 const NAMING_MODELS: &str = "naming_models";
 
+/// The key the side question models are kept under, a table of their own.
+const SIDE_MODELS: &str = "side_models";
+
 /// The smallest and largest text the app can be set to, in percent.
 const TEXT_SCALE_RANGE: (u16, u16) = (80, 150);
 
@@ -339,6 +349,7 @@ impl Default for Settings {
             terminal_app: "Terminal".to_string(),
             auto_title: true,
             naming_models: BTreeMap::new(),
+            side_models: BTreeMap::new(),
             guide_agent: crate::agents::CLAUDE.to_string(),
             guide_model: "sonnet".to_string(),
             theme: Theme::System,
@@ -418,6 +429,7 @@ impl Settings {
         // others.
         let roles = table.remove(ROLE_DEFAULTS);
         let naming = table.remove(NAMING_MODELS);
+        let side = table.remove(SIDE_MODELS);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         problems.extend(settings.fixes_at_default_if_out_of_range());
@@ -427,8 +439,13 @@ impl Settings {
             problems.extend(said);
         }
         if let Some(naming) = naming {
-            let (read, said) = naming_models_read(naming);
+            let (read, said) = models_read(naming, NAMING_MODELS);
             settings.naming_models = read;
+            problems.extend(said);
+        }
+        if let Some(side) = side {
+            let (read, said) = models_read(side, SIDE_MODELS);
+            settings.side_models = read;
             problems.extend(said);
         }
         (settings.within_limits(), problems)
@@ -485,11 +502,8 @@ impl Settings {
             agent => agent.to_string(),
         };
         self.guide_model = self.guide_model.trim().to_string();
-        // A blank model is none chosen.
-        self.naming_models.retain(|_, model| {
-            *model = model.trim().to_string();
-            !model.is_empty()
-        });
+        models_chosen_only(&mut self.naming_models);
+        models_chosen_only(&mut self.side_models);
         self
     }
 
@@ -529,22 +543,21 @@ impl Settings {
         let mut settings = self.clone().within_limits();
         let roles = std::mem::take(&mut settings.role_defaults);
         let naming = std::mem::take(&mut settings.naming_models);
+        let side = std::mem::take(&mut settings.side_models);
         let mut text = toml::to_string(&settings).map_err(|e| invalid(path, &e))?;
         // Every plain value before the first table, which would take in whatever follows it:
-        // the settings' own, then the unknown ones, then the naming models' and the role
-        // defaults' tables, then the unknown tables.
+        // the settings' own, then the unknown ones, then the naming and side question models'
+        // and the role defaults' tables, then the unknown tables.
         let kept = kept(path)?;
         let (tables, values): (toml::Table, toml::Table) = kept
             .unknown
             .into_iter()
             .partition(|(_, value)| tabular(value));
         let mut parts = vec![values];
-        if !naming.is_empty() {
-            let naming = toml::Value::try_from(naming).map_err(|e| invalid(path, &e))?;
-            parts.push(toml::Table::from_iter([(
-                NAMING_MODELS.to_string(),
-                naming,
-            )]));
+        let models = [(NAMING_MODELS, naming), (SIDE_MODELS, side)];
+        for (key, models) in models.into_iter().filter(|(_, models)| !models.is_empty()) {
+            let models = toml::Value::try_from(models).map_err(|e| invalid(path, &e))?;
+            parts.push(toml::Table::from_iter([(key.to_string(), models)]));
         }
         let roles = roles_written(&roles, kept.roles).map_err(|e| invalid(path, &e))?;
         if !roles.is_empty() {
@@ -620,14 +633,23 @@ fn supervision_problem(role: &str, chosen: &RoleDefault) -> Option<String> {
     })
 }
 
-/// The naming models in `value`, entry by entry, with what could not be understood, said for
-/// the user: an agent's that cannot be read is left out, and that agent names on its default.
-fn naming_models_read(value: toml::Value) -> (BTreeMap<String, String>, Problems) {
+/// The models by agent in `value`, kept under `key` (the naming models, the side question
+/// models), entry by entry, with what could not be understood, said for the user: an agent's
+/// that cannot be read is left out, and that agent goes on as if none was chosen.
+fn models_read(value: toml::Value, key: &str) -> (BTreeMap<String, String>, Problems) {
     let toml::Value::Table(table) = value else {
-        let said = format!("`{NAMING_MODELS}` is not a table of agents, so it is at its default.");
+        let said = format!("`{key}` is not a table of agents, so it is at its default.");
         return (BTreeMap::new(), vec![said]);
     };
-    lenient::entries_at::<String>(table, NAMING_MODELS)
+    lenient::entries_at::<String>(table, key)
+}
+
+/// Trims each agent's model, and leaves out an agent whose model is blank: none is chosen.
+fn models_chosen_only(models: &mut BTreeMap<String, String>) {
+    models.retain(|_, model| {
+        *model = model.trim().to_string();
+        !model.is_empty()
+    });
 }
 
 /// Trims each role's model, takes a blank one for none, and leaves out a role left with
@@ -706,8 +728,8 @@ fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
     let mut keys = table.map_or_else(Vec::new, |table| table.keys().cloned().collect());
-    keys.push(ROLE_DEFAULTS.to_string());
-    keys.push(NAMING_MODELS.to_string());
+    // Tables left out of what is written while they are empty, so not among the defaults'.
+    keys.extend([ROLE_DEFAULTS, NAMING_MODELS, SIDE_MODELS].map(String::from));
     keys
 }
 
@@ -797,6 +819,62 @@ mod tests {
     }
 
     #[test]
+    fn side_models_are_kept_by_agent_in_a_table_of_their_own() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        // A file from before the setting answers on every session's own model.
+        std::fs::write(&path, "later = 7\n[naming_models]\nclaude = \"haiku\"\n").expect("writes");
+        let mut settings = Settings::load(&path).expect("loads");
+        assert!(settings.side_models.is_empty());
+
+        settings.side_models = [
+            ("claude", " sonnet "),
+            ("codex", "gpt-mini"),
+            ("gemini", ""),
+        ]
+        .into_iter()
+        .map(|(agent, model)| (agent.to_string(), model.to_string()))
+        .collect();
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads");
+        // Trimmed, a blank one is none chosen, and the naming models stay apart.
+        let side: Vec<_> = read
+            .side_models
+            .iter()
+            .map(|(a, m)| (a.as_str(), m.as_str()))
+            .collect();
+        assert_eq!(side, [("claude", "sonnet"), ("codex", "gpt-mini")]);
+        assert_eq!(
+            read.naming_models.get("claude").map(String::as_str),
+            Some("haiku")
+        );
+        let written = std::fs::read_to_string(&path).expect("reads");
+        let table: toml::Table = written.parse().expect("TOML");
+        assert_eq!(table["later"].as_integer(), Some(7), "{written}");
+        assert!(table["side_models"].is_table(), "{written}");
+
+        // One agent's that cannot be read costs only itself, and a save keeps the others.
+        std::fs::write(&path, "[side_models]\ncodex = 5\nclaude = \"haiku\"\n").expect("writes");
+        let (settings, said) = Settings::read(&path).expect("reads");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("`side_models.codex`"), "{said:?}");
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads").side_models;
+        assert_eq!(read.get("claude").map(String::as_str), Some("haiku"));
+        // Not a table at all: at its default, and said so.
+        std::fs::write(&path, "side_models = \"haiku\"\n").expect("writes");
+        let (settings, said) = Settings::read(&path).expect("reads");
+        assert!(settings.side_models.is_empty());
+        assert!(said[0].contains("`side_models` is not a table"), "{said:?}");
+
+        let mut settings = settings;
+        settings.side_models.clear();
+        settings.save(&path).expect("saves");
+        let written = std::fs::read_to_string(&path).expect("reads");
+        assert!(!written.contains("side_models"), "{written}");
+    }
+
+    #[test]
     fn settings_survive_a_save_and_default_to_vs_code() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("nested").join("settings.toml");
@@ -807,6 +885,7 @@ mod tests {
             terminal_app: "Ghostty".to_string(),
             auto_title: false,
             naming_models: BTreeMap::from([("codex".to_string(), "gpt-mini".to_string())]),
+            side_models: BTreeMap::from([("claude".to_string(), "haiku".to_string())]),
             guide_agent: "codex".to_string(),
             guide_model: String::new(),
             theme: Theme::Light,

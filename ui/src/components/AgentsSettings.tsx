@@ -2,7 +2,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentInfo, AgentSetup, Settings } from "../api/types";
 import { guideModelFor } from "../guide";
-import { namingModelChoices, withNamingModel } from "../namingModels";
+import { namingModelChoices, sideModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
@@ -54,7 +54,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                     <AgentRow
                         key={setup.id}
                         setup={setup}
-                        naming={agent && <NamingModel agent={agent} settings={settings} />}
+                        naming={agent && <AgentModels agent={agent} settings={settings} />}
                         onChange={replace}
                     />
                 );
@@ -65,7 +65,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                         <ProviderMark icon={iconForAgent(agent.id)} />
                         {agent.name}
                     </p>
-                    <NamingModel agent={agent} settings={settings} />
+                    <AgentModels agent={agent} settings={settings} />
                 </div>
             ))}
             <GuideWriter agents={agents} settings={settings} />
@@ -143,6 +143,41 @@ function NamingModel({ agent, settings }: { agent: AgentInfo; settings: Settings
     );
 }
 
+/** The models `agent` works on besides its sessions': naming them, and side questions on them. */
+function AgentModels({ agent, settings }: { agent: AgentInfo; settings: Settings }) {
+    return (
+        <>
+            <NamingModel agent={agent} settings={settings} />
+            <SideModel agent={agent} settings={settings} />
+        </>
+    );
+}
+
+/**
+ * The model `agent` answers a side question about one of its sessions on (`/btw`), among its own
+ * settings: the session's own model when none is chosen. Agents cannot change it.
+ */
+function SideModel({ agent, settings }: { agent: AgentInfo; settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const chosen = settings.side_models;
+    return (
+        <Row
+            label={`Side question ${words.terms.model}`}
+            hint={`What a side question about a session on this ${words.terms.agent} is answered on. The session's own ${words.terms.model} understands it best; a smaller one is quicker and costs less.`}
+        >
+            <Picker
+                label={`${agent.name}: side question model`}
+                value={chosen?.[agent.id] ?? ""}
+                onChange={(model) =>
+                    void change(api, { side_models: withNamingModel(chosen, agent.id, model) })
+                }
+                options={sideModelChoices(agent, chosen?.[agent.id])}
+            />
+        </Row>
+    );
+}
+
 /** Whether sessions can run on the agent as things are: it is installed and set up. */
 export function isReady(setup: AgentSetup): boolean {
     return setup.installed !== null && setup.configured;
@@ -172,7 +207,7 @@ function AgentRow({
     onChange,
 }: {
     setup: AgentSetup;
-    /** The agent's naming model, once sessions can run on it. */
+    /** The agent's naming and side question models, once sessions can run on it. */
     naming: ReactNode;
     onChange(setup: AgentSetup): void;
 }) {

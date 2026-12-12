@@ -305,6 +305,8 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::sessions_search, commands::find, commands::sessions_closed,
         commands::session_reopen,
         commands::session_fork, commands::session_fork_into, commands::session_set_agent,
+        commands::session_side_question, commands::session_side_keep,
+        commands::session_side_stop,
         commands::update_state, commands::update_check, commands::update_restart,
         commands::browser_setup, commands::browser_install, commands::browser_state,
         commands::browser_open, commands::browser_stop, commands::browser_show,

@@ -92,6 +92,17 @@ import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import { type Draft, NO_DRAFT, putBack, withDraft } from "./sending";
 import type { SettingsTab, UsageTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
+import {
+    type SideChats,
+    sideAnswered,
+    sideAsked,
+    sideDrafted,
+    sideKeepable,
+    sideKeeping,
+    sideOpened,
+    sideRefused,
+    sideTurnsSaid,
+} from "./side";
 import { foldedWhenSnoozed, snoozedShownFor } from "./snooze";
 import { answersInOrder, NOTHING_PUT_ASIDE, type StylesheetPutAside } from "./stylesheet";
 import { atWork, type SubAgent, subAgentsIn } from "./subagents";
@@ -196,6 +207,32 @@ interface State {
     recalls: Record<number, Browsing>;
     /** Notes where going through the messages sent stands in session `sessionId`, or that it ended. */
     noteRecall(sessionId: number, browsing: Browsing | null): void;
+    /**
+     * Each session's side chat (`/btw`, ⌘;): questions about it answered beside its conversation,
+     * never in it (`side.ts`). In memory only: closing the pane throws a chat away, and it is
+     * forgotten with its session, as its draft is.
+     */
+    sideChats: SideChats;
+    /** Opens session `sessionId`'s side chat, keeping one already open as it is. */
+    openSide(sessionId: number): void;
+    /** Changes what the box of session `sessionId`'s side chat holds. */
+    editSideDraft(sessionId: number, draft: string): void;
+    /**
+     * Asks `question` in session `sessionId`'s side chat, opening it if it is not: one question
+     * at a time, its answer taken only by the chat it was asked in, still open.
+     */
+    askSide(api: Api, sessionId: number, question: string): Promise<void>;
+    /**
+     * Keeps session `sessionId`'s side chat as a fork, as Fork does with the conversation and
+     * the side chat after it, opens the fork, and closes the side chat. Once: pressed again while
+     * it keeps, it makes no second fork.
+     */
+    keepSide(api: Api, sessionId: number): Promise<void>;
+    /**
+     * Closes session `sessionId`'s side chat, throwing away what it holds, and stops the question
+     * it asks, if any: work nobody sees any more does not run on.
+     */
+    closeSide(api: Api, sessionId: number): void;
     /**
      * What apps shown in each session's conversation left for the agent, to go with the user's
      * next message there (`ui/update-model-context`). In memory only, and forgotten with the
@@ -1229,6 +1266,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         drafts: without(state.drafts, sessionIds),
         planRevisions: without(state.planRevisions, sessionIds),
         recalls: without(state.recalls, sessionIds),
+        sideChats: without(state.sideChats, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
         scrolls: withoutPlaces(state.scrolls, sessionIds),
         openMessages: withoutPlaces(state.openMessages, sessionIds),
@@ -1334,6 +1372,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         drafts: without(state.drafts, [sessionId]),
         planRevisions: without(state.planRevisions, [sessionId]),
         recalls: without(state.recalls, [sessionId]),
+        sideChats: without(state.sideChats, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
@@ -1884,6 +1923,62 @@ function withTerminal(terminalsOpen: number[], sessionId: number): number[] {
 }
 
 /**
+ * How many side chats were opened. Only ever goes up, so that a chat opened again after one was
+ * closed never takes an answer to a question asked in that one.
+ */
+let sidesOpened = 0;
+
+/** Asks `question` in session `sessionId`'s side chat, opened if it is not (`askSide`). */
+async function sideAsk(api: Api, sessionId: number, question: string) {
+    const { openSide } = useStore.getState();
+    openSide(sessionId);
+    const before = useStore.getState().sideChats;
+    const asked = sideAsked(before, sessionId, question);
+    const chat = before[sessionId];
+    if (asked === before || !chat) {
+        return;
+    }
+    useStore.setState({ sideChats: asked });
+    const { opened, turns } = chat;
+    const taken = (change: (chats: SideChats) => SideChats) =>
+        useStore.setState((state) => ({ sideChats: change(state.sideChats) }));
+    try {
+        const earlier = sideTurnsSaid(turns);
+        const said = await api.sessionSideQuestion(sessionId, earlier, question.trim());
+        taken((chats) => sideAnswered(chats, sessionId, opened, said));
+    } catch (error) {
+        taken((chats) => sideRefused(chats, sessionId, opened, problemOf(error)));
+    }
+}
+
+/** Keeps session `sessionId`'s side chat as a fork and opens it, once (`keepSide`). */
+async function sideKeep(api: Api, sessionId: number) {
+    const { sideChats, refresh, open, closeSide, report } = useStore.getState();
+    const chat = sideChats[sessionId];
+    if (!(chat && sideKeepable(chat))) {
+        return;
+    }
+    const { opened } = chat;
+    const keeping = (now: boolean) =>
+        useStore.setState((state) => ({
+            sideChats: sideKeeping(state.sideChats, sessionId, opened, now),
+        }));
+    keeping(true);
+    try {
+        const fork = await api.sessionSideKeep(sessionId, sideTurnsSaid(chat.turns));
+        await refresh(api);
+        await open(api, fork.id);
+        // Only the chat that was kept: one opened again meanwhile is not the user's to lose.
+        if (useStore.getState().sideChats[sessionId]?.opened === opened) {
+            closeSide(api, sessionId);
+        }
+    } catch (error) {
+        keeping(false);
+        report(error);
+    }
+}
+
+/**
  * How many renames were asked for. Only ever goes up, so that a title never takes a count it
  * has seen for a new request, even once `renameAsked` was cleared for a session that went.
  */
@@ -2149,6 +2244,20 @@ export const useStore = create<State>((set, get) => ({
     recalls: {},
     noteRecall: (sessionId, browsing) =>
         set((state) => ({ recalls: withRecall(state.recalls, sessionId, browsing) })),
+    sideChats: {},
+    openSide: (sessionId) =>
+        set((state) => ({ sideChats: sideOpened(state.sideChats, sessionId, ++sidesOpened) })),
+    editSideDraft: (sessionId, draft) =>
+        set((state) => ({ sideChats: sideDrafted(state.sideChats, sessionId, draft) })),
+    askSide: (api, sessionId, question) => sideAsk(api, sessionId, question),
+    keepSide: (api, sessionId) => sideKeep(api, sessionId),
+    closeSide: (api, sessionId) => {
+        const asking = get().sideChats[sessionId]?.asking != null;
+        set((state) => ({ sideChats: without(state.sideChats, [sessionId]) }));
+        if (asking) {
+            api.sessionSideStop(sessionId).catch(get().report);
+        }
+    },
     appContexts: {},
     keepAppContext: (sessionId, toolUseId, context) =>
         set((state) => ({

@@ -13,6 +13,7 @@ import {
 const EMPTY: HotkeysNow = {
     open: null,
     takesPlan: false,
+    conversation: false,
     picking: false,
     panes: [],
     previous: null,
@@ -68,6 +69,12 @@ describe("doesSomethingNow", () => {
             expect(does(id), id).toBe(false);
             expect(does(id, {}, ONE_OPEN), id).toBe(true);
         }
+    });
+
+    it("asks on the side only about an open session with a conversation, no helper's terminal", () => {
+        expect(does("side-chat", { conversation: true })).toBe(false);
+        expect(does("side-chat", {}, ONE_OPEN)).toBe(false);
+        expect(does("side-chat", { conversation: true }, ONE_OPEN)).toBe(true);
     });
 
     it("switches plan mode only for an open session whose agent takes it", () => {
@@ -171,6 +178,7 @@ describe("doesSomethingNow", () => {
         const everything: HotkeysNow = {
             open: 3,
             takesPlan: true,
+            conversation: true,
             picking: false,
             panes: [3, 7],
             previous: 2,
@@ -204,6 +212,7 @@ describe("hotkeysRead", () => {
         const readers: HotkeysReads = {
             open: reader("open"),
             takesPlan: reader("takesPlan"),
+            conversation: reader("conversation"),
             picking: reader("picking"),
             panes: reader("panes"),
             previous: reader("previous"),

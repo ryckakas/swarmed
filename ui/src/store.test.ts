@@ -12,7 +12,10 @@ import type {
     Guide,
     Project,
     PullFixes,
+    Session,
     SessionEvent,
+    SideAnswer,
+    SideTurn,
     Style,
 } from "./api/types";
 import { CHATS } from "./chats";
@@ -1287,6 +1290,180 @@ describe("unsent messages", () => {
         await api.projectRemove("bonsai-lint", false);
         await useStore.getState().refresh(api);
         expect(useStore.getState().newTaskIssues).toEqual({});
+    });
+});
+
+describe("side chats", () => {
+    const chats = () => useStore.getState().sideChats;
+    beforeEach(() => useStore.setState({ sideChats: {} }));
+
+    /** An api whose side answers come when `answer` is called, in the order asked. */
+    const answering = (base: Api) => {
+        const waiting: ((answer: string) => void)[] = [];
+        const asked = vi.fn(
+            (_id: number, _earlier: SideTurn[], _question: string) =>
+                new Promise<SideAnswer>((done) => {
+                    waiting.push((answer) => done({ answer, agent: "claude", model: null }));
+                }),
+        );
+        const api: Api = { ...base, sessionSideQuestion: asked };
+        const answer = async (text: string) => {
+            waiting.shift()?.(text);
+            // The answer is taken once the awaited call has come back.
+            await vi.waitFor(() => expect(waiting.length).toBe(0));
+            await Promise.resolve();
+        };
+        return { api, asked, answer };
+    };
+
+    it("ask one question at a time, with the chat so far, and take its answer", async () => {
+        const { api, asked, answer } = answering(createMockApi());
+        const first = useStore.getState().askSide(api, 4, " what did it decide? ");
+        expect(chats()[4]?.asking).toBe("what did it decide?");
+        // Asking again while one is answered asks nothing.
+        await useStore.getState().askSide(api, 4, "and then?");
+        expect(asked).toHaveBeenCalledTimes(1);
+        await answer("It chose the cache.");
+        await first;
+        const asked1 = { question: "what did it decide?", answer: "It chose the cache." };
+        // Kept with who answered, to say so under the answer.
+        expect(chats()[4]?.turns).toEqual([{ ...asked1, agent: "claude", model: null }]);
+        const second = useStore.getState().askSide(api, 4, "why?");
+        // The core is handed back what was asked and answered, as it takes it, and no more.
+        expect(asked).toHaveBeenLastCalledWith(4, [asked1], "why?");
+        await answer("Speed.");
+        await second;
+        expect(chats()[4]?.turns).toHaveLength(2);
+    });
+
+    it("throw an answer away that comes after its chat was closed, even if opened again", async () => {
+        const { api, answer } = answering(createMockApi());
+        const asking = useStore.getState().askSide(api, 4, "what did it decide?");
+        useStore.getState().closeSide(api, 4);
+        useStore.getState().openSide(4);
+        await answer("Too late.");
+        await asking;
+        expect(chats()[4]?.turns).toEqual([]);
+        expect(chats()[4]?.asking).toBeNull();
+    });
+
+    it("say why a question was not answered, with the question back in the box", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            sessionSideQuestion: async () => {
+                throw new Error("no answer came back");
+            },
+        };
+        await useStore.getState().askSide(api, 4, "why?");
+        expect(chats()[4]).toMatchObject({ problem: "no answer came back", draft: "why?" });
+    });
+
+    it("stop the question a chat closed while it asks, and nothing for one that does not", async () => {
+        const { api } = answering(createMockApi());
+        const stop = vi.spyOn(api, "sessionSideStop");
+        void useStore.getState().askSide(api, 4, "what did it decide?");
+        useStore.getState().closeSide(api, 4);
+        expect(stop).toHaveBeenCalledWith(4);
+        expect(chats()).toEqual({});
+        useStore.getState().openSide(5);
+        useStore.getState().closeSide(api, 5);
+        expect(stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("stop the sample's answer as the core does, which the closed chat then drops", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        const asking = api.sessionSideQuestion(4, [], "what did it decide?");
+        await api.sessionSideStop(4);
+        await expect(asking).rejects.toThrow("the side question was stopped");
+        // Nothing being answered, a stop does nothing.
+        await expect(api.sessionSideStop(4)).resolves.toBeUndefined();
+    });
+
+    /** Session 4's side chat with one question answered, opened as 1. */
+    const answeredChat = () =>
+        useStore.setState({
+            sideChats: {
+                4: {
+                    turns: [{ question: "why?", answer: "Because.", agent: "claude", model: null }],
+                    asking: null,
+                    problem: null,
+                    draft: "",
+                    opened: 1,
+                    keeping: false,
+                },
+            },
+        });
+
+    it("are kept once, asking nothing meanwhile, and can be kept again if it failed", async () => {
+        const api = createMockApi();
+        answeredChat();
+        let made: (fork: Session) => void = () => undefined;
+        let refused: (why: Error) => void = () => undefined;
+        const kept = vi.fn(
+            (_id: number, _side: SideTurn[]) =>
+                new Promise<Session>((done, fail) => {
+                    made = done;
+                    refused = fail;
+                }),
+        );
+        const keeping: Api = { ...api, sessionSideKeep: kept };
+        const first = useStore.getState().keepSide(keeping, 4);
+        expect(chats()[4]?.keeping).toBe(true);
+        // Pressed again while it keeps: no second fork.
+        await useStore.getState().keepSide(keeping, 4);
+        expect(kept).toHaveBeenCalledTimes(1);
+        // A follow-up asked now would go with the chat once the fork is made: none is asked.
+        const asked = vi.spyOn(api, "sessionSideQuestion");
+        await useStore.getState().askSide(keeping, 4, "and then?");
+        expect(asked).not.toHaveBeenCalled();
+        expect(chats()[4]?.asking).toBeNull();
+        refused(new Error("the session is gone"));
+        await first;
+        expect(chats()[4]?.keeping).toBe(false);
+        expect(useStore.getState().problem).toContain("the session is gone");
+        const again = useStore.getState().keepSide(keeping, 4);
+        expect(kept).toHaveBeenCalledTimes(2);
+        made(await api.sessionSideKeep(4, [{ question: "why?", answer: "Because." }]));
+        await again;
+        expect(chats()).toEqual({});
+    });
+
+    it("are kept as a fork, which opens, and the side chat closes", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 4);
+        answeredChat();
+        const kept = vi.spyOn(api, "sessionSideKeep");
+        await useStore.getState().keepSide(api, 4);
+        expect(kept).toHaveBeenCalledWith(4, [{ question: "why?", answer: "Because." }]);
+        const fork = useStore.getState().selectedSessionId;
+        expect(fork).not.toBe(4);
+        expect(chats()).toEqual({});
+        const events = useStore.getState().events[fork ?? -1] ?? [];
+        expect(events.slice(-3)).toEqual([
+            { type: "user_message", text: "why?" },
+            { type: "text", text: "Because." },
+            { type: "forked", from: 4 },
+        ]);
+    });
+
+    it("go with a session that is deleted or closed, and with a removed task's sessions", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [3, 4, 5]) {
+            useStore.getState().openSide(id);
+            useStore.getState().editSideDraft(id, `side ${id}`);
+        }
+        await useStore.getState().deleteSession(api, 4);
+        expect(Object.keys(chats())).toEqual(["3", "5"]);
+        await useStore.getState().close(api, 5, false);
+        expect(Object.keys(chats())).toEqual(["3"]);
+        const { projects } = useStore.getState();
+        const session = findSession(projects, 3);
+        const taskId = (session && findSessionHome(projects, session)?.task.id) ?? -1;
+        useStore.getState().forgetTasks([taskId]);
+        expect(chats()).toEqual({});
     });
 });
 

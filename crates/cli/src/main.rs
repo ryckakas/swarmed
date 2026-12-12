@@ -17,6 +17,7 @@ mod rewind;
 mod schedule;
 mod session;
 mod setup;
+mod side;
 mod snooze;
 mod terminal;
 mod times;

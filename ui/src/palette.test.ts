@@ -34,6 +34,7 @@ import { wordsFor } from "./wording";
 const EMPTY: HotkeysNow = {
     open: null,
     takesPlan: false,
+    conversation: false,
     picking: false,
     panes: [],
     previous: null,
@@ -56,6 +57,7 @@ const ONE_OPEN: HotkeysNow = { ...EMPTY, open: 3, panes: [3] };
 const EVERYTHING: HotkeysNow = {
     open: 3,
     takesPlan: true,
+    conversation: true,
     picking: true,
     panes: [3, 4],
     previous: 1,

@@ -111,6 +111,10 @@ pub(crate) enum SessionCommand {
     /// longer count, and its agent goes on from there with the next message. With `--files`,
     /// the worktree's files go back to how they were before it too; commits stay.
     Rewind(crate::rewind::RewindArgs),
+    /// Ask a side question about a session and print the answer. Its agent answers from what
+    /// was said in the session, held to words and in no worktree, and nothing of it is added to
+    /// the session. With `--keep`, the question and answer are kept as a fork of the session.
+    Btw(crate::side::SideArgs),
     /// Put back the files a session's latest rewind took back, as they were before it.
     PutBack { id: i64 },
     /// Change the model and supervision a session runs with from now on. Without `--auto`,
@@ -488,6 +492,7 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
         SessionCommand::Turns { id } => turns(core, id).await,
         SessionCommand::TurnDiff { id, message, path } => turn_diff(core, id, message, path).await,
         SessionCommand::Rewind(args) => crate::rewind::rewind(core, args).await,
+        SessionCommand::Btw(args) => crate::side::btw(core, args).await,
         SessionCommand::PutBack { id } => crate::rewind::put_back(core, id).await,
         SessionCommand::Set {
             id,

@@ -100,6 +100,7 @@ mod sessions;
 mod settings;
 mod setups;
 mod shellenv;
+mod side;
 mod skills;
 mod snapshots;
 mod snooze;
@@ -225,6 +226,7 @@ pub use settings::{
     ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
+pub use side::{SideAnswer, SideTurn};
 pub use skills::Skill;
 pub use snapshots::Snapshot;
 pub use stacks::StackState;
@@ -305,6 +307,8 @@ pub struct Core {
     repolore_page: Mutex<builtin_mcp::PageSlot>,
     /// The clean-up this process runs, or the last one it ran (`cleanup.rs`).
     cleaning: Mutex<Option<CleanupRun>>,
+    /// The side questions this process waits on an answer to (`side.rs`).
+    side_questions: side::SideQuestions,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -359,6 +363,7 @@ impl Core {
             stylesheet_left_out: std::sync::atomic::AtomicBool::new(false),
             repolore_page: Mutex::default(),
             cleaning: Mutex::default(),
+            side_questions: side::SideQuestions::default(),
         })
     }
 
