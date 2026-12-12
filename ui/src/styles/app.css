@@ -10814,6 +10814,12 @@ code {
     flex: none;
 }
 
+/* A mark (closed, put away) no taller than the text beside it, so that a row with one is as
+   tall as the rows held for it while Go to is read. */
+.palette-row .pill {
+    min-height: 0;
+}
+
 .palette-label {
     flex: 0 1 auto;
     min-width: 0;

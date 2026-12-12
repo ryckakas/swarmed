@@ -5,6 +5,7 @@ import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
 import type {
     AccountUsage,
+    Action,
     ActionRun,
     AgentEvent,
     CleanupRun,
@@ -2960,5 +2961,71 @@ describe("the search and the palette", () => {
         expect(useStore.getState().paletteOpen).toBe(true);
         useStore.getState().showPalette(false);
         expect(useStore.getState().paletteOpen).toBe(false);
+    });
+});
+
+describe("the actions kept per repository", () => {
+    beforeEach(() => useStore.setState({ actionsOf: {}, problem: null }));
+
+    const action = (name: string): Action => ({
+        name,
+        icon: "",
+        prompt: `Do ${name}.`,
+        command: "",
+        background: false,
+        of_project: false,
+    });
+
+    it("are read into the store by repository, for the action bar and the palette alike", async () => {
+        const api: Api = {
+            ...createMockApi(),
+            actions: async (project) => [action(`${project ?? "none"} one`)],
+        };
+        await useStore.getState().readActions(api, "storefront");
+        await useStore.getState().readActions(api, CHATS);
+        expect(useStore.getState().actionsOf).toEqual({
+            storefront: [action("storefront one")],
+            [CHATS]: [action(`${CHATS} one`)],
+        });
+    });
+
+    it("keep the read asked for last, whichever answers first", async () => {
+        const answers: ((actions: Action[]) => void)[] = [];
+        const api: Api = {
+            ...createMockApi(),
+            actions: () => new Promise((resolve) => answers.push(resolve)),
+        };
+        const first = useStore.getState().readActions(api, "storefront");
+        const second = useStore.getState().readActions(api, "storefront");
+        answers[1]?.([action("new")]);
+        await second;
+        answers[0]?.([action("old")]);
+        await first;
+        expect(useStore.getState().actionsOf.storefront).toEqual([action("new")]);
+    });
+
+    it("say what went wrong, and keep what was read before, or none", async () => {
+        const failing: Api = {
+            ...createMockApi(),
+            actions: async () => {
+                throw new Error("actions.toml: cannot be read");
+            },
+        };
+        await useStore.getState().readActions(failing, "storefront");
+        expect(useStore.getState().actionsOf.storefront).toEqual([]);
+        expect(useStore.getState().problem).toContain("cannot be read");
+        useStore.setState({ actionsOf: { storefront: [action("kept")] } });
+        await useStore.getState().readActions(failing, "storefront");
+        expect(useStore.getState().actionsOf.storefront).toEqual([action("kept")]);
+    });
+
+    it("go with their repository once it is removed", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().readActions(api, "storefront");
+        await useStore.getState().readActions(api, "bonsai-lint");
+        await api.projectRemove("bonsai-lint", false);
+        await useStore.getState().refresh(api);
+        expect(Object.keys(useStore.getState().actionsOf)).toEqual(["storefront"]);
     });
 });

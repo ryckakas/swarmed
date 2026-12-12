@@ -29,9 +29,10 @@ export type PaletteSection = "go" | "shortcuts" | "actions" | "prompts" | "setti
 export const MOST_PER_SECTION = 8;
 
 /**
- * What going to a place does: open a session, reopen a closed one first, start a session in a
- * task with none open (bringing a put-away one back first, as its sidebar row offers), or open
- * a repository's New task.
+ * What going to a place does: open a session, reopen a closed one first, make a session in a
+ * task with none open, as its sidebar row's button does, or open a repository's New task. A
+ * put-away task with none open is brought back and gets a session: its sidebar row only brings
+ * it back. Making a session starts no agent; it starts with the first message.
  */
 export type GoStep =
     | { kind: "open"; sessionId: number }
@@ -91,6 +92,18 @@ export const LEFT_OUT: ReadonlyMap<HotkeyId, string> = new Map<HotkeyId, string>
     ["palette", "it is open already"],
 ]);
 
+/** What `find` answered, with the words it was asked for (`askedWords`). */
+export interface FoundAnswer {
+    words: string;
+    hits: Found[];
+}
+
+/** How many rows a section holds while it is first read: Go to's before any answer. */
+export const FIRST_HELD = 3;
+
+/** What Go to says in its place when `find` answered nothing for the words. */
+export const NOTHING_FOUND = "Nothing by that name";
+
 /** What the palette lists from, read when it opens and as it is typed into. */
 export interface PaletteInput {
     /** What is typed in its box. */
@@ -102,12 +115,18 @@ export interface PaletteInput {
     now: number;
     /** The sessions opened last, newest first (`recentSessions`). */
     recent: number[];
-    /** The last answer of `find` for typed words; `null` while none has come. */
-    found: Found[] | null;
+    /**
+     * The last answer of `find`, kept until the next; `null` before the first. Its rows are
+     * listed only while it is for the words typed.
+     */
+    found: FoundAnswer | null;
     /** What the shortcuts' guards ask, read as the palette opened (`hotkeysNow`). */
     hotkeys: HotkeysNow;
-    /** The actions offered where the open session is: its repository's and the general ones. */
-    actions: Action[];
+    /**
+     * The actions offered where the open session is: its repository's and the general ones;
+     * `null` while they are first read there.
+     */
+    actions: Action[] | null;
     /** The saved prompts. */
     templates: Template[];
     /** Whether a message box is on screen for a prompt to go into (`promptBox`). */
@@ -119,9 +138,77 @@ export function typedWords(text: string): string[] {
     return text.toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** Whether Go to waits for `find`'s first answer, holding its room meanwhile. */
-export function goWaits(text: string, found: Found[] | null): boolean {
-    return found === null && typedWords(text).length > 0;
+/** The words typed as `find` is asked for them: in lower case, one space apart. */
+export function askedWords(text: string): string {
+    return typedWords(text).join(" ");
+}
+
+/**
+ * Whether Go to waits for `find` to answer the words typed: whenever words are typed and the
+ * last answer is not for them. Its rows are then not listed, so none for other words is run.
+ */
+export function goWaits(text: string, found: FoundAnswer | null): boolean {
+    const asked = askedWords(text);
+    return asked !== "" && found?.words !== asked;
+}
+
+/**
+ * How many rows Go to holds while it waits: as many as the last answer listed, one for an
+ * answer of none, so that what is below stays where it is; `FIRST_HELD` before any.
+ */
+export function heldRows(found: FoundAnswer | null): number {
+    return found === null ? FIRST_HELD : Math.max(1, Math.min(MOST_PER_SECTION, found.hits.length));
+}
+
+/** The room sections hold for what is still being read, and Go to's line that found nothing. */
+export interface PaletteRoom {
+    /** Rows Go to holds while `find` is asked; 0 when it is not. */
+    go: number;
+    /** Whether `find` answered the words typed with nothing: Go to says so in its place. */
+    goNone: boolean;
+    /** Rows the actions hold while they are first read; 0 when they are not. */
+    actions: number;
+}
+
+/** The room the list holds now (`PaletteRoom`). */
+export function paletteRoom(input: PaletteInput): PaletteRoom {
+    const waits = goWaits(input.text, input.found);
+    const asked = askedWords(input.text);
+    return {
+        go: waits ? heldRows(input.found) : 0,
+        goNone: !waits && asked !== "" && input.found?.hits.length === 0,
+        actions: input.actions === null && input.hotkeys.open !== null ? FIRST_HELD : 0,
+    };
+}
+
+/**
+ * The place of the row the arrows are on: the row they were moved to (`moved`, its key), while
+ * it is listed, wherever rows that come meanwhile put it; else the first.
+ */
+export function activeAt(entries: PaletteEntry[], moved: string | null): number {
+    const at = moved === null ? -1 : entries.findIndex((entry) => entry.key === moved);
+    return Math.max(at, 0);
+}
+
+/**
+ * Whether ↩ waits for what is being read before it runs a row. A row the arrows were moved to
+ * runs at once. Before they are moved ↩ runs the first row, which is still to come while Go to
+ * waits for `find`, or while the actions are first read with no row listed above them: so a
+ * name typed fast goes where it says.
+ */
+export function enterWaits(
+    entries: PaletteEntry[],
+    moved: string | null,
+    room: PaletteRoom,
+): boolean {
+    if (moved !== null && entries.some((entry) => entry.key === moved)) {
+        return false;
+    }
+    if (room.go > 0) {
+        return true;
+    }
+    const above = entries.some((entry) => entry.section === "go" || entry.section === "shortcuts");
+    return room.actions > 0 && !above;
 }
 
 /**
@@ -198,15 +285,18 @@ export function ranked(entries: PaletteEntry[], typed: string[]): PaletteEntry[]
 }
 
 /**
- * Go to: with words typed, what `find` answered; with none, the sessions opened last that are
- * still open, but for the one on screen.
+ * Go to: with words typed, what `find` answered for them, none while it is asked; with none
+ * typed, the sessions opened last that are still open, but for the one on screen.
  */
 function goEntries(input: PaletteInput, typed: string[]): PaletteEntry[] {
     if (typed.length === 0) {
         return recentFound(input).map((found) => foundEntry(found, input));
     }
+    if (input.found === null || goWaits(input.text, input.found)) {
+        return [];
+    }
     const first = typed[0] ?? "";
-    return foundInOrder(input.found ?? [], first).map((found) => foundEntry(found, input));
+    return foundInOrder(input.found.hits, first).map((found) => foundEntry(found, input));
 }
 
 /**
@@ -266,10 +356,11 @@ function taskOf(projects: Project[], found: Found): Task | undefined {
 }
 
 /**
- * What going to a place found does, as the sidebar would: a session opens, reopened first if
- * it is closed; a task opens its first open session in the sidebar's order, or with none open
- * starts one, as its row's button does, a put-away task brought back first, as its row offers;
- * a repository opens its New task.
+ * What going to a place found does: a session opens, reopened first if it is closed (which
+ * brings a put-away task back with it); a task opens its first open session in the sidebar's
+ * order, or with none open gets a new one, as its row's button makes; a put-away task with none
+ * open is brought back and gets one, where its sidebar row only brings it back; a repository
+ * opens its New task.
  */
 export function goStep(found: Found, projects: Project[], now: number): GoStep {
     if (found.kind === "session" && found.session_id !== null) {
@@ -315,13 +406,15 @@ function placeParts(found: Found, words: Words): string[] {
 }
 
 /** What going there does, where that is more than opening what was found. */
-function stepSaid(step: GoStep, words: Words): string | null {
+function stepSaid(step: GoStep, found: Found, words: Words): string | null {
     const startsOne = uncapitalized(words.newSession);
     switch (step.kind) {
         case "new-session":
             return `none open: ${startsOne}`;
         case "bring-back":
             return `none open: brings it back, ${startsOne}`;
+        case "reopen":
+            return found.put_away ? `reopening brings its ${words.terms.task} back` : null;
         case "new-task":
             return uncapitalized(words.startTask);
         default:
@@ -333,7 +426,7 @@ function stepSaid(step: GoStep, words: Words): string | null {
 function foundEntry(found: Found, input: PaletteInput): PaletteEntry {
     const { words } = input;
     const step = goStep(found, input.projects, input.now);
-    const said = stepSaid(step, words);
+    const said = stepSaid(step, found, words);
     const hint = [kindName(found, words), ...placeParts(found, words), ...(said ? [said] : [])];
     const marks: PaletteMark[] = [
         ...(found.closed ? ["closed" as const] : []),
@@ -407,7 +500,7 @@ function actionEntries(input: PaletteInput): PaletteEntry[] {
     if (sessionId === null) {
         return [];
     }
-    return input.actions.map((action) =>
+    return (input.actions ?? []).map((action) =>
         row(
             `action:${action.of_project ? "own" : "all"}:${action.name}`,
             "actions",
@@ -501,9 +594,8 @@ export type PaletteKeyAction =
 
 /**
  * What key `key` does in the palette's box, with the arrows on row `active` of `count`: ↑ and ↓
- * move them, round the ends, and ↩ runs their row, or waits for the core's first answer while
- * Go to `waits` for it, so that a name typed fast goes where the name says. `null` for a key
- * the box keeps.
+ * move them, round the ends, and ↩ runs their row, or waits while `waits` (`enterWaits`).
+ * `null` for a key the box keeps.
  */
 export function paletteKey(
     key: string,
@@ -532,22 +624,48 @@ export function paletteKeys(): KeyHint[] {
     ];
 }
 
-/** The rows in their sections, in order, each with its place in the whole list. */
-export interface PaletteGroup {
-    section: PaletteSection;
-    rows: { entry: PaletteEntry; at: number }[];
+/** The sections in the order the list draws them. */
+const SECTION_ORDER: PaletteSection[] = [
+    "go",
+    "shortcuts",
+    "actions",
+    "prompts",
+    "settings",
+    "said",
+];
+
+/**
+ * A section as the list draws it: its rows, each with its place in the whole list; the room it
+ * holds while its rows are read; or, for Go to, the line that `find` found nothing.
+ */
+export type PaletteGroup =
+    | { kind: "rows"; section: PaletteSection; rows: { entry: PaletteEntry; at: number }[] }
+    | { kind: "held"; section: PaletteSection; rows: number }
+    | { kind: "none"; section: PaletteSection };
+
+/** The room `section` holds while its rows are read, by `room`. */
+function heldFor(section: PaletteSection, room: PaletteRoom): number {
+    if (section === "go") {
+        return room.go;
+    }
+    return section === "actions" ? room.actions : 0;
 }
 
-/** `entries` cut into their sections, in the order they come, each row with its place. */
-export function inSections(entries: PaletteEntry[]): PaletteGroup[] {
-    const groups: PaletteGroup[] = [];
-    entries.forEach((entry, at) => {
-        const last = groups.at(-1);
-        if (last?.section === entry.section) {
-            last.rows.push({ entry, at });
-        } else {
-            groups.push({ section: entry.section, rows: [{ entry, at }] });
+/**
+ * `entries` in their sections, in order, with the room held where rows are still read and Go
+ * to's line where `find` found nothing: so that nothing below moves when they come.
+ */
+export function inSections(entries: PaletteEntry[], room: PaletteRoom): PaletteGroup[] {
+    const placed = entries.map((entry, at) => ({ entry, at }));
+    return SECTION_ORDER.flatMap((section): PaletteGroup[] => {
+        const rows = placed.filter(({ entry }) => entry.section === section);
+        if (rows.length > 0) {
+            return [{ kind: "rows", section, rows }];
         }
+        const held = heldFor(section, room);
+        if (held > 0) {
+            return [{ kind: "held", section, rows: held }];
+        }
+        return section === "go" && room.goNone ? [{ kind: "none", section }] : [];
     });
-    return groups;
 }

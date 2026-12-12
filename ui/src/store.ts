@@ -640,6 +640,18 @@ interface State {
     actionsChanged: number;
     noteActionsChanged(): void;
     /**
+     * The actions offered in each repository, by its name, as last read (`readActions`): those
+     * for every repository, then its own. What the action bar shows and the palette lists, so
+     * that the palette has them as it opens. In memory, and forgotten with the repository.
+     */
+    actionsOf: Record<string, Action[]>;
+    /**
+     * Reads the actions offered in repository `project` into `actionsOf`, again whenever
+     * `actionsChanged` goes up for what shows them. Of two reads of one repository, the one
+     * asked for last is kept. What went wrong is said, and leaves what was read before.
+     */
+    readActions(api: Api, project: string): Promise<void>;
+    /**
      * The session the user last asked to rename, from wherever, with a count that goes up each
      * time a rename is asked for: only that session's title starts an edit.
      */
@@ -1386,6 +1398,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         pulls: pullsOf(projects),
         newTaskDrafts: listedOnly(state.newTaskDrafts, projects),
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
+        actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
         reviewViews: listedOnly(state.reviewViews, projects),
         reviewDrafts: draftsListed(state.reviewDrafts, projects),
@@ -1788,6 +1801,33 @@ async function putTaskAway(
     store.keepInView();
     if (passedOver.length > 0) {
         store.report(`Put away, though not everything went as set up: ${passedOver.join("; ")}`);
+    }
+}
+
+/** The latest read of each repository's actions asked for (`readActions`), by its name. */
+const actionReads = new Map<string, number>();
+
+/**
+ * Reads repository `project`'s actions into `actionsOf`, unless another read of them was asked
+ * for meanwhile, whose answer is the one kept. A read that fails leaves what was read before,
+ * or none, so that nothing waits for it.
+ */
+async function actionsRead(api: Api, project: string): Promise<void> {
+    const asked = (actionReads.get(project) ?? 0) + 1;
+    actionReads.set(project, asked);
+    const keep = (actions: (known: Action[] | undefined) => Action[]) => {
+        if (actionReads.get(project) === asked) {
+            useStore.setState((state) => ({
+                actionsOf: { ...state.actionsOf, [project]: actions(state.actionsOf[project]) },
+            }));
+        }
+    };
+    try {
+        const offered = await api.actions(project);
+        keep(() => offered);
+    } catch (error) {
+        useStore.getState().report(error);
+        keep((known) => known ?? []);
     }
 }
 
@@ -2379,6 +2419,8 @@ export const useStore = create<State>((set, get) => ({
     startAction: (api, sessionId, action) => startedAction(api, sessionId, action),
     actionsChanged: 0,
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
+    actionsOf: {},
+    readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
     askToRename: (sessionId) => {
         renamesAsked += 1;

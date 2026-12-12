@@ -9,22 +9,29 @@ import {
 } from "react";
 import { newSession, pressAction } from "../actions";
 import { api } from "../api";
-import type { Action, Found } from "../api/types";
+import type { Action } from "../api/types";
 import { scrollShowing } from "../autocomplete";
 import type { HotkeysNow } from "../hotkeysNow";
 import {
     actionsProject,
+    activeAt,
+    askedWords,
+    enterWaits,
+    type FoundAnswer,
     type GoStep,
-    goWaits,
     inSections,
+    NOTHING_FOUND,
     type PaletteDoes,
     type PaletteEntry,
     type PaletteGroup,
     type PaletteMark,
+    type PaletteRoom,
+    type PaletteSection,
     paletteEntries,
     paletteKey,
     paletteKeys,
     palettePlaceholder,
+    paletteRoom,
     sectionTitle,
 } from "../palette";
 import { promptBox } from "../promptBox";
@@ -41,8 +48,8 @@ import { Skeleton } from "./Skeleton";
 /** How long typing has to pause before the core is asked, in milliseconds, as the search waits. */
 const PAUSE_MS = 180;
 
-/** How many rows Go to holds while the core is first asked. */
-const SKELETON_ROWS = 3;
+/** No actions: one list, for a palette with no session open. */
+const NO_ACTIONS: Action[] = [];
 
 /** What a place's marks say. */
 const MARKS: Record<PaletteMark, string> = { closed: "closed", "put-away": "put away" };
@@ -80,49 +87,46 @@ function opening(): Opened {
     };
 }
 
-/** What the core found for the words typed: the last answer, kept until the next; `null` before one. */
-function useFind(text: string): Found[] | null {
-    const [found, setFound] = useState<Found[] | null>(null);
+/**
+ * What the core found, with the words it was asked for: the last answer, kept until the next,
+ * which `palette.ts` lists only while it is for the words typed; `null` before the first.
+ */
+function useFind(text: string): FoundAnswer | null {
+    const [found, setFound] = useState<FoundAnswer | null>(null);
+    const asked = askedWords(text);
     useEffect(() => {
-        if (text.trim() === "") {
+        if (asked === "") {
             return;
         }
         // An answer for words the box no longer holds is dropped.
         let current = true;
         const timer = setTimeout(() => {
-            api.find(text).then(
-                (hits) => current && setFound(hits),
-                () => current && setFound([]),
+            api.find(asked).then(
+                (hits) => current && setFound({ words: asked, hits }),
+                () => current && setFound({ words: asked, hits: [] }),
             );
         }, PAUSE_MS);
         return () => {
             current = false;
             clearTimeout(timer);
         };
-    }, [text]);
+    }, [asked]);
     return found;
 }
 
-/** The actions offered in repository `project`, as its action bar reads them; `null` while read. */
+/**
+ * The actions offered in repository `project`, from the store, where the action bar keeps
+ * them: there as the palette opens, and read again for it then. `null` while they are first
+ * read; none with no session open.
+ */
 function useActions(project: string | null): Action[] | null {
-    const [actions, setActions] = useState<Action[] | null>(project === null ? [] : null);
+    const actions = useStore((state) =>
+        project === null ? NO_ACTIONS : (state.actionsOf[project] ?? null),
+    );
     useEffect(() => {
-        if (project === null) {
-            return;
+        if (project !== null) {
+            void useStore.getState().readActions(api, project);
         }
-        let current = true;
-        api.actions(project).then(
-            (offered) => current && setActions(offered),
-            (error: unknown) => {
-                if (current) {
-                    setActions([]);
-                    useStore.getState().report(error);
-                }
-            },
-        );
-        return () => {
-            current = false;
-        };
     }, [project]);
     return actions;
 }
@@ -189,28 +193,38 @@ function act(does: PaletteDoes) {
 }
 
 /**
- * Closes the palette, then on the next frame, with the keyboard back where it was and no
- * dialog open, does what `does` says, if anything: so a shortcut acts as its keys would.
+ * Closes the palette, then on the next frame, with no dialog open, does what `does` says, if
+ * anything. The keyboard goes back where it was first, so that a shortcut, an action or a
+ * prompt acts where the user was, as its keys would, and a dialog opened goes back there when
+ * it closes; but not for Go to, where it is left to the session opened, as the search leaves
+ * it, so that the row shortcuts act on that one and not on the row that had it.
  */
 function leave(had: Element | null, does: PaletteDoes | null) {
     useStore.getState().showPalette(false);
     requestAnimationFrame(() => {
-        giveBack(had);
+        if (does?.kind !== "go") {
+            giveBack(had);
+        }
         if (does !== null) {
             act(does);
         }
     });
 }
 
-/** The rows the palette lists now, from the store and what it read. */
-function useEntries(opened: Opened, text: string, found: Found[] | null, actions: Action[]) {
+/**
+ * The rows the palette lists now, from the store and what it read, and the room it holds for
+ * what is still read.
+ */
+function useEntries(opened: Opened, text: string) {
     const words = useWords();
     const style = useStore((state) => state.settings?.style);
     const projects = useStore((state) => state.projects);
     const now = useStore((state) => state.snoozeNow);
     const recent = useStore((state) => state.recentSessions);
     const templates = useStore((state) => state.templates);
-    return paletteEntries({
+    const found = useFind(text);
+    const actions = useActions(opened.actionsOf);
+    const input = {
         text,
         words,
         style,
@@ -222,7 +236,8 @@ function useEntries(opened: Opened, text: string, found: Found[] | null, actions
         actions,
         templates,
         promptBox: opened.promptBox,
-    });
+    };
+    return { entries: paletteEntries(input), room: paletteRoom(input) };
 }
 
 /**
@@ -244,21 +259,24 @@ function useInSight(list: RefObject<HTMLDivElement | null>, activeId: string) {
 }
 
 /**
- * Which row the arrows are on, back on the first as the words change (`restart`), and what the
- * box's keys do with the rows (`paletteKey`). ↩ before the core's first answer runs the row the
- * arrows are on once it has come.
+ * Which row the arrows are on: the first until they are moved, then the row they were moved
+ * to, by its key, wherever rows arriving meanwhile put it (`activeAt`); the first again as the
+ * words change (`restart`). What the box's keys do with the rows (`paletteKey`): ↩ that has
+ * to wait for what is read (`enterWaits`) runs the row once it has come, unless the arrows
+ * move meanwhile.
  */
 function useActiveRow(
     entries: PaletteEntry[],
-    waits: boolean,
+    room: PaletteRoom,
     run: (entry: PaletteEntry | undefined) => void,
 ) {
-    const [active, setActive] = useState(0);
-    const [enterWaits, setEnterWaits] = useState(false);
-    const at = Math.min(active, entries.length - 1);
+    const [moved, setMoved] = useState<string | null>(null);
+    const [pending, setPending] = useState(false);
+    const at = activeAt(entries, moved);
+    const waits = enterWaits(entries, moved, room);
     useEffect(() => {
-        if (enterWaits && !waits) {
-            setEnterWaits(false);
+        if (pending && !waits) {
+            setPending(false);
             run(entries[at]);
         }
     });
@@ -271,34 +289,32 @@ function useActiveRow(
         }
         event.preventDefault();
         if (action.kind === "move") {
-            setActive(action.active);
+            setMoved(entries[action.active]?.key ?? null);
+            setPending(false);
         } else if (action.kind === "wait") {
-            setEnterWaits(true);
+            setPending(true);
         } else {
             run(entries[at]);
         }
     };
     const restart = () => {
-        setActive(0);
-        setEnterWaits(false);
+        setMoved(null);
+        setPending(false);
     };
-    return { at, onKeyDown, restart };
+    return { at, waits, onKeyDown, restart };
 }
 
 function Palette() {
     const words = useWords();
     const [opened] = useState(opening);
     const [text, setText] = useState("");
-    const found = useFind(text);
-    const actions = useActions(opened.actionsOf);
-    const entries = useEntries(opened, text, found, actions ?? []);
-    const waits = goWaits(text, found);
+    const { entries, room } = useEntries(opened, text);
     const run = (entry: PaletteEntry | undefined) => {
         if (entry) {
             leave(opened.had, entry.does);
         }
     };
-    const { at, onKeyDown, restart } = useActiveRow(entries, waits, run);
+    const { at, waits, onKeyDown, restart } = useActiveRow(entries, room, run);
     const id = useId();
     const list = useRef<HTMLDivElement>(null);
     useInSight(list, rowId(id, at));
@@ -341,19 +357,9 @@ function Palette() {
                 className="palette-list"
                 role="listbox"
                 aria-label="Go to or run"
-                aria-busy={waits || actions === null}
+                aria-busy={waits}
             >
-                {/* Held back while the actions are read, a moment, so that they do not push
-                    what is below them down as they come. */}
-                {actions !== null && (
-                    <Sections
-                        groups={inSections(entries)}
-                        goWaits={waits}
-                        active={at}
-                        listId={id}
-                        onRun={run}
-                    />
-                )}
+                <Sections groups={inSections(entries, room)} active={at} listId={id} onRun={run} />
             </div>
         </Dialog>
     );
@@ -361,20 +367,20 @@ function Palette() {
 
 interface SectionsProps {
     groups: PaletteGroup[];
-    /** Whether Go to holds its room for the core's first answer. */
-    goWaits: boolean;
     active: number;
     /** What the rows' and headings' ids start with. */
     listId: string;
     onRun(entry: PaletteEntry): void;
 }
 
-/** The list's sections, each under its heading; Go to's room held while it is first read. */
-function Sections({ groups, goWaits, active, listId, onRun }: SectionsProps) {
+/**
+ * The list's sections, each under its heading: its rows, the room it holds while they are read
+ * (`HeldRows`), or Go to's line that nothing was found.
+ */
+function Sections({ groups, active, listId, onRun }: SectionsProps) {
     const words = useWords();
     return (
         <>
-            {goWaits && <GoSkeleton title={sectionTitle("go", words) ?? ""} />}
             {groups.map((group) => {
                 const title = sectionTitle(group.section, words);
                 const headingId = `${listId}-${group.section}`;
@@ -391,15 +397,7 @@ function Sections({ groups, goWaits, active, listId, onRun }: SectionsProps) {
                                 {title}
                             </p>
                         )}
-                        {group.rows.map(({ entry, at }) => (
-                            <Row
-                                key={entry.key}
-                                id={rowId(listId, at)}
-                                entry={entry}
-                                active={at === active}
-                                onRun={() => onRun(entry)}
-                            />
-                        ))}
+                        <GroupRows group={group} active={active} listId={listId} onRun={onRun} />
                     </div>
                 );
             })}
@@ -407,14 +405,54 @@ function Sections({ groups, goWaits, active, listId, onRun }: SectionsProps) {
     );
 }
 
-/** Go to's heading and rows as tall as its own, while the core is first asked. */
-function GoSkeleton({ title }: { title: string }) {
+interface GroupRowsProps {
+    group: PaletteGroup;
+    active: number;
+    listId: string;
+    onRun(entry: PaletteEntry): void;
+}
+
+/** What one section holds under its heading. */
+function GroupRows({ group, active, listId, onRun }: GroupRowsProps) {
+    if (group.kind === "held") {
+        return <HeldRows section={group.section} rows={group.rows} />;
+    }
+    if (group.kind === "none") {
+        return (
+            <div
+                className="palette-row palette-none"
+                role="option"
+                // Said, never run: the arrows pass it by, as it is no row of the list.
+                tabIndex={-1}
+                aria-selected={false}
+                aria-disabled={true}
+            >
+                <span className="palette-hint">{NOTHING_FOUND}</span>
+            </div>
+        );
+    }
     return (
-        <div className="palette-section" aria-hidden="true">
-            <p className="palette-heading">{title}</p>
-            {Array.from({ length: SKELETON_ROWS }, (_, at) => (
+        <>
+            {group.rows.map(({ entry, at }) => (
+                <Row
+                    key={entry.key}
+                    id={rowId(listId, at)}
+                    entry={entry}
+                    active={at === active}
+                    onRun={() => onRun(entry)}
+                />
+            ))}
+        </>
+    );
+}
+
+/** Rows as tall as a section's own, in their place while they are read. */
+function HeldRows({ section, rows }: { section: PaletteSection; rows: number }) {
+    return (
+        <>
+            {Array.from({ length: rows }, (_, at) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
-                <div key={at} className="palette-row">
+                <div key={`${section}-${at}`} className="palette-row" aria-hidden="true">
                     <span className="palette-label">
                         <Skeleton width={skeletonWidth(at, 28, 8)} />
                     </span>
@@ -423,7 +461,7 @@ function GoSkeleton({ title }: { title: string }) {
                     </span>
                 </div>
             ))}
-        </div>
+        </>
     );
 }
 

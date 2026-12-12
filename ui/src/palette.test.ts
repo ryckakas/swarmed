@@ -5,7 +5,11 @@ import { HOTKEYS } from "./hotkeys";
 import type { HotkeysNow } from "./hotkeysNow";
 import {
     actionsProject,
+    activeAt,
+    enterWaits,
     entryMatches,
+    FIRST_HELD,
+    type FoundAnswer,
     foundInOrder,
     goStep,
     goWaits,
@@ -14,10 +18,12 @@ import {
     MOST_PER_SECTION,
     type PaletteEntry,
     type PaletteInput,
+    type PaletteRoom,
     type PaletteSection,
     paletteEntries,
     paletteKey,
     palettePlaceholder,
+    paletteRoom,
     ranked,
     recentFound,
     sectionTitle,
@@ -107,6 +113,12 @@ const found = (change: Partial<Found> = {}): Found => ({
     ...change,
 });
 
+/** What `find` answered for `words`. */
+const answered = (words: string, hits: Found[]): FoundAnswer => ({ words, hits });
+
+/** No room held: nothing is being read. */
+const NO_ROOM: PaletteRoom = { go: 0, goNone: false, actions: 0 };
+
 /** The sample tree with task `name`'s sessions changed. */
 function withSessions(name: string, change: (task: Project["tasks"][number]) => object) {
     return sampleProjects().map((project) => ({
@@ -152,8 +164,11 @@ describe("Go to", () => {
     });
 
     it("lists what find answered, in its order, once it has answered", () => {
-        const answer = [found(), found({ kind: "project", task: null, title: "storefront" })];
-        const go = inSection(paletteEntries(input({ text: "store", found: answer })), "go");
+        const hits = [found(), found({ kind: "project", task: null, title: "storefront" })];
+        const go = inSection(
+            paletteEntries(input({ text: "Store ", found: answered("store", hits) })),
+            "go",
+        );
         // The repository's name starts with the word, so it comes first among the open ones.
         expect(labels(go)).toEqual(["storefront", "fix-login-redirect"]);
         expect(go[0]?.hint).toBe("repository · new task");
@@ -165,8 +180,19 @@ describe("Go to", () => {
     it("waits for find's first answer with words typed, and lists no place meanwhile", () => {
         expect(goWaits("rule", null)).toBe(true);
         expect(goWaits("  ", null)).toBe(false);
-        expect(goWaits("rule", [])).toBe(false);
+        expect(goWaits("rule", answered("rule", []))).toBe(false);
         expect(inSection(paletteEntries(input({ text: "rule" })), "go")).toEqual([]);
+    });
+
+    it("never lists an answer for other words: it waits for the one for these", () => {
+        const login = answered("login", [found()]);
+        expect(goWaits("monad", login)).toBe(true);
+        expect(goWaits("LOGIN  ", login)).toBe(false);
+        const entries = paletteEntries(input({ text: "monad", found: login }));
+        expect(inSection(entries, "go")).toEqual([]);
+        // ↩ waits for the answer for "monad", and so never runs fix-login-redirect.
+        const room = paletteRoom(input({ text: "monad", found: login }));
+        expect(enterWaits(entries, null, room)).toBe(true);
     });
 
     it("moves a place whose own name starts with the first word up, within its group", () => {
@@ -192,11 +218,16 @@ describe("Go to", () => {
         const putAway = found({ task: "dark-mode", title: "dark-mode", put_away: true });
         const projects = withSessions("dark-mode", () => ({ sessions: [] }));
         const go = inSection(
-            paletteEntries(input({ text: "d", found: [closed, putAway], projects })),
+            paletteEntries(input({ text: "d", found: answered("d", [closed, putAway]), projects })),
             "go",
         );
         expect(go.map((one) => one.marks)).toEqual([["closed"], ["put-away"]]);
         expect(go[1]?.hint).toContain("none open: brings it back, new session");
+        // Only a closed session of a put-away task says that reopening brings the task back.
+        expect(go[0]?.hint).not.toContain("brings");
+        const ofPutAway = { ...closed, put_away: true };
+        const [reopen] = paletteEntries(input({ text: "d", found: answered("d", [ofPutAway]) }));
+        expect(reopen?.hint).toContain("reopening brings its task back");
     });
 });
 
@@ -460,7 +491,7 @@ describe("the whole list", () => {
         const entries = paletteEntries(
             input({
                 text: "e",
-                found: [found()],
+                found: answered("e", [found()]),
                 hotkeys: ONE_OPEN,
                 actions: [
                     {
@@ -476,7 +507,7 @@ describe("the whole list", () => {
                 promptBox: true,
             }),
         );
-        expect(inSections(entries).map((group) => group.section)).toEqual([
+        expect(inSections(entries, NO_ROOM).map((group) => group.section)).toEqual([
             "go",
             "shortcuts",
             "actions",
@@ -484,7 +515,9 @@ describe("the whole list", () => {
             "settings",
             "said",
         ]);
-        const places = inSections(entries).flatMap((group) => group.rows.map((one) => one.at));
+        const places = inSections(entries, NO_ROOM).flatMap((group) =>
+            group.kind === "rows" ? group.rows.map((one) => one.at) : [],
+        );
         expect(places).toEqual(entries.map((_, at) => at));
     });
 
@@ -517,5 +550,86 @@ describe("paletteKey", () => {
     it("leaves every other key to the box", () => {
         expect(paletteKey("a", 0, 3, false)).toBeNull();
         expect(paletteKey("Escape", 0, 3, false)).toBeNull();
+    });
+});
+
+describe("the room held while rows are read", () => {
+    it("holds Go to's room with as many rows as the last answer listed, three before any", () => {
+        expect(paletteRoom(input({ text: "re" })).go).toBe(FIRST_HELD);
+        const five = answered(
+            "re",
+            [1, 2, 3, 4, 5].map((id) => found({ session_id: id })),
+        );
+        expect(paletteRoom(input({ text: "rex", found: five })).go).toBe(5);
+        expect(paletteRoom(input({ text: "re", found: five })).go).toBe(0);
+        // An answer of none held one row: its line that nothing was found.
+        expect(paletteRoom(input({ text: "rex", found: answered("re", []) })).go).toBe(1);
+    });
+
+    it("says in Go to's place that nothing has that name, as one row that is not run", () => {
+        const none = input({ text: "zzz", found: answered("zzz", []) });
+        const room = paletteRoom(none);
+        expect(room.goNone).toBe(true);
+        const entries = paletteEntries(none);
+        expect(inSection(entries, "go")).toEqual([]);
+        expect(inSections(entries, room)[0]).toEqual({ kind: "none", section: "go" });
+        // Nothing typed says nothing of the kind.
+        expect(paletteRoom(input({ found: answered("zzz", []) })).goNone).toBe(false);
+    });
+
+    it("holds the actions' room while they are first read, with a session open only", () => {
+        expect(paletteRoom(input({ actions: null, hotkeys: ONE_OPEN })).actions).toBe(FIRST_HELD);
+        expect(paletteRoom(input({ actions: null })).actions).toBe(0);
+        expect(paletteRoom(input({ actions: [], hotkeys: ONE_OPEN })).actions).toBe(0);
+        const groups = inSections(
+            paletteEntries(input({ actions: null, hotkeys: ONE_OPEN })),
+            paletteRoom(input({ actions: null, hotkeys: ONE_OPEN })),
+        );
+        expect(groups.map((group) => [group.section, group.kind])).toEqual([
+            ["shortcuts", "rows"],
+            ["actions", "held"],
+            ["settings", "rows"],
+        ]);
+    });
+});
+
+describe("the row the arrows are on", () => {
+    const waiting = input({ text: "re", hotkeys: ONE_OPEN });
+    const before = paletteEntries(waiting);
+    const hits = [found({ kind: "project", task: null, title: "storefront" })];
+    const after = paletteEntries({ ...waiting, found: answered("re", hits) });
+
+    it("is the first until the arrows move, and stays on the row they moved to as rows come", () => {
+        expect(activeAt(before, null)).toBe(0);
+        const moved = before[1]?.key ?? null;
+        expect(moved).toBe("hotkey:add-repository");
+        // Go to's row arrives above it: the arrows stay on Add a repository.
+        expect(after[activeAt(after, moved)]?.key).toBe(moved);
+        expect(after[activeAt(after, null)]?.section).toBe("go");
+        // A row no longer listed gives the first back.
+        expect(activeAt(after, "gone")).toBe(0);
+    });
+
+    it("runs a row the arrows were moved to at once, and waits for the first row to come", () => {
+        const room = paletteRoom(waiting);
+        expect(enterWaits(before, null, room)).toBe(true);
+        expect(enterWaits(before, "hotkey:add-repository", room)).toBe(false);
+        expect(enterWaits(before, "gone", room)).toBe(true);
+        const answeredRoom = paletteRoom({ ...waiting, found: answered("re", hits) });
+        expect(enterWaits(after, null, answeredRoom)).toBe(false);
+    });
+
+    it("waits for the actions only when no row is listed above them", () => {
+        const reading = input({
+            text: "zzz",
+            found: answered("zzz", []),
+            actions: null,
+            hotkeys: ONE_OPEN,
+        });
+        const entries = paletteEntries(reading);
+        expect(inSection(entries, "shortcuts")).toEqual([]);
+        expect(enterWaits(entries, null, paletteRoom(reading))).toBe(true);
+        const listed = { ...reading, text: "", found: null };
+        expect(enterWaits(paletteEntries(listed), null, paletteRoom(listed))).toBe(false);
     });
 });
