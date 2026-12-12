@@ -10,7 +10,7 @@ A release ships Swarmed.app, with the `swarmed` command inside it, from one tag:
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-core`, then `swarmed` (the command alone); `swarmed-app` is not published | `release.yml` |
+| crates.io | `swarmed-core`, then `swarmed` (the command alone); `swarmed-app` and `swarmed-dictation` are not published | `release.yml` |
 
 ## Every release
 

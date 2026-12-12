@@ -1,0 +1,25 @@
+[package]
+name = "swarmed-dictation"
+description = "Voice input's recogniser for the Swarmed app: Apple's Speech framework, in a program of its own"
+# Carried inside Swarmed.app beside the app's own executable, which starts it: never installed by
+# itself.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What the program is asked, how it answers, and the rules it hears by, tested there.
+swarmed-core = { workspace = true }
+
+# The recogniser itself, which builds Swift for macOS 13 (`build.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+speech = { workspace = true }

@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 #
 # Builds what a release ships, into target/release-assets: Swarmed.app for Apple silicon and Intel
-# in one, with the swarmed command inside it, as a zip (for install.sh and the Homebrew cask) and
-# as a disk image (for downloading by hand), each with a .sha256 beside it; and as the archive the
-# app updates itself from, with its signature (.app.tar.gz and .app.tar.gz.sig).
+# in one, with the swarmed command and voice input's recogniser inside it, as a zip (for
+# install.sh and the Homebrew cask) and as a disk image (for downloading by hand), each with a
+# .sha256 beside it; and as the archive the app updates itself from, with its signature
+# (.app.tar.gz and .app.tar.gz.sig).
 #
 # It has two steps, which release.yml runs on Mac runners of their own, so that the two
 # architectures build at the same time:
 #
-#   scripts/build-release.sh build <target>   the command and the app for one architecture,
-#                                             aarch64-apple-darwin or x86_64-apple-darwin, left
-#                                             in target/<target>/release
+#   scripts/build-release.sh build <target>   the command, the recogniser and the app for one
+#                                             architecture, aarch64-apple-darwin or
+#                                             x86_64-apple-darwin, left in
+#                                             target/<target>/release
 #   scripts/build-release.sh bundle           both architectures joined into one app, bundled
 #                                             and signed
 #
@@ -59,12 +61,17 @@ build() {
         exit 1
     fi
 
-    # The app carries the swarmed command (bundle.externalBin in tauri.release.conf.json), so one
-    # download holds both and they are always the same version. Tauri looks for it by the
-    # target's name while building the app, and by universal-apple-darwin while bundling it.
-    cargo build --release --locked -p swarmed --target "${target}"
+    # The app carries the swarmed command and voice input's recogniser, swarmed-dictation
+    # (bundle.externalBin in tauri.release.conf.json), so one download holds them all and they
+    # are always the same version. Tauri looks for each by the target's name while building the
+    # app, and by universal-apple-darwin while bundling it. The recogniser alone is built for
+    # macOS 13 (crates/dictation/build.rs); the app and the command keep Rust's default.
+    cargo build --release --locked -p swarmed -p swarmed-dictation --target "${target}"
     mkdir -p "${binaries}"
-    cp "target/${target}/release/swarmed" "${binaries}/swarmed-${target}"
+    local bin
+    for bin in swarmed swarmed-dictation; do
+        cp "target/${target}/release/${bin}" "${binaries}/${bin}-${target}"
+    done
 
     # Only an app built here updates itself (from_sources in crates/app/src/update.rs): a release
     # must not take the place of what somebody built from the sources.
@@ -78,7 +85,7 @@ bundle() {
     local universal=target/universal-apple-darwin/release
     local target bin
     for target in "${targets[@]}"; do
-        for bin in swarmed swarmed-app; do
+        for bin in swarmed swarmed-app swarmed-dictation; do
             if [ ! -f "target/${target}/release/${bin}" ]; then
                 echo "FAIL: no target/${target}/release/${bin}: run build ${target} first" >&2
                 exit 1
@@ -91,9 +98,12 @@ bundle() {
     mkdir -p "${universal}" "${binaries}"
     lipo -create -output "${universal}/swarmed-app" \
         target/aarch64-apple-darwin/release/swarmed-app target/x86_64-apple-darwin/release/swarmed-app
-    lipo -create -output "${binaries}/swarmed-universal-apple-darwin" \
-        target/aarch64-apple-darwin/release/swarmed target/x86_64-apple-darwin/release/swarmed
-    chmod 755 "${universal}/swarmed-app" "${binaries}/swarmed-universal-apple-darwin"
+    for bin in swarmed swarmed-dictation; do
+        lipo -create -output "${binaries}/${bin}-universal-apple-darwin" \
+            "target/aarch64-apple-darwin/release/${bin}" "target/x86_64-apple-darwin/release/${bin}"
+        chmod 755 "${binaries}/${bin}-universal-apple-darwin"
+    done
+    chmod 755 "${universal}/swarmed-app"
 
     pnpm exec tauri bundle --target universal-apple-darwin --config "${config}"
 
@@ -101,7 +111,7 @@ bundle() {
     local app="${bundled}/macos/Swarmed.app"
     # Each program in the app has to run, on both architectures. lipo checks one at a time.
     local arch
-    for bin in swarmed swarmed-app; do
+    for bin in swarmed swarmed-app swarmed-dictation; do
         for arch in arm64 x86_64; do
             if [ ! -x "${app}/Contents/MacOS/${bin}" ] ||
                 ! lipo "${app}/Contents/MacOS/${bin}" -verify_arch "${arch}"; then

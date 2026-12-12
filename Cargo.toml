@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/cli", "crates/core"]
+members = ["crates/app", "crates/cli", "crates/core", "crates/dictation"]
 
 [workspace.package]
 version = "0.4.27"
@@ -38,9 +38,10 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustix = { version = "1.1.6", features = ["fs"] }
 security-framework = "3.7.0"
 # Apple's Speech framework, for dictation (`dictation.rs`): on-device recognition from the
-# microphone, through a Swift bridge built at compile time. Only the app enables it. Pinned
-# exactly: a young crate that runs a build script and holds the microphone, so every move to
-# another version is a deliberate change whose source was read.
+# microphone, through a Swift bridge built at compile time. Only the recogniser's program
+# (`crates/dictation`) depends on it. Pinned exactly: a young crate that runs a build script and
+# holds the microphone, so every move to another version is a deliberate change whose source was
+# read.
 speech = "=0.10.0"
 serde_json = "1.0.157"
 tauri = "2.12.7"

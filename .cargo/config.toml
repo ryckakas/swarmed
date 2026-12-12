@@ -1,5 +1,0 @@
-# The oldest macOS Swarmed runs on. The Speech framework's Swift bridge, which the app links for
-# dictation (`crates/core/src/dictation.rs`), uses Swift concurrency: built for an older macOS, a
-# binary loads `libswift_Concurrency` through `@rpath` and stops at launch. Elsewhere it is unused.
-[env]
-MACOSX_DEPLOYMENT_TARGET = "13.0"

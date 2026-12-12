@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- The app is signed with the hardened runtime, under which macOS refuses the microphone, without
-     asking, to an app that does not claim it here. Dictation needs it (`dictation.rs`). -->
+     asking, to a program that does not claim it here. Tauri signs every program in the bundle with
+     this one file: the recogniser, swarmed-dictation, which opens the microphone for dictation
+     (`dictation.rs`), and the app, which starts it and on whose behalf macOS asks. -->
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.device.audio-input</key>

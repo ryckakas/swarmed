@@ -3995,13 +3995,13 @@ fn without_a_program_to_listen_through_dictation_is_unavailable() {
     assert_eq!(app.ok("dictation_stop", json!({})), json!(null));
 }
 
-/// A stand-in for the dictation child in `scripts`: it lists one language, or says it listens
-/// until its stdin closes, then leaves a mark beside itself and says what it heard.
+/// A stand-in for the recogniser's program in `scripts`: it lists one language, or says it
+/// listens until its stdin closes, then leaves a mark beside itself and says what it heard.
 fn listener_in(scripts: &Path) -> std::path::PathBuf {
     let (source, program) = (scripts.join("source"), scripts.join("listener"));
     let script = [
         "#!/bin/sh",
-        r#"[ "$*" = "dictate --languages" ] && echo '["en-US"]' && exit 0"#,
+        r#"[ "$*" = "--languages" ] && echo '["en-US"]' && exit 0"#,
         r#"printf '%s\n' '{"kind":"listening"}'"#,
         "cat > /dev/null",
         r#"touch "$0.stopped""#,
@@ -4027,9 +4027,10 @@ fn what_is_dictated_goes_to_the_window_that_asked_alone() {
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
         core.set_dictation_program(program);
     });
-    // Offered only where the app was built to listen, which is on a Mac.
+    // Offered wherever the program to listen through is there: the app names it only on a Mac
+    // that runs it.
     let available = app.ok("dictation_available", json!({}));
-    assert_eq!(available, json!(cfg!(target_os = "macos")));
+    assert_eq!(available, json!(true));
     assert_eq!(app.ok("dictation_languages", json!({})), json!(["en-US"]));
 
     let other = WebviewWindowBuilder::new(&app.window, "session-7", WebviewUrl::default())

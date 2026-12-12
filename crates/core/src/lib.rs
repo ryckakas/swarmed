@@ -160,7 +160,7 @@ pub use config::{Hooks, ProjectConfig};
 pub use continuation::{CONTINUE_MESSAGE, follow_resets};
 pub use costs::{CostCoverage, Costs, Coverage, DayCost, TaskCost};
 pub use dictation::{
-    DICTATE_ARG, DictationEvent, DictationPermission, DictationSink, serve_dictation,
+    DICTATION_PROGRAM, DictationEvent, DictationPermission, DictationSink, child as dictation_child,
 };
 pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};

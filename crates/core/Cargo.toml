@@ -13,11 +13,6 @@ categories.workspace = true
 [lints]
 workspace = true
 
-[features]
-# Dictation through Apple's Speech framework (`dictation.rs`). It builds Swift, so only the app
-# turns it on: the `swarmed` command, and so `cargo install swarmed`, builds without it.
-dictation = ["dep:speech"]
-
 [dependencies]
 base64 = { workspace = true }
 jiff = { workspace = true }
@@ -42,9 +37,9 @@ tokio = { workspace = true, features = [
 toml = { workspace = true }
 
 # The Keychain, where API keys are kept, cloning a whole folder in one call for snapshots,
-# moving the built-in repolore's old setup to the Trash, and recognising dictated speech.
+# moving the built-in repolore's old setup to the Trash, and asking which macOS this is, which
+# dictation's recogniser needs to be recent enough for (`dictation.rs`).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { workspace = true }
 rustix = { workspace = true }
 security-framework = { workspace = true }
-speech = { workspace = true, optional = true }

@@ -23,7 +23,8 @@ notice adds its line under Unreleased.
   Apple's Speech framework: the audio never leaves the Mac, and a language with no model there
   is refused rather than sent to a server. macOS asks for speech recognition and the microphone
   the first time you dictate. Turn it off, or choose its language, in Settings; agents can do
-  neither.
+  neither. Voice input needs macOS 13 (Ventura) or later, and is not offered on older systems,
+  where Swarmed runs as before.
 
 - **Export a conversation as a file.** **Export…** in a session's header saves what was said as
   Markdown or as one HTML file that runs and loads nothing, to keep or hand on. Thinking, tool
@@ -32,8 +33,6 @@ notice adds its line under Unreleased.
 
 ### Changed
 
-- **macOS 13 (Ventura) or later.** Voice input's recogniser needs it. 0.4.27 is the last version
-  for macOS 12 and older: there, this version installs as an update but does not open.
 - **No page in Swarmed can use the microphone, the camera or the screen.** Swarmed itself
   refuses them to every page it shows, an agent's view or an MCP app among them.
 

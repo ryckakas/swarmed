@@ -4,10 +4,11 @@
 
 ```text
 crates/
-├── core/   swarmed-core: projects, tasks, worktrees, agents, sessions, the store; no UI
-├── cli/    swarmed: the command, a thin front end over the core
-└── app/    swarmed-app: the desktop app, a Tauri shell over the core
-ui/         the app's front end: React and TypeScript, built by Vite
+├── core/       swarmed-core: projects, tasks, worktrees, agents, sessions, the store; no UI
+├── cli/        swarmed: the command, a thin front end over the core
+├── app/        swarmed-app: the desktop app, a Tauri shell over the core
+└── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
+ui/             the app's front end: React and TypeScript, built by Vite
 ```
 
 ## One core, two front ends
