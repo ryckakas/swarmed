@@ -90,6 +90,16 @@ export function opensChoice(text: string, commands: SlashCommand[]): boolean {
     return alone && calledCommand(text, commands)?.kind === "choice";
 }
 
+/**
+ * The question a message asks on the side of its session (`/btw`), which is never sent to the
+ * agent: the words after the command, trimmed, or "" for the command alone, which opens the
+ * side chat with nothing asked yet. `null` for any other message.
+ */
+export function sideQuestionOf(text: string): string | null {
+    const match = /^\s*\/btw(?:\s+([\s\S]*))?$/.exec(text);
+    return match ? (match[1] ?? "").trim() : null;
+}
+
 /** Whether what the message box holds opens a choice of Swarmed's own: such a command alone. */
 export function boxOpensChoice(
     box: { text: string; files: unknown[]; images: unknown[] },

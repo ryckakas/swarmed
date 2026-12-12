@@ -165,6 +165,7 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
     highlight: (now) => now.row?.highlightable === true,
     snooze: (now) => now.row?.session === true,
     "toggle-terminal": sessionOpen,
+    "side-chat": sessionOpen,
     "toggle-plan": (now) => now.open !== null && now.takesPlan,
     allow: (now) => now.toAllow,
     deny: (now) => now.toDeny,

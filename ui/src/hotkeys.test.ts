@@ -33,6 +33,8 @@ describe("matchHotkey", () => {
         expect(matchHotkey(press("ArrowLeft", ["cmd", "alt"]))).toBe("guide-back");
         expect(matchHotkey(press("k", ["cmd"]))).toBe("palette");
         expect(matchHotkey(press("K", ["cmd"]))).toBe("palette");
+        expect(matchHotkey(press(";", ["cmd"]))).toBe("side-chat");
+        expect(matchHotkey(press(";"))).toBeNull();
         // Plain arrows stay with the sidebar, which moves the focus between its rows.
         expect(matchHotkey(press("ArrowUp"))).toBeNull();
     });

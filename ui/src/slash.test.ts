@@ -8,6 +8,7 @@ import {
     opensChoice,
     SUGGESTION_LIMIT,
     sentOn,
+    sideQuestionOf,
     slashMatches,
     slashQuery,
     stepActive,
@@ -135,5 +136,29 @@ describe("what becomes of a command", () => {
 
     it("leaves a first message only what is sent to the agent", () => {
         expect(sentOn(commands).map((command) => command.name)).toEqual(["review"]);
+    });
+});
+
+describe("sideQuestionOf", () => {
+    it("takes what follows /btw as the question, trimmed", () => {
+        expect(sideQuestionOf("/btw what did it decide about the cache?")).toBe(
+            "what did it decide about the cache?",
+        );
+        expect(sideQuestionOf("  /btw   why?  ")).toBe("why?");
+        expect(sideQuestionOf("/btw first line\nsecond line")).toBe("first line\nsecond line");
+    });
+
+    it("opens the side chat with nothing asked for /btw alone", () => {
+        expect(sideQuestionOf("/btw")).toBe("");
+        expect(sideQuestionOf("/btw   ")).toBe("");
+        expect(sideQuestionOf(" /btw\n")).toBe("");
+    });
+
+    it("is nothing for any other message", () => {
+        expect(sideQuestionOf("/btwx what")).toBeNull();
+        expect(sideQuestionOf("by the way /btw")).toBeNull();
+        expect(sideQuestionOf("/rewind")).toBeNull();
+        expect(sideQuestionOf("btw what")).toBeNull();
+        expect(sideQuestionOf("")).toBeNull();
     });
 });

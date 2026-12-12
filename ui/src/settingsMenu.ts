@@ -196,6 +196,11 @@ function workEntries(words: Words): SettingEntry[] {
             hint: "guided reading of a diff",
         },
         { tab: "agents", label: `Naming ${terms.model}`, hint: "titles, names" },
+        {
+            tab: "agents",
+            label: `Side question ${terms.model}`,
+            hint: "/btw, ask on the side",
+        },
         { tab: "skills", label: capitalized(terms.skills), hint: "instructions for agents" },
         { tab: "prompts", label: capitalized(terms.prompts), hint: "saved prompts, slash" },
         { tab: "actions", label: words.actions, hint: "buttons of your own, commands" },

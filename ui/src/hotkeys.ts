@@ -39,6 +39,7 @@ export type HotkeyId =
     | "send-now"
     | "send-later"
     | "quote"
+    | "side-chat"
     | "toggle-panel"
     | "open-editor"
     | "open-browser"
@@ -191,6 +192,12 @@ export const HOTKEYS: Hotkey[] = [
         id: "quote",
         keys: "cmd+shift+l",
         label: "Quote the words selected in a reply into the message",
+        group: "In a session",
+    },
+    {
+        id: "side-chat",
+        keys: "cmd+;",
+        label: "Ask on the side: a question about the session that stays out of its conversation",
         group: "In a session",
     },
     {

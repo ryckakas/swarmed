@@ -13,6 +13,7 @@ import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
 import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
+import { focusSide } from "./components/SideChat";
 import { guideSteps } from "./guide";
 import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
 import {
@@ -344,6 +345,13 @@ const ACTIONS: Partial<Record<HotkeyId, (read: Readings) => void>> = {
     allow: (read) => answer(read.requests().allow, true),
     deny: (read) => answer(read.requests().deny, false),
     quote: () => void quoteSelected(),
+    "side-chat": () => {
+        const open = current();
+        if (open) {
+            useStore.getState().openSide(open.session.id);
+            focusSide(open.session.id);
+        }
+    },
     "toggle-panel": () => useStore.getState().togglePanel(),
     "open-editor": () => openTask("editor"),
     "open-browser": () => openTask("browser"),

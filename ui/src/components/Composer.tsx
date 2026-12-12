@@ -14,7 +14,7 @@ import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
 import type { ScheduleAsk } from "../schedules";
 import { type Draft, filesWith, NO_DRAFT, waitsItsTurn } from "../sending";
-import { boxOpensChoice, goesAtOnce } from "../slash";
+import { boxOpensChoice, goesAtOnce, sideQuestionOf } from "../slash";
 import { appliedEffort } from "../statusline";
 import { useStore } from "../store";
 import { suggestionOf } from "../suggestion";
@@ -39,6 +39,7 @@ import {
     useSlashCommands,
 } from "./options";
 import { Picker } from "./Picker";
+import { focusSide } from "./SideChat";
 
 // The terminal emulator is a large library; it is only fetched when a terminal is first shown.
 const TerminalBox = lazy(async () => {
@@ -428,8 +429,10 @@ function useRecall(id: number, spawned: boolean, now: Draft) {
 }
 
 /**
- * `send`, unless the box holds a command the window opens a choice for, such as `/rewind`:
- * then that choice opens, the box is emptied, and nothing is sent.
+ * `send`, unless the box holds a command the window opens a choice for. `/btw` opens the side
+ * chat, asking at once what follows it, and the box keeps its files and images, which a side
+ * question does not take. `/rewind` alone asks how far to take the session back, and the box
+ * is emptied. Nothing of either is sent.
  */
 function useSendOrChoose(
     id: number,
@@ -439,7 +442,21 @@ function useSendOrChoose(
 ): (now?: boolean) => void {
     const editDraft = useStore((state) => state.editDraft);
     const askToRewind = useStore((state) => state.askToRewind);
+    const openSide = useStore((state) => state.openSide);
+    const askSide = useStore((state) => state.askSide);
     return (now = false) => {
+        // What was pasted large or quoted is asked in full, as a message would send it.
+        const side = sideQuestionOf(expandTokens(draft.text));
+        if (side !== null) {
+            forgetTokens(draft.text);
+            editDraft(id, { text: "" });
+            openSide(id);
+            if (side !== "") {
+                void askSide(api, id, side);
+            }
+            focusSide(id);
+            return;
+        }
         if (!boxOpensChoice(draft, commands)) {
             send(now);
             return;

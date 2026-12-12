@@ -60,6 +60,7 @@ describe("doesSomethingNow", () => {
             "close-session",
             "rename-session",
             "toggle-terminal",
+            "side-chat",
             "open-editor",
             "open-browser",
             "open-note",
