@@ -12,7 +12,8 @@
 //! pull request's `#N` and title, and its issue's `#N`; a session by its title, with its task's
 //! fields and its repository's name around it. The home of the chats is no repository and is
 //! never found as one; its chats and their sessions are. Removed tasks cannot be gone to, so
-//! neither they nor their sessions are found.
+//! neither they nor their sessions are found; nor is a closed interactive helper, which is
+//! never reopened (`helpers.rs`).
 //!
 //! Open places come first, then put-away tasks and closed sessions (and the sessions of
 //! put-away tasks); within each, repositories, then tasks, then sessions, as the sidebar
@@ -210,11 +211,13 @@ impl Places {
     }
 }
 
-/// Every session, open or closed, by task, in each task's order: the store's listers give
-/// open ones only.
+/// Every session that can be gone to, open or closed, by task, in each task's order: the
+/// store's listers give open ones only. A closed interactive helper is left out, as
+/// `Core::session_reopen` refuses it.
 fn sessions_of(store: &Store) -> Result<HashMap<i64, Vec<SessionRow>>> {
     let sql = format!(
         "SELECT id, task_id, title, closed_at IS NOT NULL FROM sessions \
+         WHERE NOT (interactive AND closed_at IS NOT NULL) \
          ORDER BY task_id, {SESSION_ORDER}"
     );
     let mut statement = store.conn.prepare(&sql)?;

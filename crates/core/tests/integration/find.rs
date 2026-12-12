@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    CHATS, Core, Found, FoundKind, NewTaskOptions, RemoveOptions, SessionOptions, hooks,
+    CHATS, Core, Error, Found, FoundKind, NewTaskOptions, RemoveOptions, SessionOptions, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, git};
@@ -39,9 +39,29 @@ async fn core_with_task(fx: &common::Fixture, name: &str) -> Core {
 }
 
 async fn task(core: &Core, name: &str, options: NewTaskOptions<'_>) -> swarmed_core::Task {
-    core.task_new("demo", name, options, &hooks::discard)
+    task_in(core, "demo", name, options).await
+}
+
+async fn task_in(
+    core: &Core,
+    project: &str,
+    name: &str,
+    options: NewTaskOptions<'_>,
+) -> swarmed_core::Task {
+    core.task_new(project, name, options, &hooks::discard)
         .await
         .expect("test setup")
+}
+
+/// A second repository beside the fixture's, called `name`, added after it.
+async fn second_repository(fx: &common::Fixture, core: &Core, name: &str) {
+    let path = fx.repo.with_file_name(name);
+    std::fs::create_dir(&path).expect("test setup");
+    git(&path, &["init", "--quiet", "-b", "main"]);
+    std::fs::write(path.join("README.md"), "second\n").expect("test setup");
+    git(&path, &["add", "."]);
+    git(&path, &["commit", "--quiet", "-m", "init"]);
+    core.project_add(&path, None).await.expect("test setup");
 }
 
 /// A session of `task` called `title`.
@@ -225,6 +245,80 @@ async fn put_away_tasks_and_closed_sessions_are_marked_and_come_after_open_ones(
             ("alpha closed", Some(closed), false, true),
         ]
     );
+}
+
+#[tokio::test]
+async fn at_most_fifty_are_found_and_open_ones_are_never_cut_off() {
+    let fx = fixture();
+    let core = core_with_task(&fx, "one").await;
+    for n in 0..51 {
+        let id = started_session(&core, "one", &format!("note {n}"));
+        core.session_close(id, false).expect("closes");
+    }
+    // Made last, so the store lists it last: it is first only because it is open.
+    let open = started_session(&core, "one", "note open");
+    let found = core.find("note").expect("finds");
+    assert_eq!(found.len(), 50);
+    assert_eq!(found[0].session_id, Some(open));
+    assert!(found[1..].iter().all(|found| found.closed), "{found:?}");
+}
+
+#[tokio::test]
+async fn repositories_come_first_and_tasks_keep_to_their_repositories_order() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    // Listed after `demo`, as it was added after it, though its name comes first.
+    second_repository(&fx, &core, "alpha").await;
+    // Each repository numbers its own tasks: by those numbers alone, `alpha-two` would come
+    // between the two of `demo`.
+    let options = NewTaskOptions::default;
+    task_in(&core, "demo", "alpha-one", options()).await;
+    task_in(&core, "alpha", "alpha-two", options()).await;
+    task_in(&core, "demo", "alpha-three", options()).await;
+    let found = core.find("alpha").expect("finds");
+    let seen: Vec<_> = found
+        .iter()
+        .map(|f| (f.kind, f.project.as_str(), f.title.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (FoundKind::Project, "alpha", "alpha"),
+            (FoundKind::Task, "demo", "alpha-one"),
+            (FoundKind::Task, "demo", "alpha-three"),
+            (FoundKind::Task, "alpha", "alpha-two"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_closed_interactive_helper_is_not_found_as_it_cannot_be_reopened() {
+    let fx = fixture();
+    let core = core_with_task(&fx, "one").await;
+    let helper = |title: &str| {
+        let options = SessionOptions {
+            title: Some(title.to_string()),
+            interactive: true,
+            ..SessionOptions::default()
+        };
+        core.session_new("demo", "one", &options)
+            .expect("test setup")
+            .id
+    };
+    let open = helper("helper open");
+    let closed = helper("helper closed");
+    core.session_close(closed, false).expect("closes");
+    let refused = core.session_reopen(closed);
+    assert!(
+        matches!(refused, Err(Error::InteractiveHelper(id)) if id == closed),
+        "{refused:?}"
+    );
+    // A closed session that is no helper is found, to be reopened.
+    let plain = started_session(&core, "one", "helper plain");
+    core.session_close(plain, false).expect("closes");
+    let found = core.find("helper").expect("finds");
+    let seen: Vec<_> = found.iter().map(|f| (f.session_id, f.closed)).collect();
+    assert_eq!(seen, [(Some(open), false), (Some(plain), true)]);
 }
 
 #[tokio::test]
