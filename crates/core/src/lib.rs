@@ -39,6 +39,7 @@ mod elsewhere;
 mod environments;
 mod error;
 mod files;
+mod find;
 mod following;
 mod fork;
 mod git;
@@ -159,6 +160,7 @@ pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};
 pub use error::{Error, Result};
 pub use files::{FileEntry, FileListing};
+pub use find::{Found, FoundKind};
 pub use following::{
     FIRST_BACKOFF, MAX_BACKOFF, OPEN, PullChange, QUIET, QUIET_AFTER, RUNNING, follow_pulls,
     pull_wait,

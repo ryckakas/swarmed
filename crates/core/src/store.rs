@@ -1,6 +1,7 @@
 //! Persistence in a local SQLite file.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
@@ -762,6 +763,20 @@ impl Store {
         let mut statement = self.conn.prepare(sql)?;
         let rows = statement.query_map(params![task], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The branches every task's worktree was seen on, by task id, each in the order they
+    /// were first seen: [`Store::task_branches`] for all tasks in one read.
+    pub(crate) fn task_branches_all(&self) -> Result<HashMap<i64, Vec<String>>> {
+        let sql = "SELECT task_id, name FROM task_branches ORDER BY id";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get(1)?)))?;
+        let mut branches: HashMap<i64, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (task, name) = row?;
+            branches.entry(task).or_default().push(name);
+        }
+        Ok(branches)
     }
 
     pub(crate) fn tasks(&self, project_id: i64, include_archived: bool) -> Result<Vec<Task>> {

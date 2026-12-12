@@ -29,6 +29,7 @@ mod cloud;
 mod commands;
 mod continuation;
 mod elsewhere;
+mod find;
 mod following;
 mod github_mentions;
 mod go_on;
