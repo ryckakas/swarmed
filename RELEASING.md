@@ -2,7 +2,8 @@
 
 [← Back to README](README.md)
 
-A release ships Swarmed.app, with the `swarmed` command inside it, from one tag:
+A release ships Swarmed.app, with the `swarmed` command and voice input's recogniser
+(`swarmed-dictation`) inside it, from one tag:
 
 | Where | What | Made by |
 | --- | --- | --- |

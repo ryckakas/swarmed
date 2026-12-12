@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# Builds Swarmed.app on this Mac from the sources, with voice input's recogniser in it: the
-# swarmed-dictation program (crates/dictation), which the app starts from beside its own
-# executable. pnpm app:build, app:install and app:dmg run it; its arguments go on to tauri
-# build, such as --bundles app.
+# Builds Swarmed.app on this Mac from the sources, for this Mac's architecture only, with voice
+# input's recogniser in it: the swarmed-dictation program (crates/dictation), which the app
+# starts from beside its own executable. pnpm app:build, app:install and app:dmg run it; its
+# arguments go on to tauri build, such as --bundles app.
 #
 #   scripts/app-bundle.sh --bundles app
 #
@@ -29,3 +29,10 @@ mkdir -p crates/app/binaries
 cp target/release/swarmed-dictation "crates/app/binaries/swarmed-dictation-${host}"
 
 pnpm exec tauri build --config '{"bundle":{"externalBin":["binaries/swarmed-dictation"]}}' "$@"
+
+# Only the recogniser needs macOS 13 and links Swift, so that the app runs on older systems.
+arch="${host%%-*}"
+if [ "${arch}" = aarch64 ]; then
+    arch=arm64
+fi
+scripts/check-minimum-macos.sh "${arch}" target/release/swarmed-app target/release/swarmed-dictation

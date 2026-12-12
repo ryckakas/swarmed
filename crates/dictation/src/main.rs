@@ -13,6 +13,9 @@
 //!
 //! What it hears goes to its stdout, to the run that asked, and nowhere else: it logs nothing,
 //! and the core discards what it prints to stderr.
+//!
+//! `pnpm app` builds this program once, before `tauri dev`: a change to it, or to the core's
+//! `dictation/child.rs`, needs `pnpm app` started again.
 
 use std::io::{self, Read, Write};
 

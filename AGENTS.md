@@ -63,7 +63,7 @@ crates/
 ├── core/       swarmed-core: projects, tasks, worktrees, hooks, sessions, store. No UI dependency.
 ├── cli/        the `swarmed` binary, a thin front end over the core.
 ├── app/        swarmed-app: the Tauri shell. Commands forward to the core; events are passed on.
-└── dictation/  swarmed-dictation: voice input's recogniser, the app's one program on macOS 13.
+└── dictation/  swarmed-dictation: voice input's recogniser, the one program built for macOS 13.
 ui/             the front end: React and TypeScript, built by Vite from the repository root.
 ```
 

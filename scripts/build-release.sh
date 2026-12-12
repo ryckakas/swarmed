@@ -120,6 +120,10 @@ bundle() {
             fi
         done
     done
+    # Only the recogniser needs macOS 13 and links Swift, so that the rest runs on older systems.
+    for arch in arm64 x86_64; do
+        scripts/check-minimum-macos.sh "${arch}" "${app}/Contents/MacOS/"{swarmed,swarmed-app,swarmed-dictation}
+    done
 
     local out=target/release-assets
     local name="Swarmed-${version}-macos-universal"
