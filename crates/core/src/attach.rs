@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent::Auth;
 use crate::error::{Error, Result};
-use crate::{Core, QueuedMessage};
+use crate::{Core, QueuedMessage, pasted};
 
 /// The line that opens the list of attached files in a message.
 pub const ATTACHED_FILES: &str = "Attached files:";
@@ -60,14 +60,16 @@ fn list_start(message: &str) -> Option<usize> {
     Some(at)
 }
 
-/// `message` without the files of its list of attached files that are right in `folder`, a
-/// session's own folder, where its pasted images are kept (`pasted.rs`), and those files in
-/// the order they were listed. A list left with no file goes too. A message that lists none
+/// `message` without the pasted images of its list of attached files, and those images in the
+/// order they were listed. A pasted image is a file right in `folder`, a session's own, named
+/// as pasted images are (`pasted.rs`): an image a tool returned is kept there too, and stays
+/// in the list as any other file. A list left with no file goes too. A message that lists none
 /// comes back as it is.
 pub(crate) fn without_pasted(message: &str, folder: &Path) -> (String, Vec<PathBuf>) {
     let pasted_in = |line: &str| {
         let path = Path::new(line.strip_prefix("- ")?);
-        (path.parent() == Some(folder)).then(|| path.to_path_buf())
+        let name = path.file_name()?.to_str()?;
+        (path.parent() == Some(folder) && pasted::is_pasted_name(name)).then(|| path.to_path_buf())
     };
     let Some(start) = list_start(message) else {
         return (message.to_string(), Vec::new());
@@ -259,10 +261,13 @@ mod tests {
         let alone = "Attached files:\n- /data/attachments/7/pasted-1.png";
         assert_eq!(without_pasted(alone, folder).0, "");
         // A message with no pasted image, or no list, comes back as it is; so does a heading
-        // that is only words in a line.
+        // that is only words in a line. An image a tool returned, kept in the same folder, is
+        // no pasted image, and neither is a file named otherwise.
         for same in [
             "words only",
             "Attached files:\n- /repo/notes.md",
+            "Attached files:\n- /data/attachments/7/tool-x-1.png",
+            "Attached files:\n- /data/attachments/7/notes.png",
             "Attached files: none\n- /data/attachments/7/pasted-1.png",
         ] {
             assert_eq!(without_pasted(same, folder), (same.to_string(), vec![]));

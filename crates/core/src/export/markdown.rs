@@ -1,12 +1,16 @@
 //! An export as a Markdown file: the title, the agent, and each run of entries under a
-//! heading saying who it is from. Replies stay the Markdown they were written in; what was
-//! typed, what tools were given and returned and what the terminal printed is fenced, each
-//! fence longer than any run of backticks in what it holds.
+//! heading saying who it is from. Messages and replies stay as they were written, Markdown and
+//! all, as `fork::turn` hands them on; a block of code one of them, or a thought, ends inside
+//! of is closed, so that it does not run on over the rest of the file. What tools were given
+//! and returned and what the terminal printed is fenced, each fence longer than any run of
+//! backticks in what it holds.
 
 use std::fmt::Write;
 use std::path::PathBuf;
 
-use super::{Entry, Head, runs};
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+
+use super::{Entry, Head, markdown_options, runs};
 
 /// The Markdown file of a conversation that `head` heads and is made of `entries`.
 pub(super) fn written(head: &Head<'_>, entries: &[Entry]) -> String {
@@ -30,13 +34,13 @@ pub(super) fn written(head: &Head<'_>, entries: &[Entry]) -> String {
 /// One entry as a block of Markdown.
 fn block(entry: &Entry) -> String {
     match entry {
-        Entry::Message { text, images, .. } => message(text, images),
+        Entry::Message { text, images, .. } => message(&closed(text), images),
         Entry::Terminal(text) => format!(
             "**Terminal output sent to the agent:**\n\n{}",
             fenced(text, "")
         ),
-        Entry::Reply(text) => text.clone(),
-        Entry::Thinking(text) => quoted(&format!("**Thought:**\n\n{text}")),
+        Entry::Reply(text) => closed(text),
+        Entry::Thinking(text) => quoted(&format!("**Thought:**\n\n{}", closed(text))),
         Entry::ToolCall { name, input } => {
             format!("**Tool call:** {}\n\n{}", code(name), fenced(input, "json"))
         }
@@ -50,6 +54,52 @@ fn block(entry: &Entry) -> String {
             fenced(content, "")
         ),
         Entry::Shown(shown) => format!("*{}*", inline(&shown.said())),
+    }
+}
+
+/// `markdown` with the fence that closes the block of code it ends inside of, if it does: left
+/// open, the block would run on over the rest of the file.
+fn closed(markdown: &str) -> String {
+    match open_fence(markdown) {
+        Some(fence) => format!("{}\n{fence}", markdown.trim_end_matches('\n')),
+        None => markdown.to_string(),
+    }
+}
+
+/// The fence that closes the fenced block of code `markdown` ends inside of, if it ends inside
+/// one, found as Markdown reads it. Only one outside any quote or list can be open at the end:
+/// one inside ends where its quote or list does, and does so in the file too.
+fn open_fence(markdown: &str) -> Option<String> {
+    let mut depth = 0_usize;
+    let mut last = None;
+    for (event, range) in Parser::new_ext(markdown, markdown_options()).into_offset_iter() {
+        match event {
+            Event::Start(tag) => {
+                let fenced = matches!(tag, Tag::CodeBlock(CodeBlockKind::Fenced(_)));
+                last = (fenced && depth == 0).then_some(range).or(last);
+                depth += 1;
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    let last = last?;
+    // A block that stops before the end was closed.
+    if last.end < markdown.trim_end().len() {
+        return None;
+    }
+    let mut lines = markdown[last].lines();
+    let opening = lines.next()?.trim_start();
+    let mark = opening.chars().next()?;
+    let length = opening.chars().take_while(|&c| c == mark).count();
+    let closes = |line: &str| {
+        let line = line.trim();
+        line.len() >= length && line.chars().all(|c| c == mark)
+    };
+    if lines.last().is_some_and(closes) {
+        None
+    } else {
+        Some(mark.to_string().repeat(length))
     }
 }
 
@@ -197,5 +247,43 @@ mod tests {
                         `Bash`:**\n\n````\na\n```\nb\n````\n\n*View shown: Errors \
                         \\*now\\**\n\n### Session 4\n\ndone\n";
         assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn a_block_of_code_left_open_is_closed() {
+        assert_eq!(open_fence("words"), None);
+        assert_eq!(open_fence("```\nclosed\n```\n"), None);
+        assert_eq!(open_fence("```rust\nfn main() {"), Some("```".to_string()));
+        assert_eq!(open_fence("```rust"), Some("```".to_string()));
+        assert_eq!(open_fence("~~~~\nopen\n~~~"), Some("~~~~".to_string()));
+        assert_eq!(open_fence("````\nopen\n```"), Some("````".to_string()));
+        assert_eq!(open_fence("```\nclosed\n`````  \n"), None);
+        assert_eq!(open_fence("```\none\n```\n\nthen words"), None);
+        // One in a quote or a list ends with it.
+        assert_eq!(open_fence("> ```\n> open"), None);
+        assert_eq!(open_fence("- ```\n  open"), None);
+        assert_eq!(
+            block(&Entry::Reply("Look:\n\n```rust\nfn main() {\n".to_string())),
+            "Look:\n\n```rust\nfn main() {\n```"
+        );
+        // What follows in the file is read as Markdown again, not as code.
+        let entries = [
+            Entry::Reply("```\nleft open".to_string()),
+            Entry::Thinking("~~~\nthought".to_string()),
+            Entry::Message {
+                from: None,
+                text: "```\ntyped".to_string(),
+                images: vec![],
+            },
+        ];
+        let head = Head {
+            title: "Open",
+            agent: "Claude Code",
+        };
+        let file = written(&head, &entries);
+        let headings = Parser::new(&file)
+            .filter(|event| matches!(event, Event::Start(Tag::Heading { .. })))
+            .count();
+        assert_eq!(headings, 3, "{file}");
     }
 }

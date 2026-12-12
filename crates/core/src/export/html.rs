@@ -16,8 +16,10 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Parser, Tag, TagEnd};
 
 use super::{Entry, Head, Who, markdown_options, runs};
 
-/// What the file may load: nothing but its own styles and the `data:` images in it.
-const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+/// What the file may load: nothing but its own styles and the `data:` images in it. No base
+/// address and no form can send it elsewhere either.
+const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri \
+                      'none'; form-action 'none'";
 
 /// The file's one stylesheet: the system's fonts, light or dark as the system is.
 const STYLE: &str = "
@@ -184,6 +186,11 @@ struct Inert {
 }
 
 impl Inert {
+    /// Whether a link is open now, kept as one: a link in it would be one in another.
+    fn in_a_link(&self) -> bool {
+        self.links.contains(&true) || self.images.contains(&true)
+    }
+
     /// `event` as it may be drawn, or `None` for one left out.
     fn event<'a>(&mut self, event: Event<'a>) -> Option<Event<'a>> {
         match event {
@@ -199,7 +206,8 @@ impl Inert {
                 title,
                 id,
             }) => {
-                let kept = link_type == LinkType::Email || links_out(&dest_url, true);
+                let goes = link_type == LinkType::Email || links_out(&dest_url, true);
+                let kept = goes && !self.in_a_link();
                 self.links.push(kept);
                 kept.then_some(Event::Start(Tag::Link {
                     link_type,
@@ -209,14 +217,15 @@ impl Inert {
                 }))
             }
             Event::End(TagEnd::Link) => kept(self.links.pop(), TagEnd::Link),
-            // An image is a link to it, for an address on the web; else its words alone.
+            // An image is a link to it, for an address on the web and outside another link;
+            // else its words alone.
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
                 title,
                 id,
             }) => {
-                let kept = links_out(&dest_url, false);
+                let kept = links_out(&dest_url, false) && !self.in_a_link();
                 self.images.push(kept);
                 kept.then_some(Event::Start(Tag::Link {
                     link_type,
@@ -237,8 +246,10 @@ fn kept<'a>(kept: Option<bool>, end: TagEnd) -> Option<Event<'a>> {
 }
 
 /// Whether `address` may stay a link: one to the web, or for `mail` an address to write to.
+/// Nothing is trimmed off first: pulldown-cmark has taken off what Markdown does, and anything
+/// left before the scheme makes an address a browser reads as one on the file's own disk.
 fn links_out(address: &str, mail: bool) -> bool {
-    let address = address.trim_start().to_ascii_lowercase();
+    let address = address.to_ascii_lowercase();
     let web = address.starts_with("http://") || address.starts_with("https://");
     web || (mail && address.starts_with("mailto:"))
 }
@@ -303,7 +314,8 @@ mod tests {
     #[test]
     fn markdown_loses_what_could_run_or_load() {
         let html = drawn(
-            "[script](javascript:alert(1)) [file](file:///etc/hosts) [JS](  JavaScript:x)\n\n\
+            "[script](javascript:alert(1)) [file](file:///etc/hosts) [JS](  JavaScript:x) \
+             [nbsp](\u{a0}http://relative.example)\n\n\
              ![shot](https://example.com/a.png) ![local](/etc/a.png) and <i onclick=x>hi</i>\n\n\
              <div onmouseover=\"x\">block</div>\n",
         );
@@ -311,6 +323,7 @@ mod tests {
             // Links anywhere but the web and mail are their words alone.
             "script ",
             " JS",
+            " nbsp",
             // An image is a link to it, or its words.
             "<a href=\"https://example.com/a.png\">shot</a>",
             " local ",
@@ -322,10 +335,25 @@ mod tests {
             "javascript:",
             "JavaScript:",
             "file://",
+            "relative.example",
             "<img",
             "<i ",
             "<div",
         ];
         holds(&html, &present, &absent);
+    }
+
+    #[test]
+    fn an_image_in_a_link_is_its_words_so_that_no_link_is_in_another() {
+        let html = drawn(
+            "[![shot](https://example.com/a.png)](https://example.com) and \
+             ![see [more](https://example.com/more)](https://example.com/b.png)\n",
+        );
+        assert_eq!(html.matches("<a ").count(), 2, "{html}");
+        let present = [
+            "<a href=\"https://example.com\">shot</a>",
+            "<a href=\"https://example.com/b.png\">see more</a>",
+        ];
+        holds(&html, &present, &["a.png", "/more"]);
     }
 }

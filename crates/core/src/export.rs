@@ -32,7 +32,7 @@
 mod html;
 mod markdown;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -129,7 +129,9 @@ impl Shown {
                 format!("View shown: {}", one_line(title))
             }
             Self::View(_) => "View shown".to_string(),
-            Self::App { server, tool } => format!("App shown: {tool} from {server}"),
+            Self::App { server, tool } => {
+                format!("App shown: {} from {}", one_line(tool), one_line(server))
+            }
         }
     }
 }
@@ -230,7 +232,8 @@ fn markdown_options() -> Options {
 }
 
 /// What of `events` an export writes, in order, with what `parts` asks for. Images pasted
-/// into messages are told by being right in `folder`, the session's own.
+/// into messages are told by being right in `folder`, the session's own. A view drawn again
+/// under its id is said once, where it was first shown.
 pub(crate) fn entries(events: &[AgentEvent], parts: ExportParts, folder: &Path) -> Vec<Entry> {
     let calls: HashMap<&str, &str> = events
         .iter()
@@ -244,9 +247,22 @@ pub(crate) fn entries(events: &[AgentEvent], parts: ExportParts, folder: &Path) 
         folder,
         calls: &calls,
     };
+    let mut drawn = HashSet::new();
     rewind::counted(events)
+        .filter(|event| first_drawing(event, &mut drawn))
         .flat_map(|event| read.entries_of(event))
         .collect()
+}
+
+/// Whether `event` is anything but a view drawn again under an id one of those before it had:
+/// the ids of those are `drawn`. A view without an id is a drawing of its own each time.
+fn first_drawing<'a>(event: &'a AgentEvent, drawn: &mut HashSet<&'a str>) -> bool {
+    match event {
+        AgentEvent::View {
+            html, id: Some(id), ..
+        } if !html.trim().is_empty() => drawn.insert(id.as_str()),
+        _ => true,
+    }
 }
 
 /// What [`entries`] reads each event with.
@@ -541,9 +557,11 @@ mod tests {
             parent: "task-1".to_string(),
             event: Box::new(reply("what the sub-agent said")),
         };
-        let shot = PathBuf::from(FOLDER).join("returned-1.png");
+        // Named as the images tools return are, in the same folder as pasted ones.
+        let shot = PathBuf::from(FOLDER).join("tool-shot-1-1.png");
+        let attached = format!("go\n\nAttached files:\n- {FOLDER}/tool-x-1.png");
         let events = [
-            user("go"),
+            user(&attached),
             call("task-1", "Task"),
             sub,
             result("task-1", "the report it ended with", Vec::new()),
@@ -556,12 +574,49 @@ mod tests {
             assert!(!written.contains("Usage screen"), "{written}");
             assert!(!written.contains("screen note"), "{written}");
             assert!(!written.contains("what the sub-agent said"), "{written}");
-            assert!(!written.contains("returned-1"), "{written}");
+            assert!(!written.contains("tool-shot-1-1"), "{written}");
             // The sub-agent's call and report, and the placeholder of the image, stay.
             assert!(written.contains("the report it ended with"), "{written}");
             assert!(written.contains("[image]"), "{written}");
         }
+        // An image a tool returned, attached to a message by its path, is no pasted image:
+        // its line stays in the list as any file's, and the file never goes in.
+        assert!(!markdown.contains("![Pasted image]"), "{markdown}");
+        assert!(
+            markdown.contains(&format!("- {FOLDER}/tool-x-1.png")),
+            "{markdown}"
+        );
         assert!(!html.contains("<img"), "{html}");
+        assert!(!html.contains("data:image"), "{html}");
+    }
+
+    #[test]
+    fn a_view_drawn_again_under_its_id_is_said_once_where_it_was_first_shown() {
+        let loose = AgentEvent::View {
+            html: "<p>loose</p>".to_string(),
+            id: None,
+            title: Some("Loose".to_string()),
+            data: None,
+        };
+        let events = [
+            user("watch it"),
+            view("<p>3 errors</p>", Some("Sentry errors")),
+            reply("between"),
+            view("<p>4 errors</p>", Some("Sentry errors redrawn")),
+            view("", None),
+            loose.clone(),
+            loose,
+        ];
+        let (markdown, html) = both(&events, every_part());
+        for written in [&markdown, &html] {
+            assert_eq!(written.matches("View shown: Sentry errors").count(), 1);
+            assert!(!written.contains("redrawn"), "{written}");
+            // A view with no id is a drawing of its own each time.
+            assert_eq!(written.matches("View shown: Loose").count(), 2);
+            let first = written.find("View shown: Sentry").expect("shown");
+            let between = written.find("between").expect("said");
+            assert!(first < between, "{written}");
+        }
     }
 
     #[test]
@@ -675,7 +730,7 @@ mod tests {
         assert!(html.starts_with("<!doctype html>\n"), "{html}");
         assert!(html.contains(
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
-             style-src 'unsafe-inline'; img-src data:\">"
+             style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">"
         ));
         assert!(html.contains("<title>&lt;title&gt; &amp; &quot;quotes&quot;</title>"));
         assert!(
