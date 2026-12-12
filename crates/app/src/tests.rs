@@ -2675,6 +2675,23 @@ fn the_ui_can_list_closed_sessions_and_reopen_one() {
 }
 
 #[test]
+fn the_ui_can_find_a_task_by_its_name() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    app.ok(
+        "task_new",
+        json!({ "project": "demo", "name": "fix-login", "branch": null }),
+    );
+    let found = app.ok("find", json!({ "words": "LOGIN" }));
+    assert_eq!(found[0]["kind"], "task");
+    assert_eq!(found[0]["project"], "demo");
+    assert_eq!(found[0]["task"], "fix-login");
+    assert_eq!(found[0]["put_away"], false);
+    // No words find nothing, which is an answer and not an error.
+    assert_eq!(app.ok("find", json!({ "words": " " })), json!([]));
+}
+
+#[test]
 fn the_ui_can_point_the_agent_at_files_with_a_message() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));

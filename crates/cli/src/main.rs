@@ -39,8 +39,8 @@ use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
     AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, MarkColour, McpServerView, NewTaskOptions, Paths, RemoveOptions, Settings,
-    SetupStatus, Task,
+    EnvironmentChoice, Found, FoundKind, MarkColour, McpServerView, NewTaskOptions, Paths,
+    RemoveOptions, Settings, SetupStatus, Task,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -168,6 +168,16 @@ enum Command {
     Search {
         /// The words to look for, as they were written.
         query: String,
+    },
+    /// Find repositories, tasks and sessions by name, branch, pull request or issue number.
+    ///
+    /// Every word has to stand, in any case, in a name or title, a branch a task's worktree was
+    /// on, a task's pull request's number or title, or its issue's number. Put-away tasks and
+    /// closed sessions are included, marked, after the open ones.
+    Find {
+        /// The words to look for.
+        #[arg(required = true)]
+        words: Vec<String>,
     },
     /// Print the rules every agent is given, whatever the agent or model, or replace them.
     Rules {
@@ -654,6 +664,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Layout(command) => layout::run(core, &command),
         Command::Terminal(command) => terminal::run(core, &command),
         Command::Search { query } => search(core, &query),
+        Command::Find { words } => find(core, &words.join(" ")),
         Command::Events => events::run(core).await,
     }
 }
@@ -765,6 +776,52 @@ fn search(core: &Core, query: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Prints what `words` find, one line each: its kind, where it is, then what it is known by.
+fn find(core: &Core, words: &str) -> Result<()> {
+    for found in core.find(words)? {
+        say(&found_line(&found));
+    }
+    Ok(())
+}
+
+/// One place found as a line of tab-separated fields: a task with its branch, pull request
+/// and issue, a session with its title.
+fn found_line(found: &Found) -> String {
+    let place = format!(
+        "{} / {}",
+        found.project,
+        found.task.as_deref().unwrap_or_default()
+    );
+    let mut fields = match found.kind {
+        FoundKind::Project => return format!("repository\t{}", found.project),
+        FoundKind::Task => task_fields(found, place),
+        FoundKind::Session => vec![
+            format!("session {}", found.session_id.unwrap_or_default()),
+            place,
+            printable(&found.title),
+        ],
+    };
+    let marks = [(found.put_away, "put away"), (found.closed, "closed")];
+    fields.extend(
+        marks
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, mark)| mark.to_string()),
+    );
+    fields.join("\t")
+}
+
+/// A task found, where it is, its branch, its pull request and its issue, as fields of a line.
+fn task_fields(found: &Found, place: String) -> Vec<String> {
+    let mut fields = vec!["task".to_string(), place];
+    fields.extend(found.branch.clone());
+    if let (Some(number), Some(title)) = (found.pull, &found.pull_title) {
+        fields.push(format!("#{number} {}", printable(title)));
+    }
+    fields.extend(found.issue.map(|number| format!("issue #{number}")));
+    fields
 }
 
 fn editor(core: &Core, command: Option<String>) -> Result<()> {
