@@ -113,13 +113,8 @@ function FindSetting() {
     const [query, setQuery] = useState("");
     const found = findSettings(settingsIndex(words, style), query, words).slice(0, MOST_FOUND);
     const go = (entry: SettingEntry) => {
-        const { showSettings, showUsageTab } = useStore.getState();
-        if (entry.usageTab) {
-            showUsageTab(entry.usageTab);
-        }
-        showSettings(true, entry.tab);
+        goToSetting(entry);
         setQuery("");
-        requestAnimationFrame(() => reachSetting(entry));
     };
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
         const first = found[0];
@@ -164,6 +159,19 @@ function FindSetting() {
             )}
         </div>
     );
+}
+
+/**
+ * Shows a setting found (`settingsIndex`): the settings open on its tab, and the part of Storage
+ * and activity it is in, and once they are drawn the keyboard goes to it (`reachSetting`).
+ */
+export function goToSetting(entry: SettingEntry): void {
+    const { showSettings, showUsageTab } = useStore.getState();
+    if (entry.usageTab) {
+        showUsageTab(entry.usageTab);
+    }
+    showSettings(true, entry.tab);
+    requestAnimationFrame(() => reachSetting(entry));
 }
 
 /**

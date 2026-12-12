@@ -9,6 +9,7 @@ import { writtenHotkey } from "../hotkeys";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
 import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../pastes";
+import { promptPlaced } from "../promptBox";
 import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
 import type { ScheduleAsk } from "../schedules";
@@ -148,6 +149,7 @@ export function Composer({ session }: { session: Session }) {
     const repository = useStore((state) => repositoryOf(state.projects, session));
     useQuoteInto(id, input);
     usePickInto(id, input);
+    usePromptInto(id, input);
 
     // Answering a permission request removes the button that had focus. Bring it back here, so
     // the keyboard is never left pointing at nothing: in the focused pane only, as a session
@@ -366,6 +368,32 @@ function usePickInto(id: number, input: RefObject<HTMLTextAreaElement | null>) {
         requestAnimationFrame(() => {
             box?.focus();
             box?.setSelectionRange(placed.caret, placed.caret);
+        });
+    }, [waiting, id, input]);
+}
+
+/**
+ * Puts a saved prompt meant for session `id`'s box (`putPrompt`) after what is typed there, and
+ * gives the box the keyboard with the prompt's first place to fill in selected, or the caret at
+ * the end. Never sent: the user reads it first. Taken from the store, as a quote is.
+ */
+function usePromptInto(id: number, input: RefObject<HTMLTextAreaElement | null>) {
+    const waiting = useStore((state) => state.promptWaiting);
+    useEffect(() => {
+        if (waiting === null) {
+            return;
+        }
+        const { takePrompt, drafts, editDraft } = useStore.getState();
+        const prompt = takePrompt(id);
+        if (prompt === null) {
+            return;
+        }
+        const placed = promptPlaced(drafts[id]?.text ?? "", prompt);
+        editDraft(id, { text: placed.value });
+        const box = input.current;
+        requestAnimationFrame(() => {
+            box?.focus();
+            box?.setSelectionRange(...placed.select);
         });
     }, [waiting, id, input]);
 }

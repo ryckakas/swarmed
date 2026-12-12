@@ -5,6 +5,7 @@ import {
     moveFocusedRow,
     newSession,
     pinFocusedRow,
+    rowInHandNow,
     snoozeFocusedRow,
 } from "./actions";
 import { api } from "./api";
@@ -14,6 +15,7 @@ import { afterPlan, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { guideSteps } from "./guide";
 import { type HotkeyId, matchHotkey, stepThrough, worksInSessionWindow } from "./hotkeys";
+import { doesSomethingNow, type HotkeysNow, TEXT_NORMAL, TEXT_RANGE } from "./hotkeysNow";
 import { issuesRepository } from "./issues";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { draftKey } from "./reviewing";
@@ -22,9 +24,8 @@ import { useStore } from "./store";
 import { toItems } from "./transcript";
 import { findSession, findSessionHome, nestedSessions } from "./tree";
 
-/** Text sizes the shortcuts step through, in percent; the same range the settings allow. */
+/** How far the text size shortcuts step, in percent. */
 const TEXT_STEP = 10;
-const TEXT_RANGE = { min: 80, max: 150 };
 
 /** The ids of the sessions in the order the sidebar lists them, the snoozed ones left out. */
 function sessionIds(projects: Project[], now: number): number[] {
@@ -50,14 +51,16 @@ function current() {
 }
 
 /**
- * Opens the session `by` steps from the focused one in the sidebar's order, passing over those
- * the other panes and the sessions' own windows show: they are on screen already.
+ * The session `by` steps from the focused one in the sidebar's order, passing over those the
+ * other panes and the sessions' own windows show, which are on screen already: what ⌘[ and ⌘]
+ * open. `null` for none, or for the focused one itself, which is open already.
  */
-function step(by: number) {
+function stepTarget(by: number): number | null {
     const { projects, selectedSessionId, snoozeNow, panes, windowed } = useStore.getState();
     const others = [...panes, ...windowed].filter((id) => id !== selectedSessionId);
     const ids = sessionIds(projects, snoozeNow).filter((id) => !others.includes(id));
-    openSession(stepThrough(ids, selectedSessionId, by));
+    const target = stepThrough(ids, selectedSessionId, by);
+    return target === selectedSessionId ? null : target;
 }
 
 /**
@@ -72,16 +75,20 @@ function nextOffScreen(): number | null {
     return after.find((id) => !(panes.includes(id) || windowed.includes(id))) ?? null;
 }
 
-/** Opens the next session that needs the user or holds an unread answer; a snoozed one waits. */
-function nextWaiting() {
-    const { projects, selectedSessionId, snoozeNow } = useStore.getState();
-    const waiting = projects
+/** The sessions that need the user or hold an unread answer; a snoozed one waits. */
+function waitingIds(): number[] {
+    const { projects, snoozeNow } = useStore.getState();
+    return projects
         .flatMap((project) => project.tasks)
         .flatMap((task) => task.sessions)
         .filter((session) => !snoozed(session, snoozeNow))
         .filter((session) => session.status === "waiting" || session.unread)
         .map((session) => session.id);
-    openSession(stepThrough(waiting, selectedSessionId, 1));
+}
+
+/** Opens the next session that needs the user or holds an unread answer. */
+function nextWaiting() {
+    openSession(stepThrough(waitingIds(), useStore.getState().selectedSessionId, 1));
 }
 
 /** The request of the open session that a shortcut would allow, or with `allow` false deny. */
@@ -119,8 +126,8 @@ function togglePlan() {
 
 function resize(by: number | null) {
     const { settings, changeSettings } = useStore.getState();
-    const now = settings?.text_scale ?? 100;
-    const wanted = by === null ? 100 : now + by;
+    const now = settings?.text_scale ?? TEXT_NORMAL;
+    const wanted = by === null ? TEXT_NORMAL : now + by;
     const text_scale = Math.min(TEXT_RANGE.max, Math.max(TEXT_RANGE.min, wanted));
     void changeSettings(api, { text_scale });
 }
@@ -195,6 +202,63 @@ function stepGuideShown(by: number) {
     }
 }
 
+/** The guide on screen with the step it is at, as `stepGuide` counts them; `null` for none. */
+function guideAt(): HotkeysNow["guide"] {
+    const shown = guideShown();
+    return shown && { at: useStore.getState().guideAt[shown.key] ?? 0, count: shown.count };
+}
+
+/** The repository whose issues ⌘⇧I lists. */
+function issuesOf(): string | null {
+    const { projects, selectedSessionId, draftProject } = useStore.getState();
+    return issuesRepository(projects, selectedSessionId, draftProject);
+}
+
+/**
+ * The repository whose pull requests ⌘⇧U shows: the one whose pull requests are on screen, if
+ * they are, stays.
+ */
+function pullsOf(): string | null {
+    const { projects, selectedSessionId, draftProject, reviewing } = useStore.getState();
+    return issuesRepository(projects, selectedSessionId, reviewing?.project ?? draftProject);
+}
+
+/** Whether the open session has a request to allow, and one to deny, read from one list. */
+function requestsToAnswer(): { toAllow: boolean; toDeny: boolean } {
+    const { selectedSessionId: id, events } = useStore.getState();
+    const items = id === null ? [] : toItems(events[id] ?? []);
+    return {
+        toAllow: shortcutRequest(items, true) !== null,
+        toDeny: shortcutRequest(items, false) !== null,
+    };
+}
+
+/**
+ * What the shortcuts' guards ask of the window now (`doesSomethingNow`), read from the store
+ * and the row that has the keyboard by the same helpers the actions use, so that whether a
+ * shortcut is offered and whether it acts never disagree.
+ */
+export function hotkeysNow(): HotkeysNow {
+    const { panes, picking, settings } = useStore.getState();
+    const open = current();
+    return {
+        open: open?.session.id ?? null,
+        takesPlan: open !== null && takesPlan(open.session.agent),
+        picking: picking !== null,
+        panes,
+        previous: stepTarget(-1),
+        next: stepTarget(1),
+        offScreen: nextOffScreen(),
+        waiting: waitingIds().length > 0,
+        row: rowInHandNow(),
+        issuesOf: issuesOf(),
+        pullsOf: pullsOf(),
+        ...requestsToAnswer(),
+        guide: guideAt(),
+        textScale: settings?.text_scale ?? TEXT_NORMAL,
+    };
+}
+
 /** What each shortcut does. Those that act on a session do nothing when none is open. */
 const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     "new-task": () => useStore.getState().startNew(),
@@ -217,8 +281,8 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
             useStore.getState().askToRename(open.session.id);
         }
     },
-    "previous-session": () => step(-1),
-    "next-session": () => step(1),
+    "previous-session": () => openSession(stepTarget(-1)),
+    "next-session": () => openSession(stepTarget(1)),
     split: () => void useStore.getState().toggleSplit(api, nextOffScreen()),
     "arrange-panes": () => useStore.getState().nextArrangement(),
     "previous-pane": () => useStore.getState().stepPane(-1),
@@ -230,6 +294,7 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     highlight: highlightFocusedRow,
     snooze: snoozeFocusedRow,
     search: () => useStore.getState().showSearch(!useStore.getState().searchOpen),
+    palette: () => useStore.getState().showPalette(!useStore.getState().paletteOpen),
     inbox: () => useStore.getState().showInbox(!useStore.getState().inboxOpen),
     "focus-message": focusMessage,
     "toggle-terminal": () => {
@@ -253,20 +318,15 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
         }
     },
     issues: () => {
-        const { projects, selectedSessionId, draftProject, showIssues } = useStore.getState();
-        const project = issuesRepository(projects, selectedSessionId, draftProject);
+        const project = issuesOf();
         if (project !== null) {
-            showIssues({ project, issue: null });
+            useStore.getState().showIssues({ project, issue: null });
         }
     },
     pulls: () => {
-        const { projects, selectedSessionId, draftProject, reviewing, showReviews } =
-            useStore.getState();
-        // The repository whose pull requests are on screen, if they are, stays.
-        const shown = reviewing?.project ?? draftProject;
-        const project = issuesRepository(projects, selectedSessionId, shown);
+        const project = pullsOf();
         if (project !== null) {
-            showReviews(project);
+            useStore.getState().showReviews(project);
         }
     },
     "guide-next": () => stepGuideShown(1),
@@ -279,12 +339,20 @@ const ACTIONS: Partial<Record<HotkeyId, () => void>> = {
     "text-reset": () => resize(null),
 };
 
-function run(id: HotkeyId) {
+/**
+ * Does what shortcut `id` does, as pressing its keys would: nothing when it would do nothing now
+ * (`doesSomethingNow`). What the palette runs a shortcut through.
+ */
+export function runHotkey(id: HotkeyId): void {
+    if (!doesSomethingNow(id, hotkeysNow())) {
+        return;
+    }
     const nth = /^session-(\d)$/.exec(id);
     if (nth) {
         const { projects, snoozeNow } = useStore.getState();
         const ids = sessionIds(projects, snoozeNow);
-        return openSession(ids[Number(nth[1]) - 1] ?? null);
+        openSession(ids[Number(nth[1]) - 1] ?? null);
+        return;
     }
     ACTIONS[id]?.();
 }
@@ -347,7 +415,7 @@ export function useHotkeys() {
                 event.stopPropagation();
             }
             event.preventDefault();
-            run(id);
+            runHotkey(id);
         };
         // Heard on the way down, before whatever is typed into: only so can an answer keep its
         // key from the message box, and the terminal cannot take a shortcut for its shell.

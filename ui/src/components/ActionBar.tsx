@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { actionLabel, actionTooltip, isStarting, pressed, splitActions } from "../actionbar";
-import { sendOrQueue } from "../actions";
+import { actionLabel, actionTooltip, isStarting, splitActions } from "../actionbar";
+import { pressAction } from "../actions";
 import { api } from "../api";
 import type { Action } from "../api/types";
 import { useStore } from "../store";
@@ -37,17 +37,8 @@ export function ActionBar({ project }: { project: string }) {
     }
     const waits = (action: Action) => isStarting(starting, sessionId, action.name);
     const run = (action: Action) => {
-        if (sessionId === null) {
-            return;
-        }
-        const { report, runInTerminal, startAction } = useStore.getState();
-        const how = pressed(action);
-        if (how === "prompt") {
-            sendOrQueue(sessionId, action.prompt).catch(report);
-        } else if (how === "background") {
-            void startAction(api, sessionId, action);
-        } else {
-            runInTerminal(sessionId, action.command);
+        if (sessionId !== null) {
+            pressAction(sessionId, action);
         }
     };
     const [shown, rest] = splitActions(actions);

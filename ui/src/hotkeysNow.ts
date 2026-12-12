@@ -1,0 +1,110 @@
+import type { HotkeyId } from "./hotkeys";
+import { splitToggled } from "./panes";
+
+// Whether a shortcut would do something if it were pressed now: what the window's own guards in
+// `useHotkeys.ts` ask, read once into `HotkeysNow` (`hotkeysNow` there), and answered here, so
+// that a shortcut runs only when this holds and the palette offers it only then. The two can
+// never disagree. Pure, so it can be tested.
+
+/** Text sizes the shortcuts step through, in percent; the same range the settings allow. */
+export const TEXT_RANGE = { min: 80, max: 150 };
+
+/** The text size the reset shortcut goes back to, in percent. */
+export const TEXT_NORMAL = 100;
+
+/** The sidebar row the row shortcuts act on (`rowInHand` in `actions.ts`), and what it allows. */
+export interface RowInHand {
+    /** Whether it is a session's row: only a session is snoozed. */
+    session: boolean;
+    /** Whether it can be pinned, or unpinned: in the tree, and no cloud task's. */
+    pinnable: boolean;
+    /** Whether it can be highlighted: a task's or a session's. */
+    highlightable: boolean;
+}
+
+/** What the shortcuts' guards ask of the window, at one moment. */
+export interface HotkeysNow {
+    /** The session open in the focused pane, found in the tree with its task; `null` with none. */
+    open: number | null;
+    /** Whether that session's agent takes plan mode (`takesPlan`). */
+    takesPlan: boolean;
+    /** Whether a pick of an element on a task's page is under way, which the pick key stops. */
+    picking: boolean;
+    /** The sessions on screen, one per pane, in order. */
+    panes: number[];
+    /**
+     * The session ⌘[ would open: the one before the focused one in the sidebar, passing over
+     * those on screen elsewhere; `null` for none, or for the focused one itself.
+     */
+    previous: number | null;
+    /** The session ⌘] would open, as `previous` says for the one after. */
+    next: number | null;
+    /** The session ⌘\ would put beside the focused one: the next not on screen; `null` for none. */
+    offScreen: number | null;
+    /** Whether a session needs the user or holds an unread reply, a snoozed one left out. */
+    waiting: boolean;
+    /** The row the row shortcuts act on: the focused sidebar row, else the open session's. */
+    row: RowInHand | null;
+    /** The repository whose issues ⌘⇧I lists; `null` for none. */
+    issuesOf: string | null;
+    /** The repository whose pull requests ⌘⇧U shows; `null` for none. */
+    pullsOf: string | null;
+    /** Whether the open session has a request ⌘↩ would allow. */
+    toAllow: boolean;
+    /** Whether the open session has a request ⌘⌫ would deny. */
+    toDeny: boolean;
+    /** The pull request guide on screen: the step it is at and how many it has; `null` for none. */
+    guide: { at: number; count: number } | null;
+    /** The text size, in percent. */
+    textScale: number;
+}
+
+const sessionOpen = (now: HotkeysNow) => now.open !== null;
+const severalPanes = (now: HotkeysNow) => now.panes.length > 1;
+const rowThere = (now: HotkeysNow) => now.row !== null;
+
+/** What each shortcut with a guard needs to do something; those without one always do. */
+const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
+    "new-session": sessionOpen,
+    "close-session": sessionOpen,
+    "rename-session": sessionOpen,
+    "previous-session": (now) => now.previous !== null,
+    "next-session": (now) => now.next !== null,
+    // Several panes go back to one; one gets another beside it, if there is one to put there.
+    split: (now) => splitToggled(now.panes, now.open, now.offScreen) !== now.panes,
+    "arrange-panes": severalPanes,
+    "previous-pane": severalPanes,
+    "next-pane": severalPanes,
+    "next-waiting": (now) => now.waiting,
+    "move-up": rowThere,
+    "move-down": rowThere,
+    pin: (now) => now.row?.pinnable === true,
+    highlight: (now) => now.row?.highlightable === true,
+    snooze: (now) => now.row?.session === true,
+    "toggle-terminal": sessionOpen,
+    "toggle-plan": (now) => now.open !== null && now.takesPlan,
+    allow: (now) => now.toAllow,
+    deny: (now) => now.toDeny,
+    "open-editor": sessionOpen,
+    "open-browser": sessionOpen,
+    // A pick under way is stopped, with or without a session open.
+    "pick-element": (now) => now.picking || now.open !== null,
+    "open-note": sessionOpen,
+    issues: (now) => now.issuesOf !== null,
+    pulls: (now) => now.pullsOf !== null,
+    // A guide stops at its ends.
+    "guide-next": (now) => now.guide !== null && now.guide.at < now.guide.count - 1,
+    "guide-back": (now) => now.guide !== null && now.guide.at > 0,
+    "text-larger": (now) => now.textScale < TEXT_RANGE.max,
+    "text-smaller": (now) => now.textScale > TEXT_RANGE.min,
+    "text-reset": (now) => now.textScale !== TEXT_NORMAL,
+};
+
+/**
+ * Whether pressing shortcut `id` now would do something, as `now` has the window. A shortcut
+ * whose action has no guard always does; `session-1` to `session-9`, `send-now` and
+ * `send-later` say so too, which the palette does not offer.
+ */
+export function doesSomethingNow(id: HotkeyId, now: HotkeysNow): boolean {
+    return GUARDS[id]?.(now) ?? true;
+}

@@ -1,6 +1,8 @@
+import { pressed } from "./actionbar";
 import { api } from "./api";
-import type { MarkColour } from "./api/types";
+import type { Action, MarkColour } from "./api/types";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
+import type { RowInHand } from "./hotkeysNow";
 import {
     moveTarget,
     type OrderTarget,
@@ -162,6 +164,23 @@ function rowInHand(): { target: OrderTarget; had: Element | null } | null {
 }
 
 /**
+ * What the row shortcuts can do with the row in hand now (`rowInHand`), as `pinFocusedRow`,
+ * `highlightFocusedRow` and `snoozeFocusedRow` ask: `null` with no row in hand.
+ */
+export function rowInHandNow(): RowInHand | null {
+    const target = rowInHand()?.target;
+    if (!target) {
+        return null;
+    }
+    const pinned = pinnable(target) ? pinnedNow(useStore.getState().projects, target) : null;
+    return {
+        session: target.kind === "session",
+        pinnable: pinned !== null,
+        highlightable: highlightable(target),
+    };
+}
+
+/**
  * Gives the keyboard back to a row that was moved. Moving the row's element on the page takes
  * the keyboard from it. It goes back to what had it, or else to the row's own button, the
  * first it has: the name that folds a repository or a task, or a session's or cloud task's
@@ -253,6 +272,23 @@ export async function snoozeSession(id: number, until: number | null) {
         await refresh(api);
     } catch (error) {
         report(error);
+    }
+}
+
+/**
+ * Presses one of the user's actions for session `sessionId`, as its button does (`pressed`): a
+ * prompt is sent, or waits its turn in the queue; a command is typed into the session's
+ * terminal, where the user sees it, or started in the background. What went wrong is said.
+ */
+export function pressAction(sessionId: number, action: Action): void {
+    const { report, runInTerminal, startAction } = useStore.getState();
+    const how = pressed(action);
+    if (how === "prompt") {
+        sendOrQueue(sessionId, action.prompt).catch(report);
+    } else if (how === "background") {
+        void startAction(api, sessionId, action);
+    } else {
+        runInTerminal(sessionId, action.command);
     }
 }
 

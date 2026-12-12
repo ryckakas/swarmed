@@ -2858,3 +2858,107 @@ describe("how sending a task's pull request news by itself stands", () => {
         expect(useStore.getState().pullResuming).toEqual([]);
     });
 });
+
+describe("the sessions opened last", () => {
+    beforeEach(() => useStore.setState({ recentSessions: [] }));
+
+    it("puts each session opened first, once, the newest first", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        await useStore.getState().open(api, 4);
+        await useStore.getState().openBeside(api, 9);
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().recentSessions).toEqual([3, 9, 4]);
+    });
+
+    it("keeps ten at most", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+            await useStore.getState().open(api, id);
+        }
+        expect(useStore.getState().recentSessions).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    });
+
+    it("lets a session go once it is closed, deleted, or its task forgotten", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [1, 2, 3, 4, 9]) {
+            await useStore.getState().open(api, id);
+        }
+        await useStore.getState().close(api, 9, false);
+        expect(useStore.getState().recentSessions).toEqual([4, 3, 2, 1]);
+        await useStore.getState().deleteSession(api, 4);
+        expect(useStore.getState().recentSessions).toEqual([3, 2, 1]);
+        // fix-login-redirect, task 1, holds sessions 1 and 2.
+        useStore.getState().forgetTasks([1]);
+        expect(useStore.getState().recentSessions).toEqual([3]);
+    });
+});
+
+describe("a saved prompt put into the message box on screen", () => {
+    beforeEach(() => useStore.setState({ promptWaiting: null, terminalsOpen: [], drafts: {} }));
+
+    it("waits for the open session's box, which takes its terminal's place, and is taken once", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        useStore.setState({ terminalsOpen: [3, 4] });
+        useStore.getState().putPrompt("Review {{what}}");
+        expect(useStore.getState().promptWaiting).toEqual({ into: 3, text: "Review {{what}}" });
+        expect(useStore.getState().terminalsOpen).toEqual([4]);
+        // Another box leaves it waiting; nothing is sent, and no draft is touched here.
+        expect(useStore.getState().takePrompt("new-task")).toBeNull();
+        expect(useStore.getState().takePrompt(4)).toBeNull();
+        expect(useStore.getState().takePrompt(3)).toBe("Review {{what}}");
+        expect(useStore.getState().takePrompt(3)).toBeNull();
+        expect(useStore.getState().drafts).toEqual({});
+    });
+
+    it("waits for New task's box when no session is on screen", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().startNew("storefront");
+        useStore.getState().putPrompt("Plan it");
+        expect(useStore.getState().takePrompt("new-task")).toBe("Plan it");
+    });
+
+    it("goes nowhere with no box on screen", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.getState().showReviews("storefront");
+        useStore.getState().putPrompt("Plan it");
+        expect(useStore.getState().promptWaiting).toBeNull();
+    });
+
+    it("goes with the session it waits for", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        await useStore.getState().open(api, 3);
+        useStore.getState().putPrompt("Plan it");
+        await useStore.getState().close(api, 3, false);
+        expect(useStore.getState().promptWaiting).toBeNull();
+    });
+});
+
+describe("the search and the palette", () => {
+    beforeEach(() => useStore.setState({ searchOpen: false, searchWords: "", paletteOpen: false }));
+
+    it("keeps the last words searched for, unless the search is opened with others", () => {
+        const { showSearch, setSearchWords } = useStore.getState();
+        setSearchWords("redirect");
+        showSearch(false);
+        showSearch(true);
+        expect(useStore.getState()).toMatchObject({ searchOpen: true, searchWords: "redirect" });
+        showSearch(true, "vat column");
+        expect(useStore.getState()).toMatchObject({ searchOpen: true, searchWords: "vat column" });
+    });
+
+    it("opens and closes the palette", () => {
+        useStore.getState().showPalette(true);
+        expect(useStore.getState().paletteOpen).toBe(true);
+        useStore.getState().showPalette(false);
+        expect(useStore.getState().paletteOpen).toBe(false);
+    });
+});
