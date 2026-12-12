@@ -34,6 +34,7 @@ mod config;
 mod configure;
 mod continuation;
 mod costs;
+mod dictation;
 mod effort;
 mod elsewhere;
 mod environments;
@@ -157,6 +158,9 @@ pub use commands::{CommandKind, SlashCommand};
 pub use config::{Hooks, ProjectConfig};
 pub use continuation::{CONTINUE_MESSAGE, follow_resets};
 pub use costs::{CostCoverage, Costs, Coverage, DayCost, TaskCost};
+pub use dictation::{
+    DICTATE_ARG, DictationEvent, DictationPermission, DictationSink, serve_dictation,
+};
 pub use elsewhere::{SettingsReach, follow_others};
 pub use environments::{Environment, EnvironmentChoice};
 pub use error::{Error, Result};
@@ -309,6 +313,8 @@ pub struct Core {
     cleaning: Mutex<Option<CleanupRun>>,
     /// The side questions this process waits on an answer to (`side.rs`).
     side_questions: side::SideQuestions,
+    /// What the window dictates with, and the run going (`dictation.rs`).
+    dictation: dictation::Dictation,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -364,6 +370,7 @@ impl Core {
             repolore_page: Mutex::default(),
             cleaning: Mutex::default(),
             side_questions: side::SideQuestions::default(),
+            dictation: dictation::Dictation::default(),
         })
     }
 

@@ -52,6 +52,8 @@ and the rest in **[Features](docs/features.md)**.
 
 ## Install
 
+Swarmed needs macOS 13 (Ventura) or later.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ryckakas/swarmed/main/install.sh | sh
 ```

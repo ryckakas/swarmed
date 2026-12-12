@@ -20,7 +20,8 @@ workspace = true
 tauri-build = { workspace = true }
 
 [dependencies]
-swarmed-core = { workspace = true }
+# With dictation, which only the app offers: it carries the Speech framework's Swift bridge.
+swarmed-core = { workspace = true, features = ["dictation"] }
 serde = { workspace = true }
 # `tauri::generate_context!` writes the plugins' configuration out as `serde_json` values.
 serde_json = { workspace = true }

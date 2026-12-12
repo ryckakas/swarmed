@@ -971,6 +971,8 @@ rules or a layout as JSON, once it is kept.
 | `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), and when a task put away was removed by itself (see [Finished tasks](#finished-tasks)) |
 | `updates` | `automatic` | how Swarmed updates itself: `automatic` looks at launch and every few hours, downloads a new version and installs it when you quit; `when_asked` fetches nothing until About opens and installs only when you ask |
 | `html_views` | `true` | agents may answer with HTML views |
+| `voice_input` | `true` | whether the message boxes offer voice input: a microphone button, and ⌘⇧M held to talk; see [Voice input](#voice-input). Shown as Voice input. Agents cannot change it |
+| `voice_language` | empty | the language voice input listens for, as an id such as `en-US`; empty for the system's. Settings offers the languages with a model on this Mac; one without is refused, never sent to a server. Agents cannot change it |
 | `claude_artifacts` | `true` | Claude Code sessions start with Claude Code's `Artifact` tools on, which read, comment on and publish claude.ai artifacts by their link; see [claude.ai artifacts](coding-agents.md#claudeai-artifacts). A `CLAUDE_CODE_ARTIFACT` in the environment Swarmed was started from wins over it. Applies to sessions started from then on. Agents cannot change it |
 | `tool_calls` | `folded` | how agents' tool calls show in a conversation: `all`, each on its own line; `folded`, the calls that follow each other in one line that counts them and names the last, with what the agent thought between them; `hidden`, none, with a larger animation while the agent works. Permission requests, questions, plans and views always show |
 | `turn_end_lines` | `true` | whether a conversation draws a line where each turn ends, with how long it took, the tokens it used and what was spent so far. A turn with nothing in it that spent nothing more has none either way, and a turn that failed or was stopped keeps its line even when this is `false`. What the agent loaded is said once, at the top, whatever this is |
@@ -991,6 +993,33 @@ rules or a layout as JSON, once it is kept.
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 
 A key Swarmed does not know stays in `settings.toml` when the settings are saved, so an older Swarmed beside a newer one does not erase that one's choices. What else happens to what it cannot understand is in [What Swarmed cannot understand](#what-swarmed-cannot-understand).
+
+### Voice input
+
+What you say into a message box is recognised on your Mac, by Apple's Speech framework, and goes
+into the box as text you can edit; nothing is sent until you send it. It needs macOS 13 (Ventura)
+or later, which Swarmed as a whole now does.
+
+- **On the device.** The audio never leaves the Mac: it is never recorded, written, logged or
+  given to an agent, and only the text you send is. A language with no model on the Mac is
+  refused, never sent to Apple's servers. The language models come with macOS's Dictation:
+  a language added under System Settings › Keyboard › Dictation can be offered once its model
+  is there.
+- **Asked on first use.** macOS asks whether Swarmed may use speech recognition and the
+  microphone the first time you dictate, never when Swarmed starts. Refused, voice input says
+  so; allow it again under System Settings › Privacy & Security › Speech Recognition, or
+  › Microphone. A refused microphone is heard as silence, not as an error: if nothing you say
+  arrives, look there first.
+- **After an update.** The app is signed ad hoc, not with an Apple Developer ID (see
+  [RELEASING.md](../RELEASING.md)), and macOS may tie these permissions to each build's
+  signature: it may ask again after an update.
+- **From the sources.** Swarmed started with `pnpm app` from a terminal is that terminal's
+  child to macOS, which asks for the terminal, not for Swarmed.
+- **Nothing else listens.** The microphone, the camera and the screen are refused to every web
+  page Swarmed shows, the agents' views and MCP apps among them: voice input listens in a
+  process of Swarmed's own. The microphone goes off when you let go of the keys or click the
+  button again, when the window loses focus while you hold the keys, when the window goes or is
+  put away, when you send, and when Swarmed quits.
 
 ### Role defaults
 

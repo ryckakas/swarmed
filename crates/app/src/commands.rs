@@ -34,7 +34,7 @@ use swarmed_core::{
     TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch,
     hooks,
 };
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
 use crate::update::{self, UpdateState, Updates};
 use crate::windows::{self, SessionWindows};
@@ -2474,4 +2474,43 @@ pub(crate) fn session_elements(
     numbers: Vec<u64>,
 ) -> Command<Vec<PickedElement>> {
     Ok(core.session_elements(id, &numbers)?)
+}
+
+/// The event a dictation run's events go to the window that started it as.
+pub(crate) const DICTATION: &str = "dictation";
+
+/// Whether this window can offer voice input: the app was built with it, on a Mac. Starts
+/// nothing, so it stays on the main thread; the settings may still turn it off.
+#[tauri::command]
+pub(crate) fn dictation_available(core: CoreState<'_>) -> bool {
+    core.dictation_available()
+}
+
+/// The languages voice input can listen for on this Mac, with a model on the device. Asked of
+/// the system through a child process, so off the main thread.
+#[tauri::command(async)]
+pub(crate) fn dictation_languages(core: CoreState<'_>) -> Command<Vec<String>> {
+    Ok(core.dictation_languages()?)
+}
+
+/// Starts listening for the window that asks: what is heard goes to it alone, as `dictation`
+/// events, `ended` last. On the main thread, in order with a stop: it waits on nothing and
+/// spawns only a process and a thread, none with Tokio.
+#[tauri::command]
+pub(crate) fn dictation_start<R: Runtime>(core: CoreState<'_>, window: WebviewWindow<R>) {
+    let label = window.label();
+    let target = EventTarget::webview_window(label);
+    let app = window.app_handle().clone();
+    // A window that went hears nothing: its run is stopped as it goes (`windows.rs`).
+    let sink = move |event: swarmed_core::DictationEvent| {
+        app.emit_to(target.clone(), DICTATION, event).ok();
+    };
+    core.dictate_start(label, Box::new(sink));
+}
+
+/// Stops the run the window that asks started, if it is the one going: its last words come,
+/// then `ended`. A window never stops another's.
+#[tauri::command]
+pub(crate) fn dictation_stop<R: Runtime>(core: CoreState<'_>, window: WebviewWindow<R>) {
+    core.dictate_stop_for(window.label());
 }

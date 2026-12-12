@@ -19,7 +19,7 @@ use tauri::test::{
     INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
 };
 use tauri::webview::InvokeRequest;
-use tauri::{Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{Listener, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
 
 use crate::with_core;
@@ -1578,6 +1578,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "style": "colony", "layout": "classic",
             "text_scale": 100, "user_stylesheet": false,
             "html_views": true, "claude_artifacts": true, "tool_calls": "folded", "turn_end_lines": true, "math": "standard", "limit_warnings": "frequent", "continue_after_limit": false, "notifications": true, "default_supervision": "auto",
+            "voice_input": true, "voice_language": "",
             "max_workers": 6,
             "status_items": ["branch", "changes", "model", "context", "cost"],
             "status_command": "", "rules": "", "updates": "automatic", "branch_prefix": "",
@@ -3916,4 +3917,126 @@ fn the_ui_can_open_a_tasks_browser_show_and_drive_a_tab_and_stop_it() {
     assert_eq!(app.ok("browser_state", which.clone())["running"], false);
     let gone = app.invoke("browser_text", json!({ "taskId": task_id, "text": "late" }));
     assert!(gone.is_err(), "nothing runs to type into");
+}
+
+/// What `window` hears as `dictation` events, each as the JSON the window is sent.
+fn dictation_heard(window: &WebviewWindow<MockRuntime>) -> std::sync::mpsc::Receiver<Value> {
+    let (sender, heard) = std::sync::mpsc::channel();
+    window.listen("dictation", move |event| {
+        let payload = serde_json::from_str(event.payload()).unwrap_or(Value::Null);
+        sender.send(payload).ok();
+    });
+    heard
+}
+
+/// Every `dictation` event `heard` hears up to `ended`, which must come.
+fn dictation_until_ended(heard: &std::sync::mpsc::Receiver<Value>) -> Vec<Value> {
+    let mut events: Vec<Value> = Vec::new();
+    while events.last() != Some(&json!({ "kind": "ended" })) {
+        let event = heard.recv_timeout(Duration::from_secs(10));
+        events.push(event.expect("ended comes"));
+    }
+    events
+}
+
+#[test]
+fn without_a_program_to_listen_through_dictation_is_unavailable() {
+    let app = app();
+    assert_eq!(app.ok("dictation_available", json!({})), json!(false));
+    assert_eq!(app.ok("dictation_languages", json!({})), json!([]));
+    let heard = dictation_heard(&app.window);
+    assert_eq!(app.ok("dictation_start", json!({})), json!(null));
+    assert_eq!(
+        dictation_until_ended(&heard),
+        [json!({ "kind": "unavailable" }), json!({ "kind": "ended" })]
+    );
+    assert_eq!(app.ok("dictation_stop", json!({})), json!(null));
+}
+
+/// A stand-in for the dictation child in `scripts`: it lists one language, or says it listens
+/// until its stdin closes, then leaves a mark beside itself and says what it heard.
+fn listener_in(scripts: &Path) -> std::path::PathBuf {
+    let (source, program) = (scripts.join("source"), scripts.join("listener"));
+    let script = [
+        "#!/bin/sh",
+        r#"[ "$*" = "dictate --languages" ] && echo '["en-US"]' && exit 0"#,
+        r#"printf '%s\n' '{"kind":"listening"}'"#,
+        "cat > /dev/null",
+        r#"touch "$0.stopped""#,
+        r#"printf '%s\n' '{"kind":"text","text":"Hello there"}'"#,
+    ];
+    std::fs::write(&source, script.join("\n")).expect("written");
+    // Copied by a child process: a file this process held open would be "Text file busy" to
+    // a test starting it on Linux.
+    let installed = Command::new("install")
+        .args(["-m", "755"])
+        .arg(&source)
+        .arg(&program)
+        .status()
+        .expect("installs");
+    assert!(installed.success());
+    program
+}
+
+#[test]
+fn what_is_dictated_goes_to_the_window_that_asked_alone() {
+    let scripts = TempDir::new().expect("temp dir");
+    let program = listener_in(scripts.path());
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_dictation_program(program);
+    });
+    // Offered only where the app was built to listen, which is on a Mac.
+    let available = app.ok("dictation_available", json!({}));
+    assert_eq!(available, json!(cfg!(target_os = "macos")));
+    assert_eq!(app.ok("dictation_languages", json!({})), json!(["en-US"]));
+
+    let other = WebviewWindowBuilder::new(&app.window, "session-7", WebviewUrl::default())
+        .build()
+        .expect("window builds");
+    let (heard, overheard) = (dictation_heard(&app.window), dictation_heard(&other));
+    app.ok("dictation_start", json!({}));
+    let listening = heard.recv_timeout(Duration::from_secs(10));
+    assert_eq!(listening.expect("listens"), json!({ "kind": "listening" }));
+    // Another window stops nothing of it.
+    let stop = App::request("dictation_stop", json!({}), app.origin.clone(), INVOKE_KEY);
+    get_ipc_response(&other, stop).expect("answers");
+    let untouched = heard.recv_timeout(Duration::from_millis(300));
+    assert!(untouched.is_err(), "{untouched:?}");
+    app.ok("dictation_stop", json!({}));
+    let said = json!({ "kind": "text", "text": "Hello there" });
+    assert_eq!(
+        dictation_until_ended(&heard),
+        [said, json!({ "kind": "ended" })]
+    );
+    assert!(
+        overheard.try_recv().is_err(),
+        "another window hears nothing"
+    );
+}
+
+#[test]
+fn a_window_that_goes_takes_its_dictation_with_it() {
+    let scripts = TempDir::new().expect("temp dir");
+    let program = listener_in(scripts.path());
+    let stopped = scripts.path().join("listener.stopped");
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_dictation_program(program);
+    });
+    let other = WebviewWindowBuilder::new(&app.window, "session-7", WebviewUrl::default())
+        .build()
+        .expect("window builds");
+    let heard = dictation_heard(&other);
+    let start = App::request("dictation_start", json!({}), app.origin.clone(), INVOKE_KEY);
+    get_ipc_response(&other, start).expect("starts");
+    let listening = heard.recv_timeout(Duration::from_secs(10));
+    assert_eq!(listening.expect("listens"), json!({ "kind": "listening" }));
+    assert!(!stopped.exists());
+
+    // Tauri's mock runtime says no window event, so the app is told as the real one tells it.
+    crate::windows::window_event(&other.as_ref().window(), &tauri::WindowEvent::Destroyed);
+    let until = Instant::now() + Duration::from_secs(10);
+    while !stopped.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(stopped.exists(), "the run stopped with its window");
 }

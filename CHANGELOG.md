@@ -15,6 +15,23 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Voice input: say it into the message box.** A microphone button beside Attach files, in a
+  session's box and in New task's, and ⌘⇧M held to talk: what you say goes in at the caret as
+  text you can edit, and nothing is sent until you send it. It is recognised on your Mac by
+  Apple's Speech framework: the audio never leaves the Mac, and a language with no model there
+  is refused rather than sent to a server. macOS asks for speech recognition and the microphone
+  the first time you dictate. Turn it off, or choose its language, in Settings; agents can do
+  neither.
+
+### Changed
+
+- **macOS 13 (Ventura) or later.** Voice input's recogniser needs it. 0.4.27 is the last version
+  for macOS 12 and older: there, this version installs as an update but does not open.
+- **No page in Swarmed can use the microphone, the camera or the screen.** Swarmed itself
+  refuses them to every page it shows, an agent's view or an MCP app among them.
+
 ## [0.4.27] - 2026-12-12
 
 ### Added

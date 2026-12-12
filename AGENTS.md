@@ -205,9 +205,9 @@ into one feature's details has them moved to that module.
 - **Only the user's eyes:** Claude Code's screens (`AgentEvent::Screen`), the Claude Code opened
   in a session's terminal, an interactive helper's terminal and what its hooks were handed
   (`helpers.rs`), what a background command printed (`background.rs`), what a background
-  action printed (`action_runs.rs`), an image a tool returned (`returned.rs`) and a snapshot
-  (`snapshots.rs`, which may hold `.env`) are never logged, or handed to an agent, another
-  session, a fork, the cloud or search.
+  action printed (`action_runs.rs`), an image a tool returned (`returned.rs`), what dictation
+  hears (`dictation.rs`) and a snapshot (`snapshots.rs`, which may hold `.env`) are never
+  logged, or handed to an agent, another session, a fork, the cloud or search.
 - **The user's terminal is the user's** (`terminal.rs`): its output is never stored, an agent
   cannot type into it, and an action's command is typed there, where the user sees it, unless
   the user set it to run in the background (`action_runs.rs`). No terminal gives a program the
