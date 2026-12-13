@@ -2,7 +2,7 @@
 //! the recogniser.
 //!
 //! **Input only.** The stream is opened on the default input, the one System Settings › Sound
-//! names, in that device's own format. cpal opens it as a HAL output unit with only its input
+//! names as it opens, in that device's own format. cpal opens it as a HAL output unit with only its input
 //! enabled and its output disabled, pinned to that device: what the output side of a Bluetooth
 //! headset does is none of its concern. The `speech` crate's live recognition captured with an
 //! `AVAudioEngine` instead, whose one I/O unit spans input and output and stops when the output
@@ -11,10 +11,16 @@
 //!
 //! **Opened again when it fails.** A device that goes, or whose rate changes, as a headset's does
 //! with that switch, is reported by cpal, which pauses the stream. The ear then opens the default
-//! input again, in its format then, and goes on feeding the same recognition task: the run does
-//! not end. One that cannot be opened is tried again every [`RETRY`] until the run stops. A
-//! glitch (an overrun) needs nothing. One that has given nothing for [`STALL`] is taken as
-//! failed too, unreported: a device can stop without a word, as the engine did.
+//! input again, the one named then, in its format then, and goes on feeding the same recognition
+//! task: the run does not end. One that cannot be opened is tried again every [`RETRY`] until the
+//! run stops. A glitch (an overrun) needs nothing. A change of input while the old one still
+//! works is not followed: the next run takes the new one.
+//!
+//! **Opened again when it stops.** A device can stop without a word, as the engine did. A stream
+//! that gave sound and then nothing for [`STALL`] is opened again; one just opened has
+//! [`FIRST_SOUND`] to start, as a headset's call link can take a while. Opened again for
+//! stalling, it waits longer each time it stalls again before it gave any sound ([`Watch`]), so
+//! that a device that will not start is never opened over and over.
 //!
 //! **Nothing waits where the sound arrives.** The stream's callback mixes what it is given down to
 //! one channel, into chunks held inline, and hands them on through a bounded channel without
@@ -50,7 +56,9 @@ const BATCH: usize = 1_600;
 /// How many frames a chunk holds.
 const CHUNK: usize = 1_024;
 
-/// How many chunks may wait for the ear's thread: a few seconds of sound at any usual rate.
+/// How many chunks may wait for the ear's thread. A chunk is one callback's sound, up to
+/// [`CHUNK`] frames, so this is 128 callbacks: about 1.4 s of 512-frame callbacks at 48 kHz, and
+/// 8 s of 1024-frame ones at 16 kHz.
 const BACKLOG: usize = 128;
 
 /// How often the ear looks whether the microphone failed, while it hears nothing.
@@ -59,9 +67,15 @@ const TICK: Duration = Duration::from_millis(100);
 /// How long after the microphone could not be opened it is tried again.
 const RETRY: Duration = Duration::from_millis(500);
 
-/// How long an open microphone may give nothing before it is opened again: an input gives sound,
-/// silence included, every few milliseconds.
+/// How long a microphone that gave sound may give nothing before it is opened again: an input
+/// gives sound, silence included, every few milliseconds.
 const STALL: Duration = Duration::from_secs(1);
+
+/// How long a microphone just opened has to give its first sound.
+const FIRST_SOUND: Duration = Duration::from_secs(4);
+
+/// The longest the ear waits before opening a microphone that stalled again.
+const LONGEST_WAIT: Duration = Duration::from_secs(8);
 
 /// What a run says when there is no input to open.
 const NO_MICROPHONE: &str = "There is no microphone to listen with";
@@ -196,8 +210,7 @@ impl Ear {
             microphone: Some(microphone),
             sound: sound.clone(),
             faulted,
-            failed_at: None,
-            heard_at: Instant::now(),
+            watch: Watch::opened_at(Instant::now()),
         };
         let thread = std::thread::Builder::new().name("dictation microphone".to_string());
         // Not started, the listener goes, and the microphone with it.
@@ -240,10 +253,8 @@ struct Listener {
     sound: SyncSender<Sound>,
     /// Set by a microphone that failed.
     faulted: Arc<AtomicBool>,
-    /// When the microphone last could not be opened, while it is not open.
-    failed_at: Option<Instant>,
-    /// When the microphone last gave anything, or was opened.
-    heard_at: Instant,
+    /// When the microphone is taken as stalled, and when it may be opened again.
+    watch: Watch,
 }
 
 impl Listener {
@@ -266,29 +277,92 @@ impl Listener {
     }
 
     fn feed(&mut self, chunk: &Chunk) {
-        self.heard_at = Instant::now();
+        self.watch.heard(Instant::now());
         self.feeding.feed(chunk);
     }
 
-    /// Opens the microphone again if it failed, or gave nothing for [`STALL`]: at once, and
-    /// every [`RETRY`] while it cannot be.
+    /// Opens the microphone again if it failed, at once, or stalled, after the wait [`Watch`]
+    /// says; and again every [`RETRY`] while it cannot be opened.
     fn keep_open(&mut self) {
-        let stalled = self.heard_at.elapsed() >= STALL;
-        if self.faulted.swap(false, Ordering::Relaxed) || stalled {
+        let now = Instant::now();
+        if self.faulted.swap(false, Ordering::Relaxed) {
             self.microphone = None;
+        } else if self.microphone.is_some() && self.watch.is_stalled(now) {
+            self.microphone = None;
+            self.watch.stalled(now);
         }
-        let waiting = self.failed_at.is_some_and(|at| at.elapsed() < RETRY);
-        if self.microphone.is_some() || waiting {
+        if self.microphone.is_some() || !self.watch.may_open(now) {
             return;
         }
         match Microphone::open(&self.sound, &self.faulted) {
             Ok(microphone) => {
                 self.microphone = Some(microphone);
-                self.failed_at = None;
-                self.heard_at = Instant::now();
+                self.watch = Watch {
+                    stalls: self.watch.stalls,
+                    ..Watch::opened_at(now)
+                };
             }
-            Err(_) => self.failed_at = Some(Instant::now()),
+            Err(_) => self.watch.failed(now),
         }
+    }
+}
+
+/// When the microphone is taken as stalled, and when it may be opened again: told the time,
+/// so that it is tested without one.
+#[derive(Debug, Clone, Copy)]
+struct Watch {
+    /// When the microphone was opened.
+    opened_at: Instant,
+    /// When it last gave sound, if it has since it was opened.
+    heard_at: Option<Instant>,
+    /// How many times in a row it was opened again for stalling without giving sound between.
+    stalls: u32,
+    /// Not before then is it opened again.
+    not_before: Option<Instant>,
+}
+
+impl Watch {
+    /// A microphone opened `now`.
+    fn opened_at(now: Instant) -> Self {
+        Self {
+            opened_at: now,
+            heard_at: None,
+            stalls: 0,
+            not_before: None,
+        }
+    }
+
+    /// It gave sound `now`: it works, and the next stall is waited for from the start.
+    fn heard(&mut self, now: Instant) {
+        self.heard_at = Some(now);
+        self.stalls = 0;
+    }
+
+    /// Whether it has given nothing for too long by `now`: [`STALL`] since its last sound, or
+    /// [`FIRST_SOUND`] since it was opened if it gave none yet.
+    fn is_stalled(&self, now: Instant) -> bool {
+        match self.heard_at {
+            Some(at) => now.saturating_duration_since(at) >= STALL,
+            None => now.saturating_duration_since(self.opened_at) >= FIRST_SOUND,
+        }
+    }
+
+    /// It was given up on as stalled `now`: opened again after [`STALL`], twice that if it
+    /// stalls again before giving sound, and so on up to [`LONGEST_WAIT`].
+    fn stalled(&mut self, now: Instant) {
+        self.stalls = self.stalls.saturating_add(1);
+        let doubled = STALL.saturating_mul(1 << (self.stalls - 1).min(8));
+        self.not_before = Some(now + doubled.min(LONGEST_WAIT));
+    }
+
+    /// It could not be opened `now`: tried again after [`RETRY`].
+    fn failed(&mut self, now: Instant) {
+        self.not_before = Some(now + RETRY);
+    }
+
+    /// Whether it may be opened `now`.
+    fn may_open(&self, now: Instant) -> bool {
+        self.not_before.is_none_or(|at| now >= at)
     }
 }
 
@@ -361,6 +435,53 @@ fn not_opened(error: &cpal::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ms(millis: u64) -> Duration {
+        Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_microphone_just_opened_has_a_while_to_start_and_then_may_not_pause() {
+        let start = Instant::now();
+        let mut watch = Watch::opened_at(start);
+        assert!(!watch.is_stalled(start + FIRST_SOUND.saturating_sub(ms(1))));
+        assert!(watch.is_stalled(start + FIRST_SOUND));
+        // Once it gave sound, a second of nothing is a stall.
+        watch.heard(start + ms(200));
+        assert!(!watch.is_stalled(start + ms(200) + STALL.saturating_sub(ms(1))));
+        assert!(watch.is_stalled(start + ms(200) + STALL));
+        assert!(watch.may_open(start));
+    }
+
+    #[test]
+    fn a_microphone_that_stalls_again_waits_longer_each_time_and_sound_starts_over() {
+        let start = Instant::now();
+        let mut watch = Watch::opened_at(start);
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            watch.stalled(start);
+            let wait = (0..=10_000)
+                .map(ms)
+                .find(|&after| watch.may_open(start + after))
+                .expect("opens again");
+            waits.push(wait.as_millis());
+        }
+        assert_eq!(waits, [1_000, 2_000, 4_000, 8_000, 8_000, 8_000]);
+        // Sound in between: the next stall waits the shortest again.
+        watch.heard(start);
+        watch.stalled(start);
+        assert!(!watch.may_open(start + STALL.saturating_sub(ms(1))));
+        assert!(watch.may_open(start + STALL));
+    }
+
+    #[test]
+    fn a_microphone_that_cannot_be_opened_is_tried_again_soon() {
+        let start = Instant::now();
+        let mut watch = Watch::opened_at(start);
+        watch.failed(start);
+        assert!(!watch.may_open(start + RETRY.saturating_sub(ms(1))));
+        assert!(watch.may_open(start + RETRY));
+    }
 
     #[test]
     fn a_microphone_that_went_or_changed_is_opened_again_and_a_glitch_needs_nothing() {

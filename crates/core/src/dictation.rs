@@ -4,11 +4,11 @@
 //! program, [`DICTATION_PROGRAM`], as a child. The child opens the microphone (with `cpal`),
 //! recognises what it hears with Apple's Speech framework (the `speech` crate) and prints one
 //! [`DictationEvent`] a line, as JSON: `listening`, then the whole transcript so far each time it
-//! changes (its side of that, and the rules it hears by, are in `child.rs`). The parent reads those lines on a
-//! thread of its own and hands each to the sink the run was started with; the app sends them to
-//! the window that asked, and to no other. A line that cannot be read is passed over. A child
-//! whose output ends without its own `ended`, neither stopped nor replaced, has failed: its sink
-//! hears `failed`, with how it exited and nothing it printed, before `ended`.
+//! changes (its side of that, and the rules it hears by, are in `child.rs`). The parent reads
+//! those lines on a thread of its own and hands each to the sink the run was started with; the
+//! app sends them to the window that asked, and to no other. A line that cannot be read is passed
+//! over. A child whose output ends without its own `ended`, neither stopped nor replaced, has
+//! failed: its sink hears `failed`, with how it exited and nothing it printed, before `ended`.
 //!
 //! The listening runs in a process of its own so that what the framework does (a prompt it
 //! waits on, a crash, a hang) costs that process alone, and the microphone goes off with it.
@@ -28,11 +28,13 @@
 //! device before it listens, and every request it makes requires that.
 //!
 //! **Its own capture.** The child captures the microphone itself, input only, from the input
-//! System Settings › Sound names, and feeds the recogniser through an audio-buffer task: the
-//! `speech` crate's live recognition captured with an engine spanning input and output, which
-//! went deaf when a Bluetooth headset switched to its call profile as its microphone opened. A
-//! microphone that fails, as a headset's does in that switch, is opened again within the same
-//! run (`crates/dictation/src/heard/ear.rs`).
+//! System Settings › Sound names as it opens it, and feeds the recogniser through an audio-buffer
+//! task: the `speech` crate's live recognition captured with an engine spanning input and output,
+//! which went deaf when a Bluetooth headset switched to its call profile as its microphone
+//! opened. A microphone that fails, as a headset's does in that switch, or that stops giving
+//! sound, is opened again within the same run, on the input named then
+//! (`crates/dictation/src/heard/ear.rs`); a change of input while the old one still works is
+//! followed by the next run.
 //!
 //! **What is heard stays here.** Audio goes from the microphone to the recogniser inside the
 //! child and nowhere else: it is never written, logged, stored or passed on. The transcript goes
@@ -64,9 +66,9 @@
 //! microphone off, ends the audio, waits [`child::LAST_WORDS`] at most for the last words,
 //! prints them and goes. One
 //! that has not gone within [`STOP_GRACE`] is killed. A Swarmed that goes closes that stdin too,
-//! however it goes, so a child that listens goes with it. One still waiting on the system's
-//! permission prompt watches nothing yet: it goes once the prompt is answered or the 30 seconds
-//! the crate waits for it are up, at the latest as it finds nobody reading what it prints. The
+//! however it goes, so a child that listens goes with it. The child watches its stdin from the
+//! start: one stopped while the system's permission prompt waits goes once the prompt is answered
+//! or the 30 seconds the crate waits for it are up, without opening the microphone. The
 //! app stops a run when the window it listens for goes or is put away
 //! ([`Core::dictate_stop_for`]). One run at a time in a process: a new one ends the one before,
 //! whose sink hears `ended` at once and nothing after, so a window never takes the end of an old
@@ -852,6 +854,9 @@ mod tests {
     #[test]
     fn the_languages_are_the_ones_the_child_lists() {
         let (dir, mut core) = core();
+        // Waited for as long as any machine takes to start a shell: only the child that never
+        // answers below is given up on.
+        core.dictation.listing = WAIT;
         let listing = r#"[ "$*" = "--languages" ] && echo '["en-US","sv-SE"]'"#;
         stand_in(&mut core, dir.path(), listing);
         let languages = core.dictation_languages().expect("lists");
@@ -862,6 +867,7 @@ mod tests {
         assert_eq!(none, Vec::<String>::new());
 
         // One that does not answer is not waited on for longer than a few seconds.
+        core.dictation.listing = Duration::from_millis(300);
         stand_in(&mut core, dir.path(), "exec sleep 600");
         let asked = Instant::now();
         let none = core.dictation_languages().expect("lists");

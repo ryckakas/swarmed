@@ -1006,8 +1006,10 @@ the one part of Swarmed built for macOS 13.
   Settings › Keyboard › Dictation. Siri can stay off, and you don't need the Dictation key.
   With Dictation off, voice input says so under the box.
 - **The input System Settings › Sound names.** Voice input listens through the input chosen
-  there, the built-in microphone or a headset. Bluetooth headsets and AirPods work: they switch
-  to their call profile as the microphone opens, and voice input follows them through the switch.
+  there as it starts, the built-in microphone or a headset. Bluetooth headsets and AirPods work:
+  they switch to their call profile as the microphone opens, and voice input follows them through
+  the switch. Choosing another input while it listens takes effect at the next start, unless the
+  one it listens through goes away, as an unplugged headset does: then it moves to the one chosen.
 
 - **On the device.** The audio never leaves the Mac: it is never recorded, written, logged or
   given to an agent, and only the text you send is. A language with no model on the Mac is

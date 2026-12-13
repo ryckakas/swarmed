@@ -39,9 +39,11 @@ pub fn downmix<T: Copy>(
 /// Brings sound from one rate to another, a piece at a time.
 ///
 /// Each sample it gives is the mean of the sound over that sample's span, each sample heard
-/// taken as holding until the next. Going down, the mean filters out most of what the lower rate
-/// cannot hold, which would otherwise come back as noise; going up, it repeats samples. Enough
-/// for speech, which the recogniser hears below 8 kHz.
+/// taken as holding until the next. Going down, that mean weakens what the lower rate cannot
+/// hold, which would otherwise come back as noise; going up, it repeats samples.
+///
+/// Its quality is a box filter's: what is above the lower rate's limit is weakened (by about 4 dB
+/// just above it, 13 dB or more past twice that), not removed. Speech recognition takes it well.
 #[derive(Debug, Clone)]
 pub struct Resampler {
     /// Samples heard per sample given.

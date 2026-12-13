@@ -328,9 +328,9 @@ import type {
 //   when it says it once more with a full stop. Settings → Sessions → Voice input lists a few
 //   languages after a moment (`SAMPLE_LANGUAGES`): with `xx` chosen there is no model on the
 //   device for it, with `zz` the microphone is refused, with `dd` Dictation is off in System
-//   Settings, and with `yy` it hears only silence and says so after a few seconds, as a refused
-//   microphone does in the app (`SILENCE`), each said under the box; with voice input off the
-//   box offers none.
+//   Settings, and with `yy` it hears only silence, which it says as it is stopped after at least
+//   four seconds, as the app does for a refused microphone (`QUIET_ENOUGH`), each said under
+//   the box; with voice input off the box offers none.
 // - Export… in any session's header runs the whole flow: Save… offers the title as the name,
 //   "saves" it on the Desktop after `EXPORT_WRITES_IN`, and closes; nothing is written.
 

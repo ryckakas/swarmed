@@ -5,8 +5,9 @@
 // unavailable; in the language `xx` there is no model on the device for it, and in `zz` the
 // microphone is refused: each is said, and the run ends at once. In `dd` it listens, and the
 // recogniser refuses at once because Dictation is off in System Settings, as Apple's does. In
-// `yy` it listens and hears silence, as macOS has an app whose microphone it refused hear, and
-// says so after `SILENCE`, as the app does once a run listened for a few seconds to silence.
+// `yy` it listens and hears only silence, as macOS has an app whose microphone it refused hear,
+// until it is stopped: then it says so if it listened for at least `QUIET_ENOUGH`, as the app
+// does as a run ends, and just ends if it was stopped sooner.
 
 import type { Api } from "./client";
 import type { DictationEvent, Settings } from "./types";
@@ -21,8 +22,8 @@ export const SAID =
 /** The languages the sample has a model for on the device, and the four that say what fails. */
 export const SAMPLE_LANGUAGES = ["en-US", "en-GB", "de-DE", "fr-FR", "dd", "xx", "yy", "zz"];
 
-/** How many of `PACE` a run in `yy` hears silence before it says so: more than four seconds. */
-export const SILENCE = 12;
+/** How long a run in `yy` listens before its silence is said as it stops, in milliseconds. */
+export const QUIET_ENOUGH = 4000;
 
 /** How a sample run that listens goes: hearing `SAID`, or only silence, or refused at once. */
 type Hearing = "words" | "silence" | "dictation_off";
@@ -64,7 +65,9 @@ function finished(text: string): string {
 interface Run {
     timer: ReturnType<typeof setInterval>;
     words: number;
-    quiet: number;
+    hearing: Hearing;
+    /** When it started listening, as `Date.now()` gives it. */
+    since: number;
 }
 
 /** The sample recogniser, which says what it hears to `say`, as the app sends it on. */
@@ -111,36 +114,37 @@ class MockDictation {
         if (last !== "") {
             this.say({ kind: "text", text: finished(last) });
         }
+        if (run.hearing === "silence" && Date.now() - run.since >= QUIET_ENOUGH) {
+            this.say({ kind: "silent" });
+        }
         this.say({ kind: "ended" });
     }
 
     private listen(hearing: Hearing) {
         const run: Run = {
             words: 0,
-            quiet: 0,
-            timer: setInterval(() => this.hear(hearing, run), PACE),
+            hearing,
+            since: Date.now(),
+            timer: setInterval(() => this.hear(run), PACE),
         };
         this.run = run;
         this.say({ kind: "listening" });
     }
 
-    private hear(hearing: Hearing, run: Run) {
-        if (hearing === "words") {
+    // Silence is heard as nothing, until the run is stopped (`end`).
+    private hear(run: Run) {
+        if (run.hearing === "words") {
             this.hearWord(run);
-            return;
+        } else if (run.hearing === "dictation_off") {
+            this.refusedMidway(run);
         }
-        if (hearing === "silence") {
-            this.hearSilence(run);
-            return;
-        }
-        this.over(run, { kind: "dictation_off" });
     }
 
-    /** The run ended by itself, saying `event` first. */
-    private over(run: Run, event: DictationEvent) {
+    /** The recogniser refused, as Apple's does with Dictation off: said, and the run ends. */
+    private refusedMidway(run: Run) {
         clearInterval(run.timer);
         this.run = null;
-        this.say(event);
+        this.say({ kind: "dictation_off" });
         this.say({ kind: "ended" });
     }
 
@@ -148,14 +152,6 @@ class MockDictation {
         if (run.words < SAID.split(" ").length) {
             run.words += 1;
             this.say({ kind: "text", text: heardSoFar(run.words) });
-        }
-    }
-
-    // Silence for long enough, as a refused microphone gives: said, and the run ends.
-    private hearSilence(run: Run) {
-        run.quiet += 1;
-        if (run.quiet >= SILENCE) {
-            this.over(run, { kind: "silent" });
         }
     }
 }

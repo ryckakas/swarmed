@@ -21,7 +21,8 @@
 // The one exception to the duplicate-version rule besides Tauri's (AGENTS.md).
 #![allow(
     clippy::multiple_crate_versions,
-    reason = "cpal's Android backend (ndk 0.9, jni 0.22) brings thiserror 1 and a second jni-sys; never built for macOS"
+    reason = "cpal's Android backend (ndk 0.9, jni 0.22) brings thiserror 1 and a second \
+              jni-sys; never built for macOS"
 )]
 
 use std::io::{self, Read, Write};

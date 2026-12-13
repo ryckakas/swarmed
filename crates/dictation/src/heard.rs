@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
@@ -84,8 +85,12 @@ pub(super) fn listen(
     input: impl Read + Send + 'static,
     out: &mut Out<impl Write>,
 ) -> io::Result<()> {
+    // Watched from the start, so that a run stopped while the system asks for permission is
+    // known to be by the time it would open the microphone.
+    let (sender, heard) = mpsc::channel();
+    let stopped = watch(input, sender.clone())?;
     match recognizer_for(language) {
-        Ok(recognizer) => hear(&recognizer, input, out),
+        Ok(recognizer) => hear(&recognizer, (sender, &heard, &stopped), out),
         Err(event) => out.say(&event),
     }
 }
@@ -126,18 +131,22 @@ fn allowed() -> Result<(), DictationEvent> {
     })
 }
 
-/// Listens until `input` closes or the recogniser has said its last, printing what it
-/// hears, and what went wrong if anything did.
+/// Listens until stdin closes, which `stopped` says and `heard` brings, or the recogniser has
+/// said its last, printing what it hears, and what went wrong if anything did. The recogniser
+/// tells `heard` through `sender`.
 fn hear(
     recognizer: &SpeechRecognizer,
-    input: impl Read + Send + 'static,
+    (sender, heard, stopped): (Sender<Heard>, &Receiver<Heard>, &AtomicBool),
     out: &mut Out<impl Write>,
 ) -> io::Result<()> {
-    let (sender, heard) = mpsc::channel();
-    let task = match start(recognizer, sender.clone()) {
+    let task = match start(recognizer, sender) {
         Ok(task) => Arc::new(task),
         Err(error) => return out.say(&not_started(error)),
     };
+    // Stopped already, as during the permission prompt: the microphone is never opened.
+    if stopped.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     let ear = match Ear::open(Arc::clone(&task)) {
         Ok(ear) => ear,
         Err(reason) => return out.say(&DictationEvent::Failed { reason }),
@@ -151,8 +160,7 @@ fn hear(
         since: Instant::now(),
         stopped: None,
     };
-    watch(input, sender)?;
-    let fault = run.follow(&heard, out)?;
+    let fault = run.follow(heard, out)?;
     // The microphone is off by the time anything more is said.
     let ending = run.end(fault);
     match last_word(&ending) {
@@ -178,15 +186,22 @@ fn start(
     })
 }
 
-/// Watches `input` on a thread of its own: closed by the parent to stop, and by the system when
-/// the parent goes.
-fn watch(mut input: impl Read + Send + 'static, heard: Sender<Heard>) -> io::Result<()> {
+/// Watches `input` on a thread of its own, which is closed by the parent to stop, and by the
+/// system when the parent goes: then the flag returned is set, and `heard` hears it.
+fn watch(
+    mut input: impl Read + Send + 'static,
+    heard: Sender<Heard>,
+) -> io::Result<Arc<AtomicBool>> {
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stopped);
     let watching = move || {
         io::copy(&mut input, &mut io::sink()).ok();
+        flag.store(true, Ordering::SeqCst);
         heard.send(Heard::Stopped).ok();
     };
     let thread = std::thread::Builder::new().name("dictation stdin".to_string());
-    thread.spawn(watching).map(drop)
+    thread.spawn(watching)?;
+    Ok(stopped)
 }
 
 /// A run as it listens.
@@ -317,6 +332,15 @@ mod tests {
 
     use super::ear::{Chunk, Feeding, RATE};
     use super::*;
+
+    #[test]
+    fn a_closed_input_is_known_by_its_flag_before_it_is_heard() {
+        let (sender, heard) = mpsc::channel();
+        let stopped = watch(io::empty(), sender).expect("watches");
+        let next = heard.recv_timeout(Duration::from_secs(10));
+        assert!(matches!(next, Ok(Heard::Stopped)));
+        assert!(stopped.load(Ordering::SeqCst));
+    }
 
     #[test]
     fn refusals_and_an_unavailable_recogniser_are_said_as_such() {

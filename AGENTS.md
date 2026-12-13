@@ -326,8 +326,9 @@ into one feature's details has them moved to that module.
 - Private items get a comment only for the "why".
 - No `unwrap()`; tests use `expect("…")`.
 - No `println!`: it panics on a closed pipe. The CLI writes through its `say` helper.
-- Tauri's dependency tree and cpal's Android backend are exempt from the duplicate-version rules,
-  each with one `#![allow]` in its own crate (Tauri's in `deny.toml` too). Nothing else is.
+- Tauri's dependency tree and cpal's Android backend are exempt from the duplicate-version rules:
+  one `#![allow]` in the app crate, one in `crates/dictation`, and Tauri's in `deny.toml` too.
+  Nothing else is.
 
 The UI is held to the same bar: Biome's recommended rules plus cognitive complexity at 15, no
 `any`, no non-null assertions, no default exports and no `console`; TypeScript in strict mode with
