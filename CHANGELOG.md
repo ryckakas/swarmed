@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A conversation at its bottom follows a turn's end and what comes after it.** As a reply
+  already was, the line that ends a turn is now followed into view, and so is what arrives after
+  it without you sending: a turn the agent starts by itself when a command it left in the
+  background ends, or a message from a pull request or another session. In the app the view
+  could stop at the turn's end, leave that line below it and show the latest-message button
+  though you had not scrolled. Scrolled up, the view still stays where you left it.
+
 ## [0.4.29] - 2026-12-13
 
 ### Added

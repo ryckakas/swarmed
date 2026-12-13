@@ -56,10 +56,14 @@ export interface Row {
     top: number;
 }
 
-/** How a view moved: which way, and whether it was following what arrives before it did. */
+/**
+ * How a view moved: which way, whether it was following what arrives before it did, and
+ * whether the user moved it (`userMoved`).
+ */
 export interface Move {
     up: boolean;
     following: boolean;
+    user: boolean;
 }
 
 /**
@@ -72,10 +76,19 @@ export interface Move {
  * went on: no one leaves the bottom going down, and the browser moves a view down by itself, to
  * keep what is in view in place as rows above it are measured, in the same frame as more of the
  * reply arrives below it.
+ *
+ * A view that was following and moved up, not by the user (`userMoved`), still follows too:
+ * the browser moved it. It keeps `scrollTop` within a list that is shorter for a moment, as
+ * when the rows at its bottom are swapped at a turn's end, and WebKit can tell of that clamp
+ * only once the list grew again, when it reads as a scroll up away from the bottom. Nothing in
+ * the numbers tells it from a scroll; only where the move came from, and when, can. The cost,
+ * only in the moment right after rows changed: a scroll up with no wheel, key or pointer, by
+ * assistive technology, by Tab from the message box to a row or by Show pressed from the
+ * keyboard, does not leave the bottom while following.
  */
 export function spotOf(scrolled: Scrolled, row: Row | null, move: Move): ScrollSpot {
     const following = move.up
-        ? atBottom(scrolled, AT_BOTTOM)
+        ? atBottom(scrolled, AT_BOTTOM) || (move.following && !move.user)
         : move.following || atBottom(scrolled);
     if (following || row === null) {
         return FOLLOWING;
@@ -91,6 +104,8 @@ export interface Look {
     scrolled: Scrolled;
     /** Where the view was last known to be: put there for its spot, or scrolled there. */
     last: number;
+    /** Whether a move of the view now would be the user's (`userMoved`). */
+    user: boolean;
     /** The row at the top of the view now; asked only when the view moved. */
     rowAtTop(): Row | null;
     /** Where the row of an item is now, by its key, or `null` when it is not drawn. */
@@ -103,18 +118,19 @@ export type Placement = number | "bottom" | null;
 /**
  * Where the view goes for `spot` now that rows changed size, and the spot it then stands at.
  * A view a pixel or more from where it was last known to be (`movedFrom`) was moved by the
- * user, or by the browser keeping what is in view in place as rows above it changed size
- * (`overflow-anchor`, which a following view does without), and
- * stands at a spot of its own even if its scroll event is still to come: that scroll is taken
- * in first, or the view would be put back, as when it came in the same frame as a reply's
- * piece. Then the view goes to the bottom to follow, or to its row's top and the offset, once
- * that row is measured. A row that is not drawn leaves the view where it is, except on the
- * first look, which then shows the latest.
+ * user, or by the browser: keeping what is in view in place as rows above it changed size
+ * (`overflow-anchor`, which a following view does without), or keeping `scrollTop` within a
+ * list that was shorter for a moment. It stands at the spot that move comes to (`spotOf`) even
+ * if its scroll event is still to come: that scroll is taken in first, or the view would be put
+ * back, as when it came in the same frame as a reply's piece. A following view the browser
+ * moved up still follows. Then the view goes to the bottom to follow, or to its row's top and
+ * the offset, once that row is measured. A row that is not drawn leaves the view where it is,
+ * except on the first look, which then shows the latest.
  */
 export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top: Placement } {
     const { first, scrolled, last } = look;
     const moved = !first && movedFrom(last, scrolled.top);
-    const move = { up: scrolled.top < last, following: spot.following };
+    const move = { up: scrolled.top < last, following: spot.following, user: look.user };
     const at = moved ? spotOf(scrolled, look.rowAtTop(), move) : spot;
     if (at.following) {
         return { spot: at, top: "bottom" };
@@ -135,6 +151,63 @@ export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top:
  */
 export function movedFrom(last: number, top: number): boolean {
     return Math.abs(top - last) >= 1;
+}
+
+/**
+ * How long, in milliseconds, a wheel turned up, a key that scrolls up or a pointer let go still
+ * counts as the user moving the view: a scroll's events come a few frames after what made it,
+ * and a wheel's glide goes on after its last turn.
+ */
+export const USER_MOVE_MS = 500;
+
+/**
+ * How long, in milliseconds, after rows changed a move up from the bottom can still be the
+ * browser's: its scroll can be told a few frames after the change that made it.
+ */
+export const SETTLE_MS = 500;
+
+/**
+ * The user's hand on a transcript, as far as moving its view goes. Asked only in the moment
+ * right after rows changed (`userMoved`), when the browser may move the view by itself. A hand
+ * counted when it is not there costs only what was before: a turn's end can lose following.
+ * One missed would keep the user at the bottom however they scrolled, so it is counted wide.
+ */
+export interface Hand {
+    /** Until when, by `performance.now()`, the last wheel, key or pointer let go counts. */
+    until: number;
+    /**
+     * Whether the main pointer button is held down on the transcript: dragging its scrollbar or
+     * a selection, or clicking what scrolls a row into view, such as a fold opened. The cost:
+     * while it is held, as while selecting text in the transcript, a turn's end can lose
+     * following as before.
+     */
+    held: boolean;
+    /**
+     * Whether the pointer rests on a frame in the transcript, an HTML view or an MCP app: a
+     * wheel over one goes to the frame's own document, and the scroll then passes on to the
+     * transcript with no wheel heard here. The cost: a turn's end while the pointer rests on a
+     * view can lose following as before.
+     */
+    framed: boolean;
+}
+
+/** Whether the user's hand is on the view at `now`, by `performance.now()`. */
+export function byHand(hand: Hand, now: number): boolean {
+    return hand.held || hand.framed || now < hand.until;
+}
+
+/**
+ * Whether a move of the view at `now` is the user's: their hand is on it, or no rows changed
+ * in the moment before (`SETTLE_MS` since `changedAt`), when the browser has no cause to move
+ * it. Every time is by `performance.now()`.
+ */
+export function userMoved(hand: Hand, changedAt: number, now: number): boolean {
+    return byHand(hand, now) || now - changedAt >= SETTLE_MS;
+}
+
+/** Whether a key pressed, with Shift held or not, scrolls a view up. */
+export function scrollsUp(key: string, shift: boolean): boolean {
+    return key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && shift);
 }
 
 /**

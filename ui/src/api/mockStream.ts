@@ -1,8 +1,10 @@
 // A long reply written piece by piece, for checking that a transcript at its bottom follows it to
 // its end (`stream`): prose, a list, code blocks and a table, with tool calls and a thought
-// between its parts, each part longer than a pane is tall.
+// between its parts, each part longer than a pane is tall. And a turn that ends with a command
+// left in the background, followed by one the agent starts by itself when it ends (`wake`), for
+// checking that the view follows a turn's end and what arrives after it.
 
-import type { AgentEvent } from "./types";
+import type { AgentEvent, BackgroundState, SessionStatus } from "./types";
 
 /** One event of the reply, and when it comes, in the mock agent's steps. */
 export interface Streamed {
@@ -10,6 +12,11 @@ export interface Streamed {
     event: AgentEvent;
     /** Whether it is kept, as a whole reply is; a piece of one is only shown. */
     kept: boolean;
+    /**
+     * The status a kept event sets: working when it is not said, idle at a turn's end, and
+     * `null`, leaving it as it is, for what arrives between turns.
+     */
+    status?: SessionStatus | null;
 }
 
 const FIRST = `I read how the transcript keeps its place. Here is what happens, step by step.
@@ -124,6 +131,65 @@ export function mockLongReply(call: string, done: AgentEvent): Streamed[] {
         ...called(`${call}-2`, 18.5, ["Bash", { command: "ls ui/src" }], listed),
         { at: 20, event: thought, kept: true },
         ...written(SECOND, 21, 38),
-        { at: 39, event: done, kept: true },
+        { at: 39, event: done, kept: true, status: "idle" },
+    ];
+}
+
+const BEFORE_SLEEP = `I will start a command in the background and end this turn. When it ends, I will answer by myself, without a message from you.`;
+
+const AFTER_SLEEP = `The command in the background has ended, so I am answering in a turn of my own.
+
+Nothing was sent from the box for this turn: the command ending started it, as a pull request's review or another session's message can.
+
+- At the bottom, the view should have shown the end of the last turn.
+- It should follow this reply too, to its last line.
+- Scrolled up, it should have stayed where it was through both.
+
+That is all. The turn ends here, and its end line should be in view.`;
+
+/** How many steps the command in the background takes: about five seconds at the mock's pace. */
+const SLEPT = 14;
+
+/**
+ * A short reply that leaves `sleep 5` running in the background and ends its turn with `done`,
+ * then, once the command ended, a turn the agent starts by itself: a thought, a reply written a
+ * piece at a time and its end. The command and its call are named after `call`.
+ */
+export function mockWake(call: string, done: AgentEvent): Streamed[] {
+    const task = `bg-${call}`;
+    const output = `/private/tmp/claude-501/tasks/${task}.output`;
+    const description = "Wait five seconds";
+    const input = { command: "sleep 5", description, run_in_background: true };
+    const report = (state: BackgroundState, summary: string | null): AgentEvent => ({
+        type: "background",
+        task_id: task,
+        description,
+        kind: "local_bash",
+        state,
+        summary,
+        tool_use_id: call,
+        output_file: output,
+    });
+    const content = `Command running in background with ID: ${task}. Output is being written to: ${output}`;
+    const result: AgentEvent = { type: "tool_result", tool_use_id: call, content, is_error: false };
+    const said: AgentEvent = { type: "text", text: "It runs on in the background." };
+    const thought: AgentEvent = { type: "thinking", text: "The command ended: time to answer." };
+    const ended = 7 + SLEPT;
+    return [
+        ...written(BEFORE_SLEEP, 1, 3),
+        { at: 4, event: { type: "tool_use", id: call, name: "Bash", input }, kept: true },
+        { at: 4.5, event: report("running", null), kept: true },
+        { at: 5, event: result, kept: true },
+        { at: 6, event: said, kept: true },
+        { at: 7, event: done, kept: true, status: "idle" },
+        {
+            at: ended,
+            event: report("completed", `Background command "${description}" completed`),
+            kept: true,
+            status: null,
+        },
+        { at: ended + 1, event: thought, kept: true },
+        ...written(AFTER_SLEEP, ended + 2, ended + 12),
+        { at: ended + 13, event: done, kept: true, status: "idle" },
     ];
 }
