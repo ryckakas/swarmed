@@ -59,6 +59,7 @@ import {
     PlusMinusIcon,
     SettingsIcon,
     SnoozeIcon,
+    TerminalIcon,
     TurningGlobeIcon,
 } from "./IconButton";
 import { Incubating } from "./Incubating";
@@ -241,6 +242,7 @@ function ProjectGroup({ project }: { project: Project }) {
                             <CloudButton project={project.name} task={null} />
                             <IssuesButton project={project.name} />
                             <PullsButton project={project.name} />
+                            <OutsideButton project={project.name} />
                             <EnvironmentsButton project={project.name} />
                             {!project.has_note && (
                                 <NoteButton project={project.name} task={null} has={false} />
@@ -796,6 +798,28 @@ function PullsButton({ project }: { project: string }) {
             onClick={() => showReviews(project)}
         >
             <PullIcon />
+        </button>
+    );
+}
+
+/**
+ * Lists the conversations started outside Swarmed in the repository's task worktrees, such as
+ * in a terminal, to take one in as a session.
+ */
+function OutsideButton({ project }: { project: string }) {
+    const showOutside = useStore((state) => state.showOutside);
+    const label = "Conversations from a terminal";
+    return (
+        <button
+            type="button"
+            className="row-note"
+            aria-label={`${label} in ${project}`}
+            title={`${label}: take one started outside Swarmed in as a session`}
+            onClick={() => showOutside(project)}
+        >
+            <ButtonIcon>
+                <TerminalIcon />
+            </ButtonIcon>
         </button>
     );
 }

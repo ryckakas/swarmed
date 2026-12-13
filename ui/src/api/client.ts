@@ -57,6 +57,7 @@ import type {
     MouseInput,
     NewSchedule,
     NewWatch,
+    OutsideSessions,
     PickedElement,
     Project,
     Pull,
@@ -697,6 +698,20 @@ export interface Api {
      * repository. The first session stays as it is.
      */
     sessionForkInto(id: number, project: string, task: string): Promise<Session>;
+    /**
+     * The conversations of repository `project`'s task worktrees that agents hold and no session
+     * does, started outside Swarmed, such as in a terminal: Claude Code's from its transcripts,
+     * and those of each agent that lists them over ACP. An agent that could not be asked is a
+     * line in `problems`, never a rejection. A chat is refused: it has no repository.
+     */
+    outsideSessions(project: string): Promise<OutsideSessions>;
+    /**
+     * Takes conversation `id` of agent `agent` in as a new session in task `task` of `project`,
+     * the one it ran in: the session shows what was said in it, and resumes it on its next
+     * message. Rejects with the core's reason where it was refused, such as while it is still
+     * open in a terminal.
+     */
+    sessionTakeIn(project: string, agent: string, id: string, task: string): Promise<Session>;
     /**
      * Asks a question about session `id` on the side (`/btw`): its agent answers from what was
      * said there and the side questions `earlier`, with no tools, and nothing of it is kept in

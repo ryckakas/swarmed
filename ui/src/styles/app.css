@@ -6098,7 +6098,7 @@ code {
     margin-top: var(--space-3);
 }
 
-/* Where a fork's copy of an earlier conversation ends. */
+/* Where a fork's copy of an earlier conversation ends, or what was said outside Swarmed. */
 .forked-line {
     padding: var(--space-2) 0;
     border-top: 1px dashed var(--line);
@@ -11078,6 +11078,113 @@ button.issue-task:focus-visible {
 .dialog .issues-note {
     margin: 0;
     padding: var(--space-3);
+}
+
+/*
+ * The conversations started outside Swarmed (`OutsideSessionsDialog`): one height whatever the
+ * list holds, lower than other fixed dialogs, so that the list coming in place of its skeleton
+ * moves nothing; a longer one scrolls.
+ */
+.dialog.outside-dialog[data-fixed] {
+    height: min(36rem, 100% - 2 * var(--space-6));
+}
+
+.dialog .outside-lead {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+}
+
+.outside-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.outside-list-skeleton {
+    pointer-events: none;
+}
+
+.outside-item {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-radius: 8px;
+}
+
+.outside-item:hover,
+.outside-item:focus-within {
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+}
+
+.outside-item > .provider-mark {
+    margin-top: 4px;
+}
+
+/* In the place of an agent's mark while the agents are asked, as large as the mark. */
+.outside-mark-skeleton {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 4px;
+}
+
+.outside-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.outside-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* The agent, the task, when it changed and the count, apart by dots. */
+.outside-line {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+/* Whether it is open elsewhere: said quietly where the agent cannot tell. */
+.outside-note {
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
+.outside-note[data-state="open"] {
+    color: var(--pollen);
+}
+
+/* As wide while it takes one in as before, so that nothing beside it moves. */
+.outside-take {
+    flex: none;
+    min-width: 11ch;
+}
+
+/* Holds the button's room while the agents are asked. */
+.outside-take-skeleton {
+    visibility: hidden;
+}
+
+.dialog .outside-none {
+    margin: 0;
+    padding: var(--space-2);
+}
+
+/* The agents that could not be asked, under the list. */
+.outside-problems {
+    margin: var(--space-3) 0 0;
+    padding: var(--space-2) var(--space-2) 0;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    list-style: none;
 }
 
 /* Under a list that holds fewer issues than its filter picks: how many, and how to find more. */

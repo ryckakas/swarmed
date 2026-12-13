@@ -1286,6 +1286,38 @@ describe("Remote Control in the transcript", () => {
     });
 });
 
+describe("a conversation taken in from outside Swarmed", () => {
+    it("marks what was typed outside Swarmed, and where the session's own begins", () => {
+        const items = toItems([
+            { type: "user_message", text: "make the export faster", outside: true },
+            { type: "text", text: "found it" },
+            { type: "turn_done", is_error: false, result: null, cost_usd: null },
+            { type: "taken_in", agent: "claude", conversation: "5f0c", cost_before: 0.84 },
+            { type: "user_message", text: "now add a test" },
+        ]);
+        expect(items.map((item) => item.kind)).toEqual([
+            "user",
+            "text",
+            "turn",
+            "taken-in",
+            "user",
+        ]);
+        expect(items[0]).toMatchObject({ text: "make the export faster", outside: true });
+        expect(items[2]).toMatchObject({ costUsd: null });
+        expect(items[3]).toEqual({ kind: "taken-in", key: 3, agent: "claude" });
+        expect(items[4]).toMatchObject({ text: "now add a test" });
+        expect(items[4]).not.toHaveProperty("outside");
+    });
+
+    it("draws the line for an agent that replayed it without a cost", () => {
+        const items = toItems([
+            { type: "user_message", text: "check the cookie", outside: true },
+            { type: "taken_in", agent: "codex", conversation: "019a" },
+        ]);
+        expect(items[1]).toEqual({ kind: "taken-in", key: 1, agent: "codex" });
+    });
+});
+
 describe("going on when a usage limit resets", () => {
     const limit = (key: number, resetsAt: number | null): LimitItem => ({
         kind: "limit",

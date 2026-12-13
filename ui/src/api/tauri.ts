@@ -46,6 +46,7 @@ import type {
     Memories,
     MergeReport,
     MergeRules,
+    OutsideSessions,
     PickedElement,
     Project,
     Pull,
@@ -341,6 +342,9 @@ export const tauriApi: Api = {
         invoke<Session>("session_fork", { id, from, agent: agent ?? null }),
     sessionForkInto: (id, project, task) =>
         invoke<Session>("session_fork_into", { id, project, task }),
+    outsideSessions: (project) => invoke<OutsideSessions>("outside_sessions", { project }),
+    sessionTakeIn: (project, agent, id, task) =>
+        invoke<Session>("session_take_in", { project, agent, id, task }),
     sessionSideQuestion: (id, earlier, question) =>
         invoke<SideAnswer>("session_side_question", { id, earlier, question }),
     sessionSideKeep: (id, side) => invoke<Session>("session_side_keep", { id, side }),
