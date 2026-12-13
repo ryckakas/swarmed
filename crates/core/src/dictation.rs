@@ -1,14 +1,14 @@
 //! Dictation: what the user says into a message box, recognised on the Mac.
 //!
 //! The window asks for a run ([`Core::dictate_start`]) and the core starts the recogniser's
-//! program, [`DICTATION_PROGRAM`], as a child. The child opens the microphone, recognises what it
-//! hears with Apple's Speech framework (the `speech` crate) and prints one [`DictationEvent`] a
-//! line, as JSON: `listening`, then the whole transcript so far each time it changes (its side
-//! of that, and the rules it hears by, are in `child.rs`). The parent reads those lines on a
-//! thread of its own and hands each to the sink the run was started with; the app sends them to
-//! the window that asked, and to no other. A line that cannot be read is passed over. A child
-//! whose output ends without its own `ended`, neither stopped nor replaced, has failed: its sink
-//! hears `failed`, with how it exited and nothing it printed, before `ended`.
+//! program, [`DICTATION_PROGRAM`], as a child. The child opens the microphone (with `cpal`),
+//! recognises what it hears with Apple's Speech framework (the `speech` crate) and prints one
+//! [`DictationEvent`] a line, as JSON: `listening`, then the whole transcript so far each time it
+//! changes (its side of that, and the rules it hears by, are in `child.rs`). The parent reads
+//! those lines on a thread of its own and hands each to the sink the run was started with; the
+//! app sends them to the window that asked, and to no other. A line that cannot be read is passed
+//! over. A child whose output ends without its own `ended`, neither stopped nor replaced, has
+//! failed: its sink hears `failed`, with how it exited and nothing it printed, before `ended`.
 //!
 //! The listening runs in a process of its own so that what the framework does (a prompt it
 //! waits on, a crash, a hang) costs that process alone, and the microphone goes off with it.
@@ -25,7 +25,16 @@
 //!
 //! **On the device only.** A language with no model on this Mac is refused (`no_local_model`),
 //! never sent to Apple's servers: the child asks the recogniser whether it recognises on the
-//! device before it listens, and the crate's live recognition requires that of every request.
+//! device before it listens, and every request it makes requires that.
+//!
+//! **Its own capture.** The child captures the microphone itself, input only, from the input
+//! System Settings › Sound names as it opens it, and feeds the recogniser through an audio-buffer
+//! task: the `speech` crate's live recognition captured with an engine spanning input and output,
+//! which went deaf when a Bluetooth headset switched to its call profile as its microphone
+//! opened. A microphone that fails, as a headset's does in that switch, or that stops giving
+//! sound, is opened again within the same run, on the input named then
+//! (`crates/dictation/src/heard/ear.rs`); a change of input while the old one still works is
+//! followed by the next run.
 //!
 //! **What is heard stays here.** Audio goes from the microphone to the recogniser inside the
 //! child and nowhere else: it is never written, logged, stored or passed on. The transcript goes
@@ -39,23 +48,27 @@
 //! it. macOS asks on behalf of the app that started the child, Swarmed, with the reasons in the
 //! app's `Info.plist`. Whether the microphone was refused cannot be read without `unsafe` code
 //! (every way to ask is an Objective-C call the bindings mark `unsafe`), and macOS gives a
-//! refused app silence, not an error: so a refused microphone is heard as nothing. A run stopped
-//! after listening for a few seconds and hearing nothing says the framework's error (that no
-//! speech was detected), which the window takes as a hint to look at the microphone's
-//! permission; one stopped sooner, as by a click taken back, just ends. Only a refused speech
-//! recognition is said as `refused`.
+//! refused app silence, not an error: so the child tells it by what it captured. A run that
+//! listened for a few seconds and got only silence says `silent`, which points at the
+//! microphone's permission and the input in use; one that heard sound but recognised nothing
+//! says the framework's error (that no speech was detected); one stopped sooner, as by a click
+//! taken back, just ends. Only a refused speech recognition is said as `refused`. Apple's
+//! recogniser also refuses whenever Dictation is off in System Settings, whatever was allowed:
+//! told by the error's domain and code, never its words, that is `dictation_off`.
 //!
-//! **A run ends with the recogniser's session.** The recogniser marks its last result final, and
-//! the crate's bridge delivers nothing after that: a pause in speech is not one, as the crate
-//! starts a new region of the transcript after a pause without it. So a run goes on, listening,
-//! until it is stopped or that session has ended, and ends then.
+//! **A run ends with the recogniser's session.** The recognition task says when it has finished,
+//! successfully or not, and nothing after that. A pause in speech does not finish it: the
+//! recogniser starts on a new utterance, and the child keeps what was said before the pause in
+//! the transcript (`child/transcript.rs`). So a run goes on, listening, until it is stopped or
+//! that session has ended, and ends then.
 //!
-//! **The microphone never outlives the run.** Stopping closes the child's stdin: it ends the
-//! audio, waits [`child::LAST_WORDS`] at most for the last of them, prints them and goes. One
+//! **The microphone never outlives the run.** Stopping closes the child's stdin: it turns the
+//! microphone off, ends the audio, waits [`child::LAST_WORDS`] at most for the last words,
+//! prints them and goes. One
 //! that has not gone within [`STOP_GRACE`] is killed. A Swarmed that goes closes that stdin too,
-//! however it goes, so a child that listens goes with it. One still waiting on the system's
-//! permission prompt watches nothing yet: it goes once the prompt is answered or the 30 seconds
-//! the crate waits for it are up, at the latest as it finds nobody reading what it prints. The
+//! however it goes, so a child that listens goes with it. The child watches its stdin from the
+//! start: one stopped while the system's permission prompt waits goes once the prompt is answered
+//! or the 30 seconds the crate waits for it are up, without opening the microphone. The
 //! app stops a run when the window it listens for goes or is put away
 //! ([`Core::dictate_stop_for`]). One run at a time in a process: a new one ends the one before,
 //! whose sink hears `ended` at once and nothing after, so a window never takes the end of an old
@@ -128,6 +141,12 @@ pub enum DictationEvent {
     /// Dictation is not offered here: not on macOS 13 or later, without the recogniser's
     /// program, turned off in the settings, or the system's recogniser is unavailable.
     Unavailable,
+    /// The recogniser refused because Dictation is off in System Settings › Keyboard: Apple's
+    /// recogniser listens only with it on, whatever was allowed.
+    DictationOff,
+    /// The run listened for a few seconds and the microphone gave only silence, as macOS gives
+    /// an app it refused the microphone.
+    Silent,
     /// The run failed.
     Failed {
         /// An error message, never words heard.
@@ -579,6 +598,8 @@ mod tests {
                 r#"{"kind":"no_local_model","language":"xx"}"#,
             ),
             (DictationEvent::Unavailable, r#"{"kind":"unavailable"}"#),
+            (DictationEvent::DictationOff, r#"{"kind":"dictation_off"}"#),
+            (DictationEvent::Silent, r#"{"kind":"silent"}"#),
             (
                 DictationEvent::Failed {
                     reason: "no input".into(),
@@ -833,6 +854,9 @@ mod tests {
     #[test]
     fn the_languages_are_the_ones_the_child_lists() {
         let (dir, mut core) = core();
+        // Waited for as long as any machine takes to start a shell: only the child that never
+        // answers below is given up on.
+        core.dictation.listing = WAIT;
         let listing = r#"[ "$*" = "--languages" ] && echo '["en-US","sv-SE"]'"#;
         stand_in(&mut core, dir.path(), listing);
         let languages = core.dictation_languages().expect("lists");
@@ -843,6 +867,7 @@ mod tests {
         assert_eq!(none, Vec::<String>::new());
 
         // One that does not answer is not waited on for longer than a few seconds.
+        core.dictation.listing = Duration::from_millis(300);
         stand_in(&mut core, dir.path(), "exec sleep 600");
         let asked = Instant::now();
         let none = core.dictation_languages().expect("lists");

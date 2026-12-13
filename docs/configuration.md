@@ -1002,6 +1002,15 @@ or later: on an older macOS, Swarmed runs as ever and offers no voice input, and
 why. It listens through a small program of its own inside Swarmed.app, `swarmed-dictation`,
 the one part of Swarmed built for macOS 13.
 
+- **Dictation on.** Apple's recogniser listens only with Dictation turned on, under System
+  Settings › Keyboard › Dictation. Siri can stay off, and you don't need the Dictation key.
+  With Dictation off, voice input says so under the box.
+- **The input System Settings › Sound names.** Voice input listens through the input chosen
+  there as it starts, the built-in microphone or a headset. Bluetooth headsets and AirPods work:
+  they switch to their call profile as the microphone opens, and voice input follows them through
+  the switch. Choosing another input while it listens takes effect at the next start, unless the
+  one it listens through goes away, as an unplugged headset does: then it moves to the one chosen.
+
 - **On the device.** The audio never leaves the Mac: it is never recorded, written, logged or
   given to an agent, and only the text you send is. A language with no model on the Mac is
   refused, never sent to Apple's servers. The language models come with macOS's Dictation:
@@ -1010,8 +1019,9 @@ the one part of Swarmed built for macOS 13.
 - **Asked on first use.** macOS asks whether Swarmed may use speech recognition and the
   microphone the first time you dictate, never when Swarmed starts. Refused, voice input says
   so; allow it again under System Settings › Privacy & Security › Speech Recognition, or
-  › Microphone. A refused microphone is heard as silence, not as an error: if nothing you say
-  arrives, look there first.
+  › Microphone. macOS gives an app it refused the microphone silence, not an error: a run that
+  hears only silence for a few seconds says so, and points there and at the input System
+  Settings › Sound uses.
 - **After an update.** The app is signed ad hoc, not with an Apple Developer ID (see
   [RELEASING.md](../RELEASING.md)), and macOS may tie these permissions to each build's
   signature: it may ask again after an update.

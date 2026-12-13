@@ -5,7 +5,8 @@
 //! and how it answers (`child.rs` there): `swarmed-dictation [--language <id>]` listens until
 //! stdin closes, printing one event a line as JSON, `ended` last, and `swarmed-dictation
 //! --languages` prints the languages with a model on this Mac. This program holds only the calls
-//! into the framework; the rules it hears by are the core's, and tested there.
+//! into the framework and the microphone, which it captures itself with `cpal` (`heard/ear.rs`);
+//! the rules it hears by are the core's, and tested there.
 //!
 //! It is the only program built for macOS 13 (`build.rs`) and the only one that links Swift, so
 //! that the app opens on older systems, where the core never starts this one. Off macOS it lists
@@ -16,6 +17,13 @@
 //!
 //! `pnpm app` builds this program once, before `tauri dev`: a change to it, or to the core's
 //! `dictation/child.rs`, needs `pnpm app` started again.
+
+// The one exception to the duplicate-version rule besides Tauri's (AGENTS.md).
+#![allow(
+    clippy::multiple_crate_versions,
+    reason = "cpal's Android backend (ndk 0.9, jni 0.22) brings thiserror 1 and a second \
+              jni-sys; never built for macOS"
+)]
 
 use std::io::{self, Read, Write};
 

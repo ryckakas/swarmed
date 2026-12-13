@@ -234,19 +234,12 @@ describe("a run, from asked for to ended", () => {
         expect(said).toEqual({ dictation: NO_DICTATION, text: null, notice: null, start: null });
     });
 
-    it("points a run that failed hearing nothing at the microphone's permission", () => {
-        const silent = heard(listening(), { kind: "failed", reason: "No speech detected" }, "Fix");
-        expect(silent.notice?.text).toBe(
-            "Voice input stopped: No speech detected. It heard nothing, which is what macOS gives an app that may not use the microphone: check System Settings › Privacy & Security › Microphone, then try again.",
-        );
-        // Once words were heard, the microphone was not refused.
-        const said = heard(listening(), { kind: "text", text: "the bug" }, "Fix").dictation;
-        const failed = heard(
-            said,
-            { kind: "failed", reason: "No speech detected." },
-            "Fix the bug",
-        );
+    it("says a failure as it is, words heard or not", () => {
+        const failed = heard(listening(), { kind: "failed", reason: "No speech detected" }, "Fix");
         expect(failed.notice?.text).toBe("Voice input stopped: No speech detected.");
+        const said = heard(listening(), { kind: "text", text: "the bug" }, "Fix").dictation;
+        const after = heard(said, { kind: "failed", reason: "No speech detected." }, "Fix the bug");
+        expect(after.notice?.text).toBe("Voice input stopped: No speech detected.");
     });
 
     it("says under its box what it could not do", () => {
@@ -279,6 +272,12 @@ describe("what is said", () => {
             "System Settings › Keyboard",
         );
         expect(noticeFor({ kind: "unavailable" })).not.toBeNull();
+        expect(noticeFor({ kind: "dictation_off" })).toBe(
+            "Voice input needs Dictation on: System Settings › Keyboard › Dictation. Siri can stay off, and you don't need the Dictation key.",
+        );
+        expect(noticeFor({ kind: "silent" })).toBe(
+            "Voice input got only silence from the microphone. Check that Swarmed may use it (System Settings › Privacy & Security › Microphone) and which input System Settings › Sound uses.",
+        );
         expect(noticeFor({ kind: "failed", reason: "the recogniser quit" })).toBe(
             "Voice input stopped: the recogniser quit.",
         );

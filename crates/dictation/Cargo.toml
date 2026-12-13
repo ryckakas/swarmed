@@ -20,6 +20,12 @@ workspace = true
 # What the program is asked, how it answers, and the rules it hears by, tested there.
 swarmed-core = { workspace = true }
 
-# The recogniser itself, which builds Swift for macOS 13 (`build.rs`).
+# The recogniser itself, which builds Swift for macOS 13 (`build.rs`), and the microphone it
+# hears through.
 [target.'cfg(target_os = "macos")'.dependencies]
 speech = { workspace = true }
+cpal = { workspace = true }
+
+# Only the test that recognises speech from a file, by hand, writes one.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile = { workspace = true }
