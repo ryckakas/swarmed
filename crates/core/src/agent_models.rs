@@ -2,17 +2,22 @@
 //!
 //! The agent is started, greeted, and asked to open a session, which is when it says what it
 //! can run on. Nothing is sent to a model, and the agent is stopped as soon as it has answered.
+//!
+//! Starting an agent briefly to ask it something is [`Brief`], which listing its own
+//! conversations uses too (`agent/acp/listed.rs`): it runs in the system's temporary folder, on
+//! the user's shell's `PATH`, says nothing on stderr that anyone reads, and is killed when it
+//! is dropped. What it is asked waits at most [`ANSWER_TIMEOUT`] (`in_time`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-/// How long the agent may take to say what it offers.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long an agent started briefly may take to answer all it is asked.
+pub(crate) const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// The models `program` offers when started with `args` and the variables `env`, as it names
 /// them. An `Err` says, in words for the user, why they could not be had.
@@ -24,9 +29,7 @@ pub(crate) async fn offered(
     args: &[String],
     env: &[(&str, &str)],
 ) -> Result<Vec<String>, String> {
-    let asking = ask(program, args, env);
-    let answer = tokio::time::timeout(ANSWER_TIMEOUT, asking).await;
-    let opened = answer.map_err(|_| "it did not answer in time".to_string())??;
+    let opened = in_time(ANSWER_TIMEOUT, ask(program, args, env)).await?;
     let models = models_in(&opened);
     if models.is_empty() {
         return Err("it did not say which models it offers".to_string());
@@ -36,25 +39,93 @@ pub(crate) async fn offered(
 
 /// Starts the agent and returns what it answers to opening a session.
 async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Value, String> {
-    let cwd = std::env::temp_dir();
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(&cwd)
-        .env("PATH", crate::shellenv::path())
-        .envs(env.iter().copied())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| format!("it could not be started: {error}"))?;
-    let pipes = child.stdin.take().zip(child.stdout.take());
-    let (mut stdin, stdout) = pipes.ok_or("its pipes are missing")?;
-    let mut lines = BufReader::new(stdout).lines();
+    let mut agent = Brief::start(program, args, env)?;
+    agent.call("initialize", &greeting()).await?;
+    let session = json!({ "cwd": Brief::cwd(), "mcpServers": [] });
+    agent.call("session/new", &session).await
+}
 
-    call(&mut stdin, &mut lines, (1, "initialize"), &greeting()).await?;
-    let session = json!({ "cwd": cwd, "mcpServers": [] });
-    call(&mut stdin, &mut lines, (2, "session/new"), &session).await
+/// What `asking` comes to, if it comes within `limit`; else that the agent did not answer in
+/// time.
+pub(crate) async fn in_time<T>(
+    limit: Duration,
+    asking: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let answer = tokio::time::timeout(limit, asking).await;
+    answer.map_err(|_| "it did not answer in time".to_string())?
+}
+
+/// An ACP agent started briefly to be asked something, and killed when this is dropped.
+pub(crate) struct Brief {
+    /// Held only so that the agent lives as long as this, and no longer.
+    _child: Child,
+    stdin: ChildStdin,
+    lines: Lines<BufReader<ChildStdout>>,
+    /// The id of the last request, which each one counts on from.
+    asked: u64,
+}
+
+impl Brief {
+    /// Starts `program` with `args` and the variables `env`, in [`Brief::cwd`]. An `Err` says
+    /// in words why it could not be.
+    pub(crate) fn start(
+        program: &Path,
+        args: &[String],
+        env: &[(&str, &str)],
+    ) -> Result<Self, String> {
+        let mut child = Command::new(program)
+            .args(args)
+            .current_dir(Self::cwd())
+            .env("PATH", crate::shellenv::path())
+            .envs(env.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|error| format!("it could not be started: {error}"))?;
+        let pipes = child.stdin.take().zip(child.stdout.take());
+        let (stdin, stdout) = pipes.ok_or("its pipes are missing")?;
+        Ok(Self {
+            _child: child,
+            stdin,
+            lines: BufReader::new(stdout).lines(),
+            asked: 0,
+        })
+    }
+
+    /// The folder the agent runs in: the system's temporary folder, which nothing is kept in.
+    pub(crate) fn cwd() -> PathBuf {
+        std::env::temp_dir()
+    }
+
+    /// One request to the agent, and the result of its answer, or the agent's own words for
+    /// why there is none. What it says in between, to nobody in particular, is passed over, as
+    /// is a request of its own that happens to carry the same id.
+    pub(crate) async fn call(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        self.asked += 1;
+        let id = self.asked;
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        self.stdin
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .map_err(|_| "it stopped before answering".to_string())?;
+        answer_to(&mut self.lines, id).await
+    }
+}
+
+/// The result of the agent's answer to its request `id`, read off `lines`, or the agent's own
+/// words for why there is none.
+async fn answer_to(lines: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Result<Value, String> {
+    let gone = |_| "it stopped before answering".to_string();
+    while let Some(line) = lines.next_line().await.map_err(gone)? {
+        let message: Value = serde_json::from_str(&line).unwrap_or_default();
+        let answers = message.get("method").is_none();
+        if answers && message.get("id").and_then(Value::as_u64) == Some(id) {
+            return answer_of(&message);
+        }
+    }
+    Err("it stopped before answering".to_string())
 }
 
 /// What the agent is greeted with. `parameterizedModelPicker` has Cursor list its models by
@@ -69,29 +140,6 @@ fn greeting() -> Value {
         },
         "clientInfo": { "name": "swarmed", "version": env!("CARGO_PKG_VERSION") },
     })
-}
-
-/// One request to the agent, and the result of its answer. What it says in between, to
-/// nobody in particular, is passed over.
-async fn call(
-    stdin: &mut ChildStdin,
-    lines: &mut Lines<BufReader<ChildStdout>>,
-    (id, method): (u64, &str),
-    params: &Value,
-) -> Result<Value, String> {
-    let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-    let gone = |_| "it stopped before answering".to_string();
-    stdin
-        .write_all(format!("{request}\n").as_bytes())
-        .await
-        .map_err(gone)?;
-    while let Some(line) = lines.next_line().await.map_err(gone)? {
-        let message: Value = serde_json::from_str(&line).unwrap_or_default();
-        if message.get("id").and_then(Value::as_u64) == Some(id) {
-            return answer_of(&message);
-        }
-    }
-    Err("it stopped before answering".to_string())
 }
 
 /// The result in an answer, or the agent's own words for why there is none.
