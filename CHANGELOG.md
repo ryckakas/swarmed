@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.28] - 2026-12-13
+
 ### Added
 
 - **Voice input: say it into the message box.** A microphone button beside Attach files, in a
@@ -1881,7 +1883,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.27...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.28...HEAD
+[0.4.28]: https://github.com/ryckakas/swarmed/compare/v0.4.27...v0.4.28
 [0.4.27]: https://github.com/ryckakas/swarmed/compare/v0.4.26...v0.4.27
 [0.4.26]: https://github.com/ryckakas/swarmed/compare/v0.4.25...v0.4.26
 [0.4.25]: https://github.com/ryckakas/swarmed/compare/v0.4.24...v0.4.25
