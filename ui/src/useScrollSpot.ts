@@ -1,13 +1,17 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
     FOLLOWING,
+    type Hand,
     movedFrom,
     placeFor,
     type Row,
     rowAtTop,
     type Scrolled,
     type ScrollSpot,
+    scrollsUp,
     spotOf,
+    USER_MOVE_MS,
+    userMoved,
 } from "./scrollSpot";
 import { useStore } from "./store";
 
@@ -29,8 +33,13 @@ export interface ScrollControl {
  * view's own size keeps it there as what is above or below the transcript comes and goes.
  * Every move of the view the hook did not make stands for a spot of its own: taken in when its
  * scroll event comes, or before the view is placed if rows changed size first (`placeFor`).
- * While following, the browser is not let move the view by itself (`anchorFor`), so that a
- * move up is the user's. A message sent from the box goes to the latest too (`askLatest`).
+ * But in the moment right after rows changed, size or which there are, a following view leaves
+ * the bottom only when the user moves it up, by a wheel, a key, a pointer held on it or one
+ * resting on a frame in it (`watchHand`, `userMoved`). Any other move up then is the browser's,
+ * as it keeps `scrollTop` within a list that is shorter for a moment while the rows at its
+ * bottom are swapped at a turn's end, and the view goes straight back to the bottom (`spotOf`).
+ * Nor is the browser let move a following view to keep what is in view in place (`anchorFor`).
+ * A message sent from the box goes to the latest too (`askLatest`).
  */
 export function useScrollSpot(
     scroller: RefObject<HTMLDivElement | null>,
@@ -43,6 +52,14 @@ export function useScrollSpot(
     // Only an ask made while the transcript is drawn moves it; one before it was is no ask.
     const asked = useStore((state) => state.latestAsked[place] ?? 0);
     const seen = useRef(asked);
+    const hand = useRef<Hand>({ until: 0, held: false, framed: false });
+    // When rows last changed, size or which there are, by `performance.now()`.
+    const changed = useRef(Number.NEGATIVE_INFINITY);
+
+    useLayoutEffect(() => {
+        const element = scroller.current;
+        return element ? watchHand(element, hand.current) : undefined;
+    }, [scroller]);
 
     useLayoutEffect(() => {
         const element = scroller.current;
@@ -52,7 +69,12 @@ export function useScrollSpot(
         }
         let first = true;
         const settle = () => {
-            placeView(element, list, kept.current, first);
+            const now = performance.now();
+            changed.current = now;
+            placeView(element, list, kept.current, {
+                first,
+                user: userMoved(hand.current, now, now),
+            });
             first = false;
             anchorFor(element, kept.current.spot);
             setAtEnd(kept.current.spot.following);
@@ -61,8 +83,16 @@ export function useScrollSpot(
         const observer = new ResizeObserver(settle);
         observer.observe(list);
         observer.observe(element);
+        // Rows come and go in a commit, and this is told in a microtask after it: before the
+        // scroll the browser made as the list was shorter for a moment can be handled, though
+        // the size it comes to may be told only later.
+        const rows = new MutationObserver(() => {
+            changed.current = performance.now();
+        });
+        rows.observe(list, { childList: true });
         return () => {
             observer.disconnect();
+            rows.disconnect();
             useStore.getState().keepScroll(sessionId, place, kept.current.spot);
         };
     }, [scroller, sessionId, place]);
@@ -84,8 +114,12 @@ export function useScrollSpot(
             return;
         }
         const top = element.scrollTop;
-        const move = { up: top < kept.current.last, following: kept.current.spot.following };
-        kept.current = { spot: spotOf(scrolledOf(element), rowAt(element, list), move), last: top };
+        const user = userMoved(hand.current, changed.current, performance.now());
+        const move = { up: top < kept.current.last, following: kept.current.spot.following, user };
+        const spot = spotOf(scrolledOf(element), rowAt(element, list), move);
+        // A move up the user did not make, from the bottom, was the browser's: back down at once.
+        const back = move.up && !user && spot.following;
+        kept.current = { spot, last: back ? put(element, element.scrollHeight) : top };
         anchorFor(element, kept.current.spot);
         setAtEnd(kept.current.spot.following);
     };
@@ -106,10 +140,20 @@ interface Kept {
     last: number;
 }
 
-/** Puts the view where `placeFor` says now that rows changed size, and keeps what that came to. */
-function placeView(element: HTMLElement, list: Element, kept: Kept, first: boolean) {
+/**
+ * Puts the view where `placeFor` says now that rows changed size, and keeps what that came to:
+ * on the first look since the transcript was drawn or a later one, and whether a move of the
+ * view would be the user's (`userMoved`).
+ */
+function placeView(
+    element: HTMLElement,
+    list: Element,
+    kept: Kept,
+    { first, user }: { first: boolean; user: boolean },
+) {
     const placing = placeFor(kept.spot, {
         first,
+        user,
         scrolled: scrolledOf(element),
         last: kept.last,
         rowAtTop: () => rowAt(element, list),
@@ -129,12 +173,113 @@ function latest(element: HTMLElement | null, kept: Kept): Kept {
     return { spot: FOLLOWING, last: put(element, element.scrollHeight) };
 }
 
+/** A listener the hook adds: on what, for which event, and what it does. */
+type Heard = [EventTarget, string, (event: Event) => void];
+
+/**
+ * Watches for the user's hand on the scroller, in `hand`: a wheel turned up over it, a key that
+ * scrolls up pressed for it (`keyScrollsUp`), the main pointer button held down on it, each
+ * counted a while after (`USER_MOVE_MS`), and the pointer resting on a frame in it. Nothing
+ * heard is held up, so the browser scrolls without waiting for it. Says how to stop watching.
+ */
+function watchHand(element: HTMLElement, hand: Hand): () => void {
+    const lasts = () => {
+        hand.until = performance.now() + USER_MOVE_MS;
+    };
+    const wheel = (event: Event) => {
+        if (event instanceof WheelEvent && event.deltaY < 0) {
+            lasts();
+        }
+    };
+    const key = (event: Event) => {
+        if (keyScrollsUp(element, event)) {
+            lasts();
+        }
+    };
+    const heard: Heard[] = [
+        [element, "wheel", wheel],
+        [document, "keydown", key],
+        ...buttonHeard(element, hand, lasts),
+        ...framesHeard(element, hand),
+    ];
+    for (const [target, type, listener] of heard) {
+        target.addEventListener(type, listener, { passive: true });
+    }
+    return () => {
+        for (const [target, type, listener] of heard) {
+            target.removeEventListener(type, listener);
+        }
+    };
+}
+
+/**
+ * What tells of the main pointer button held down on the scroller, and let go: anywhere, so on
+ * the window, and by what can swallow its letting go on macOS, a context menu opening or the
+ * window losing the focus. Letting go counts a while after (`lasts`).
+ */
+function buttonHeard(element: HTMLElement, hand: Hand, lasts: () => void): Heard[] {
+    const letGo = () => {
+        if (hand.held) {
+            hand.held = false;
+            lasts();
+        }
+    };
+    const held = (event: Event) => {
+        if (event instanceof MouseEvent && event.button === 0) {
+            hand.held = true;
+        }
+    };
+    return [
+        [element, "pointerdown", held],
+        [window, "pointerup", letGo],
+        [window, "pointercancel", letGo],
+        [window, "contextmenu", letGo],
+        [window, "blur", letGo],
+    ];
+}
+
+/**
+ * What tells of the pointer resting on a frame in the scroller. Over anything else in it, the
+ * pointer is off any frame, in case leaving one went unheard, as when the frame went from under
+ * it.
+ */
+function framesHeard(element: HTMLElement, hand: Hand): Heard[] {
+    const over = (event: Event) => {
+        hand.framed = event.target instanceof HTMLIFrameElement;
+    };
+    const out = (event: Event) => {
+        if (event.target instanceof HTMLIFrameElement) {
+            hand.framed = false;
+        }
+    };
+    return [
+        [element, "pointerover", over],
+        [element, "pointerout", out],
+    ];
+}
+
+/**
+ * Whether `event` is a key that scrolls up pressed for the transcript in `element`: inside it,
+ * or with nothing focused, as after a click on its plain text, when the browser scrolls what was
+ * clicked last though the key never reaches it.
+ */
+function keyScrollsUp(element: HTMLElement, event: Event): boolean {
+    if (!(event instanceof KeyboardEvent && scrollsUp(event.key, event.shiftKey))) {
+        return false;
+    }
+    const focused = document.activeElement;
+    const loose = focused === null || focused === document.body;
+    return loose || (event.target instanceof Node && element.contains(event.target));
+}
+
 /**
  * Lets the browser keep what is in view in place as rows above it change size
- * (`overflow-anchor`) only while the view is not following. Scrolled up, that keeps the user's row still as rows near it are measured. At the bottom
- * there is nothing to keep: the hook puts the view at the bottom whatever grew. And a move the
- * browser made there could not be told from the user's: one up, as rows above the view were
- * measured shorter in a frame where the reply grew below it, would read as the user leaving.
+ * (`overflow-anchor`) only while the view is not following. Scrolled up, that keeps the user's
+ * row still as rows near it are measured. At the bottom there is nothing to keep: the hook puts
+ * the view at the bottom whatever grew. And a move the browser made there just after the user
+ * clicked or turned the wheel could not be told from theirs (`byHand`): one up, as rows above
+ * the view were measured shorter in a frame where the reply grew below it, would read as the
+ * user leaving.
  */
 function anchorFor(element: HTMLElement, spot: ScrollSpot) {
     element.style.overflowAnchor = spot.following ? "none" : "";
