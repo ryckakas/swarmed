@@ -46,8 +46,8 @@ use crate::toolserver::{
     take_views,
 };
 use crate::{
-    Core, PullFix, Scheduled, Watched, elsewhere, git, lock, parents, peers, publish, remote,
-    returned, roles, snooze, views,
+    Core, PullFix, Scheduled, Watched, elsewhere, git, lock, outside, parents, peers, publish,
+    remote, returned, roles, snooze, views,
 };
 
 /// How long a session title derived from the first message may be.
@@ -767,12 +767,18 @@ impl Store {
         Ok(text.map(|text| event_from_json(&text)))
     }
 
-    /// The running total the session's newest turn with a cost reported, in US dollars.
+    /// The running total the session's newest turn with a cost reported, in US dollars; or,
+    /// where no such turn follows the session's taking in a conversation started outside
+    /// Swarmed, the total the conversation had then (`outside.rs`).
     pub(crate) fn latest_cost(&self, session_id: i64) -> Result<Option<f64>> {
-        // The event's type is the first thing in its JSON, which keeps this a prefix match.
-        let sql = "SELECT json_extract(event, '$.cost_usd') FROM session_events \
-                   WHERE session_id = ?1 AND event LIKE '{\"type\":\"turn_done\"%' \
-                   AND json_extract(event, '$.cost_usd') IS NOT NULL ORDER BY id DESC LIMIT 1";
+        // The event's type is the first thing in its JSON, which keeps these prefix matches. A
+        // turn's end has no `cost_before` and a take-in no `cost_usd`.
+        let sql = "SELECT COALESCE(json_extract(event, '$.cost_usd'), \
+                   json_extract(event, '$.cost_before')) FROM session_events \
+                   WHERE session_id = ?1 AND (event LIKE '{\"type\":\"turn_done\"%' \
+                   OR event LIKE '{\"type\":\"taken_in\"%') \
+                   AND COALESCE(json_extract(event, '$.cost_usd'), \
+                   json_extract(event, '$.cost_before')) IS NOT NULL ORDER BY id DESC LIMIT 1";
         let cost = self
             .conn
             .query_row(sql, params![session_id], |row| row.get(0))
@@ -888,28 +894,32 @@ impl Store {
         })
     }
 
-    /// Starts session `to` with a copy of `events`, said in session `from`, and marks where
-    /// the copy ends. A copy is nothing new to read.
+    /// Starts session `to` with a copy of `events`, said elsewhere, and marks where the copy
+    /// ends with `closing`, which says where it came from: [`AgentEvent::Forked`] for a fork,
+    /// [`AgentEvent::TakenIn`] for a conversation taken in (`outside.rs`). A copy is nothing
+    /// new to read, and leaves the session's title as it was. It is stored at once or not at
+    /// all: a conversation taken in can hold thousands of events.
     pub(crate) fn session_copy_events(
         &self,
         to: i64,
         events: &[AgentEvent],
-        from: i64,
+        closing: &AgentEvent,
     ) -> Result<()> {
         let title: String = self.conn.query_row(
             "SELECT title FROM sessions WHERE id = ?1",
             params![to],
             |row| row.get(0),
         )?;
-        for event in events {
+        let copying = self.conn.unchecked_transaction()?;
+        for event in events.iter().chain([closing]) {
             self.record(to, event, None, None)?;
         }
-        self.record(to, &AgentEvent::Forked { from }, None, None)?;
         self.session_set_standing(to, None, Some(false))?;
         self.conn.execute(
             "UPDATE sessions SET title = ?2 WHERE id = ?1",
             params![to, title],
         )?;
+        copying.commit()?;
         Ok(())
     }
 
@@ -1322,7 +1332,9 @@ impl Core {
     /// first, so that no agent is at work where no list shows it. So is one whose agent another
     /// Swarmed on the same data runs ([`Error::RunsElsewhere`]): a second agent would take the
     /// conversation over from it. So is an interactive helper ([`Error::InteractiveHelper`]),
-    /// whose Claude Code runs in its terminal (`helpers.rs`).
+    /// whose Claude Code runs in its terminal (`helpers.rs`). And so is one that took in a
+    /// conversation of Claude Code's while another Claude Code has it open
+    /// ([`Error::OpenElsewhere`], `outside.rs`).
     ///
     /// Every event is stored before it is published, so history survives a front end that
     /// stops listening. Must be called from within a tokio runtime.
@@ -3162,6 +3174,12 @@ enum Launch {
 /// end. Must be called from within a tokio runtime.
 fn launch(shared: Shared, id: i64, how: Launch) -> Result<()> {
     let live = Arc::clone(&shared.live);
+    // Refused while another Claude Code, such as one in a terminal, holds a conversation the
+    // session took in (`outside.rs`), here so that restarts are refused too. Before the
+    // running sessions are locked: the store is never held under that lock, and nobody
+    // else's message is to wait for `ps`.
+    let resume = shared.spec.resume.as_deref();
+    outside::refuse_driven_twice(&shared.store, &live, &shared.paths, id, resume)?;
     // Held from the check to the insert, so two callers cannot start the same session twice.
     // Only the start itself happens under it: what it needs was worked out before.
     let mut running = live.commands();

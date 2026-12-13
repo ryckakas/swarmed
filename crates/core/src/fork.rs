@@ -171,7 +171,7 @@ pub(crate) fn with_carried(text: &str, earlier: &str) -> String {
 /// The supervision a clone on `agent` starts with: the source's, except that only some agents
 /// plan before they act (`agent_setup::plans_first`: Claude Code and Cursor), so a planning
 /// session asks instead on any other agent.
-fn supervision_on(agent: &str, supervision: Supervision) -> Supervision {
+pub(crate) fn supervision_on(agent: &str, supervision: Supervision) -> Supervision {
     if supervision == Supervision::Plan && !plans_first(agent) {
         Supervision::Ask
     } else {
@@ -280,8 +280,9 @@ impl Core {
         let copied = self
             .images_forked(source.id, forked.id, &mut earlier)
             .and_then(|()| {
+                let forked_from = AgentEvent::Forked { from: source.id };
                 self.store()
-                    .session_copy_events(forked.id, &earlier, source.id)
+                    .session_copy_events(forked.id, &earlier, &forked_from)
             });
         if let Err(error) = copied {
             // Half a fork is none: nothing of it is left.

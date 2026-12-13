@@ -37,8 +37,7 @@ mod apps;
 mod artifacts;
 mod screens;
 mod tokens;
-// Read to take in a conversation started outside Swarmed (#710), which the core does next.
-#[cfg_attr(not(test), expect(dead_code, reason = "the core uses it next (#710)"))]
+// Read to take in a conversation started outside Swarmed (`outside.rs`).
 pub(crate) mod transcripts;
 
 /// How much of the process's stderr is kept for [`AgentEvent::Exited`].

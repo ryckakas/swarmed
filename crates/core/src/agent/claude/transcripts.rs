@@ -53,7 +53,8 @@
 //! another form (on Linux Claude Code reads `/proc` instead) cannot be compared, so there the
 //! process living is enough. Only the `.json` records are opened, never the `*.key` files
 //! beside them, which hold secrets, and nothing of a record is logged. The Claude Code that
-//! Swarmed runs writes records too.
+//! Swarmed runs writes records too, which the core passes over by their processes
+//! ([`held_elsewhere`]).
 //!
 //! Plain `std` I/O and `ps` through `std::process`: this works without a Tokio runtime.
 
@@ -147,9 +148,15 @@ pub(crate) fn running(claude_home: &Path) -> HashMap<String, u32> {
     live.map(|record| (record.session_id, record.pid)).collect()
 }
 
-/// The id of the live Claude Code process that holds conversation `id`, if one does.
-pub(crate) fn held_elsewhere(claude_home: &Path, id: &str) -> Option<u32> {
-    let mut holding = records(claude_home).filter(|record| record.session_id == id);
+/// The id of the live Claude Code process that holds conversation `id`, if one does, but for
+/// the processes `passed_over`: the core's own, whose records it is not to be stopped by.
+pub(crate) fn held_elsewhere(
+    claude_home: &Path,
+    id: &str,
+    passed_over: &HashSet<u32>,
+) -> Option<u32> {
+    let holds = |record: &Record| record.session_id == id && !passed_over.contains(&record.pid);
+    let mut holding = records(claude_home).filter(holds);
     holding.find(lives).map(|record| record.pid)
 }
 
@@ -1149,10 +1156,13 @@ mod tests {
         std::fs::write(home.join("sessions/broken.json"), "{\"pid\":").expect("writes");
         let expected = ["live", "unstamped", "other-form"].map(|id| (id.to_string(), own));
         assert_eq!(running(home), HashMap::from(expected));
-        assert_eq!(held_elsewhere(home, "live"), Some(own));
+        let none = HashSet::new();
+        assert_eq!(held_elsewhere(home, "live", &none), Some(own));
         for id in ["reused", "dead", "from-a-key", "nowhere"] {
-            assert_eq!(held_elsewhere(home, id), None, "{id}");
+            assert_eq!(held_elsewhere(home, id, &none), None, "{id}");
         }
+        // A process passed over, such as the Claude Code the core runs, holds nothing.
+        assert_eq!(held_elsewhere(home, "live", &HashSet::from([own])), None);
     }
 
     #[test]
