@@ -1,18 +1,15 @@
-//! The recogniser the dictation child listens with: Apple's Speech framework, on the device
-//! (`dictation.rs` says how a run goes).
+//! The recogniser this program listens with: Apple's Speech framework, on the device, through
+//! the `speech` crate. Only the calls into it are here; what an update says, and how a language
+//! is written, are the core's (`dictation/child.rs`).
 
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use speech::{AuthorizationStatus, LiveRecognition, SpeechError, SpeechRecognizer};
-
-use super::{DictationEvent, DictationPermission, LAST_WORDS, Out, QUIET_ENOUGH};
-
-/// How the bridge reports an error to the live callback: as a final transcript that starts
-/// so. A recogniser writes a sentence with a capital, so what is heard does not.
-const ERROR_PREFIX: &str = "error: ";
+use swarmed_core::dictation_child::{LAST_WORDS, Out, bcp47, event_for};
+use swarmed_core::{DictationEvent, DictationPermission};
 
 /// What the child hears while it listens.
 enum Heard {
@@ -35,13 +32,6 @@ pub(super) fn languages() -> Vec<String> {
         .map(|id| bcp47(id))
         .collect();
     ids.into_iter().collect()
-}
-
-/// `id` as BCP-47 writes it, as the window and the settings take it: `en-US` for the system's
-/// `en_US`, and without what follows an `@`, such as a region the user set apart.
-fn bcp47(id: &str) -> String {
-    let id = id.split_once('@').map_or(id, |(id, _)| id);
-    id.replace('_', "-")
 }
 
 pub(super) fn listen(
@@ -164,32 +154,6 @@ fn next_heard(heard: &Receiver<Heard>, stopped: Option<Instant>) -> Option<Heard
     }
 }
 
-/// What an update says: its transcript when it changed (`said` is the last one said), or
-/// the error the bridge sent as one. `listened` is how long the run listened before it was
-/// stopped, if it was. Not stopped, an error is the recogniser failing, and said. Stopped, the
-/// error is that no speech was detected: what was heard stands, and nothing heard is said only
-/// after [`QUIET_ENOUGH`], since a run stopped sooner was a click taken back.
-fn event_for(
-    transcript: &str,
-    last: bool,
-    said: &mut String,
-    listened: Option<Duration>,
-) -> Option<DictationEvent> {
-    if let Some(reason) = transcript.strip_prefix(ERROR_PREFIX).filter(|_| last) {
-        let says = listened.is_none_or(|listened| said.is_empty() && listened >= QUIET_ENOUGH);
-        return says.then(|| DictationEvent::Failed {
-            reason: reason.to_string(),
-        });
-    }
-    if transcript == said.as_str() {
-        return None;
-    }
-    transcript.clone_into(said);
-    Some(DictationEvent::Text {
-        text: transcript.to_string(),
-    })
-}
-
 /// What to say for a run the recogniser would not start.
 fn not_started(error: SpeechError) -> DictationEvent {
     match error {
@@ -211,46 +175,6 @@ fn failed(error: &SpeechError) -> DictationEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_transcript_is_said_when_it_changes_and_an_error_when_it_matters() {
-        let mut said = String::new();
-        let (long, short) = (Some(QUIET_ENOUGH), Some(Duration::from_secs(1)));
-        let text = |text: &str| Some(DictationEvent::Text { text: text.into() });
-        assert_eq!(event_for("", false, &mut said, None), None);
-        assert_eq!(event_for("Hello", false, &mut said, None), text("Hello"));
-        assert_eq!(event_for("Hello", false, &mut said, None), None);
-        assert_eq!(
-            event_for("Hello world", true, &mut said, long),
-            text("Hello world")
-        );
-        // Stopped after words were heard: they stand, and the error goes unsaid.
-        let error = "error: No speech detected";
-        assert_eq!(event_for(error, true, &mut said, long), None);
-        // Not stopped, or stopped after a while with nothing heard: the error is said, without
-        // the bridge's prefix.
-        let failed = Some(DictationEvent::Failed {
-            reason: "No speech detected".into(),
-        });
-        assert_eq!(event_for(error, true, &mut String::new(), long), failed);
-        assert_eq!(event_for(error, true, &mut said, None), failed);
-        // Stopped at once with nothing heard: a click taken back, which just ends.
-        assert_eq!(event_for(error, true, &mut String::new(), short), None);
-        // Only a last update carries an error.
-        assert_eq!(
-            event_for("error: typed", false, &mut String::new(), None),
-            text("error: typed")
-        );
-    }
-
-    #[test]
-    fn languages_are_written_as_bcp_47() {
-        assert_eq!(bcp47("en_US"), "en-US");
-        assert_eq!(bcp47("en-US"), "en-US");
-        assert_eq!(bcp47("en_US@rg=dezzzz"), "en-US");
-        assert_eq!(bcp47("zh_Hant_TW"), "zh-Hant-TW");
-        assert_eq!(bcp47(""), "");
-    }
 
     #[test]
     fn refusals_and_an_unavailable_recogniser_are_said_as_such() {

@@ -3740,11 +3740,18 @@ dependencies = [
  "serde",
  "serde_ignored",
  "serde_json",
- "speech",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "swarmed-dictation"
+version = "0.4.27"
+dependencies = [
+ "speech",
+ "swarmed-core",
 ]
 
 [[package]]

@@ -46,7 +46,7 @@ export function VoiceInputRow({ settings }: { settings: Settings }) {
         return (
             <Row
                 label="Voice input"
-                hint="Not available here: voice input needs Swarmed's app on macOS 13 or later, where speech is recognised on the Mac itself."
+                hint="Not available here: voice input needs macOS 13 or later, in a Swarmed built with its recogniser."
             >
                 {null}
             </Row>
@@ -56,7 +56,7 @@ export function VoiceInputRow({ settings }: { settings: Settings }) {
     return (
         <Row
             label="Voice input"
-            hint={`Say what to write instead of typing it: the microphone beside Attach files, or hold ${held} in the message box. Speech is recognised on this Mac and the sound never leaves it; a language without a model here is refused, never sent away. What is heard goes into the box, and nothing is sent until you send it. Agents cannot change this.`}
+            hint={`Say what to write instead of typing it: the microphone beside Attach files, or hold ${held} in the message box. Speech is recognised on this Mac and the sound never leaves it; a language without a model here is refused, never sent away. What is heard goes into the box, and nothing is sent until you send it. Agents cannot change this. Allowing the microphone lets programs Swarmed starts, agents' commands among them, use it too, as in a terminal.`}
         >
             <span className="voice-settings" aria-busy={languages === null}>
                 <input

@@ -16,8 +16,6 @@ cask "swarmed" do
 
   # Swarmed updates itself (Settings → About), so brew leaves it to that.
   auto_updates true
-  # Voice input's recogniser, Apple's Speech framework through a Swift bridge, needs it.
-  depends_on macos: ">= :ventura"
 
   app "Swarmed.app"
   binary "#{appdir}/Swarmed.app/Contents/MacOS/swarmed"

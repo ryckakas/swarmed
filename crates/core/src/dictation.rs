@@ -1,20 +1,27 @@
 //! Dictation: what the user says into a message box, recognised on the Mac.
 //!
-//! The window asks for a run ([`Core::dictate_start`]) and the core starts the front end's own
-//! executable again, as a child, with [`DICTATE_ARG`]: the app's `main` answers that argument
-//! with [`serve_dictation`], as it answers the tool server's. The child opens the microphone,
-//! recognises what it hears with Apple's Speech framework (the `speech` crate) and prints one
-//! [`DictationEvent`] a line, as JSON: `listening`, then the whole transcript so far each time
-//! it changes. The parent reads those lines on a thread of its own and hands each to the sink
-//! the run was started with; the app sends them to the window that asked, and to no other. A
-//! line that cannot be read is passed over. A child whose output ends without its own `ended`,
-//! neither stopped nor replaced, has failed: its sink hears `failed`, with how it exited and
-//! nothing it printed, before `ended`.
+//! The window asks for a run ([`Core::dictate_start`]) and the core starts the recogniser's
+//! program, [`DICTATION_PROGRAM`], as a child. The child opens the microphone, recognises what it
+//! hears with Apple's Speech framework (the `speech` crate) and prints one [`DictationEvent`] a
+//! line, as JSON: `listening`, then the whole transcript so far each time it changes (its side
+//! of that, and the rules it hears by, are in `child.rs`). The parent reads those lines on a
+//! thread of its own and hands each to the sink the run was started with; the app sends them to
+//! the window that asked, and to no other. A line that cannot be read is passed over. A child
+//! whose output ends without its own `ended`, neither stopped nor replaced, has failed: its sink
+//! hears `failed`, with how it exited and nothing it printed, before `ended`.
 //!
 //! The listening runs in a process of its own so that what the framework does (a prompt it
 //! waits on, a crash, a hang) costs that process alone, and the microphone goes off with it.
 //! No window ever captures audio: the app refuses every webview the microphone, the camera and
 //! the screen, so that an agent's view or an MCP app cannot reach a microphone the app may use.
+//!
+//! **A program of its own, for macOS 13.** The Speech framework's Swift bridge needs macOS 13 or
+//! later; Swarmed does not. So the recogniser is a program apart (`crates/dictation`), the only
+//! one built for macOS 13 and the only one that links Swift, which the app carries beside its
+//! own executable: in `Contents/MacOS` in the bundle, in `target/<profile>` from the sources.
+//! The core links no Swift. A front end names the program beside its executable
+//! ([`Core::set_dictation_beside`]), and only on macOS 13 or later; elsewhere, or with the
+//! program missing, dictation is not available, and the window offers none.
 //!
 //! **On the device only.** A language with no model on this Mac is refused (`no_local_model`),
 //! never sent to Apple's servers: the child asks the recogniser whether it recognises on the
@@ -29,13 +36,14 @@
 //!
 //! **Asked on first use.** The permission for speech recognition is asked the first time a run
 //! starts, never as Swarmed starts; macOS asks for the microphone when the child first opens
-//! it. Whether the microphone was refused cannot be read without `unsafe` code (every way to ask
-//! is an Objective-C call the bindings mark `unsafe`), and macOS gives a refused app silence,
-//! not an error: so a refused microphone is heard as nothing. A run stopped after listening for
-//! [`QUIET_ENOUGH`] or longer and hearing nothing says the framework's error (that no speech was
-//! detected), which the window takes as a hint to look at the microphone's permission; one
-//! stopped sooner, as by a click taken back, just ends. Only a refused speech recognition is
-//! said as `refused`.
+//! it. macOS asks on behalf of the app that started the child, Swarmed, with the reasons in the
+//! app's `Info.plist`. Whether the microphone was refused cannot be read without `unsafe` code
+//! (every way to ask is an Objective-C call the bindings mark `unsafe`), and macOS gives a
+//! refused app silence, not an error: so a refused microphone is heard as nothing. A run stopped
+//! after listening for a few seconds and hearing nothing says the framework's error (that no
+//! speech was detected), which the window takes as a hint to look at the microphone's
+//! permission; one stopped sooner, as by a click taken back, just ends. Only a refused speech
+//! recognition is said as `refused`.
 //!
 //! **A run ends with the recogniser's session.** The recogniser marks its last result final, and
 //! the crate's bridge delivers nothing after that: a pause in speech is not one, as the crate
@@ -43,23 +51,22 @@
 //! until it is stopped or that session has ended, and ends then.
 //!
 //! **The microphone never outlives the run.** Stopping closes the child's stdin: it ends the
-//! audio, waits [`LAST_WORDS`] at most for the last of them, prints them and goes. One that has
-//! not gone within [`STOP_GRACE`] is killed. A Swarmed that goes closes that stdin too, however
-//! it goes, so a child that listens goes with it. One still waiting on the system's permission
-//! prompt watches nothing yet: it goes once the prompt is answered or the 30 seconds the crate
-//! waits for it are up, at the latest as it finds nobody reading what it prints. The app stops a
-//! run when the window it listens for goes or is put away ([`Core::dictate_stop_for`]). One run at a time in a process: a new one
-//! ends the one before, whose sink hears `ended` at once and nothing after, so a window never
-//! takes the end of an old run for the end of its new one. Every run's sink hears `ended`
-//! exactly once, last.
+//! audio, waits [`child::LAST_WORDS`] at most for the last of them, prints them and goes. One
+//! that has not gone within [`STOP_GRACE`] is killed. A Swarmed that goes closes that stdin too,
+//! however it goes, so a child that listens goes with it. One still waiting on the system's
+//! permission prompt watches nothing yet: it goes once the prompt is answered or the 30 seconds
+//! the crate waits for it are up, at the latest as it finds nobody reading what it prints. The
+//! app stops a run when the window it listens for goes or is put away
+//! ([`Core::dictate_stop_for`]). One run at a time in a process: a new one ends the one before,
+//! whose sink hears `ended` at once and nothing after, so a window never takes the end of an old
+//! run for the end of its new one. Every run's sink hears `ended` exactly once, last.
 //!
 //! **No command.** There is no `swarmed dictate`: what dictation makes is draft text in a
-//! message box, which only a window has. The recogniser is behind the `dictation` feature,
-//! which only the app turns on, so the `swarmed` command, and `cargo install swarmed`, builds
-//! no Swift; a front end built without it is told `unavailable`.
+//! message box, which only a window has. The `swarmed` command, and `cargo install swarmed`,
+//! builds no Swift.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -68,39 +75,28 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Core, lock};
 
-/// The argument that makes a front end's executable the dictation child ([`serve_dictation`]).
-pub const DICTATE_ARG: &str = "dictate";
+pub mod child;
 
-/// Asks the child for the languages with a model on this Mac, instead of listening.
-const LANGUAGES_ARG: &str = "--languages";
+use child::{LANGUAGE_ARG, LANGUAGES_ARG};
 
-/// Names the language the child listens for; without it, the system's.
-const LANGUAGE_ARG: &str = "--language";
+/// The recogniser's program, which a front end carries beside its own executable.
+pub const DICTATION_PROGRAM: &str = "swarmed-dictation";
+
+/// The oldest macOS the recogniser's program runs on, as its `build.rs` builds it.
+#[cfg(target_os = "macos")]
+const OLDEST_MACOS: isize = 13;
 
 /// How long a stopped child has to go by itself before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
-/// How long the child waits for the last words once the audio has ended: less than
-/// [`STOP_GRACE`], so that it goes by itself.
-#[cfg_attr(
-    not(all(target_os = "macos", feature = "dictation")),
-    allow(dead_code, reason = "only the recogniser waits for last words")
-)]
-const LAST_WORDS: Duration = Duration::from_secs(2);
+// A stopped child gives up on the last words before the parent gives up on it.
+const _: () = assert!(child::LAST_WORDS.as_millis() < STOP_GRACE.as_millis());
 
 /// How often a stopped child is looked at until it has gone.
 const LOOK_EVERY: Duration = Duration::from_millis(25);
 
 /// How long the child may take to list the languages before it is killed and none are listed.
 const LISTING_WAIT: Duration = Duration::from_secs(5);
-
-/// How long a run has to listen, hearing nothing, before a stop says so: one stopped sooner was
-/// more likely started by mistake than spoken into without a microphone.
-#[cfg_attr(
-    not(all(target_os = "macos", feature = "dictation")),
-    allow(dead_code, reason = "only the recogniser hears nothing")
-)]
-const QUIET_ENOUGH: Duration = Duration::from_secs(4);
 
 /// What a child that went without saying it had ended failed with, before how it exited.
 const CHILD_WENT: &str = "Dictation stopped unexpectedly";
@@ -129,8 +125,8 @@ pub enum DictationEvent {
         /// not known.
         language: String,
     },
-    /// Dictation is not offered here: not on a Mac, built without it, turned off in the
-    /// settings, or the system's recogniser is unavailable.
+    /// Dictation is not offered here: not on macOS 13 or later, without the recogniser's
+    /// program, turned off in the settings, or the system's recogniser is unavailable.
     Unavailable,
     /// The run failed.
     Failed {
@@ -157,7 +153,7 @@ pub type DictationSink = Box<dyn FnMut(DictationEvent) + Send>;
 /// Dictation as this process runs it: the program that listens, and the run going, if any.
 #[derive(Debug)]
 pub(crate) struct Dictation {
-    /// The front end's executable, which listens when started with [`DICTATE_ARG`].
+    /// The recogniser's program, which listens when started.
     program: Option<PathBuf>,
     /// The run going, until it has ended or was stopped.
     run: Arc<Mutex<Option<Running>>>,
@@ -303,31 +299,64 @@ fn hand_on(stdout: ChildStdout, told: &Told) -> bool {
     false
 }
 
+/// Whether this Mac runs the recogniser's program: macOS 13 or later.
+#[cfg(target_os = "macos")]
+fn recognises_here() -> bool {
+    use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
+    let oldest = NSOperatingSystemVersion {
+        majorVersion: OLDEST_MACOS,
+        minorVersion: 0,
+        patchVersion: 0,
+    };
+    NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(oldest)
+}
+
+/// Nothing but a Mac runs the recogniser.
+#[cfg(not(target_os = "macos"))]
+fn recognises_here() -> bool {
+    false
+}
+
 impl Core {
-    /// Lets the window dictate, through `executable` started with [`DICTATE_ARG`]. A front end
-    /// passes its own executable, which answers to that argument by calling
-    /// [`serve_dictation`]. The command line never does: dictation makes draft text, which only
-    /// a window has.
-    pub fn set_dictation_program(&mut self, executable: PathBuf) {
-        self.dictation.program = Some(executable);
+    /// Lets the window dictate through the recogniser's program beside `executable`, the front
+    /// end's own, on macOS 13 or later; elsewhere dictation stays unavailable. The command line
+    /// never does: dictation makes draft text, which only a window has.
+    pub fn set_dictation_beside(&mut self, executable: &Path) {
+        if !recognises_here() {
+            return;
+        }
+        if let Some(folder) = executable.parent() {
+            self.dictation.program = Some(folder.join(DICTATION_PROGRAM));
+        }
     }
 
-    /// Whether this front end can dictate: built with the recogniser, on a Mac, with a program
-    /// to listen through. Starts nothing; the settings may still turn it off.
+    /// Lets the window dictate through `program`, which speaks as the recogniser's program does
+    /// (`child.rs`), whatever the system: whether it can run here is the caller's to know.
+    pub fn set_dictation_program(&mut self, program: PathBuf) {
+        self.dictation.program = Some(program);
+    }
+
+    /// Whether this front end can dictate: it named a program to listen through, which is
+    /// there. Starts nothing; the settings may still turn it off.
     #[must_use]
     pub fn dictation_available(&self) -> bool {
-        cfg!(all(target_os = "macos", feature = "dictation")) && self.dictation.program.is_some()
+        self.listener().is_some()
+    }
+
+    /// The program to listen through, if one was named and is there.
+    fn listener(&self) -> Option<&Path> {
+        self.dictation.program.as_deref().filter(|at| at.is_file())
     }
 
     /// The languages dictation can listen for on this Mac, as BCP-47 ids: those with a model on
     /// the device. None where dictation is not available, or the list cannot be read within a
     /// few seconds, after which the child is killed.
     pub fn dictation_languages(&self) -> crate::Result<Vec<String>> {
-        let Some(program) = &self.dictation.program else {
+        let Some(program) = self.listener() else {
             return Ok(Vec::new());
         };
         let mut child = Command::new(program)
-            .args([DICTATE_ARG, LANGUAGES_ARG])
+            .arg(LANGUAGES_ARG)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -417,17 +446,12 @@ impl Core {
 
     /// The child that listens, started, and its stdout; else what to tell the sink instead.
     fn dictation_child(&self) -> Result<(Child, ChildStdout), DictationEvent> {
-        let program = self
-            .dictation
-            .program
-            .as_ref()
-            .ok_or(DictationEvent::Unavailable)?;
+        let program = self.listener().ok_or(DictationEvent::Unavailable)?;
         let settings = self.settings().map_err(|error| failed(&error))?;
         if !settings.voice_input {
             return Err(DictationEvent::Unavailable);
         }
         let mut command = Command::new(program);
-        command.arg(DICTATE_ARG);
         // One argument each, never through a shell: the value is the user's own text.
         if !settings.voice_language.is_empty() {
             command.args([LANGUAGE_ARG, &settings.voice_language]);
@@ -454,96 +478,8 @@ fn failed(error: &dyn std::fmt::Display) -> DictationEvent {
     }
 }
 
-/// What the child was asked for.
-#[derive(Debug, PartialEq, Eq)]
-enum Asked {
-    /// The languages with a model on this Mac.
-    Languages,
-    /// A run, in this language or the system's.
-    Listen(Option<String>),
-}
-
-/// What the arguments after [`DICTATE_ARG`] ask for. One the child does not know is passed over.
-fn asked(args: impl IntoIterator<Item = String>) -> Asked {
-    let mut args = args.into_iter();
-    let mut language = None;
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            LANGUAGES_ARG => return Asked::Languages,
-            LANGUAGE_ARG => language = args.next().filter(|id| !id.is_empty()),
-            _ => {}
-        }
-    }
-    Asked::Listen(language)
-}
-
-/// What the child prints: one JSON value a line, each flushed at once, for the parent reads
-/// them as they come.
-struct Out<W: Write>(W);
-
-impl<W: Write> Out<W> {
-    fn say(&mut self, event: &DictationEvent) -> io::Result<()> {
-        self.line(&serde_json::to_string(event)?)
-    }
-
-    fn line(&mut self, line: &str) -> io::Result<()> {
-        writeln!(self.0, "{line}")?;
-        self.0.flush()
-    }
-}
-
-/// Serves one dictation run, or the languages there are, as the dictation child.
-///
-/// A front end's executable becomes that child with [`DICTATE_ARG`]: `args` are the arguments
-/// after it, `input` is closed to stop the run, and `output` takes one JSON line for each
-/// event, `ended` last. Without `--languages` it listens, in the language `--language` names or
-/// the system's, until `input` closes. With it, it prints a JSON array of the languages with a
-/// model on this Mac. Built without the recogniser, or off a Mac, it says `unavailable` and
-/// lists none.
-pub fn serve_dictation(
-    args: impl IntoIterator<Item = String>,
-    input: impl Read + Send + 'static,
-    output: impl Write,
-) -> io::Result<()> {
-    let mut out = Out(output);
-    match asked(args) {
-        Asked::Languages => out.line(&serde_json::to_string(&heard::languages())?),
-        Asked::Listen(language) => {
-            heard::listen(language.as_deref(), input, &mut out)?;
-            out.say(&DictationEvent::Ended)
-        }
-    }
-}
-
-/// Where nothing can be recognised: off a Mac, or built without the recogniser.
-#[cfg(not(all(target_os = "macos", feature = "dictation")))]
-mod heard {
-    use std::io::{self, Read, Write};
-
-    use super::{DictationEvent, Out};
-
-    pub(super) fn languages() -> Vec<String> {
-        Vec::new()
-    }
-
-    pub(super) fn listen(
-        _language: Option<&str>,
-        input: impl Read,
-        out: &mut Out<impl Write>,
-    ) -> io::Result<()> {
-        // Nothing listens, so there is nothing to stop.
-        drop(input);
-        out.say(&DictationEvent::Unavailable)
-    }
-}
-
-/// The recogniser: Apple's Speech framework, on the device.
-#[cfg(all(target_os = "macos", feature = "dictation"))]
-mod heard;
-
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::sync::mpsc::{self, Receiver};
 
     use super::*;
@@ -656,36 +592,6 @@ mod tests {
             let read: DictationEvent = serde_json::from_str(json).expect("reads");
             assert_eq!(read, event);
         }
-    }
-
-    #[test]
-    fn the_child_is_asked_for_languages_or_a_run_in_a_language() {
-        let args = |args: &[&str]| asked(args.iter().map(ToString::to_string));
-        assert_eq!(args(&[]), Asked::Listen(None));
-        assert_eq!(args(&["--languages"]), Asked::Languages);
-        let swedish = Asked::Listen(Some("sv-SE".into()));
-        assert_eq!(args(&["--language", "sv-SE"]), swedish);
-        assert_eq!(args(&["--newer", "--language", "sv-SE"]), swedish);
-        assert_eq!(args(&["--language", ""]), Asked::Listen(None));
-        assert_eq!(args(&["--language"]), Asked::Listen(None));
-    }
-
-    /// Built without the recogniser, the child lists no language and hears nothing. With it,
-    /// this would ask the system for permission, which no test may.
-    #[cfg(not(all(target_os = "macos", feature = "dictation")))]
-    #[test]
-    fn a_child_built_without_the_recogniser_says_it_is_unavailable() {
-        let mut printed = Vec::new();
-        let languages = ["--languages".to_string()];
-        serve_dictation(languages, io::empty(), &mut printed).expect("serves");
-        assert_eq!(String::from_utf8_lossy(&printed), "[]\n");
-
-        let mut printed = Vec::new();
-        serve_dictation(Vec::new(), io::empty(), &mut printed).expect("serves");
-        assert_eq!(
-            String::from_utf8_lossy(&printed),
-            "{\"kind\":\"unavailable\"}\n{\"kind\":\"ended\"}\n"
-        );
     }
 
     #[test]
@@ -855,6 +761,17 @@ mod tests {
             Vec::<String>::new()
         );
 
+        // Named, but not there, as in a build that left the program out: nothing is started.
+        core.set_dictation_program(dir.path().join("missing"));
+        assert!(!core.dictation_available());
+        assert_eq!(
+            core.dictation_languages().expect("lists"),
+            Vec::<String>::new()
+        );
+        let (sink_missing, heard) = sink();
+        core.dictate_start(WINDOW, sink_missing);
+        assert_eq!(until_ended(&heard), unavailable);
+
         // The program would listen, but the user turned voice input off: it is not started.
         stand_in(&mut core, dir.path(), &printed(r#"{"kind":"listening"}"#));
         let off = Settings {
@@ -865,10 +782,29 @@ mod tests {
         let (sink_two, heard) = sink();
         core.dictate_start(WINDOW, sink_two);
         assert_eq!(until_ended(&heard), unavailable);
-        assert_eq!(
-            core.dictation_available(),
-            cfg!(all(target_os = "macos", feature = "dictation"))
-        );
+        // Voice input off still leaves dictation available: the settings say whether to offer it.
+        assert!(core.dictation_available());
+    }
+
+    #[test]
+    fn the_program_beside_the_front_end_is_named_only_on_a_mac_that_runs_it() {
+        let (dir, mut core) = core();
+        core.set_dictation_beside(&dir.path().join("swarmed-app"));
+        let beside = dir.path().join(DICTATION_PROGRAM);
+        let named = recognises_here().then(|| beside.clone());
+        assert_eq!(core.dictation.program, named);
+        // Not built yet: not available, wherever it is.
+        assert!(!core.dictation_available());
+
+        std::fs::write(&beside, "").expect("written");
+        assert_eq!(core.dictation_available(), recognises_here());
+    }
+
+    /// Off a Mac nothing recognises; on one, the version decides, which no test can choose.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn nothing_but_a_mac_recognises() {
+        assert!(!recognises_here());
     }
 
     #[test]
@@ -878,8 +814,9 @@ mod tests {
         stand_in(&mut core, dir.path(), echoed);
         let (sink_one, heard) = sink();
         core.dictate_start(WINDOW, sink_one);
+        // Without a language named, it is given no argument at all.
         let events = until_ended(&heard);
-        assert_eq!(events, [text("dictate"), DictationEvent::Ended]);
+        assert_eq!(events, [text(""), DictationEvent::Ended]);
 
         let swedish = Settings {
             voice_language: " sv-SE ".into(),
@@ -889,14 +826,14 @@ mod tests {
         let (sink_two, heard) = sink();
         core.dictate_start(WINDOW, sink_two);
         let events = until_ended(&heard);
-        let said = text("dictate --language sv-SE");
+        let said = text("--language sv-SE");
         assert_eq!(events, [said, DictationEvent::Ended]);
     }
 
     #[test]
     fn the_languages_are_the_ones_the_child_lists() {
         let (dir, mut core) = core();
-        let listing = r#"[ "$*" = "dictate --languages" ] && echo '["en-US","sv-SE"]'"#;
+        let listing = r#"[ "$*" = "--languages" ] && echo '["en-US","sv-SE"]'"#;
         stand_in(&mut core, dir.path(), listing);
         let languages = core.dictation_languages().expect("lists");
         assert_eq!(languages, ["en-US", "sv-SE"]);

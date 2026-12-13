@@ -12,10 +12,10 @@
         "format": "biome check --write",
         "complexity": "bonsai-lint ui/src",
         "test": "vitest run",
-        "app": "tauri dev",
-        "app:build": "tauri build --bundles app",
-        "app:install": "tauri build --bundles app && ditto target/release/bundle/macos/Swarmed.app /Applications/Swarmed.app",
-        "app:dmg": "tauri build --bundles dmg"
+        "app": "cargo build -p swarmed-dictation && tauri dev",
+        "app:build": "scripts/app-bundle.sh --bundles app",
+        "app:install": "scripts/app-bundle.sh --bundles app && ditto target/release/bundle/macos/Swarmed.app /Applications/Swarmed.app",
+        "app:dmg": "scripts/app-bundle.sh --bundles dmg"
     },
     "dependencies": {
         "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.0",

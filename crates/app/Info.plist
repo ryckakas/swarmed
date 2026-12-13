@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Merged into the bundle's Info.plist, and embedded in a development build. macOS shows these
-     when it first asks for the microphone and for speech recognition (`dictation.rs`). -->
+     when it first asks for the microphone and for speech recognition (`dictation.rs`). It asks
+     for the recogniser's program, swarmed-dictation, which the app starts from Contents/MacOS:
+     on the app's behalf, with the app's name and these reasons. -->
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>

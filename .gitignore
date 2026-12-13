@@ -7,5 +7,6 @@ dist
 # Tauri's generated schemas
 /crates/app/gen
 
-# The swarmed command, copied in by scripts/build-release.sh for the app to carry.
+# The programs the app carries, the swarmed command and voice input's recogniser, copied in by
+# scripts/build-release.sh and scripts/app-bundle.sh.
 /crates/app/binaries/

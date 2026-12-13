@@ -998,7 +998,9 @@ A key Swarmed does not know stays in `settings.toml` when the settings are saved
 
 What you say into a message box is recognised on your Mac, by Apple's Speech framework, and goes
 into the box as text you can edit; nothing is sent until you send it. It needs macOS 13 (Ventura)
-or later, which Swarmed as a whole now does.
+or later: on an older macOS, Swarmed runs as ever and offers no voice input, and Settings says
+why. It listens through a small program of its own inside Swarmed.app, `swarmed-dictation`,
+the one part of Swarmed built for macOS 13.
 
 - **On the device.** The audio never leaves the Mac: it is never recorded, written, logged or
   given to an agent, and only the text you send is. A language with no model on the Mac is
@@ -1015,11 +1017,16 @@ or later, which Swarmed as a whole now does.
   signature: it may ask again after an update.
 - **From the sources.** Swarmed started with `pnpm app` from a terminal is that terminal's
   child to macOS, which asks for the terminal, not for Swarmed.
-- **Nothing else listens.** The microphone, the camera and the screen are refused to every web
+- **No web page listens.** The microphone, the camera and the screen are refused to every web
   page Swarmed shows, the agents' views and MCP apps among them: voice input listens in a
-  process of Swarmed's own. The microphone goes off when you let go of the keys or click the
+  program of Swarmed's own. The microphone goes off when you let go of the keys or click the
   button again, when the window loses focus while you hold the keys, when the window goes or is
   put away, when you send, and when Swarmed quits.
+- **What Swarmed starts can listen too.** Allowing voice input gives Swarmed the microphone
+  permission, and macOS lets every program Swarmed starts use it, agents and the commands they
+  run among them, as it does for a terminal. The orange dot in the menu bar shows whenever any
+  of them records. Turning the microphone off for Swarmed under System Settings › Privacy &
+  Security › Microphone takes it back, and voice input with it.
 
 ### Role defaults
 
