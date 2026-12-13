@@ -538,6 +538,48 @@ The conversation shows Swarmed's own line instead, from counts alone, such as `S
 forking, handing off, rewinding and search carry nothing GitHub wrote. A message sent so wakes no snoozed session. Agents cannot turn it on or raise how often
 it may send through `configure`, not even as a proposal.
 
+## Taking in a conversation started outside Swarmed
+
+Work begun with `claude` or Codex in a terminal carries on as a session, without retelling it.
+**Conversations from a terminal**, the terminal icon that shows on a repository's row in the
+sidebar while the pointer is on it, lists the conversations started outside Swarmed in the
+worktrees of the repository's tasks, the one changed last first: each by its agent, its title or
+first message, its task, when it last changed and how many messages it holds. **Take in** makes
+one a session in the task it ran in. The session shows the whole earlier conversation (what you
+typed, marked as typed outside Swarmed, the replies, thinking, tool calls and their results),
+then a line where it was taken in, and your next message carries it on: Claude Code resumes it
+with `--resume`, any other agent with `session/resume` or `session/load`. From the command line,
+`swarmed session outside <project>` lists them and
+`swarmed session take-in <project> <agent> <id> [--task <task>]` takes one in.
+
+| Agent | What is read |
+| --- | --- |
+| Claude Code | Its transcripts, one file per conversation in `~/.claude/projects/`. Only the main chain: a branch a rewind left behind, sub-agents' side chains and Claude Code's own lines (command output, interruption markers, task notifications) are left out. |
+| Any other agent | The conversations it lists with `session/list`, where it offers that; one that does not lists none. Taken in, the earlier conversation is what the agent replays as it loads it with `session/load`: it is started for that alone, in the task's worktree, in plan mode and with no MCP servers, and stopped once it has. An agent that cannot load a conversation cannot have one taken in. |
+
+- **Only `~/.claude`.** Claude Code's transcripts are read from there alone, never from a folder
+  `CLAUDE_CONFIG_DIR` names: Swarmed removes Claude Code's own variables from the Claude Code it
+  starts, which could not resume a conversation kept elsewhere.
+- **Only the tasks' worktrees.** A conversation run in the repository's own checkout made its
+  changes outside any task, and is not listed. A chat has none.
+- **Held ones are left out.** A conversation a session holds or held, a closed one's included, is
+  neither listed nor taken in: one conversation goes on in one session.
+- **Nothing is written into the agent's files**, and the transcript is not copied: the agent goes
+  on with its own record of the conversation.
+- **Driven once.** Two agents on one conversation would each go on from where they think it
+  stands. Claude Code keeps a record of each conversation it has open: while one in a terminal
+  holds it, the list says so, a take-in is refused, and so is every start of a session that took
+  one in, until you close it there. Other agents keep no such record and Swarmed cannot tell, so
+  the list and `take-in` say to close it in the terminal first.
+- **Earlier costs are counted apart.** What the earlier turns cost is not known: they count as
+  unpriced, never as free (see [What a turn costs](#what-a-turn-costs)). Claude Code and an agent
+  that says the conversation's running total carry it on across a resume, so the total it stood at
+  when taken in is where the session's costs start, and what was spent in the terminal is not
+  counted again.
+
+An agent that could not list its conversations, or took longer than a minute, is named under the
+list, and the others are listed all the same.
+
 ## Taking a session back to before a message
 
 **Edit from here**, the arrow turning back that shows over a message you sent while the pointer is

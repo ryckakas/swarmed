@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Take in a conversation started in a terminal.** **Conversations from a terminal**, a button
+  on a repository's row, lists the conversations you began with Claude Code or another agent in
+  its tasks' worktrees, and takes the one you pick in as a session: it shows the whole earlier
+  conversation and carries it on with your next message. Nothing is written into the agent's
+  files, and a Claude Code conversation still open in a terminal is refused until you close it
+  there. `swarmed session outside` lists them and `swarmed session take-in` takes one in.
+
 ### Fixed
 
 - **A conversation at its bottom follows a turn's end and what comes after it.** As a reply

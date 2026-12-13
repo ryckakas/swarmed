@@ -2768,6 +2768,62 @@ fn the_ui_can_start_a_chat_and_carry_it_on_in_a_repository() {
 }
 
 #[test]
+fn the_ui_can_list_a_conversation_started_in_a_terminal_and_take_it_in() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let repository = json!({ "project": "demo" });
+    // No task, so no worktree a conversation could have run in.
+    let nothing = json!({ "sessions": [], "problems": [] });
+    assert_eq!(app.ok("outside_sessions", repository.clone()), nothing);
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    let made = app.ok("task_new", task);
+    let worktree = made["worktree_path"].as_str().expect("a path");
+
+    // Claude Code's transcript of a conversation run in the task's worktree, in its folder for
+    // that path, under the home beside its config file.
+    let id = "8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071";
+    let recorded =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/claude/compacted.jsonl");
+    let text = std::fs::read_to_string(recorded).expect("reads the fixture");
+    let text = text.replace("/Users/someone/swarmed/demo/task-a", worktree);
+    let named: String = worktree
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let home = app.repo.parent().expect("a folder");
+    let folder = home.join(".claude/projects").join(named);
+    std::fs::create_dir_all(&folder).expect("makes the folder");
+    std::fs::write(folder.join(format!("{id}.jsonl")), text).expect("writes the transcript");
+
+    let listed = app.ok("outside_sessions", repository.clone());
+    assert_eq!(listed["problems"], json!([]));
+    let found = &listed["sessions"][0];
+    assert_eq!(
+        (&found["agent"], &found["id"], &found["task"]),
+        (&json!("claude"), &json!(id), &json!("one"))
+    );
+    assert_eq!(found["first_message"], "Write the release notes");
+    assert_eq!(found["messages"], 4);
+    assert_eq!(found["open_elsewhere"], false);
+
+    let take_in = json!({ "project": "demo", "agent": "claude", "id": id, "task": "one" });
+    let session = app.ok("session_take_in", take_in.clone());
+    assert_eq!(session["agent_session_id"], id);
+    assert_eq!(session["title"], "Write the release notes");
+    let events = app.ok("session_events", json!({ "id": session["id"] }));
+    let last = events.as_array().and_then(|events| events.last());
+    assert_eq!(last.map(|event| &event["type"]), Some(&json!("taken_in")));
+
+    // Held now: no longer listed, and a second take-in is refused in words the UI can show.
+    assert_eq!(app.ok("outside_sessions", repository), nothing);
+    let refused = app
+        .invoke("session_take_in", take_in)
+        .expect_err("held already");
+    let holds = format!("session {} holds this conversation already", session["id"]);
+    assert!(refused.to_string().contains(&holds), "{refused}");
+}
+
+#[test]
 fn the_ui_can_list_closed_sessions_and_reopen_one() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));

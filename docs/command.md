@@ -161,6 +161,23 @@ swarmed task new shop monads                          # when it turns into work
 swarmed session fork 14 --into shop monads            # the whole conversation, in that task
 ```
 
+Work begun in a terminal carries on as a session. `session outside` lists the conversations
+started outside Swarmed in a repository's task worktrees that no session holds, the one changed
+last first, a line each: the agent, its id for the conversation, the task, when it last changed,
+how many messages it shows, whether it is open in a terminal now (`open`, `closed`, or `?` where
+the agent cannot tell) and its title or first message, with `-` for what the agent does not
+tell. An agent that could not list its conversations is said on stderr. `session take-in` takes
+one in as a session of the task it ran in, and prints its id and title as `session fork` does;
+for an agent other than Claude Code it says on stderr to close the conversation in the terminal
+first, since Swarmed cannot tell. See
+[Taking in a conversation](coding-agents.md#taking-in-a-conversation-started-outside-swarmed).
+
+```sh
+swarmed session outside shop                          # conversations from a terminal in its tasks
+swarmed session take-in shop claude 8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071   # one as a session
+swarmed session take-in shop codex 019a2b7c --task fix-login   # naming the task it ran in
+```
+
 `swarmed cleanup` lists tasks put away, what removed tasks left behind, and the snapshots, one
 to a line: its kind, size, key, task and why it is there. The size is `-` for what is not on
 disk, such as a branch, and `?` for a folder that could not be measured in time. `swarmed
