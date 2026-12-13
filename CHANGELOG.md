@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.29] - 2026-12-13
+
 ### Added
 
 - **Memories: read what Claude Code remembers of a repository.** A Memories button under the
@@ -1909,7 +1911,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.28...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.29...HEAD
+[0.4.29]: https://github.com/ryckakas/swarmed/compare/v0.4.28...v0.4.29
 [0.4.28]: https://github.com/ryckakas/swarmed/compare/v0.4.27...v0.4.28
 [0.4.27]: https://github.com/ryckakas/swarmed/compare/v0.4.26...v0.4.27
 [0.4.26]: https://github.com/ryckakas/swarmed/compare/v0.4.25...v0.4.26
