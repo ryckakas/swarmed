@@ -577,6 +577,12 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE tasks ADD COLUMN pull_fixes TEXT;
 ",
+    // Where Claude Code keeps what it remembers of a repository (`memories.rs`), as it last
+    // said on its `/memory` screen. None until it said, and always for the chats, whose memory
+    // is never read; an older Swarmed does not know of it and leaves it as it is.
+    "
+    ALTER TABLE projects ADD COLUMN memory_folder TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

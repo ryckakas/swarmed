@@ -25,6 +25,7 @@ import {
     TEXT_RANGE,
 } from "./hotkeysNow";
 import { issuesRepository } from "./issues";
+import { memoriesRepository } from "./memories";
 import { type ShortcutRequest, shortcutRequest } from "./pending";
 import { promptBox } from "./promptBox";
 import { draftKey } from "./reviewing";
@@ -244,6 +245,12 @@ function pullsOf(): string | null {
     return issuesRepository(projects, selectedSessionId, reviewing?.project ?? draftProject);
 }
 
+/** The repository whose Claude Code memories ⌘⇧K shows: the open session's, if it has any. */
+function memoriesOf(): string | null {
+    const { projects, selectedSessionId } = useStore.getState();
+    return memoriesRepository(projects, selectedSessionId);
+}
+
 /**
  * Whether holding the key to talk would listen now: voice input on this Mac and turned on, and
  * a message box on screen for the words (`promptBox`).
@@ -289,6 +296,7 @@ function readings(): Readings {
         row: rowInHandNow,
         issuesOf,
         pullsOf,
+        memoriesOf,
         toAllow: () => requests().allow !== null,
         toDeny: () => requests().deny !== null,
         guide: guideAt,
@@ -385,6 +393,12 @@ const ACTIONS: Partial<Record<HotkeyId, (read: Readings) => void>> = {
         const project = read.now.pullsOf;
         if (project !== null) {
             useStore.getState().showReviews(project);
+        }
+    },
+    memories: (read) => {
+        const project = read.now.memoriesOf;
+        if (project !== null) {
+            useStore.getState().showMemories(project);
         }
     },
     "guide-next": () => stepGuideShown(1),

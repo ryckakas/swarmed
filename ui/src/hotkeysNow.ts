@@ -54,6 +54,11 @@ export interface HotkeysNow {
     issuesOf: string | null;
     /** The repository whose pull requests ⌘⇧U shows; `null` for none. */
     pullsOf: string | null;
+    /**
+     * The repository whose Claude Code memories ⌘⇧K shows: the open session's, while its agent
+     * is Claude Code and it is in a repository; `null` otherwise.
+     */
+    memoriesOf: string | null;
     /** Whether the open session has a request ⌘↩ would allow. */
     toAllow: boolean;
     /** Whether the open session has a request ⌘⌫ would deny. */
@@ -100,6 +105,7 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
     const row = readOnce(reads.row);
     const issuesOf = readOnce(reads.issuesOf);
     const pullsOf = readOnce(reads.pullsOf);
+    const memoriesOf = readOnce(reads.memoriesOf);
     const toAllow = readOnce(reads.toAllow);
     const toDeny = readOnce(reads.toDeny);
     const guide = readOnce(reads.guide);
@@ -141,6 +147,9 @@ export function hotkeysRead(reads: HotkeysReads): HotkeysNow {
         },
         get pullsOf() {
             return pullsOf();
+        },
+        get memoriesOf() {
+            return memoriesOf();
         },
         get toAllow() {
             return toAllow();
@@ -194,6 +203,7 @@ const GUARDS: Partial<Record<HotkeyId, (now: HotkeysNow) => boolean>> = {
     "open-note": sessionOpen,
     issues: (now) => now.issuesOf !== null,
     pulls: (now) => now.pullsOf !== null,
+    memories: (now) => now.memoriesOf !== null,
     // A guide stops at its ends.
     "guide-next": (now) => now.guide !== null && now.guide.at < now.guide.count - 1,
     "guide-back": (now) => now.guide !== null && now.guide.at > 0,

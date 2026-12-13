@@ -311,7 +311,7 @@ impl Script {
                 return Next::Continue;
             }
             AgentCommand::Show(kind) => {
-                self.emit(screen(kind));
+                self.show(kind);
                 return Next::Continue;
             }
             AgentCommand::AskUsage => {
@@ -618,6 +618,19 @@ impl Script {
         });
         self.text("Here is the chart.");
         self.end_answered();
+    }
+
+    /// Shows the screen `kind`. As Claude Code's `/memory` names its auto-memory folder, the
+    /// scripted one names a folder in the session's own, ahead of the screen as it is read from
+    /// Claude Code's answer.
+    fn show(&mut self, kind: ScreenKind) {
+        if kind == ScreenKind::Memory {
+            let folder = self.spec.cwd.join(".fake-memory");
+            self.emit(AgentEvent::MemoryFolder {
+                path: folder.to_string_lossy().into_owned(),
+            });
+        }
+        self.emit(screen(kind));
     }
 
     /// Takes a screenshot as a browser's tool does: a line of text and the image, in base64.

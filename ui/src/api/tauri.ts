@@ -43,6 +43,7 @@ import type {
     IssueDetail,
     IssueList,
     McpServerView,
+    Memories,
     MergeReport,
     MergeRules,
     PickedElement,
@@ -261,6 +262,9 @@ export const tauriApi: Api = {
     projectIssue: (project, issue) =>
         invoke<IssueDetail>("project_issue", { project, number: issue }),
     taskIssue: (project, name) => invoke<Issue | null>("task_issue", { project, name }),
+    memories: (project) => invoke<Memories>("memories", { project }),
+    memory: (project, file) => invoke<string>("memory", { project, file }),
+    memoryOpen: (project, file) => invoke<void>("memory_open", { project, file }),
     projectReviewList: (project, kind) =>
         invoke<ReviewList>("project_review_list", { project, kind }),
     projectReviewPull: (project, number) =>

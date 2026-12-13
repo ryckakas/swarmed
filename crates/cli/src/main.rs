@@ -140,6 +140,13 @@ enum Command {
         #[arg(long)]
         set: bool,
     },
+    /// List what Claude Code remembers of a repository, MEMORY.md first, or print one memory.
+    /// Only read: a memory is changed in your editor.
+    Memories {
+        project: String,
+        /// A memory's file name, such as `MEMORY.md`, to print it whole.
+        file: Option<String>,
+    },
     /// Manage actions: buttons of your own that send a prompt or run a command.
     #[command(subcommand)]
     Action(ActionCommand),
@@ -650,6 +657,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::BranchPrefix { prefix } => branch_prefix(core, prefix),
         Command::Key(command) => key(core, command),
         Command::Note { project, task, set } => note(core, &project, task.as_deref(), set),
+        Command::Memories { project, file } => memories(core, &project, file.as_deref()),
         Command::Environment {
             project,
             default,
@@ -875,6 +883,30 @@ fn note(core: &Core, project: &str, task: Option<&str>, set: bool) -> Result<()>
         return Ok(core.set_note(project, task, &text)?);
     }
     say(core.note(project, task)?.trim_end());
+    Ok(())
+}
+
+/// The folder Claude Code keeps a repository's memories in, on the side, then one line per
+/// memory: its file, its name and what it is about. With `file`, that memory whole. What an
+/// agent wrote is printed without the control characters that would make the terminal do
+/// something.
+fn memories(core: &Core, project: &str, file: Option<&str>) -> Result<()> {
+    if let Some(file) = file {
+        say(&printable(core.memory(project, file)?.trim_end()));
+        return Ok(());
+    }
+    let memories = core.memories(project)?;
+    let guessed = if memories.guessed {
+        " (guessed: run /memory once in a Claude Code session of the repository)"
+    } else {
+        ""
+    };
+    let folder = memories.folder.display();
+    aside(&printable(&format!("{folder}{guessed}")));
+    for memory in &memories.memories {
+        let line = format!("{}\t{}\t{}", memory.file, memory.name, memory.description);
+        say(&printable(&line));
+    }
     Ok(())
 }
 

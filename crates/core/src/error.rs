@@ -377,6 +377,10 @@ pub enum Error {
     /// A skill could not be saved or found. Says why.
     #[error("{0}")]
     Skill(String),
+    /// A file asked for as one of a repository's memories that is not one: not a Markdown
+    /// file right in its memory folder, a link, or not there (`memories.rs`).
+    #[error("`{0}` is not one of the repository's memories")]
+    NoMemory(String),
     /// A snapshot could not be taken or put into a worktree. Says why.
     #[error("{0}")]
     Snapshot(String),

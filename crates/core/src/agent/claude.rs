@@ -797,7 +797,8 @@ fn usage_request() -> Value {
 /// What Claude Code answered to one of Swarmed's own requests: the state of the context
 /// window, the settings in use, the account's usage, or a screen. The `/usage` screen carries
 /// the account's usage too, which is read from it as well, so that what the user last saw
-/// is what the context card shows.
+/// is what the context card shows. The `/memory` screen names the auto-memory folder, which
+/// comes before the screen, so that it is kept by the time the screen is shown.
 fn parse_answer(message: &Value) -> Vec<AgentEvent> {
     let known = parse_context(message)
         .or_else(|| parse_applied(message))
@@ -812,14 +813,42 @@ fn parse_answer(message: &Value) -> Vec<AgentEvent> {
     let Some(screen) = screens::parse(message) else {
         return vec![];
     };
-    let is_usage = matches!(&screen, AgentEvent::Screen { command, .. } if command == "usage");
-    let figures = if is_usage {
-        usage_figures(message)
-    } else {
-        vec![]
+    let command = match &screen {
+        AgentEvent::Screen { command, .. } => command.as_str(),
+        _ => "",
     };
-    std::iter::once(screen).chain(figures).collect()
+    let (before, after) = match command {
+        "usage" => (vec![], usage_figures(message)),
+        "memory" => (memory_folder(message).into_iter().collect(), vec![]),
+        _ => (vec![], vec![]),
+    };
+    before
+        .into_iter()
+        .chain(std::iter::once(screen))
+        .chain(after)
+        .collect()
 }
+
+/// The auto-memory folder the `/memory` screen names: the one of kind `auto`, or, from a Claude
+/// Code that gives no kinds, the one its label calls so. Only a whole path is taken.
+fn memory_folder(message: &Value) -> Option<AgentEvent> {
+    let folders = message.pointer("/response/response/folders")?.as_array()?;
+    let kinded = folders.iter().any(|folder| folder.get("kind").is_some());
+    let (key, wanted) = if kinded {
+        ("kind", "auto")
+    } else {
+        ("label", AUTO_MEMORY_LABEL)
+    };
+    let folder = folders
+        .iter()
+        .find(|folder| str_of(folder, key) == wanted)?;
+    let path = str_of(folder, "path");
+    let whole = Path::new(&path).is_absolute();
+    whole.then_some(AgentEvent::MemoryFolder { path })
+}
+
+/// What Claude Code labels its auto-memory folder with on the `/memory` screen.
+const AUTO_MEMORY_LABEL: &str = "Open auto-memory folder";
 
 /// Whether `message` is the answer to the request `id`.
 fn answers(message: &Value, id: &str) -> bool {
@@ -2385,6 +2414,63 @@ mod tests {
         let status = screens::request(crate::agent::ScreenKind::Status);
         let id = status["request_id"].as_str().expect("an id");
         assert_eq!(parse(&usage_answer(id)).len(), 1);
+    }
+
+    /// The `/memory` screen's answer, naming `folders`.
+    fn memory_answer(folders: &Value) -> Value {
+        let screen = screens::request(crate::agent::ScreenKind::Memory);
+        let id = screen["request_id"].as_str().expect("an id");
+        control_response(id, &json!({ "files": [], "folders": folders }))
+    }
+
+    fn folder_of(events: &[AgentEvent]) -> Option<&str> {
+        events.iter().find_map(|event| match event {
+            AgentEvent::MemoryFolder { path } => Some(path.as_str()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_memory_screen_names_the_auto_memory_folder_before_it_is_shown() {
+        let events = parse(&memory_answer(&json!([
+            { "kind": "team", "path": "/home/a/team", "label": "Open team memory folder" },
+            { "kind": "auto", "path": "/home/a/memory", "label": "Open auto-memory folder" },
+        ])));
+        assert_eq!(
+            events[0],
+            AgentEvent::MemoryFolder {
+                path: "/home/a/memory".into()
+            }
+        );
+        assert!(matches!(&events[1], AgentEvent::Screen { command, .. } if command == "memory"));
+        assert_eq!(events.len(), 2);
+
+        // A Claude Code that gives no kinds names it by its label.
+        let labelled = json!([
+            { "path": "/home/a/team", "label": "Open team memory folder" },
+            { "path": "/home/a/memory", "label": "Open auto-memory folder" },
+        ]);
+        assert_eq!(
+            folder_of(&parse(&memory_answer(&labelled))),
+            Some("/home/a/memory")
+        );
+        let team_labelled_auto = json!([
+            { "kind": "team", "path": "/home/a/team", "label": "Open auto-memory folder" },
+        ]);
+        // No folders, no auto one, or a path that is not whole: the screen alone.
+        for folders in [
+            json!([]),
+            json!(null),
+            // With kinds, the label alone is not taken for one.
+            team_labelled_auto,
+            json!([{ "kind": "auto", "path": "memory" }]),
+            json!([{ "kind": "auto", "path": "" }]),
+            json!([{ "kind": "auto" }]),
+        ] {
+            let events = parse(&memory_answer(&folders));
+            assert_eq!(folder_of(&events), None, "{folders}");
+            assert_eq!(events.len(), 1, "{folders}");
+        }
     }
 
     #[test]

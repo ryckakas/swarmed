@@ -6,7 +6,9 @@
 //! optional here: what is missing, or of another shape, is left out.
 //!
 //! Only what a screen shows is read. An answer's other parts are not kept, passed on or
-//! logged: the definitions of the MCP servers, which hold their secrets, least of all.
+//! logged: the definitions of the MCP servers, which hold their secrets, least of all. The one
+//! part kept beyond the screen is the auto-memory folder `/memory` names, as the repository's
+//! memory folder (`memories.rs`).
 
 use serde_json::{Value, json};
 

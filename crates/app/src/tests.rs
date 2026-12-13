@@ -1439,6 +1439,69 @@ fn the_ui_applies_the_users_stylesheet_only_once_they_said_yes() {
     );
 }
 
+#[test]
+fn the_ui_can_read_what_claude_code_remembers_of_a_repository_and_open_a_memory() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let repository = json!({ "project": "demo" });
+
+    // Before any `/memory` screen, the folder is where Claude Code usually keeps it, said to be
+    // a guess; it is not there yet, so it holds no memories.
+    let named: String = app
+        .repo
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let home = app.repo.parent().expect("a folder");
+    let folder = home.join(".claude/projects").join(named).join("memory");
+    let none = json!({ "folder": folder, "guessed": true, "memories": [] });
+    assert_eq!(app.ok("memories", repository.clone()), none);
+
+    std::fs::create_dir_all(&folder).expect("makes the folder");
+    let index = "- [Tests](tests.md): how to run them\n";
+    std::fs::write(folder.join("MEMORY.md"), index).expect("writes");
+    let tests = "---\nname: Running tests\ndescription: Use the whole suite\n---\n\nRun all.\n";
+    std::fs::write(folder.join("tests.md"), tests).expect("writes");
+    let listed = app.ok("memories", repository.clone());
+    assert_eq!(
+        listed["memories"],
+        json!([
+            { "file": "MEMORY.md", "name": "MEMORY.md",
+              "description": "The index Claude Code loads into every session" },
+            { "file": "tests.md", "name": "Running tests", "description": "Use the whole suite" },
+        ])
+    );
+    let file = json!({ "project": "demo", "file": "tests.md" });
+    assert_eq!(app.ok("memory", file.clone()), json!(tests));
+    let index_file = json!({ "project": "demo", "file": "MEMORY.md" });
+    assert_eq!(app.ok("memory", index_file), json!(index));
+
+    // A name that would leave the folder is refused.
+    let outside = json!({ "project": "demo", "file": "../x.md" });
+    assert_eq!(
+        app.invoke("memory", outside.clone()),
+        Err(json!("`../x.md` is not one of the repository's memories"))
+    );
+    assert!(app.invoke("memory_open", outside).is_err());
+
+    // Opened in an editor that is not there, which is said.
+    let mut settings = app.ok("settings", json!({}));
+    settings["editor"] = json!("swarmed-no-such-editor");
+    app.ok("set_settings", json!({ "settings": settings }));
+    let failed = app.invoke("memory_open", file).expect_err("no such editor");
+    assert!(
+        failed
+            .as_str()
+            .is_some_and(|m| m.starts_with("could not open swarmed-no-such-editor")),
+        "{failed}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("tests.md")).expect("reads"),
+        tests
+    );
+}
+
 /// The window's policy is what keeps the user's stylesheet from loading anything: an `@import`
 /// of an address, a remote font or a remote image. It is not to be loosened for it.
 #[test]

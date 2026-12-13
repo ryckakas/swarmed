@@ -23,6 +23,7 @@ const EMPTY: HotkeysNow = {
     row: null,
     issuesOf: null,
     pullsOf: null,
+    memoriesOf: null,
     toAllow: false,
     toDeny: false,
     guide: null,
@@ -154,6 +155,11 @@ describe("doesSomethingNow", () => {
         expect(does("pulls", { pullsOf: "storefront" })).toBe(true);
     });
 
+    it("shows memories only of a repository whose Claude Code session is open", () => {
+        expect(does("memories", {}, ONE_OPEN)).toBe(false);
+        expect(does("memories", { memoriesOf: "storefront" }, ONE_OPEN)).toBe(true);
+    });
+
     it("steps through a guide shown, stopping at its ends", () => {
         expect(does("guide-next")).toBe(false);
         expect(does("guide-back")).toBe(false);
@@ -194,6 +200,7 @@ describe("doesSomethingNow", () => {
             row: { session: true, pinnable: true, highlightable: true },
             issuesOf: "storefront",
             pullsOf: "storefront",
+            memoriesOf: "storefront",
             toAllow: true,
             toDeny: true,
             guide: { at: 1, count: 3 },
@@ -229,6 +236,7 @@ describe("hotkeysRead", () => {
             row: reader("row"),
             issuesOf: reader("issuesOf"),
             pullsOf: reader("pullsOf"),
+            memoriesOf: reader("memoriesOf"),
             toAllow: reader("toAllow"),
             toDeny: reader("toDeny"),
             guide: reader("guide"),

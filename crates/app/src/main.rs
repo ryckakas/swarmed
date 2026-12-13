@@ -279,6 +279,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::watches, commands::watch_add, commands::watch_edit, commands::watch_pause,
         commands::watch_remove,
         commands::skills, commands::skill_body, commands::skill_save, commands::skill_remove,
+        commands::memories, commands::memory, commands::memory_open,
         commands::skill_share, commands::stack_start, commands::stack_stop, commands::stack_log,
         commands::cloud_delegate,
             commands::cloud_delegate_conversation, commands::cloud_tasks, commands::cloud_task_forget,

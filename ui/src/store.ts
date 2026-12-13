@@ -371,6 +371,10 @@ interface State {
     issuesOf: IssuesTarget | null;
     /** Opens a repository's issues; `null` puts them away. */
     showIssues(target: IssuesTarget | null): void;
+    /** The repository whose Claude Code memories are shown. */
+    memoriesOf: string | null;
+    /** Shows what Claude Code keeps in its memory for a repository; `null` puts it away. */
+    showMemories(project: string | null): void;
     /** The events of every session whose transcript has been opened. */
     events: Record<number, AgentEvent[]>;
     /** Per task id, a count that goes up whenever its agents may have changed files. */
@@ -2484,6 +2488,8 @@ export const useStore = create<State>((set, get) => ({
         }),
     issuesOf: null,
     showIssues: (target) => set({ issuesOf: target }),
+    memoriesOf: null,
+    showMemories: (project) => set({ memoriesOf: project }),
     reviewing: null,
     showReviews: (project) => set((state) => reviewsShown(state, project)),
     reviewBack: (api) => backFromReviews(api),

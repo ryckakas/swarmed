@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Memories: read what Claude Code remembers of a repository.** A Memories button under the
+  `/memory` screen, and ⌘⇧K, list the memories Claude Code saved for the repository, its
+  `MEMORY.md` index first, and show the one you pick. **Open in editor** opens it in your editor
+  to fix or delete it; Swarmed writes nothing into them. The folder is the one `/memory` names,
+  worked out as Claude Code usually names it until you type `/memory` once. `swarmed memories`
+  lists them and prints one.
+
 ### Fixed
 
 - **Sending a message goes to the latest message.** A conversation you had scrolled up in now

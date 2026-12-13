@@ -49,6 +49,7 @@ import type {
     MarkColour,
     McpServerInput,
     McpServerView,
+    Memories,
     MergeMethod,
     MergeReport,
     MergeRules,
@@ -491,6 +492,16 @@ export interface Api {
     projectIssue(project: string, issue: number): Promise<IssueDetail>;
     /** The issue a task was started for, read now; `null` for a task that is for none. */
     taskIssue(project: string, name: string): Promise<Issue | null>;
+    /**
+     * What Claude Code keeps in its auto-memory for repository `project`: the folder, and its
+     * memories with the index first. An empty list where the folder is not there yet. A chat is
+     * refused: it has no repository.
+     */
+    memories(project: string): Promise<Memories>;
+    /** The whole text of memory `file` of repository `project`, its frontmatter included. */
+    memory(project: string, file: string): Promise<string>;
+    /** Opens memory `file` of repository `project` in the user's editor. */
+    memoryOpen(project: string, file: string): Promise<void>;
     /**
      * A repository's pull requests of one list (`requested`: the user's review asked for,
      * `mine`: opened by the user, `open`: every open one), through the user's own `gh`. Without

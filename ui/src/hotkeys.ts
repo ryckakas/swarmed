@@ -47,6 +47,7 @@ export type HotkeyId =
     | "pick-element"
     | "open-note"
     | "issues"
+    | "memories"
     | "pulls"
     | "guide-next"
     | "guide-back"
@@ -236,6 +237,12 @@ export const HOTKEYS: Hotkey[] = [
         group: "Task",
     },
     { id: "pulls", keys: "cmd+shift+u", label: "Pull requests of the repository", group: "Task" },
+    {
+        id: "memories",
+        keys: "cmd+shift+k",
+        label: "Read what Claude Code remembers of the repository",
+        group: "Task",
+    },
     {
         id: "guide-next",
         // Key combinations, which gitleaks' rule for keys takes for secrets.

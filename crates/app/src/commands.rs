@@ -25,14 +25,14 @@ use swarmed_core::{
     CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
     ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem,
     GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput,
-    McpServerView, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule,
-    NewTaskOptions, NewWatch, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
-    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
-    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
-    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn,
-    Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
-    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    Viewport, Watch, hooks,
+    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput,
+    NewSchedule, NewTaskOptions, NewWatch, PickedElement, Project, ProjectOverview, Pull,
+    PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
+    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, SideAnswer, SideTurn, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming,
+    TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats,
+    Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -757,6 +757,24 @@ pub(crate) fn skills(core: CoreState<'_>) -> Vec<Skill> {
 #[tauri::command(async)]
 pub(crate) fn skill_body(core: CoreState<'_>, name: String) -> Command<String> {
     Ok(core.skill_body(&name)?)
+}
+
+/// What Claude Code remembers of a repository: the folder, and each memory by its name.
+#[tauri::command(async)]
+pub(crate) fn memories(core: CoreState<'_>, project: String) -> Command<Memories> {
+    Ok(core.memories(&project)?)
+}
+
+/// One of a repository's memories, whole, front matter and all.
+#[tauri::command(async)]
+pub(crate) fn memory(core: CoreState<'_>, project: String, file: String) -> Command<String> {
+    Ok(core.memory(&project, &file)?)
+}
+
+/// Opens one of a repository's memories in the user's editor.
+#[tauri::command]
+pub(crate) fn memory_open(core: CoreState<'_>, project: String, file: String) -> Command<()> {
+    Ok(core.memory_open(&project, &file)?)
 }
 
 /// The prompts the user keeps to send again.

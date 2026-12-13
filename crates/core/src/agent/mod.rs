@@ -971,6 +971,13 @@ pub enum AgentEvent {
         /// Why the agent would not, in words for the user; `None` unless it refused.
         refused: Option<String>,
     },
+    /// Where Claude Code keeps what it remembers of the session's repository, as its `/memory`
+    /// screen named its auto-memory folder. Never stored or published: the core keeps it as
+    /// the repository's memory folder (`memories.rs`), and nothing at all for a chat.
+    MemoryFolder {
+        /// The folder, as a whole path.
+        path: String,
+    },
     /// How Remote Control of the session stands: whether it can be reached from claude.ai and
     /// the Claude app, and where. Claude Code reports it; the core records what it asked for
     /// and what became of the agent, and fills in where the session is from what came before.
