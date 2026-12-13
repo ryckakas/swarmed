@@ -1,7 +1,8 @@
 // The sample repositories' conversations started outside Swarmed, as the core lists them from
 // the agents' own records (`outside.rs`): storefront has a Claude Code one in `invoice-export`
-// that can be taken in, with a title, a first message and a count; one in `shop-142` still open
-// in a terminal, which is refused; and a Codex one in `fix-login-redirect`, which lists only its
+// that can be taken in, with a title, a first message and a count; one in `shop-142` open in a
+// terminal, whose first take-in is refused, as the core refuses one, and which is closed there
+// then, so that Take in again takes it in; and a Codex one in `fix-login-redirect`, which lists only its
 // title, as an ACP agent does, so that whether it is open elsewhere is not known. OpenCode did
 // not answer in time, which is a problem line, never a failure. The other repositories have
 // none, and a chat is refused, as the core refuses one. Each list takes `ANSWERS_IN`, so that
@@ -81,6 +82,19 @@ const CSV_SAID: AgentEvent[] = [
     { type: "turn_done", is_error: false, result: null, cost_usd: null },
 ];
 
+const BADGE_ASKED =
+    "Show the number of items on the cart icon in the header, and keep it in step when one is added from a product page.";
+
+/** What was said in the Claude Code conversation that was open in a terminal: one turn. */
+const BADGE_SAID: AgentEvent[] = [
+    { type: "user_message", text: BADGE_ASKED, outside: true },
+    {
+        type: "text",
+        text: "The header reads the cart once, on load. I'll have it follow the cart's store instead, so that adding from a product page updates the count.",
+    },
+    { type: "turn_done", is_error: false, result: null, cost_usd: null },
+];
+
 /** What was said in the Codex conversation, which its agent replays as it is taken in. */
 const COOKIE_SAID: AgentEvent[] = [
     {
@@ -115,13 +129,12 @@ function storefront(now: number): SampleOutside[] {
             id: "9b7d41c3-cart-badge",
             task: "shop-142",
             title: null,
-            first_message:
-                "Show the number of items on the cart icon in the header, and keep it in step when one is added from a product page.",
+            first_message: BADGE_ASKED,
             changed_at: now - 2 * 60,
             messages: 3,
             open_elsewhere: true,
-            said: [],
-            costBefore: null,
+            said: BADGE_SAID,
+            costBefore: 0.12,
         },
         {
             agent: "codex",
@@ -182,6 +195,8 @@ export function outsideApi(host: OutsideHost): Pick<Api, "outsideSessions" | "se
                 throw new Error(`There is no conversation ${id} of ${agent} in ${task}`);
             }
             if (found.open_elsewhere === true) {
+                // The user closes it in the terminal on reading why, so the next one goes.
+                found.open_elsewhere = false;
                 throw new Error(
                     "This conversation is open in a terminal: close it there, then take it in.",
                 );

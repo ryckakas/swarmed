@@ -143,6 +143,36 @@ describe("the mock's conversations from a terminal", () => {
         expect((await again).sessions.map((one) => one.id)).not.toContain(csv.id);
     });
 
+    it("refuses one open in a terminal, and takes it in once it was closed there", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const listed = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        const open = (await listed).sessions.find((one) => one.open_elsewhere === true);
+        if (!open) {
+            throw new Error("the sample lists one open in a terminal");
+        }
+        await expect(
+            api.sessionTakeIn("storefront", open.agent, open.id, open.task),
+        ).rejects.toThrow(
+            "This conversation is open in a terminal: close it there, then take it in.",
+        );
+        // Asked again, it was closed there since.
+        const again = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect((await again).sessions.find((one) => one.id === open.id)?.open_elsewhere).toBe(
+            false,
+        );
+        const taking = api.sessionTakeIn("storefront", open.agent, open.id, open.task);
+        await vi.advanceTimersByTimeAsync(2000);
+        const made = await taking;
+        expect(made).toMatchObject({ agent: "claude", agent_session_id: open.id });
+        expect((await api.sessionEvents(made.id)).at(-1)).toMatchObject({
+            type: "taken_in",
+            cost_before: 0.12,
+        });
+    });
+
     it("has none for the other repositories, and refuses a chat", async () => {
         vi.useFakeTimers();
         const api = createMockApi();

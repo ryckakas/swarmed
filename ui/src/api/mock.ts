@@ -233,10 +233,11 @@ import type {
 // - Conversations started outside Swarmed (`mockOutside.ts`), from the terminal button on a
 //   repository's row: storefront lists a Claude Code one in `invoice-export` with its title and
 //   count, which Take in makes a session of, holding the two turns typed in the terminal, each
-//   marked as typed outside Swarmed, then the line it was taken in at; one in `shop-142` still
-//   open in a terminal, which cannot be taken in; a Codex one in `fix-login-redirect` with no
-//   count, which says to close it in the terminal first; and a line that OpenCode did not
-//   answer in time. The list takes a moment, so its skeleton shows. The other repositories
+//   marked as typed outside Swarmed, then the line it was taken in at; one in `shop-142` open
+//   in a terminal, whose first Take in is refused under its row, the dialog staying open, and
+//   which is closed there then, so Take in again takes it in; a Codex one in
+//   `fix-login-redirect` with no count, which says to close it in the terminal first; and a
+//   line that OpenCode did not answer in time. The list takes a moment, so its skeleton shows. The other repositories
 //   have none.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in

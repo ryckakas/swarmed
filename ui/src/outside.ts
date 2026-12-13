@@ -17,9 +17,10 @@ export const OPEN_ELSEWHERE = "Open in a terminal: close it there to take it in.
 const SAID_CHARS = 120;
 
 /**
- * Whether a conversation can be taken in: `open` while it is open elsewhere, such as in a
- * terminal; `unknown` where its agent cannot tell (an ACP agent), when the user is asked to close
- * it there first; `free` where it is known to be closed.
+ * Whether a conversation can be taken in, as it stood when the agents were asked: `open` while it
+ * was open elsewhere, such as in a terminal, which the core checks again on Take in; `unknown`
+ * where its agent cannot tell (an ACP agent), when the user is asked to close it there first;
+ * `free` where it is known to be closed.
  */
 export type OutsideState = "free" | "open" | "unknown";
 

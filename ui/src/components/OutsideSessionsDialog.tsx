@@ -5,7 +5,6 @@ import type { OutsideSession, OutsideSessions } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import {
     NO_OUTSIDE,
-    OPEN_ELSEWHERE,
     outsideCount,
     outsideLine,
     outsideNote,
@@ -40,6 +39,12 @@ export function OutsideSessionsDialog() {
     return <OutsideShown key={project} project={project} />;
 }
 
+/** Why taking in a conversation, known by its key, was refused. */
+interface Refused {
+    key: string;
+    reason: string;
+}
+
 /** The key a conversation is known by in the list: two agents may give the same id. */
 function keyOf(conversation: OutsideSession): string {
     return `${conversation.agent}/${conversation.id}`;
@@ -50,14 +55,26 @@ function OutsideShown({ project }: { project: string }) {
     const [asked, setAsked] = useState(0);
     // The conversation being taken in, by its key, while that runs.
     const [taking, setTaking] = useState<string | null>(null);
+    // The last take-in refused, said under its row until the next is asked for or a Refresh.
+    const [refused, setRefused] = useState<Refused | null>(null);
     const { list, reading, failed } = useOutsideList(project, asked);
     const subtitle = outsideReading(list, reading);
     const close = () => showOutside(null);
     const takeIn = (conversation: OutsideSession) => {
-        setTaking(keyOf(conversation));
+        const key = keyOf(conversation);
+        setTaking(key);
+        setRefused(null);
         const { agent, id, task } = conversation;
-        // What went wrong is reported over the centre, which closing the dialog shows.
-        void takeInSession(project, agent, id, task).finally(close);
+        // Refused, the dialog stays open and says why beside the row, so that the user can close
+        // the conversation in the terminal and press Take in again.
+        takeInSession(project, agent, id, task).then(close, (error: unknown) => {
+            setTaking(null);
+            setRefused({ key, reason: problemOf(error) });
+        });
+    };
+    const refresh = () => {
+        setRefused(null);
+        setAsked((count) => count + 1);
     };
     return (
         <Dialog
@@ -68,11 +85,7 @@ function OutsideShown({ project }: { project: string }) {
             // The first time, the skeleton says it.
             {...(subtitle === null ? {} : { subtitle })}
             headActions={
-                <IconButton
-                    label="Refresh"
-                    disabled={taking !== null}
-                    onClick={() => setAsked((count) => count + 1)}
-                >
+                <IconButton label="Refresh" disabled={taking !== null} onClick={refresh}>
                     <ReloadIcon />
                 </IconButton>
             }
@@ -91,7 +104,13 @@ function OutsideShown({ project }: { project: string }) {
                 which no session here holds. One taken in shows what was said, and carries on in its
                 task with your next message.
             </p>
-            <OutsideRows list={list} reading={reading} taking={taking} onTakeIn={takeIn} />
+            <OutsideRows
+                list={list}
+                reading={reading}
+                taking={taking}
+                refused={refused}
+                onTakeIn={takeIn}
+            />
         </Dialog>
     );
 }
@@ -109,6 +128,7 @@ interface RowsProps {
     list: OutsideSessions | null;
     reading: boolean;
     taking: string | null;
+    refused: Refused | null;
     onTakeIn(conversation: OutsideSession): void;
 }
 
@@ -116,7 +136,7 @@ interface RowsProps {
  * The conversations listed, newest changed first, then what could not be asked. While the agents
  * are first asked, skeleton rows as tall as conversation rows stand in the list's place.
  */
-function OutsideRows({ list, reading, taking, onTakeIn }: RowsProps) {
+function OutsideRows({ list, reading, taking, refused, onTakeIn }: RowsProps) {
     if (list === null) {
         // Where the first reading failed, the dialog says why above its footer.
         return reading ? <SkeletonRows /> : null;
@@ -132,6 +152,7 @@ function OutsideRows({ list, reading, taking, onTakeIn }: RowsProps) {
                             key={keyOf(conversation)}
                             conversation={conversation}
                             taking={taking}
+                            refusal={refused?.key === keyOf(conversation) ? refused.reason : null}
                             onTakeIn={onTakeIn}
                         />
                     ))}
@@ -148,13 +169,19 @@ function OutsideRows({ list, reading, taking, onTakeIn }: RowsProps) {
     );
 }
 
-/** One conversation: its agent's mark, what it is called, the rest on a quieter line, and Take in. */
+/**
+ * One conversation: its agent's mark, what it is called, the rest on a quieter line, and Take
+ * in, with why its last take-in was refused under it. Take in is offered also where it was open
+ * elsewhere when the agents were asked: the core asks again, and says so if it still is.
+ */
 function OutsideRow(props: {
     conversation: OutsideSession;
     taking: string | null;
+    /** Why its last take-in was refused; `null` if it was not. */
+    refusal: string | null;
     onTakeIn(conversation: OutsideSession): void;
 }) {
-    const { conversation, taking, onTakeIn } = props;
+    const { conversation, taking, refusal, onTakeIn } = props;
     const state = outsideState(conversation);
     const note = outsideNote(conversation);
     const now = Math.floor(Date.now() / 1000);
@@ -173,22 +200,31 @@ function OutsideRow(props: {
                         {note}
                     </span>
                 )}
+                {refusal !== null && (
+                    <span className="outside-refused" role="alert">
+                        {refusal}
+                    </span>
+                )}
             </span>
             <button
                 type="button"
                 className="button outside-take"
-                disabled={state === "open" || taking !== null}
-                title={
-                    state === "open"
-                        ? OPEN_ELSEWHERE
-                        : `Take it in as a session in ${conversation.task}`
-                }
+                disabled={taking !== null}
+                title={takeInTitle(conversation)}
                 onClick={() => onTakeIn(conversation)}
             >
                 {mine ? "Taking in…" : "Take in"}
             </button>
         </li>
     );
+}
+
+/** What Take in says it does, where the pointer rests on it. */
+function takeInTitle(conversation: OutsideSession): string {
+    const into = `Take it in as a session in ${conversation.task}`;
+    return outsideState(conversation) === "open"
+        ? `${into}, if it is no longer open in a terminal`
+        : into;
 }
 
 /** Rows as tall as a conversation's, in the list's place while the agents are asked. */

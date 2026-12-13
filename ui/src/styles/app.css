@@ -11161,6 +11161,13 @@ button.issue-task:focus-visible {
     color: var(--pollen);
 }
 
+/* Why its last take-in was refused, under the row, in the dialog's own room. */
+.outside-refused {
+    color: var(--clay);
+    font-size: var(--text-xs);
+    user-select: text;
+}
+
 /* As wide while it takes one in as before, so that nothing beside it moves. */
 .outside-take {
     flex: none;
