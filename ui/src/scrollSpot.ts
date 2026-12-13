@@ -9,6 +9,15 @@
 /** How close to the bottom, in pixels, still counts as following the conversation. */
 export const FOLLOW_DISTANCE = 80;
 
+/**
+ * How close to the bottom, in pixels, is the bottom itself. Not 0: under a display's scale or a
+ * zoom, `scrollTop` can stop a fraction of a pixel short of it, or past it, while the heights it
+ * is compared with are rounded to whole pixels, so a view right at the bottom can read as a
+ * pixel off, or a little more. The comparison is strict (`atBottom`): 2 lets a whole pixel and
+ * that fraction more still count.
+ */
+export const AT_BOTTOM = 2;
+
 /** Where a transcript stands: at the bottom, following what arrives, or at one of its rows. */
 export type ScrollSpot =
     | { following: true }
@@ -47,17 +56,27 @@ export interface Row {
     top: number;
 }
 
+/** How a view moved: which way, and whether it was following what arrives before it did. */
+export interface Move {
+    up: boolean;
+    following: boolean;
+}
+
 /**
- * Where a transcript stands once its view moved by a scroll, from how it is scrolled, the row at
- * the top of its view (`null` if there is none to name) and whether the scroll went `up`. At the
- * bottom it follows, wherever its rows are. Within the follow distance of it too, unless the
- * scroll went up and the view is not right at the bottom: while an answer is written, the
- * first pixels of a scroll up are the user leaving the bottom, and following would pull the
- * view back down with every piece that arrives.
+ * Where a transcript stands once its view moved, from how it is scrolled, the row at the top of
+ * its view (`null` if there is none to name) and how it moved. At the bottom it follows,
+ * wherever its rows are. Within the follow distance of it too, unless the move went up and the
+ * view is not right at the bottom: while an answer is written, the first pixels of a scroll up
+ * are the user leaving the bottom, and following would pull the view back down with every piece
+ * that arrives. A view that was following and moved down still follows, however far the bottom
+ * went on: no one leaves the bottom going down, and the browser moves a view down by itself, to
+ * keep what is in view in place as rows above it are measured, in the same frame as more of the
+ * reply arrives below it.
  */
-export function spotOf(scrolled: Scrolled, row: Row | null, up: boolean): ScrollSpot {
-    // Less than a pixel is the bottom: a scroller can stop a fraction short of it.
-    const following = up ? atBottom(scrolled, 1) : atBottom(scrolled);
+export function spotOf(scrolled: Scrolled, row: Row | null, move: Move): ScrollSpot {
+    const following = move.up
+        ? atBottom(scrolled, AT_BOTTOM)
+        : move.following || atBottom(scrolled);
     if (following || row === null) {
         return FOLLOWING;
     }
@@ -83,8 +102,9 @@ export type Placement = number | "bottom" | null;
 
 /**
  * Where the view goes for `spot` now that rows changed size, and the spot it then stands at.
- * A view that is not where it was last known to be was moved by the user, or by the browser
- * keeping what is in view in place as rows above it changed size (`overflow-anchor`), and
+ * A view a pixel or more from where it was last known to be (`movedFrom`) was moved by the
+ * user, or by the browser keeping what is in view in place as rows above it changed size
+ * (`overflow-anchor`, which a following view does without), and
  * stands at a spot of its own even if its scroll event is still to come: that scroll is taken
  * in first, or the view would be put back, as when it came in the same frame as a reply's
  * piece. Then the view goes to the bottom to follow, or to its row's top and the offset, once
@@ -93,8 +113,9 @@ export type Placement = number | "bottom" | null;
  */
 export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top: Placement } {
     const { first, scrolled, last } = look;
-    const moved = !first && scrolled.top !== last;
-    const at = moved ? spotOf(scrolled, look.rowAtTop(), scrolled.top < last) : spot;
+    const moved = !first && movedFrom(last, scrolled.top);
+    const move = { up: scrolled.top < last, following: spot.following };
+    const at = moved ? spotOf(scrolled, look.rowAtTop(), move) : spot;
     if (at.following) {
         return { spot: at, top: "bottom" };
     }
@@ -104,6 +125,16 @@ export function placeFor(spot: ScrollSpot, look: Look): { spot: ScrollSpot; top:
     }
     const target = rowTop + at.offset;
     return { spot: at, top: Math.abs(target - scrolled.top) >= 1 ? target : null };
+}
+
+/**
+ * Whether a view last known at `last` and now at `top` was moved: by a pixel or more. Less is
+ * the browser rounding where the view was put to the display's pixels after the hook read it
+ * back (put at 188.5, it stands at 188 when its scroll event comes), and no one's move. Taken
+ * as one, it was a move up, and a reply grown since left the view short of the bottom.
+ */
+export function movedFrom(last: number, top: number): boolean {
+    return Math.abs(top - last) >= 1;
 }
 
 /**

@@ -595,10 +595,22 @@ function useSlashMenu(
     };
 }
 
-/** Sizes the message box to what it holds, up to the limit the stylesheet sets. */
+/**
+ * Sizes the message box to what it holds, up to the limit the stylesheet sets. It is measured
+ * at its least height, while what holds it keeps its own: a box shorter for that moment gave
+ * the transcript above it more room, which scrolled one at its bottom up by as much, and it
+ * stopped following the reply as the user typed (`useScrollSpot`).
+ */
 function fitHeight(element: HTMLTextAreaElement) {
+    const holder = element.parentElement;
+    if (!holder) {
+        return;
+    }
+    const held = holder.style.minHeight;
+    holder.style.minHeight = `${holder.getBoundingClientRect().height}px`;
     element.style.height = "auto";
     element.style.height = `${element.scrollHeight}px`;
+    holder.style.minHeight = held;
 }
 
 /**

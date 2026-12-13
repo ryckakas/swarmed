@@ -13,6 +13,7 @@ import { promptPlaced } from "../promptBox";
 import { withQuote } from "../quotes";
 import { browse, type Direction, sentMessages } from "../recall";
 import type { ScheduleAsk } from "../schedules";
+import { scrollKey } from "../scrollSpot";
 import { type Draft, filesWith, NO_DRAFT, waitsItsTurn } from "../sending";
 import { boxOpensChoice, goesAtOnce, sideQuestionOf } from "../slash";
 import { appliedEffort } from "../statusline";
@@ -139,6 +140,7 @@ export function Composer({ session }: { session: Session }) {
     const toggleTerminal = useStore((state) => state.toggleTerminal);
     const report = useStore((state) => state.report);
     const askToSchedule = useStore((state) => state.askToSchedule);
+    const askLatest = useStore((state) => state.askLatest);
     const input = useRef<HTMLTextAreaElement>(null);
     const revision = usePlanRevision(id, input);
     const recalling = useRecall(id, session.spawned, draft);
@@ -171,6 +173,9 @@ export function Composer({ session }: { session: Session }) {
         let unsent: Draft = draft;
         editDraft(id, NO_DRAFT);
         recalling.forget();
+        // Sent at once or queued, the message and its reply are at the latest: the transcript
+        // goes there, wherever the user had scrolled. A queued one going in later does not.
+        askLatest(scrollKey(id));
         // What was pasted large or quoted goes out in full, in place of the token for it.
         // Messages wait their turn unless explicitly sent now or as feedback on a pending plan.
         const typed = expandTokens(text.trim());

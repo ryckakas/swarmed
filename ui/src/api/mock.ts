@@ -63,6 +63,7 @@ import {
 import { mockCheck } from "./mockScreenshot";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { sideApi } from "./mockSide";
+import { mockLongReply } from "./mockStream";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
 import {
     ACP_TURN_TOKENS,
@@ -153,7 +154,8 @@ import type {
 //
 // The agent behaves like the core's FakeBackend: plain text is echoed, `run: <command>` asks
 // permission first, `ask` puts questions (`ask one`: one), `delegate` starts sub-agents
-// (`delegate background`: one in the background), `show` answers with an HTML view,
+// (`delegate background`: one in the background), `show` answers with an HTML view, `stream`
+// writes a long reply a piece at a time, with code, a table and calls (`mockStream.ts`),
 // `warn <percent>` ends its turn with a usage warning for the weekly window that full
 // (`warn <percent> <seconds>`: one that resets that soon), `limit <seconds>` ends its turn
 // refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
@@ -3790,7 +3792,19 @@ class MockAgent {
             helper: () => this.startHelper(id, done),
             beside: () => this.startBeside(id, done),
             crash: () => this.crash(id),
+            stream: () => this.streamLong(id, done),
         };
+    }
+
+    /** Writes a long reply a piece at a time, with calls between its parts (`mockStream.ts`). */
+    private streamLong(id: number, done: AgentEvent) {
+        for (const { at, event, kept } of mockLongReply(`long-${this.nextId++}`, done)) {
+            if (kept) {
+                this.later(id, event, event === done ? "idle" : "working", at);
+            } else {
+                this.stream(id, event, at);
+            }
+        }
     }
 
     /** Has the session's agent exit with an error, as one the API failed does (`crash`). */
