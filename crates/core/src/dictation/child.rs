@@ -9,11 +9,18 @@
 //! closes, printing one [`DictationEvent`] a line, as JSON, `ended` last. Started as
 //! `swarmed-dictation --languages`, it prints the languages with a model on this Mac as one JSON
 //! array instead.
+//!
+//! The rules it hears by are here too: how the sound it captures is made ready for the
+//! recogniser and told from silence ([`sound`]), how the recogniser's results make one transcript
+//! across the pauses in speech ([`transcript`]), and what a run says as it ends ([`last_word`]).
 
 use std::io::{self, Write};
 use std::time::Duration;
 
 use super::DictationEvent;
+
+pub mod sound;
+pub mod transcript;
 
 /// Asks the child for the languages with a model on this Mac, instead of listening.
 pub(super) const LANGUAGES_ARG: &str = "--languages";
@@ -27,12 +34,13 @@ pub const LAST_WORDS: Duration = Duration::from_secs(2);
 
 /// How long a run has to listen, hearing nothing, before a stop says so: one stopped sooner was
 /// more likely started by mistake than spoken into without a microphone.
-const QUIET_ENOUGH: Duration = Duration::from_secs(4);
+pub const QUIET_ENOUGH: Duration = Duration::from_secs(4);
 
-/// How the Speech framework's bridge reports an error to the live callback: as a final
-/// transcript that starts so. A recogniser writes a sentence with a capital, so what is heard
-/// does not.
-const ERROR_PREFIX: &str = "error: ";
+/// The error domain of Apple's on-device recogniser.
+const RECOGNISER_DOMAIN: &str = "kLSRErrorDomain";
+
+/// The on-device recogniser's code for refusing because Siri and Dictation are off.
+const DICTATION_IS_OFF: i64 = 201;
 
 /// What the child was asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -84,32 +92,62 @@ impl<W: Write> Out<W> {
     }
 }
 
-/// What an update from the recogniser says, if anything.
+/// An error the recogniser ended a run with, as the framework gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fault {
+    /// The error's domain, such as `kLSRErrorDomain`.
+    pub domain: String,
+    /// Its code in that domain.
+    pub code: i64,
+    /// What it says, in the user's language: shown, never matched.
+    pub message: String,
+}
+
+impl Fault {
+    /// Whether the recogniser refused because Siri and Dictation are off: told by the error's
+    /// domain and code, as its message is in the user's language.
+    #[must_use]
+    pub fn is_dictation_off(&self) -> bool {
+        self.domain == RECOGNISER_DOMAIN && self.code == DICTATION_IS_OFF
+    }
+}
+
+/// How a run ended, for [`last_word`] to say what that means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    /// Whether the run said any words.
+    pub heard_words: bool,
+    /// How long it listened: until it was stopped, or until the recogniser ended it.
+    pub listened: Duration,
+    /// Whether it was stopped, rather than ended by the recogniser.
+    pub stopped: bool,
+    /// Whether the microphone gave it only silence.
+    pub silent: bool,
+    /// The error the recogniser ended it with, if it did.
+    pub fault: Option<Fault>,
+}
+
+/// What a run says as it ends, before `ended`, if anything.
 ///
-/// That is its transcript when it changed (`said` is the last one said), or the error the
-/// bridge sent as one, which comes only as the `last` update. `listened` is how long the run
-/// listened before it was stopped, if it was. Not stopped, an error is the recogniser failing,
-/// and said. Stopped, the error is that no speech was detected: what was heard stands, and
-/// nothing heard is said only after a few seconds of listening, since a run stopped sooner was a
-/// click taken back.
-pub fn event_for(
-    transcript: &str,
-    last: bool,
-    said: &mut String,
-    listened: Option<Duration>,
-) -> Option<DictationEvent> {
-    if let Some(reason) = transcript.strip_prefix(ERROR_PREFIX).filter(|_| last) {
-        let says = listened.is_none_or(|listened| said.is_empty() && listened >= QUIET_ENOUGH);
-        return says.then(|| DictationEvent::Failed {
-            reason: reason.to_string(),
-        });
+/// Dictation turned off is always said: no run hears anything until it is on. A run that
+/// listened for [`QUIET_ENOUGH`] and got only silence from the microphone says so, unless it
+/// said words. Otherwise the recogniser's error is said when the recogniser ended the run by
+/// itself, failing. A stopped run's error is that no speech was detected: what was heard stands,
+/// and nothing heard is said only after a few seconds of listening, since a run stopped sooner
+/// was a click taken back, which just ends.
+#[must_use]
+pub fn last_word(ending: &Ending) -> Option<DictationEvent> {
+    if ending.fault.as_ref().is_some_and(Fault::is_dictation_off) {
+        return Some(DictationEvent::DictationOff);
     }
-    if transcript == said.as_str() {
-        return None;
+    let long_enough = ending.listened >= QUIET_ENOUGH;
+    if ending.silent && long_enough && !ending.heard_words {
+        return Some(DictationEvent::Silent);
     }
-    transcript.clone_into(said);
-    Some(DictationEvent::Text {
-        text: transcript.to_string(),
+    let fault = ending.fault.as_ref()?;
+    let says = !ending.stopped || (!ending.heard_words && long_enough);
+    says.then(|| DictationEvent::Failed {
+        reason: fault.message.clone(),
     })
 }
 
@@ -151,34 +189,134 @@ mod tests {
         );
     }
 
+    fn fault(domain: &str, code: i64, message: &str) -> Fault {
+        Fault {
+            domain: domain.into(),
+            code,
+            message: message.into(),
+        }
+    }
+
     #[test]
-    fn a_transcript_is_said_when_it_changes_and_an_error_when_it_matters() {
-        let mut said = String::new();
-        let (long, short) = (Some(QUIET_ENOUGH), Some(Duration::from_secs(1)));
-        let text = |text: &str| Some(DictationEvent::Text { text: text.into() });
-        assert_eq!(event_for("", false, &mut said, None), None);
-        assert_eq!(event_for("Hello", false, &mut said, None), text("Hello"));
-        assert_eq!(event_for("Hello", false, &mut said, None), None);
-        assert_eq!(
-            event_for("Hello world", true, &mut said, long),
-            text("Hello world")
+    fn dictation_turned_off_is_told_by_its_domain_and_code_never_its_words() {
+        let off = fault("kLSRErrorDomain", 201, "Siri and Dictation are disabled");
+        assert!(off.is_dictation_off());
+        // In another language, the same.
+        assert!(
+            fault(
+                "kLSRErrorDomain",
+                201,
+                "Siri und Diktieren sind deaktiviert"
+            )
+            .is_dictation_off()
         );
-        // Stopped after words were heard: they stand, and the error goes unsaid.
-        let error = "error: No speech detected";
-        assert_eq!(event_for(error, true, &mut said, long), None);
-        // Not stopped, or stopped after a while with nothing heard: the error is said, without
-        // the bridge's prefix.
+        // The same words from another domain or code are another error.
+        assert!(
+            !fault(
+                "kAFAssistantErrorDomain",
+                201,
+                "Siri and Dictation are disabled"
+            )
+            .is_dictation_off()
+        );
+        assert!(
+            !fault("kLSRErrorDomain", 1110, "Siri and Dictation are disabled").is_dictation_off()
+        );
+    }
+
+    #[test]
+    fn a_run_ends_saying_what_went_wrong_when_it_matters() {
+        let quiet = Ending {
+            heard_words: false,
+            listened: QUIET_ENOUGH,
+            stopped: true,
+            silent: false,
+            fault: Some(fault("kAFAssistantErrorDomain", 1110, "No speech detected")),
+        };
         let failed = Some(DictationEvent::Failed {
             reason: "No speech detected".into(),
         });
-        assert_eq!(event_for(error, true, &mut String::new(), long), failed);
-        assert_eq!(event_for(error, true, &mut said, None), failed);
-        // Stopped at once with nothing heard: a click taken back, which just ends.
-        assert_eq!(event_for(error, true, &mut String::new(), short), None);
-        // Only a last update carries an error.
+        // Sound, but nothing recognised, after a while: the recogniser's error.
+        assert_eq!(last_word(&quiet), failed);
+        // Stopped at once: a click taken back, which just ends.
+        let at_once = Ending {
+            listened: Duration::from_secs(1),
+            ..quiet.clone()
+        };
+        assert_eq!(last_word(&at_once), None);
+        // Stopped after words were heard: they stand, and the error goes unsaid.
+        let after_words = Ending {
+            heard_words: true,
+            ..quiet.clone()
+        };
+        assert_eq!(last_word(&after_words), None);
+        // Ended by the recogniser failing: said, words or not, however soon.
+        let by_itself = Ending {
+            stopped: false,
+            heard_words: true,
+            listened: Duration::from_secs(1),
+            ..quiet.clone()
+        };
+        assert_eq!(last_word(&by_itself), failed);
+        // Stopped without an error and without words: nothing to say.
+        let fine = Ending {
+            fault: None,
+            ..quiet.clone()
+        };
+        assert_eq!(last_word(&fine), None);
+    }
+
+    #[test]
+    fn silence_from_the_microphone_is_said_after_a_while() {
+        let silent = Ending {
+            heard_words: false,
+            listened: QUIET_ENOUGH,
+            stopped: true,
+            silent: true,
+            fault: Some(fault("kAFAssistantErrorDomain", 1110, "No speech detected")),
+        };
+        assert_eq!(last_word(&silent), Some(DictationEvent::Silent));
+        let no_error = Ending {
+            fault: None,
+            ..silent.clone()
+        };
+        assert_eq!(last_word(&no_error), Some(DictationEvent::Silent));
+        // Stopped at once, it was a click taken back.
+        let at_once = Ending {
+            listened: Duration::from_secs(1),
+            ..silent.clone()
+        };
+        assert_eq!(last_word(&at_once), None);
+        // Words heard, the microphone gave sound, whatever was measured.
+        let heard = Ending {
+            heard_words: true,
+            ..silent.clone()
+        };
+        assert_eq!(last_word(&heard), None);
+    }
+
+    #[test]
+    fn dictation_turned_off_is_always_said() {
+        let off = Ending {
+            heard_words: false,
+            listened: Duration::ZERO,
+            stopped: false,
+            silent: true,
+            fault: Some(fault(
+                "kLSRErrorDomain",
+                201,
+                "Siri and Dictation are disabled",
+            )),
+        };
+        assert_eq!(last_word(&off), Some(DictationEvent::DictationOff));
+        let stopped_later = Ending {
+            stopped: true,
+            listened: QUIET_ENOUGH,
+            ..off
+        };
         assert_eq!(
-            event_for("error: typed", false, &mut String::new(), None),
-            text("error: typed")
+            last_word(&stopped_later),
+            Some(DictationEvent::DictationOff)
         );
     }
 

@@ -43,6 +43,11 @@ security-framework = "3.7.0"
 # holds the microphone, so every move to another version is a deliberate change whose source was
 # read.
 speech = "=0.10.0"
+# Voice input's microphone (`crates/dictation`): an input-only stream on the default input, which
+# a Bluetooth headset's switch to its call profile leaves alone, as the Speech framework's own
+# capture (an engine spanning input and output) is not. Only the recogniser's program depends on
+# it, and only on macOS; no default features, so no JACK.
+cpal = { version = "0.18.2", default-features = false }
 serde_json = "1.0.157"
 tauri = "2.12.7"
 tauri-build = "2.7.6"

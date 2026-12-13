@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Voice input hears you through Bluetooth headsets and AirPods.** It heard only silence once
+  the headset switched to its call profile as the microphone opened; it now follows the headset
+  through the switch, and hears whichever input System Settings › Sound uses.
+- **Voice input says when Dictation is off.** Apple's recogniser listens only with Dictation on
+  (System Settings › Keyboard › Dictation; Siri can stay off), and voice input now says that,
+  instead of pointing at the microphone. When the microphone gives only silence, it says that
+  and where to look.
+
 ## [0.4.28] - 2026-12-13
 
 ### Added

@@ -324,8 +324,7 @@ export function heard(now: Dictation, event: DictationEvent, draft: string): Hea
         case "ended":
             return { ...nothing, dictation: NO_DICTATION, start: now.next };
         default: {
-            // No words placed: no `text` brought any, nor did the user take any over.
-            const text = noticeFor(event, run.placing.heard === 0);
+            const text = noticeFor(event);
             const notice = run.dropped || text === null ? null : { target: run.target, text };
             return { ...nothing, notice };
         }
@@ -380,11 +379,11 @@ function sentence(text: string): string {
 
 /**
  * What is said under the box when a run could not listen, and how to allow what was refused;
- * `null` for an event that says nothing of the kind. A run whose microphone macOS refused hears
- * silence rather than being told so, and ends as failed, such as with no speech detected: a run
- * that failed `heardNothing` points at the microphone's permission too.
+ * `null` for an event that says nothing of the kind. Each says what is really wrong, as the app
+ * tells it: Dictation turned off by the recogniser's own refusal, and a refused microphone by
+ * the silence macOS gives in its place (`silent`).
  */
-export function noticeFor(event: DictationEvent, heardNothing = false): string | null {
+export function noticeFor(event: DictationEvent): string | null {
     switch (event.kind) {
         case "refused":
             return event.what === "microphone"
@@ -394,10 +393,12 @@ export function noticeFor(event: DictationEvent, heardNothing = false): string |
             return `This Mac has no model to recognise ${languageName(event.language)} on the device, and voice input sends nothing away. Turning on Dictation for that language in System Settings › Keyboard downloads one; or choose another language for voice input in Settings.`;
         case "unavailable":
             return "Speech recognition is not available on this Mac right now, so voice input cannot listen.";
+        case "dictation_off":
+            return "Voice input needs Dictation on: System Settings › Keyboard › Dictation. Siri can stay off, and you don't need the Dictation key.";
+        case "silent":
+            return "Voice input got only silence from the microphone. Check that Swarmed may use it (System Settings › Privacy & Security › Microphone) and which input System Settings › Sound uses.";
         case "failed":
-            return heardNothing
-                ? `Voice input stopped: ${sentence(event.reason)} It heard nothing, which is what macOS gives an app that may not use the microphone: check System Settings › Privacy & Security › Microphone, then try again.`
-                : `Voice input stopped: ${sentence(event.reason)}`;
+            return `Voice input stopped: ${sentence(event.reason)}`;
         default:
             return null;
     }

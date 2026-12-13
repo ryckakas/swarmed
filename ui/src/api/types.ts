@@ -1552,6 +1552,10 @@ export type DictationEvent =
     | { kind: "refused"; what: "microphone" | "speech_recognition" }
     | { kind: "no_local_model"; language: string }
     | { kind: "unavailable" }
+    /** The recogniser refused because Dictation is off in System Settings › Keyboard. */
+    | { kind: "dictation_off" }
+    /** The run listened for a few seconds and the microphone gave only silence. */
+    | { kind: "silent" }
     | { kind: "failed"; reason: string }
     | { kind: "ended" };
 
