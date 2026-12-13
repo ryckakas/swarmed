@@ -20,6 +20,7 @@ export const MOCK_COMMANDS: SlashCommand[] = [
     shown("usage"),
     shown("status"),
     shown("mcp"),
+    shown("memory"),
     { name: "model", kind: "setting", note: "" },
     { name: "effort", kind: "setting", note: "" },
     { name: "config", kind: "setting", note: "" },
@@ -123,6 +124,37 @@ const SCREENS: Record<string, () => { title: string; note: string; sections: Scr
                     { label: "System prompt", value: "3.9k tokens", share: 0 },
                 ],
             },
+        ],
+    }),
+    memory: () => ({
+        title: "Memory",
+        note: "",
+        sections: [
+            {
+                title: "Instruction files",
+                rows: [
+                    {
+                        label: "User instructions",
+                        value: "/Users/you/.claude/CLAUDE.md",
+                        note: "Saved in ~/.claude/CLAUDE.md",
+                    },
+                    {
+                        label: "Project instructions",
+                        value: "/Users/you/code/storefront/CLAUDE.md",
+                        note: "Saved in ./CLAUDE.md. Not there yet.",
+                    },
+                ],
+            },
+            {
+                title: "Folders",
+                rows: [
+                    {
+                        label: "Open auto-memory folder",
+                        value: "/Users/you/.claude/projects/-Users-you-code-storefront/memory",
+                    },
+                ],
+            },
+            { title: "Its own memory", rows: [{ label: "Auto-memory", value: "on" }] },
         ],
     }),
     mcp: () => ({

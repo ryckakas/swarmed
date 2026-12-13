@@ -12,6 +12,7 @@ import { CompareDialog } from "./components/CompareDialog";
 import { EnvironmentsDialog } from "./components/EnvironmentsDialog";
 import { InboxDialog } from "./components/InboxDialog";
 import { IssuesDialog } from "./components/IssuesDialog";
+import { MemoriesDialog } from "./components/MemoriesDialog";
 import { NoteDialog } from "./components/NoteDialog";
 import { RemoveDialog } from "./components/RemoveDialog";
 import { Resizer, useStoredWidth } from "./components/Resizer";
@@ -110,6 +111,7 @@ export function App() {
             <WatchDialog />
             <EnvironmentsDialog />
             <IssuesDialog />
+            <MemoriesDialog />
             <CloudDialog />
             <RemoveDialog />
             <SettingsDialog />

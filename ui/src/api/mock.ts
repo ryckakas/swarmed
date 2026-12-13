@@ -29,6 +29,7 @@ import { githubApi } from "./mockGithub";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
 import { issuesApi } from "./mockIssues";
+import { memoriesApi } from "./mockMemories";
 import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
@@ -220,6 +221,10 @@ import type {
 //   GitHub, and none for fsum, which is not on GitHub, with why. Each counts its comments;
 //   storefront's 62 closed ones go past the 50 a list holds, so its head says the total.
 //   `#` offers: `mockGithub.ts`.
+// - Claude Code's memories (`mockMemories.ts`), from Memories under `/memory` in a session of a
+//   repository, or ⌘⇧K: storefront's folder is the one `/memory` named, with the index and four
+//   memories, one with no frontmatter; bonsai-lint's is worked out, and says so; fsum's is not
+//   there yet, so it has none. Open in the editor does nothing in a browser.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,
@@ -5496,6 +5501,7 @@ export function createMockApi(): Api {
             (id) => setups.stop(id, "removed"),
         ),
         ...issuesApi(() => agent.projects),
+        ...memoriesApi(() => agent.projects),
         ...reviewsApi(
             () => agent.projects,
             () => writerOf(settings),

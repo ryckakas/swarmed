@@ -389,6 +389,30 @@ some turns says how many it covers, and the charts name the agents whose turns h
 subscription paid for can, counts as $0.00. Swarmed estimates no dollars from tokens, and
 converts no currency: an agent that says its cost in another counts as saying none.
 
+### Memories
+
+Claude Code keeps what it learns across sessions in its auto-memory: one Markdown file per
+memory, with a name and a line about it at its top, and a `MEMORY.md` index it loads into every
+session. There is one folder per repository, shared by every worktree of it. What it saved there
+steers every later session, right or wrong.
+
+**Memories** lists a repository's memories, `MEMORY.md` first and then the most recently
+changed, each by its name and what it is about, and shows the one you pick. It is a button under
+the `/memory` screen of a Claude Code session in a repository, and a command of ⌘K (⌘⇧K).
+Swarmed only reads the folder and writes nothing into it: **Open in editor** opens a memory in
+your editor, where you fix or delete it. `swarmed memories PROJECT` prints the folder and lists
+the memories, one line each with the file, its name and what it is about; with a memory's file
+name after it, it prints that memory.
+
+Where the folder is, Claude Code says on its `/memory` screen. Swarmed keeps the folder it names
+there for the repository, and never asks for that screen by itself: type `/memory` once in a
+session of the repository. Until then the folder is worked out as Claude Code usually names it,
+`~/.claude/projects/` and the repository's path with every character but a letter or a digit
+made a `-`, and is said to be a guess. The guess misses a folder you set in Claude Code's
+settings (`autoMemoryDirectory`) or its environment. If you move the folder later, type
+`/memory` again in a session of the repository, and Swarmed follows it. Only repositories: a
+chat has no memories here.
+
 ## Any other agent
 
 Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) can be added

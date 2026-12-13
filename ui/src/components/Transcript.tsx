@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { AgentEvent, PullFix, TokenPhase, Tokens } from "../api/types";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
+import { memoriesRepository } from "../memories";
 import { type Mentioned, mentionedApart } from "../mentions";
 import { regroupedSaid } from "../parents";
 import { type MessagePart, messageParts } from "../pastes";
@@ -360,13 +361,12 @@ function ItemView(props: ItemProps) {
         case "app":
             return <McpAppView item={item} sessionId={sessionId} />;
         case "screen":
-            return item.command === "usage" ? (
+            return (
                 <>
                     <ScreenView item={item} />
-                    <UsageCredits sessionId={sessionId} />
+                    {item.command === "usage" && <UsageCredits sessionId={sessionId} />}
+                    {item.command === "memory" && <MemoriesButton sessionId={sessionId} />}
                 </>
-            ) : (
-                <ScreenView item={item} />
             );
         case "asked":
             if (item.said !== null) {
@@ -918,6 +918,27 @@ function UsageCredits({ sessionId }: { sessionId: number }) {
                 onClick={() => openClaudeTerminal(sessionId, "usage-credits")}
             >
                 {words.openInClaude}
+            </button>
+        </div>
+    );
+}
+
+/**
+ * Under the memory screen, the way to what Claude Code remembers of the repository: its
+ * memories, read in the window and opened in the editor to change. A chat has no repository,
+ * and so none.
+ */
+function MemoriesButton({ sessionId }: { sessionId: number }) {
+    const project = useStore((state) => memoriesRepository(state.projects, sessionId));
+    const showMemories = useStore((state) => state.showMemories);
+    if (project === null) {
+        return null;
+    }
+    return (
+        <div className="terminal-only">
+            <p className="asked">What Claude Code remembers of {project}, to read or change.</p>
+            <button type="button" className="button" onClick={() => showMemories(project)}>
+                Memories
             </button>
         </div>
     );

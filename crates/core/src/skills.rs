@@ -20,6 +20,7 @@ use crate::Core;
 use crate::agents::CLAUDE;
 use crate::commands;
 use crate::error::{Error, Result};
+use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
 use crate::own_config::{own_config, own_configs};
 use crate::paths::{self, Paths};
@@ -68,41 +69,6 @@ struct Sharing {
 
 fn key(origin: &str, name: &str) -> String {
     format!("{origin}/{name}")
-}
-
-/// The name and the description in a skill's front matter: the `key: value` lines between
-/// the first two `---` lines. A value may be quoted, or folded over indented lines after `>`
-/// or `|`.
-fn front_matter(text: &str) -> (Option<String>, String) {
-    let mut lines = text.lines();
-    if lines.next().map(str::trim) != Some("---") {
-        return (None, String::new());
-    }
-    let head: Vec<&str> = lines.take_while(|line| line.trim() != "---").collect();
-    (
-        value_of(&head, "name"),
-        value_of(&head, "description").unwrap_or_default(),
-    )
-}
-
-/// The value of `key` among front-matter `lines`, with the indented lines that continue it.
-fn value_of(lines: &[&str], key: &str) -> Option<String> {
-    let prefix = format!("{key}:");
-    let at = lines.iter().position(|line| line.starts_with(&prefix))?;
-    let first = lines[at][prefix.len()..].trim();
-    let continued = lines[at + 1..]
-        .iter()
-        .take_while(|line| line.starts_with([' ', '\t']) || line.is_empty());
-    let folded = matches!(first, ">" | "|" | ">-" | "|-" | "");
-    let start = (!folded).then_some(first);
-    let words: Vec<&str> = start
-        .into_iter()
-        .chain(continued.map(|line| line.trim()))
-        .filter(|piece| !piece.is_empty())
-        .collect();
-    let value = words.join(" ");
-    let value = value.trim_matches(['"', '\'']).trim().to_string();
-    (!value.is_empty()).then_some(value)
 }
 
 /// The skills in `folder`: every folder in it, or link to one, that holds a `SKILL.md`.
@@ -564,37 +530,9 @@ fn told(description: &str) -> String {
     cut
 }
 
-/// A skill's text after its front matter; all of it, if it has none.
-fn without_front_matter(text: &str) -> &str {
-    let Some(rest) = text.strip_prefix("---") else {
-        return text;
-    };
-    rest.split_once("\n---")
-        .map_or(text, |(_, body)| body.trim_start_matches('-'))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn name_and_description_are_read_from_the_front_matter() {
-        let plain =
-            "---\nname: bug-hunter\ndescription: Find the bug. Use for defects.\n---\n\n# Body\n";
-        let read = front_matter(plain);
-        assert_eq!(read.0.as_deref(), Some("bug-hunter"));
-        assert_eq!(read.1, "Find the bug. Use for defects.");
-        assert_eq!(without_front_matter(plain).trim(), "# Body");
-
-        let folded = "---\nname: \"review\"\ndescription: >\n  Review a change\n  for quality.\nlicense: MIT\n---\nbody";
-        let read = front_matter(folded);
-        assert_eq!(read.0.as_deref(), Some("review"));
-        assert_eq!(read.1, "Review a change for quality.");
-
-        // No front matter: the folder's name will do, and the whole text is the skill.
-        assert_eq!(front_matter("# Just words"), (None, String::new()));
-        assert_eq!(without_front_matter("# Just words"), "# Just words");
-    }
 
     #[test]
     fn a_long_description_is_cut_for_the_list() {

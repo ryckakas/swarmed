@@ -37,6 +37,7 @@ mod go_on;
 mod guides;
 mod helpers;
 mod issues;
+mod memories;
 mod mentions;
 mod merging;
 mod models;

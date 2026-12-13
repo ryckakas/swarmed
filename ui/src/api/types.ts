@@ -312,6 +312,32 @@ export interface IssueList {
     total: number | null;
 }
 
+/**
+ * What Claude Code keeps in its auto-memory for a repository, as the core reads its folder: the
+ * index first, then the newest changed first. Read only: an agent's own files are its own and
+ * the user's.
+ */
+export interface Memories {
+    /** The folder Claude Code keeps them in, shared by every worktree of the repository. */
+    folder: string;
+    /**
+     * Whether the folder is worked out from where Claude Code usually keeps it, since no session
+     * of the repository has shown `/memory` yet to say where it is.
+     */
+    guessed: boolean;
+    memories: Memory[];
+}
+
+/** One memory, as the list shows it: its file, and the name and description its head gives. */
+export interface Memory {
+    /** Its file's name in the folder, such as `MEMORY.md`: what `memory` reads it by. */
+    file: string;
+    /** The name its frontmatter gives; the file's name without `.md` when it gives none. */
+    name: string;
+    /** The line its frontmatter gives of what it is about; empty when it gives none. */
+    description: string;
+}
+
 /** Which of a repository's pull requests to list for reviewing. */
 export type ReviewListKind = "requested" | "mine" | "open";
 

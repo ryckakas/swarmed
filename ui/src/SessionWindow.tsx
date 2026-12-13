@@ -3,6 +3,7 @@ import { LoadError, Problem, Splash } from "./App";
 import { api } from "./api";
 import { CloseSessionDialog } from "./components/CloseSessionDialog";
 import { CloudDialog } from "./components/CloudDialog";
+import { MemoriesDialog } from "./components/MemoriesDialog";
 import { RewindDialog } from "./components/RewindDialog";
 import { WindowPane } from "./components/SessionPane";
 import { SnoozeDialog } from "./components/SnoozeDialog";
@@ -43,6 +44,7 @@ export function SessionWindow({ sessionId }: { sessionId: number }) {
             <RewindDialog />
             <SnoozeDialog />
             <CloudDialog />
+            <MemoriesDialog />
         </div>
     );
 }

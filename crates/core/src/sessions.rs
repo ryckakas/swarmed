@@ -33,6 +33,7 @@ use crate::git::Head;
 use crate::github_mentions;
 use crate::marks::{Mark, MarkColour};
 use crate::mcp::{McpServer, McpTransport};
+use crate::memories;
 use crate::paths::Paths;
 use crate::queue::{self, Queues};
 use crate::rewind;
@@ -178,6 +179,7 @@ impl SessionStatus {
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::Heard { .. }
             | AgentEvent::SentToBackground { .. }
+            | AgentEvent::MemoryFolder { .. }
             // A sub-agent in the foreground works inside its starter's turn, which is busy
             // already; one in the background works between turns, when the session is not.
             | AgentEvent::Sub { .. }
@@ -3332,9 +3334,10 @@ fn dropped_when_late(event: &AgentEvent) -> bool {
 /// Deals with one event of run number `run` of session `id`, by how that run stands now. An
 /// answer to sending work to the background goes to whoever asked, whichever run gave it, and
 /// nowhere else: the move itself is reported apart, and so does the answer to a tool call an
-/// app asked for. The images a tool returned, and an app read for a call, are kept in the
-/// session's folder before the event is stored ([`returned::kept`], [`apps::kept`]), unless
-/// the session is gone.
+/// app asked for. The memory folder a `/memory` screen named is kept as the repository's and
+/// goes no further (`memories.rs`). The images a tool returned, and an app read for a call,
+/// are kept in the session's folder before the event is stored ([`returned::kept`],
+/// [`apps::kept`]), unless the session is gone.
 fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEvent) {
     if let AgentEvent::SentToBackground {
         tool_use_id,
@@ -3344,6 +3347,10 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
     {
         let answer = (moved, refused);
         shared.live.answer_sent(id, tool_use_id.as_deref(), &answer);
+        return;
+    }
+    if let AgentEvent::MemoryFolder { path } = event {
+        memories::learned(&lock(&shared.store), id, &path);
         return;
     }
     if let AgentEvent::AppCalled {

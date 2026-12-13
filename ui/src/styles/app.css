@@ -11300,6 +11300,68 @@ button.issue-task:focus-visible {
     }
 }
 
+/*
+ * A repository's memories (`MemoriesDialog.tsx`), laid out as the issues are: the list on the
+ * left, the memory picked on the right. The footer's start says where the folder is, on one line
+ * or two (the second when the folder was worked out), each cut at its end. It takes only the room
+ * the buttons leave and gives way at any width, never pushing them onto a row of their own, and
+ * its two lines fit within their height: the footer is as tall while the folder is read as after.
+ */
+.dialog-aside:has(> .memories-folder) {
+    flex: 1 1 0;
+}
+
+.dialog .memories-folder {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    line-height: 1.35;
+}
+
+/* Each line of it whole when there is room, else cut at its end; pointing at it shows it all. */
+.memories-folder-path,
+.memories-guessed {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.memories-folder-path {
+    user-select: text;
+}
+
+.memories-guessed {
+    color: var(--pollen);
+}
+
+.memory-detail .issue-detail-head {
+    gap: var(--space-2);
+}
+
+.dialog .memory-description {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--text-sm);
+}
+
+/* Paragraphs of lines in a memory's place while it is read, spaced as its text will be. */
+.memory-skeleton {
+    font-size: var(--text-md);
+    line-height: 1.55;
+}
+
+.memory-skeleton-paragraph {
+    margin: 0 0 var(--space-3);
+}
+
+.memory-skeleton-line {
+    display: block;
+}
+
 /* A repository's pull requests in the centre: the lists on the left, the one picked on the right. */
 .reviews-head {
     position: relative;

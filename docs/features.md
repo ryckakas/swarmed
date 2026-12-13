@@ -44,6 +44,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Supervision per session.** Ask, Auto or Plan (on Claude Code and Cursor), the model and its
   effort are set per session and can change mid-session. Permission requests, questions and
   plans are answered in the conversation. See [Supervision](coding-agents.md#supervision).
+- **What Claude Code remembers.** Read the memories Claude Code saved for a repository, its
+  `MEMORY.md` index first, and open one in your editor to fix it. Swarmed writes nothing into
+  them. See [Memories](coding-agents.md#memories).
 
 ## Agents working together
 
