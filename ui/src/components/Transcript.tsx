@@ -6,6 +6,7 @@ import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
 import { memoriesRepository } from "../memories";
 import { type Mentioned, mentionedApart } from "../mentions";
+import { TYPED_OUTSIDE, takenInSaid } from "../outside";
 import { regroupedSaid } from "../parents";
 import { type MessagePart, messageParts } from "../pastes";
 import { pullFixSaid } from "../pullFixes";
@@ -417,6 +418,8 @@ function ItemView(props: ItemProps) {
             );
         case "forked":
             return <p className="forked-line">{words.forkedFrom(item.from)}</p>;
+        case "taken-in":
+            return <p className="forked-line">{takenInSaid(item.agent)}</p>;
         case "regrouped":
             return <p className="aside regrouped-line">{regroupedSaid(item, sessionId, words)}</p>;
         case "role":
@@ -460,6 +463,7 @@ function UserSaid(props: {
     return (
         <div className="said">
             {item.remote && <p className="said-from">Typed on claude.ai</p>}
+            {item.outside && <p className="said-from">{TYPED_OUTSIDE}</p>}
             {item.atReset && <p className="said-from">Sent by itself when the usage limit reset</p>}
             {item.afterError && <p className="said-from">Sent when you chose {words.goOn}</p>}
             {item.scheduled && (

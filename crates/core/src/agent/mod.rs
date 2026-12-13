@@ -21,6 +21,7 @@ use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
 pub(crate) use self::claude::hook_said;
+pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub use self::fake::FakeBackend;
 use crate::error::Result;
@@ -185,6 +186,11 @@ pub struct SessionSpec {
     /// it. An agent that says what each turn cost has its amounts added to it, so that they go
     /// on from it after a restart (`acp/spend.rs`).
     pub cost_before: Option<f64>,
+    /// The agent's own id for the new conversation, where Swarmed chooses it: an interactive
+    /// helper's (`helpers.rs`), so that its transcript is known as its session's and never
+    /// offered as a conversation started outside Swarmed (`outside.rs`). Only Claude Code with
+    /// its own screen takes one (`--session-id`).
+    pub new_conversation: Option<String>,
 }
 
 /// One of the plan's usage limits, as Claude Code reports it.
@@ -352,7 +358,9 @@ pub struct AskedOption {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    /// The message the user sent. Recorded by the core, not produced by a backend.
+    /// The message the user sent. Recorded by the core, not produced by a backend, with one
+    /// exception: an ACP agent's replay of a conversation being taken in
+    /// ([`AgentBackend::replayed`]), whose messages were typed outside Swarmed.
     UserMessage {
         /// The message as typed.
         text: String,
@@ -361,6 +369,11 @@ pub enum AgentEvent {
         /// before this, and from every message typed in Swarmed.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         remote: bool,
+        /// Whether the user typed it outside Swarmed, before the conversation was taken in
+        /// ([`AgentEvent::TakenIn`]). Absent from what was recorded before this, and from
+        /// every message typed in Swarmed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        outside: bool,
         /// Whether Swarmed sent it by itself when the usage limit that stopped the session
         /// reset, as the user asked it to ([`AgentEvent::Continuation`]). Absent from what was
         /// recorded before this, and from every message typed.
@@ -869,6 +882,20 @@ pub enum AgentEvent {
         /// The session it was forked from.
         from: i64,
     },
+    /// The session took in a conversation started outside Swarmed: what stands before this is
+    /// what was said there, read from the agent. Recorded by the core after those earlier
+    /// events, not produced by a backend.
+    TakenIn {
+        /// The agent the conversation was held by, by its id.
+        agent: String,
+        /// The agent's own id for the conversation; what [`SessionSpec::resume`] takes.
+        conversation: String,
+        /// The running total in US dollars that the agent reported for the conversation before
+        /// it was taken in, which the session's costs start from without counting it. Absent
+        /// where the agent reported none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost_before: Option<f64>,
+    },
     /// Where the agent's own record of the conversation stands as a turn ends: Claude Code's
     /// id of the last message of the turn that it keeps, at which a session taken back to the
     /// next message resumes it ([`SessionSpec::resume_at`]). Stored, never shown.
@@ -1313,6 +1340,43 @@ pub(crate) const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
 /// What a [`Namer`] returns: a title, or `None` if it could not think of one in time.
 pub type Naming = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
+/// What [`AgentBackend::listed`] returns: the conversations found, or why they could not be
+/// listed, in words.
+pub type Listing = Pin<Box<dyn Future<Output = std::result::Result<Vec<Listed>, String>> + Send>>;
+
+/// What [`AgentBackend::replayed`] returns: the earlier conversation, read into events.
+pub type Replay = Pin<Box<dyn Future<Output = Result<Earlier>> + Send>>;
+
+/// A conversation an agent keeps of a folder, as it lists them ([`AgentBackend::listed`]).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Listed {
+    /// The agent's own id for the conversation; what [`SessionSpec::resume`] takes.
+    pub id: String,
+    /// The folder it ran in.
+    pub cwd: PathBuf,
+    /// Its title, if the agent gave it one.
+    pub title: Option<String>,
+    /// The first message the user typed in it, if the agent tells.
+    pub first_message: Option<String>,
+    /// When it last changed, in Unix seconds, if the agent tells.
+    pub changed_at: Option<i64>,
+    /// How many messages it holds, if the agent tells.
+    pub messages: Option<u32>,
+    /// Whether it is open elsewhere now, such as in a terminal; `None` where the agent cannot
+    /// tell.
+    pub open_elsewhere: Option<bool>,
+}
+
+/// An earlier conversation, read into events ([`AgentBackend::replayed`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Earlier {
+    /// What was said in it, as a session's events.
+    pub events: Vec<AgentEvent>,
+    /// The running total in US dollars that the agent reported for it, if it did
+    /// ([`AgentEvent::TakenIn`]).
+    pub cost_before: Option<f64>,
+}
+
 /// Something that can give a conversation on Claude Code a short title from its first message.
 /// A conversation on another agent is named by that agent (`naming.rs`).
 pub trait Namer: fmt::Debug + Send + Sync {
@@ -1398,6 +1462,23 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
     fn helper(&self, spec: &SessionSpec, prompt: &str, hook: &str) -> Option<Result<HelperLaunch>> {
         let _: (&SessionSpec, &str, &str) = (spec, prompt, hook);
         None
+    }
+
+    /// The agent's own conversations of these folders, where it can list them, asked with
+    /// `env` as a start is given [`SessionSpec::env`]. None by default. Claude Code's
+    /// transcripts are read by its id instead (a reader beside `agent/claude.rs`), so this is
+    /// for ACP agents.
+    fn listed(&self, cwds: Vec<PathBuf>, env: SecretEnv) -> Listing {
+        drop((cwds, env));
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The conversation `spec.resume` names, replayed into events, where the agent can. Nothing
+    /// by default. Claude Code's transcripts are read by its id instead (a reader beside
+    /// `agent/claude.rs`), so this is for ACP agents.
+    fn replayed(&self, spec: SessionSpec) -> Replay {
+        drop(spec);
+        Box::pin(async { Ok(Earlier::default()) })
     }
 }
 

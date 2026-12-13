@@ -129,6 +129,14 @@ impl Paths {
         })
     }
 
+    /// Claude Code's own folder, `.claude` beside its config file: what it keeps of each
+    /// project and its records of the processes it runs. Only ever read.
+    #[must_use]
+    pub(crate) fn claude_home(&self) -> PathBuf {
+        let home = self.claude_config.parent().unwrap_or_else(|| Path::new(""));
+        home.join(".claude")
+    }
+
     /// The SQLite database file.
     #[must_use]
     pub fn db_file(&self) -> PathBuf {

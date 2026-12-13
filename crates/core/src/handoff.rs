@@ -104,6 +104,7 @@ mod tests {
         AgentEvent::UserMessage {
             text: text.into(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,

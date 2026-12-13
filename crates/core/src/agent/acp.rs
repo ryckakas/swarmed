@@ -31,6 +31,10 @@
 //!
 //! Permission requests can refer to details sent in earlier tool messages. Those details are
 //! kept by tool call id within each ACP session, and decisions use the JSON-RPC request id.
+//!
+//! For taking in a conversation started outside Swarmed, the agent is asked for the
+//! conversations it keeps of some folders (`listed.rs`), and an earlier conversation can be
+//! opened only to record what the agent replays of it as it loads it (`replay.rs`).
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -44,18 +48,23 @@ use tokio::sync::mpsc;
 
 use self::children::Children;
 use self::printed::Printed;
+use self::replay::Recording;
 use self::shells::Shells;
 use self::spend::Spend;
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, McpServerInfo, PLAN_TOOL,
-    SessionSpec, Supervision, Tokens,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, Listing, McpServerInfo, PLAN_TOOL,
+    Replay, SessionSpec, Supervision, Tokens,
 };
+use crate::agent_models::{ANSWER_TIMEOUT, in_time};
 use crate::error::{Error, Result};
 use crate::mcp::{McpServer, McpTransport};
 use crate::returned::Taking;
+use crate::secrets::SecretEnv;
 
 mod children;
+mod listed;
 mod printed;
+mod replay;
 mod shells;
 mod spend;
 mod usage;
@@ -111,12 +120,23 @@ impl AcpBackend {
 }
 
 impl AgentBackend for AcpBackend {
-    fn account_env(&self) -> crate::secrets::SecretEnv {
-        crate::secrets::SecretEnv(self.env.clone())
+    fn account_env(&self) -> SecretEnv {
+        SecretEnv(self.env.clone())
     }
 
     fn start(&self, spec: SessionSpec) -> Result<AgentHandle> {
         self.launch(spec, HOLD_LIMIT)
+    }
+
+    fn listed(&self, cwds: Vec<PathBuf>, env: SecretEnv) -> Listing {
+        let backend = self.clone();
+        Box::pin(
+            async move { in_time(ANSWER_TIMEOUT, listed::listed(&backend, &cwds, &env)).await },
+        )
+    }
+
+    fn replayed(&self, spec: SessionSpec) -> Replay {
+        Box::pin(replay::replayed(self.clone(), spec))
     }
 }
 
@@ -124,6 +144,17 @@ impl AcpBackend {
     /// Starts the agent as [`AgentBackend::start`] does, with messages waiting at most
     /// `hold_limit` for the agent to answer setting its model, effort and fast mode.
     fn launch(&self, spec: SessionSpec, hold_limit: Duration) -> Result<AgentHandle> {
+        self.launch_with(spec, hold_limit, None)
+    }
+
+    /// Starts the agent as `launch` does, for a conversation opened only to record what the
+    /// agent replays of it if `recording` is there (`replay.rs`).
+    fn launch_with(
+        &self,
+        spec: SessionSpec,
+        hold_limit: Duration,
+        recording: Option<Recording>,
+    ) -> Result<AgentHandle> {
         let mut child = Command::new(&self.program)
             .args(&self.args)
             .env("PATH", crate::shellenv::path())
@@ -146,6 +177,7 @@ impl AcpBackend {
         let (commands, command_rx) = mpsc::unbounded_channel();
         let mut session = Conversation::new(spec, self.default_model.clone(), stdin, event_tx);
         session.hold_limit = hold_limit;
+        session.recording = recording;
         // The task holds the process, which is killed when the task goes.
         let driving = tokio::spawn(drive(session, child, stdout, stderr, command_rx));
         Ok(AgentHandle {
@@ -399,8 +431,13 @@ struct Conversation {
     permissions: HashMap<String, PendingPermission>,
     /// The MCP servers given to the agent, by name, in ACP's shape.
     passed: Vec<(String, Value)>,
-    /// While an old conversation is loaded the agent replays it; Swarmed has it stored already.
+    /// While an old conversation is loaded the agent replays it; Swarmed has it stored already,
+    /// unless the conversation is opened to record that (`recording`).
     replaying: bool,
+    /// Set when the conversation is opened only to record what the agent replays of it as it
+    /// loads it, for taking it in (`replay.rs`): that is passed on rather than dropped, and the
+    /// conversation is over once it is loaded.
+    recording: Option<Recording>,
     /// While an earlier conversation, opened on the agent's default model, is put back on its
     /// own. What the agent says in that time is about the model it opened with, which is
     /// already no longer so, and messages wait so that they run on the right one.
@@ -458,6 +495,7 @@ impl Conversation {
             permissions: HashMap::new(),
             passed: Vec::new(),
             replaying: false,
+            recording: None,
             restoring: false,
             woken: false,
             failure: None,
@@ -472,6 +510,11 @@ impl Conversation {
     }
 
     fn emit(&self, event: AgentEvent) {
+        // Nothing of a replay runs (`replay.rs`): what it left running ended long ago, or not,
+        // but in no session of Swarmed's.
+        if self.recording.is_some() && matches!(event, AgentEvent::Background { .. }) {
+            return;
+        }
         self.events.send(event).ok();
     }
 
@@ -511,6 +554,9 @@ impl Conversation {
 
     /// Opens the conversation: a new one, or the earlier one by whichever way the agent offers.
     async fn open_session(&mut self, capabilities: &Value) {
+        if self.recording.is_some() {
+            return self.open_to_record(capabilities).await;
+        }
         let cwd = self.spec.cwd.to_string_lossy().into_owned();
         let takes_http = capabilities
             .pointer("/mcpCapabilities/http")
@@ -529,14 +575,10 @@ impl Conversation {
         let can_resume = capabilities
             .pointer("/sessionCapabilities/resume")
             .is_some();
-        let can_load = capabilities
-            .get("loadSession")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
         self.session_id = Some(earlier);
         if can_resume {
             self.call(Call::OpenSession, "session/resume", params).await;
-        } else if can_load {
+        } else if can_load(capabilities) {
             self.replaying = true;
             self.call(Call::OpenSession, "session/load", params).await;
         } else {
@@ -916,6 +958,7 @@ impl Conversation {
                     .unwrap_or(Value::Null);
                 self.open_session(&capabilities).await;
             }
+            (Call::OpenSession, None) if self.recording.is_some() => self.end_replay(),
             (Call::OpenSession, None) => self.on_session_open(result).await,
         }
     }
@@ -994,11 +1037,13 @@ impl Conversation {
     }
 
     /// The agent asks for something. Only permission requests and Cursor's plans are answered
-    /// with a decision.
+    /// with a decision, and only in a live conversation.
     async fn on_request(&mut self, id: &Value, method: &str, params: &Value) {
+        // A replay asks for nothing that waits on anyone (`replay.rs`).
+        let live = self.recording.is_none();
         match method {
-            "session/request_permission" => self.on_permission(id, params).await,
-            CREATE_PLAN => self.on_plan(id, params).await,
+            "session/request_permission" if live => self.on_permission(id, params).await,
+            CREATE_PLAN if live => self.on_plan(id, params).await,
             _ => {
                 let error =
                     json!({ "code": METHOD_NOT_FOUND, "message": "not supported by Swarmed" });
@@ -1202,7 +1247,8 @@ impl Conversation {
     }
 
     /// A piece of the reply: shown at once, and kept to be sent whole when the agent moves on.
-    /// A sub-agent's is only kept: a piece filed under it would be stored.
+    /// A sub-agent's is only kept: a piece filed under it would be stored. So is a replayed
+    /// one: nothing of a replay is shown live (`replay.rs`).
     fn on_chunk(&mut self, update: &Value, child: Option<&str>) {
         if self.restoring {
             return;
@@ -1216,7 +1262,7 @@ impl Conversation {
             return;
         };
         voice.text.push_str(chunk);
-        if child.is_none() && !chunk.is_empty() {
+        if child.is_none() && !chunk.is_empty() && self.recording.is_none() {
             self.emit(AgentEvent::TextDelta {
                 text: chunk.to_string(),
             });
@@ -1250,9 +1296,13 @@ impl Conversation {
     }
 
     /// One `session/update` notification: a piece of what the agent is doing, or of what one
-    /// of its sub-agents is doing, which is kept apart.
+    /// of its sub-agents is doing, which is kept apart. Or a piece of the conversation it
+    /// replays, for a conversation opened to record that (`replay.rs`).
     fn on_update(&mut self, params: &Value) {
         let update = params.get("update").unwrap_or(&Value::Null);
+        if self.recording.is_some() {
+            return self.on_replayed(params, update);
+        }
         if let Some(child) = self.child_of(params, update) {
             return self.on_child_update(&child, update);
         }
@@ -1554,7 +1604,10 @@ impl Conversation {
                 self.on_response(id.as_u64().unwrap_or_default(), &message)
                     .await;
             }
-            (None, Some("session/update")) if !self.replaying => self.on_update(params),
+            // A replay is dropped, unless it is what the conversation was opened to record.
+            (None, Some("session/update")) if !self.replaying || self.recording.is_some() => {
+                self.on_update(params);
+            }
             (None, Some(CHILD_UPDATE)) if !self.replaying => self.on_child_notice(params),
             (None, Some(SESSION_NOTICE)) if !self.replaying => self.on_notice(params),
             _ => {}
@@ -1571,7 +1624,8 @@ const QUIET: Duration = Duration::from_secs(20);
 /// whatever it runs with.
 const HOLD_LIMIT: Duration = Duration::from_secs(30);
 
-/// Runs a session until the agent exits or cannot be set up, then reports how it ended.
+/// Runs a session until the agent exits or cannot be set up, then reports how it ended; or, for
+/// a conversation opened to record its replay, until that is had, when it ends unreported.
 async fn drive(
     mut session: Conversation,
     mut child: Child,
@@ -1586,7 +1640,8 @@ async fn drive(
     });
     let mut lines = BufReader::new(stdout).lines();
     session.initialize().await;
-    while session.failure.is_none() && step(&mut session, &mut lines, &mut commands).await {}
+    let goes_on = |session: &Conversation| session.failure.is_none() && !session.recorded();
+    while goes_on(&session) && step(&mut session, &mut lines, &mut commands).await {}
 
     if let Some(reason) = session.failure.take() {
         // Dropping `child` kills the agent, which never got as far as a conversation.
@@ -1594,6 +1649,10 @@ async fn drive(
             code: Some(1),
             stderr: reason,
         });
+    }
+    if session.recorded() {
+        // Dropping `child` kills the agent too: it was there only for the replay, which is had.
+        return;
     }
     let code = child.wait().await.ok().and_then(|status| status.code());
     let stderr = tail(&stderr_text.await.unwrap_or_default(), STDERR_TAIL_CHARS);
@@ -1732,6 +1791,13 @@ fn plan_outcome(allow: bool, reason: Option<&str>) -> Value {
         Some(reason) => json!({ "outcome": "rejected", "reason": reason }),
         None => json!({ "outcome": "rejected" }),
     }
+}
+
+/// Whether the agent can load an earlier conversation, as it says in its `capabilities`, which
+/// it replays as it does.
+fn can_load(capabilities: &Value) -> bool {
+    let load = capabilities.get("loadSession").and_then(Value::as_bool);
+    load.unwrap_or(false)
 }
 
 /// Whether `tool` is Cursor's call that makes a plan.
@@ -2666,6 +2732,188 @@ mod tests {
         let built = heard_until(&mut handle, turn_done).await;
         let carried = "echo: The plan is approved. Carry it out now. (mode: agent)";
         assert_eq!(streamed(&built), carried, "{built:?}");
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    const LIST: (&str, &str) = ("FAKE_ACP_LIST", "1");
+    const LOAD_ONLY: (&str, &str) = ("FAKE_ACP_LOAD_ONLY", "1");
+
+    #[tokio::test]
+    async fn an_agent_lists_its_conversations_of_a_folder_page_by_page() {
+        let cwd = std::env::temp_dir();
+        let listed = scripted(&[LIST])
+            .listed(vec![cwd.clone(), cwd.clone()], SecretEnv::default())
+            .await
+            .expect("lists");
+        // Only on the second page, and asked for twice: found once, by following the cursor.
+        let old = crate::agent::Listed {
+            id: "acp-old".into(),
+            cwd,
+            title: Some("earlier work".into()),
+            changed_at: Some(1_796_117_400),
+            ..crate::agent::Listed::default()
+        };
+        assert_eq!(listed, [old]);
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_cannot_list_its_conversations_has_none_to_list() {
+        let listed = scripted(&[]).listed(vec![std::env::temp_dir()], SecretEnv::default());
+        assert_eq!(listed.await, Ok(vec![]));
+        // Nothing is asked of any agent for no folder at all.
+        let nowhere = AcpBackend {
+            program: "no-such-agent-anywhere".into(),
+            ..scripted(&[])
+        };
+        assert_eq!(
+            nowhere.listed(vec![], SecretEnv::default()).await,
+            Ok(vec![])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listing_refused_or_never_answered_is_said_in_words() {
+        let gone = std::env::temp_dir().join("swarmed-no-such-folder");
+        let refused = scripted(&[LIST]).listed(vec![gone], SecretEnv::default());
+        assert_eq!(refused.await, Err("no such directory".to_string()));
+        let missing = AcpBackend {
+            program: "no-such-agent-anywhere".into(),
+            ..scripted(&[])
+        };
+        let unstarted = missing.listed(vec![std::env::temp_dir()], SecretEnv::default());
+        let unstarted = unstarted.await.expect_err("is not started");
+        assert!(
+            unstarted.starts_with("it could not be started"),
+            "{unstarted}"
+        );
+        // An agent that never says a word.
+        let mute = AcpBackend {
+            program: "sleep".into(),
+            args: vec!["5".into()],
+            ..scripted(&[])
+        };
+        let (cwds, env) = ([std::env::temp_dir()], SecretEnv::default());
+        let asked = listed::listed(&mute, &cwds, &env);
+        let unanswered = in_time(SHORT, asked).await;
+        assert_eq!(unanswered, Err("it did not answer in time".to_string()));
+    }
+
+    /// The conversation `id` of the scripted agent with these settings, as it replays it.
+    async fn replayed(env: &[(&str, &str)], id: &str) -> Result<crate::agent::Earlier> {
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            resume: Some(id.to_string()),
+            ..SessionSpec::default()
+        };
+        scripted(env).replayed(spec).await
+    }
+
+    fn typed(text: &str) -> AgentEvent {
+        AgentEvent::UserMessage {
+            text: text.to_string(),
+            remote: false,
+            outside: true,
+            at_reset: false,
+            after_error: false,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+            pull_fix: None,
+        }
+    }
+
+    fn said(text: &str) -> AgentEvent {
+        AgentEvent::Text {
+            text: text.to_string(),
+        }
+    }
+
+    const UNPRICED: AgentEvent = AgentEvent::TurnDone {
+        is_error: false,
+        result: None,
+        cost_usd: None,
+        duration_ms: None,
+        tokens: None,
+    };
+
+    #[tokio::test]
+    async fn a_replayed_conversation_is_recorded_turn_by_turn_as_typed_outside() {
+        let earlier = replayed(&[LOAD_ONLY], "acp-old").await.expect("replays");
+        let call = AgentEvent::ToolUse {
+            id: "call-old".into(),
+            name: "Terminal".into(),
+            input: json!({ "command": "ls" }),
+        };
+        let printed = AgentEvent::ToolResult {
+            tool_use_id: "call-old".into(),
+            content: "README.md".into(),
+            is_error: false,
+            images: vec![],
+            returned: vec![],
+        };
+        let thought = AgentEvent::Thinking {
+            text: "Looking.".into(),
+        };
+        // Whole, never in pieces, with no `Init` and no cost: nothing of it ran here.
+        assert_eq!(
+            earlier.events,
+            [
+                typed("earlier question"),
+                thought,
+                said("earlier answer"),
+                call,
+                printed,
+                UNPRICED,
+                typed("and then?"),
+                said("replayed history"),
+                UNPRICED,
+            ]
+        );
+        // The running total it said is what it had cost before.
+        assert_eq!(earlier.cost_before, Some(0.25));
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_only_resumes_cannot_replay_and_says_so() {
+        let refused = replayed(&[], "acp-old").await.expect_err("cannot");
+        let said = refused.to_string();
+        assert!(
+            said.contains("cannot replay an earlier conversation"),
+            "{said}"
+        );
+    }
+
+    /// Whether `event` is of the conversation the scripted agent replays as it loads one.
+    fn of_the_replay(event: &AgentEvent) -> bool {
+        let text = match event {
+            AgentEvent::Text { text } | AgentEvent::Thinking { text } => text,
+            AgentEvent::UserMessage { .. } | AgentEvent::ToolUse { .. } => return true,
+            _ => return false,
+        };
+        text.contains("earlier") || text.contains("replayed") || text == "Looking."
+    }
+
+    #[tokio::test]
+    async fn a_session_that_loads_its_conversation_still_drops_the_replay() {
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            resume: Some("acp-1".into()),
+            ..SessionSpec::default()
+        };
+        let mut handle = scripted(&[LOAD_ONLY])
+            .launch(spec, HOLD_LIMIT)
+            .expect("starts");
+        tell(&handle, AgentCommand::UserMessage("hi".into()));
+        let events = heard_until(&mut handle, turn_done).await;
+        assert!(
+            matches!(events.first(), Some(AgentEvent::Init { agent_session_id, .. }) if agent_session_id == "acp-1"),
+            "{events:?}"
+        );
+        assert_eq!(streamed(&events), "echo: hi", "{events:?}");
+        assert!(!events.iter().any(of_the_replay), "{events:?}");
         handle
             .tasks
             .iter()

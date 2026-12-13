@@ -375,6 +375,10 @@ interface State {
     memoriesOf: string | null;
     /** Shows what Claude Code keeps in its memory for a repository; `null` puts it away. */
     showMemories(project: string | null): void;
+    /** The repository whose conversations started outside Swarmed are listed, to take one in. */
+    outsideOf: string | null;
+    /** Lists a repository's conversations started outside Swarmed; `null` puts them away. */
+    showOutside(project: string | null): void;
     /** The events of every session whose transcript has been opened. */
     events: Record<number, AgentEvent[]>;
     /** Per task id, a count that goes up whenever its agents may have changed files. */
@@ -2490,6 +2494,8 @@ export const useStore = create<State>((set, get) => ({
     showIssues: (target) => set({ issuesOf: target }),
     memoriesOf: null,
     showMemories: (project) => set({ memoriesOf: project }),
+    outsideOf: null,
+    showOutside: (project) => set({ outsideOf: project }),
     reviewing: null,
     showReviews: (project) => set((state) => reviewsShown(state, project)),
     reviewBack: (api) => backFromReviews(api),

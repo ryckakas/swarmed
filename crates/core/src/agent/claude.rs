@@ -37,6 +37,8 @@ mod apps;
 mod artifacts;
 mod screens;
 mod tokens;
+// Read to take in a conversation started outside Swarmed (`outside.rs`).
+pub(crate) mod transcripts;
 
 /// How much of the process's stderr is kept for [`AgentEvent::Exited`].
 const STDERR_TAIL_CHARS: usize = 2000;
@@ -331,8 +333,9 @@ fn session_flags(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
 /// The arguments Claude Code is started with as an interactive helper (`helpers.rs`): with its
 /// own screen, not `-p`, which every flag of the headless protocol needs. What `spec` holds
 /// goes in as for a headless start, `mcp_config` being the file its MCP servers are written
-/// in; `hooks` is the settings that hold the hooks that say how its work stands, and `prompt`
-/// its first message, after `--` so that one starting with `-` is no option.
+/// in, with the id Swarmed chose for its conversation (`SessionSpec::new_conversation`);
+/// `hooks` is the settings that hold the hooks that say how its work stands, and `prompt` its
+/// first message, after `--` so that one starting with `-` is no option.
 fn helper_args(
     spec: &SessionSpec,
     mcp_config: Option<&Path>,
@@ -348,6 +351,12 @@ fn helper_args(
     ]
     .map(String::from)
     .to_vec();
+    let id = spec.new_conversation.clone();
+    args.extend(
+        id.map(|id| ["--session-id".to_string(), id])
+            .into_iter()
+            .flatten(),
+    );
     args.extend(session_flags(spec, mcp_config));
     args.extend(["--".to_string(), prompt.to_string()]);
     args
@@ -2701,6 +2710,7 @@ mod tests {
                 ("ANTHROPIC_API_KEY".into(), "not passed on".into()), // gitleaks:allow
             ]),
             private_dir: Some(private.path().to_path_buf()),
+            new_conversation: Some("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".into()),
             ..SessionSpec::default()
         };
         let backend = ClaudeBackend {
@@ -2723,6 +2733,11 @@ mod tests {
             "{joined}"
         );
         assert!(joined.contains("--model opus --effort low"), "{joined}");
+        // On the id Swarmed chose, which its session holds.
+        assert!(
+            joined.contains("--session-id 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d --model"),
+            "{joined}"
+        );
         assert!(
             joined.contains("--allowedTools mcp__swarmed__show_html"),
             "{joined}"

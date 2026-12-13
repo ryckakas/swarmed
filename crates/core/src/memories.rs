@@ -13,7 +13,8 @@
 //! typing `/memory`: the request clears Claude Code's cache of its memory files. Until then
 //! the folder is guessed as Claude Code usually names it: `.claude/projects/` in the user's
 //! home, then the repository's path with every character but an ASCII letter or digit made a
-//! `-`, then `memory`. The guess misses a folder set in Claude Code's settings
+//! `-` (`transcripts::folder_name`, which its transcripts' folders are named by too), then
+//! `memory`. The guess misses a folder set in Claude Code's settings
 //! (`autoMemoryDirectory`) or by its environment, and one for a path so long that Claude Code
 //! shortens its name, so it is said to be a guess. A folder kept is used from then on, even
 //! once it is gone: `/memory` run again in a session of the repository makes Swarmed follow
@@ -35,6 +36,7 @@ use std::time::SystemTime;
 use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
+use crate::agent::transcripts;
 use crate::error::{Error, Result};
 use crate::front_matter::front_matter;
 use crate::paths::Paths;
@@ -72,13 +74,8 @@ pub struct Memory {
 impl Paths {
     /// Where Claude Code usually keeps what it remembers of the repository at `repo`.
     fn guessed_memory_folder(&self, repo: &Path) -> PathBuf {
-        let home = self.claude_config.parent().unwrap_or_else(|| Path::new(""));
-        let named: String = repo
-            .to_string_lossy()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        home.join(".claude/projects").join(named).join("memory")
+        let projects = self.claude_home().join("projects");
+        projects.join(transcripts::folder_name(repo)).join("memory")
     }
 }
 

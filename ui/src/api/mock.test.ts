@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHATS } from "../chats";
 import { parseDiff, splitDiff } from "../diff";
 import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
 import { PLAIN_TASK } from "../schedules";
@@ -86,6 +87,99 @@ describe("the mock's revised plans", () => {
         expect((await api.sessionQueue(3)).map((message) => message.text)).toEqual([
             "check invalid passwords",
         ]);
+    });
+});
+
+describe("the mock's conversations from a terminal", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("lists storefront's, takes one in with what was said, and leaves it off the list", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const listed = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        const { sessions, problems } = await listed;
+        expect(sessions.map((one) => [one.agent, one.task, one.open_elsewhere])).toEqual([
+            ["claude", "invoice-export", false],
+            ["claude", "shop-142", true],
+            ["codex", "fix-login-redirect", null],
+        ]);
+        expect(sessions[2]).toMatchObject({ messages: null, first_message: null });
+        expect(problems).toEqual(["OpenCode did not answer in time"]);
+
+        const [csv, open] = sessions;
+        if (!(csv && open)) {
+            throw new Error("the sample lists two Claude Code conversations");
+        }
+        await expect(api.sessionTakeIn("storefront", "claude", open.id, open.task)).rejects.toThrow(
+            /open in a terminal/,
+        );
+        const taking = api.sessionTakeIn("storefront", "claude", csv.id, csv.task);
+        await vi.advanceTimersByTimeAsync(2000);
+        const made = await taking;
+        expect(made).toMatchObject({
+            agent: "claude",
+            title: "Speed up the CSV export",
+            agent_session_id: csv.id,
+        });
+        expect(await sessionOf(api, made.id)).toBeDefined();
+        const events = await api.sessionEvents(made.id);
+        expect(events[0]).toMatchObject({ type: "user_message", outside: true });
+        expect(events.map((event) => event.type)).toEqual(
+            expect.arrayContaining(["thinking", "tool_use", "tool_result", "text", "turn_done"]),
+        );
+        expect(events.filter((event) => event.type === "turn_done")).toEqual(
+            expect.arrayContaining([expect.objectContaining({ cost_usd: null })]),
+        );
+        expect(events.at(-1)).toEqual({
+            type: "taken_in",
+            agent: "claude",
+            conversation: csv.id,
+            cost_before: 0.84,
+        });
+
+        const again = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect((await again).sessions.map((one) => one.id)).not.toContain(csv.id);
+    });
+
+    it("refuses one open in a terminal, and takes it in once it was closed there", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const listed = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        const open = (await listed).sessions.find((one) => one.open_elsewhere === true);
+        if (!open) {
+            throw new Error("the sample lists one open in a terminal");
+        }
+        await expect(
+            api.sessionTakeIn("storefront", open.agent, open.id, open.task),
+        ).rejects.toThrow(
+            "This conversation is open in a terminal: close it there, then take it in.",
+        );
+        // Asked again, it was closed there since.
+        const again = api.outsideSessions("storefront");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect((await again).sessions.find((one) => one.id === open.id)?.open_elsewhere).toBe(
+            false,
+        );
+        const taking = api.sessionTakeIn("storefront", open.agent, open.id, open.task);
+        await vi.advanceTimersByTimeAsync(2000);
+        const made = await taking;
+        expect(made).toMatchObject({ agent: "claude", agent_session_id: open.id });
+        expect((await api.sessionEvents(made.id)).at(-1)).toMatchObject({
+            type: "taken_in",
+            cost_before: 0.12,
+        });
+    });
+
+    it("has none for the other repositories, and refuses a chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const listed = api.outsideSessions("fsum");
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await listed).toEqual({ sessions: [], problems: [] });
+        await expect(api.outsideSessions(CHATS)).rejects.toThrow(/no repository/);
     });
 });
 

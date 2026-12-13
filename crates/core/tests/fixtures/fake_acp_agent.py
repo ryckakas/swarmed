@@ -47,7 +47,19 @@
   1.0.92 does, priced at so many ticks (10^10 to the dollar); "grok cost" alone leaves the
   cost out, as on an OAuth or pool route, and "grok cost partial" says some calls lacked one.
 
-Set FAKE_ACP_LOAD_ONLY=1 to offer only session/load, which replays a history first.
+It answers any request it does not know with JSON-RPC's -32601, method not found.
+
+session/load replays a conversation of two turns before it answers, whatever its id: "earlier
+question", typed in two pieces, answered with the thought "Looking.", the reply "earlier
+answer" and a call of `ls` that printed "README.md", then a running total of $0.25; then "and
+then?", answered "replayed history".
+
+Set FAKE_ACP_LOAD_ONLY=1 to offer only session/load, not session/resume.
+Set FAKE_ACP_LIST=1 to offer session/list beside the rest. It lists the conversations of the
+folder asked about newest first, a page at a time: `acp-1` on the first page once a session was
+opened in that folder, then, after `nextCursor`, `acp-old`, titled "earlier work", on the
+second. A folder that is not there is refused, as session/new refuses one.
+Set FAKE_ACP_NO_HTTP=1 not to take MCP servers over HTTP (`mcpCapabilities.http`).
 Set FAKE_ACP_EFFORT=1 to have an effort setting, standing at medium.
 Set FAKE_ACP_RESUME_NOTICE=1 to remark, as Codex does, on the model an earlier conversation
 was opened with, right after opening it.
@@ -85,6 +97,7 @@ import sys
 import time
 
 LOAD_ONLY = os.environ.get("FAKE_ACP_LOAD_ONLY") == "1"
+LIST = os.environ.get("FAKE_ACP_LIST") == "1"
 CURSOR = os.environ.get("FAKE_ACP_CURSOR") == "1"
 MUTED = [name for name in os.environ.get("FAKE_ACP_MUTE_OPTIONS", "").split(",") if name]
 FAST_ON = "true" if os.environ.get("FAKE_ACP_FAST_ON") == "1" else "false"
@@ -103,7 +116,7 @@ EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
           ] if os.environ.get("FAKE_ACP_EFFORT") == "1" else []
 state = {"pending_prompt": None, "tool": None, "permission_id": None, "requests": 100,
          "subagents": False, "child_updates": False, "child": None, "picker": False, "set": [],
-         "chosen": {}, "cursor_subagents": False, "plan_id": None, "grok": None}
+         "chosen": {}, "cursor_subagents": False, "plan_id": None, "grok": None, "opened": None}
 
 
 def levels(*names):
@@ -873,18 +886,52 @@ def describe(server):
     return "%s(%s, %d set)" % (server["name"], kind, len(secrets))
 
 
+def typed(session, text):
+    update(session, {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def replay(session):
+    """What a real agent replays of a conversation as it loads it, before it answers."""
+    typed(session, "earlier ")
+    typed(session, "question")
+    thought(session, "Looking.")
+    chunk(session, "earlier answer")
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-old", "title": "Terminal",
+                     "kind": "execute", "status": "pending", "rawInput": {"command": "ls"}})
+    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": "call-old", "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "README.md"}}]})
+    update(session, {"sessionUpdate": "usage_update", "used": 1, "size": 2,
+                     "cost": {"amount": 0.25, "currency": "USD"}})
+    typed(session, "and then?")
+    chunk(session, "replayed history")
+
+
+def list_sessions(request_id, params):
+    """The conversations of the folder asked about, newest first, a page at a time."""
+    cwd = params.get("cwd") or os.getcwd()
+    if not os.path.isdir(cwd):
+        return send({"id": request_id, "error": {"code": -32602, "message": "no such directory"}})
+    if params.get("cursor") == "2":
+        old = {"sessionId": "acp-old", "cwd": cwd, "title": "earlier work", "updatedAt": "2026-12-01T09:30:00Z"}
+        return send({"id": request_id, "result": {"sessions": [old]}})
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    opened = [{"sessionId": "acp-1", "cwd": cwd, "updatedAt": now}] if state["opened"] == cwd else []
+    send({"id": request_id, "result": {"sessions": opened, "nextCursor": "2"}})
+
+
 def open_session(request_id, method, params):
     state["servers"] = [describe(server) for server in params.get("mcpServers", [])]
     state["given"] = params.get("mcpServers", [])
     if method == "session/new":
         if not os.path.isdir(params["cwd"]):
             return send({"id": request_id, "error": {"code": -32602, "message": "no such directory"}})
+        state["opened"] = params["cwd"]
         options = cursor_options() if CURSOR else [
             {"id": "model", "currentValue": "fake/default"}] + EFFORT + MODE
         return send({"id": request_id, "result": {"sessionId": "acp-1", "configOptions": options}})
     if method == "session/load":
         # A real agent replays the conversation before it answers.
-        chunk(params["sessionId"], "replayed history")
+        replay(params["sessionId"])
     send({"id": request_id, "result": {}})
     if method == "session/resume" and os.environ.get("FAKE_ACP_RESUME_NOTICE") == "1":
         chunk(params["sessionId"], "Warning: resuming with another model. ")
@@ -903,11 +950,15 @@ for line in sys.stdin:
         state["picker"] = asked.get("_meta", {}).get("parameterizedModelPicker") is True
         state["cursor_subagents"] = asked.get("_meta", {}).get("subagents") is True
         capabilities = {"loadSession": True} if LOAD_ONLY else {"sessionCapabilities": {"resume": {}}}
+        if LIST:
+            capabilities.setdefault("sessionCapabilities", {})["list"] = {}
         if os.environ.get("FAKE_ACP_NO_HTTP") != "1":
             capabilities["mcpCapabilities"] = {"http": True}
         send({"id": request_id, "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method in ("session/new", "session/load", "session/resume"):
         open_session(request_id, method, params)
+    elif method == "session/list" and LIST:
+        list_sessions(request_id, params)
     elif method == "session/set_config_option":
         set_option(request_id, params)
     elif method == "session/prompt":
@@ -935,6 +986,8 @@ for line in sys.stdin:
         on_permission_answer(message["result"])
     elif method is None and request_id in state.get("detail_requests", {}):
         detail_answered(request_id, message["result"])
+    elif method is not None and request_id is not None:
+        send({"id": request_id, "error": {"code": -32601, "message": "Method not found: " + method}})
 
 # Its input has closed, which asks it to go. An agent that does not take the hint carries on.
 while STAY:

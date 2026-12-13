@@ -5,22 +5,24 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Args, Subcommand, ValueEnum};
+use jiff::tz::TimeZone;
 use serde_json::Value;
 use swarmed_core::agent::{
     AgentEvent, Asked, Auth, Effort, McpServerInfo, PLAN_TOOL, RemoteState, ScreenRow,
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, CONTINUE_MESSAGE, Core, ExportFormat, ExportParts, SESSION_ENV,
-    Scheduled, Session, SessionEvent, SessionOptions, SessionSettings, SettingsReach,
-    nested_sessions,
+    Attached, BackgroundCount, CLAUDE, CONTINUE_MESSAGE, Core, ExportFormat, ExportParts,
+    OutsideSession, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions, SessionSettings,
+    SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::limits::{ago, seconds_now, span};
-use crate::{aside, say};
+use crate::times::local;
+use crate::{aside, printable, say};
 
 /// How long a tool call's arguments may be when shown on one line.
 const SUMMARY_CHARS: usize = 120;
@@ -113,6 +115,19 @@ pub(crate) enum SessionCommand {
         )]
         into: Option<Vec<String>>,
     },
+    /// List the conversations started outside Swarmed, with Claude Code or another agent in a
+    /// terminal, in the worktrees of a repository's tasks, that no session holds or held: the
+    /// one changed last first. Each line has the agent, the conversation's id, the task, when
+    /// it last changed, how many messages it shows, whether it is open in a terminal now
+    /// (`open`, `closed`, or `?` where the agent cannot tell) and its title or first message,
+    /// `-` for what the agent does not tell. An agent whose conversations could not be listed
+    /// is said aside.
+    Outside { project: String },
+    /// Take in a conversation started outside Swarmed, as `outside` lists it: a new session in
+    /// the task it ran in, showing what was said in it, whose next message resumes it. Refused
+    /// while Claude Code has it open in a terminal; another agent cannot tell, so close it
+    /// there first.
+    TakeIn(TakeInArgs),
     /// Take a session back to before one of its messages: that message and what followed no
     /// longer count, and its agent goes on from there with the next message. With `--files`,
     /// the worktree's files go back to how they were before it too; commits stay.
@@ -259,6 +274,20 @@ pub(crate) enum SessionCommand {
     Reopen { id: i64 },
     /// Delete a session and its conversation for good, open or closed. The task's files stay.
     Delete { id: i64 },
+}
+
+/// What `swarmed session take-in` is given.
+#[derive(Debug, Args)]
+pub(crate) struct TakeInArgs {
+    project: String,
+    /// The agent it was started with, by its id from `swarmed agents`.
+    agent: String,
+    /// The agent's own id for the conversation.
+    id: String,
+    /// The task whose worktree it ran in; without it, whichever of the repository's tasks that
+    /// is.
+    #[arg(long)]
+    task: Option<String>,
 }
 
 /// What `swarmed session send` is given.
@@ -434,6 +463,13 @@ fn role_asked(value: &str) -> Option<&str> {
     (!value.eq_ignore_ascii_case("none")).then_some(value)
 }
 
+/// Has session `id` work for `parent`, or for nobody, and prints what it works for then.
+fn parent_set(core: &Core, id: i64, parent: Parent) -> Result<()> {
+    let given = core.session_set_parent(id, parent.id())?;
+    say(&parent_said(given.parent));
+    Ok(())
+}
+
 /// Gives session `id` the role `role`, or `none`, and prints what it has then.
 fn role_set(core: &Core, id: i64, role: &str) -> Result<()> {
     let given = core.session_set_role(id, role_asked(role))?;
@@ -510,6 +546,80 @@ fn fork(
     Ok(())
 }
 
+/// What is said aside after taking in a conversation of an agent that keeps no record of the
+/// conversations it has open, unlike Claude Code.
+const CLOSE_IT_FIRST: &str = "Swarmed cannot tell whether this conversation is still open in a \
+                              terminal: close it there before you write to the session.";
+
+/// Prints the conversations started outside Swarmed in repository `project`'s tasks, one line
+/// each, and aside the agents that could not list theirs.
+async fn outside(core: &Core, project: &str) -> Result<()> {
+    let outside = core.outside_sessions(project).await?;
+    let zone = TimeZone::system();
+    for session in &outside.sessions {
+        say(&outside_line(session, &zone));
+    }
+    for problem in &outside.problems {
+        aside(&printable(problem));
+    }
+    Ok(())
+}
+
+/// One line for `outside`: agent, conversation, task, when it last changed as the clock in
+/// `zone` shows it, messages, whether it is open in a terminal, and its title or first message
+/// on one line, apart by tabs. What the agent does not tell is `-`, or `?` for being open.
+fn outside_line(session: &OutsideSession, zone: &TimeZone) -> String {
+    let unknown = || "-".to_string();
+    let changed = session
+        .changed_at
+        .map_or_else(unknown, |at| local(at, zone.clone()));
+    let messages = session.messages.map_or_else(unknown, |n| n.to_string());
+    let open = match session.open_elsewhere {
+        Some(true) => "open",
+        Some(false) => "closed",
+        None => "?",
+    };
+    let about = session
+        .title
+        .as_deref()
+        .or(session.first_message.as_deref());
+    let about = about.map_or_else(unknown, one_line);
+    let OutsideSession {
+        agent, id, task, ..
+    } = session;
+    printable(&format!(
+        "{agent}\t{id}\t{task}\t{changed}\t{messages}\t{open}\t{about}"
+    ))
+}
+
+/// `text` on one line, its runs of whitespace one space each, shortened to [`SUMMARY_CHARS`].
+fn one_line(text: &str) -> String {
+    shortened(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Takes in the conversation `args` names, started outside Swarmed, and prints the new
+/// session as `fork` does; for an agent other than Claude Code, says aside to close it in the
+/// terminal first.
+async fn take_in(core: &Core, args: &TakeInArgs) -> Result<()> {
+    let TakeInArgs {
+        project,
+        agent,
+        id,
+        task,
+    } = args;
+    let session = core
+        .session_take_in(project, agent, id, task.as_deref())
+        .await?;
+    say(&printable(&format!(
+        "session {}\t{}",
+        session.id, session.title
+    )));
+    if agent != CLAUDE {
+        aside(CLOSE_IT_FIRST);
+    }
+    Ok(())
+}
+
 pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> {
     match command {
         SessionCommand::Run {
@@ -551,6 +661,8 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             agent,
             into,
         } => fork(core, id, (from, agent.as_deref()), into.as_deref()),
+        SessionCommand::Outside { project } => outside(core, &project).await,
+        SessionCommand::TakeIn(args) => take_in(core, &args).await,
         SessionCommand::Show { id } => show(core, id),
         SessionCommand::Export(args) => export(core, &args),
         SessionCommand::Turns { id } => turns(core, id).await,
@@ -585,12 +697,7 @@ pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> 
             Ok(())
         }
         SessionCommand::Rename { id, title } => renamed(core, id, &title),
-        SessionCommand::Parent { id, parent } => {
-            say(&parent_said(
-                core.session_set_parent(id, parent.id())?.parent,
-            ));
-            Ok(())
-        }
+        SessionCommand::Parent { id, parent } => parent_set(core, id, parent),
         SessionCommand::Role { id, role } => role_set(core, id, &role),
         SessionCommand::Move { id, by } => moved(core, id, by),
         SessionCommand::Pin { id } => pinned(core, id, true),
@@ -1176,15 +1283,17 @@ fn refused(status: &str, raw: &Value) -> bool {
 }
 
 /// The line a message to the session is shown as, with where it came from if not from here:
-/// typed on claude.ai, sent by Swarmed when the usage limit that stopped the session reset or
-/// when the user chose to go on after an error, sent by a schedule at its time, late or not,
-/// or by a watch for what it saw on GitHub, by its number only: its title is anyone's to
-/// write. News of a task's pull request that Swarmed sent by itself needs no mark: its text is
-/// Swarmed's own line, which says who sent it and for which pull request.
+/// typed on claude.ai, typed outside Swarmed before its conversation was taken in, sent by
+/// Swarmed when the usage limit that stopped the session reset or when the user chose to go on
+/// after an error, sent by a schedule at its time, late or not, or by a watch for what it saw
+/// on GitHub, by its number only: its title is anyone's to write. News of a task's pull request
+/// that Swarmed sent by itself needs no mark: its text is Swarmed's own line, which says who
+/// sent it and for which pull request.
 fn said(event: &AgentEvent) -> Option<String> {
     let AgentEvent::UserMessage {
         text,
         remote,
+        outside,
         at_reset,
         after_error,
         scheduled,
@@ -1196,6 +1305,7 @@ fn said(event: &AgentEvent) -> Option<String> {
     };
     let from = match (remote, at_reset, scheduled) {
         (true, ..) => "[claude.ai] ".to_string(),
+        _ if *outside => "[typed outside Swarmed] ".to_string(),
         (_, true, _) => "[sent at the limit's reset] ".to_string(),
         _ if *after_error => "[sent when you chose to go on] ".to_string(),
         (.., Some(Scheduled { late: true, .. })) => "[scheduled, late] ".to_string(),
@@ -1387,6 +1497,15 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
         }
         AgentEvent::Rewound { to, files, .. } => Some(crate::rewind::rewound(*to, *files)),
         AgentEvent::FilesPutBack { .. } => Some("— the files were put back".to_string()),
+        // Where what was said outside Swarmed ends, in a conversation the session took in.
+        AgentEvent::TakenIn {
+            agent,
+            conversation,
+            ..
+        } => Some(format!(
+            "taken in from {agent}'s conversation {conversation}: what stands above was said outside \
+             Swarmed"
+        )),
         AgentEvent::ParentChanged {
             child,
             parent,
@@ -1478,7 +1597,11 @@ fn summary(input: &Value) -> String {
     let named = ["command", "file_path", "pattern", "url", "query"]
         .iter()
         .find_map(|key| input.get(key).and_then(Value::as_str));
-    let text = named.map_or_else(|| input.to_string(), String::from);
+    shortened(named.map_or_else(|| input.to_string(), String::from))
+}
+
+/// `text`, or its start with `…` where it is longer than [`SUMMARY_CHARS`].
+fn shortened(text: String) -> String {
     if text.chars().count() <= SUMMARY_CHARS {
         return text;
     }
@@ -1489,9 +1612,93 @@ fn summary(input: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use clap::Parser;
     use serde_json::json;
 
     use super::*;
+
+    #[derive(Debug, Parser)]
+    struct Cli {
+        #[command(subcommand)]
+        command: SessionCommand,
+    }
+
+    /// `swarmed session` with `words` after it, as read, or `None` if it is refused.
+    fn parsed(words: &[&str]) -> Option<SessionCommand> {
+        let words = ["session"].iter().chain(words);
+        Cli::try_parse_from(words).ok().map(|cli| cli.command)
+    }
+
+    #[test]
+    fn a_conversation_is_taken_in_by_its_agent_and_id_and_its_task_may_be_named() {
+        let named = parsed(&["take-in", "demo", "codex", "sess-1", "--task", "one"]);
+        let Some(SessionCommand::TakeIn(args)) = named else {
+            panic!("not a take-in: {named:?}");
+        };
+        assert_eq!(
+            (args.project.as_str(), args.agent.as_str(), args.id.as_str()),
+            ("demo", "codex", "sess-1")
+        );
+        assert_eq!(args.task.as_deref(), Some("one"));
+        let unnamed = parsed(&["take-in", "demo", "claude", "8b4d"]);
+        assert!(
+            matches!(&unnamed, Some(SessionCommand::TakeIn(args)) if args.task.is_none()),
+            "{unnamed:?}"
+        );
+        // The conversation's id is needed.
+        assert!(parsed(&["take-in", "demo", "claude"]).is_none());
+        let listed = parsed(&["outside", "demo"]);
+        assert!(
+            matches!(&listed, Some(SessionCommand::Outside { project }) if project == "demo"),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn a_conversation_from_outside_is_one_line_with_dashes_for_what_its_agent_does_not_tell() {
+        let utc = TimeZone::UTC;
+        let claude = OutsideSession {
+            agent: "claude".into(),
+            id: "8b4d".into(),
+            task: "one".into(),
+            title: None,
+            first_message: Some("Write the\n\trelease  notes\u{1b}]0;x\u{7}".into()),
+            changed_at: Some(1_800_000_000),
+            messages: Some(4),
+            open_elsewhere: Some(false),
+        };
+        assert_eq!(
+            outside_line(&claude, &utc),
+            "claude\t8b4d\tone\tFri 15 Jan 08:00\t4\tclosed\tWrite the release notes]0;x"
+        );
+        let codex = OutsideSession {
+            agent: "codex".into(),
+            id: "sess-1".into(),
+            task: "two".into(),
+            title: Some("Port the parser".into()),
+            first_message: Some("Port the parser to Rust".into()),
+            changed_at: None,
+            messages: None,
+            open_elsewhere: None,
+        };
+        assert_eq!(
+            outside_line(&codex, &utc),
+            "codex\tsess-1\ttwo\t-\t-\t?\tPort the parser"
+        );
+        let open = OutsideSession {
+            title: None,
+            first_message: None,
+            open_elsewhere: Some(true),
+            ..codex
+        };
+        assert_eq!(
+            outside_line(&open, &utc),
+            "codex\tsess-1\ttwo\t-\t-\topen\t-"
+        );
+        let long = one_line(&"word ".repeat(100));
+        assert_eq!(long.chars().count(), SUMMARY_CHARS);
+        assert!(long.ends_with('…'), "{long}");
+    }
 
     #[test]
     fn sessions_left_open_under_a_closed_one_are_said_with_the_way_to_close_them() {
@@ -1748,6 +1955,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -1774,6 +1982,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: line.to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -1795,6 +2004,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: "Continue where you stopped.".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: true,
             from_session: None,
@@ -1805,6 +2015,36 @@ mod tests {
         assert_eq!(
             describe(&sent).as_deref(),
             Some("> [sent when you chose to go on] Continue where you stopped.")
+        );
+    }
+
+    #[test]
+    fn a_conversation_taken_in_marks_what_was_typed_outside_and_where_it_was_taken_in() {
+        let typed = AgentEvent::UserMessage {
+            text: "Write the release notes".to_string(),
+            remote: false,
+            outside: true,
+            at_reset: false,
+            after_error: false,
+            from_session: None,
+            scheduled: None,
+            watched: None,
+            pull_fix: None,
+        };
+        assert_eq!(
+            describe(&typed).as_deref(),
+            Some("> [typed outside Swarmed] Write the release notes")
+        );
+        let taken_in = AgentEvent::TakenIn {
+            agent: "claude".to_string(),
+            conversation: "8b4d".to_string(),
+            cost_before: Some(1.5),
+        };
+        assert_eq!(
+            describe(&taken_in).as_deref(),
+            Some(
+                "taken in from claude's conversation 8b4d: what stands above was said outside Swarmed"
+            )
         );
     }
 

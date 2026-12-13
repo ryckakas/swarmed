@@ -26,13 +26,13 @@ use swarmed_core::{
     ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem,
     GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput,
     McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput,
-    NewSchedule, NewTaskOptions, NewWatch, PickedElement, Project, ProjectOverview, Pull,
-    PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
-    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
-    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
-    SetupLog, SideAnswer, SideTurn, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming,
-    TaskStarted, Template, TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats,
-    Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
+    NewSchedule, NewTaskOptions, NewWatch, OutsideSessions, PickedElement, Project,
+    ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage,
+    ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork,
+    ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
+    SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill, SlashCommand, Snapshot,
+    Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn,
+    TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -1871,6 +1871,32 @@ pub(crate) fn session_fork_into(
     task: String,
 ) -> Command<Session> {
     Ok(core.session_fork_into(id, &project, &task)?)
+}
+
+/// The conversations started outside Swarmed in the worktrees of repository `project`'s tasks
+/// that no session holds, with the agents that could not list theirs. It reads transcripts and
+/// waits on agents.
+#[tauri::command]
+pub(crate) async fn outside_sessions(
+    core: CoreState<'_>,
+    project: String,
+) -> Command<OutsideSessions> {
+    Ok(core.outside_sessions(&project).await?)
+}
+
+/// Takes in conversation `id` of `agent`, started outside Swarmed in the worktree of task
+/// `task` of `project`, as a new session that resumes it on its next message.
+#[tauri::command]
+pub(crate) async fn session_take_in(
+    core: CoreState<'_>,
+    project: String,
+    agent: String,
+    id: String,
+    task: String,
+) -> Command<Session> {
+    Ok(core
+        .session_take_in(&project, &agent, &id, Some(&task))
+        .await?)
 }
 
 /// Asks the agent of session `id` a side question about it, with the side chat so far

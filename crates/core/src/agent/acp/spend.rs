@@ -27,6 +27,11 @@
 //!   one as a conversation opens, which belongs to no turn.
 //! - **An agent that says the protocol's total** is read by that alone: Grok's amounts beside
 //!   it would count the same work twice.
+//! - **A conversation replayed for a take-in** (`replay.rs`) prices no turn, and the last
+//!   protocol's total it says is what it had cost before it was taken in (`said_total`): that
+//!   total is the conversation's own and goes on across a resume, as one said when a resumed
+//!   conversation opens shows. Grok's amounts come only with its answers to prompts, which no
+//!   replay has, so its conversations had a cost nobody knows.
 
 use serde_json::Value;
 
@@ -97,6 +102,12 @@ impl Spend {
         if self.turn == Said::Nothing {
             self.turn = Said::All;
         }
+    }
+
+    /// The running total the agent last said in the protocol's own way, if it said one in US
+    /// dollars: what a replayed conversation had cost before it was taken in (`replay.rs`).
+    pub(super) fn said_total(&self) -> Option<f64> {
+        self.total.filter(|_| self.totals)
     }
 
     /// The running total a turn ends with, if the turn said all it cost, with Grok's amounts
@@ -248,6 +259,22 @@ mod tests {
         let mut totals = Spend::after(Some(0.05));
         totals.total_said(&update(0.02, "USD"), true);
         assert!(near(totals.turn_ended(), 0.02));
+    }
+
+    #[test]
+    fn a_replay_s_last_total_is_what_it_had_cost_before() {
+        let mut replayed = Spend::default();
+        assert_eq!(replayed.said_total(), None);
+        replayed.total_said(&update(0.25, "USD"), false);
+        replayed.total_said(&update(0.75, "USD"), false);
+        assert!(near(replayed.said_total(), 0.75));
+        // One in another currency leaves the last in dollars.
+        replayed.total_said(&update(3.0, "EUR"), false);
+        assert!(near(replayed.said_total(), 0.75));
+        // Grok's amounts are no total said, nor is a total stored before.
+        let mut priced = Spend::after(Some(0.05));
+        priced.usage_said(&grok(3_000_000_000));
+        assert_eq!(priced.said_total(), None);
     }
 
     #[test]

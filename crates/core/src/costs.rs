@@ -12,6 +12,11 @@
 //! apart, so that a front end can say how much of the work a figure covers rather than show a
 //! cost of nothing ([`Coverage`]). It leaves the total before it as it was: the next turn's
 //! step is from the last total said.
+//!
+//! A conversation started outside Swarmed and taken in (`outside.rs`) comes with the total it
+//! had then ([`AgentEvent::TakenIn`]'s `cost_before`), which its agent goes on from: that is
+//! where the session's first step starts, and nothing it spent. Its earlier turns said no cost,
+//! and count apart.
 
 use rusqlite::params;
 use serde::Serialize;
@@ -97,6 +102,9 @@ struct Reported {
     task: String,
     /// The running total the agent reported at the end of a turn; `None` where it said none.
     total: Option<f64>,
+    /// Whether `total` is where the session starts from rather than the end of a turn: the
+    /// total a conversation taken in had before ([`AgentEvent::TakenIn`]), which is no turn.
+    before: bool,
 }
 
 /// One turn's cost: where and when it was spent.
@@ -113,6 +121,10 @@ fn spent(reported: Vec<Reported>) -> Vec<Spent> {
     let mut before: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
     let mut steps = Vec::new();
     for event in reported {
+        if event.before {
+            before.extend(event.total.map(|total| (event.session, total)));
+            continue;
+        }
         let usd = event.total.map(|total| {
             let last = before.insert(event.session, total).unwrap_or(0.0);
             step(last, total)
@@ -201,18 +213,21 @@ fn add_to<'a, T>(
 /// A stored event with where it belongs: session, day, project, task, and the event itself.
 type Row = (i64, String, String, String, String);
 
-/// A row as something reported, if its event is the end of a turn: with the running total
-/// it reports, or none.
+/// A row as something reported, if its event is the end of a turn, with the running total it
+/// reports or none, or a conversation taken in, with the total it had before.
 fn reported((session, day, project, task, event): Row) -> Option<Reported> {
-    let AgentEvent::TurnDone { cost_usd, .. } = serde_json::from_str(&event).ok()? else {
-        return None;
+    let (total, before) = match serde_json::from_str(&event).ok()? {
+        AgentEvent::TurnDone { cost_usd, .. } => (cost_usd, false),
+        AgentEvent::TakenIn { cost_before, .. } => (cost_before, true),
+        _ => return None,
     };
     Some(Reported {
         session,
         day,
         project,
         task,
-        total: cost_usd,
+        total,
+        before,
     })
 }
 
@@ -233,6 +248,7 @@ impl Core {
              JOIN tasks t ON t.id = s.task_id
              JOIN projects p ON p.id = t.project_id
              WHERE e.event LIKE '{\"type\":\"turn_done\"%'
+                OR e.event LIKE '{\"type\":\"taken_in\"%'
              ORDER BY e.id",
         )?;
         let rows = statement.query_map(params![], |row| {
@@ -260,6 +276,15 @@ mod tests {
             project: "demo".to_string(),
             task: task.to_string(),
             total,
+            before: false,
+        }
+    }
+
+    /// A conversation taken in by session `session`, with the total it had before.
+    fn taken_in(session: i64, total: Option<f64>) -> Reported {
+        Reported {
+            before: true,
+            ..said(session, "d", "one", total)
         }
     }
 
@@ -300,6 +325,31 @@ mod tests {
             said(2, "d", "two", None),
         ]);
         assert_eq!(usd(&steps), [Some(0.50), None, Some(0.25), None]);
+    }
+
+    #[test]
+    fn a_conversation_taken_in_starts_from_its_total_before_without_counting_it() {
+        let steps = spent(vec![
+            // What it said in a terminal: its turns' costs are not known.
+            said(1, "d", "one", None),
+            said(1, "d", "one", None),
+            taken_in(1, Some(1.5)),
+            // Claude Code goes on from the conversation's total.
+            at(1, "d", "one", 1.75),
+            at(1, "d", "one", 2.0),
+            // One taken in that said no total starts from nothing.
+            taken_in(2, None),
+            at(2, "d", "two", 0.5),
+        ]);
+        // The take-in is no turn: nothing of it is counted, priced or not.
+        assert_eq!(usd(&steps), [None, None, Some(0.25), Some(0.25), Some(0.5)]);
+        let costs = summed(&steps, "d", "d");
+        assert!(near(costs.total, 1.0), "{}", costs.total);
+        let expected = Coverage {
+            turns: 5,
+            priced: 3,
+        };
+        assert_eq!(costs.coverage.total, expected);
     }
 
     #[test]
@@ -381,5 +431,11 @@ mod tests {
         };
         assert_eq!(total_in(&done("0.5")), Some(Some(0.5)));
         assert_eq!(total_in(&done("null")), Some(None));
+        // A conversation taken in, with the total it had before, or none said.
+        let taken_in =
+            r#"{"type":"taken_in","agent":"claude","conversation":"c","cost_before":1.5}"#;
+        assert_eq!(total_in(taken_in), Some(Some(1.5)));
+        let unpriced = r#"{"type":"taken_in","agent":"codex","conversation":"c"}"#;
+        assert_eq!(total_in(unpriced), Some(None));
     }
 }

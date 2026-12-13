@@ -372,6 +372,29 @@ export async function newSession(project: string, task: string) {
 }
 
 /**
+ * Takes conversation `id` of agent `agent`, started outside Swarmed in task `task`, in as a new
+ * session there, and opens it: it shows what was said, and resumes the conversation on its next
+ * message. Rejects with the core's reason where it was refused, such as while the conversation
+ * is open in a terminal, for the list it was taken from to say beside it; once the session is
+ * made, what goes wrong opening it is reported.
+ */
+export async function takeInSession(
+    project: string,
+    agent: string,
+    id: string,
+    task: string,
+): Promise<void> {
+    const session = await api.sessionTakeIn(project, agent, id, task);
+    const { refresh, open, report } = useStore.getState();
+    try {
+        await refresh(api);
+        await open(api, session.id);
+    } catch (error) {
+        report(error);
+    }
+}
+
+/**
  * Puts `message` into the box of task `task`'s latest session, after what is typed there, or
  * of a new session made there if it has none open, and opens that session. Never sent: the
  * user reads it first.

@@ -33,6 +33,7 @@ import { memoriesApi } from "./mockMemories";
 import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
 import { sampleNotices } from "./mockNotices";
+import { outsideApi } from "./mockOutside";
 import { SAMPLE_PARENTS, SAMPLE_SPAWNED, sampleParentSet } from "./mockParents";
 import {
     MockPullFixes,
@@ -229,6 +230,15 @@ import type {
 //   repository, or ⌘⇧K: storefront's folder is the one `/memory` named, with the index and four
 //   memories, one with no frontmatter; bonsai-lint's is worked out, and says so; fsum's is not
 //   there yet, so it has none. Open in the editor does nothing in a browser.
+// - Conversations started outside Swarmed (`mockOutside.ts`), from the terminal button on a
+//   repository's row: storefront lists a Claude Code one in `invoice-export` with its title and
+//   count, which Take in makes a session of, holding the two turns typed in the terminal, each
+//   marked as typed outside Swarmed, then the line it was taken in at; one in `shop-142` open
+//   in a terminal, whose first Take in is refused under its row, the dialog staying open, and
+//   which is closed there then, so Take in again takes it in; a Codex one in
+//   `fix-login-redirect` with no count, which says to close it in the terminal first; and a
+//   line that OpenCode did not answer in time. The list takes a moment, so its skeleton shows.
+//   The other repositories have none.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,
@@ -5523,6 +5533,11 @@ export function createMockApi(): Api {
         ),
         ...issuesApi(() => agent.projects),
         ...memoriesApi(() => agent.projects),
+        ...outsideApi({
+            projects: () => agent.projects,
+            newSession: (taskId) => agent.newSession(taskId),
+            record: (id, events) => agent.events.set(id, events),
+        }),
         ...reviewsApi(
             () => agent.projects,
             () => writerOf(settings),

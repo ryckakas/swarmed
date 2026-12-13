@@ -588,6 +588,46 @@ pub enum Error {
     /// The session's agent has not been started, or has exited.
     #[error("session {0} is not running")]
     SessionNotRunning(i64),
+    /// A conversation started outside Swarmed could not be taken in: it was not found in the
+    /// worktrees of the repository's tasks, or its agent could not list it (`outside.rs`). Says
+    /// why.
+    #[error("{0}")]
+    TakeIn(String),
+    /// A session holds, or held, the conversation started outside Swarmed that was to be taken
+    /// in: one conversation goes on in one session (`outside.rs`).
+    #[error("session {session} holds this conversation already: go on with it there")]
+    ConversationHeld {
+        /// The agent's own id for the conversation.
+        conversation: String,
+        /// The session that holds it.
+        session: i64,
+    },
+    /// Another Claude Code, such as one in a terminal, has the conversation open: two would
+    /// each go on from where they think it stands. Refused to take it in, and to start a
+    /// session that took it in (`outside.rs`).
+    #[error(
+        "this conversation is open in another Claude Code (process {pid}), such as in a \
+         terminal: close it there first, then try again"
+    )]
+    OpenElsewhere {
+        /// Claude Code's own id for the conversation.
+        conversation: String,
+        /// The process that has it open.
+        pid: u32,
+    },
+    /// Claude Code's record says another of its processes has the conversation open, and
+    /// whether that process still runs could not be checked: neither `ps` nor `/proc` could
+    /// tell. Counted as open, so that the conversation is not driven twice (`outside.rs`).
+    #[error(
+        "Swarmed could not check whether Claude Code process {pid} still has this conversation \
+         open: `ps` could not tell. Close it there if it runs, then try again"
+    )]
+    OpenUnchecked {
+        /// Claude Code's own id for the conversation.
+        conversation: String,
+        /// The process its record names.
+        pid: u32,
+    },
     /// Another Swarmed on the same data, such as the app or a command line, runs the session's
     /// agent until it is stopped there or that Swarmed quits: a second one would take the
     /// conversation over from it.

@@ -129,6 +129,7 @@ mod tests {
         let message = AgentEvent::UserMessage {
             text: "go on".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -165,6 +166,7 @@ mod tests {
             text: "Message from session 4 (\"Tests\"), another agent session of the same user:\n\ndone"
                 .to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: Some(4),
@@ -176,6 +178,7 @@ mod tests {
         let at_reset = AgentEvent::UserMessage {
             text: "Continue where you stopped.".to_string(),
             remote: false,
+            outside: false,
             at_reset: true,
             after_error: false,
             from_session: None,
@@ -188,6 +191,7 @@ mod tests {
         let scheduled = AgentEvent::UserMessage {
             text: "Run the flaky tests.".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -204,6 +208,7 @@ mod tests {
         let watched = AgentEvent::UserMessage {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -229,6 +234,7 @@ mod tests {
         let fixing = AgentEvent::UserMessage {
             text: "Sent by Swarmed: 1 failed check on pull request #142".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -248,6 +254,7 @@ mod tests {
         let gone_on = AgentEvent::UserMessage {
             text: "Continue where you stopped.".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: true,
             from_session: None,
@@ -302,6 +309,7 @@ mod tests {
         let left = AgentEvent::UserMessage {
             text: "done with the tests".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: Some(4),
@@ -314,6 +322,7 @@ mod tests {
         let at_reset = AgentEvent::UserMessage {
             text: "Continue where you stopped.".to_string(),
             remote: false,
+            outside: false,
             at_reset: true,
             after_error: false,
             from_session: None,
@@ -340,6 +349,7 @@ mod tests {
         let message = AgentEvent::UserMessage {
             text: "go on".to_string(),
             remote: true,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,

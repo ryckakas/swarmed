@@ -14,6 +14,7 @@ import { InboxDialog } from "./components/InboxDialog";
 import { IssuesDialog } from "./components/IssuesDialog";
 import { MemoriesDialog } from "./components/MemoriesDialog";
 import { NoteDialog } from "./components/NoteDialog";
+import { OutsideSessionsDialog } from "./components/OutsideSessionsDialog";
 import { RemoveDialog } from "./components/RemoveDialog";
 import { Resizer, useStoredWidth } from "./components/Resizer";
 import { RewindDialog } from "./components/RewindDialog";
@@ -112,6 +113,7 @@ export function App() {
             <EnvironmentsDialog />
             <IssuesDialog />
             <MemoriesDialog />
+            <OutsideSessionsDialog />
             <CloudDialog />
             <RemoveDialog />
             <SettingsDialog />

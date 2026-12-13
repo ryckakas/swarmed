@@ -5,7 +5,9 @@
 //! this was written too, as far as those say: a turn's length has only been kept since turns
 //! were timed. Costs are the agents' own figures at API prices, as in [`crate::Costs`]. A turn
 //! whose agent did not say what it cost adds nothing to `usd` and is left out of `priced`, so
-//! that a front end can tell "not reported" from a cost of nothing.
+//! that a front end can tell "not reported" from a cost of nothing. A conversation taken in
+//! starts from the total it had before (`AgentEvent::TakenIn`), which is no turn and costs
+//! nothing here, as in [`crate::Costs`].
 
 use std::collections::HashMap;
 
@@ -87,7 +89,7 @@ impl Store {
              JOIN tasks t ON t.id = s.task_id
              JOIN projects p ON p.id = t.project_id
              WHERE e.event LIKE '{\"type\":\"turn_done\"%' OR e.event LIKE '{\"type\":\"init\"%'
-                OR e.event LIKE '{\"type\":\"applied\"%'
+                OR e.event LIKE '{\"type\":\"applied\"%' OR e.event LIKE '{\"type\":\"taken_in\"%'
              ORDER BY e.id",
         )?;
         let rows = statement.query_map(params![], |row| {
@@ -108,28 +110,15 @@ impl Store {
 
 /// Adds the turns up. What a turn cost is the step from the total its agent reported before
 /// it. Claude Code's total is the conversation's: it says `init` with every turn and keeps the
-/// total when resumed, so neither starts it over (`costs.rs`).
+/// total when resumed, so neither starts it over (`costs.rs`). A conversation taken in starts
+/// from the total it had before.
 fn counted(rows: Vec<Row>) -> Vec<TurnStats> {
     let mut runs: HashMap<i64, Run> = HashMap::new();
     let mut stats: Vec<TurnStats> = Vec::new();
     for row in rows {
         let run = runs.entry(row.session).or_default();
-        let (failed, cost, took) = match row.event {
-            AgentEvent::Init { model, .. } => {
-                run.model = named(model).or_else(|| run.model.take());
-                continue;
-            }
-            AgentEvent::Applied { model, .. } => {
-                run.model = named(model).or_else(|| run.model.take());
-                continue;
-            }
-            AgentEvent::TurnDone {
-                is_error,
-                cost_usd,
-                duration_ms,
-                ..
-            } => (is_error, cost_usd, duration_ms),
-            _ => continue,
+        let Some((failed, cost, took)) = ended(run, row.event) else {
+            continue;
         };
         let usd = cost.map(|total| step(run, total));
         let model = run.model.clone().or(row.chosen);
@@ -146,6 +135,28 @@ fn counted(rows: Vec<Row>) -> Vec<TurnStats> {
     }
     stats.sort_by(|a, b| a.day.cmp(&b.day));
     stats
+}
+
+/// What `event` says of a turn that ended: whether it failed, the running total it said and
+/// how long it took. Any other event of those read is noted in `run`, and says none.
+fn ended(run: &mut Run, event: AgentEvent) -> Option<(bool, Option<f64>, Option<u64>)> {
+    match event {
+        AgentEvent::Init { model, .. } | AgentEvent::Applied { model, .. } => {
+            run.model = named(model).or_else(|| run.model.take());
+            None
+        }
+        AgentEvent::TakenIn { cost_before, .. } => {
+            run.total = cost_before.unwrap_or(run.total);
+            None
+        }
+        AgentEvent::TurnDone {
+            is_error,
+            cost_usd,
+            duration_ms,
+            ..
+        } => Some((is_error, cost_usd, duration_ms)),
+        _ => None,
+    }
 }
 
 /// A model's name, unless it is empty.
@@ -277,6 +288,28 @@ mod tests {
         ]);
         let seen: Vec<_> = stats.iter().map(|s| (s.turns, s.priced, s.usd)).collect();
         assert_eq!(seen, [(4, 3, 0.75)]);
+    }
+
+    #[test]
+    fn a_conversation_taken_in_starts_from_its_total_before_without_counting_it() {
+        let taken_in = AgentEvent::TakenIn {
+            agent: "claude".to_string(),
+            conversation: "c".to_string(),
+            cost_before: Some(1.5),
+        };
+        let stats = counted(vec![
+            // What it said in a terminal: its turns' costs are not known.
+            row(1, "d", done(None, None, false)),
+            row(1, "d", taken_in),
+            row(1, "d", init("opus")),
+            // Claude Code goes on from the conversation's total.
+            row(1, "d", done(Some(1.75), None, false)),
+        ]);
+        let seen: Vec<_> = stats
+            .iter()
+            .map(|s| (s.model.as_str(), s.turns, s.priced, s.usd))
+            .collect();
+        assert_eq!(seen, [("default", 1, 0, 0.0), ("opus", 1, 1, 0.25)]);
     }
 
     #[test]

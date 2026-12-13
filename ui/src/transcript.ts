@@ -27,7 +27,8 @@ export type Item =
     /**
      * What the user wrote, and the files, sessions, pull requests and issues they pointed the
      * agent at with it; `remote` for what they typed on claude.ai or in the Claude app, which
-     * reached the session from there.
+     * reached the session from there, and `outside` for what they typed outside Swarmed, in a
+     * conversation the session took in since.
      */
     | {
           kind: "user";
@@ -41,6 +42,8 @@ export type Item =
           /** The elements picked in the task's browser listed under the message. */
           elements: ListedElement[];
           remote: boolean;
+          /** Typed outside Swarmed, before the conversation was taken in; absent if not. */
+          outside?: true;
           /** Whether Swarmed sent it by itself, as the usage limit that stopped the session reset. */
           atReset: boolean;
           /** Whether Swarmed sent it because the user chose Go on after the agent stopped with an error. */
@@ -172,6 +175,11 @@ export type Item =
     | LimitItem
     /** Where the copy of an earlier conversation ends and the fork's own begins. */
     | { kind: "forked"; key: number; from: number }
+    /**
+     * Where what was said outside Swarmed ends, in a conversation the session took in, and the
+     * session's own begins: `agent` held it, by its id.
+     */
+    | { kind: "taken-in"; key: number; agent: string }
     | RewoundItem;
 
 /**
@@ -333,6 +341,7 @@ export function isFromSession(text: string): boolean {
 /** How a message reached the session, besides being typed in the window. */
 interface MessageFrom {
     remote: boolean;
+    outside?: true;
     atReset: boolean;
     afterError?: true;
     scheduled?: Scheduled;
@@ -406,6 +415,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
         case "user_message":
             return messageItem(event.text, key, {
                 remote: event.remote === true,
+                ...(event.outside === true ? { outside: true as const } : {}),
                 atReset: event.at_reset === true,
                 ...(event.after_error === true ? { afterError: true as const } : {}),
                 ...(event.scheduled === undefined ? {} : { scheduled: event.scheduled }),
@@ -443,6 +453,8 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
             };
         case "forked":
             return { kind: "forked", key, from: event.from };
+        case "taken_in":
+            return { kind: "taken-in", key, agent: event.agent };
         case "screen": {
             const { command, title, note, sections } = event;
             return { kind: "screen", key, command, title, note, sections };
