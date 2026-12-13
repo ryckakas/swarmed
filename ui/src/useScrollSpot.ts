@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
     FOLLOWING,
+    movedFrom,
     placeFor,
     type Row,
     rowAtTop,
@@ -24,9 +25,12 @@ export interface ScrollControl {
  * Keeps a transcript where its reader left it: at the bottom, following what arrives, or at the
  * row they scrolled to, kept under `place` when the transcript goes and taken up again when it
  * comes back. Rows out of view have only an estimated height, so the list grows as they are
- * measured; watching its size keeps the view at its spot through that too. Every move of the
- * view the hook did not make stands for a spot of its own: taken in when its scroll event
- * comes, or before the view is placed if rows changed size first (`placeFor`).
+ * measured; watching its size keeps the view at its spot through that too, and watching the
+ * view's own size keeps it there as what is above or below the transcript comes and goes.
+ * Every move of the view the hook did not make stands for a spot of its own: taken in when its
+ * scroll event comes, or before the view is placed if rows changed size first (`placeFor`).
+ * While following, the browser is not let move the view by itself (`anchorFor`), so that a
+ * move up is the user's. A message sent from the box goes to the latest too (`askLatest`).
  */
 export function useScrollSpot(
     scroller: RefObject<HTMLDivElement | null>,
@@ -36,6 +40,9 @@ export function useScrollSpot(
     // Read once: the caller keys each transcript by its session or sub-agent, so it is new for each.
     const kept = useRef<Kept>({ spot: useStore.getState().scrolls[place] ?? FOLLOWING, last: 0 });
     const [atEnd, setAtEnd] = useState(kept.current.spot.following);
+    // Only an ask made while the transcript is drawn moves it; one before it was is no ask.
+    const asked = useStore((state) => state.latestAsked[place] ?? 0);
+    const seen = useRef(asked);
 
     useLayoutEffect(() => {
         const element = scroller.current;
@@ -47,36 +54,45 @@ export function useScrollSpot(
         const settle = () => {
             placeView(element, list, kept.current, first);
             first = false;
+            anchorFor(element, kept.current.spot);
             setAtEnd(kept.current.spot.following);
         };
         settle();
         const observer = new ResizeObserver(settle);
         observer.observe(list);
+        observer.observe(element);
         return () => {
             observer.disconnect();
             useStore.getState().keepScroll(sessionId, place, kept.current.spot);
         };
     }, [scroller, sessionId, place]);
 
+    useLayoutEffect(() => {
+        if (asked !== seen.current) {
+            seen.current = asked;
+            kept.current = latest(scroller.current, kept.current);
+            setAtEnd(true);
+        }
+    }, [asked, scroller]);
+
     const onScroll = () => {
         const element = scroller.current;
         const list = element?.firstElementChild;
         // One to where the view was last known to be says nothing new: the hook put it there,
         // or took that move in already. Any other is taken in, even in a frame where rows grew.
-        if (!(element && list) || element.scrollTop === kept.current.last) {
+        if (!(element && list && movedFrom(kept.current.last, element.scrollTop))) {
             return;
         }
         const top = element.scrollTop;
-        const up = top < kept.current.last;
-        kept.current = { spot: spotOf(scrolledOf(element), rowAt(element, list), up), last: top };
+        const move = { up: top < kept.current.last, following: kept.current.spot.following };
+        kept.current = { spot: spotOf(scrolledOf(element), rowAt(element, list), move), last: top };
+        anchorFor(element, kept.current.spot);
         setAtEnd(kept.current.spot.following);
     };
 
     const toLatest = () => {
+        kept.current = latest(scroller.current, kept.current);
         setAtEnd(true);
-        const element = scroller.current;
-        const last = element ? put(element, element.scrollHeight) : kept.current.last;
-        kept.current = { spot: FOLLOWING, last };
     };
 
     return { atEnd, toLatest, onScroll };
@@ -102,6 +118,26 @@ function placeView(element: HTMLElement, list: Element, kept: Kept, first: boole
     const wanted = placing.top === "bottom" ? element.scrollHeight : placing.top;
     kept.spot = placing.spot;
     kept.last = wanted === null ? element.scrollTop : put(element, wanted);
+}
+
+/** Goes to the bottom, to follow what arrives, and says what the hook keeps then. */
+function latest(element: HTMLElement | null, kept: Kept): Kept {
+    if (!element) {
+        return { spot: FOLLOWING, last: kept.last };
+    }
+    anchorFor(element, FOLLOWING);
+    return { spot: FOLLOWING, last: put(element, element.scrollHeight) };
+}
+
+/**
+ * Lets the browser keep what is in view in place as rows above it change size
+ * (`overflow-anchor`) only while the view is not following. Scrolled up, that keeps the user's row still as rows near it are measured. At the bottom
+ * there is nothing to keep: the hook puts the view at the bottom whatever grew. And a move the
+ * browser made there could not be told from the user's: one up, as rows above the view were
+ * measured shorter in a frame where the reply grew below it, would read as the user leaving.
+ */
+function anchorFor(element: HTMLElement, spot: ScrollSpot) {
+    element.style.overflowAnchor = spot.following ? "none" : "";
 }
 
 /** Scrolls to `top`, and says where that came to, which the browser keeps within bounds. */

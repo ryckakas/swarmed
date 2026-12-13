@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+    AT_BOTTOM,
     atBottom,
     FOLLOW_DISTANCE,
     FOLLOWING,
     type Look,
+    movedFrom,
     placeFor,
     rowAtTop,
     type ScrollSpot,
@@ -11,6 +13,10 @@ import {
     spotOf,
     withoutPlaces,
 } from "./scrollSpot";
+
+/** A move up or down, from a view that was following or from one at a row of its own. */
+const up = (following: boolean) => ({ up: true, following });
+const down = (following: boolean) => ({ up: false, following });
 
 describe("a transcript's spot", () => {
     const view = 600;
@@ -21,9 +27,8 @@ describe("a transcript's spot", () => {
         expect(atBottom({ top: bottom, height, view })).toBe(true);
         expect(atBottom({ top: bottom - FOLLOW_DISTANCE + 1, height, view })).toBe(true);
         expect(atBottom({ top: bottom - FOLLOW_DISTANCE, height, view })).toBe(false);
-        expect(spotOf({ top: bottom, height, view }, { key: 7, top: bottom - 10 }, false)).toEqual(
-            FOLLOWING,
-        );
+        const row = { key: 7, top: bottom - 10 };
+        expect(spotOf({ top: bottom, height, view }, row, down(false))).toEqual(FOLLOWING);
         // A conversation shorter than the view is at its bottom.
         expect(atBottom({ top: 0, height: 300, view })).toBe(true);
     });
@@ -31,22 +36,51 @@ describe("a transcript's spot", () => {
     it("stops following at the first pixels of a scroll up, and not right at the bottom", () => {
         const row = { key: 1999, top: bottom - 30 };
         // Scrolled down to within the follow distance: following again.
-        expect(spotOf({ top: bottom - 30, height, view }, row, false)).toEqual(FOLLOWING);
+        expect(spotOf({ top: bottom - 30, height, view }, row, down(false))).toEqual(FOLLOWING);
         // Scrolled up as far, while an answer is written: the user is leaving the bottom.
-        expect(spotOf({ top: bottom - 30, height, view }, row, true)).toEqual({
+        expect(spotOf({ top: bottom - 30, height, view }, row, up(true))).toEqual({
             following: false,
             key: 1999,
             offset: 0,
         });
         // A view the browser moved up to the bottom, as rows below went, is at the bottom.
-        expect(spotOf({ top: bottom, height, view }, row, true)).toEqual(FOLLOWING);
-        expect(spotOf({ top: bottom - 0.5, height, view }, row, true)).toEqual(FOLLOWING);
+        expect(spotOf({ top: bottom, height, view }, row, up(false))).toEqual(FOLLOWING);
+        expect(spotOf({ top: bottom - 0.5, height, view }, row, up(true))).toEqual(FOLLOWING);
     });
 
     it("is the row at the top of the view and how far down it, when scrolled up", () => {
-        const spot = spotOf({ top: 12_340, height, view }, { key: 412, top: 12_300 }, true);
+        const spot = spotOf({ top: 12_340, height, view }, { key: 412, top: 12_300 }, up(false));
         expect(spot).toEqual({ following: false, key: 412, offset: 40 });
-        expect(spotOf({ top: 12_340, height, view }, null, true)).toEqual(FOLLOWING);
+        expect(spotOf({ top: 12_340, height, view }, null, up(false))).toEqual(FOLLOWING);
+    });
+
+    it("is the bottom a pixel short of it, as rounded heights and a scaled scroll leave it", () => {
+        // At a display's scale, the view stops at 49,399.5 with heights in whole pixels; under a
+        // zoom, the rounding can leave the bottom read a pixel or more away.
+        const row = { key: 1999, top: bottom - 30 };
+        expect(spotOf({ top: bottom - 1, height, view }, row, up(true))).toEqual(FOLLOWING);
+        expect(spotOf({ top: bottom - 1.5, height, view }, row, up(true))).toEqual(FOLLOWING);
+        expect(spotOf({ top: bottom + 0.5, height, view }, row, up(true))).toEqual(FOLLOWING);
+        // Any further up is the user's.
+        expect(spotOf({ top: bottom - AT_BOTTOM, height, view }, row, up(true))).toEqual({
+            following: false,
+            key: 1999,
+            offset: 30 - AT_BOTTOM,
+        });
+    });
+
+    it("keeps following when the view moves down, however far the bottom went on", () => {
+        // Rows above the view were measured as 130 pixels of the reply arrived below it: the
+        // browser moved the view down 6, to keep what it showed in place.
+        const row = { key: 1999, top: bottom - 300 };
+        const moved = { top: bottom - 124, height, view };
+        expect(spotOf(moved, row, down(true))).toEqual(FOLLOWING);
+        // From a row of its own, only the follow distance brings it back.
+        expect(spotOf(moved, row, down(false))).toEqual({
+            following: false,
+            key: 1999,
+            offset: 176,
+        });
     });
 });
 
@@ -111,6 +145,27 @@ describe("where the view goes when rows change size", () => {
         expect(placeFor(spot, scrolled)).toEqual({ spot: there, top: null });
         // Its scroll event came first and was taken in: the same.
         expect(placeFor(there, look(12_300, 12_300, rows))).toEqual({ spot: there, top: null });
+    });
+
+    it("keeps following when the browser moves the view down as rows are measured", () => {
+        // What a session just opened did: put at the bottom, 82.5 at a display scale of 2, the
+        // view was moved down 6.5 by the browser as rows above it were measured, while the
+        // rows in view were measured 99.5 pixels taller. 99 from the bottom, past the follow
+        // distance, it was taken as the user's scroll, and stopped following.
+        const measured = { top: 89, height: 644, view: 456 };
+        const opened = look(89, 82.5, { 3: 40 }, { scrolled: measured });
+        expect(placeFor(FOLLOWING, opened)).toEqual({ spot: FOLLOWING, top: "bottom" });
+    });
+
+    it("takes no move of less than a pixel for a scroll, though a reply grew since", () => {
+        // What sending did at a display scale of 2: put at the bottom, 188.5, the view stood
+        // at 188 once the browser rounded it, by when the message sent made the list 82 pixels
+        // taller. Taken as a scroll up, it was the user leaving the bottom.
+        const sent = { top: 188, height: 726, view: 456 };
+        const rounded = look(188, 188.5, { 3: 40 }, { scrolled: sent });
+        expect(placeFor(FOLLOWING, rounded)).toEqual({ spot: FOLLOWING, top: "bottom" });
+        expect(movedFrom(188.5, 188)).toBe(false);
+        expect(movedFrom(188.5, 187.5)).toBe(true);
     });
 
     it("stops following when the user scrolls up while a reply is written", () => {

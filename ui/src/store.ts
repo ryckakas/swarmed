@@ -276,6 +276,15 @@ interface State {
     /** Keeps where a transcript was left, if its session is still there to come back to. */
     keepScroll(sessionId: number, key: string, spot: ScrollSpot): void;
     /**
+     * How many times the user asked each transcript, by `scrollKey`, to go to its latest
+     * message from outside it: by sending from its session's box. Its transcript goes there
+     * when the count changes (`useScrollSpot`). In memory only, and forgotten with the
+     * session, as its draft is.
+     */
+    latestAsked: Record<string, number>;
+    /** Asks the transcript at `place` to go to its latest message and follow what arrives. */
+    askLatest(place: string): void;
+    /**
      * The sessions whose header shows everyone working for them as a tree. Every other one folds
      * them into one line that counts them, which is how a session starts. In memory only, and
      * forgotten with the session, as its draft is.
@@ -1325,6 +1334,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         sideChats: without(state.sideChats, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
         scrolls: withoutPlaces(state.scrolls, sessionIds),
+        latestAsked: withoutPlaces(state.latestAsked, sessionIds),
         openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
         actionsStarting: without(state.actionsStarting, sessionIds),
@@ -1434,6 +1444,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         sideChats: without(state.sideChats, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
         scrolls: withoutPlaces(state.scrolls, [sessionId]),
+        latestAsked: withoutPlaces(state.latestAsked, [sessionId]),
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
         actionsStarting: without(state.actionsStarting, [sessionId]),
@@ -2439,6 +2450,11 @@ export const useStore = create<State>((set, get) => ({
     allowApps: (key) => set((state) => ({ appsAllowed: withAllowed(state.appsAllowed, key) })),
     scrolls: {},
     keepScroll: (sessionId, key, spot) => set((state) => keptScroll(state, sessionId, key, spot)),
+    latestAsked: {},
+    askLatest: (place) =>
+        set((state) => ({
+            latestAsked: { ...state.latestAsked, [place]: (state.latestAsked[place] ?? 0) + 1 },
+        })),
     workersShown: [],
     toggleWorkersShown: (sessionId) =>
         set((state) => ({ workersShown: toggledId(state.workersShown, sessionId) })),

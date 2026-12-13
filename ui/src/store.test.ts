@@ -1249,6 +1249,22 @@ describe("unsent messages", () => {
         expect(Object.keys(useStore.getState().scrolls)).toEqual(["3"]);
     });
 
+    it("count the asks to go to a transcript's latest message, and go with the session", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        useStore.setState({ latestAsked: {} });
+        const { askLatest } = useStore.getState();
+        askLatest("3");
+        askLatest("3");
+        askLatest("4");
+        askLatest("5");
+        expect(useStore.getState().latestAsked).toEqual({ "3": 2, "4": 1, "5": 1 });
+        await useStore.getState().deleteSession(api, 4);
+        expect(useStore.getState().latestAsked).toEqual({ "3": 2, "5": 1 });
+        await useStore.getState().close(api, 5, false);
+        expect(useStore.getState().latestAsked).toEqual({ "3": 2 });
+    });
+
     it("are kept per repository in the new-task box, and go with a removed repository", async () => {
         const api = createMockApi();
         await useStore.getState().refresh(api);

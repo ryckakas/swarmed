@@ -17,6 +17,12 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **Sending a message goes to the latest message.** A conversation you had scrolled up in now
+  goes back to the bottom when you send from its box, sent at once or queued, and follows the
+  reply. A queued message that goes in later by itself leaves the view where you put it.
+- **A conversation at its bottom keeps following the reply to its end.** It could stop as you
+  typed your next message, as the session opened, at a display's scale, or as a notice showed
+  above it, and leave the reply growing out of view though you had not scrolled.
 - **Voice input hears you through Bluetooth headsets and AirPods.** It heard only silence once
   the headset switched to its call profile as the microphone opened; it now follows the headset
   through the switch. It listens through the input System Settings › Sound names as it starts,
