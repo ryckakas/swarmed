@@ -561,24 +561,35 @@ with `--resume`, any other agent with `session/resume` or `session/load`. From t
   `CLAUDE_CONFIG_DIR` names: Swarmed removes Claude Code's own variables from the Claude Code it
   starts, which could not resume a conversation kept elsewhere.
 - **Only the tasks' worktrees.** A conversation run in the repository's own checkout made its
-  changes outside any task, and is not listed. A chat has none.
+  changes outside any task, and is not listed. A chat has none. A worktree reached through a link,
+  such as a home folder or `~/swarmed` that is one, is found all the same: Claude Code records the
+  folder with its links followed, and both are looked in.
 - **Held ones are left out.** A conversation a session holds or held, a closed one's included, is
-  neither listed nor taken in: one conversation goes on in one session.
+  neither listed nor taken in: one conversation goes on in one session. That holds for one taken
+  in and then taken back to before its first message here too.
+- **Swarmed's own Claude Code is not listed.** An interactive helper's conversation is its
+  session's: it is started on an id Swarmed chooses. A Claude Code conversation is listed only once
+  something answered in it, so the one Claude Code opened on `/vim` and the like from a session's
+  terminal leaves is not. One a `/clear` in a helper starts is new to Swarmed, and is listed once
+  something answered in it.
 - **Nothing is written into the agent's files**, and the transcript is not copied: the agent goes
   on with its own record of the conversation.
 - **Driven once.** Two agents on one conversation would each go on from where they think it
   stands. Claude Code keeps a record of each conversation it has open: while one in a terminal
   holds it, the list says so, a take-in is refused, and so is every start of a session that took
-  one in, until you close it there. Other agents keep no such record and Swarmed cannot tell, so
-  the list and `take-in` say to close it in the terminal first.
+  one in, until you close it there. Where Swarmed cannot check whether that process still runs
+  (no `ps` that tells, and no `/proc`), it counts as open, and the refusal says Swarmed could not
+  check. Other agents keep no such record and Swarmed cannot tell, so the list and `take-in` say to
+  close it in the terminal first.
 - **Earlier costs are counted apart.** What the earlier turns cost is not known: they count as
   unpriced, never as free (see [What a turn costs](#what-a-turn-costs)). Claude Code and an agent
   that says the conversation's running total carry it on across a resume, so the total it stood at
   when taken in is where the session's costs start, and what was spent in the terminal is not
   counted again.
 
-An agent that could not list its conversations, or took longer than a minute, is named under the
-list, and the others are listed all the same.
+An agent that could not list its conversations, or did not answer in time, is named under the
+list, and the others are listed all the same: any other agent is given 45 seconds, and reading
+Claude Code's transcripts a minute.
 
 ## Taking a session back to before a message
 

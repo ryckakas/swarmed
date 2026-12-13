@@ -237,8 +237,8 @@ import type {
 //   in a terminal, whose first Take in is refused under its row, the dialog staying open, and
 //   which is closed there then, so Take in again takes it in; a Codex one in
 //   `fix-login-redirect` with no count, which says to close it in the terminal first; and a
-//   line that OpenCode did not answer in time. The list takes a moment, so its skeleton shows. The other repositories
-//   have none.
+//   line that OpenCode did not answer in time. The list takes a moment, so its skeleton shows.
+//   The other repositories have none.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,

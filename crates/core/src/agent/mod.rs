@@ -186,6 +186,11 @@ pub struct SessionSpec {
     /// it. An agent that says what each turn cost has its amounts added to it, so that they go
     /// on from it after a restart (`acp/spend.rs`).
     pub cost_before: Option<f64>,
+    /// The agent's own id for the new conversation, where Swarmed chooses it: an interactive
+    /// helper's (`helpers.rs`), so that its transcript is known as its session's and never
+    /// offered as a conversation started outside Swarmed (`outside.rs`). Only Claude Code with
+    /// its own screen takes one (`--session-id`).
+    pub new_conversation: Option<String>,
 }
 
 /// One of the plan's usage limits, as Claude Code reports it.

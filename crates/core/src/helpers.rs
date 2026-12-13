@@ -18,6 +18,12 @@
 //!   message. Only a process that stays starts one ([`Core::set_stays`]), since the helper ends
 //!   with it, and the run is claimed as an agent's is (`elsewhere.rs`), so no other Swarmed
 //!   closes it from under this one.
+//! - **Its conversation is its session's.** Claude Code keeps a transcript of it in the
+//!   worktree's folder, as of any conversation there. It is started on an id Swarmed chooses
+//!   (`--session-id`), which its session holds as its agent's own (`agent_session_id`), so that
+//!   the transcript is never offered as a conversation started outside Swarmed (`outside.rs`):
+//!   that would make what only the user sees a session's events. One a `/clear` in it starts
+//!   has an id Swarmed never learns, and is offered once something answered in it.
 //! - **What the user sees.** Its view is its live terminal, where the user watches it and
 //!   answers its permission prompts and questions. Once it has ended, the terminal stays with
 //!   its last screen until the session is closed.
@@ -41,8 +47,9 @@
 //!   where that is not offered, and for whatever else is interactive-only.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -55,6 +62,27 @@ use crate::store::Store;
 use crate::terminal::{Held, TerminalOpened, as_the_users, size};
 use crate::toolserver::{HOOK_ENV, SESSION_ENV, SOCKET_ENV, TOOL_SERVER_ARG};
 use crate::{Core, elsewhere, lock};
+
+/// A new id for a conversation, as Claude Code takes one (`--session-id`): a random UUID of
+/// version 4. Only told apart from every other, never kept secret.
+fn fresh_conversation_id() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let half = |salt: u8| RandomState::new().hash_one((now, std::process::id(), salt));
+    let bits = (u128::from(half(0)) << 64) | u128::from(half(1));
+    // The version, 4, and the variant, `10`, in their places.
+    let bits = (bits & !(0xF << 76)) | (0x4 << 76);
+    let bits = (bits & !(0x3 << 62)) | (0x2 << 62);
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        bits >> 96,
+        (bits >> 80) & 0xFFFF,
+        (bits >> 64) & 0xFFFF,
+        (bits >> 48) & 0xFFFF,
+        bits & 0xFFFF_FFFF_FFFF
+    )
+}
 
 /// How long a helper may say nothing after it started before it counts as waiting for the
 /// user: Claude Code runs its first hook within a second, unless it asks whether to trust the
@@ -295,7 +323,13 @@ impl Core {
         let worktree = task.worktree_path.clone();
         let backend = self.agents_now().backend(&session.agent)?;
         let spool = self.paths.view_spool(id);
-        let (spec, _) = self.spec_for(session, task, &spool, Auth::Subscription)?;
+        let (mut spec, _) = self.spec_for(session, task, &spool, Auth::Subscription)?;
+        // Its transcript is this session's, never a conversation started outside Swarmed: held
+        // before it starts, and gone with the session if it does not.
+        let conversation = fresh_conversation_id();
+        self.store()
+            .session_set_agent_session_id(id, &conversation)?;
+        spec.new_conversation = Some(conversation);
         let executable = self
             .tool_server
             .as_ref()
@@ -575,6 +609,22 @@ mod tests {
 
     fn waits(waiting: bool) -> AgentEvent {
         AgentEvent::HelperState { waiting }
+    }
+
+    #[test]
+    fn a_conversation_id_is_a_new_version_4_uuid_each_time() {
+        let id = fresh_conversation_id();
+        let groups: Vec<usize> = id.split('-').map(str::len).collect();
+        assert_eq!(groups, [8, 4, 4, 4, 12], "{id}");
+        assert!(
+            id.chars().all(|c| c == '-' || c.is_ascii_hexdigit()),
+            "{id}"
+        );
+        let version = id.chars().nth(14);
+        let variant = id.chars().nth(19);
+        assert_eq!(version, Some('4'), "{id}");
+        assert!(matches!(variant, Some('8' | '9' | 'a' | 'b')), "{id}");
+        assert_ne!(fresh_conversation_id(), id);
     }
 
     #[test]

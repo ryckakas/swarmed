@@ -28,6 +28,8 @@ struct Started {
     prompt: String,
     hook: String,
     guidance: String,
+    /// The id it was to give its conversation.
+    conversation: Option<String>,
 }
 
 /// The scripted agent, with a screen: a helper runs `script` in `sh`.
@@ -87,6 +89,7 @@ impl AgentBackend for WithScreen {
             prompt: prompt.to_string(),
             hook: hook.to_string(),
             guidance: spec.append_system_prompt.clone().unwrap_or_default(),
+            conversation: spec.new_conversation.clone(),
         };
         if let Ok(mut seen) = self.started.lock() {
             seen.push(started);
@@ -206,6 +209,10 @@ async fn a_helper_runs_in_its_terminal_and_its_hooks_say_how_its_work_stands() {
     assert_eq!((helper.title.as_str(), helper.role), ("Artifact", None));
     let started = backend.started.lock().expect("not poisoned")[0].clone();
     assert!(started.prompt.starts_with("Read the artifact and save it"));
+    // Started on an id Swarmed chose, which its session holds: its transcript is never a
+    // conversation started outside Swarmed.
+    assert!(started.conversation.is_some());
+    assert_eq!(helper.agent_session_id, started.conversation);
     assert!(
         started
             .prompt

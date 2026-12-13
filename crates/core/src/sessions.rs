@@ -895,11 +895,27 @@ impl Store {
     }
 
     /// Starts session `to` with a copy of `events`, said elsewhere, and marks where the copy
+    /// ends with `closing`, which says where it came from: [`AgentEvent::Forked`] for a fork.
+    /// It is stored at once or not at all, in a transaction of its own
+    /// ([`Store::copy_events_into`]).
+    pub(crate) fn session_copy_events(
+        &self,
+        to: i64,
+        events: &[AgentEvent],
+        closing: &AgentEvent,
+    ) -> Result<()> {
+        let copying = self.conn.unchecked_transaction()?;
+        self.copy_events_into(to, events, closing)?;
+        copying.commit()?;
+        Ok(())
+    }
+
+    /// Starts session `to` with a copy of `events`, said elsewhere, and marks where the copy
     /// ends with `closing`, which says where it came from: [`AgentEvent::Forked`] for a fork,
     /// [`AgentEvent::TakenIn`] for a conversation taken in (`outside.rs`). A copy is nothing
-    /// new to read, and leaves the session's title as it was. It is stored at once or not at
-    /// all: a conversation taken in can hold thousands of events.
-    pub(crate) fn session_copy_events(
+    /// new to read, and leaves the session's title as it was. Within a transaction the caller
+    /// holds, which makes it one write: a conversation taken in can hold thousands of events.
+    pub(crate) fn copy_events_into(
         &self,
         to: i64,
         events: &[AgentEvent],
@@ -910,7 +926,6 @@ impl Store {
             params![to],
             |row| row.get(0),
         )?;
-        let copying = self.conn.unchecked_transaction()?;
         for event in events.iter().chain([closing]) {
             self.record(to, event, None, None)?;
         }
@@ -919,7 +934,6 @@ impl Store {
             "UPDATE sessions SET title = ?2 WHERE id = ?1",
             params![to, title],
         )?;
-        copying.commit()?;
         Ok(())
     }
 
@@ -1334,7 +1348,8 @@ impl Core {
     /// conversation over from it. So is an interactive helper ([`Error::InteractiveHelper`]),
     /// whose Claude Code runs in its terminal (`helpers.rs`). And so is one that took in a
     /// conversation of Claude Code's while another Claude Code has it open
-    /// ([`Error::OpenElsewhere`], `outside.rs`).
+    /// ([`Error::OpenElsewhere`], `outside.rs`), or whether one has cannot be checked
+    /// ([`Error::OpenUnchecked`]).
     ///
     /// Every event is stored before it is published, so history survives a front end that
     /// stops listening. Must be called from within a tokio runtime.

@@ -1283,11 +1283,12 @@ fn refused(status: &str, raw: &Value) -> bool {
 }
 
 /// The line a message to the session is shown as, with where it came from if not from here:
-/// typed on claude.ai, typed outside Swarmed before its conversation was taken in, sent by Swarmed when the usage limit that stopped the session reset or
-/// when the user chose to go on after an error, sent by a schedule at its time, late or not,
-/// or by a watch for what it saw on GitHub, by its number only: its title is anyone's to
-/// write. News of a task's pull request that Swarmed sent by itself needs no mark: its text is
-/// Swarmed's own line, which says who sent it and for which pull request.
+/// typed on claude.ai, typed outside Swarmed before its conversation was taken in, sent by
+/// Swarmed when the usage limit that stopped the session reset or when the user chose to go on
+/// after an error, sent by a schedule at its time, late or not, or by a watch for what it saw
+/// on GitHub, by its number only: its title is anyone's to write. News of a task's pull request
+/// that Swarmed sent by itself needs no mark: its text is Swarmed's own line, which says who
+/// sent it and for which pull request.
 fn said(event: &AgentEvent) -> Option<String> {
     let AgentEvent::UserMessage {
         text,

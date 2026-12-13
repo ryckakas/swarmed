@@ -3,8 +3,8 @@
 //! Claude Code keeps each conversation as a file of JSON lines,
 //! `projects/<folder>/<id>.jsonl` in its home, the folder named after the path the
 //! conversation started in ([`folder_name`]) and `<id>` being Claude Code's own id for it, the
-//! one `--resume` takes. [`conversations`] lists a folder's, [`earlier`] reads one into the
-//! events a session shows, and [`running`] and [`held_elsewhere`] tell which a live Claude
+//! one `--resume` takes. [`conversations`] lists some folders', [`earlier`] reads one into
+//! the events a session shows, and [`running`] and [`held_elsewhere`] tell which a live Claude
 //! Code process holds, so that none is driven twice.
 //!
 //! - **Read only.** Nothing is written into Claude Code's files, and the transcript is not
@@ -15,7 +15,11 @@
 //!   path so long that Claude Code shortens its folder's name is missed, as in `memories.rs`.
 //! - **Where a conversation started** is the first `cwd` its lines record; later ones follow
 //!   the agent into subfolders. One that started elsewhere is not listed, since folder names
-//!   collide (`/a/b-c` and `/a/b/c` are both `-a-b-c`).
+//!   collide (`/a/b-c` and `/a/b/c` are both `-a-b-c`). Claude Code records the path with its
+//!   links followed, which the core asks about beside the path as Swarmed writes it.
+//! - **A conversation is a prompt and a reply.** One the user typed nothing in, or that nothing
+//!   answered, is not listed: such as one Claude Code's own screens leave, opened from a
+//!   session's terminal on `/vim` and the like, whose command counts as typed.
 //! - **The main chain only.** Each line names the one it follows (`parentUuid`), and a rewind
 //!   leaves the branch it abandoned in the file. The chain ends at the last line of the user's
 //!   or the agent's that is not a sub-agent's (`isSidechain`), is followed back over lines of
@@ -51,10 +55,12 @@
 //! A record counts while its process lives and started then: one left behind by a process
 //! that ended without removing it names a pid that may be another's since. A `procStart` in
 //! another form (on Linux Claude Code reads `/proc` instead) cannot be compared, so there the
-//! process living is enough. Only the `.json` records are opened, never the `*.key` files
-//! beside them, which hold secrets, and nothing of a record is logged. The Claude Code that
-//! Swarmed runs writes records too, which the core passes over by their processes
-//! ([`held_elsewhere`]).
+//! process living is enough. Where `ps` cannot be asked, or cannot tell (`BusyBox` knows
+//! neither option), `/proc` says whether the process lives; with neither, the record counts,
+//! unchecked ([`Holder::checked`]): better refused than driven twice. Only the `.json` records
+//! are opened, never the `*.key` files beside them, which hold secrets, and nothing of a record
+//! is logged. The Claude Code that Swarmed runs writes records too, which the core passes over
+//! by its process ([`held_elsewhere`]).
 //!
 //! Plain `std` I/O and `ps` through `std::process`: this works without a Tokio runtime.
 
@@ -96,15 +102,18 @@ pub(crate) fn folder_name(path: &Path) -> String {
     path.to_string_lossy().chars().map(named).collect()
 }
 
-/// Claude Code's conversations of `cwd`, newest first: one per transcript that started there
-/// and holds a prompt the user typed. Those whose ids are in `skip` are passed over unread:
-/// the core passes the ids its own sessions hold. None where Claude Code keeps no folder for
-/// `cwd`.
-pub(crate) fn conversations(claude_home: &Path, cwd: &Path, skip: &HashSet<String>) -> Vec<Listed> {
-    let folder = claude_home.join("projects").join(folder_name(cwd));
-    let found = transcripts_in(&folder).filter(|(id, _)| !skip.contains(id));
-    let mut listed: Vec<Listed> = found
-        .filter_map(|(id, path)| listed(id, &path, cwd))
+/// Claude Code's conversations of the folders `cwds`, newest first: one per transcript that
+/// started in one of them and holds a prompt the user typed and a reply. Those whose ids are in
+/// `skip` are passed over unread: the core passes the ids its own sessions hold. Which a live
+/// process holds is read once for all of them. None of a folder Claude Code keeps nothing of.
+pub(crate) fn conversations(
+    claude_home: &Path,
+    cwds: &[PathBuf],
+    skip: &HashSet<String>,
+) -> Vec<Listed> {
+    let mut listed: Vec<Listed> = cwds
+        .iter()
+        .flat_map(|cwd| of_folder(claude_home, cwd, skip))
         .collect();
     if listed.is_empty() {
         return listed;
@@ -115,6 +124,15 @@ pub(crate) fn conversations(claude_home: &Path, cwd: &Path, skip: &HashSet<Strin
     }
     listed.sort_by(|a, b| b.changed_at.cmp(&a.changed_at).then(a.id.cmp(&b.id)));
     listed
+}
+
+/// The conversations of the folder `cwd`, but for those in `skip`, as they are listed.
+fn of_folder(claude_home: &Path, cwd: &Path, skip: &HashSet<String>) -> Vec<Listed> {
+    let folder = claude_home.join("projects").join(folder_name(cwd));
+    let found = transcripts_in(&folder).filter(|(id, _)| !skip.contains(id));
+    found
+        .filter_map(|(id, path)| listed(id, &path, cwd))
+        .collect()
 }
 
 /// The conversation `id` of `cwd`, read into the events a session shows of it, with Claude
@@ -142,22 +160,47 @@ pub(crate) fn earlier(claude_home: &Path, cwd: &Path, id: &str) -> Result<Earlie
 }
 
 /// The conversations live Claude Code processes hold, by Claude Code's id, each with the id of
-/// its process. A record that cannot be read is passed over.
+/// its process; one whose process could not be checked among them. A record that cannot be
+/// read is passed over.
 pub(crate) fn running(claude_home: &Path) -> HashMap<String, u32> {
-    let live = records(claude_home).filter(lives);
-    live.map(|record| (record.session_id, record.pid)).collect()
+    let live = records(claude_home).filter_map(|record| {
+        let holder = standing(&record, started(OsStr::new(PS), record.pid))?;
+        Some((record.session_id, holder.pid))
+    });
+    live.collect()
 }
 
-/// The id of the live Claude Code process that holds conversation `id`, if one does, but for
-/// the processes `passed_over`: the core's own, whose records it is not to be stopped by.
+/// A Claude Code process that holds a conversation, as its record says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Holder {
+    /// The process.
+    pub(crate) pid: u32,
+    /// Whether it was found to live. `false` where neither `ps` nor `/proc` could tell: it is
+    /// taken to hold the conversation all the same.
+    pub(crate) checked: bool,
+}
+
+/// The live Claude Code process that holds conversation `id`, if one does, or one that could
+/// not be checked; but for process `passed_over`, if any: the core's own, which writes records
+/// too.
 pub(crate) fn held_elsewhere(
     claude_home: &Path,
     id: &str,
-    passed_over: &HashSet<u32>,
-) -> Option<u32> {
-    let holds = |record: &Record| record.session_id == id && !passed_over.contains(&record.pid);
+    passed_over: Option<u32>,
+) -> Option<Holder> {
+    held_asking(claude_home, id, passed_over, OsStr::new(PS))
+}
+
+/// [`held_elsewhere`], asking the program `ps` when each process started.
+fn held_asking(
+    claude_home: &Path,
+    id: &str,
+    passed_over: Option<u32>,
+    ps: &OsStr,
+) -> Option<Holder> {
+    let holds = |record: &Record| record.session_id == id && Some(record.pid) != passed_over;
     let mut holding = records(claude_home).filter(holds);
-    holding.find(lives).map(|record| record.pid)
+    holding.find_map(|record| standing(&record, started(ps, record.pid)))
 }
 
 /// The transcripts directly in `folder`, each with its id. Sub-agents' are in folders beside
@@ -188,14 +231,17 @@ fn plain(id: &str) -> bool {
     !id.is_empty() && id.chars().all(named)
 }
 
-/// The conversation `id` in the transcript at `path`, as it is listed, if it started in `cwd`
-/// and the user typed anything in it.
+/// The conversation `id` in the transcript at `path`, as it is listed, if it started in `cwd`,
+/// the user typed anything in it and something answered.
 fn listed(id: String, path: &Path, cwd: &Path) -> Option<Listed> {
     let scan = scan(path).ok()?;
     if scan.cwd.as_deref() != Some(cwd) {
         return None;
     }
     let chain = scan.chain();
+    if !chain.iter().any(|node| node.replies()) {
+        return None;
+    }
     let first_message = chain.iter().find_map(|node| node.prompt())?.to_string();
     let messages = chain
         .iter()
@@ -261,6 +307,11 @@ impl Node {
             Kind::Prompt(text) => Some(text),
             Kind::Reply { .. } | Kind::Other => None,
         }
+    }
+
+    /// Whether it is something of a reply: what the agent said or did, or a tool's result.
+    fn replies(&self) -> bool {
+        matches!(self.kind, Kind::Reply { .. })
     }
 
     /// How many [`AgentEvent::UserMessage`]s and [`AgentEvent::Text`]s it gives.
@@ -700,31 +751,78 @@ fn records(claude_home: &Path) -> impl Iterator<Item = Record> {
     })
 }
 
-/// Whether the process `record` names lives and is the one that wrote it.
-fn lives(record: &Record) -> bool {
-    let Some(started) = started(record.pid) else {
-        return false;
+/// The process `record` names, if it holds the record's conversation, given how it stands by
+/// `start`: it lives and is the one that wrote it, or it could not be checked. `None` if it is
+/// gone, or is another that has its id since.
+fn standing(record: &Record, start: Start) -> Option<Holder> {
+    let checked = match start {
+        Start::Gone => return None,
+        Start::Unknown => false,
+        Start::Lives => true,
+        Start::At(started) => {
+            let recorded = record.proc_start.as_deref().map(collapsed);
+            // A start in another form than `ps`'s, which has spaces, cannot be compared.
+            let same = |recorded: String| recorded == started || !recorded.contains(' ');
+            recorded.is_none_or(same).then_some(true)?
+        }
     };
-    let recorded = record.proc_start.as_deref().map(collapsed);
-    // A start in another form than `ps`'s, which has spaces, cannot be compared.
-    recorded.is_none_or(|recorded| recorded == started || !recorded.contains(' '))
+    let pid = record.pid;
+    Some(Holder { pid, checked })
 }
 
-/// When process `pid` started, as Claude Code records it on macOS: `ps`'s `lstart` in the C
-/// locale and in UTC, with each run of whitespace made one space (`ps` pads a day before the
-/// 10th). `None` if no such process runs.
-fn started(pid: u32) -> Option<String> {
-    let output = Command::new("ps")
+/// The program asked when a process started.
+const PS: &str = "ps";
+
+/// How a process stands, as far as can be told.
+enum Start {
+    /// It lives, and started then, as `ps` says it.
+    At(String),
+    /// It lives, as `/proc` says, which tells nothing of when it started.
+    Lives,
+    /// There is no such process.
+    Gone,
+    /// Nothing could tell.
+    Unknown,
+}
+
+/// When process `pid` started, as the program `ps` says it and Claude Code records it on
+/// macOS: `lstart` in the C locale and in UTC, with each run of whitespace made one space
+/// (`ps` pads a day before the 10th). `ps` says nothing at all of a process there is not, and
+/// anything it says on its error output means it could not be asked so, as with `BusyBox`,
+/// which knows neither option: then, as when it cannot be run, `/proc` is asked instead.
+fn started(ps: &OsStr, pid: u32) -> Start {
+    let asked = Command::new(ps)
         .args(["-o", "lstart=", "-p"])
         .arg(pid.to_string())
         .env("LC_ALL", "C")
         .env("TZ", "UTC")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .output();
+    let Ok(output) = asked else {
+        return by_proc(pid);
+    };
     let said = collapsed(&String::from_utf8_lossy(&output.stdout));
-    (output.status.success() && !said.is_empty()).then_some(said)
+    if output.status.success() && !said.is_empty() {
+        return Start::At(said);
+    }
+    let quiet = output.stderr.iter().all(u8::is_ascii_whitespace);
+    if said.is_empty() && quiet {
+        return Start::Gone;
+    }
+    by_proc(pid)
+}
+
+/// How process `pid` stands as `/proc` says it, where there is one (Linux); else nothing tells.
+fn by_proc(pid: u32) -> Start {
+    let proc = Path::new("/proc");
+    if !proc.join("self").exists() {
+        return Start::Unknown;
+    }
+    if proc.join(pid.to_string()).exists() {
+        Start::Lives
+    } else {
+        Start::Gone
+    }
 }
 
 /// `text` with each run of whitespace made one space, and none at its ends.
@@ -770,6 +868,17 @@ mod tests {
         "1e70952a-4b5f-4ac1-9d6e-5f6071829304",
         include_str!("../../../tests/fixtures/claude/unprompted.jsonl"),
     );
+    /// What Claude Code opened on `/vim` from a session's terminal leaves: a command that counts
+    /// as typed, and its output, with no reply.
+    const SCREEN: (&str, &str) = (
+        "2f8a1b3c-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        include_str!("../../../tests/fixtures/claude/screen.jsonl"),
+    );
+
+    /// The fixtures' folder, as the core asks about it.
+    fn cwds() -> [PathBuf; 1] {
+        [PathBuf::from(CWD)]
+    }
 
     /// A Claude Code home with `transcripts`, each an id and its text, in the folder of
     /// [`CWD`].
@@ -1035,10 +1144,11 @@ mod tests {
 
     #[test]
     fn claude_codes_conversations_of_a_folder_are_listed_newest_first() {
-        let home = home_with(&[REWIND, COMPACTED, SIDECHAIN, ELSEWHERE, UNPROMPTED]);
+        let home = home_with(&[REWIND, COMPACTED, SIDECHAIN, ELSEWHERE, UNPROMPTED, SCREEN]);
         changed(home.path(), COMPACTED.0, 1_796_000_000);
         changed(home.path(), REWIND.0, 1_796_100_000);
-        let listed = conversations(home.path(), Path::new(CWD), &HashSet::new());
+        // Nothing answered in the screen's: it is no conversation to carry on.
+        let listed = conversations(home.path(), &cwds(), &HashSet::new());
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [REWIND.0, COMPACTED.0]);
         let rewound = Listed {
@@ -1067,7 +1177,7 @@ mod tests {
                 AgentEvent::UserMessage { .. } | AgentEvent::Text { .. }
             )
         };
-        for listed in conversations(home.path(), Path::new(CWD), &HashSet::new()) {
+        for listed in conversations(home.path(), &cwds(), &HashSet::new()) {
             let events = earlier_of(home.path(), &listed.id).events;
             let count = u32::try_from(events.iter().filter(said).count()).expect("fits");
             assert_eq!(listed.messages, Some(count), "{}", listed.id);
@@ -1078,7 +1188,7 @@ mod tests {
     fn conversations_to_skip_are_not_listed() {
         let home = home_with(&[REWIND, COMPACTED]);
         let skip = HashSet::from([REWIND.0.to_string()]);
-        let listed = conversations(home.path(), Path::new(CWD), &skip);
+        let listed = conversations(home.path(), &cwds(), &skip);
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [COMPACTED.0]);
     }
@@ -1086,10 +1196,7 @@ mod tests {
     #[test]
     fn a_folder_claude_code_keeps_nothing_of_has_no_conversations() {
         let home = tempfile::tempdir().expect("makes a folder");
-        assert_eq!(
-            conversations(home.path(), Path::new(CWD), &HashSet::new()),
-            []
-        );
+        assert_eq!(conversations(home.path(), &cwds(), &HashSet::new()), []);
     }
 
     /// When this process started, as Claude Code records it: `ps`'s `lstart` in the C locale and
@@ -1156,13 +1263,43 @@ mod tests {
         std::fs::write(home.join("sessions/broken.json"), "{\"pid\":").expect("writes");
         let expected = ["live", "unstamped", "other-form"].map(|id| (id.to_string(), own));
         assert_eq!(running(home), HashMap::from(expected));
-        let none = HashSet::new();
-        assert_eq!(held_elsewhere(home, "live", &none), Some(own));
+        let checked = Some(Holder {
+            pid: own,
+            checked: true,
+        });
+        assert_eq!(held_elsewhere(home, "live", None), checked);
         for id in ["reused", "dead", "from-a-key", "nowhere"] {
-            assert_eq!(held_elsewhere(home, id, &none), None, "{id}");
+            assert_eq!(held_elsewhere(home, id, None), None, "{id}");
         }
-        // A process passed over, such as the Claude Code the core runs, holds nothing.
-        assert_eq!(held_elsewhere(home, "live", &HashSet::from([own])), None);
+        // The process passed over, such as the Claude Code the core runs, holds nothing.
+        assert_eq!(held_elsewhere(home, "live", Some(own)), None);
+        assert_eq!(held_elsewhere(home, "live", Some(own + 1)), checked);
+    }
+
+    #[test]
+    fn a_record_whose_process_nothing_can_check_counts_unchecked() {
+        let home = tempfile::tempdir().expect("makes a folder");
+        let home = home.path();
+        let own = std::process::id();
+        record(home, "own.json", own, "live", Some(&own_start()));
+        let dead = gone();
+        record(home, "dead.json", dead, "dead", Some(&own_start()));
+        // Where `/proc` tells, one lives and the other is gone. Where nothing tells, the one
+        // gone counts all the same, unchecked, so that none is driven twice.
+        let proc_tells = Path::new("/proc/self").exists();
+        let unchecked = Holder {
+            pid: dead,
+            checked: false,
+        };
+        let dead_expected = (!proc_tells).then_some(unchecked);
+        // No `ps` to ask, and one that does not take the options asked, as with BusyBox:
+        // `ls` reads them as files that are not there, and says so on its error output.
+        for ps in ["no-such-ps-anywhere", "ls"].map(OsStr::new) {
+            let live = held_asking(home, "live", None, ps).map(|holder| holder.pid);
+            assert_eq!(live, Some(own), "{ps:?}");
+            let dead_held = held_asking(home, "dead", None, ps);
+            assert_eq!(dead_held, dead_expected, "{ps:?}");
+        }
     }
 
     #[test]
@@ -1170,7 +1307,7 @@ mod tests {
         let home = home_with(&[REWIND, COMPACTED]);
         let own = std::process::id();
         record(home.path(), "1.json", own, REWIND.0, Some(&own_start()));
-        let listed = conversations(home.path(), Path::new(CWD), &HashSet::new());
+        let listed = conversations(home.path(), &cwds(), &HashSet::new());
         let open: HashMap<&str, Option<bool>> = listed
             .iter()
             .map(|one| (one.id.as_str(), one.open_elsewhere))

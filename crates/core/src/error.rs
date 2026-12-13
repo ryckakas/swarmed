@@ -615,6 +615,19 @@ pub enum Error {
         /// The process that has it open.
         pid: u32,
     },
+    /// Claude Code's record says another of its processes has the conversation open, and
+    /// whether that process still runs could not be checked: neither `ps` nor `/proc` could
+    /// tell. Counted as open, so that the conversation is not driven twice (`outside.rs`).
+    #[error(
+        "Swarmed could not check whether Claude Code process {pid} still has this conversation \
+         open: `ps` could not tell. Close it there if it runs, then try again"
+    )]
+    OpenUnchecked {
+        /// Claude Code's own id for the conversation.
+        conversation: String,
+        /// The process its record names.
+        pid: u32,
+    },
     /// Another Swarmed on the same data, such as the app or a command line, runs the session's
     /// agent until it is stopped there or that Swarmed quits: a second one would take the
     /// conversation over from it.

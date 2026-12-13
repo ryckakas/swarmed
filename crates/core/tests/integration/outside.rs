@@ -196,6 +196,75 @@ async fn a_claude_code_conversation_of_a_worktree_is_listed_taken_in_and_resumed
 }
 
 #[tokio::test]
+async fn a_conversation_taken_in_stays_held_after_a_rewind_to_before_it_ran_here() {
+    let fx = fixture();
+    let (core, worktree) = core_with_task(&fx).await;
+    transcript(&fx, &worktree, "compacted", COMPACTED);
+    let session = core
+        .session_take_in("demo", CLAUDE, COMPACTED, None)
+        .await
+        .expect("takes it in");
+    // Back to before its second message, typed outside: no point here to resume at, so the
+    // session lets go of the conversation and starts a new one with its next message.
+    let done = core
+        .session_rewind(session.id, 1, false)
+        .await
+        .expect("takes it back");
+    assert!(!done.resumes);
+    let rewound = core.session(session.id).expect("reads");
+    assert_eq!(rewound.agent_session_id, None);
+    // It took the conversation in all the same: it is neither listed nor taken in again.
+    let outside = core.outside_sessions("demo").await.expect("lists");
+    assert_eq!(outside.sessions, []);
+    let again = core.session_take_in("demo", CLAUDE, COMPACTED, None).await;
+    assert!(
+        matches!(again, Err(Error::ConversationHeld { session: held, .. }) if held == session.id),
+        "{again:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_claude_code_conversation_of_a_worktree_reached_through_a_link_is_found() {
+    let fx = fixture();
+    // The worktrees' folder is a link, as a home or `~/swarmed` can be: Claude Code records
+    // the folder it ran in with its links followed.
+    let root = fx.paths.worktrees_root.parent().expect("has a folder");
+    let real = root.join("real-worktrees");
+    std::fs::create_dir_all(&real).expect("makes the folder");
+    let linked = root.join("linked-worktrees");
+    std::os::unix::fs::symlink(&real, &linked).expect("links it");
+    let mut paths = fx.paths.clone();
+    paths.worktrees_root = linked;
+    let core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    let task = core
+        .task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let resolved = task.worktree_path.canonicalize().expect("resolves");
+    assert_ne!(
+        task.worktree_path, resolved,
+        "the worktree is reached through the link"
+    );
+    transcript(&fx, &resolved, "compacted", COMPACTED);
+
+    let outside = core.outside_sessions("demo").await.expect("lists");
+    let found: Vec<(&str, &str)> = outside
+        .sessions
+        .iter()
+        .map(|found| (found.id.as_str(), found.task.as_str()))
+        .collect();
+    assert_eq!(found, [(COMPACTED, "one")]);
+    let session = core
+        .session_take_in("demo", CLAUDE, COMPACTED, None)
+        .await
+        .expect("takes it in");
+    let events = core.session_events(session.id).expect("reads");
+    assert_eq!(events.first(), Some(&typed("Write the release notes")));
+    assert!(matches!(events.last(), Some(AgentEvent::TakenIn { .. })));
+}
+
+#[tokio::test]
 async fn a_claude_code_conversation_open_elsewhere_is_neither_taken_in_nor_started() {
     let fx = fixture();
     let (core, worktree) = core_with_task(&fx).await;
