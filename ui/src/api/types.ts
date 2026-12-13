@@ -338,6 +338,39 @@ export interface Memory {
     description: string;
 }
 
+/**
+ * The conversations agents hold of a repository's task worktrees that no Swarmed session holds,
+ * for taking one in.
+ */
+export interface OutsideSessions {
+    /** Newest changed first. */
+    sessions: OutsideSession[];
+    /** The agents that could not be asked, each in words. */
+    problems: string[];
+}
+
+/**
+ * A conversation an agent holds of one of the repository's task worktrees that no Swarmed
+ * session holds. What the agent cannot tell is `null`.
+ */
+export interface OutsideSession {
+    /** The agent that holds it, by its id. */
+    agent: string;
+    /** The agent's own id for the conversation. */
+    id: string;
+    /** The task whose worktree it ran in. */
+    task: string;
+    title: string | null;
+    /** The first message the user typed in it. */
+    first_message: string | null;
+    /** When it last changed, in Unix seconds. */
+    changed_at: number | null;
+    /** How many messages it holds. */
+    messages: number | null;
+    /** Whether it is open elsewhere now, such as in a terminal, so that it cannot be taken in. */
+    open_elsewhere: boolean | null;
+}
+
 /** Which of a repository's pull requests to list for reviewing. */
 export type ReviewListKind = "requested" | "mine" | "open";
 
@@ -2166,13 +2199,15 @@ export type AgentEvent =
      * `after_error` when Swarmed sent it because the user chose Go on after the agent stopped
      * with an error, `from_session` the session whose agent left it (`send_message`), and
      * `scheduled` the schedule that sent it, and `pull_fix` what of a pull request's news
-     * Swarmed sent by itself; all absent for the user's own. Only the user's own, and the one
+     * Swarmed sent by itself; all absent for the user's own. `outside` when the user typed it
+     * outside Swarmed, before the conversation was taken in. Only the user's own, and the one
      * sent when they chose Go on, wake a snoozed session.
      */
     | {
           type: "user_message";
           text: string;
           remote?: boolean;
+          outside?: boolean;
           at_reset?: boolean;
           after_error?: boolean;
           from_session?: number;
@@ -2301,6 +2336,13 @@ export type AgentEvent =
     | { type: "task_removed"; project: string; task: string; days: number; notes: string[] }
     /** What stands before this is a copy of what was said in the session forked from. */
     | { type: "forked"; from: number }
+    /**
+     * What stands before this is what was said in a conversation started outside Swarmed, which
+     * the session took in: `agent` held it, by its id, and `conversation` is the agent's own id
+     * for it. `cost_before` is what the agent reported it cost before, which the session's
+     * costs start from without counting it; absent when it reported none.
+     */
+    | { type: "taken_in"; agent: string; conversation: string; cost_before?: number | null }
     /**
      * Where Claude Code's own record of the conversation stood as a turn ended, at which a
      * rewind resumes it. Stored, never shown.

@@ -586,6 +586,7 @@ pub(crate) mod tests {
         let message = AgentEvent::UserMessage {
             text: "go on".into(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,

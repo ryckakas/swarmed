@@ -314,6 +314,7 @@ impl Core {
         let said = AgentEvent::UserMessage {
             text: message,
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: Some(parent),

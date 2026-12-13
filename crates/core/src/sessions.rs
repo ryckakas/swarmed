@@ -164,6 +164,7 @@ impl SessionStatus {
             | AgentEvent::ExtraUsage { .. }
             | AgentEvent::UsageLimits { .. }
             | AgentEvent::Forked { .. }
+            | AgentEvent::TakenIn { .. }
             | AgentEvent::ResumePoint { .. }
             | AgentEvent::Rewound { .. }
             | AgentEvent::FilesPutBack { .. }
@@ -2170,6 +2171,7 @@ pub(crate) fn send_text(
     let event = AgentEvent::UserMessage {
         text: typed.to_string(),
         remote: false,
+        outside: false,
         at_reset: origin.at_reset,
         after_error: origin.after_error,
         from_session: origin.from_session,
@@ -3421,6 +3423,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 return Some(AgentEvent::UserMessage {
                     text: told.typed,
                     remote: false,
+                    outside: false,
                     at_reset: false,
                     after_error: false,
                     from_session: told.origin.from_session,
@@ -3438,6 +3441,7 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
             afar.then_some(AgentEvent::UserMessage {
                 text,
                 remote: true,
+                outside: false,
                 at_reset: false,
                 after_error: false,
                 from_session: None,

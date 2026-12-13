@@ -89,6 +89,7 @@ pub(crate) fn side_said(side: &[SideTurn]) -> Vec<AgentEvent> {
         let asked = (!question.is_empty()).then(|| AgentEvent::UserMessage {
             text: question.to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -310,6 +311,7 @@ mod tests {
         AgentEvent::UserMessage {
             text: text.to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,

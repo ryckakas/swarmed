@@ -1748,6 +1748,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: "Look into {{issue.title}}".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -1774,6 +1775,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: line.to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: false,
             from_session: None,
@@ -1795,6 +1797,7 @@ mod tests {
         let sent = AgentEvent::UserMessage {
             text: "Continue where you stopped.".to_string(),
             remote: false,
+            outside: false,
             at_reset: false,
             after_error: true,
             from_session: None,

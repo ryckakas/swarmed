@@ -80,6 +80,7 @@ async fn a_session_that_stopped_with_an_error_goes_on_when_asked() {
     let sent = AgentEvent::UserMessage {
         text: CONTINUE_MESSAGE.to_string(),
         remote: false,
+        outside: false,
         at_reset: false,
         after_error: true,
         from_session: None,
