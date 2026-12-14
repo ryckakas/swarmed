@@ -1,15 +1,36 @@
-//! API keys: where they are kept, and which ones Swarmed knows how to hand to an agent.
+//! API keys and a repository's secrets: where they are kept, and how they reach an agent.
 //!
-//! A key is written once and afterwards only ever read to be placed in an agent's
+//! A key or a secret is written once and afterwards only ever read to be placed in an agent's
 //! environment. It is never returned to a front end, logged, or stored in Swarmed's own files.
+//!
+//! **API keys** are for a fixed list of providers (`PROVIDERS`), and are handed to agents other
+//! than Claude Code (`key_env`).
+//!
+//! **A repository's secrets** are the user's own, such as a test key of a payment provider: any
+//! name a variable can have but Swarmed's own (`SWARMED_*`). Each value is kept in the keychain
+//! as `project:<repository>:<NAME>`, apart from the provider keys; which names a repository has
+//! is a table (`project_secrets`), so that listing them never reads the keychain. Every agent of
+//! the repository's tasks, Claude Code too, gets each as `$NAME` when it starts (`spec_for`),
+//! after what the task's environment sets, so a secret wins over a variable of the same name;
+//! hooks and stacks do not get them. An agent asks for one by name (`configure/secret.rs`): the
+//! user types the value into the proposal, and it comes from that answer straight here, never
+//! through the agent's words or the conversation. Removing the repository removes them, so that
+//! one added again under its name starts with none.
+//!
+//! What was read is kept in memory for as long as the app runs (`Remembered`): a value another
+//! process changes meanwhile, such as `swarmed key set`, is seen by a running app at its next
+//! start.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Mutex;
 
+use rusqlite::params;
 use serde::Serialize;
 
+use crate::environments::is_variable_name;
 use crate::error::{Error, Result};
+use crate::store::{Project, Store, Task};
 use crate::{Core, lock};
 
 /// The providers a key can be stored for: the environment variable agents read it from, and
@@ -222,6 +243,65 @@ fn known(name: &str) -> Result<&'static str> {
         .ok_or_else(|| Error::UnknownApiKey(name.to_string()))
 }
 
+/// What the names of Swarmed's own variables start with, which no secret may take the place of.
+const SWARMED_PREFIX: &str = "SWARMED_";
+
+/// Whether `name` can be a repository's secret's: a variable's name, and none of Swarmed's own
+/// in any case.
+pub(crate) fn is_secret_name(name: &str) -> bool {
+    let swarmed = name
+        .get(..SWARMED_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(SWARMED_PREFIX));
+    is_variable_name(name) && !swarmed
+}
+
+/// `name` if it can be a repository's secret's. The refusal says the name: only the user's
+/// own front ends give one here, and `configure` checks it first without saying it.
+fn secret_name_checked(name: &str) -> Result<&str> {
+    if !is_variable_name(name) {
+        return Err(Error::InvalidVariable(name.to_string()));
+    }
+    if !is_secret_name(name) {
+        return Err(Error::ReservedSecretName(name.to_string()));
+    }
+    Ok(name)
+}
+
+/// Where repository `project`'s secret `name` is kept in the keychain, apart from the provider
+/// keys. A repository's name is unique and never changes.
+fn project_account(project: &str, name: &str) -> String {
+    format!("project:{project}:{name}")
+}
+
+impl Store {
+    /// The names of repository `project`'s secrets, in order.
+    fn project_secret_names(&self, project: i64) -> Result<Vec<String>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT name FROM project_secrets WHERE project_id = ?1 ORDER BY name")?;
+        let names = statement.query_map(params![project], |row| row.get(0))?;
+        Ok(names.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Lists `name` among repository `project`'s secrets, if it is not yet.
+    fn project_secret_add(&self, project: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO project_secrets (project_id, name) VALUES (?1, ?2)",
+            params![project, name],
+        )?;
+        Ok(())
+    }
+
+    /// Takes `name` off repository `project`'s secrets.
+    fn project_secret_delete(&self, project: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM project_secrets WHERE project_id = ?1 AND name = ?2",
+            params![project, name],
+        )?;
+        Ok(())
+    }
+}
+
 impl Core {
     /// The providers a key can be stored for, and which have one. Never the keys themselves.
     pub fn api_keys(&self) -> Result<Vec<ApiKeyInfo>> {
@@ -258,6 +338,72 @@ impl Core {
             env.extend(key.map(|key| ((*name).to_string(), key)));
         }
         Ok(SecretEnv(env))
+    }
+
+    /// The names of repository `project`'s secrets, in order. Never their values: the keychain
+    /// is not read. The chats have none.
+    pub fn project_secrets(&self, project: &str) -> Result<Vec<String>> {
+        let project = self.project(project)?;
+        self.store().project_secret_names(project.id)
+    }
+
+    /// Keeps `value` as repository `project`'s secret `name`, in place of the one it had. Every
+    /// agent of the repository's tasks gets it as `$name` from its next start. Refused for a
+    /// name no variable can have ([`Error::InvalidVariable`]) or one of Swarmed's own
+    /// ([`Error::ReservedSecretName`]), for an empty value ([`Error::EmptySecret`]) and for the
+    /// chats ([`Error::NoRepository`]). No error says the value.
+    pub fn set_project_secret(&self, project: &str, name: &str, value: &str) -> Result<()> {
+        let project = self.project(project)?;
+        project.repo()?;
+        let name = secret_name_checked(name.trim())?;
+        let value = value.trim();
+        if value.is_empty() {
+            return Err(Error::EmptySecret);
+        }
+        // The keychain first, so that a name listed always has its value.
+        self.secrets
+            .set(&project_account(&project.name, name), value)?;
+        self.store().project_secret_add(project.id, name)
+    }
+
+    /// Removes repository `project`'s secret `name`, from the keychain and then from the list.
+    /// Its agents no longer get it from their next start. Not an error if it has none of that
+    /// name.
+    pub fn delete_project_secret(&self, project: &str, name: &str) -> Result<()> {
+        let project = self.project(project)?;
+        let name = name.trim();
+        self.secrets.delete(&project_account(&project.name, name))?;
+        self.store().project_secret_delete(project.id, name)
+    }
+
+    /// The secrets of the repository `task` is in, as the variables its agents are started
+    /// with: none for a chat. One whose value is no longer in the keychain is passed over.
+    pub(crate) fn project_secret_env(&self, task: &Task) -> Result<Vec<(String, String)>> {
+        let Some(project) = self.store().project_by_id(task.project_id)? else {
+            return Ok(vec![]);
+        };
+        if project.chats {
+            return Ok(vec![]);
+        }
+        // Read before the keychain is, which may take a while: the store is not held meanwhile.
+        let names = self.store().project_secret_names(project.id)?;
+        let mut env = vec![];
+        for name in names {
+            let value = self.secrets.get(&project_account(&project.name, &name))?;
+            env.extend(value.map(|value| (name, value)));
+        }
+        Ok(env)
+    }
+
+    /// Takes repository `project`'s secrets out of the keychain as it is removed, so that one
+    /// added later under its name does not find them. Their names go with its row.
+    pub(crate) fn forget_project_secrets(&self, project: &Project) -> Result<()> {
+        let names = self.store().project_secret_names(project.id)?;
+        for name in names {
+            self.secrets
+                .delete(&project_account(&project.name, &name))?;
+        }
+        Ok(())
     }
 }
 
@@ -340,6 +486,108 @@ mod tests {
         let store = MemorySecrets::default();
         store.set("a", "sk-secret").expect("stores");
         assert!(!format!("{store:?}").contains("sk-secret"));
+    }
+
+    #[test]
+    fn a_secret_is_named_as_a_variable_and_never_as_one_of_swarmed_s_own() {
+        assert!(is_secret_name("STRIPE_TEST_KEY") && is_secret_name("_token1"));
+        assert!(is_secret_name("SWARMED") && is_secret_name("SWARM_KEY"));
+        for name in [
+            "SWARMED_SESSION",
+            "swarmed_browser",
+            "Swarmed_X",
+            "1KEY",
+            "A-B",
+            "",
+        ] {
+            assert!(!is_secret_name(name), "{name}");
+        }
+        assert!(matches!(
+            secret_name_checked("SWARMED_TASK"),
+            Err(Error::ReservedSecretName(_))
+        ));
+        assert!(matches!(
+            secret_name_checked("A B"),
+            Err(Error::InvalidVariable(_))
+        ));
+        assert_eq!(
+            project_account("demo", "STRIPE_TEST_KEY"),
+            "project:demo:STRIPE_TEST_KEY"
+        );
+    }
+
+    /// A core on a data directory of its own, with the repository `demo` and the chats, which
+    /// need no repository on disk here.
+    fn core_with_repository() -> (tempfile::TempDir, Core, Project) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = dir.path();
+        let paths = crate::Paths {
+            data_dir: at.join("data"),
+            worktrees_root: at.join("worktrees"),
+            claude_config: at.join("claude.json"),
+            codex_config: at.join("codex.toml"),
+            opencode_config_dir: at.join("opencode"),
+            grok_config: at.join("grok/config.toml"),
+            cursor_mcp: at.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let backend = std::sync::Arc::new(crate::agent::FakeBackend::default());
+        let core = Core::with_backend(paths, backend).expect("opens");
+        let project = core
+            .store()
+            .project_insert("demo", &at.join("demo"))
+            .expect("adds");
+        core.store()
+            .project_insert(crate::CHATS, &at.join("chats"))
+            .expect("adds");
+        (dir, core, project)
+    }
+
+    #[test]
+    fn a_repository_s_secret_is_listed_by_name_and_its_value_kept_only_in_the_store() {
+        let (_dir, core, project) = core_with_repository();
+        let held = |name: &str| {
+            core.secrets
+                .get(&project_account("demo", name))
+                .expect("reads")
+        };
+        core.set_project_secret("demo", " STRIPE_TEST_KEY ", "  made up  ")
+            .expect("keeps");
+        core.set_project_secret("demo", "A_TOKEN", "also made up")
+            .expect("keeps");
+        core.set_project_secret("demo", "STRIPE_TEST_KEY", "made up again")
+            .expect("replaces");
+        let names = core.project_secrets("demo").expect("lists");
+        assert_eq!(names, ["A_TOKEN", "STRIPE_TEST_KEY"]);
+        assert_eq!(held("STRIPE_TEST_KEY").as_deref(), Some("made up again"));
+
+        // Refused, with the name said and never the value, and nothing kept.
+        for (name, value) in [
+            ("SWARMED_TASK", "made up"),
+            ("A-B", "made up"),
+            ("EMPTY", " "),
+        ] {
+            let refused = core.set_project_secret("demo", name, value);
+            let said = refused.expect_err("refused").to_string();
+            assert!(!said.contains("made up"), "{said}");
+            assert_eq!(held(name), None);
+        }
+        let chats = core.set_project_secret(crate::CHATS, "KEY", "made up");
+        assert!(matches!(chats, Err(Error::NoRepository)), "{chats:?}");
+        assert_eq!(core.project_secrets(crate::CHATS).expect("lists"), [""; 0]);
+
+        // Removed, from the store and the list; removing it again is no error.
+        core.delete_project_secret("demo", "A_TOKEN")
+            .expect("removes");
+        core.delete_project_secret("demo", "A_TOKEN")
+            .expect("removes nothing");
+        assert_eq!(held("A_TOKEN"), None);
+        let names = core.project_secrets("demo").expect("lists");
+        assert_eq!(names, ["STRIPE_TEST_KEY"]);
+
+        // The repository going takes the rest out of the store.
+        core.forget_project_secrets(&project).expect("forgets");
+        assert_eq!(held("STRIPE_TEST_KEY"), None);
     }
 
     #[test]

@@ -222,6 +222,13 @@ pub enum Error {
     /// An API key with nothing in it.
     #[error("an API key cannot be empty")]
     EmptyApiKey,
+    /// A repository's secret with nothing in it.
+    #[error("a secret cannot be empty")]
+    EmptySecret,
+    /// A name a repository's secret cannot have: one of Swarmed's own variables'
+    /// (`SWARMED_*`), which no secret may take the place of.
+    #[error("`{0}` is Swarmed's own: a secret's name cannot start with SWARMED_")]
+    ReservedSecretName(String),
     /// The user's status line script could not be run, failed, or took too long.
     #[error("status line: {0}")]
     StatusLine(String),

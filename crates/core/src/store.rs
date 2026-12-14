@@ -583,6 +583,17 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE projects ADD COLUMN memory_folder TEXT;
 ",
+    // The names of a repository's secrets (`secrets.rs`); their values are only in the
+    // keychain, so that listing them never reads it. Gone with their repository; an older
+    // Swarmed does not know of them and starts its agents without them.
+    "
+    CREATE TABLE project_secrets (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name        TEXT NOT NULL,
+        UNIQUE (project_id, name)
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
