@@ -206,7 +206,11 @@ export function latest(element: Scroller | null, kept: Kept, hand: Hand): Kept {
  * opened it, or nothing changed lately, would make the move the user's, and following would
  * end. Says how to stop watching. Exported for its test.
  */
-export function watchFolds(list: EventTarget, hand: Hand, changed: { current: number }) {
+export function watchFolds(
+    list: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+    hand: Hand,
+    changed: { current: number },
+) {
     const toggled = () => {
         changed.current = performance.now();
         Object.assign(hand, forgetMoves(hand));

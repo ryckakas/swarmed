@@ -316,7 +316,7 @@ describe("the user's hand on a transcript", () => {
         const row = { key: 8, top: 794 };
         const left = { following: false, key: 8, offset: 627 };
 
-        it("would take WebKit's move for the user's, by the click or the key that opened it", () => {
+        it("would take WebKit's move for the user's, after a click or a key", () => {
             // Clicked: the pointer let go still counts as the user's hand.
             const user = userMoved(clicked, lastChanged, told);
             expect(user).toBe(true);

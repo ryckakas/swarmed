@@ -195,17 +195,17 @@ export interface Hand {
 
 /**
  * `hand` once the user asked for the latest message, by sending or by answering the agent, or
- * with the latest-message button, or opened or closed a fold in the transcript: neither moves
- * the view, so what their wheel, key or pointer let go did before no longer counts. Asking for
- * the latest, they asked to be at the bottom and follow: otherwise a click on Approve plan would
- * still be their hand when WebKit tells of the clamp the prompt left as it went, read as a
- * scroll up away from the bottom, and following would end. A fold, such as a tool call's, only
- * grows or shrinks below its line, yet WebKit moves a following view up by that line, exactly,
- * as the fold's body is first drawn, as if the list were shorter by it for a moment; the click
- * that opened it would make that move the user's. The cost: a wheel turned up just before a fold
- * is opened, whose scroll is told only after, does not leave the bottom. A button still held or
- * a pointer resting on a frame still counts: nothing would tell of either again while the
- * pointer stays where it is.
+ * with the latest-message button, or opened or closed a fold in the transcript: none of these is
+ * their hand moving the view, so what their wheel, key or pointer let go did before no longer
+ * counts. Asking for the latest, they asked to be at the bottom and follow: otherwise a click on
+ * Approve plan would still be their hand when WebKit tells of the clamp the prompt left as it
+ * went, read as a scroll up away from the bottom, and following would end. A fold, such as a
+ * tool call's, only grows or shrinks below its line, yet WebKit moves a following view up by
+ * that line, exactly, as the fold's body is first drawn, as if the list were shorter by it for a
+ * moment; the click that opened it would make that move the user's. The cost: a wheel turned up
+ * just before a fold is opened, whose scroll is told only after, does not leave the bottom. A
+ * button still held or a pointer resting on a frame still counts: nothing would tell of either
+ * again while the pointer stays where it is.
  */
 export function forgetMoves(hand: Hand): Hand {
     return { ...hand, until: 0 };

@@ -78,6 +78,19 @@ describe("a fold opened or closed in the transcript", () => {
         stop();
     });
 
+    it("is heard while captured, as a fold's toggle does not bubble up to the list", () => {
+        // The fold is a `<details>` in a row, so its toggle reaches the list only on the way down.
+        const added: unknown[] = [];
+        const removed: unknown[] = [];
+        const list = {
+            addEventListener: (...heard: unknown[]) => added.push(heard),
+            removeEventListener: (...heard: unknown[]) => removed.push(heard),
+        };
+        watchFolds(list, clicked(), { current: 0 })();
+        expect(added).toEqual([["toggle", expect.any(Function), { capture: true }]]);
+        expect(removed).toEqual(added);
+    });
+
     it("keeps a button held and a pointer resting on a frame", () => {
         const list = new EventTarget();
         const hand = { ...clicked(), held: true, framed: true };
