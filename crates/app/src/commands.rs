@@ -347,6 +347,7 @@ pub(crate) async fn task_new<R: Runtime>(
     let options = NewTaskOptions {
         existing_branch: branch.as_deref(),
         from: None,
+        at: None,
         environment: environment.unwrap_or_default(),
         free_name: true,
         issue: None,
@@ -406,6 +407,7 @@ pub(crate) async fn task_start<R: Runtime>(
     let options = NewTaskOptions {
         existing_branch: start.branch.as_deref(),
         from: None,
+        at: None,
         environment: start.environment.unwrap_or_default(),
         free_name: true,
         issue: start.issue,

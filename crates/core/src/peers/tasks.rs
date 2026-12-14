@@ -115,6 +115,7 @@ impl Core {
         let options = NewTaskOptions {
             existing_branch: asked.branch,
             from: asked.from,
+            at: None,
             environment: EnvironmentChoice::Default,
             free_name: true,
             issue: None,

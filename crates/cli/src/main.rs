@@ -1530,6 +1530,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
     let options = NewTaskOptions {
         existing_branch: branch.as_deref(),
         from: from.as_deref(),
+        at: None,
         environment: environment_choice(environment, no_environment),
         free_name: false,
         issue,

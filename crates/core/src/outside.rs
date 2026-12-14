@@ -79,6 +79,13 @@ use crate::sessions::{Live, Session, SessionOptions, title_from};
 use crate::store::{Store, Task};
 use crate::{Core, lock};
 
+#[allow(dead_code, reason = "the take-in of a copy is to call it")]
+mod changes;
+#[allow(dead_code, reason = "the listing and the take-in are to call it")]
+mod folders;
+
+pub use folders::Goes;
+
 /// How long any agent's listing may take, beyond which it is said not to have answered. An ACP
 /// agent gives up sooner by itself (`agent_models::ANSWER_TIMEOUT`, 45 seconds), so this is
 /// what limits reading Claude Code's transcripts, which have no limit of their own, such as on
