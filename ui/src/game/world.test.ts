@@ -1546,7 +1546,7 @@ describe("each gun's shots", () => {
         expect(world.traces).toEqual([]);
     });
 
-    it("bursts a flak shell into shards at its short fuse, which fade close in", () => {
+    it("bursts a flak shell into shards at its fuse, which fade within half the screen", () => {
         const world = holding("flakCannon");
         const from = muzzle(world);
         const fired = shoot(world);
@@ -1559,21 +1559,23 @@ describe("each gun's shots", () => {
         expect(shards.map((bolt) => bolt.kind)).toEqual(
             Array.from({ length: FLAK_CANNON.shard.count }, () => "shard"),
         );
-        // A close-range gun, by the user's choice: the shell bursts once it has flown 40 px, within
-        // one step's flight past that, and its shards reach about 70 px from the muzzle.
+        // A short-range gun, by the user's choice: the shell bursts once it has flown 80 px, within
+        // one step's flight past that, and its shards reach about 120 px from the muzzle.
         const travel = FLAK_CANNON.tiers[0].speed * DT;
         const middle =
             shards.reduce((sum, shard) => sum + shard.x, 0) / shards.length +
             FLAK_CANNON.shard.width / 2;
         const flown = middle - FLAK_CANNON.shell.width / 2 - from.x;
-        expect(flown).toBeGreaterThanOrEqual(40 - 1e-6);
-        expect(flown).toBeLessThanOrEqual(40 + travel);
+        expect(flown).toBeGreaterThanOrEqual(80 - 1e-6);
+        expect(flown).toBeLessThanOrEqual(80 + travel);
         const fade = Math.ceil(FLAK_CANNON.shard.range / FLAK_CANNON.shard.speed / DT);
-        run(world, noInput(), fade - 1);
+        // From two steps before the fade to one past it: a whole number of steps' flight can use up
+        // a shard's range a hair early.
+        run(world, noInput(), fade - 2);
         expect(world.bolts).toHaveLength(FLAK_CANNON.shard.count);
-        const { furthest } = follow(world, 2);
-        expect(furthest - from.x).toBeGreaterThan(65);
-        expect(furthest - from.x).toBeLessThan(80);
+        const { furthest } = follow(world, 3);
+        expect(furthest - from.x).toBeGreaterThan(115);
+        expect(furthest - from.x).toBeLessThan(130);
         expect(world.bolts).toEqual([]);
     });
 

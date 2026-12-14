@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Swarmed, the game: the flak cannon reaches further.** Its shells burst twice as far from your
+  trooper, and their shards fly a third further, so it hits out to over a third of the screen. It
+  still hits hardest up close.
+- **Swarmed, the game: the arc caster reaches a third further.** Its lightning strikes the first
+  of the swarm from 146 px ahead of your trooper, up from 110 px. How far it leaps on from one to
+  the next is as before.
+
 ## [0.4.30] - 2026-12-14
 
 ### Added
