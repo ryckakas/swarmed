@@ -116,7 +116,9 @@ pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
     let top = match output_of(asked, &args, None).await {
         Ok(top) => path_from(top.strip_suffix(b"\n").unwrap_or(&top)),
         // Git looked in every folder above and found none. A `.git` file whose repository is
-        // gone says `not a git repository: <gitdir>` instead: a repository git cannot read now.
+        // gone gets other words: `not a git repository: <gitdir>` from git 2.53, `gitfile does
+        // not point to a valid repository: <path>` from git 2.56. Either is a repository git
+        // cannot read now.
         Err(Error::Git { stderr, .. }) if stderr.contains(IN_NONE) => {
             return Ok(None);
         }
@@ -898,12 +900,13 @@ mod tests {
         assert_eq!(found, None);
     }
 
-    /// Whether `found` is git's failure to read a repository, not that there is none.
+    /// Whether `found` is git's failure to read a repository, not that there is none: in
+    /// whatever words this git says it, but those of finding none.
     fn unread(found: &Result<Option<Repository>>) -> bool {
         let Err(Error::Git { stderr, .. }) = found else {
             return false;
         };
-        stderr.contains("not a git repository")
+        !stderr.contains(IN_NONE)
     }
 
     #[tokio::test]

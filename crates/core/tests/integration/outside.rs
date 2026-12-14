@@ -711,11 +711,19 @@ async fn a_copy_forks_on_its_first_start_and_resumes_its_own_id_after() {
     assert_eq!(first, format!("resumed {} at none forked", path.display()));
     let forked = core.session(session.id).expect("reads").agent_session_id;
     let forked = forked.expect("the init gave the copy an id of its own");
-    assert!(forked.starts_with("fake-"), "{forked}");
+    // Conversation ids stay out of what a failure prints.
+    assert!(
+        forked.starts_with("fake-"),
+        "the copy's id is the fake's own"
+    );
 
     core.session_stop(session.id);
     let second = say(&core, &mut bus, session.id, "resumed").await;
-    assert_eq!(second, format!("resumed {forked} at none"));
+    let unforked = format!("resumed {forked} at none");
+    assert!(
+        second == unforked,
+        "it resumes its own id, unforked: {second}"
+    );
     core.session_stop(session.id);
     std::fs::remove_file(&record).expect("removes the record");
     // The original is still held: a second copy would only repeat it.
@@ -746,7 +754,8 @@ async fn a_copy_whose_run_ended_before_its_init_forks_again_on_its_next_start() 
     assert_eq!(again, format!("resumed {} at none forked", path.display()));
     // The second run's own id: the first started, and this one forked again.
     let own = core.session(session.id).expect("reads").agent_session_id;
-    assert_eq!(own.as_deref(), Some("fake-2"));
+    let second_run = own.as_deref() == Some("fake-2");
+    assert!(second_run, "the copy's id is the second run's own");
     core.session_stop(session.id);
 }
 
@@ -776,7 +785,11 @@ async fn a_copy_whose_original_is_gone_starts_anew_told_what_was_said() {
     let own = own.expect("the init gave it an id");
     core.session_stop(session.id);
     let again = say(&core, &mut bus, session.id, "resumed").await;
-    assert_eq!(again, format!("resumed {own} at none"));
+    let resumed_own = format!("resumed {own} at none");
+    assert!(
+        again == resumed_own,
+        "it resumes its own id, unforked: {again}"
+    );
     let next = say(&core, &mut bus, session.id, "Go on").await;
     assert!(!next.contains("<earlier-conversation>"), "{next}");
     core.session_stop(session.id);
