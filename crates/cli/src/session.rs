@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use clap::{Args, Subcommand, ValueEnum};
@@ -12,9 +13,9 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, CLAUDE, CONTINUE_MESSAGE, Core, ExportFormat, ExportParts,
-    OutsideSession, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions, SessionSettings,
-    SettingsReach, nested_sessions,
+    Attached, BackgroundCount, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts,
+    Goes, OutsideSession, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
+    SessionSettings, SettingsReach, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -554,7 +555,7 @@ const CLOSE_IT_FIRST: &str = "Swarmed cannot tell whether this conversation is s
 /// Prints the conversations started outside Swarmed in repository `project`'s tasks, one line
 /// each, and aside the agents that could not list theirs.
 async fn outside(core: &Core, project: &str) -> Result<()> {
-    let outside = core.outside_sessions(project).await?;
+    let outside = core.outside_sessions(Some(project), None).await?;
     let zone = TimeZone::system();
     for session in &outside.sessions {
         say(&outside_line(session, &zone));
@@ -584,9 +585,12 @@ fn outside_line(session: &OutsideSession, zone: &TimeZone) -> String {
         .as_deref()
         .or(session.first_message.as_deref());
     let about = about.map_or_else(unknown, one_line);
-    let OutsideSession {
-        agent, id, task, ..
-    } = session;
+    let task = match &session.goes {
+        Goes::Task { task, .. } | Goes::InTask { task, .. } => task.as_str(),
+        Goes::NewTask { .. } | Goes::NewRepository { .. } => "new task",
+        Goes::Chat => "new chat",
+    };
+    let OutsideSession { agent, id, .. } = session;
     printable(&format!(
         "{agent}\t{id}\t{task}\t{changed}\t{messages}\t{open}\t{about}"
     ))
@@ -599,17 +603,17 @@ fn one_line(text: &str) -> String {
 
 /// Takes in the conversation `args` names, started outside Swarmed, and prints the new
 /// session as `fork` does; for an agent other than Claude Code, says aside to close it in the
-/// terminal first.
-async fn take_in(core: &Core, args: &TakeInArgs) -> Result<()> {
+/// terminal first. A task made for it is set up before this ends, which would end its setup.
+async fn take_in(core: &Arc<Core>, args: &TakeInArgs) -> Result<()> {
     let TakeInArgs {
         project,
         agent,
         id,
         task,
     } = args;
-    let session = core
-        .session_take_in(project, agent, id, task.as_deref())
-        .await?;
+    let taken =
+        core.session_take_in_setting_up(Some(project), agent, id, task.as_deref(), Changes::Copied);
+    let (session, going) = taken.await?;
     say(&printable(&format!(
         "session {}\t{}",
         session.id, session.title
@@ -617,10 +621,11 @@ async fn take_in(core: &Core, args: &TakeInArgs) -> Result<()> {
     if agent != CLAUDE {
         aside(CLOSE_IT_FIRST);
     }
+    going.finished().await?;
     Ok(())
 }
 
-pub(crate) async fn session(core: &Core, command: SessionCommand) -> Result<()> {
+pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result<()> {
     match command {
         SessionCommand::Run {
             project,
@@ -1660,7 +1665,11 @@ mod tests {
         let claude = OutsideSession {
             agent: "claude".into(),
             id: "8b4d".into(),
-            task: "one".into(),
+            folder: "/w/one".into(),
+            goes: Goes::Task {
+                project: "demo".into(),
+                task: "one".into(),
+            },
             title: None,
             first_message: Some("Write the\n\trelease  notes\u{1b}]0;x\u{7}".into()),
             changed_at: Some(1_800_000_000),
@@ -1674,7 +1683,11 @@ mod tests {
         let codex = OutsideSession {
             agent: "codex".into(),
             id: "sess-1".into(),
-            task: "two".into(),
+            folder: "/w/two".into(),
+            goes: Goes::Task {
+                project: "demo".into(),
+                task: "two".into(),
+            },
             title: Some("Port the parser".into()),
             first_message: Some("Port the parser to Rust".into()),
             changed_at: None,

@@ -6,9 +6,8 @@
 //! one `--resume` takes. Across every folder, [`candidates`] finds the transcripts by their
 //! names alone, [`peek`] passes over one whose folder is gone, [`listed_at`] reads one as it
 //! is listed, [`earlier_at`] into the events a session shows, and [`find`] finds one by its
-//! id. [`conversations`] and [`earlier`] do the same for the folders asked about. [`running`]
-//! and [`held_elsewhere`] tell which a live Claude Code process holds, so that none is driven
-//! twice.
+//! id. [`running`] and [`held_elsewhere`] tell which a live Claude Code process holds, so that
+//! none is driven twice.
 //!
 //! - **Read only.** Nothing is written into Claude Code's files, and Swarmed copies no
 //!   transcript: a conversation taken in goes on in Claude Code's own file, or in the copy
@@ -24,12 +23,10 @@
 //!   the agent into subfolders, which name no folder of their own. Claude Code cuts a name
 //!   longer than [`NAME_KEPT`] characters to that many, then adds a `-` and a hash of the path
 //!   (Bun's, not worked out here): a `cwd` whose name begins the same names such a folder.
-//!   Claude Code records the path with its links followed, which the core asks about beside
-//!   the path as Swarmed writes it.
-//! - **Asked about a folder** ([`conversations`], [`earlier`]), only the folder of its name is
-//!   looked in, and a conversation of another folder there is not its: names collide
-//!   (`/a/b-c` and `/a/b/c` are both `-a-b-c`). A path whose name Claude Code shortened is
-//!   missed so, as in `memories.rs`; [`candidates`] looks in every folder and finds it.
+//!   Claude Code records the path with its links followed, which the core matches beside the
+//!   path as Swarmed writes it (`outside/folders.rs`). Names collide (`/a/b-c` and `/a/b/c`
+//!   are both `-a-b-c`), so a folder's name only narrows where to look, and what a transcript
+//!   records decides.
 //! - **Listed by name first** ([`candidates`]): every transcript of the folders whose names a
 //!   filter passes is found by its file's name and when it changed alone, newest first, and
 //!   the conversations to skip are passed over by name, unread. One whose first `cwd` is gone,
@@ -65,7 +62,7 @@
 //! - **Lenient.** A line or block of a kind not named here is passed over, as is one that
 //!   cannot be read: never an error.
 //! - **Large files.** A transcript can be hundreds of megabytes, mostly tools' results. It is
-//!   read line by line, only the fields used are kept, and [`earlier`] reads it twice, once
+//!   read line by line, only the fields used are kept, and [`earlier_at`] reads it twice, once
 //!   for its chain and once for the lines on it, rather than hold it.
 //! - **A copy looks like any conversation.** Claude Code 2.1.333 writes a fork's lines,
 //!   those it copied too, with the fork's folder, id and branch, so that its transcript is of
@@ -153,10 +150,6 @@ fn stored_name(path: &Path) -> &str {
 
 /// A transcript as it is found, before anything of it is read ([`candidates`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "read by the listing across every folder, which comes next (outside.rs)"
-)]
 pub(crate) struct Candidate {
     /// Claude Code's id for its conversation, from the file's name.
     pub(crate) id: String,
@@ -171,10 +164,6 @@ pub(crate) struct Candidate {
 /// they changed alone, nothing of them read. Newest first, then by id; an id in two folders is
 /// the newest's, as [`find`] finds it. Sub-agents' transcripts, in folders beside these, are
 /// not looked in. None where Claude Code keeps nothing.
-#[allow(
-    dead_code,
-    reason = "called by the listing across every folder, which comes next (outside.rs)"
-)]
 pub(crate) fn candidates(
     claude_home: &Path,
     name_filter: impl Fn(&str) -> bool,
@@ -226,10 +215,6 @@ fn changed_at(path: &Path) -> Option<i64> {
 
 /// The transcript of Claude Code's conversation `id`: the newest file of its name in any of
 /// its folders. `None` where there is none, or for an id Claude Code could not have given.
-#[allow(
-    dead_code,
-    reason = "called by the take-in of a copy, which comes next (outside.rs)"
-)]
 pub(crate) fn find(claude_home: &Path, id: &str) -> Option<PathBuf> {
     if !plain(id) {
         return None;
@@ -244,10 +229,6 @@ pub(crate) fn find(claude_home: &Path, id: &str) -> Option<PathBuf> {
 /// as far as the first line that records one, so that a transcript whose folder is gone, such
 /// as a removed worktree's, is passed over without reading the rest. `None` too for one that
 /// records none, or cannot be read.
-#[allow(
-    dead_code,
-    reason = "called by the listing across every folder, which comes next (outside.rs)"
-)]
 pub(crate) fn peek(path: &Path) -> Option<PathBuf> {
     let reader = BufReader::new(File::open(path).ok()?);
     let mut lines = reader.split(b'\n').map_while(io::Result::ok);
@@ -265,76 +246,15 @@ struct Recorded {
 /// The conversation in the transcript at `path`, as it is listed, in the folder it ran in:
 /// if the transcript is one by its name, the user typed anything in it and something
 /// answered. Whether a live process holds it is not read: `open_elsewhere` is `None`.
-#[allow(
-    dead_code,
-    reason = "called by the listing across every folder, which comes next (outside.rs)"
-)]
 pub(crate) fn listed_at(path: &Path) -> Option<Listed> {
     listed(transcript_id(path)?, path)
 }
 
 /// The conversation in the transcript at `path`, read into the events a session shows of it,
 /// with Claude Code's running total of its cost. A transcript that cannot be read is an error.
-#[allow(
-    dead_code,
-    reason = "called by the take-in of a copy, which comes next (outside.rs)"
-)]
 pub(crate) fn earlier_at(path: &Path) -> Result<Earlier> {
     let scan = scan(path)?;
     Ok(replayed(path, &scan)?)
-}
-
-/// Claude Code's conversations of the folders `cwds`, newest first: one per transcript of one
-/// of them ([`Scan::folder`]) that holds a prompt the user typed and a reply. Those whose ids
-/// are in `skip` are passed over unread: the core passes the ids its own sessions hold. Which
-/// a live process holds is read once for all of them. None of a folder Claude Code keeps
-/// nothing of.
-pub(crate) fn conversations(
-    claude_home: &Path,
-    cwds: &[PathBuf],
-    skip: &HashSet<String>,
-) -> Vec<Listed> {
-    let mut listed: Vec<Listed> = cwds
-        .iter()
-        .flat_map(|cwd| of_folder(claude_home, cwd, skip))
-        .collect();
-    if listed.is_empty() {
-        return listed;
-    }
-    let running = running(claude_home);
-    for conversation in &mut listed {
-        conversation.open_elsewhere = Some(running.contains_key(&conversation.id));
-    }
-    listed.sort_by(|a, b| b.changed_at.cmp(&a.changed_at).then(a.id.cmp(&b.id)));
-    listed
-}
-
-/// The conversations of the folder `cwd`, but for those in `skip`, as they are listed.
-fn of_folder(claude_home: &Path, cwd: &Path, skip: &HashSet<String>) -> Vec<Listed> {
-    let folder = claude_home.join("projects").join(folder_name(cwd));
-    let found = transcripts_in(&folder).filter(|(id, _)| !skip.contains(id));
-    let listed = found.filter_map(|(id, path)| listed(id, &path));
-    listed.filter(|listed| listed.cwd == cwd).collect()
-}
-
-/// The conversation `id` of `cwd`, read into the events a session shows of it, with Claude
-/// Code's running total of its cost. A transcript that is not there, or that ran in another
-/// folder ([`Scan::folder`]), is an error.
-pub(crate) fn earlier(claude_home: &Path, cwd: &Path, id: &str) -> Result<Earlier> {
-    let missing = || {
-        let said = format!("Claude Code has no conversation {id} in {}", cwd.display());
-        io::Error::new(io::ErrorKind::NotFound, said)
-    };
-    if !plain(id) {
-        return Err(missing().into());
-    }
-    let folder = claude_home.join("projects").join(folder_name(cwd));
-    let path = folder.join(format!("{id}.jsonl"));
-    let scan = scan(&path)?;
-    if scan.folder(stored_name(&path)) != Some(cwd) {
-        return Err(missing().into());
-    }
-    Ok(replayed(&path, &scan)?)
 }
 
 /// The earlier conversation in the transcript at `path`, of which `scan` is what it holds.
@@ -1064,11 +984,6 @@ mod tests {
         include_str!("../../../tests/fixtures/claude/screen.jsonl"),
     );
 
-    /// The fixtures' folder, as the core asks about it.
-    fn cwds() -> [PathBuf; 1] {
-        [PathBuf::from(CWD)]
-    }
-
     /// A Claude Code home with `transcripts`, each an id and its text, in the folder of
     /// [`CWD`].
     fn home_with(transcripts: &[(&str, &str)]) -> tempfile::TempDir {
@@ -1096,8 +1011,25 @@ mod tests {
             .expect("sets the time");
     }
 
+    /// The transcript of conversation `id` in the folder of [`CWD`] in `home`.
+    fn at(home: &Path, id: &str) -> PathBuf {
+        let folder = home.join("projects").join(folder_name(Path::new(CWD)));
+        folder.join(format!("{id}.jsonl"))
+    }
+
     fn earlier_of(home: &Path, id: &str) -> Earlier {
-        earlier(home, Path::new(CWD), id).expect("reads the conversation")
+        earlier_at(&at(home, id)).expect("reads the conversation")
+    }
+
+    /// The conversations of [`CWD`] in `home` but for those in `skip`, newest first, as the
+    /// core lists them: each transcript found by its name, read where it is, and kept if it
+    /// ran in [`CWD`].
+    fn conversations(home: &Path, skip: &HashSet<String>) -> Vec<Listed> {
+        let found = candidates(home, |_| true, skip);
+        let listed = found.iter().filter_map(|found| listed_at(&found.path));
+        listed
+            .filter(|listed| listed.cwd == Path::new(CWD))
+            .collect()
     }
 
     fn shown(events: &[AgentEvent]) -> Vec<String> {
@@ -1238,16 +1170,15 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_that_is_not_there_or_started_elsewhere_is_refused() {
+    fn a_transcript_that_is_not_there_is_not_read_and_one_kept_beside_is_of_its_own_folder() {
         let home = home_with(&[REWIND, ELSEWHERE]);
-        let cwd = Path::new(CWD);
-        assert!(earlier(home.path(), cwd, ELSEWHERE.0).is_err());
-        assert!(earlier(home.path(), cwd, "5f0c4a77-0000-4000-8000-000000000000").is_err());
-        let beyond = format!("../{}/{}", folder_name(cwd), REWIND.0);
-        assert!(
-            earlier(home.path(), cwd, &beyond).is_err(),
-            "an id names no path"
-        );
+        let missing = at(home.path(), "5f0c4a77-0000-4000-8000-000000000000");
+        assert!(earlier_at(&missing).is_err());
+        assert_eq!(listed_at(&missing), None);
+        // Kept in the same folder, by a name that collides: it ran in a folder of its own.
+        let elsewhere = listed_at(&at(home.path(), ELSEWHERE.0)).expect("lists it");
+        let ran = PathBuf::from("/Users/someone/swarmed/demo/task/a");
+        assert_eq!(elsewhere.cwd, ran);
     }
 
     #[test]
@@ -1337,7 +1268,7 @@ mod tests {
         changed(home.path(), COMPACTED.0, 1_796_000_000);
         changed(home.path(), REWIND.0, 1_796_100_000);
         // Nothing answered in the screen's: it is no conversation to carry on.
-        let listed = conversations(home.path(), &cwds(), &HashSet::new());
+        let listed = conversations(home.path(), &HashSet::new());
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [REWIND.0, COMPACTED.0]);
         let rewound = Listed {
@@ -1347,7 +1278,7 @@ mod tests {
             first_message: Some("Add a greeting to the demo page".to_string()),
             changed_at: Some(1_796_100_000),
             messages: Some(13),
-            open_elsewhere: Some(false),
+            open_elsewhere: None,
         };
         assert_eq!(listed[0], rewound);
         assert_eq!(listed[1].title, None);
@@ -1366,7 +1297,7 @@ mod tests {
                 AgentEvent::UserMessage { .. } | AgentEvent::Text { .. }
             )
         };
-        for listed in conversations(home.path(), &cwds(), &HashSet::new()) {
+        for listed in conversations(home.path(), &HashSet::new()) {
             let events = earlier_of(home.path(), &listed.id).events;
             let count = u32::try_from(events.iter().filter(said).count()).expect("fits");
             assert_eq!(listed.messages, Some(count), "{}", listed.id);
@@ -1377,7 +1308,7 @@ mod tests {
     fn conversations_to_skip_are_not_listed() {
         let home = home_with(&[REWIND, COMPACTED]);
         let skip = HashSet::from([REWIND.0.to_string()]);
-        let listed = conversations(home.path(), &cwds(), &skip);
+        let listed = conversations(home.path(), &skip);
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [COMPACTED.0]);
     }
@@ -1385,7 +1316,7 @@ mod tests {
     #[test]
     fn a_folder_claude_code_keeps_nothing_of_has_no_conversations() {
         let home = tempfile::tempdir().expect("makes a folder");
-        assert_eq!(conversations(home.path(), &cwds(), &HashSet::new()), []);
+        assert_eq!(conversations(home.path(), &HashSet::new()), []);
     }
 
     /// When this process started, as Claude Code records it: `ps`'s `lstart` in the C locale and
@@ -1491,20 +1422,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_listed_conversation_says_whether_a_live_process_holds_it() {
-        let home = home_with(&[REWIND, COMPACTED]);
-        let own = std::process::id();
-        record(home.path(), "1.json", own, REWIND.0, Some(&own_start()));
-        let listed = conversations(home.path(), &cwds(), &HashSet::new());
-        let open: HashMap<&str, Option<bool>> = listed
-            .iter()
-            .map(|one| (one.id.as_str(), one.open_elsewhere))
-            .collect();
-        let expected = HashMap::from([(REWIND.0, Some(true)), (COMPACTED.0, Some(false))]);
-        assert_eq!(open, expected);
-    }
-
     /// A transcript as Claude Code 2.1.333 records one of conversation `id`: lines of its own
     /// that record no folder, then each of `turns`, a prompt typed in a folder and its reply in
     /// the same, and its running total.
@@ -1588,15 +1505,7 @@ mod tests {
         assert_eq!(listed.cwd, PathBuf::from(worktree));
         assert_eq!(listed.first_message.as_deref(), Some("Fix the login"));
         assert_eq!((listed.messages, listed.open_elsewhere), (Some(4), None));
-        // Asked about by folder, it is the worktree's and not the checkout's.
-        let asked = |cwd: &str| {
-            let listed = conversations(home.path(), &[PathBuf::from(cwd)], &HashSet::new());
-            listed.into_iter().map(|one| one.id).collect::<Vec<_>>()
-        };
-        assert_eq!(asked(worktree), [ID_A]);
-        assert_eq!(asked(checkout), Vec::<String>::new());
-        let read = earlier(home.path(), Path::new(worktree), ID_A).expect("reads it");
-        assert_eq!(earlier_at(&path).expect("reads it by its path"), read);
+        let read = earlier_at(&path).expect("reads it by its path");
         assert_eq!(read.cost_before, Some(0.5));
         assert_eq!(
             shown(&read.events),
@@ -1609,7 +1518,6 @@ mod tests {
                 "turn done",
             ]
         );
-        assert!(earlier(home.path(), Path::new(checkout), ID_A).is_err());
     }
 
     #[test]

@@ -363,6 +363,9 @@ struct Guided<'a> {
     team: Option<&'a str>,
     /// The session an interactive helper works for (`helpers.rs`); `None` for any other.
     helper_of: Option<i64>,
+    /// Where the conversation it took in as a copy began, and where it works now
+    /// (`outside::copy_guidance`); `None` for any other.
+    copied: Option<&'a str>,
 }
 
 /// The order the sidebar lists a task's sessions in: the pinned ones first, then as the user
@@ -1444,10 +1447,15 @@ impl Core {
         let role = session.role.as_deref().and_then(roles::find);
         let holds = roles::holds_by(&settings, role, &session.agent);
         let team = roles::section(role, holds, reach);
+        // A copy of a conversation begun outside Swarmed is told so on every start.
+        let taken_in = self.store().latest_event(session.id, "taken_in")?;
+        let chat = self.is_chat(&task);
+        let copied = outside::copy_guidance(taken_in.as_ref(), &task.worktree_path, chat);
         let told = Guided {
             browser: browser.as_ref(),
             team: team.as_deref(),
             helper_of: session.parent.filter(|_| session.interactive),
+            copied: copied.as_deref(),
         };
         let guidance = self.guidance(&settings, &session.agent, &task, told);
         let spec = SessionSpec {
@@ -1484,16 +1492,17 @@ impl Core {
 
     /// What every agent is told by Swarmed, on top of what it knows by itself: the user's own
     /// rules, if they wrote any; to keep to its task's branch and worktree, or in a chat that
-    /// it has neither; about the other sessions, when there is a tool server to reach them
-    /// through; its role, and who of the others works with it; about the task's browser, when
-    /// the session has an address of it; about showing views, when the user has those
-    /// switched on; and about interactive helpers, being one or able to start one
-    /// (`helpers.rs`).
+    /// it has neither; where a conversation it took in as a copy began (`outside.rs`); about
+    /// the other sessions, when there is a tool server to reach them through; its role, and who
+    /// of the others works with it; about the task's browser, when the session has an address
+    /// of it; about showing views, when the user has those switched on; and about interactive
+    /// helpers, being one or able to start one (`helpers.rs`).
     fn guidance(&self, settings: &Settings, agent: &str, task: &Task, told: Guided<'_>) -> String {
         let Guided {
             browser,
             team,
             helper_of,
+            copied,
         } = told;
         let rules = settings.rules.trim();
         let rules = (!rules.is_empty()).then(|| format!("{RULES_HEADING}\n{rules}"));
@@ -1512,6 +1521,7 @@ impl Core {
         let parts = [
             rules.as_deref(),
             Some(branch.as_str()),
+            copied,
             sessions,
             team,
             helpers.as_deref(),
@@ -3187,14 +3197,14 @@ enum Launch {
 
 /// Starts the agent `shared` describes for session `id`, and a task that follows it to its
 /// end. Must be called from within a tokio runtime.
-fn launch(shared: Shared, id: i64, how: Launch) -> Result<()> {
+fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
     let live = Arc::clone(&shared.live);
-    // Refused while another Claude Code, such as one in a terminal, holds a conversation the
-    // session took in (`outside.rs`), here so that restarts are refused too. Before the
-    // running sessions are locked: the store is never held under that lock, and nobody
-    // else's message is to wait for `ps`.
-    let resume = shared.spec.resume.as_deref();
-    outside::refuse_driven_twice(&shared.store, &live, &shared.paths, id, resume)?;
+    // A conversation the session took in (`outside.rs`): a copy's first start forks it, and a
+    // start of one moved in is refused while another Claude Code, such as one in a terminal,
+    // holds it. Here, so that restarts are covered too. Before the running sessions are
+    // locked: the store is never held under that lock, and nobody else's message is to wait
+    // for `ps`.
+    outside::taken_in_start(&shared.store, &live, &shared.paths, id, &mut shared.spec)?;
     // Held from the check to the insert, so two callers cannot start the same session twice.
     // Only the start itself happens under it: what it needs was worked out before.
     let mut running = live.commands();

@@ -78,6 +78,16 @@ enum Going {
 }
 
 impl SetupGoing {
+    /// No setup to wait for: `task` is as it stands, a chat or a task set up before.
+    pub(crate) fn done(task: Task) -> Self {
+        Self(Going::Done(Box::new(task)))
+    }
+
+    /// The setup `running`, spawned by the caller.
+    pub(crate) fn running(running: JoinHandle<Result<Task>>) -> Self {
+        Self(Going::Running(running))
+    }
+
     /// Waits until the setup is over: the task as it was set up, or what stopped it.
     pub async fn finished(self) -> Result<Task> {
         match self.0 {

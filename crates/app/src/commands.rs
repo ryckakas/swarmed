@@ -21,12 +21,12 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     AccountUsage, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
-    CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
-    ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem,
-    GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput,
-    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput,
-    NewSchedule, NewTaskOptions, NewWatch, OutsideSessions, PickedElement, Project,
+    BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin,
+    CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment,
+    EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession,
+    Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput,
+    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
+    MouseInput, NewSchedule, NewTaskOptions, NewWatch, OutsideSessions, PickedElement, Project,
     ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage,
     ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork,
     ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
@@ -1883,7 +1883,7 @@ pub(crate) async fn outside_sessions(
     core: CoreState<'_>,
     project: String,
 ) -> Command<OutsideSessions> {
-    Ok(core.outside_sessions(&project).await?)
+    Ok(core.outside_sessions(Some(&project), None).await?)
 }
 
 /// Takes in conversation `id` of `agent`, started outside Swarmed in the worktree of task
@@ -1896,9 +1896,8 @@ pub(crate) async fn session_take_in(
     id: String,
     task: String,
 ) -> Command<Session> {
-    Ok(core
-        .session_take_in(&project, &agent, &id, Some(&task))
-        .await?)
+    let taken = core.session_take_in(Some(&project), &agent, &id, Some(&task), Changes::Copied);
+    Ok(taken.await?)
 }
 
 /// Asks the agent of session `id` a side question about it, with the side chat so far

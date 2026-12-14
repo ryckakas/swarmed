@@ -8,7 +8,9 @@
 //!    them, whose conversations would flood the list.
 //! 2. **The system's temporary folder, left out.** Swarmed runs its own one-off Claude Code
 //!    there (`publish.rs`, `guides.rs`). It is matched as written and as resolved: macOS's is a
-//!    link, and Claude Code records folders with their links followed.
+//!    link, and Claude Code records folders with their links followed. A task's worktree there,
+//!    and what is in it, is a task's all the same: Swarmed's one-off sessions never run in one,
+//!    and a conversation of a task's worktree is moved into it wherever the worktrees are.
 //! 3. **A task's worktree itself is moved** into the task ([`Goes::Task`]), as written or
 //!    resolved.
 //! 4. **Git decides the rest** (`git::repository_of`). A folder git says is in no repository
@@ -187,7 +189,8 @@ impl Folders {
             return Found::LeftOut;
         }
         let folder = Both::of(folder);
-        if self.temporary.holds(&folder) {
+        let in_a_task = self.worktrees.iter().any(|(_, path)| path.holds(&folder));
+        if !in_a_task && self.temporary.holds(&folder) {
             return Found::LeftOut;
         }
         if let Some(known) = self.worktree_at(&folder) {
@@ -441,6 +444,33 @@ mod tests {
 
         assert_eq!(folders.found(&scratch).await, Found::LeftOut);
         assert_eq!(folders.found(&linked.join("scratch")).await, Found::LeftOut);
+    }
+
+    #[tokio::test]
+    async fn a_tasks_worktree_in_the_temporary_folder_is_still_the_tasks() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let root = dir.path().canonicalize().expect("test setup");
+        let temporary = folder(&root.join("tmp"));
+        let repo = repository(&temporary.join("demo"));
+        let task = temporary.join("tasks/one");
+        worktree_add(&repo, &task, "one");
+        let inside = folder(&task.join("src"));
+        let chats = folder(&root.join("chats"));
+        let mut folders = folders(&repo, &task, &chats, &temporary);
+        let (project, name) = ("demo".to_string(), "one".to_string());
+
+        let moved = Goes::Task {
+            project: project.clone(),
+            task: name.clone(),
+        };
+        assert_eq!(folders.found(&task).await, Found::Goes(moved));
+        let copied = Goes::InTask {
+            project,
+            task: name,
+        };
+        assert_eq!(folders.found(&inside).await, Found::Goes(copied));
+        // The repository's own checkout there is no task's, and is left out.
+        assert_eq!(folders.found(&repo).await, Found::LeftOut);
     }
 
     #[tokio::test]

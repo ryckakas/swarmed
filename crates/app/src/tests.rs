@@ -2772,8 +2772,8 @@ fn the_ui_can_list_a_conversation_started_in_a_terminal_and_take_it_in() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     let repository = json!({ "project": "demo" });
-    // No task, so no worktree a conversation could have run in.
-    let nothing = json!({ "sessions": [], "problems": [] });
+    // Nothing run anywhere yet.
+    let nothing = json!({ "sessions": [], "problems": [], "older": null });
     assert_eq!(app.ok("outside_sessions", repository.clone()), nothing);
     let task = json!({ "project": "demo", "name": "one", "branch": null });
     let made = app.ok("task_new", task);
@@ -2799,9 +2799,11 @@ fn the_ui_can_list_a_conversation_started_in_a_terminal_and_take_it_in() {
     assert_eq!(listed["problems"], json!([]));
     let found = &listed["sessions"][0];
     assert_eq!(
-        (&found["agent"], &found["id"], &found["task"]),
-        (&json!("claude"), &json!(id), &json!("one"))
+        (&found["agent"], &found["id"], &found["folder"]),
+        (&json!("claude"), &json!(id), &json!(worktree))
     );
+    let moved = json!({ "kind": "task", "project": "demo", "task": "one" });
+    assert_eq!(found["goes"], moved);
     assert_eq!(found["first_message"], "Write the release notes");
     assert_eq!(found["messages"], 4);
     assert_eq!(found["open_elsewhere"], false);

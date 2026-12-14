@@ -588,9 +588,9 @@ pub enum Error {
     /// The session's agent has not been started, or has exited.
     #[error("session {0} is not running")]
     SessionNotRunning(i64),
-    /// A conversation started outside Swarmed could not be taken in: it was not found in the
-    /// worktrees of the repository's tasks, or its agent could not list it (`outside.rs`). Says
-    /// why.
+    /// A conversation started outside Swarmed could not be taken in: it was not found, its
+    /// agent could not list it, it goes elsewhere than asked, the folder it ran in is gone or
+    /// left out, or that folder's changes could not be copied (`outside.rs`). Says why.
     #[error("{0}")]
     TakeIn(String),
     /// A session holds, or held, the conversation started outside Swarmed that was to be taken
