@@ -251,8 +251,10 @@ and a branch's name is never read as a command. The same values are exported to 
 `SWARMED_WORKTREE`, `SWARMED_REPO` and `SWARMED_PORT_<NAME>`.
 
 The task's agents get `env` and the same `SWARMED_*` variables, so a skill can tell that it runs
-in a task's own worktree, and `SWARMED_BROWSER`, the address of the task's browser. Claude Code gets no variable whose name starts with `ANTHROPIC_` or
-`CLAUDE`.
+in a task's own worktree, and `SWARMED_BROWSER`, the address of the task's browser. They also get
+the repository's [secrets](#repository-secrets), each as a variable of its name, which take the
+place of an `env` value of the same name; hooks and the stack do not get them. Claude Code gets
+no variable whose name starts with `ANTHROPIC_` or `CLAUDE`.
 
 ## Ports
 
@@ -994,6 +996,24 @@ rules or a layout as JSON, once it is kept.
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
 
 A key Swarmed does not know stays in `settings.toml` when the settings are saved, so an older Swarmed beside a newer one does not erase that one's choices. What else happens to what it cannot understand is in [What Swarmed cannot understand](#what-swarmed-cannot-understand).
+
+### Repository secrets
+
+A repository's secrets are credentials of your own work, such as a payment provider's test key,
+that every agent of the repository's tasks gets as a variable of the secret's name when it
+starts. An agent asks for one by name when it needs it, and you type the value into the request
+in the conversation ([Secrets an agent asks for](coding-agents.md#secrets-an-agent-asks-for)), or
+you set one yourself with `swarmed key set NAME --project REPO`, which reads the value from
+standard input. The values are kept in the macOS Keychain; Swarmed's own files hold only their
+names.
+
+Settings → API keys lists them under Repository secrets, one repository at a time, by name only:
+a value is never shown again. Each can be replaced, by pasting a new value, or removed. Agents
+already running keep what they started with; a change reaches each agent at its next start.
+Removing the repository from Swarmed removes its secrets from the Keychain too. A value you
+replace with `swarmed key set` while the app runs reaches the app's agents once the app is started
+again, since the app reads each value from the Keychain once, so that you are asked about it as
+seldom as can be.
 
 ### Voice input
 

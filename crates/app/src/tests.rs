@@ -3135,6 +3135,56 @@ fn the_ui_can_store_and_remove_a_key_without_ever_reading_it() {
 }
 
 #[test]
+fn the_ui_can_keep_replace_and_remove_a_repository_s_secret_without_ever_reading_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let on_demo = json!({ "project": "demo" });
+    assert_eq!(app.ok("project_secrets", on_demo.clone()), json!([]));
+    let secret =
+        |name: &str, value: &str| json!({ "project": "demo", "name": name, "value": value });
+    app.ok("set_project_secret", secret("STRIPE_TEST_KEY", "made up"));
+    app.ok("set_project_secret", secret("A_TOKEN", "also made up"));
+    app.ok(
+        "set_project_secret",
+        secret("STRIPE_TEST_KEY", "made up again"),
+    );
+    let listed = app.ok("project_secrets", on_demo.clone());
+    assert_eq!(listed, json!(["A_TOKEN", "STRIPE_TEST_KEY"]));
+    assert!(!listed.to_string().contains("made up"), "{listed}");
+
+    // Refused with the name said and never the value, and nothing kept.
+    assert_eq!(
+        app.invoke("set_project_secret", secret("SWARMED_TASK", "made up")),
+        Err(json!(
+            "`SWARMED_TASK` is Swarmed's own: a secret's name cannot start with SWARMED_"
+        ))
+    );
+    assert_eq!(
+        app.invoke("set_project_secret", secret("EMPTY", "  ")),
+        Err(json!("a secret cannot be empty"))
+    );
+    let elsewhere = json!({ "project": "nope", "name": "KEY", "value": "made up" });
+    assert_eq!(
+        app.invoke("set_project_secret", elsewhere),
+        Err(json!("project `nope` not found"))
+    );
+
+    let gone = json!({ "project": "demo", "name": "A_TOKEN" });
+    app.ok("delete_project_secret", gone.clone());
+    // Removing one that is not there is no error.
+    app.ok("delete_project_secret", gone);
+    let listed = app.ok("project_secrets", on_demo);
+    assert_eq!(listed, json!(["STRIPE_TEST_KEY"]));
+
+    // A proposal that is not open, such as one from before the app was started again.
+    let answer = json!({ "requestId": "config-0-0", "value": "made up" });
+    let refused = app.invoke("config_answer_secret", answer);
+    let said = refused.expect_err("no proposal is open").to_string();
+    assert!(said.contains("no longer open"), "{said}");
+    assert!(!said.contains("made up"), "{said}");
+}
+
+#[test]
 fn an_agents_html_is_served_from_its_own_origin_under_its_own_policy() {
     let dir = TempDir::new().expect("temp dir");
     let paths = Paths {

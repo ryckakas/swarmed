@@ -199,7 +199,8 @@ enum Command {
         #[arg(long)]
         set: bool,
     },
-    /// Store, remove or list the API keys given to agents other than Claude Code.
+    /// Store, remove or list the API keys given to agents other than Claude Code, or with
+    /// `--project` a repository's secrets, given to every agent of its tasks.
     #[command(subcommand)]
     Key(KeyCommand),
     /// Show whether new sessions are named by a model after their first message, or set it.
@@ -278,15 +279,31 @@ enum CloudCommand {
 
 #[derive(Debug, Subcommand)]
 enum KeyCommand {
-    /// List the providers a key can be stored for, and which have one.
-    List,
-    /// Store a provider's key, read from standard input so it stays out of the shell history.
-    Set {
-        /// The environment variable the key is for, such as `OPENROUTER_API_KEY`.
-        name: String,
+    /// List the providers a key can be stored for, and which have one; with `--project`, the
+    /// names of that repository's secrets, never their values.
+    List {
+        /// The repository whose secrets to list.
+        #[arg(long)]
+        project: Option<String>,
     },
-    /// Remove a provider's key.
-    Rm { name: String },
+    /// Store a provider's key, or with `--project` a repository's secret, read from standard
+    /// input so it stays out of the shell history.
+    Set {
+        /// The environment variable it is for, such as `OPENROUTER_API_KEY`, or a secret's
+        /// own, such as `STRIPE_TEST_KEY`.
+        name: String,
+        /// Keep it as this repository's secret, which every agent of its tasks gets as
+        /// `$NAME` from its next start.
+        #[arg(long)]
+        project: Option<String>,
+    },
+    /// Remove a provider's key, or with `--project` a repository's secret.
+    Rm {
+        name: String,
+        /// The repository whose secret to remove.
+        #[arg(long)]
+        project: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -867,20 +884,44 @@ fn branch_prefix(core: &Core, prefix: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// A provider's key, or with a project that repository's secret: listed by name, stored from
+/// standard input or removed. Neither is ever printed.
 fn key(core: &Core, command: KeyCommand) -> Result<()> {
     match command {
-        KeyCommand::List => {
+        KeyCommand::List { project: None } => {
             core.api_keys()?.iter().for_each(|key| say(&key_row(key)));
         }
-        KeyCommand::Set { name } => {
-            let mut value = String::new();
-            std::io::stdin().read_line(&mut value)?;
-            core.set_api_key(&name, &value)?;
+        KeyCommand::List {
+            project: Some(project),
+        } => core
+            .project_secrets(&project)?
+            .iter()
+            .for_each(|name| say(name)),
+        KeyCommand::Set { name, project } => {
+            let value = line_from_stdin()?;
+            match project {
+                Some(project) => core.set_project_secret(&project, &name, &value)?,
+                None => core.set_api_key(&name, &value)?,
+            }
             say(&format!("stored {name}"));
         }
-        KeyCommand::Rm { name } => core.delete_api_key(&name)?,
+        KeyCommand::Rm {
+            name,
+            project: Some(project),
+        } => core.delete_project_secret(&project, &name)?,
+        KeyCommand::Rm {
+            name,
+            project: None,
+        } => core.delete_api_key(&name)?,
     }
     Ok(())
+}
+
+/// One line read from standard input, as a secret is typed or piped in.
+fn line_from_stdin() -> Result<String> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    Ok(line)
 }
 
 fn note(core: &Core, project: &str, task: Option<&str>, set: bool) -> Result<()> {

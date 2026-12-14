@@ -84,10 +84,10 @@ your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`
 
 Claude Code is built in. Swarmed runs your installed `claude` with your own login, settings and
 plugins, and speaks to it in its line-delimited JSON. It gets none of the API keys stored in
-Swarmed, and no variable from a task's environment whose name starts with `ANTHROPIC_` or
-`CLAUDE`. From the command line, `--auth api-key` runs it on the `ANTHROPIC_API_KEY` of the shell
-you run `swarmed` from, and `--auth inherit` passes that shell's environment on unchanged, for
-Bedrock or Vertex.
+Swarmed, and no variable whose name starts with `ANTHROPIC_` or `CLAUDE`, whether from a task's
+environment or a [repository's secrets](#secrets-an-agent-asks-for). From the command line,
+`--auth api-key` runs it on the `ANTHROPIC_API_KEY` of the shell you run `swarmed` from, and
+`--auth inherit` passes that shell's environment on unchanged, for Bedrock or Vertex.
 
 ### Usage limits and extra usage
 
@@ -436,7 +436,8 @@ Settings changes an agent, so restart it after editing by hand.
 Agents other than Claude Code get the API keys stored in Settings → API keys (OpenRouter, OpenAI,
 Anthropic, Google Gemini, Cursor) as `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 `GEMINI_API_KEY` and `CURSOR_API_KEY`. The keys live in the macOS Keychain, and Swarmed never
-shows them again.
+shows them again. The same tab holds each repository's own secrets, which every agent of its
+tasks gets: [Secrets an agent asks for](#secrets-an-agent-asks-for).
 
 ## Supervision
 
@@ -1210,19 +1211,50 @@ shows elsewhere what the window shows), the terminal's settings, removing an act
 the status line's script, and listing the
 [schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach. Adding a rule, saving an environment, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
-line script, hiding tool calls, or adding or removing a schedule or a watch it can only propose: the change is shown in the conversation and made when you
-accept it. A schedule it proposes goes into its own session unless it names another it can
+line script, hiding tool calls, adding or removing a schedule or a watch, or keeping or removing
+a repository's secret it can only propose: the change is shown in the conversation and made when
+you accept it. A schedule it proposes goes into its own session unless it names another it can
 reach, a task of its repository for a new session each time, or, once only, a new task; a new
 session runs on the proposing session's agent and settings, which the proposal shows. A watch it
 proposes looks at its own repository, goes where a schedule would or into a new task each time,
-and shows what it looks for and how many runs an hour it may start. API keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
-tells an agent the names of an environment's variables, never their values. Nor can it change
+and shows what it looks for and how many runs an hour it may start. A secret it asks for by name
+alone, and you type its value: see [Secrets an agent asks for](#secrets-an-agent-asks-for). API
+keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
+tells an agent the names of an environment's variables and of a repository's secrets, never their
+values. Nor can it change
 how many sessions may work for one, nor the [role defaults](#a-roles-model-effort-and-mode):
 an agent must not raise its own ceiling, nor choose what every session of a role costs or may
 do. Nor
 [your own stylesheet](configuration.md#your-own-stylesheet), not even as a proposal: CSS can hide
 anything in the window. An agent that asks is told where `style.css` is, so it can write it for
 you, and the window shows you the change and applies it once you press Apply.
+
+### Secrets an agent asks for
+
+An agent that needs a credential to go on, such as a payment provider's test key or a token for
+a staging API, asks for it with `configure`, kind `secret`: by the variable it is to be kept as,
+such as `STRIPE_TEST_KEY`, and a line saying why. It is told never to ask for the value in words.
+The conversation shows the request with the repository, the name and the why, and a field to
+type or paste the value into: **Keep** stores it, **Decline** stores nothing. The value goes
+from that field to the macOS Keychain and nowhere else: never into the conversation, so search,
+a fork, the cloud and the sessions that can read this one never see it.
+
+Once kept, every agent of the repository's tasks gets it as `$NAME` from its next start, Claude
+Code too unless the name starts with `ANTHROPIC_` or `CLAUDE`. The agent that asked is started
+again before its next turn, so that it has it at once; the others get it the next time they
+start. A secret takes the place of an environment's variable of the same name. Hooks and the
+stack do not get secrets: give them what they need in an environment's variables. Every command
+an agent runs in those tasks can read a secret, and so could print it, and what a command prints
+is in the conversation. The agent is told never to print it or write it into a file, but that is
+the agent's word: keep only what you would let its commands use.
+
+An agent can list the repository's secrets, by name only, and propose removing one, which takes
+effect as any proposal does and has the agent that asked started again too. A call that carries
+anything but a name and a why is refused without saying back what it carried, since that may be
+the value; so is a name that cannot be a variable's or that starts with `SWARMED_`, Swarmed's own.
+A chat has no repository, and so no secrets. You replace or remove a repository's secrets in
+Settings → API keys ([Repository secrets](configuration.md#repository-secrets)), or with
+`swarmed key --project` ([Commands](command.md#commands)).
 
 ### How many may work for one
 
