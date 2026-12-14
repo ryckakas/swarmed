@@ -465,6 +465,8 @@ impl Core {
             agent: agent.to_string(),
             conversation: id.to_string(),
             cost_before: earlier.cost_before,
+            from: None,
+            left_changes: false,
         };
         store.copy_events_into(session, &earlier.events, &taken_in)?;
         Ok(filling.commit()?)
@@ -745,6 +747,8 @@ mod tests {
             agent: "codex".to_string(),
             conversation: "from-a-terminal".to_string(),
             cost_before: None,
+            from: None,
+            left_changes: false,
         };
         store.record(codex, &taken_in, None, None).expect("records");
         let held = store.conversations_held().expect("reads");

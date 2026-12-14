@@ -154,6 +154,8 @@ async fn a_claude_code_conversation_of_a_worktree_is_listed_taken_in_and_resumed
         agent: CLAUDE.into(),
         conversation: COMPACTED.into(),
         cost_before: Some(1.5),
+        from: None,
+        left_changes: false,
     };
     let earlier = [
         typed("Write the release notes"),
@@ -386,6 +388,8 @@ async fn an_acp_conversation_is_listed_taken_in_with_its_replay_and_resumed_once
         agent: AGENT.into(),
         conversation: "acp-old".into(),
         cost_before: Some(0.25),
+        from: None,
+        left_changes: false,
     };
     let replayed = [
         typed("earlier question"),

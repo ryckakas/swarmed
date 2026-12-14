@@ -2039,6 +2039,8 @@ mod tests {
             agent: "claude".to_string(),
             conversation: "8b4d".to_string(),
             cost_before: Some(1.5),
+            from: None,
+            left_changes: false,
         };
         assert_eq!(
             describe(&taken_in).as_deref(),

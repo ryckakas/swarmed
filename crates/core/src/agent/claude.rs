@@ -299,6 +299,11 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
             .map(|at| ["--resume-session-at".to_string(), at]),
     ];
     args.extend(resumed.into_iter().flatten().flatten());
+    // A copy under a new id, which the `init` brings; the conversation resumed stays as it
+    // was. Claude Code takes it only with the conversation it copies.
+    if spec.fork && spec.resume.is_some() {
+        args.push("--fork-session".to_string());
+    }
     args.extend(session_flags(spec, mcp_config));
     args
 }
@@ -2852,6 +2857,39 @@ mod tests {
         );
         // Without the conversation it is in, Claude Code would refuse to start.
         assert!(!at(None).contains("--resume-session-at"));
+    }
+
+    #[test]
+    fn a_copy_forks_the_conversation_it_resumes_before_the_mcp_config_which_stays_last() {
+        let started = |resume: Option<&str>, resume_at: Option<&str>, fork: bool| {
+            let spec = SessionSpec {
+                resume: resume.map(String::from),
+                resume_at: resume_at.map(String::from),
+                fork,
+                append_system_prompt: Some("guidance".into()),
+                ..SessionSpec::default()
+            };
+            args(&spec, Some(Path::new("/private/servers.json")))
+        };
+        let forked = started(Some("/home/a/.claude/projects/-a/abc.jsonl"), None, true);
+        let joined = forked.join(" ");
+        assert!(
+            joined.contains("--resume /home/a/.claude/projects/-a/abc.jsonl --fork-session"),
+            "{joined}"
+        );
+        assert_eq!(
+            forked[forked.len() - 2..],
+            ["--mcp-config", "/private/servers.json"]
+        );
+        let at = started(Some("abc"), Some("u-7"), true).join(" ");
+        assert!(
+            at.contains("--resume abc --resume-session-at u-7 --fork-session --append"),
+            "{at}"
+        );
+        // Unasked, or with nothing to copy, Claude Code is not told to fork.
+        let fork = "--fork-session".to_string();
+        assert!(!started(Some("abc"), None, false).contains(&fork));
+        assert!(!started(None, None, true).contains(&fork));
     }
 
     #[test]

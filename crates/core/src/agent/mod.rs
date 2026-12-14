@@ -139,6 +139,10 @@ impl fmt::Debug for Auth {
 
 /// Everything needed to start, or resume, one agent session.
 #[derive(Debug, Clone, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a yes or no of its own about one start, apart from the others"
+)]
 pub struct SessionSpec {
     /// The task's worktree.
     pub cwd: PathBuf,
@@ -158,6 +162,12 @@ pub struct SessionSpec {
     /// after which everything is left out. Only Claude Code takes one, for a session taken
     /// back to an earlier message ([`AgentEvent::Rewound`]).
     pub resume_at: Option<String>,
+    /// Whether to carry on [`SessionSpec::resume`] as a copy under a new id, leaving the
+    /// conversation it came from as it was (`--fork-session`): for a conversation taken in from
+    /// a folder other than a task's worktree (`outside.rs`), on the session's first start. The
+    /// new id comes with the agent's [`AgentEvent::Init`]. Only Claude Code takes it, and only
+    /// with `resume`.
+    pub fork: bool,
     /// Tool rules that never prompt, in Claude Code's rule syntax.
     pub allowed_tools: Vec<String>,
     /// Tool rules that are always refused.
@@ -895,6 +905,18 @@ pub enum AgentEvent {
         /// where the agent reported none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cost_before: Option<f64>,
+        /// The folder the conversation ran in, where it was taken in as a copy: one from a
+        /// folder other than a task's worktree, carried on under a new id on the session's
+        /// first start ([`SessionSpec::fork`]), the conversation it came from left as it was.
+        /// Absent where it was moved, as one from a task's worktree is, and from what was
+        /// recorded before this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<PathBuf>,
+        /// Whether the uncommitted changes of the folder it ran in were left out of the copy,
+        /// as the user asked. Absent where they were copied, where it was moved, and from what
+        /// was recorded before this.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        left_changes: bool,
     },
     /// Where the agent's own record of the conversation stands as a turn ends: Claude Code's
     /// id of the last message of the turn that it keeps, at which a session taken back to the

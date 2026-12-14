@@ -296,6 +296,8 @@ mod tests {
             agent: "claude".to_string(),
             conversation: "c".to_string(),
             cost_before: Some(1.5),
+            from: None,
+            left_changes: false,
         };
         let stats = counted(vec![
             // What it said in a terminal: its turns' costs are not known.
