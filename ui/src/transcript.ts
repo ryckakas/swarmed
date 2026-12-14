@@ -90,13 +90,17 @@ export type Item =
       }
     /** A request the user refused. An allowed one shows as the tool call it let through. */
     | { kind: "denied"; key: number; toolName: string; input: unknown }
-    /** A change to Swarmed's configuration the agent proposed; `accepted` once it is answered. */
+    /**
+     * A change to Swarmed's configuration the agent proposed; `accepted` once it is answered.
+     * `secret` names the variable whose value the user types, for a repository's secret.
+     */
     | {
           kind: "proposal";
           key: number;
           requestId: string;
           title: string;
           detail: string;
+          secret: string | null;
           accepted: boolean | null;
       }
     /** One of the agent's own screens, such as `/usage`, which the user asked to see. */
@@ -910,7 +914,16 @@ function addProposal(
     key: number,
 ) {
     const { request_id: requestId, title, detail } = event;
-    const proposal: Item = { kind: "proposal", key, requestId, title, detail, accepted: null };
+    const secret = event.secret ?? null;
+    const proposal: Item = {
+        kind: "proposal",
+        key,
+        requestId,
+        title,
+        detail,
+        secret,
+        accepted: null,
+    };
     draft.proposals.set(requestId, proposal);
     draft.items.push(proposal);
 }

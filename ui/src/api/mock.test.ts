@@ -1769,3 +1769,82 @@ describe("the mock's find, among closed sessions", () => {
         expect(await api.find("pricing")).toEqual([]);
     });
 });
+
+describe("the mock's repository secrets", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const secretAsked = async (api: ReturnType<typeof createMockApi>, id: number) =>
+        (await api.sessionEvents(id)).find(
+            (event): event is Extract<SessionEvent["event"], { type: "config_proposed" }> =>
+                event.type === "config_proposed" && event.secret !== undefined,
+        );
+
+    it("asks for a secret by name, keeps it only with a value, and lists its name", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        const asked = await secretAsked(api, 3);
+        expect(asked).toMatchObject({
+            secret: "STRIPE_TEST_KEY",
+            title: "Keep the secret `STRIPE_TEST_KEY` for storefront?",
+        });
+        const requestId = asked?.request_id ?? "";
+        // Accepted without a value, and kept with an empty one, it stays open.
+        await expect(api.configAnswer(requestId, true)).rejects.toThrow("value the user types");
+        await expect(api.configAnswerSecret(requestId, "  ")).rejects.toThrow("cannot be empty");
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+        const value = "made-up-test-value";
+        await api.configAnswerSecret(requestId, value);
+        expect(await api.projectSecrets("storefront")).toEqual(["STRIPE_TEST_KEY"]);
+        expect(await api.projectSecrets("bonsai-lint")).toEqual([]);
+        const told = heard.filter((one) => one.session_id === 3).map((one) => one.event);
+        expect(told).toContainEqual({ type: "config_changed", kind: "secret" });
+        expect(JSON.stringify(await api.sessionEvents(3))).not.toContain(value);
+        expect(JSON.stringify(heard)).not.toContain(value);
+        await expect(api.configAnswerSecret(requestId, value)).rejects.toThrow("no longer open");
+    });
+
+    it("says nothing changed when a secret is declined", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        await api.configAnswer((await secretAsked(api, 3))?.request_id ?? "", false);
+        const told = heard.map((one) => one.event);
+        expect(told).toContainEqual({
+            type: "config_answered",
+            request_id: expect.any(String),
+            accepted: false,
+        });
+        expect(told.some((event) => event.type === "config_changed")).toBe(false);
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+    });
+
+    it("replaces and removes a repository's secret, and refuses a chat", async () => {
+        const api = createMockApi();
+        await api.setProjectSecret("storefront", "STAGING_TOKEN", "made-up-one");
+        await api.setProjectSecret("storefront", "STAGING_TOKEN", "made-up-two");
+        expect(await api.projectSecrets("storefront")).toEqual(["STAGING_TOKEN"]);
+        await expect(api.setProjectSecret("storefront", "SWARMED_X", "v")).rejects.toThrow();
+        await api.deleteProjectSecret("storefront", "STAGING_TOKEN");
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+        await expect(api.projectSecrets(CHATS)).rejects.toThrow("a chat has no repository");
+    });
+
+    it("refuses to ask for a secret in a chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionSend(6, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await secretAsked(api, 6)).toBeUndefined();
+        const events = await api.sessionEvents(6);
+        expect(events).toContainEqual(
+            expect.objectContaining({ type: "tool_result", is_error: true }),
+        );
+    });
+});

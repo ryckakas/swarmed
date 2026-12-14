@@ -243,7 +243,11 @@ describe("waitingOn", () => {
             title: "Add a rule",
             detail: "",
         };
-        expect(waitingOn(asking, [proposal])).toMatchObject({ allow: null, detail: "Add a rule" });
+        expect(waitingOn(asking, [proposal])).toMatchObject({
+            ask: "Proposes a change to the settings",
+            allow: null,
+            detail: "Add a rule",
+        });
         const choices: AgentEvent = {
             type: "command_asked",
             request_id: "m",
@@ -261,6 +265,26 @@ describe("waitingOn", () => {
             ask: "Choices of /model",
             allow: null,
         });
+    });
+
+    it("says an agent asks for a secret until it is kept or declined, never offering Allow", () => {
+        const asked: AgentEvent = {
+            type: "config_proposed",
+            request_id: "s",
+            title: "Keep the secret `STRIPE_TEST_KEY` for storefront?",
+            detail: "The checkout tests call Stripe in test mode.",
+            secret: "STRIPE_TEST_KEY",
+        };
+        expect(waitingOn(asking, [asked])).toEqual({
+            ask: "Asks for a secret",
+            detail: "Keep the secret `STRIPE_TEST_KEY` for storefront?",
+            allow: null,
+            count: 1,
+        });
+        for (const accepted of [true, false]) {
+            const answered: AgentEvent = { type: "config_answered", request_id: "s", accepted };
+            expect(waitingOn(asking, [asked, answered])).toBeNull();
+        }
     });
 
     it("says a helper waits in its terminal, and nothing before events are read", () => {

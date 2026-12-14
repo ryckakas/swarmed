@@ -333,6 +333,7 @@ function ItemView(props: ItemProps) {
                     requestId={item.requestId}
                     title={item.title}
                     detail={item.detail}
+                    secret={item.secret}
                     accepted={item.accepted}
                 />
             );

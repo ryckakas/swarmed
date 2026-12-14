@@ -170,7 +170,9 @@ function isOpen(item: Item): item is Open {
 /** What one open request asks, and whether Allow may answer it. */
 function asked(item: Open): Omit<WaitingOn, "count"> {
     if (item.kind === "proposal") {
-        return { ask: "Proposes a change to the settings", detail: item.title, allow: null };
+        const ask =
+            item.secret === null ? "Proposes a change to the settings" : "Asks for a secret";
+        return { ask, detail: item.title, allow: null };
     }
     if (item.kind === "asked") {
         return { ask: `Choices of /${item.command}`, detail: null, allow: null };

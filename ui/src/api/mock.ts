@@ -63,6 +63,14 @@ import {
     schedulesApi,
 } from "./mockSchedules";
 import { mockCheck } from "./mockScreenshot";
+import {
+    MockSecrets,
+    NO_REPOSITORY,
+    SECRET_ASKED,
+    secretProposed,
+    secretsApi,
+    secretTitle,
+} from "./mockSecrets";
 import { MockSetups, taskSetupApi } from "./mockSetups";
 import { sideApi } from "./mockSide";
 import { mockLongReply, mockWake, type Streamed } from "./mockStream";
@@ -179,7 +187,9 @@ import type {
 // its own tab there, which the pane goes to, and `live` shows a view of errors under an id with
 // `show_html`, then sends it new data alone three times, a second or so apart, which the view
 // redraws in place, keeping its sort and filter, with a line where each update came
-// (`LIVE_VIEW`). `/btw <question>` in any session's box, or ⌘;, asks on the side
+// (`LIVE_VIEW`), and `secret` asks for a repository's secret by name, `STRIPE_TEST_KEY`, with
+// why: its card takes the value, which Keep stores by name alone (`mockSecrets.ts`), as Settings
+// → API keys then lists it. `/btw <question>` in any session's box, or ⌘;, asks on the side
 // (`mockSide.ts`): the scripted agent answers after a second and a half with what was asked and
 // the session's last message, a question with `fail` in it is refused, and Keep as a fork makes
 // a fork that ends with the side chat. In plan mode it
@@ -3108,6 +3118,8 @@ class MockAgent {
     });
     /** The tasks' browsers, which `browse` acts in as an agent's browser tools would. */
     browsers: MockBrowsers | null = null;
+    /** The repositories' secrets, by name (`mockSecrets.ts`). */
+    readonly secrets = new MockSecrets(() => this.projects);
     /** The background actions' runs (`mockActionRuns.ts`). */
     readonly actionRuns = new MockActionRuns({
         shown: (id, event) => this.showBackground(id, event),
@@ -3814,6 +3826,7 @@ class MockAgent {
             "artifact read": () => this.useArtifact(id, "read", done),
             browse: () => this.browse(id, done),
             live: () => this.showLive(id, done),
+            secret: () => this.askSecret(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
@@ -3956,6 +3969,50 @@ class MockAgent {
      * it out as ⌥ held at the start does: the window hears only that a file changed, reads the
      * stylesheet again, and asks before applying what it finds (`mockStylesheet.ts`).
      */
+    /**
+     * Asks for a repository's secret by name through `configure`, as an agent that needs a key
+     * would (`secret`): never its value, which the user types into the card. A chat is refused.
+     */
+    private askSecret(id: number, done: AgentEvent) {
+        const { name, why } = SECRET_ASKED;
+        const place = placeOf(this.projects, id);
+        const chat = this.projects.find((one) => one.name === place?.project)?.chats ?? true;
+        const call = `configure-${this.nextId++}`;
+        const input = { kind: "secret", op: "save", name, why };
+        const said = "The checkout tests need Stripe's test key. I'll ask for it by name.";
+        this.later(id, { type: "text", text: said }, "working");
+        const asked: AgentEvent = {
+            type: "tool_use",
+            id: call,
+            name: "mcp__swarmed__configure",
+            input,
+        };
+        this.later(id, asked, "working", 2);
+        if (place && !chat) {
+            const proposed: AgentEvent = {
+                type: "config_proposed",
+                request_id: `secret-${this.nextId++}`,
+                title: secretTitle(this.secrets, place.project, name),
+                detail: why,
+                secret: name,
+            };
+            this.later(id, proposed, "working", 3);
+        }
+        const content = chat ? NO_REPOSITORY : secretProposed(name);
+        const result: AgentEvent = {
+            type: "tool_result",
+            tool_use_id: call,
+            content,
+            is_error: chat,
+        };
+        this.later(id, result, "working", 3);
+        const after = chat
+            ? "A chat has no repository to keep it for: ask me in a task of one."
+            : `It waits for you: type its value into the card, and I'll read it as $${name}.`;
+        this.later(id, { type: "text", text: after }, "working", 4);
+        this.later(id, done, "idle", 4);
+    }
+
     private restyle(id: number, out: boolean, done: AgentEvent) {
         const said = out
             ? "Leaving your stylesheet out, as holding ⌥ while Swarmed starts would."
@@ -4616,18 +4673,53 @@ class MockAgent {
         return this.configure(id, settings);
     }
 
-    /** Answers the sample proposal, in whichever session it was made. */
+    /**
+     * Answers a proposal, in whichever session it was made: only what was accepted is said
+     * changed, as the core says it. A secret is kept only with its value (`answerSecret`).
+     */
     answerProposal(requestId: string, accepted: boolean) {
+        const { id, proposed } = this.openProposal(requestId);
+        if (accepted && proposed.secret !== undefined) {
+            throw new Error("a secret is kept only with the value the user types");
+        }
+        this.publish(id, { type: "config_answered", request_id: requestId, accepted }, null);
+        if (accepted) {
+            this.publish(id, { type: "config_changed", kind: "rule" }, null);
+        }
+    }
+
+    /** Keeps the secret an agent asked for, with the value typed into its card. */
+    answerSecret(requestId: string, value: string) {
+        const { id, proposed } = this.openProposal(requestId);
+        const place = placeOf(this.projects, id);
+        if (proposed.secret === undefined || place === null) {
+            throw new Error("that proposal asks for no secret");
+        }
+        this.secrets.set(place.project, proposed.secret, value);
+        const answered: AgentEvent = {
+            type: "config_answered",
+            request_id: requestId,
+            accepted: true,
+        };
+        this.publish(id, answered, null);
+        this.publish(id, { type: "config_changed", kind: "secret" }, null);
+    }
+
+    /** A proposal still waiting, with the session it was made in, as the core holds them. */
+    private openProposal(requestId: string) {
         for (const [id, events] of this.events) {
-            if (events.some((event) => "request_id" in event && event.request_id === requestId)) {
-                this.publish(
-                    id,
-                    { type: "config_answered", request_id: requestId, accepted },
-                    null,
-                );
-                this.publish(id, { type: "config_changed", kind: "rule" }, null);
+            const proposed = events.find(
+                (event): event is Extract<AgentEvent, { type: "config_proposed" }> =>
+                    event.type === "config_proposed" && event.request_id === requestId,
+            );
+            const answered = events.some(
+                (event) => event.type === "config_answered" && event.request_id === requestId,
+            );
+            if (proposed && !answered) {
+                return { id, proposed };
             }
         }
+        throw new Error("that proposal is no longer open; ask the agent to propose it again");
     }
 
     mark(id: number, colour: MarkColour | "none", label: string): Session {
@@ -5726,6 +5818,8 @@ export function createMockApi(): Api {
         sessionAllow: async (id, requestId) => agent.decide(id, requestId, true),
         sessionAnswer: async (id, requestId, answers) => agent.decide(id, requestId, true, answers),
         configAnswer: async (requestId, accepted) => agent.answerProposal(requestId, accepted),
+        configAnswerSecret: async (requestId, value) => agent.answerSecret(requestId, value),
+        ...secretsApi(agent.secrets),
         sessionDeny: async (id, requestId) => agent.decide(id, requestId, false),
         sessionInterrupt: async (id) => {
             agent.interrupt(id);

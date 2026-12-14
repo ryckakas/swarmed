@@ -7100,6 +7100,11 @@ code {
     color: var(--muted);
 }
 
+/* Why an agent asks for a secret: its own words, set apart, but prose rather than a change. */
+.permission-what.secret-why {
+    font-family: inherit;
+}
+
 .permission-actions {
     display: flex;
     flex-wrap: wrap;
@@ -13385,6 +13390,20 @@ kbd {
 
 .key-input:focus-visible {
     border-color: var(--faint);
+}
+
+/* A repository's secret by its variable name, which can be longer than a provider's. */
+.secret-name {
+    width: 22ch;
+    overflow-wrap: anywhere;
+}
+
+/* A secret's field while the names are read: a field's line, padding and border tall. */
+.secret-skeleton-field {
+    flex: 1;
+    height: calc(1lh + 12px);
+    min-height: var(--control-min, 0px);
+    border-radius: 6px;
 }
 
 /* A schedule's fields keep their own width on a line of several. */
