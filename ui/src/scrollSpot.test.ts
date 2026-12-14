@@ -299,6 +299,50 @@ describe("the user's hand on a transcript", () => {
         });
     });
 
+    describe("once a fold is opened at the bottom", () => {
+        // What WebKit did (#755): at the bottom, following, put at 1,457 in a list 2,000 pixels
+        // tall, the user opened the folded tool call at its end. The pointer was let go at
+        // 10,000 and the fold told of its opening (`toggle`) a millisecond later; its body was
+        // drawn then, for the first time. At 10,003 WebKit told of a scroll to 1,421, the view
+        // up by exactly the fold's line, 36 pixels, in a list grown to 2,042 by the body: before
+        // the ResizeObserver heard of that growth, and three seconds after rows last changed,
+        // when the call came.
+        const press = 10_000;
+        const clicked = { ...off, until: press + USER_MOVE_MS };
+        const lastChanged = press - 3_000;
+        const toggled = press + 1;
+        const told = press + 3;
+        const moved = { top: 1421, height: 2042, view: 543 };
+        const row = { key: 8, top: 794 };
+        const left = { following: false, key: 8, offset: 627 };
+
+        it("would take WebKit's move for the user's, by the click or the key that opened it", () => {
+            // Clicked: the pointer let go still counts as the user's hand.
+            const user = userMoved(clicked, lastChanged, told);
+            expect(user).toBe(true);
+            expect(spotOf(moved, row, { up: true, following: true, user })).toEqual(left);
+            // Opened from the keyboard: no hand, but no rows changed lately as far as was heard.
+            expect(userMoved(off, lastChanged, told)).toBe(true);
+        });
+
+        it("forgets the click and counts the rows changed, so the view follows", () => {
+            // The fold told of its opening before WebKit told of the move (`watchFolds`).
+            const user = userMoved(forgetMoves(clicked), toggled, told);
+            expect(user).toBe(false);
+            expect(spotOf(moved, row, { up: true, following: true, user })).toEqual(FOLLOWING);
+            expect(userMoved(off, toggled, told)).toBe(false);
+        });
+
+        it("still leaves the bottom for a wheel turned up after it", () => {
+            const opened = forgetMoves(clicked);
+            // The user turned the wheel up at 10,100, after the fold opened.
+            const wheeled = { ...opened, until: press + 100 + USER_MOVE_MS };
+            const user = userMoved(wheeled, toggled, press + 140);
+            expect(user).toBe(true);
+            expect(spotOf(moved, row, { up: true, following: true, user })).toEqual(left);
+        });
+    });
+
     it("moves the view up with the keys that scroll up", () => {
         expect(scrollsUp("ArrowUp", false)).toBe(true);
         expect(scrollsUp("PageUp", false)).toBe(true);

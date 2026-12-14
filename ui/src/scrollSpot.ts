@@ -171,16 +171,17 @@ export const SETTLE_MS = 500;
  * right after rows changed (`userMoved`), when the browser may move the view by itself. A hand
  * counted when it is not there costs only what was before: a turn's end can lose following.
  * One missed would keep the user at the bottom however they scrolled, so it is counted wide.
- * An ask for the latest message ends what it did before (`forgetMoves`).
+ * An ask for the latest message, or a fold opened or closed, ends what it did before
+ * (`forgetMoves`).
  */
 export interface Hand {
     /** Until when, by `performance.now()`, the last wheel, key or pointer let go counts. */
     until: number;
     /**
      * Whether the main pointer button is held down on the transcript: dragging its scrollbar or
-     * a selection, or clicking what scrolls a row into view, such as a fold opened. The cost:
-     * while it is held, as while selecting text in the transcript, a turn's end can lose
-     * following as before.
+     * a selection, or clicking what scrolls a row into view, such as a message folded again
+     * (`MessageFold`). The cost: while it is held, as while selecting text in the transcript, a
+     * turn's end can lose following as before.
      */
     held: boolean;
     /**
@@ -194,12 +195,17 @@ export interface Hand {
 
 /**
  * `hand` once the user asked for the latest message, by sending or by answering the agent, or
- * with the latest-message button: they asked to be at the bottom and follow, so what their
- * wheel, key or pointer let go did before no longer counts. Otherwise a click on Approve plan
- * would still be their hand when WebKit tells of the clamp the prompt left as it went, read as
- * a scroll up away from the bottom, and following would end. A button still held or a pointer
- * resting on a frame still counts: nothing would tell of either again while the pointer stays
- * where it is.
+ * with the latest-message button, or opened or closed a fold in the transcript: neither moves
+ * the view, so what their wheel, key or pointer let go did before no longer counts. Asking for
+ * the latest, they asked to be at the bottom and follow: otherwise a click on Approve plan would
+ * still be their hand when WebKit tells of the clamp the prompt left as it went, read as a
+ * scroll up away from the bottom, and following would end. A fold, such as a tool call's, only
+ * grows or shrinks below its line, yet WebKit moves a following view up by that line, exactly,
+ * as the fold's body is first drawn, as if the list were shorter by it for a moment; the click
+ * that opened it would make that move the user's. The cost: a wheel turned up just before a fold
+ * is opened, whose scroll is told only after, does not leave the bottom. A button still held or
+ * a pointer resting on a frame still counts: nothing would tell of either again while the
+ * pointer stays where it is.
  */
 export function forgetMoves(hand: Hand): Hand {
     return { ...hand, until: 0 };
