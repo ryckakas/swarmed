@@ -171,6 +171,7 @@ export const SETTLE_MS = 500;
  * right after rows changed (`userMoved`), when the browser may move the view by itself. A hand
  * counted when it is not there costs only what was before: a turn's end can lose following.
  * One missed would keep the user at the bottom however they scrolled, so it is counted wide.
+ * An ask for the latest message ends what it did before (`forgetMoves`).
  */
 export interface Hand {
     /** Until when, by `performance.now()`, the last wheel, key or pointer let go counts. */
@@ -189,6 +190,19 @@ export interface Hand {
      * view can lose following as before.
      */
     framed: boolean;
+}
+
+/**
+ * `hand` once the user asked for the latest message, by sending or by answering the agent, or
+ * with the latest-message button: they asked to be at the bottom and follow, so what their
+ * wheel, key or pointer let go did before no longer counts. Otherwise a click on Approve plan
+ * would still be their hand when WebKit tells of the clamp the prompt left as it went, read as
+ * a scroll up away from the bottom, and following would end. A button still held or a pointer
+ * resting on a frame still counts: nothing would tell of either again while the pointer stays
+ * where it is.
+ */
+export function forgetMoves(hand: Hand): Hand {
+    return { ...hand, until: 0 };
 }
 
 /** Whether the user's hand is on the view at `now`, by `performance.now()`. */

@@ -5,6 +5,7 @@ import {
     byHand,
     FOLLOW_DISTANCE,
     FOLLOWING,
+    forgetMoves,
     type Look,
     movedFrom,
     placeFor,
@@ -246,6 +247,56 @@ describe("the user's hand on a transcript", () => {
         // with a key that never reached the transcript or by assistive technology.
         expect(userMoved(off, changed, changed + SETTLE_MS)).toBe(true);
         expect(userMoved(off, Number.NEGATIVE_INFINITY, changed)).toBe(true);
+    });
+
+    describe("once the latest is asked for", () => {
+        // At the bottom, following, the user clicked Approve plan: the pointer was let go on the
+        // transcript at 10,000. 77 milliseconds later the prompt row left, the list was shorter
+        // for a moment and the browser held the view within it. WebKit told of that only once
+        // the list grew again, at 10,300, 104 pixels from the bottom.
+        const press = 10_000;
+        const clicked = { ...off, until: press + USER_MOVE_MS };
+        const changed = press + 77;
+        const told = press + 300;
+        const clamped = { top: 434, height: 994, view: 456 };
+        const row = { key: 20, top: 400 };
+
+        it("is told of the clamp inside the click's moment and the rows' alike", () => {
+            expect(told).toBeLessThan(clicked.until);
+            expect(told - changed).toBeLessThan(SETTLE_MS);
+        });
+
+        it("would take the clamp a prompt left for the user's scroll, without the ask", () => {
+            // The click still counts as the user's hand, so the move up ends following.
+            const user = userMoved(clicked, changed, told);
+            expect(user).toBe(true);
+            const move = { up: true, following: true, user };
+            expect(spotOf(clamped, row, move)).toEqual({ following: false, key: 20, offset: 34 });
+        });
+
+        it("forgets the click, so the clamp is the browser's and the view follows", () => {
+            // Answering the prompt asked for the latest, before WebKit told of the clamp.
+            const user = userMoved(forgetMoves(clicked), changed, told);
+            expect(user).toBe(false);
+            expect(spotOf(clamped, row, { up: true, following: true, user })).toEqual(FOLLOWING);
+        });
+
+        it("keeps a button held and a pointer resting on a frame", () => {
+            // Nothing would tell of either again while the pointer stays where it is.
+            const held = forgetMoves({ ...clicked, held: true });
+            const framed = forgetMoves({ ...clicked, framed: true });
+            expect(held).toEqual({ until: 0, held: true, framed: false });
+            expect(byHand(held, told)).toBe(true);
+            expect(byHand(framed, told)).toBe(true);
+        });
+
+        it("counts a wheel turned after it again", () => {
+            const asked = forgetMoves(clicked);
+            // The user turned the wheel up at 10,200, after the ask.
+            const wheeled = { ...asked, until: press + 200 + USER_MOVE_MS };
+            expect(userMoved(asked, changed, told)).toBe(false);
+            expect(userMoved(wheeled, changed, told)).toBe(true);
+        });
     });
 
     it("moves the view up with the keys that scroll up", () => {

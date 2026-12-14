@@ -1,6 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
     FOLLOWING,
+    forgetMoves,
     type Hand,
     movedFrom,
     placeFor,
@@ -39,7 +40,10 @@ export interface ScrollControl {
  * as it keeps `scrollTop` within a list that is shorter for a moment while the rows at its
  * bottom are swapped at a turn's end, and the view goes straight back to the bottom (`spotOf`).
  * Nor is the browser let move a following view to keep what is in view in place (`anchorFor`).
- * A message sent from the box goes to the latest too (`askLatest`).
+ * A message sent from the box goes to the latest too, and so does an answer to the agent's
+ * request (`askLatest`). That ask, like the latest-message button, ends what the user's hand
+ * did before it (`forgetMoves`): a click on Approve plan is not then a hand on the view when
+ * WebKit tells of the clamp the prompt left as it went, and the view goes back to the bottom.
  */
 export function useScrollSpot(
     scroller: RefObject<HTMLDivElement | null>,
@@ -100,7 +104,7 @@ export function useScrollSpot(
     useLayoutEffect(() => {
         if (asked !== seen.current) {
             seen.current = asked;
-            kept.current = latest(scroller.current, kept.current);
+            kept.current = latest(scroller.current, kept.current, hand.current);
             setAtEnd(true);
         }
     }, [asked, scroller]);
@@ -125,7 +129,7 @@ export function useScrollSpot(
     };
 
     const toLatest = () => {
-        kept.current = latest(scroller.current, kept.current);
+        kept.current = latest(scroller.current, kept.current, hand.current);
         setAtEnd(true);
     };
 
@@ -164,8 +168,23 @@ function placeView(
     kept.last = wanted === null ? element.scrollTop : put(element, wanted);
 }
 
-/** Goes to the bottom, to follow what arrives, and says what the hook keeps then. */
-function latest(element: HTMLElement | null, kept: Kept): Kept {
+/**
+ * What the hook moves of a scroller: where it is scrolled, how tall what it holds is, and
+ * whether the browser keeps what is in view in place. An `HTMLElement` is one.
+ */
+interface Scroller {
+    scrollTop: number;
+    readonly scrollHeight: number;
+    readonly style: { overflowAnchor: string };
+}
+
+/**
+ * Goes to the bottom, to follow what arrives, and says what the hook keeps then. The user asked
+ * for it, so what their hand did before ends (`forgetMoves`), in the very `hand` the listeners
+ * of `watchHand` write to. Exported for its test.
+ */
+export function latest(element: Scroller | null, kept: Kept, hand: Hand): Kept {
+    Object.assign(hand, forgetMoves(hand));
     if (!element) {
         return { spot: FOLLOWING, last: kept.last };
     }
@@ -281,12 +300,12 @@ function keyScrollsUp(element: HTMLElement, event: Event): boolean {
  * the view were measured shorter in a frame where the reply grew below it, would read as the
  * user leaving.
  */
-function anchorFor(element: HTMLElement, spot: ScrollSpot) {
+function anchorFor(element: Scroller, spot: ScrollSpot) {
     element.style.overflowAnchor = spot.following ? "none" : "";
 }
 
 /** Scrolls to `top`, and says where that came to, which the browser keeps within bounds. */
-function put(element: HTMLElement, top: number): number {
+function put(element: Scroller, top: number): number {
     element.scrollTop = top;
     return element.scrollTop;
 }
