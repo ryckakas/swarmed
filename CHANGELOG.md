@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.31] - 2026-12-14
+
 ### Added
 
 - **Swarmed, the game: restart at any time.** R, or the new restart button over the game, starts
@@ -1971,7 +1973,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.30...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.31...HEAD
+[0.4.31]: https://github.com/ryckakas/swarmed/compare/v0.4.30...v0.4.31
 [0.4.30]: https://github.com/ryckakas/swarmed/compare/v0.4.29...v0.4.30
 [0.4.29]: https://github.com/ryckakas/swarmed/compare/v0.4.28...v0.4.29
 [0.4.28]: https://github.com/ryckakas/swarmed/compare/v0.4.27...v0.4.28
