@@ -279,9 +279,9 @@ interface State {
     keepScroll(sessionId: number, key: string, spot: ScrollSpot): void;
     /**
      * How many times the user asked each transcript, by `scrollKey`, to go to its latest
-     * message from outside it: by sending from its session's box. Its transcript goes there
-     * when the count changes (`useScrollSpot`). In memory only, and forgotten with the
-     * session, as its draft is.
+     * message from outside it: by sending from its session's box, or by answering one of its
+     * requests (`answerRequest`). Its transcript goes there when the count changes
+     * (`useScrollSpot`). In memory only, and forgotten with the session, as its draft is.
      */
     latestAsked: Record<string, number>;
     /** Asks the transcript at `place` to go to its latest message and follow what arrives. */

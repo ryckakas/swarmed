@@ -15,6 +15,14 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Answering the agent goes to the latest message.** Approve plan, Keep planning, Allow, Deny,
+  and answering or skipping a question now bring the conversation to its bottom and follow what
+  the agent does next, even if you had scrolled up to read what it asked. That holds whether you
+  click, press ⌘↩ or ⌘⌫, or answer from the inbox. In the app, clicking Approve plan at the
+  bottom no longer stops following.
+
 ## [0.4.31] - 2026-12-14
 
 ### Added

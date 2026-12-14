@@ -1,5 +1,5 @@
 import { Fragment, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { answerRequest, type RequestAnswer } from "../actions";
 import { commandJustSent } from "../commandSent";
 import { focusIsFree, focusIsIdle } from "../focus";
 import { keyCaps } from "../hotkeys";
@@ -49,9 +49,9 @@ function useAnswering({ sessionId, requestId, questions, command }: Props) {
     const report = useStore((state) => state.report);
     const [asking, setAsking] = useState<Asking>(() => unanswered(questions));
     const [sent, setSent] = useState(false);
-    const settle = (call: Promise<void>) => {
+    const settle = (answer: RequestAnswer) => {
         setSent(true);
-        call.catch((error: unknown) => {
+        answerRequest(sessionId, requestId, answer).catch((error: unknown) => {
             setSent(false);
             report(error);
         });
@@ -59,18 +59,17 @@ function useAnswering({ sessionId, requestId, questions, command }: Props) {
     const skip = () =>
         settle(
             command === undefined
-                ? api.sessionDeny(sessionId, requestId, SKIPPED)
-                : api.sessionCommandAnswer(sessionId, requestId, null),
+                ? { kind: "deny", refusal: SKIPPED }
+                : { kind: "command", answers: null },
         );
     const send = (now: Asking) => {
         // Every question skipped one by one is the same as skipping them all.
         if (allSkipped(now)) {
             skip();
         } else if (command === undefined) {
-            settle(api.sessionAnswer(sessionId, requestId, answersOf(questions, now)));
+            settle({ kind: "answers", answers: answersOf(questions, now) });
         } else {
-            const answers = commandAnswersOf(questions, now);
-            settle(api.sessionCommandAnswer(sessionId, requestId, answers));
+            settle({ kind: "command", answers: commandAnswersOf(questions, now) });
         }
     };
     /** Takes a new state, and sends it if that answered all there was to answer. */

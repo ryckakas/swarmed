@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pressAction, sendOrQueue } from "./actions";
+import { answerRequest, pressAction, type RequestAnswer, sendOrQueue } from "./actions";
 import { api } from "./api";
 import { sampleProjects } from "./api/mock";
 import type { Action, AgentEvent } from "./api/types";
+import { scrollKey } from "./scrollSpot";
 import { filesWith, NOTHING_ATTACHED } from "./sending";
 import { useStore } from "./store";
 import { PLAN_TOOL } from "./transcript";
@@ -207,5 +208,86 @@ describe("pressing an action", () => {
         pressAction(3, watch);
         expect(started).toHaveBeenCalledExactlyOnceWith(api, 3, watch);
         expect(typed).not.toHaveBeenCalled();
+    });
+});
+
+describe("answering a request", () => {
+    const ANSWERING = [
+        "sessionAllow",
+        "sessionDeny",
+        "sessionAnswer",
+        "sessionCommandAnswer",
+    ] as const;
+    type Answering = (typeof ANSWERING)[number];
+    const place = scrollKey(3);
+    // How many times the transcript had been asked for its latest when each call went out.
+    let askedAtCall: number[];
+
+    beforeEach(() => {
+        useStore.setState({ latestAsked: {} });
+        askedAtCall = [];
+        for (const method of ANSWERING) {
+            vi.spyOn(api, method).mockImplementation(async () => {
+                askedAtCall.push(useStore.getState().latestAsked[place] ?? 0);
+            });
+        }
+    });
+
+    const kinds: { answer: RequestAnswer; method: Answering; args: unknown[] }[] = [
+        { answer: { kind: "allow" }, method: "sessionAllow", args: [3, "r1"] },
+        {
+            answer: { kind: "deny", refusal: "Not this way." },
+            method: "sessionDeny",
+            args: [3, "r1", "Not this way."],
+        },
+        {
+            answer: { kind: "answers", answers: { "Which file?": "main.rs" } },
+            method: "sessionAnswer",
+            args: [3, "r1", { "Which file?": "main.rs" }],
+        },
+        {
+            answer: { kind: "command", answers: { Model: "Opus" } },
+            method: "sessionCommandAnswer",
+            args: [3, "r1", { Model: "Opus" }],
+        },
+        {
+            answer: { kind: "command", answers: null },
+            method: "sessionCommandAnswer",
+            args: [3, "r1", null],
+        },
+    ];
+
+    it.each(kinds)("$answer.kind asks for the latest, then calls $method", async (kind) => {
+        await answerRequest(3, "r1", kind.answer);
+        expect(useStore.getState().latestAsked).toEqual({ [place]: 1 });
+        // Asked at the press, before the answer goes out.
+        expect(askedAtCall).toEqual([1]);
+        expect(api[kind.method]).toHaveBeenCalledExactlyOnceWith(...kind.args);
+        for (const other of ANSWERING.filter((method) => method !== kind.method)) {
+            expect(api[other]).not.toHaveBeenCalled();
+        }
+    });
+
+    it("asks for the latest even when the answer is refused, and passes the refusal on", async () => {
+        vi.mocked(api.sessionAllow).mockRejectedValueOnce(new Error("runs elsewhere"));
+        await expect(answerRequest(3, "r1", { kind: "allow" })).rejects.toThrow("runs elsewhere");
+        expect(useStore.getState().latestAsked[place]).toBe(1);
+    });
+
+    it("is the only way the UI answers, so every way to answer asks for the latest", () => {
+        // The UI's source, as text: every module but the tests.
+        const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./**/*.test.ts"], {
+            query: "?raw",
+            import: "default",
+            eager: true,
+        });
+        // By name, not only as a call: a method handed on uncalled would answer just the same.
+        const answers = new RegExp(`\\b(${ANSWERING.join("|")})\\b`);
+        expect(answers.test(sources["./actions.ts"] ?? "")).toBe(true);
+        const elsewhere = Object.entries(sources)
+            .filter(([path]) => path !== "./actions.ts" && !path.startsWith("./api/"))
+            .filter(([, text]) => answers.test(text))
+            .map(([path]) => path);
+        expect(elsewhere).toEqual([]);
     });
 });

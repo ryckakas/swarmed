@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import {
     addProject,
+    answerRequest,
     highlightFocusedRow,
     moveFocusedRow,
     newSession,
@@ -127,8 +128,9 @@ function answer(pending: Pending | null, allow: boolean) {
     }
     const { id, requestId, refusal } = pending;
     const { report } = useStore.getState();
-    const sent = allow ? api.sessionAllow(id, requestId) : api.sessionDeny(id, requestId, refusal);
-    sent.catch(report);
+    answerRequest(id, requestId, allow ? { kind: "allow" } : { kind: "deny", refusal }).catch(
+        report,
+    );
 }
 
 /**
