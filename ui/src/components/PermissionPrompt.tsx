@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { answerRequest } from "../actions";
 import type { Supervision } from "../api/types";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
@@ -60,10 +60,11 @@ function ToolPrompt(props: Props) {
     }, []);
     const answer = (choice: "allow" | "deny") => {
         setSent(choice);
-        const call =
-            choice === "allow"
-                ? api.sessionAllow(sessionId, requestId)
-                : api.sessionDeny(sessionId, requestId, words.refusal);
+        const call = answerRequest(
+            sessionId,
+            requestId,
+            choice === "allow" ? { kind: "allow" } : { kind: "deny", refusal: words.refusal },
+        );
         call.catch((error: unknown) => {
             setSent(null);
             report(error);

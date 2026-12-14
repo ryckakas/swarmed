@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { answerRequest } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, Session } from "../api/types";
 import { placeName } from "../chats";
@@ -298,7 +299,7 @@ function WaitingCard(props: { item: InboxItem; waiting: WaitingOn | null; onAnsw
         }
         setAllowing(true);
         setProblem(null);
-        api.sessionAllow(item.session.id, request)
+        answerRequest(item.session.id, request, { kind: "allow" })
             .then(onAnswered)
             .catch((error: unknown) => setProblem(said(error)))
             .finally(() => setAllowing(false));

@@ -17,6 +17,7 @@ import { type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
 import { draftOf, messageSent, withEdited } from "./rewind";
+import { scrollKey } from "./scrollSpot";
 import { type Attached, delivered, githubRead, NO_DRAFT, NOTHING_ATTACHED } from "./sending";
 import { standing } from "./setup";
 import { useStore } from "./store";
@@ -74,6 +75,43 @@ export async function sendOrQueue(
             useStore.getState().setPlanRevision(id, revision);
         }
         throw error;
+    }
+}
+
+/**
+ * An answer to a request a session waits on: allowed, denied with the refusal its agent is told,
+ * the agent's questions answered each by its text, or a command's questions answered, `null`
+ * putting them aside.
+ */
+export type RequestAnswer =
+    | { kind: "allow" }
+    | { kind: "deny"; refusal: string }
+    | { kind: "answers"; answers: Record<string, string> }
+    | { kind: "command"; answers: Record<string, string> | null };
+
+/**
+ * Answers request `requestId` of session `id`, and first asks its transcript for the latest
+ * message. An answer starts what the user then watches, as a message sent does: approving a
+ * plan starts the work, so the transcript goes to the bottom and follows it, wherever the user
+ * had scrolled to read the request. Asked at the press, before the call, so what the agent does
+ * next arrives in a view that follows. Every way to answer a request a session's agent waits on
+ * (a tool's or a plan's permission, the agent's or a command's questions) goes through here, so
+ * a new one gets the ask too (`actions.test.ts` holds the rest of the UI to it). A proposed
+ * change of configuration (`ConfigProposal.tsx`) is not one: the agent's call returned as it
+ * proposed, so accepting starts no work to follow. Rejects as the call does: each caller keeps
+ * its own handling.
+ */
+export function answerRequest(id: number, requestId: string, answer: RequestAnswer): Promise<void> {
+    useStore.getState().askLatest(scrollKey(id));
+    switch (answer.kind) {
+        case "allow":
+            return api.sessionAllow(id, requestId);
+        case "deny":
+            return api.sessionDeny(id, requestId, answer.refusal);
+        case "answers":
+            return api.sessionAnswer(id, requestId, answer.answers);
+        case "command":
+            return api.sessionCommandAnswer(id, requestId, answer.answers);
     }
 }
 
