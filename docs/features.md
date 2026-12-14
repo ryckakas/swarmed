@@ -97,9 +97,14 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   after a restart.
 - **Fork from any message.** The fork starts with the conversation up to there, on the same
   agent or another, so an agent that cannot resume can carry on all the same.
-- **Take in a conversation from a terminal.** One started with Claude Code or another agent in
-  a task's worktree, outside Swarmed, becomes a session that shows what was said and carries it
-  on with your next message. **Conversations from a terminal** on a repository's row lists them.
+- **Take in a conversation from a terminal.** One started outside Swarmed becomes a session that
+  shows what was said and carries it on with your next message. One with Claude Code or another
+  agent in a task's worktree is moved into that task. Claude Code's from any other folder on your
+  machine goes on as a copy, and the one in the terminal stays as it was: in a new task branched
+  where that folder is, with its uncommitted changes unless you leave them out, adding the
+  repository if Swarmed lacks it; in the task whose worktree holds the folder; or in a new chat
+  for a folder in no repository. **Conversations from a terminal** on a repository's row lists a
+  repository's, and the **From a terminal** card on the new-task screen every Claude Code one.
   See [Taking in a conversation](coding-agents.md#taking-in-a-conversation-started-outside-swarmed).
 - **Export a conversation.** **Export…** in a session's header, beside **Clone to**, saves what
   was said as a Markdown file or one HTML file that holds all it shows and runs and loads

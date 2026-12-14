@@ -542,54 +542,102 @@ it may send through `configure`, not even as a proposal.
 
 Work begun with `claude` or Codex in a terminal carries on as a session, without retelling it.
 **Conversations from a terminal**, the terminal icon that shows on a repository's row in the
-sidebar while the pointer is on it, lists the conversations started outside Swarmed in the
-worktrees of the repository's tasks, the one changed last first: each by its agent, its title or
-first message, its task, when it last changed and how many messages it holds. **Take in** makes
-one a session in the task it ran in. The session shows the whole earlier conversation (what you
-typed, marked as typed outside Swarmed, the replies, thinking, tool calls and their results),
-then a line where it was taken in, and your next message carries it on: Claude Code resumes it
-with `--resume`, any other agent with `session/resume` or `session/load`. From the command line,
-`swarmed session outside <project>` lists them and
-`swarmed session take-in <project> <agent> <id> [--task <task>]` takes one in.
+sidebar while the pointer is on it, lists the repository's conversations started outside
+Swarmed, the one changed last first: each by its agent, its title or first message, the folder it
+ran in, where it goes, when it last changed and how many messages it holds. **Take in** makes one
+a session. The **From a terminal** card on the new-task screen shows the three Claude Code
+conversations changed last, from any folder on this machine: choosing one takes it in, and
+**All** lists every one. The session shows the whole earlier conversation (what you typed, marked
+as typed outside Swarmed, the replies, thinking, tool calls and their results), then a line where
+it was taken in, and your next message carries it on. From the command line,
+`swarmed session outside [<project>]` lists them and
+`swarmed session take-in [<project>] <agent> <id> [--task <task>] [--without-changes]` takes one
+in.
+
+Where it goes follows the folder it ran in:
+
+| Where it ran | What becomes of it |
+| --- | --- |
+| A task's worktree | Moved into that task: the session holds the conversation itself, and resumes it with `--resume` (Claude Code), `session/resume` or `session/load` (any other agent). |
+| A folder inside a task's worktree | A copy, in that task. Its work is there already, so nothing is copied. |
+| Any other folder of a repository: its checkout, a folder in it, or another worktree of it, Claude Code's `.claude/worktrees/*` among them | A copy, in a new task branched from the commit the folder is on. Its base is the branch the folder was on, or the repository's base when the folder was on no branch. The folder's uncommitted changes come with it (below). |
+| A folder of a repository Swarmed does not have | The same, once Swarmed adds the repository, named after its folder, with `-2`, `-3` and so on while that name is taken. A worktree, Claude Code's or your own, adds its main repository. |
+| A folder in no repository | A copy, in a new chat. |
+
+A new task or chat is named after the conversation's title, or `from-terminal`. A repository with
+no commits yet gets the empty first commit any new task gives it.
+
+**A copy is a fork.** Claude Code carries the conversation on under a new id, and the one in the
+terminal stays as it was: it may stay open there, and you can go on with it. The copy's first
+start resumes it with `--fork-session`, and Claude Code's first answer brings the copy's own id,
+which every later start resumes; a start that ends before that forks again next time. Copies need
+Claude Code 2.1.223 or later, which resumes a conversation of another folder. The agent alone is
+told, on every start, where the conversation began, that it now works in the task's worktree or
+the chat's folder, and that the paths its earlier tool calls name are the old folder's, to be
+neither read nor changed.
 
 | Agent | What is read |
 | --- | --- |
 | Claude Code | Its transcripts, one file per conversation in `~/.claude/projects/`. Only the main chain: a branch a rewind left behind, sub-agents' side chains and Claude Code's own lines (command output, interruption markers, task notifications) are left out. |
 | Any other agent | The conversations it lists with `session/list`, where it offers that; one that does not lists none. Taken in, the earlier conversation is what the agent replays as it loads it with `session/load`: it is started for that alone, in the task's worktree, in plan mode and with no MCP servers, and stopped once it has. An agent that cannot load a conversation cannot have one taken in. |
 
+- **Uncommitted changes come along.** Into a new task, what the worktree the folder is in has not
+  committed, tracked or untracked, is copied, unstaged; what git ignores is not. **Leave out uncommitted changes**,
+  under the list, and `--without-changes` leave them out: the new worktree is then as the commit
+  has it. A conversation chosen on the **From a terminal** card takes them along. In a repository
+  with no commits yet, every file it would commit is copied. The folder the conversation ran in is
+  only read: nothing there is staged or stashed, and its files stay as they were.
+- **All or nothing.** Changes git cannot apply in the new worktree, as can happen with Git LFS
+  files or changes inside a submodule, refuse the take-in, in git's words: leave them out, or
+  commit them first. Nothing is left behind: the session, the task and its branch and the chat go
+  again, and a repository added for it is forgotten again, its folder left as it is.
+- **A page at a time, newest first.** Claude Code's conversations are listed 25 at a time, the one
+  changed last first, and only as many transcripts are read as a page needs. **Show older** lists
+  the next page, and `session outside` prints on stderr the command that does.
+- **Only Claude Code, across the machine.** Any other agent is asked only about the worktrees of a
+  repository's tasks, and its conversations there are moved, as before. The **From a terminal**
+  card and `outside` without a repository list Claude Code's alone, and taking in another agent's
+  needs the repository named.
 - **Only `~/.claude`.** Claude Code's transcripts are read from there alone, never from a folder
   `CLAUDE_CONFIG_DIR` names: Swarmed removes Claude Code's own variables from the Claude Code it
   starts, which could not resume a conversation kept elsewhere.
-- **Only the tasks' worktrees.** A conversation run in the repository's own checkout made its
-  changes outside any task, and is not listed. A chat has none. A worktree reached through a link,
-  such as a home folder or `~/swarmed` that is one, is found all the same: Claude Code records the
-  folder with its links followed, and both are looked in.
+- **Gone folders are left out.** A conversation whose folder is not there any more is neither
+  listed nor taken in: what it worked on is gone, its tool calls name files that are not there,
+  and most such folders are removed worktrees, Swarmed's own removed tasks among them, whose
+  conversations would flood the list. A worktree reached through a link, such as a home folder or
+  `~/swarmed` that is one, is found all the same: Claude Code records the folder with its links
+  followed, and both are looked in. A folder git could not read is left out too, and counted in a
+  line under the list.
 - **Held ones are left out.** A conversation a session holds or held, a closed one's included, is
-  neither listed nor taken in: one conversation goes on in one session. That holds for one taken
-  in and then taken back to before its first message here too.
+  neither listed nor taken in: one conversation goes on in one session. That holds for one copied
+  already, whose original stays held: a second copy would only repeat it, and the terminal can
+  still resume it. It holds for one taken in and then taken back to before its first message here
+  too.
 - **Swarmed's own Claude Code is not listed.** An interactive helper's conversation is its
   session's: it is started on an id Swarmed chooses. A Claude Code conversation is listed only once
   something answered in it, so the one Claude Code opened on `/vim` and the like from a session's
   terminal leaves is not. One a `/clear` in a helper starts is new to Swarmed, and is listed once
-  something answered in it.
+  something answered in it. Swarmed runs its own one-off Claude Code sessions in the system's
+  temporary folder, and conversations there are left out.
 - **Nothing is written into the agent's files**, and the transcript is not copied: the agent goes
-  on with its own record of the conversation.
-- **Driven once.** Two agents on one conversation would each go on from where they think it
-  stands. Claude Code keeps a record of each conversation it has open: while one in a terminal
-  holds it, the list says so, a take-in is refused, and so is every start of a session that took
-  one in, until you close it there. Where Swarmed cannot check whether that process still runs
-  (no `ps` that tells, and no `/proc`), it counts as open, and the refusal says Swarmed could not
-  check. Other agents keep no such record and Swarmed cannot tell, so the list and `take-in` say to
-  close it in the terminal first.
+  on with its own record of the conversation, or makes its copy itself.
+- **A move is driven once.** Two agents on one conversation would each go on from where they
+  think it stands. Claude Code keeps a record of each conversation it has open: while one in a
+  terminal holds it, the list says so, moving it in is refused, and so is every start of a session
+  that moved one in, until you close it there. Where Swarmed cannot check whether that process
+  still runs (no `ps` that tells, and no `/proc`), it counts as open, and the refusal says Swarmed
+  could not check. Other agents keep no such record and Swarmed cannot tell, so the list and
+  `take-in` say to close it in the terminal first. A copy is never refused so: it goes on under an
+  id of its own.
 - **Earlier costs are counted apart.** What the earlier turns cost is not known: they count as
   unpriced, never as free (see [What a turn costs](#what-a-turn-costs)). Claude Code and an agent
-  that says the conversation's running total carry it on across a resume, so the total it stood at
-  when taken in is where the session's costs start, and what was spent in the terminal is not
-  counted again.
+  that says the conversation's running total carry it on across a resume, and Claude Code into a
+  copy too, so the total it stood at when taken in is where the session's costs start, and what
+  was spent in the terminal is not counted again.
 
 An agent that could not list its conversations, or did not answer in time, is named under the
-list, and the others are listed all the same: any other agent is given 45 seconds, and reading
-Claude Code's transcripts a minute.
+list, and the others are listed all the same: any other agent is given 45 seconds, and reading a
+page of Claude Code's transcripts a minute.
 
 ## Taking a session back to before a message
 

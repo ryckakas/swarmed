@@ -1,6 +1,6 @@
 //! The `swarmed session` commands: run a turn in the terminal and read back history.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,8 +14,8 @@ use swarmed_core::agent::{
 };
 use swarmed_core::{
     Attached, BackgroundCount, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts,
-    Goes, OutsideSession, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
-    SessionSettings, SettingsReach, nested_sessions,
+    Goes, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent,
+    SessionOptions, SessionSettings, SettingsReach, Task, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -117,17 +117,27 @@ pub(crate) enum SessionCommand {
         into: Option<Vec<String>>,
     },
     /// List the conversations started outside Swarmed, with Claude Code or another agent in a
-    /// terminal, in the worktrees of a repository's tasks, that no session holds or held: the
-    /// one changed last first. Each line has the agent, the conversation's id, the task, when
-    /// it last changed, how many messages it shows, whether it is open in a terminal now
-    /// (`open`, `closed`, or `?` where the agent cannot tell) and its title or first message,
-    /// `-` for what the agent does not tell. An agent whose conversations could not be listed
-    /// is said aside.
-    Outside { project: String },
-    /// Take in a conversation started outside Swarmed, as `outside` lists it: a new session in
-    /// the task it ran in, showing what was said in it, whose next message resumes it. Refused
-    /// while Claude Code has it open in a terminal; another agent cannot tell, so close it
-    /// there first.
+    /// terminal, that no session holds or held, a page of them, the one changed last first:
+    /// a repository's, or without one every Claude Code conversation on this machine. Each
+    /// line has the agent, the conversation's id, where it goes if taken in, when it last
+    /// changed, how many messages it shows, whether it is open in a terminal now (`open`,
+    /// `closed`, or `?` where the agent cannot tell), the folder it ran in and its title or
+    /// first message, `-` for what the agent does not tell. Where it goes is the task whose
+    /// worktree it ran in, moved; `<task> (copy)` for a folder inside a task's worktree; `new
+    /// task in <project>`; `new task in <path>, added` for a repository Swarmed adds first; or
+    /// `new chat` for a folder in no repository. An agent whose conversations could not be
+    /// listed is said aside, and so is the command for the next page while there is one.
+    Outside(OutsideArgs),
+    /// Take in a conversation started outside Swarmed, as `outside` lists it, as a new session
+    /// showing what was said in it. It is named by its agent, by the id `swarmed agents` gives,
+    /// and the agent's own id for it, after the repository it goes into, which Claude Code's
+    /// may leave out. One of a task's worktree is moved into that task, and the
+    /// session's next message resumes it: refused while Claude Code has it open in a terminal,
+    /// and another agent cannot tell, so close it there first. Claude Code's of any other
+    /// folder is carried on as a copy, forked on the session's first start, and the one in the
+    /// terminal stays as it was: in a new task branched where that folder is, with its
+    /// uncommitted changes, in the task whose worktree holds the folder, or in a new chat for a
+    /// folder in no repository.
     TakeIn(TakeInArgs),
     /// Take a session back to before one of its messages: that message and what followed no
     /// longer count, and its agent goes on from there with the next message. With `--files`,
@@ -277,18 +287,67 @@ pub(crate) enum SessionCommand {
     Delete { id: i64 },
 }
 
+/// What `swarmed session outside` is given.
+#[derive(Debug, Args)]
+pub(crate) struct OutsideArgs {
+    /// The repository whose conversations to list; without it, every Claude Code conversation
+    /// on this machine.
+    project: Option<String>,
+    /// List those older than where an earlier page ended, `<changed_at>:<id>`, as the line said
+    /// aside after that page gives it.
+    #[arg(long, value_parser = older, value_name = "CHANGED_AT:ID")]
+    before: Option<Older>,
+}
+
 /// What `swarmed session take-in` is given.
 #[derive(Debug, Args)]
+#[command(override_usage = "swarmed session take-in [OPTIONS] [PROJECT] <AGENT> <ID>")]
 pub(crate) struct TakeInArgs {
-    project: String,
-    /// The agent it was started with, by its id from `swarmed agents`.
-    agent: String,
-    /// The agent's own id for the conversation.
-    id: String,
-    /// The task whose worktree it ran in; without it, whichever of the repository's tasks that
-    /// is.
+    /// The repository it goes into, which may be left out, then the agent it was started with
+    /// and the agent's own id for the conversation. Hidden from the list of arguments, which
+    /// would show the first of them as the one that may be left out: the usage shows them.
+    #[arg(num_args = 2..=3, required = true, hide = true, value_names = ["AGENT", "ID"])]
+    words: Vec<String>,
+    /// The task it goes into; without it, wherever the folder it ran in says.
     #[arg(long)]
     task: Option<String>,
+    /// Leave the folder's uncommitted changes out of a new task made for a copy: its worktree
+    /// is as the commit the folder is on has it.
+    #[arg(long)]
+    without_changes: bool,
+}
+
+impl TakeInArgs {
+    /// The repository, if named, the agent and the conversation's id.
+    fn named(&self) -> (Option<&str>, &str, &str) {
+        match self.words.as_slice() {
+            [project, agent, id] => (Some(project), agent, id),
+            [agent, id] => (None, agent, id),
+            // Two or three, as clap counts them.
+            _ => (None, "", ""),
+        }
+    }
+
+    /// What becomes of the folder's uncommitted changes.
+    fn changes(&self) -> Changes {
+        if self.without_changes {
+            Changes::LeftOut
+        } else {
+            Changes::Copied
+        }
+    }
+}
+
+/// Where a page of `swarmed session outside` goes on from, read from `<changed_at>:<id>`.
+fn older(text: &str) -> std::result::Result<Older, String> {
+    let wrong = || format!("`{text}` is not `<changed_at>:<id>`, as `outside` gives it");
+    let (changed_at, id) = text.split_once(':').ok_or_else(wrong)?;
+    let changed_at = changed_at.parse().map_err(|_| wrong())?;
+    if id.is_empty() {
+        return Err(wrong());
+    }
+    let id = id.to_string();
+    Ok(Older { changed_at, id })
 }
 
 /// What `swarmed session send` is given.
@@ -552,10 +611,12 @@ fn fork(
 const CLOSE_IT_FIRST: &str = "Swarmed cannot tell whether this conversation is still open in a \
                               terminal: close it there before you write to the session.";
 
-/// Prints the conversations started outside Swarmed in repository `project`'s tasks, one line
-/// each, and aside the agents that could not list theirs.
-async fn outside(core: &Core, project: &str) -> Result<()> {
-    let outside = core.outside_sessions(Some(project), None).await?;
+/// Prints a page of the conversations started outside Swarmed that `args` asks for, one line
+/// each, and aside the agents that could not list theirs and the command for the next page.
+async fn outside(core: &Core, args: &OutsideArgs) -> Result<()> {
+    let OutsideArgs { project, before } = args;
+    let page = core.outside_sessions(project.as_deref(), before.as_ref());
+    let outside = page.await?;
     let zone = TimeZone::system();
     for session in &outside.sessions {
         say(&outside_line(session, &zone));
@@ -563,12 +624,37 @@ async fn outside(core: &Core, project: &str) -> Result<()> {
     for problem in &outside.problems {
         aside(&printable(problem));
     }
+    if let Some(older) = &outside.older {
+        aside(&printable(&next_page(project.as_deref(), older)));
+    }
     Ok(())
 }
 
-/// One line for `outside`: agent, conversation, task, when it last changed as the clock in
-/// `zone` shows it, messages, whether it is open in a terminal, and its title or first message
-/// on one line, apart by tabs. What the agent does not tell is `-`, or `?` for being open.
+/// What is said aside after a page of `outside` for `project`, or every repository, that ends
+/// at `older`: the command that lists the next.
+fn next_page(project: Option<&str>, older: &Older) -> String {
+    let project = project.map_or_else(String::new, |project| format!(" {project}"));
+    let Older { changed_at, id } = older;
+    format!("older conversations: swarmed session outside{project} --before {changed_at}:{id}")
+}
+
+/// Where a conversation goes if it is taken in, as `outside` says it.
+fn goes_to(goes: &Goes) -> String {
+    match goes {
+        Goes::Task { task, .. } => task.clone(),
+        Goes::InTask { task, .. } => format!("{task} (copy)"),
+        Goes::NewTask { project } => format!("new task in {project}"),
+        Goes::NewRepository { repository } => {
+            format!("new task in {}, added", repository.display())
+        }
+        Goes::Chat => "new chat".to_string(),
+    }
+}
+
+/// One line for `outside`: agent, conversation, where it goes, when it last changed as the
+/// clock in `zone` shows it, messages, whether it is open in a terminal, the folder it ran in,
+/// and its title or first message on one line, apart by tabs. What the agent does not tell is
+/// `-`, or `?` for being open.
 fn outside_line(session: &OutsideSession, zone: &TimeZone) -> String {
     let unknown = || "-".to_string();
     let changed = session
@@ -585,14 +671,11 @@ fn outside_line(session: &OutsideSession, zone: &TimeZone) -> String {
         .as_deref()
         .or(session.first_message.as_deref());
     let about = about.map_or_else(unknown, one_line);
-    let task = match &session.goes {
-        Goes::Task { task, .. } | Goes::InTask { task, .. } => task.as_str(),
-        Goes::NewTask { .. } | Goes::NewRepository { .. } => "new task",
-        Goes::Chat => "new chat",
-    };
+    let goes = goes_to(&session.goes);
     let OutsideSession { agent, id, .. } = session;
+    let folder = session.folder.display();
     printable(&format!(
-        "{agent}\t{id}\t{task}\t{changed}\t{messages}\t{open}\t{about}"
+        "{agent}\t{id}\t{goes}\t{changed}\t{messages}\t{open}\t{folder}\t{about}"
     ))
 }
 
@@ -602,17 +685,14 @@ fn one_line(text: &str) -> String {
 }
 
 /// Takes in the conversation `args` names, started outside Swarmed, and prints the new
-/// session as `fork` does; for an agent other than Claude Code, says aside to close it in the
-/// terminal first. A task made for it is set up before this ends, which would end its setup.
+/// session as `fork` does. Says aside where a copy went and that the conversation in the
+/// terminal stays as it was; for an agent other than Claude Code, to close it in the terminal
+/// first. A task made for it is set up before this ends, which would end its setup.
 async fn take_in(core: &Arc<Core>, args: &TakeInArgs) -> Result<()> {
-    let TakeInArgs {
-        project,
-        agent,
-        id,
-        task,
-    } = args;
-    let taken =
-        core.session_take_in_setting_up(Some(project), agent, id, task.as_deref(), Changes::Copied);
+    let (project, agent, id) = args.named();
+    let known = repository_names(core)?;
+    let task = args.task.as_deref();
+    let taken = core.session_take_in_setting_up(project, agent, id, task, args.changes());
     let (session, going) = taken.await?;
     say(&printable(&format!(
         "session {}\t{}",
@@ -621,8 +701,62 @@ async fn take_in(core: &Arc<Core>, args: &TakeInArgs) -> Result<()> {
     if agent != CLAUDE {
         aside(CLOSE_IT_FIRST);
     }
+    // The session is there: what cannot be read of where it went is not said, not an error.
+    for line in copied_to(core, &session, &known).unwrap_or_default() {
+        aside(&printable(&line));
+    }
     going.finished().await?;
     Ok(())
+}
+
+/// The names of the repositories Swarmed has.
+fn repository_names(core: &Core) -> Result<HashSet<String>> {
+    let projects = core.projects()?.into_iter();
+    Ok(projects.map(|project| project.name).collect())
+}
+
+/// What is said aside of `session`, just taken in, if it took its conversation in as a copy:
+/// where it came from and where it went, that the one in the terminal stays as it was, and
+/// the repository added for it, which `known`, the repositories before, did not hold.
+fn copied_to(core: &Core, session: &Session, known: &HashSet<String>) -> Result<Vec<String>> {
+    let events = core.session_events(session.id)?;
+    let taken_in = events.iter().rev().find_map(|event| match event {
+        AgentEvent::TakenIn { from, .. } => Some(from.as_deref()),
+        _ => None,
+    });
+    let (Some(Some(from)), Some((project, task))) = (taken_in, place_of(core, session.task_id)?)
+    else {
+        return Ok(Vec::new());
+    };
+    let into = if project.chats {
+        format!("the new chat {}", task.name)
+    } else {
+        format!("the task {} of {}", task.name, project.name)
+    };
+    let mut said = vec![format!(
+        "a copy of the conversation in {}, in {into}: the one in the terminal stays as it was, \
+         and this session carries it on under an id of its own from its first start",
+        from.display()
+    )];
+    if !project.chats && !known.contains(&project.name) {
+        said.push(format!(
+            "the repository {} was added as {}",
+            project.repo_path.display(),
+            project.name
+        ));
+    }
+    Ok(said)
+}
+
+/// The repository, or the chats' home, and the task whose id is `task_id`, if there is one.
+fn place_of(core: &Core, task_id: i64) -> Result<Option<(Project, Task)>> {
+    for project in core.projects()? {
+        let tasks = core.tasks(&project.name, true)?;
+        if let Some(task) = tasks.into_iter().find(|task| task.id == task_id) {
+            return Ok(Some((project, task)));
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result<()> {
@@ -666,7 +800,7 @@ pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result
             agent,
             into,
         } => fork(core, id, (from, agent.as_deref()), into.as_deref()),
-        SessionCommand::Outside { project } => outside(core, &project).await,
+        SessionCommand::Outside(args) => outside(core, &args).await,
         SessionCommand::TakeIn(args) => take_in(core, &args).await,
         SessionCommand::Show { id } => show(core, id),
         SessionCommand::Export(args) => export(core, &args),
@@ -1635,28 +1769,71 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_is_taken_in_by_its_agent_and_id_and_its_task_may_be_named() {
-        let named = parsed(&["take-in", "demo", "codex", "sess-1", "--task", "one"]);
-        let Some(SessionCommand::TakeIn(args)) = named else {
-            panic!("not a take-in: {named:?}");
+    fn a_conversation_is_taken_in_by_its_agent_and_id_its_repository_and_task_may_be_named() {
+        let take_in = |words: &[&str]| match parsed(words) {
+            Some(SessionCommand::TakeIn(args)) => args,
+            other => panic!("not a take-in: {other:?}"),
         };
+        let named = take_in(&["take-in", "demo", "codex", "sess-1", "--task", "one"]);
+        assert_eq!(named.named(), (Some("demo"), "codex", "sess-1"));
+        assert_eq!(named.task.as_deref(), Some("one"));
+        assert_eq!(named.changes(), Changes::Copied);
+        // Without the repository: wherever the folder it ran in says.
+        let anywhere = take_in(&["take-in", "claude", "8b4d"]);
+        assert_eq!(anywhere.named(), (None, "claude", "8b4d"));
+        assert!(anywhere.task.is_none());
+        let bare = take_in(&["take-in", "claude", "8b4d", "--without-changes"]);
+        assert_eq!(bare.changes(), Changes::LeftOut);
+        let both = take_in(&["take-in", "--without-changes", "demo", "claude", "8b4d"]);
         assert_eq!(
-            (args.project.as_str(), args.agent.as_str(), args.id.as_str()),
-            ("demo", "codex", "sess-1")
+            (both.named(), both.changes()),
+            ((Some("demo"), "claude", "8b4d"), Changes::LeftOut)
         );
-        assert_eq!(args.task.as_deref(), Some("one"));
-        let unnamed = parsed(&["take-in", "demo", "claude", "8b4d"]);
-        assert!(
-            matches!(&unnamed, Some(SessionCommand::TakeIn(args)) if args.task.is_none()),
-            "{unnamed:?}"
+        // The agent and the conversation's id are needed, and nothing more.
+        assert!(parsed(&["take-in", "claude"]).is_none());
+        assert!(parsed(&["take-in", "demo", "claude", "8b4d", "more"]).is_none());
+    }
+
+    #[test]
+    fn conversations_are_listed_for_a_repository_or_everywhere_and_from_where_a_page_ended() {
+        let outside = |words: &[&str]| match parsed(words) {
+            Some(SessionCommand::Outside(args)) => args,
+            other => panic!("not outside: {other:?}"),
+        };
+        let repository = outside(&["outside", "demo"]);
+        assert_eq!(repository.project.as_deref(), Some("demo"));
+        assert_eq!(repository.before, None);
+        let everywhere = outside(&["outside"]);
+        assert_eq!(everywhere.project, None);
+        let id = "8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071";
+        let before = format!("1800000000:{id}");
+        let older = outside(&["outside", "--before", &before]);
+        let ended = Older {
+            changed_at: 1_800_000_000,
+            id: id.into(),
+        };
+        assert_eq!(older.before.as_ref(), Some(&ended));
+        // What `outside` says aside for the next page is what `--before` reads.
+        let next = next_page(Some("demo"), &ended);
+        assert_eq!(
+            next,
+            format!("older conversations: swarmed session outside demo --before {before}")
         );
-        // The conversation's id is needed.
-        assert!(parsed(&["take-in", "demo", "claude"]).is_none());
-        let listed = parsed(&["outside", "demo"]);
-        assert!(
-            matches!(&listed, Some(SessionCommand::Outside { project }) if project == "demo"),
-            "{listed:?}"
+        let words: Vec<&str> = next
+            .split_once("swarmed session ")
+            .map_or(vec![], |(_, command)| command.split(' ').collect());
+        let again = outside(&words);
+        assert_eq!(
+            (again.project.as_deref(), again.before.as_ref()),
+            (Some("demo"), Some(&ended))
         );
+        assert_eq!(
+            next_page(None, &ended),
+            format!("older conversations: swarmed session outside --before {before}")
+        );
+        for wrong in ["1800000000", "soon:8b4d", "1800000000:", ""] {
+            assert!(parsed(&["outside", "--before", wrong]).is_none(), "{wrong}");
+        }
     }
 
     #[test]
@@ -1678,7 +1855,7 @@ mod tests {
         };
         assert_eq!(
             outside_line(&claude, &utc),
-            "claude\t8b4d\tone\tFri 15 Jan 08:00\t4\tclosed\tWrite the release notes]0;x"
+            "claude\t8b4d\tone\tFri 15 Jan 08:00\t4\tclosed\t/w/one\tWrite the release notes]0;x"
         );
         let codex = OutsideSession {
             agent: "codex".into(),
@@ -1696,7 +1873,7 @@ mod tests {
         };
         assert_eq!(
             outside_line(&codex, &utc),
-            "codex\tsess-1\ttwo\t-\t-\t?\tPort the parser"
+            "codex\tsess-1\ttwo\t-\t-\t?\t/w/two\tPort the parser"
         );
         let open = OutsideSession {
             title: None,
@@ -1706,11 +1883,63 @@ mod tests {
         };
         assert_eq!(
             outside_line(&open, &utc),
-            "codex\tsess-1\ttwo\t-\t-\topen\t-"
+            "codex\tsess-1\ttwo\t-\t-\topen\t/w/two\t-"
         );
         let long = one_line(&"word ".repeat(100));
         assert_eq!(long.chars().count(), SUMMARY_CHARS);
         assert!(long.ends_with('…'), "{long}");
+    }
+
+    #[test]
+    fn where_a_conversation_from_outside_goes_is_its_task_a_copy_or_what_is_made_for_it() {
+        let utc = TimeZone::UTC;
+        let line = |folder: &str, goes: Goes| {
+            let session = OutsideSession {
+                agent: "claude".into(),
+                id: "8b4d".into(),
+                folder: folder.into(),
+                goes,
+                title: Some("Fix the login form".into()),
+                first_message: None,
+                changed_at: None,
+                messages: Some(2),
+                open_elsewhere: Some(true),
+            };
+            outside_line(&session, &utc)
+        };
+        let (project, task) = (String::from("shop"), String::from("fix-login"));
+        let moved = Goes::Task {
+            project: project.clone(),
+            task: task.clone(),
+        };
+        assert_eq!(
+            line("/w/fix-login", moved),
+            "claude\t8b4d\tfix-login\t-\t2\topen\t/w/fix-login\tFix the login form"
+        );
+        let in_task = Goes::InTask {
+            project: project.clone(),
+            task,
+        };
+        assert_eq!(
+            line("/w/fix-login/web", in_task),
+            "claude\t8b4d\tfix-login (copy)\t-\t2\topen\t/w/fix-login/web\tFix the login form"
+        );
+        assert_eq!(
+            line("/code/shop", Goes::NewTask { project }),
+            "claude\t8b4d\tnew task in shop\t-\t2\topen\t/code/shop\tFix the login form"
+        );
+        let added = Goes::NewRepository {
+            repository: "/code/blog".into(),
+        };
+        assert_eq!(
+            line("/code/blog/.claude/worktrees/x", added),
+            "claude\t8b4d\tnew task in /code/blog, added\t-\t2\topen\t/code/blog/.claude/worktrees/x\t\
+             Fix the login form"
+        );
+        assert_eq!(
+            line("/home/someone/notes", Goes::Chat),
+            "claude\t8b4d\tnew chat\t-\t2\topen\t/home/someone/notes\tFix the login form"
+        );
     }
 
     #[test]

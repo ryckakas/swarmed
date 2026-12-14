@@ -18,11 +18,17 @@ notice adds its line under Unreleased.
 ### Added
 
 - **Take in a conversation started in a terminal.** **Conversations from a terminal**, a button
-  on a repository's row, lists the conversations you began with Claude Code or another agent in
-  its tasks' worktrees, and takes the one you pick in as a session: it shows the whole earlier
-  conversation and carries it on with your next message. Nothing is written into the agent's
-  files, and a Claude Code conversation still open in a terminal is refused until you close it
-  there. `swarmed session outside` lists them and `swarmed session take-in` takes one in.
+  on a repository's row, lists the conversations you began in that repository with Claude Code or
+  another agent, and the **From a terminal** card on the new-task screen every Claude Code
+  conversation on your machine. The one you pick becomes a session that shows the whole earlier
+  conversation and carries it on with your next message. One from a task's worktree is moved into
+  that task, and a Claude Code one still open in a terminal is refused until you close it there.
+  Claude Code's from any other folder goes on as a copy, and the one in the terminal stays as it
+  was: in a new task branched where that folder is, with its uncommitted changes unless you leave
+  them out, adding the repository if Swarmed lacks it; in the task whose worktree holds that
+  folder; or in a new chat for a folder in no repository. Copies need Claude Code 2.1.223 or
+  later. Nothing is written into the agent's files. `swarmed session outside` lists them and
+  `swarmed session take-in` takes one in.
 
 ### Fixed
 

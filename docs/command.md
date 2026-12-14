@@ -161,20 +161,33 @@ swarmed task new shop monads                          # when it turns into work
 swarmed session fork 14 --into shop monads            # the whole conversation, in that task
 ```
 
-Work begun in a terminal carries on as a session. `session outside` lists the conversations
-started outside Swarmed in a repository's task worktrees that no session holds, the one changed
-last first, a line each: the agent, its id for the conversation, the task, when it last changed,
-how many messages it shows, whether it is open in a terminal now (`open`, `closed`, or `?` where
-the agent cannot tell) and its title or first message, with `-` for what the agent does not
-tell. An agent that could not list its conversations is said on stderr. `session take-in` takes
-one in as a session of the task it ran in, and prints its id and title as `session fork` does;
-for an agent other than Claude Code it says on stderr to close the conversation in the terminal
-first, since Swarmed cannot tell. See
-[Taking in a conversation](coding-agents.md#taking-in-a-conversation-started-outside-swarmed).
+Work begun in a terminal carries on as a session. `session outside [<project>]` lists the
+conversations started outside Swarmed that no session holds, 25 of Claude Code's to a page, the
+one changed last first: a repository's, or without one every Claude Code conversation on this
+machine. A line each: the agent, its id for the conversation, where it goes if taken in, when it
+last changed, how many messages it shows, whether it is open in a terminal now (`open`, `closed`,
+or `?` where the agent cannot tell), the folder it ran in and its title or first message, with `-`
+for what the agent does not tell. Where it goes is the task whose worktree it ran in, which it is
+moved into; `<task> (copy)` for a folder inside a task's worktree; `new task in <project>` for any
+other folder of a repository; `new task in <path>, added` for a repository Swarmed does not have
+yet, which is added first; or `new chat` for a folder in no repository. An agent that could not
+list its conversations is said on stderr, as are conversations whose folders git could not read,
+and the command that lists the next page, with `--before`, while there is one.
+
+`session take-in [<project>] <agent> <id>` takes one in, and prints its id and title as `session
+fork` does. The repository may be left out for Claude Code; `--task` names the task it goes into.
+For an agent other than Claude Code it says on stderr to close the conversation in the terminal
+first, since Swarmed cannot tell. A copy is said on stderr too: where it came from and went, that
+the conversation in the terminal stays as it was, and a repository added for it. A new task made
+for a copy takes the folder's uncommitted changes along, and `--without-changes` leaves them out.
+See [Taking in a conversation](coding-agents.md#taking-in-a-conversation-started-outside-swarmed).
 
 ```sh
-swarmed session outside shop                          # conversations from a terminal in its tasks
+swarmed session outside shop                          # conversations from a terminal, for shop
+swarmed session outside                               # every Claude Code conversation here
+swarmed session outside --before 1797328800:5c1e0a9d-2b3f-4c8e-9d7a-6f5e4d3c2b1a   # the next page
 swarmed session take-in shop claude 8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071   # one as a session
+swarmed session take-in claude 5c1e0a9d-2b3f-4c8e-9d7a-6f5e4d3c2b1a --without-changes   # a copy, no changes
 swarmed session take-in shop codex 019a2b7c --task fix-login   # naming the task it ran in
 ```
 
