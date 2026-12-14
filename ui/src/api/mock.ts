@@ -65,8 +65,8 @@ import {
 import { mockCheck } from "./mockScreenshot";
 import {
     MockSecrets,
-    NO_REPOSITORY,
     SECRET_ASKED,
+    SECRET_IN_A_CHAT,
     secretProposed,
     secretsApi,
     secretTitle,
@@ -3998,7 +3998,7 @@ class MockAgent {
             };
             this.later(id, proposed, "working", 3);
         }
-        const content = chat ? NO_REPOSITORY : secretProposed(name);
+        const content = chat ? SECRET_IN_A_CHAT : secretProposed(name);
         const result: AgentEvent = {
             type: "tool_result",
             tool_use_id: call,
@@ -4680,7 +4680,9 @@ class MockAgent {
     answerProposal(requestId: string, accepted: boolean) {
         const { id, proposed } = this.openProposal(requestId);
         if (accepted && proposed.secret !== undefined) {
-            throw new Error("a secret is kept only with the value the user types");
+            throw new Error(
+                "a secret is kept only with the value the user types into the proposal",
+            );
         }
         this.publish(id, { type: "config_answered", request_id: requestId, accepted }, null);
         if (accepted) {
@@ -4693,7 +4695,7 @@ class MockAgent {
         const { id, proposed } = this.openProposal(requestId);
         const place = placeOf(this.projects, id);
         if (proposed.secret === undefined || place === null) {
-            throw new Error("that proposal asks for no secret");
+            throw new Error("that proposal asks for no secret: accept or decline it");
         }
         this.secrets.set(place.project, proposed.secret, value);
         const answered: AgentEvent = {

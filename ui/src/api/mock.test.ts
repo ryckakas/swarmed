@@ -9,6 +9,7 @@ import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
+import { SECRET_IN_A_CHAT } from "./mockSecrets";
 import type { BrowserEvent, Changes, Older, OutsideSession, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
@@ -1825,15 +1826,33 @@ describe("the mock's repository secrets", () => {
         expect(await api.projectSecrets("storefront")).toEqual([]);
     });
 
-    it("replaces and removes a repository's secret, and refuses a chat", async () => {
+    it("replaces and removes a repository's secret by its trimmed name, as the core does", async () => {
         const api = createMockApi();
-        await api.setProjectSecret("storefront", "STAGING_TOKEN", "made-up-one");
+        await api.setProjectSecret("storefront", " STAGING_TOKEN ", "made-up-one");
         await api.setProjectSecret("storefront", "STAGING_TOKEN", "made-up-two");
         expect(await api.projectSecrets("storefront")).toEqual(["STAGING_TOKEN"]);
-        await expect(api.setProjectSecret("storefront", "SWARMED_X", "v")).rejects.toThrow();
-        await api.deleteProjectSecret("storefront", "STAGING_TOKEN");
+        await api.deleteProjectSecret("storefront", "STAGING_TOKEN ");
         expect(await api.projectSecrets("storefront")).toEqual([]);
-        await expect(api.projectSecrets(CHATS)).rejects.toThrow("a chat has no repository");
+        // Removing one that is not there is no error.
+        await api.deleteProjectSecret("storefront", "STAGING_TOKEN");
+    });
+
+    it("refuses what the core refuses, in its words", async () => {
+        const api = createMockApi();
+        const set = (project: string, name: string, value = "made-up") =>
+            api.setProjectSecret(project, name, value);
+        await expect(set("storefront", "swarmed_x")).rejects.toThrow(
+            "`swarmed_x` is Swarmed's own: a secret's name cannot start with SWARMED_",
+        );
+        await expect(set("storefront", "9KEY")).rejects.toThrow(
+            "`9KEY` cannot be the name of a variable: use letters, digits and underscores",
+        );
+        await expect(set("storefront", "KEY", "  ")).rejects.toThrow("a secret cannot be empty");
+        await expect(set("nowhere", "KEY")).rejects.toThrow("project `nowhere` not found");
+        await expect(set(CHATS, "KEY")).rejects.toThrow("a chat has no repository");
+        // The chats have none to list or remove.
+        expect(await api.projectSecrets(CHATS)).toEqual([]);
+        await api.deleteProjectSecret(CHATS, "KEY");
     });
 
     it("refuses to ask for a secret in a chat", async () => {
@@ -1844,7 +1863,11 @@ describe("the mock's repository secrets", () => {
         expect(await secretAsked(api, 6)).toBeUndefined();
         const events = await api.sessionEvents(6);
         expect(events).toContainEqual(
-            expect.objectContaining({ type: "tool_result", is_error: true }),
+            expect.objectContaining({
+                type: "tool_result",
+                content: SECRET_IN_A_CHAT,
+                is_error: true,
+            }),
         );
     });
 });

@@ -82,7 +82,8 @@ function KeyRow({ info, onChange }: { info: ApiKeyInfo; onChange(): void }) {
 /**
  * The secrets of one repository at a time, by name: what an agent asked for and the user typed
  * into its card, or what was set with `swarmed key set NAME --project REPO`. Each reaches every
- * agent of the repository's tasks as a variable of its name, from the agent's next start.
+ * agent of the repository's tasks as a variable of its name, from the agent's next start. Read
+ * again whenever they change (`secretsChanged`): here, or by a secret kept in a card.
  */
 function RepositorySecrets() {
     const projects = useStore((state) => state.projects);
@@ -96,9 +97,10 @@ function RepositorySecrets() {
     // own are read, and a list read again stays on screen until the new one comes.
     const [listed, setListed] = useState<{ project: string; names: string[] } | null>(null);
     const names = listed !== null && listed.project === project ? listed.names : null;
-    const [reads, setReads] = useState(0);
+    const changed = useStore((state) => state.secretsChanged);
+    const noteChanged = useStore((state) => state.noteSecretsChanged);
 
-    // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` asks for them again
+    // biome-ignore lint/correctness/useExhaustiveDependencies: `changed` asks for them again
     useEffect(() => {
         if (project === null) {
             return;
@@ -110,7 +112,7 @@ function RepositorySecrets() {
         return () => {
             current = false;
         };
-    }, [project, reads]);
+    }, [project, changed]);
 
     return (
         <section className="settings-group" aria-label="Repository secrets">
@@ -136,11 +138,7 @@ function RepositorySecrets() {
                             ])}
                         />
                     </div>
-                    <SecretList
-                        project={project}
-                        names={names}
-                        onChange={() => setReads((count) => count + 1)}
-                    />
+                    <SecretList project={project} names={names} onChange={noteChanged} />
                 </>
             )}
         </section>

@@ -1,9 +1,10 @@
 // The repositories' secrets of the sample, as the core keeps them (`secrets.rs`): each
 // repository's names, in memory. The core hands a value to the keychain and never reads it back,
-// so the sample keeps none: only that one was given. An empty value is refused, and so is a name
-// that is no variable name or starts with `SWARMED_`, as the core refuses them; a chat has no
-// repository, so none are kept for it. The scripted agent asks for one with `secret`
-// (`SECRET_ASKED`), and the user's Keep stores it here.
+// so the sample keeps none: only that one was given. As the core does, keeping one trims the
+// name and the value, and refuses an empty value, a name no variable can have, a name starting
+// with `SWARMED_` in any case, and a chat; listing a chat's gives none, and removing one that is
+// not there is no error. The scripted agent asks for one with `secret` (`SECRET_ASKED`), and the
+// user's Keep stores it here.
 
 import type { Api } from "./client";
 import type { Project } from "./types";
@@ -14,12 +15,30 @@ export const SECRET_ASKED = {
     why: "The checkout tests call Stripe in test mode, and need its test key to run.",
 };
 
-/** The core's words for a chat, which has no repository (`Error::NoRepository`). */
-export const NO_REPOSITORY = "a chat has no repository: start a task in a repository for that";
+/** What `configure` answers a call about a secret from a chat (`IN_A_CHAT` in the core). */
+export const SECRET_IN_A_CHAT =
+    "a secret belongs to a repository, and a chat has none: ask from a session of a repository's task";
+
+/** The core's `PROPOSED`, which every proposal's answer to the agent starts with. */
+const PROPOSED =
+    "Proposed to the user. It is NOT in effect: Swarmed shows it in this conversation, and it is made only if they accept it there. Say that it waits for their approval; do not say it is done.";
 
 /** Whether `name` can be a variable's name, as the core's `is_variable_name` has it. */
 function isVariableName(name: string): boolean {
     return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+}
+
+/** `name` if it can be a secret's, refused in the core's words (`secret_name_checked`). */
+function secretNameChecked(name: string): string {
+    if (!isVariableName(name)) {
+        throw new Error(
+            `\`${name}\` cannot be the name of a variable: use letters, digits and underscores`,
+        );
+    }
+    if (name.slice(0, "SWARMED_".length).toUpperCase() === "SWARMED_") {
+        throw new Error(`\`${name}\` is Swarmed's own: a secret's name cannot start with SWARMED_`);
+    }
+    return name;
 }
 
 /** The repositories' secrets of the sample, by name only. */
@@ -28,9 +47,9 @@ export class MockSecrets {
 
     constructor(private readonly projects: () => Project[]) {}
 
-    /** The names of a repository's secrets, in order. */
+    /** The names of a repository's secrets, in order: none for the chats. */
     names(project: string): string[] {
-        this.repository(project);
+        this.project(project);
         return [...(this.kept.get(project) ?? [])].sort();
     }
 
@@ -41,34 +60,30 @@ export class MockSecrets {
 
     /** Keeps a secret, or a new value for one; the value itself goes nowhere in the sample. */
     set(project: string, name: string, value: string) {
-        this.repository(project);
-        if (!isVariableName(name) || name.startsWith("SWARMED_")) {
-            throw new Error(
-                "a secret's name is a variable name of letters, digits and _, not starting with SWARMED_",
-            );
+        if (this.project(project).chats) {
+            throw new Error("a chat has no repository: start a task in a repository for that");
         }
+        const checked = secretNameChecked(name.trim());
         if (value.trim() === "") {
-            throw new Error("a secret's value cannot be empty");
+            throw new Error("a secret cannot be empty");
         }
         const names = this.kept.get(project) ?? new Set<string>();
-        names.add(name);
+        names.add(checked);
         this.kept.set(project, names);
     }
 
     /** Removes a secret; one that is not there is no error. */
     delete(project: string, name: string) {
-        this.repository(project);
-        this.kept.get(project)?.delete(name);
+        this.project(project);
+        this.kept.get(project)?.delete(name.trim());
     }
 
-    private repository(project: string) {
-        const found = this.projects().find((one) => one.name === project);
+    private project(name: string): Project {
+        const found = this.projects().find((one) => one.name === name);
         if (!found) {
-            throw new Error(`no repository is named \`${project}\``);
+            throw new Error(`project \`${name}\` not found`);
         }
-        if (found.chats) {
-            throw new Error(NO_REPOSITORY);
-        }
+        return found;
     }
 }
 
@@ -90,12 +105,7 @@ export function secretTitle(secrets: MockSecrets, project: string, name: string)
         : `Keep the secret \`${name}\` for ${project}?`;
 }
 
-/** What `configure` answers the agent for a save, as the core words it. */
+/** What `configure` answers the agent for a save, as the core words it (`propose_secret_save`). */
 export function secretProposed(name: string): string {
-    return [
-        "Proposed to the user. It is NOT in effect: Swarmed shows it in this conversation, and it",
-        "is made only if they accept it there. Say that it waits for their approval; do not say it",
-        `is done. Once kept, the value is in $${name} for this repository's agents from their next`,
-        "start; yours is started again before your next turn. Never print it.",
-    ].join(" ");
+    return `${PROPOSED} The user types its value into the proposal; you never see it. Once they keep it, it is in \`$${name}\` for the agents of this repository's tasks from their next start, and you are started again before your next turn. Never print it or write it into a file.`;
 }
