@@ -435,6 +435,10 @@ impl Core {
     /// It also settles what the one that went left busy, as arriving first would have: that
     /// one, opened again, finds the house kept and settles nothing, and its sessions would
     /// count as working for good. The sessions this process runs are passed over.
+    ///
+    /// Taking it is published as [`AgentEvent::TreeChanged`], whether anything was settled or
+    /// not, as settling publishes it: what only the house shows, such as the menu bar's icon
+    /// (`inbox.rs`), shows here from then on, at once.
     fn house_if_free(&self) {
         if !self.live.shows_notices.load(Ordering::Relaxed) || lock(&self.house).is_some() {
             return;
@@ -444,7 +448,9 @@ impl Core {
             return;
         }
         self.finish_removals();
-        if self.sessions_settle().is_ok_and(|settled| settled > 0) {
+        // Settling tells front ends to read the tree again. One that could not be settled now is
+        // left as it is, as arriving would leave it, and taking the house is told all the same.
+        if self.sessions_settle().is_err() {
             self.live.publish_apart(AgentEvent::TreeChanged);
         }
     }

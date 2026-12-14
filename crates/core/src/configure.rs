@@ -4,7 +4,8 @@
 //! it done. What an agent can reach this way comes in three kinds.
 //!
 //! - **Done at once**: prompts, actions that send a prompt, what the status line shows, and
-//!   the app's appearance. The worst a mistake does there is undone in a moment.
+//!   the app's appearance, the menu bar's icon among it (`menu_bar_icon`), which only shows
+//!   elsewhere what the window shows. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
 //!   line's script, hiding tool calls, and adding or removing a schedule or a watch (listing
 //!   them is done at once). These outlive the session: a rule is given to every agent from
@@ -548,6 +549,11 @@ impl Core {
         if let Some(lines) = asked.choice("turn_end_lines")? {
             settings.turn_end_lines = lines;
         }
+        // Done at once too: the menu bar's icon only shows elsewhere what the window shows, and
+        // is taken away as quickly.
+        if let Some(icon) = asked.choice("menu_bar_icon")? {
+            settings.menu_bar_icon = icon;
+        }
         // Done at once too: it changes only how formulas in replies are drawn, never what an
         // agent is told or what the user sees of its work.
         if let Some(math) = asked.choice::<MathShown>("math")? {
@@ -1027,10 +1033,12 @@ fn appearance_of(settings: &Settings) -> String {
          see kind layout); \
          text_size {} (80 to 150); tool_calls {tool_calls} (all, folded, hidden); \
          turn_end_lines {} (true or false: a line where each turn ends); \
+         menu_bar_icon {} (true or false: what waits and what runs, with session titles, listed \
+         in the menu bar on macOS); \
          limit_warnings {warnings} (which levels the usage notice at the top of the window says; \
          frequent: from 50% used; rare: from 90% used; none: only requests stopped); \
          math {math} (which formulas in replies are drawn as math; off; standard: $$…$$, \\(…\\), \
          \\[…\\] and fenced math blocks; with_single_dollars: $…$ too)",
-        settings.text_scale, settings.turn_end_lines
+        settings.text_scale, settings.turn_end_lines, settings.menu_bar_icon
     )
 }

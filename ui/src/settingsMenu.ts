@@ -149,6 +149,11 @@ function lookEntries(words: Words): SettingEntry[] {
         { tab: "appearance", label: "Icons and words", hint: "style, swarm, eggs, plain words" },
         { tab: "appearance", label: "Text size", hint: "font size, larger, smaller" },
         { tab: "appearance", label: "Layout", hint: "classic, senior, custom, spacing, JSON" },
+        {
+            tab: "appearance",
+            label: "Menu bar icon",
+            hint: "tray, status bar, what waits, what runs, count, macOS",
+        },
         { tab: "appearance", label: "Your stylesheet", hint: "style.css, CSS of your own" },
         { tab: "status", label: "Status line", hint: "the line under the message box, pieces" },
         { tab: "status", label: "Custom script", hint: "a script decides the status line" },

@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::agent::Auth;
+use crate::agent::{AgentEvent, Auth};
 use crate::chats::CHATS;
 use crate::config::ProjectConfig;
 use crate::environments::EnvironmentChoice;
@@ -478,8 +478,9 @@ impl Core {
 
     /// Removes a task: stops its agents, its setup if that is under way, its stack and its
     /// browser, runs `teardown`, ends whatever still runs in the worktree, takes the worktree
-    /// away and archives the record. The browser's profile goes once the task is gone. A
-    /// setup stopped so ends as [`Error::SetupStopped`], not failed.
+    /// away and archives the record, which has every front end read the tree again. The
+    /// browser's profile goes once the task is gone. A setup stopped so ends as
+    /// [`Error::SetupStopped`], not failed.
     ///
     /// Without `force` this refuses when the worktree holds work that would be lost: changes
     /// not committed, commits not pushed, or a worktree git no longer knows, whose work cannot
@@ -524,7 +525,7 @@ impl Core {
             // The directory was deleted by hand; make git forget it too.
             git::worktree_prune(repo).await.ok();
         }
-        self.store().task_archive(task.id)?;
+        self.task_archived(task.id)?;
         // At once: what follows may fail, and no key follows an archived task.
         self.schedules_forgotten(task.id)?;
         self.watches_forgotten(task.id)?;
@@ -540,6 +541,15 @@ impl Core {
             notes.extend(self.delete_branch_of(&project, repo, &task).await);
         }
         Ok(notes)
+    }
+
+    /// Archives task `id`'s record and has every front end read the tree again: its sessions
+    /// are in no list from then on, the menu bar's among them (`inbox.rs`). Told at once, since
+    /// what follows a removal may fail.
+    pub(crate) fn task_archived(&self, id: i64) -> Result<()> {
+        self.store().task_archive(id)?;
+        self.live.publish_apart(AgentEvent::TreeChanged);
+        Ok(())
     }
 
     /// Deletes a removed task's local branch, if it is still there and nothing needs it; the

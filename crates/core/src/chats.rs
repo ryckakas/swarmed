@@ -135,7 +135,7 @@ impl Core {
                 None => tokio::fs::remove_dir_all(folder).await?,
             }
         }
-        self.store().task_archive(chat.id)?;
+        self.task_archived(chat.id)?;
         // At once: what follows may fail, and no key follows an archived chat.
         self.schedules_forgotten(chat.id)?;
         notes.extend(self.browser_forget(chat.id).await);

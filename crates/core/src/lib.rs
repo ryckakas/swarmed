@@ -53,6 +53,7 @@ mod handoff;
 mod helpers;
 mod highlights;
 pub mod hooks;
+mod inbox;
 mod issues;
 mod layouts;
 mod leftovers;
@@ -184,6 +185,7 @@ pub use guides::{
 };
 pub use handoff::MAX_HANDED;
 pub use hooks::OutputSink;
+pub use inbox::{Inbox, InboxItem, InboxKind, InboxLine, InboxSection, Motion, changes_inbox};
 pub use issues::{
     ISSUES_LISTED, Issue, IssueComment, IssueDetail, IssueFilter, IssueList, IssueState, IssueWho,
     MAX_ISSUES_LISTED,

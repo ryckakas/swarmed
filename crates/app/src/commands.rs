@@ -36,6 +36,7 @@ use swarmed_core::{
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
+use crate::inbox;
 use crate::update::{self, UpdateState, Updates};
 use crate::windows::{self, SessionWindows};
 
@@ -1488,7 +1489,8 @@ pub(crate) fn config_problems(core: CoreState<'_>) -> Command<Vec<String>> {
     Ok(core.config_problems()?)
 }
 
-/// Keeps `settings`, and draws the sessions' own windows' title bars in its theme.
+/// Keeps `settings`, draws the sessions' own windows' title bars in its theme, and has the menu
+/// bar's icon shown or removed as it says: the core publishes nothing for it here.
 #[tauri::command]
 pub(crate) fn set_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -1497,6 +1499,7 @@ pub(crate) fn set_settings<R: Runtime>(
 ) -> Command<()> {
     core.set_settings(&settings)?;
     windows::themed(&app, settings.theme);
+    inbox::poke(&app);
     Ok(())
 }
 
@@ -1941,9 +1944,17 @@ pub(crate) fn session_reopen(core: CoreState<'_>, id: i64) -> Command<Session> {
     Ok(core.session_reopen(id)?)
 }
 
+/// Marks session `id` read, and has the Dock's count and the menu bar's icon read again: the
+/// core publishes nothing for it.
 #[tauri::command]
-pub(crate) fn session_mark_read(core: CoreState<'_>, id: i64) -> Command<()> {
-    Ok(core.session_mark_read(id)?)
+pub(crate) fn session_mark_read<R: Runtime>(
+    app: AppHandle<R>,
+    core: CoreState<'_>,
+    id: i64,
+) -> Command<()> {
+    core.session_mark_read(id)?;
+    inbox::poke(&app);
+    Ok(())
 }
 
 /// The user's answer to a change of Swarmed's configuration that an agent proposed.
@@ -2095,16 +2106,6 @@ pub(crate) fn session_configure(core: CoreState<'_>, id: i64, how: Running) -> C
         fast: how.fast,
     };
     Ok(core.session_configure(id, &settings)?)
-}
-
-/// Shows on the app's icon how many sessions wait for the user; nothing for none.
-#[tauri::command]
-pub(crate) fn badge_set<R: Runtime>(app: AppHandle<R>, count: i64) {
-    let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) else {
-        return;
-    };
-    // Not every system has a badge to set, and nothing depends on it.
-    window.set_badge_count((count > 0).then_some(count)).ok();
 }
 
 /// Pops session `id` out into a window of its own, its unsent `draft` handed over with it and

@@ -14,9 +14,10 @@ ui/             the app's front end: React and TypeScript, built by Vite
 ## One core, two front ends
 
 Everything Swarmed does is in `swarmed-core`. The command and the app only drive it: the app's
-commands forward to the core and add nothing (`crates/app/src/commands.rs`), apart from what only
-the window has, such as the count on its Dock icon and updating the app itself
-(`crates/app/src/update.rs`).
+commands forward to the core and add nothing (`crates/app/src/commands.rs`), apart from updating
+the app itself (`crates/app/src/update.rs`). What only the app shows, it draws from what the core
+says: the count on its Dock icon from `Core::inbox()` (`crates/app/src/inbox.rs`), and on a Mac
+the menu bar's icon with its menu, from the same (`crates/app/src/tray.rs`, `glyph.rs`).
 
 The UI reaches the app through one interface, `Api` (`ui/src/api/client.ts`). `tauri.ts` calls
 the app; `mock.ts` serves sample data, so `pnpm dev` runs the whole UI in a browser with a

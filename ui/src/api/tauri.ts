@@ -335,7 +335,6 @@ export const tauriApi: Api = {
     stylesheetAccept: (text) => invoke("stylesheet_accept", { text }),
     stylesheetOpen: () => invoke("stylesheet_open"),
     stylesheetLeftOut: (leftOut) => invoke("stylesheet_left_out", { leftOut }),
-    setBadge: (count) => invoke("badge_set", { count }),
     onHookOutput: (listener) =>
         listen<HookOutput>("hook-output", (event) => listener(event.payload)),
     sessionFork: (id, from, agent) =>

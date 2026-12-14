@@ -21,6 +21,16 @@ notice adds its line under Unreleased.
   a new run. During a run, or on the victory screen, the game pauses first and asks whether you
   are sure: Enter restarts, Escape or P go back to where you were. On the title or after game over
   it starts at once, as there is nothing to lose. Your best score is kept either way.
+- **A menu bar icon lists what waits for you and what runs.** Turn on **Menu bar icon** in
+  Settings → Appearance and an icon in the menu bar shows the Dock's count beside it. Its menu
+  lists the sessions that need you, failed or hold an answer you have not read, each with how
+  long it has waited, then those at work or with work left in the background, each by its title,
+  repository and task; choose one to open it. Open Swarmed, New task and Quit follow. The sac's
+  brood circles while anything runs, slowly while only commands run in the background, and is
+  gone once nothing does. It is off unless you turn it on, as it shows session titles to anyone
+  who sees the screen, and only the first Swarmed on a data directory shows it. macOS only.
+  `swarmed inbox` prints the same list from the command line. An agent can turn it on for you
+  too.
 
 ### Changed
 

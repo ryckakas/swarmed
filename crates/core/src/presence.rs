@@ -10,7 +10,9 @@
 //! settles then what the first one left busy, as arriving first would have: the first one,
 //! opened again, finds its place taken and settles nothing. The sessions whose agent runs, here
 //! or in another Swarmed, are passed over. So is settled an action run in the background that a
-//! Swarmed that went left un-ended (`action_runs.rs`).
+//! Swarmed that went left un-ended (`action_runs.rs`). Taking the lock is published as
+//! [`AgentEvent::TreeChanged`](crate::agent::AgentEvent::TreeChanged), so that what only the
+//! house shows, such as the menu bar's icon ([`Core::house_here`]), shows there at once.
 
 use std::fs::{File, TryLockError};
 use std::sync::atomic::Ordering;
@@ -69,6 +71,17 @@ impl Core {
     #[must_use]
     pub fn house_kept(&self) -> bool {
         lock(&self.house).is_some() || crate::elsewhere::held_elsewhere(&self.house_lock())
+    }
+
+    /// Whether this process keeps house now, without taking that place if nobody does: what
+    /// only the house shows, such as the menu bar's icon ([`Core::menu_bar_icon_shown`]),
+    /// shows here. An app that
+    /// arrived second takes the house at a look once the first has gone, and says so with
+    /// [`AgentEvent::TreeChanged`](crate::agent::AgentEvent::TreeChanged)
+    /// (`Core::notice_others`).
+    #[must_use]
+    pub fn house_here(&self) -> bool {
+        lock(&self.house).is_some()
     }
 
     /// The file whose lock says which Swarmed keeps house.

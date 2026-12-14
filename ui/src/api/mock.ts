@@ -5401,6 +5401,7 @@ export function createMockApi(): Api {
         layout: "classic",
         text_scale: 100,
         user_stylesheet: false,
+        menu_bar_icon: false,
         default_supervision: "auto",
         max_workers: 6,
         html_views: true,
@@ -5660,7 +5661,6 @@ export function createMockApi(): Api {
         // A newer version is out in the sample, so the About view has something to show.
         ...updateApi(),
         ...dictationApi(() => settings),
-        setBadge: async () => {},
         setSettings: async (changed) => {
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;

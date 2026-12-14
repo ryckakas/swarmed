@@ -152,6 +152,14 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   everything that waits, says what each asks and for how long, allows a plain tool request
   from the list (⌘↩), and has a session whose agent stopped with an error go on. See
   [When an agent stops with an error](coding-agents.md#when-an-agent-stops-with-an-error).
+- **A menu bar icon, with the window out of sight.** Off unless you turn it on, in Settings →
+  Appearance as **Menu bar icon** or by asking an agent: it lists session titles for anyone who
+  sees the screen. The count beside it is the Dock's. Its menu lists what waits for you under
+  Needs you, Failed and Unread, each with how long it has waited, and what runs under Runs,
+  each session by its title, repository and task; a row opens that session. Then Open Swarmed,
+  New task and Quit. The sac's brood circles while anything runs, slowly while only commands run
+  in the background, and is gone once nothing does. Only the first Swarmed on a data directory
+  shows it. macOS only. `swarmed inbox` prints the same list.
 - **Pin what you keep.** The pin on a row, or ⌘D, keeps a repository, a task or a session
   above the rest of its list. A pinned session is not closed or deleted, and a pinned task, or
   one with a pinned session, is not put away or removed: not by you, an agent, a rule or

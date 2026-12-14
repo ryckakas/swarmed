@@ -117,6 +117,13 @@ describe("findSettings", () => {
         }
     });
 
+    it("finds the menu bar icon under Appearance, by its name and by what people call it", () => {
+        for (const words of ["menu bar icon", "tray", "status bar"]) {
+            const [found] = findSettings(entries, words, colony);
+            expect(found, words).toMatchObject({ tab: "appearance", label: "Menu bar icon" });
+        }
+    });
+
     it("finds sending pull request news by itself where it is, under Finished tasks", () => {
         const [found] = findSettings(entries, "failed checks", colony);
         expect(found).toMatchObject({ tab: "sessions", label: "Send failures and reviews" });

@@ -1537,6 +1537,12 @@ export interface Settings {
      * or accepted. Agents cannot change it.
      */
     user_stylesheet: boolean;
+    /**
+     * Whether an icon in the menu bar lists what waits for the user and what runs, session
+     * titles included, for anyone who sees the screen, with the Dock's count beside it. Off
+     * unless turned on. macOS only, and only the first Swarmed on a data directory shows it.
+     */
+    menu_bar_icon: boolean;
     /** How much a new session's agent may do without asking, unless chosen otherwise. */
     default_supervision: Supervision;
     /**

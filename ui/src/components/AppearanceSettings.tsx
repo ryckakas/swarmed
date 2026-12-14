@@ -10,10 +10,12 @@ import { JsonEditor } from "./JsonEditor";
 import { TEXT_SCALES, THEMES } from "./options";
 import { Segmented } from "./Segmented";
 import { StylesheetSettings } from "./StylesheetSettings";
+import { Switch } from "./Switch";
 
 /**
- * How the app looks: the colours, the palette, the icons and words, the text size and the
- * layout, each applied as it is chosen, and the user's own stylesheet. A palette is shown in
+ * How the app looks: the colours, the palette, the icons and words, the text size, the layout
+ * and the menu bar icon, each applied as it is chosen, and the user's own stylesheet. The menu
+ * bar icon's hint says what it shows to anyone who sees the screen. A palette is shown in
  * its own colours, a style by its own labels and a layout by a drawing of its rows; the one
  * the app starts with says so. A text size edited by hand into the settings file is offered as
  * a choice of its own, so choosing another never loses sight of it.
@@ -84,6 +86,17 @@ export function AppearanceSettings({ settings }: { settings: Settings }) {
                     {(layout) => <LayoutCard layout={layout} />}
                 </ChoiceCards>
                 {settings.layout === "custom" && <LayoutEditor />}
+            </div>
+            <div className="settings-row">
+                <Said
+                    label="Menu bar icon"
+                    hint="What waits for you and what runs, listed in the menu bar with session titles, for anyone who sees the screen. On macOS."
+                />
+                <Switch
+                    label="Show the menu bar icon"
+                    checked={settings.menu_bar_icon}
+                    onChange={(menu_bar_icon) => void change(api, { menu_bar_icon })}
+                />
             </div>
             <StylesheetSettings on={settings.user_stylesheet} />
         </section>

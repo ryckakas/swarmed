@@ -82,9 +82,12 @@ pub(crate) fn wakes(event: &AgentEvent, status: Option<SessionStatus>) -> bool {
 
 /// Whether `session` is snoozed now: until a time still to come.
 pub(crate) fn snoozed_now(session: &Session) -> bool {
-    session
-        .snoozed_until
-        .is_some_and(|until| until > seconds_now())
+    snoozed_at(session, seconds_now())
+}
+
+/// Whether `session` is snoozed at `now`, in seconds since 1970: until a time after it.
+pub(crate) fn snoozed_at(session: &Session, now: i64) -> bool {
+    session.snoozed_until.is_some_and(|until| until > now)
 }
 
 impl Core {

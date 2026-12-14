@@ -5,6 +5,7 @@ mod browser;
 mod builtin;
 mod cleanup;
 mod events;
+mod inbox;
 mod issue;
 mod layout;
 mod limits;
@@ -172,6 +173,10 @@ enum Command {
     /// Print what happens in every session as it happens, whichever Swarmed does it: the app,
     /// another command or this one. Ctrl-C ends it.
     Events,
+    /// Print what waits for you (needs you, failed, unread) and what runs, across every
+    /// repository and the chats, as the menu bar's icon lists them: each session's id, title,
+    /// repository and task, and how long it has waited.
+    Inbox,
     /// Find the sessions in which something was said, closed ones included.
     Search {
         /// The words to look for, as they were written.
@@ -677,6 +682,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Search { query } => search(core, &query),
         Command::Find { words } => find(core, &words.join(" ")),
         Command::Events => events::run(core).await,
+        Command::Inbox => inbox::run(core),
     }
 }
 

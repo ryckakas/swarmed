@@ -1128,12 +1128,13 @@ async fn an_agent_changes_what_is_harmless_at_once() {
     let (ok, said) = configure(
         &socket,
         session.id,
-        json(serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest", "layout": "senior", "text_size": 110, "tool_calls": "Folded", "turn_end_lines": false, "math": "with_single_dollars" })),
+        json(serde_json::json!({ "kind": "appearance", "op": "save", "palette": "Forest", "layout": "senior", "text_size": 110, "tool_calls": "Folded", "turn_end_lines": false, "menu_bar_icon": true, "math": "with_single_dollars" })),
     )
     .await;
     assert!(ok, "{said}");
     assert!(said.contains("tool_calls folded"), "{said}");
     assert!(said.contains("turn_end_lines false"), "{said}");
+    assert!(said.contains("menu_bar_icon true"), "{said}");
     assert!(said.contains("math with_single_dollars"), "{said}");
     let settings = core.settings().expect("reads");
     assert_eq!(
@@ -1153,6 +1154,7 @@ async fn an_agent_changes_what_is_harmless_at_once() {
         )
     );
     assert_eq!(settings.math, MathShown::WithSingleDollars);
+    assert!(settings.menu_bar_icon, "done at once");
     let layout = serde_json::json!({ "kind": "layout", "op": "save", "json": { "base": "senior", "icons": 140 } });
     let (ok, said) = configure(&socket, session.id, json(layout)).await;
     assert!(ok, "{said}");
