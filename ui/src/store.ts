@@ -755,6 +755,12 @@ interface State {
     actionsChanged: number;
     noteActionsChanged(): void;
     /**
+     * Goes up whenever a repository's secrets were changed, from here or by a secret kept in a
+     * proposal's card, so what lists their names reads them again.
+     */
+    secretsChanged: number;
+    noteSecretsChanged(): void;
+    /**
      * The actions offered in each repository, by its name, as last read (`readActions`): those
      * for every repository, then its own. What the action bar shows and the palette lists, so
      * that the palette has them as it opens. In memory, and forgotten with the repository.
@@ -2744,6 +2750,8 @@ export const useStore = create<State>((set, get) => ({
     startAction: (api, sessionId, action) => startedAction(api, sessionId, action),
     actionsChanged: 0,
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
+    secretsChanged: 0,
+    noteSecretsChanged: () => set((state) => ({ secretsChanged: state.secretsChanged + 1 })),
     actionsOf: {},
     readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
@@ -3281,8 +3289,9 @@ function heardApart(api: Api, event: SessionEvent): boolean {
 
 /**
  * The configuration changed: the schedules alone, read again, for a change of them or a run,
- * here or in another Swarmed (`schedule`), and the watches alone for theirs or a look (`watch`);
- * anything else, the configuration and the actions.
+ * here or in another Swarmed (`schedule`), the watches alone for theirs or a look (`watch`),
+ * and a repository's secrets' names alone for a secret kept or removed (`secret`); anything
+ * else, the configuration and the actions.
  */
 function heardOfChange(api: Api, kind: string) {
     if (kind === "schedule") {
@@ -3291,6 +3300,10 @@ function heardOfChange(api: Api, kind: string) {
     }
     if (kind === "watch") {
         readWatchesIfShown(api);
+        return;
+    }
+    if (kind === "secret") {
+        useStore.getState().noteSecretsChanged();
         return;
     }
     readConfiguration(api);

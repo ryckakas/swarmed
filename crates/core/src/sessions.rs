@@ -1425,23 +1425,8 @@ impl Core {
         // address, which its agent and what it runs also find in a variable.
         let browser = self.browser_for_agent(&session, &task, &mut mcp_servers);
         mcp_servers.extend(self.own_tools(session.id, spool));
-        let mut env = if session.agent == CLAUDE {
-            SecretEnv::default()
-        } else {
-            self.key_env()?
-        };
-        // What the task's environment sets for its hooks, the agent working in it gets too.
-        env.0.extend(self.task_env(&task)?);
-        // And which session it is, so that a session it starts from its shell with the command
-        // line works for this one. A chat gets no `SWARMED_*` variables: it is no task.
-        if !self.is_chat(&task) {
-            env.0
-                .push((SESSION_ENV.to_string(), session.id.to_string()));
-        }
-        if let Some(browser) = &browser {
-            env.0
-                .push((browser::BROWSER_ENV.to_string(), browser.endpoint.clone()));
-        }
+        let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
+        let env = self.agent_env(&session, &task, endpoint)?;
         // What it is for and who works with it; the others only where it can reach them.
         let relations = self.store().relations(session.id)?;
         let reach = self.tool_server.is_some().then_some(&relations);
@@ -1483,6 +1468,63 @@ impl Core {
             ..SessionSpec::default()
         };
         Ok((spec, repolore))
+    }
+
+    /// The variables the agent of `session`, which works in `task`, is started with: the stored
+    /// API keys (not for Claude Code, which has its own sign-in), what the task's environment
+    /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is
+    /// and `browser`, the address of the task's browser. No secret takes the place of those
+    /// two: a secret's name never starts with `SWARMED_`.
+    fn agent_env(
+        &self,
+        session: &Session,
+        task: &Task,
+        browser: Option<&str>,
+    ) -> Result<SecretEnv> {
+        let mut env = if session.agent == CLAUDE {
+            SecretEnv::default()
+        } else {
+            self.key_env()?
+        };
+        // What the task's environment sets for its hooks, the agent working in it gets too.
+        env.0.extend(self.task_env(task)?);
+        // A secret takes the place of a variable of its name, which is then not there at all.
+        let secrets = self.project_secret_env(task)?;
+        env.0
+            .retain(|(name, _)| secrets.iter().all(|(secret, _)| secret != name));
+        env.0.extend(secrets);
+        // And which session it is, so that a session it starts from its shell with the command
+        // line works for this one. A chat gets no `SWARMED_*` variables: it is no task.
+        if !self.is_chat(task) {
+            env.0
+                .push((SESSION_ENV.to_string(), session.id.to_string()));
+        }
+        if let Some(browser) = browser {
+            env.0
+                .push((browser::BROWSER_ENV.to_string(), browser.to_string()));
+        }
+        Ok(env)
+    }
+
+    /// Starts session `id`'s agent again with the variables it has now, in place of those it
+    /// was started with, if it runs here: at once if it is between turns, else when its turn is
+    /// over (`Restart::Environment`). For the session that asked for a repository's secret
+    /// once the user kept or removed it: a process takes its variables only when it starts.
+    pub(crate) fn restart_with_new_environment(&self, id: i64) {
+        if !self.live.is_running(id) {
+            return;
+        }
+        let Ok(session) = self.session(id) else {
+            return;
+        };
+        let status = session.status;
+        let env = self.task_of(&session).and_then(|task| {
+            // The address it runs with: it already has one, so none is made here.
+            let browser = self.browser_address(session.id, task.id);
+            self.agent_env(&session, &task, browser.as_deref())
+        });
+        let restart = env.map_or(Restart::Afresh, Restart::Environment);
+        self.live.restart_when_idle(id, status, restart);
     }
 
     /// The folder for what the agent of session `id` is handed as a file.
@@ -1974,7 +2016,7 @@ impl Core {
         let default_model = self.agents_now().default_model(agent);
         let stored = || self.session(id).ok().map(|now| SessionSettings::of(&now));
         if self.live.tell_settings(id, stored, default_model) {
-            self.live.restart_when_idle(id, status);
+            self.live.restart_when_idle(id, status, Restart::Settings);
         }
     }
 
@@ -2534,6 +2576,32 @@ pub(crate) struct Told {
     pub(crate) origin: Origin,
 }
 
+/// Why a session's agent is started again once its turn is over: it takes what changed only
+/// when it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Restart {
+    /// Its effort or fast mode changed: a message waiting as the turn ends goes to an agent
+    /// started again with the rest as it was.
+    Settings,
+    /// Its variables changed (a repository's secret, `secrets.rs`): these are the ones it had
+    /// when the change was accepted, which a message waiting as the turn ends goes to an agent
+    /// started with. A secret changed in Settings or with `swarmed key` after that is not among
+    /// them until the agent's next start. Its `Debug` prints their names only.
+    Environment(SecretEnv),
+    /// Its variables changed, but could not be read: it is only stopped, and starts with the
+    /// next message through everything a start works out (`spec_for`), never with the old ones.
+    Afresh,
+}
+
+impl Restart {
+    /// What a restart already asked for and `later` come to: new variables win over new
+    /// settings, which a start with them takes too, and of two changes of variables the
+    /// later one, which was read last.
+    fn then(self, later: Self) -> Self {
+        if later == Self::Settings { self } else { later }
+    }
+}
+
 /// The sessions whose agent is running, and the channel their events are published on.
 #[derive(Debug)]
 pub(crate) struct Live {
@@ -2543,8 +2611,9 @@ pub(crate) struct Live {
     endings: Mutex<HashMap<u64, (i64, Ending)>>,
     /// The permission requests of each session that nobody has decided yet.
     open_requests: Mutex<HashMap<i64, HashSet<String>>>,
-    /// Sessions whose agent is to be stopped when its turn ends, to start again with new settings.
-    restarts: Mutex<HashSet<i64>>,
+    /// Sessions whose agent is to be stopped when its turn ends, to start again with what it
+    /// has now, and why.
+    restarts: Mutex<HashMap<i64, Restart>>,
     /// The messages waiting for each session's turn to end.
     pub(crate) queues: Queues,
     /// The process of each session's agent, as of when it was last started.
@@ -3080,22 +3149,28 @@ impl Live {
         }
     }
 
-    /// Stops the session's agent so it starts again with new settings: at once if it is
-    /// between turns, else when its turn is over. Does nothing if it is not running.
-    fn restart_when_idle(&self, id: i64, status: SessionStatus) {
+    /// Stops the session's agent so it starts again with what it has now, for `why`: at once
+    /// if it is between turns, else when its turn is over. Does nothing if it is not running.
+    fn restart_when_idle(&self, id: i64, status: SessionStatus, why: Restart) {
         let mut commands = self.commands();
         if !commands.contains_key(&id) {
             return;
         }
         if matches!(status, SessionStatus::Working | SessionStatus::Waiting) {
-            lock(&self.restarts).insert(id);
+            let mut restarts = lock(&self.restarts);
+            let restart = match restarts.remove(&id) {
+                Some(earlier) => earlier.then(why),
+                None => why,
+            };
+            restarts.insert(id, restart);
         } else {
             commands.remove(&id);
         }
     }
 
     /// Forgets a run whose agent has gone. The session no longer counts as running, unless
-    /// it was started again in the meantime.
+    /// it was started again in the meantime. A restart kept for its turn's end goes with it:
+    /// that turn never ends, and an agent started later is started with what holds then.
     fn forget(&self, id: i64, run: u64) {
         lock(&self.endings).remove(&run);
         let mut commands = self.commands();
@@ -3111,6 +3186,8 @@ impl Live {
         drop(commands);
         self.sending_ends_unless_running(id);
         if !running {
+            // Variables kept in it are let go of too, rather than held for no agent.
+            lock(&self.restarts).remove(&id);
             self.apps.end(id);
         }
     }
@@ -3297,10 +3374,14 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
 }
 
 /// Starts the session's agent again, in place of the one running, with the settings the
-/// session has now. Everything else it is started with stays as it was.
-fn relaunch(shared: &Shared, id: i64) -> Result<()> {
+/// session has now, and `env` in place of its variables if it is given. Everything else it is
+/// started with stays as it was.
+fn relaunch(shared: &Shared, id: i64, env: Option<SecretEnv>) -> Result<()> {
     let session = lock(&shared.store).session_by_id(id)?;
     let mut next = shared.clone();
+    if let Some(env) = env {
+        next.spec.env = env;
+    }
     next.spec.model = session.model;
     next.spec.supervision = session.supervision;
     next.spec.effort = session.effort;
@@ -3583,21 +3664,32 @@ fn end_turn(shared: &Shared, id: i64, finished: bool) {
         .is_ok_and(|session| is_busy_status(session.status));
     let sends = (finished || pressed) && !busy;
     // Restarting now would end the turn of a message that went since.
-    if !busy && lock(&live.restarts).remove(&id) {
-        restart(shared, id, sends);
+    let restarts = (!busy).then(|| lock(&live.restarts).remove(&id)).flatten();
+    if let Some(why) = restarts {
+        restart(shared, id, sends, why);
     }
     if sends {
         queue::send_next_by_itself(&shared.outbox(), id).ok();
     }
 }
 
-/// Stops the agent of a session whose settings changed during the turn that is now over, so
-/// that it starts again with them. With nothing to send, it starts with the next message. A
-/// message waiting in the queue that is sent as this turn ends is to be answered with the
-/// new settings the user wants: the agent is started again here, before the message goes.
-fn restart(shared: &Shared, id: i64, sends: bool) {
+/// Stops the agent of a session whose settings or variables changed during the turn that is
+/// now over, so that it starts again with them. With nothing to send, it starts with the next
+/// message, through everything a start works out. A message waiting in the queue that is sent
+/// as this turn ends is to be answered with what the user wants now: the agent is started
+/// again here, before the message goes, with the variables `why` holds if it holds any. An
+/// agent whose new variables could not be read is only stopped, and the message waits.
+fn restart(shared: &Shared, id: i64, sends: bool, why: Restart) {
     let waiting = sends && shared.live.queues.is_waiting(id);
-    if !(waiting && relaunch(shared, id).is_ok()) {
+    let env = match why {
+        Restart::Settings => None,
+        Restart::Environment(env) => Some(env),
+        Restart::Afresh => {
+            shared.live.stop(id);
+            return;
+        }
+    };
+    if !(waiting && relaunch(shared, id, env).is_ok()) {
         shared.live.stop(id);
     }
 }
@@ -3642,6 +3734,33 @@ mod tests {
         assert!(dropped_when_late(&so_far));
         assert!(dropped_when_late(&of_sub(so_far)));
         assert!(!dropped_when_late(&words));
+    }
+
+    #[test]
+    fn a_restart_kept_for_a_turn_s_end_goes_with_an_agent_that_went_before_it() {
+        let live = Live::default();
+        let env = SecretEnv(vec![("KEY".into(), "made up".into())]);
+        lock(&live.restarts).insert(7, Restart::Environment(env));
+        lock(&live.restarts).insert(8, Restart::Settings);
+        live.forget(7, 1);
+        let kept: Vec<i64> = lock(&live.restarts).keys().copied().collect();
+        assert_eq!(kept, [8]);
+    }
+
+    #[test]
+    fn new_variables_win_over_new_settings_and_the_later_variables_over_the_earlier() {
+        let env = |value: &str| SecretEnv(vec![("KEY".into(), value.into())]);
+        let first = Restart::Environment(env("one"));
+        let second = Restart::Environment(env("two"));
+        assert_eq!(Restart::Settings.then(Restart::Settings), Restart::Settings);
+        assert_eq!(Restart::Settings.then(first.clone()), first);
+        assert_eq!(first.clone().then(Restart::Settings), first);
+        assert_eq!(first.clone().then(second.clone()), second);
+        assert_eq!(first.clone().then(Restart::Afresh), Restart::Afresh);
+        assert_eq!(Restart::Afresh.then(Restart::Settings), Restart::Afresh);
+        assert_eq!(Restart::Afresh.then(first.clone()), first);
+        // A restart kept for later says which variables, never what they hold.
+        assert!(!format!("{second:?}").contains("two"));
     }
 
     #[test]

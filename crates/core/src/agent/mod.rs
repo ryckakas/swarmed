@@ -21,6 +21,7 @@ use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
 pub(crate) use self::claude::hook_said;
+pub(crate) use self::claude::kept_from_claude;
 pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub use self::fake::FakeBackend;
@@ -544,6 +545,11 @@ pub enum AgentEvent {
         title: String,
         /// The change itself, as it would be made.
         detail: String,
+        /// For a repository's secret to keep, the variable it is kept as: the user types its
+        /// value into the proposal, and answers with it (`Core::config_answer_secret`). No
+        /// event ever holds a value. `None` for every other change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        secret: Option<String>,
     },
     /// The user answered a proposed change. Recorded by the core.
     ConfigAnswered {
@@ -556,10 +562,11 @@ pub enum AgentEvent {
     /// stored.
     ConfigChanged {
         /// Which part: `prompt`, `action`, `rule`, `status_line`, `appearance`, `environment`,
-        /// `schedule`, `watch`; or `file` when one of its files changed on disk, by another
-        /// Swarmed process or by hand, which is published with session id 0. A change of the
-        /// schedules (`schedules.rs`) or the watches (`watches.rs`), here, by a run or a look
-        /// or in another Swarmed, is published with session id 0 too.
+        /// `schedule`, `watch`, `secret` (a repository's, kept or removed); or `file` when one
+        /// of its files changed on disk, by another Swarmed process or by hand, which is
+        /// published with session id 0. A change of the schedules (`schedules.rs`) or the
+        /// watches (`watches.rs`), here, by a run or a look or in another Swarmed, is published
+        /// with session id 0 too.
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was

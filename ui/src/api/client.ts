@@ -618,6 +618,12 @@ export interface Api {
     /** Stores a provider's key in the system's keychain. It cannot be read back. */
     setApiKey(name: string, key: string): Promise<void>;
     deleteApiKey(name: string): Promise<void>;
+    /** The names of a repository's secrets, by name; their values are never read back. */
+    projectSecrets(project: string): Promise<string[]>;
+    /** Stores a repository's secret in the system's keychain, replacing one of the same name. */
+    setProjectSecret(project: string, name: string, value: string): Promise<void>;
+    /** Removes a repository's secret; its agents stop getting it from their next start. */
+    deleteProjectSecret(project: string, name: string): Promise<void>;
     settings(): Promise<Settings>;
     /**
      * What of Swarmed's configuration could not be understood, each said for the user and led
@@ -860,8 +866,16 @@ export interface Api {
     sessionAllow(id: number, requestId: string): Promise<void>;
     /** Answers the questions an agent put to the user, each by its text. */
     sessionAnswer(id: number, requestId: string, answers: Record<string, string>): Promise<void>;
-    /** Answers a change to Swarmed's configuration that an agent proposed. */
+    /**
+     * Answers a change to Swarmed's configuration that an agent proposed. A repository's secret
+     * is declined here, and kept only with its value (`configAnswerSecret`).
+     */
     configAnswer(requestId: string, accepted: boolean): Promise<void>;
+    /**
+     * Keeps the secret an agent asked for, with the value the user typed: it goes to the
+     * keychain, and every agent of the repository's tasks gets it from its next start.
+     */
+    configAnswerSecret(requestId: string, value: string): Promise<void>;
     sessionDeny(id: number, requestId: string, reason: string): Promise<void>;
     /** Stops the current turn; the session stays usable. */
     sessionInterrupt(id: number): Promise<void>;

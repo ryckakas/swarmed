@@ -2306,8 +2306,18 @@ export type AgentEvent =
     | { type: "context_usage"; used: number; max: number; categories: ContextCategory[] }
     /** The session got a new title, from the user or from the model that names sessions. */
     | { type: "renamed"; title: string }
-    /** The agent asked for a change to Swarmed's configuration that the user has to agree to. */
-    | { type: "config_proposed"; request_id: string; title: string; detail: string }
+    /**
+     * The agent asked for a change to Swarmed's configuration that the user has to agree to.
+     * `secret` names the variable whose value the user is asked to type, for a repository's
+     * secret only: no event ever holds the value.
+     */
+    | {
+          type: "config_proposed";
+          request_id: string;
+          title: string;
+          detail: string;
+          secret?: string;
+      }
     /** The user answered a proposed change. */
     | { type: "config_answered"; request_id: string; accepted: boolean }
     /**

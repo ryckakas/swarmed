@@ -31,6 +31,14 @@ notice adds its line under Unreleased.
   who sees the screen, and only the first Swarmed on a data directory shows it. macOS only.
   `swarmed inbox` prints the same list from the command line. An agent can turn it on for you
   too.
+- **An agent asks for a secret by name, and you type its value into a card.** An agent that needs
+  a credential, such as a test API key, asks for it by the variable's name and says why; the
+  conversation shows a password field, and Keep stores the value in the macOS Keychain for that
+  repository. The value never enters the conversation, so search, forks, the cloud and other
+  sessions never see it. Every agent of the repository's tasks gets it as `$NAME` from its next
+  start, and the agent that asked is started again so that it has it at once. Every command those
+  agents run can read it. Settings → API keys lists each repository's secrets by name, to replace
+  or remove, and `swarmed key list|set|rm --project REPO` does the same from the command line.
 
 ### Changed
 

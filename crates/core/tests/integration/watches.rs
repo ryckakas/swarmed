@@ -1019,6 +1019,7 @@ async fn proposed(bus: &mut Receiver<SessionEvent>) -> (String, String, String) 
             request_id,
             title,
             detail,
+            ..
         } = next(bus).await.event
         {
             return (request_id, title, detail);

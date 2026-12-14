@@ -226,7 +226,7 @@ function machineEntries(words: Words): SettingEntry[] {
             hint: "MCP servers, tools from outside",
         },
         { tab: "terminal", label: "Terminal", hint: "terminal.json, font, cursor, colours" },
-        { tab: "keys", label: "API keys", hint: "keychain, secrets, tokens" },
+        { tab: "keys", label: "API keys", hint: "keychain, secrets, tokens, repository secrets" },
         {
             tab: "usage",
             usageTab: "warnings",

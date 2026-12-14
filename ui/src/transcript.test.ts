@@ -107,6 +107,36 @@ describe("toItems", () => {
         expect(answered[0]).toMatchObject({ kind: "proposal", accepted: true });
     });
 
+    it("keeps the name a secret is asked for by, and no name on any other proposal", () => {
+        const asked: AgentEvent = {
+            type: "config_proposed",
+            request_id: "s1",
+            title: "Keep the secret `STRIPE_TEST_KEY` for storefront?",
+            detail: "The checkout tests call Stripe in test mode.",
+            secret: "STRIPE_TEST_KEY",
+        };
+        expect(toItems([asked])[0]).toMatchObject({
+            kind: "proposal",
+            requestId: "s1",
+            secret: "STRIPE_TEST_KEY",
+            accepted: null,
+        });
+        const rule: AgentEvent = {
+            type: "config_proposed",
+            request_id: "c1",
+            title: "Add this rule for every agent?",
+            detail: "never use em dashes",
+        };
+        expect(toItems([rule])[0]).toMatchObject({ kind: "proposal", secret: null });
+        const kept = toItems([
+            asked,
+            { type: "config_answered", request_id: "s1", accepted: true },
+            { type: "config_changed", kind: "secret" },
+        ]);
+        expect(kept).toHaveLength(1);
+        expect(kept[0]).toMatchObject({ secret: "STRIPE_TEST_KEY", accepted: true });
+    });
+
     it("shows a call without a result yet as running", () => {
         expect(toItems([toolUse("a", "sleep 60")])[0]).toMatchObject({ result: null });
     });

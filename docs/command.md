@@ -232,7 +232,7 @@ on the role's defaults from the settings, if it has any
 | `environment` | list a project's environments; choose the default one new tasks are set up in |
 | `snapshot` | keep the files git ignores in a set-up task, for new tasks to start from; list them, saying which are behind the base branch |
 | `agents`, `agent` | list the agents sessions can run on; install and configure the others |
-| `key` | store, remove or list API keys for agents other than Claude Code |
+| `key` | store, remove or list API keys for agents other than Claude Code; with `--project REPO`, that repository's secrets, which every agent of its tasks gets: `list` prints their names, one a line, `set NAME` stores one and `rm NAME` removes it ([Repository secrets](configuration.md#repository-secrets)) |
 | `mcp`, `skills` | list the MCP servers and skills agents are given; set up the built-in repolore (`mcp builtin`: [repolore, built in](coding-agents.md#repolore-built-in)) |
 | `rules` | print or replace the rules every agent is given |
 | `note` | print or replace the note on a project or a task |
@@ -252,4 +252,7 @@ on the role's defaults from the settings, if it has any
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it
-from standard input, so it stays out of the shell's history.
+from standard input, so it stays out of the shell's history. `key set` reads one line, as in
+`pbpaste | swarmed key set STRIPE_TEST_KEY --project shop`; neither a key nor a secret is ever
+printed. Off macOS, where there is no keychain, `key set` keeps nothing past the command, an API
+key and a repository's secret alike.

@@ -538,6 +538,14 @@ fn artifact_guidance_at(value: &OsStr) -> Option<&'static str> {
     artifacts_on(value).then_some(ARTIFACTS)
 }
 
+/// Whether a variable of `name` is kept from Claude Code: one that decides what it signs in
+/// with or how it behaves, which stays as the chosen credentials and the user's own setup have
+/// it. Neither a task's variables nor a repository's secrets of such a name reach it
+/// (`configure/secret.rs` refuses to keep one for it).
+pub(crate) fn kept_from_claude(name: &str) -> bool {
+    name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
+}
+
 /// Shapes the child's environment for the chosen credentials.
 fn apply_auth(command: &mut Command, auth: &Auth) {
     if matches!(auth, Auth::Inherit) {
@@ -546,10 +554,7 @@ fn apply_auth(command: &mut Command, auth: &Auth) {
     // Remove credentials and the markers of an enclosing Claude Code session, so the child
     // behaves the same whether Swarmed was started from a shell or from inside an agent.
     let inherited = std::env::vars_os().map(|(name, _)| name);
-    for name in inherited.filter(|name| {
-        let name = name.to_string_lossy();
-        name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
-    }) {
+    for name in inherited.filter(|name| kept_from_claude(&name.to_string_lossy())) {
         command.env_remove(name);
     }
     if let Auth::ApiKey(key) = auth {
@@ -618,8 +623,11 @@ impl AgentBackend for ClaudeBackend {
         );
         // The task's own variables, except any that would decide what Claude Code signs in
         // with or how it behaves: it signs in as the user's own does in a terminal.
-        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
-        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        let given = spec
+            .env
+            .0
+            .iter()
+            .filter(|(name, _)| !kept_from_claude(name));
         Some(Ok(HelperLaunch {
             program: self.resolved(),
             args,
@@ -643,8 +651,11 @@ impl AgentBackend for ClaudeBackend {
             .kill_on_drop(true);
         // The task's own variables, except any that would decide what Claude Code signs in
         // with or how it behaves: those stay as `auth` and the user's own setup have them.
-        let reserved = |name: &str| name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE");
-        let given = spec.env.0.iter().filter(|(name, _)| !reserved(name));
+        let given = spec
+            .env
+            .0
+            .iter()
+            .filter(|(name, _)| !kept_from_claude(name));
         command.envs(given.map(|(name, value)| (name, value)));
         apply_auth(&mut command, &spec.auth);
         if let Some(flag) = artifact_flag(std::env::var_os(ARTIFACT_ENV), spec.artifacts) {

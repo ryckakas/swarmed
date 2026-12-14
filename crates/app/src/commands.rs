@@ -1597,6 +1597,33 @@ pub(crate) fn delete_api_key(core: CoreState<'_>, name: String) -> Command<()> {
     Ok(core.delete_api_key(&name)?)
 }
 
+/// The names of repository `project`'s secrets; never their values.
+#[tauri::command(async)]
+pub(crate) fn project_secrets(core: CoreState<'_>, project: String) -> Command<Vec<String>> {
+    Ok(core.project_secrets(&project)?)
+}
+
+/// Keeps `value` as repository `project`'s secret `name`, in place of the one it had.
+#[tauri::command]
+pub(crate) fn set_project_secret(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+    value: String,
+) -> Command<()> {
+    Ok(core.set_project_secret(&project, &name, &value)?)
+}
+
+/// Removes repository `project`'s secret `name`.
+#[tauri::command]
+pub(crate) fn delete_project_secret(
+    core: CoreState<'_>,
+    project: String,
+    name: String,
+) -> Command<()> {
+    Ok(core.delete_project_secret(&project, &name)?)
+}
+
 /// What a session runs with, as the UI chooses it.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Running {
@@ -1965,6 +1992,17 @@ pub(crate) fn config_answer(
     accepted: bool,
 ) -> Command<()> {
     Ok(core.config_answer(&request_id, accepted)?)
+}
+
+/// The user's answer to a repository's secret an agent asked for: the value they typed into
+/// the proposal, kept in the keychain.
+#[tauri::command]
+pub(crate) fn config_answer_secret(
+    core: CoreState<'_>,
+    request_id: String,
+    value: String,
+) -> Command<()> {
+    Ok(core.config_answer_secret(&request_id, &value)?)
 }
 
 #[tauri::command]

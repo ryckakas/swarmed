@@ -322,7 +322,7 @@ fn is_port_name(name: &str) -> bool {
 }
 
 /// Whether `name` can be the name of an environment variable.
-fn is_variable_name(name: &str) -> bool {
+pub(crate) fn is_variable_name(name: &str) -> bool {
     let start = |c: char| c.is_ascii_alphabetic() || c == '_';
     let rest = |c: char| c.is_ascii_alphanumeric() || c == '_';
     name.starts_with(start) && name.chars().all(rest)

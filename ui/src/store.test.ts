@@ -3413,3 +3413,32 @@ describe("voice input", () => {
         expect(asked.stop).toBe(1);
     });
 });
+
+describe("repository secrets", () => {
+    it("are read again on a change of them, and nothing else is", async () => {
+        const counts = { settings: 0 };
+        let heard: (event: SessionEvent) => void = () => {};
+        const base = createMockApi();
+        const api: Api = {
+            ...base,
+            settings: async () => {
+                counts.settings += 1;
+                return base.settings();
+            },
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const { secretsChanged, actionsChanged } = useStore.getState();
+        const settings = counts.settings;
+        heard(published(3, { type: "config_changed", kind: "secret" }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(useStore.getState().secretsChanged).toBe(secretsChanged + 1);
+        expect(useStore.getState().actionsChanged).toBe(actionsChanged);
+        expect(counts.settings).toBe(settings);
+        disconnect();
+    });
+});

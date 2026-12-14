@@ -723,6 +723,8 @@ impl Core {
                     .map(|note| format!("{}: {note}", task.name)),
             );
         }
+        // Out of the keychain while the names are still listed; the names go with the row.
+        self.forget_project_secrets(&project)?;
         self.store().project_delete(project.id)?;
         // Its schedules and watches went with it, by their keys.
         self.schedules_changed();

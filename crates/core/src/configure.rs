@@ -14,18 +14,22 @@
 //!   with tool calls hidden no conversation shows what its agent does. An agent that read
 //!   something hostile on a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
-//!   permissions are.
+//!   permissions are. A repository's secret is proposed too, though it holds a value
+//!   (`secret.rs`): the agent asks for it by name and says why, and the user types the value
+//!   into the proposal, so that it never passes through the agent's words or the conversation.
+//!   Every command the repository's agents run can read it from then on, which is for the user
+//!   to agree to.
 //! - **Not reachable at all**: API keys, MCP servers and their secrets, Swarmed's built-in servers
 //!   too (installing one, turning it on and taking its registrations out run programs), signing in,
 //!   how much an agent may do without asking, and notes. An agent must not widen what it may do,
-//!   and has no business with secrets. Nor the branch prefix, nor the hours a snooze wakes a
-//!   session at (`snooze_morning_hour`, `snooze_evening_hour`): the user sets them once, and they
-//!   are not worth a line in a description every agent is sent. Nor how many sessions may work for one
-//!   (`max_workers`): it caps how many agents one session keeps running, and so what it can
-//!   spend, and an agent must not raise its own ceiling. Nor the model, effort and supervision
-//!   each role's sessions start on (`role_defaults`): they decide what agents cost and what
-//!   they do unasked, and an agent picks the model and effort of a session it starts in its
-//!   call, where the user sees it. Nor the model each
+//!   and has no business with the keys it runs on. Nor the branch prefix, nor the hours a snooze
+//!   wakes a session at (`snooze_morning_hour`, `snooze_evening_hour`): the user sets them once,
+//!   and they are not worth a line in a description every agent is sent. Nor how many sessions
+//!   may work for one (`max_workers`): it caps how many agents one session keeps running, and
+//!   so what it can spend, and an agent must not raise its own ceiling. Nor the model, effort
+//!   and supervision each role's sessions start on (`role_defaults`): they decide what agents
+//!   cost and what they do unasked, and an agent picks the model and effort of a session it
+//!   starts in its call, where the user sees it. Nor the model each
 //!   agent names on (`naming_models`), which decides what naming costs, nor the model each agent
 //!   answers side questions on (`side_models`), which decides what they cost, nor the agent and
 //!   model that write guided readings of pull requests (`guide_agent`, `guide_model`), which
@@ -46,7 +50,8 @@
 //!   where the file is: written there, it waits for the user's yes in the window, which shows
 //!   what changed.
 //!
-//! The values of an environment's variables are never told to an agent, only their names.
+//! The values of an environment's variables and of a repository's secrets are never told to an
+//! agent, only their names.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -70,6 +75,7 @@ use crate::{
     TaskSetup, Template, lock,
 };
 
+mod secret;
 mod watching;
 
 /// A change an agent asked for that the user has to agree to.
@@ -111,6 +117,17 @@ enum Change {
     WatchAdd { watch: NewWatch, detail: String },
     /// A watch deleted, with what the user is shown of it.
     WatchRemove { id: i64, detail: String },
+    /// A repository's secret to keep under `name`, for the reason the agent gave; `replaces`
+    /// when the repository has one of that name already. Its value is never here: the user
+    /// types it, and it comes only with their answer (`Core::config_answer_secret`).
+    SecretSave {
+        project: String,
+        name: String,
+        why: String,
+        replaces: bool,
+    },
+    /// A repository's secret taken away.
+    SecretRemove { project: String, name: String },
 }
 
 /// How the button of an action that runs a command is said to run it.
@@ -138,7 +155,22 @@ impl Change {
             Self::ToolCallsHidden => "appearance",
             Self::ScheduleAdd { .. } | Self::ScheduleRemove { .. } => "schedule",
             Self::WatchAdd { .. } | Self::WatchRemove { .. } => "watch",
+            Self::SecretSave { .. } | Self::SecretRemove { .. } => "secret",
         }
+    }
+
+    /// The variable whose value the user is asked to type: only for a secret to keep.
+    fn secret(&self) -> Option<&str> {
+        match self {
+            Self::SecretSave { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    /// Whether the agent that asked for it is started again once it is made: a process takes
+    /// its variables only when it starts.
+    const fn restarts_asker(&self) -> bool {
+        matches!(self, Self::SecretSave { .. } | Self::SecretRemove { .. })
     }
 
     /// What the user is asked, in a line.
@@ -165,6 +197,18 @@ impl Change {
             Self::ScheduleRemove { .. } => "Remove this schedule?".to_string(),
             Self::WatchAdd { .. } => "Add this watch?".to_string(),
             Self::WatchRemove { .. } => "Remove this watch?".to_string(),
+            Self::SecretSave {
+                project,
+                name,
+                replaces: false,
+                ..
+            } => format!("Keep the secret `{name}` for {project}?"),
+            Self::SecretSave { project, name, .. } => {
+                format!("Keep a new value for the secret `{name}` of {project}?")
+            }
+            Self::SecretRemove { project, name } => {
+                format!("Remove the secret `{name}` of {project}?")
+            }
         }
     }
 
@@ -196,6 +240,10 @@ impl Change {
             | Self::ScheduleRemove { detail, .. }
             | Self::WatchAdd { detail, .. }
             | Self::WatchRemove { detail, .. } => detail.clone(),
+            Self::SecretSave { why, .. } => why.clone(),
+            Self::SecretRemove { project, name } => format!(
+                "The agents of {project}'s tasks no longer get `${name}` from their next start."
+            ),
         }
     }
 }
@@ -217,7 +265,17 @@ const HIDDEN_CALLS: &str = "What agents run, read and change is left out of ever
     this one included. Permission requests, questions, plans and views still show. Settings, \
     Appearance, Tool calls puts them back.";
 
-/// What the agent is told once a change is waiting for the user.
+/// What the user is told when they accept a secret without its value.
+const KEPT_WITH_VALUE: &str = "a secret is kept only with the value the user types into the \
+    proposal";
+
+/// Said for an answer to a proposal that is not waiting.
+fn no_longer_open() -> Error {
+    refused("that proposal is no longer open; ask the agent to propose it again")
+}
+
+/// What the agent is told once a change is waiting for the user; what it is told of some
+/// changes goes on after it.
 const PROPOSED: &str = "Proposed to the user. It is NOT in effect: Swarmed shows it in this \
     conversation, and it is made only if they accept it there. Say that it waits for their \
     approval; do not say it is done.";
@@ -322,6 +380,7 @@ impl Core {
             request_id: request_id.clone(),
             title: change.title(),
             detail: change.detail(),
+            secret: change.secret().map(str::to_string),
         };
         lock(&self.proposals.open).insert(request_id, (from, change));
         self.live.note(&self.store, from, proposed)?;
@@ -371,27 +430,48 @@ impl Core {
             Change::ScheduleRemove { id, .. } => self.schedule_remove(*id).map(drop),
             Change::WatchAdd { watch, .. } => self.watch_add(watch).map(drop),
             Change::WatchRemove { id, .. } => self.watch_remove(*id).map(drop),
+            // Kept only with its value, by `config_answer_secret`.
+            Change::SecretSave { .. } => Err(refused(KEPT_WITH_VALUE)),
+            Change::SecretRemove { project, name } => self.delete_project_secret(project, name),
         }
     }
 
     /// The user's answer to a change an agent proposed: it is made if they accepted it, and
-    /// dropped either way. The conversation it was proposed in is told.
+    /// dropped either way. The conversation it was proposed in is told. A repository's secret
+    /// to keep is accepted only with its value ([`Core::config_answer_secret`]): accepted here,
+    /// it is refused and stays open. One kept or removed has the agent that asked started
+    /// again before its next turn, with the variables it has now.
     pub fn config_answer(&self, request_id: &str, accepted: bool) -> Result<()> {
         let waiting = lock(&self.proposals.open).get(request_id).cloned();
-        let (from, change) = waiting.ok_or_else(|| {
-            refused("that proposal is no longer open; ask the agent to propose it again")
-        })?;
+        let (from, change) = waiting.ok_or_else(no_longer_open)?;
         if accepted {
             self.apply(&change)?;
         }
+        self.config_answered(request_id, from, &change, accepted)
+    }
+
+    /// Closes proposal `request_id` of session `from`, answered: the conversation is told, and
+    /// every front end if the change was made. The agent that asked for a change of its
+    /// variables is started again with them.
+    fn config_answered(
+        &self,
+        request_id: &str,
+        from: i64,
+        change: &Change,
+        accepted: bool,
+    ) -> Result<()> {
         lock(&self.proposals.open).remove(request_id);
         let answered = AgentEvent::ConfigAnswered {
             request_id: request_id.to_string(),
             accepted,
         };
         self.live.note(&self.store, from, answered)?;
-        if accepted {
-            self.config_changed(from, change.kind())?;
+        if !accepted {
+            return Ok(());
+        }
+        self.config_changed(from, change.kind())?;
+        if change.restarts_asker() {
+            self.restart_with_new_environment(from);
         }
         Ok(())
     }
@@ -823,20 +903,21 @@ impl Core {
             "environment" => self.configure_environment(from, op, &asked),
             "schedule" => self.configure_schedule(from, op, &asked),
             "watch" => self.configure_watch(from, op, &asked),
+            "secret" => self.configure_secret(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule, watch. \
+                 terminal, environment, schedule, watch, secret. \
                  API keys, MCP servers, sign-ins, permissions, notes, voice input, how many \
                  sessions may work for one, the roles' models, efforts and modes and the user's \
                  own stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.
-        if op != "list" && done != PROPOSED {
+        if op != "list" && !done.starts_with(PROPOSED) {
             self.config_changed(from, kind)?;
         }
         Ok(done)
@@ -947,7 +1028,8 @@ const ENVIRONMENT_GUIDE: &str = "How an environment works: `setup` runs once aft
     gets base + slot * step. Also usable: {{project}} {{task}} {{branch}} {{slot}} \
     {{worktree}} {{repo}} {{user}}; the same reach commands as SWARMED_PROJECT, SWARMED_TASK, \
     SWARMED_SLOT, SWARMED_WORKTREE, SWARMED_REPO, SWARMED_BRANCH and SWARMED_PORT_<NAME>. \
-    `variables` are exported to the commands and to the agents working in the task. Saving \
+    `variables` are exported to the commands and to the agents working in the task, and the \
+    user is shown their values: a credential goes in kind `secret` instead. Saving \
     changes only what you name; a port given as 0 or a variable given as an empty text is \
     removed. A task takes its environment when it is started, so try the commands in your own \
     worktree first, with the numbers a task would get, and propose what worked.";

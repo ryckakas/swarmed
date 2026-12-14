@@ -38,6 +38,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   Build or Cursor reaches the other agents too, and so does a skill, without copying anything
   into their configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool)
   and [Skills](coding-agents.md#skills).
+- **Secrets asked for by name.** An agent that needs a credential, such as a test API key, asks
+  for it by name and says why; you type the value into the request, and it goes to the macOS
+  Keychain, never into the conversation. Every agent of the repository's tasks gets it as a
+  variable of its name. See [Secrets an agent asks for](coding-agents.md#secrets-an-agent-asks-for).
 - **repolore, built in.** [repolore](coding-agents.md#repolore-built-in), which searches your
   own GitHub history, can be built in: Swarmed installs it and gives every session one copy of
   it.
@@ -300,7 +304,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [Settings](configuration.md#settings).
 - **By hand, in files, or by an agent.** Change them in the app, in their files or with
   `swarmed`, or ask an agent: it changes the looks at once, apart from your stylesheet, which
-  only you change, and proposes rules, environments and commands for your yes.
+  only you change, and proposes rules, environments, commands and the secrets it asks for by
+  name for your yes.
 
 ## The `swarmed` command
 

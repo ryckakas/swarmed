@@ -452,9 +452,14 @@ fn configure_tool() -> Value {
             label?} or {kind: pulls, not_mine?}) and where, as for a schedule; `per_hour` 1 to \
             20, default 3. `text` may hold places such as {{issue.title}}, filled in as marked \
             data. \
-            Rules, environments, schedules, watches, a command for an action and a script for \
-            the status line are not made at once: they are proposed to the user, who accepts or \
-            declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
+            secret: a credential the work needs, such as a test API key: give `name`, the \
+            variable (STRIPE_TEST_KEY), and `why`, one line; nothing else. The user types the \
+            value into the proposal: never ask for one in words or take one from a message. \
+            Kept, it is in $NAME for this repository's agents from their next start; you are \
+            started again first. \
+            Rules, environments, schedules, watches, secrets, a command for an action and a \
+            script for the status line are not made at once: they are proposed to the user, \
+            who accepts or declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
             changed this way. List before you change something you have not seen.",
         "inputSchema": {
             "type": "object",
@@ -472,11 +477,12 @@ fn configure_properties() -> Value {
             "type": "string",
             "enum": [
                 "prompt", "action", "rule", "status_line", "appearance", "layout",
-                "terminal", "environment", "schedule", "watch",
+                "terminal", "environment", "schedule", "watch", "secret",
             ],
         },
         "op": { "type": "string", "enum": ["list", "save", "remove"] },
-        "name": text("The name of the prompt, action or environment."),
+        "name": text("The name of the prompt, action, environment or secret."),
+        "why": text("What a secret is for, in one line the user is shown."),
         "text": text("A prompt's text, an action's prompt, a rule, or what a schedule or watch sends."),
         "command": text("An action's shell command, or the status line's script."),
         "icon": text("One emoji shown before an action's name."),
@@ -517,7 +523,8 @@ fn configure_properties() -> Value {
             "type": "object",
             "additionalProperties": { "type": "string" },
             "description": "An environment's variables by name; an empty text removes one. \
-                Their values are shown to the user and never read back to you.",
+                Their values are shown to the user and never read back to you: a credential \
+                goes in kind secret.",
         },
         "rule": { "type": "object", "description": "When a schedule runs." },
         "session": { "type": "integer", "description": "The session a schedule or watch sends into." },

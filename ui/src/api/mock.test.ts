@@ -9,6 +9,7 @@ import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
+import { SECRET_IN_A_CHAT } from "./mockSecrets";
 import type { BrowserEvent, Changes, Older, OutsideSession, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
@@ -1767,5 +1768,106 @@ describe("the mock's find, among closed sessions", () => {
         expect(helper).toMatchObject({ title: "Read the pricing artifact", closed: false });
         await api.sessionClose(helper?.session_id ?? 0, false);
         expect(await api.find("pricing")).toEqual([]);
+    });
+});
+
+describe("the mock's repository secrets", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const secretAsked = async (api: ReturnType<typeof createMockApi>, id: number) =>
+        (await api.sessionEvents(id)).find(
+            (event): event is Extract<SessionEvent["event"], { type: "config_proposed" }> =>
+                event.type === "config_proposed" && event.secret !== undefined,
+        );
+
+    it("asks for a secret by name, keeps it only with a value, and lists its name", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        const asked = await secretAsked(api, 3);
+        expect(asked).toMatchObject({
+            secret: "STRIPE_TEST_KEY",
+            title: "Keep the secret `STRIPE_TEST_KEY` for storefront?",
+        });
+        const requestId = asked?.request_id ?? "";
+        // Accepted without a value, and kept with an empty one, it stays open.
+        await expect(api.configAnswer(requestId, true)).rejects.toThrow("value the user types");
+        await expect(api.configAnswerSecret(requestId, "  ")).rejects.toThrow("cannot be empty");
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+        const value = "made-up-test-value";
+        await api.configAnswerSecret(requestId, value);
+        expect(await api.projectSecrets("storefront")).toEqual(["STRIPE_TEST_KEY"]);
+        expect(await api.projectSecrets("bonsai-lint")).toEqual([]);
+        const told = heard.filter((one) => one.session_id === 3).map((one) => one.event);
+        expect(told).toContainEqual({ type: "config_changed", kind: "secret" });
+        expect(JSON.stringify(await api.sessionEvents(3))).not.toContain(value);
+        expect(JSON.stringify(heard)).not.toContain(value);
+        await expect(api.configAnswerSecret(requestId, value)).rejects.toThrow("no longer open");
+    });
+
+    it("says nothing changed when a secret is declined", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((event) => heard.push(event));
+        await api.sessionSend(3, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        await api.configAnswer((await secretAsked(api, 3))?.request_id ?? "", false);
+        const told = heard.map((one) => one.event);
+        expect(told).toContainEqual({
+            type: "config_answered",
+            request_id: expect.any(String),
+            accepted: false,
+        });
+        expect(told.some((event) => event.type === "config_changed")).toBe(false);
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+    });
+
+    it("replaces and removes a repository's secret by its trimmed name, as the core does", async () => {
+        const api = createMockApi();
+        await api.setProjectSecret("storefront", " STAGING_TOKEN ", "made-up-one");
+        await api.setProjectSecret("storefront", "STAGING_TOKEN", "made-up-two");
+        expect(await api.projectSecrets("storefront")).toEqual(["STAGING_TOKEN"]);
+        await api.deleteProjectSecret("storefront", "STAGING_TOKEN ");
+        expect(await api.projectSecrets("storefront")).toEqual([]);
+        // Removing one that is not there is no error.
+        await api.deleteProjectSecret("storefront", "STAGING_TOKEN");
+    });
+
+    it("refuses what the core refuses, in its words", async () => {
+        const api = createMockApi();
+        const set = (project: string, name: string, value = "made-up") =>
+            api.setProjectSecret(project, name, value);
+        await expect(set("storefront", "swarmed_x")).rejects.toThrow(
+            "`swarmed_x` is Swarmed's own: a secret's name cannot start with SWARMED_",
+        );
+        await expect(set("storefront", "9KEY")).rejects.toThrow(
+            "`9KEY` cannot be the name of a variable: use letters, digits and underscores",
+        );
+        await expect(set("storefront", "KEY", "  ")).rejects.toThrow("a secret cannot be empty");
+        await expect(set("nowhere", "KEY")).rejects.toThrow("project `nowhere` not found");
+        await expect(set(CHATS, "KEY")).rejects.toThrow("a chat has no repository");
+        // The chats have none to list or remove.
+        expect(await api.projectSecrets(CHATS)).toEqual([]);
+        await api.deleteProjectSecret(CHATS, "KEY");
+    });
+
+    it("refuses to ask for a secret in a chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionSend(6, "secret");
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await secretAsked(api, 6)).toBeUndefined();
+        const events = await api.sessionEvents(6);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                type: "tool_result",
+                content: SECRET_IN_A_CHAT,
+                is_error: true,
+            }),
+        );
     });
 });
