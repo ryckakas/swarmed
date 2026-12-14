@@ -52,6 +52,7 @@ swarmed task merge shop fix-login --squash            # or --auto, to merge once
 swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
 swarmed find shop 142                                 # the task with pull request #142, put away or not
+swarmed inbox                                         # what waits for you and what runs, everywhere
 swarmed task done shop fix-login                      # put away: agents and stack stopped, nothing deleted
 swarmed task done shop api --close-workers            # and close the sessions of other tasks that work for it
 swarmed task undone shop fix-login                    # back with the others
@@ -244,6 +245,7 @@ on the role's defaults from the settings, if it has any
 | `search` | find the sessions where something was said |
 | `find` | find a repository, task or session by its name or title, a branch its worktree was on, a pull request's number or title, or an issue's number: one line each, put-away tasks and closed sessions marked after the open ones |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
+| `inbox` | print what waits for you (Needs you, Failed, Unread) and what runs, across every repository and the chats, as the menu bar's icon lists them: one line each, the session's id first, then its title, repository and task, and how long it has waited, or what runs in the background; snoozed sessions are left out until they wake, unless they work |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age; asks nothing unless `--refresh` explicitly requests new figures through that agent's session |
 | `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, and the images pasted for schedules that are gone |

@@ -7,7 +7,6 @@ import {
     applySessionEvent,
     countBusy,
     countUnread,
-    countWaiting,
     findSession,
     findSessionHome,
     foldedSummary,
@@ -424,10 +423,6 @@ describe("lookups", () => {
         expect(countBusy([])).toBe(0);
     });
 
-    it("counts the sessions waiting for a decision", () => {
-        expect(countWaiting(sampleProjects(), NOW)).toBe(1);
-    });
-
     it("describes a task by its most urgent session", () => {
         const [storefront, bonsai] = sampleProjects();
         const status = (task: Task) => taskStatus(task, NOW);
@@ -796,7 +791,6 @@ describe("a snoozed session", () => {
         const [storefront] = asleep(1);
         // fix-login-redirect: session 1 waits, session 2 works.
         expect(storefront && projectStatus(storefront, NOW)).toBe("working");
-        expect(countWaiting(asleep(1), NOW)).toBe(0);
         const [, quiet] = asleep(5);
         expect(quiet && projectUnread(quiet, NOW)).toBe(false);
         const [busy] = asleep(2);

@@ -24,6 +24,10 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# The menu bar's icon turns on Tauri's tray, whose Linux backend loads libappindicator through
+# libloading, under ISC, a permissive licence like MIT's. The tray is built on a Mac alone, so
+# it never ships; allowed for that one crate rather than for any.
+exceptions = [{ allow = ["ISC"], crate = "libloading" }]
 
 [bans]
 # A second copy of a crate costs compile time and binary size, so it has to be chosen.

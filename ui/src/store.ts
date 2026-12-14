@@ -93,6 +93,7 @@ import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
 import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
 import { type Dismissed, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
+import type { RemovalWording } from "./removal";
 import { type ReviewComment, withComment } from "./review";
 import {
     draftEmpty,
@@ -787,11 +788,13 @@ interface State {
     removing: RemoveTarget | null;
     askToRemove(target: RemoveTarget | null): void;
     /**
-     * The removals under way, each by what names it: closing the dialog stops none, and asking
-     * again starts no second one.
+     * The removals under way, each by what names it (`removalKey`), with what the dialog said as
+     * the user confirmed it: closing the dialog stops none, asking again starts no second one,
+     * and the dialog says the same until the removal ends, however the tree changes meanwhile
+     * (`removalShown`).
      */
-    removals: string[];
-    removalBegun(key: string): void;
+    removals: Record<string, RemovalWording>;
+    removalBegun(key: string, said: RemovalWording): void;
     removalEnded(key: string): void;
     /**
      * Leaves the session on screen if it belongs to what is about to be removed, before the
@@ -2760,10 +2763,9 @@ export const useStore = create<State>((set, get) => ({
         }),
     removing: null,
     askToRemove: (target) => set({ removing: target }),
-    removals: [],
-    removalBegun: (key) => set((state) => ({ removals: [...state.removals, key] })),
-    removalEnded: (key) =>
-        set((state) => ({ removals: state.removals.filter((removal) => removal !== key) })),
+    removals: {},
+    removalBegun: (key, said) => set((state) => ({ removals: { ...state.removals, [key]: said } })),
+    removalEnded: (key) => set((state) => ({ removals: without(state.removals, [key]) })),
     leaveForRemoval: (target) => set((state) => leftForRemoval(state, target)),
     markRead: (api, sessionId) => {
         if (!findSession(get().projects, sessionId)?.unread) {
@@ -3406,13 +3408,21 @@ function heardOfBeside(api: Api, published: SessionEvent): boolean {
     return true;
 }
 
-/** Shows what one of Swarmed's own items in the menu bar stands for (`menu.rs`). */
+/**
+ * Shows what one of Swarmed's own items in the menu bar stands for (`menu.rs`), or in the menu
+ * bar icon's menu (`tray.rs`), which brings the window forward first: New task as ⌘N shows it,
+ * and the inbox as ⌘I opens it, left open if it already is.
+ */
 export function menuChosen(item: string) {
-    const { showBanner, showSettings } = useStore.getState();
+    const { showBanner, showSettings, startNew, showInbox } = useStore.getState();
     if (item === "about" || item === "shortcuts") {
         showBanner(item);
     } else if (item === "settings") {
         showSettings(true);
+    } else if (item === "new-task") {
+        startNew();
+    } else if (item === "inbox") {
+        showInbox(true);
     }
 }
 

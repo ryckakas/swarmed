@@ -1842,16 +1842,21 @@ impl Core {
     ///
     /// A session whose agent runs, in another Swarmed or in this one, is as busy as it says
     /// and is passed over. An interactive helper whose Claude Code went with its Swarmed is
-    /// recorded as ended (`helpers.rs`).
+    /// recorded as ended (`helpers.rs`). Every front end is told to read the tree again: the
+    /// statuses and background counts settled are only on the rows.
     pub fn sessions_settle(&self) -> Result<usize> {
         let mut running = self.sessions_run_elsewhere();
         running.extend(lock(&self.live.runs_held).keys());
         // Before the store is held: each end is recorded through it.
         self.helpers_settle(&running)?;
         self.action_runs_settle()?;
-        let store = self.store();
-        store.background_settle(&running)?;
-        store.sessions_settle(&running)
+        let settled = {
+            let store = self.store();
+            store.background_settle(&running)?;
+            store.sessions_settle(&running)?
+        };
+        self.live.publish_apart(AgentEvent::TreeChanged);
+        Ok(settled)
     }
 
     /// Stops a session's agent. Its history stays, and [`Core::session_start`] continues it.
@@ -1985,14 +1990,17 @@ impl Core {
         self.store().sessions_closed(task.id)
     }
 
-    /// Puts a closed session back in the lists, as it was: its conversation was kept, and its
-    /// agent starts again with the next message. Refused for an interactive helper
-    /// ([`Error::InteractiveHelper`]), whose Claude Code nothing starts again (`helpers.rs`).
+    /// Puts a closed session back in the lists, as it was, and has every front end read the
+    /// tree again: its conversation was kept, and its agent starts again with the next
+    /// message. Refused for an interactive helper ([`Error::InteractiveHelper`]), whose Claude
+    /// Code nothing starts again (`helpers.rs`).
     pub fn session_reopen(&self, id: i64) -> Result<Session> {
         if self.session(id)?.interactive {
             return Err(Error::InteractiveHelper(id));
         }
         self.store().session_reopen(id)?;
+        // It is listed again as it stands, unread perhaps, which no event of its own says.
+        self.live.publish_apart(AgentEvent::TreeChanged);
         // A put away task comes back with its session.
         self.bring_back_session(id)?;
         self.session(id)

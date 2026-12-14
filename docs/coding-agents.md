@@ -1204,8 +1204,10 @@ session, which ask you there. An agent that names these tools otherwise than Cla
 still ask. Other agents decide for themselves which calls they ask about.
 
 `configure` makes some changes at once: saved prompts, actions that send a prompt, the status
-line's pieces, the looks, which levels the usage notice says, whether turns end with a line, the terminal's
-settings, removing an action, a prompt or the status line's script, and listing the
+line's pieces, the looks, which levels the usage notice says, whether turns end with a line,
+whether the [menu bar's icon](configuration.md#settings) lists what waits and what runs (it only
+shows elsewhere what the window shows), the terminal's settings, removing an action, a prompt or
+the status line's script, and listing the
 [schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach. Adding a rule, saving an environment, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
 line script, hiding tool calls, or adding or removing a schedule or a watch it can only propose: the change is shown in the conversation and made when you

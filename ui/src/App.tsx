@@ -32,7 +32,6 @@ import { WatchDialog } from "./components/WatchDialog";
 import { drawnLayout } from "./customLayout";
 import { PANEL_WIDTH, sidebarOf, widestPanel } from "./resize";
 import { connect, useStore } from "./store";
-import { countUnread, countWaiting } from "./tree";
 import { useAppearance } from "./useAppearance";
 import { useHotkeys } from "./useHotkeys";
 import { useSnoozeWakes } from "./useSnoozeWakes";
@@ -46,14 +45,6 @@ export function App() {
     const load = useStore((state) => state.load);
     const settings = useStore((state) => state.settings);
     const customLayout = useStore((state) => state.customLayout);
-    // The app's icon counts what waits for the user: questions, and answers not looked at, but
-    // not those of a snoozed session until it wakes.
-    const waiting = useStore(
-        (state) =>
-            countWaiting(state.projects, state.snoozeNow) +
-            countUnread(state.projects, state.snoozeNow),
-    );
-    useEffect(() => void api.setBadge(waiting).catch(() => {}), [waiting]);
     const sidebar = sidebarOf(drawnLayout(settings, customLayout));
     const [sidebarWidth, setSidebarWidth] = useStoredWidth(sidebar.key, sidebar.limits);
     const [panelWidth, setPanelWidth] = useStoredWidth("swarmed.panel-width", PANEL_WIDTH);

@@ -22,6 +22,7 @@ use tauri::webview::InvokeRequest;
 use tauri::{Listener, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tempfile::TempDir;
 
+use crate::inbox::InboxPoke;
 use crate::with_core;
 
 struct App {
@@ -1674,9 +1675,8 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
         app.ok("overview", json!({}))[0]["tasks"][0]["url"],
         json!(null)
     );
-    assert_eq!(
-        app.ok("settings", json!({})),
-        json!({
+    // More keys than `json!` takes in one object: the last setting goes in after.
+    let mut expected = json!({
             "editor": "code", "terminal_app": "Terminal", "auto_title": true,
             "guide_agent": "claude", "guide_model": "sonnet", "theme": "system", "palette": "swarm",
             "style": "colony", "layout": "classic",
@@ -1692,8 +1692,9 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "fix_pull_requests": false, "fix_pull_requests_per_hour": 3,
             "browser_program": "", "browser_idle_minutes": 30, "browser_display": "pane",
             "snooze_morning_hour": 9, "snooze_evening_hour": 18,
-        })
-    );
+    });
+    expected["menu_bar_icon"] = json!(false);
+    assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
     let worktree = Path::new(worktree.as_str().expect("a path"));
@@ -3335,11 +3336,42 @@ fn the_ui_can_keep_a_prompt_move_it_and_drop_it() {
     );
 }
 
+/// Whether the inbox was poked since this was last asked: a poke left with nobody waiting is
+/// kept for the next to wait.
+fn poked(app: &App) -> bool {
+    let poke = Arc::clone(&app.window.state::<InboxPoke>().0);
+    tauri::async_runtime::block_on(async move {
+        tokio::time::timeout(Duration::from_millis(50), poke.notified())
+            .await
+            .is_ok()
+    })
+}
+
+/// Saving the settings and marking a session read change the Dock's count or the menu bar's
+/// icon without an event, so each pokes the inbox. Nothing follows it here, and no icon is
+/// built: the tests run no setup.
 #[test]
-fn the_ui_can_set_the_badge_and_clear_it() {
+fn the_settings_and_a_session_read_have_the_inbox_read_again_without_a_tray() {
     let app = app();
-    assert_eq!(app.ok("badge_set", json!({ "count": 3 })), json!(null));
-    assert_eq!(app.ok("badge_set", json!({ "count": 0 })), json!(null));
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    let how = json!({ "model": null, "supervision": "auto", "effort": null });
+    let options = json!({ "project": "demo", "task": "one", "agent": null, "how": how });
+    let id = app.ok("session_new", options)["id"].clone();
+    assert!(!poked(&app), "nothing poked yet");
+
+    let mut settings = app.ok("settings", json!({}));
+    settings["menu_bar_icon"] = json!(true);
+    app.ok("set_settings", json!({ "settings": settings }));
+    assert_eq!(app.ok("settings", json!({}))["menu_bar_icon"], true);
+    assert!(poked(&app), "saving the settings pokes");
+
+    app.ok("session_mark_read", json!({ "id": id }));
+    assert!(poked(&app), "marking a session read pokes");
+    app.invoke("session_mark_read", json!({ "id": 999 }))
+        .expect_err("no such session");
+    assert!(!poked(&app), "a session that is not there changes nothing");
 }
 
 /// A session pops out into a window of its own with its draft, which that window takes once,

@@ -66,9 +66,9 @@ export function snoozed(session: Pick<Session, "snoozed_until">, now: number): b
 }
 
 /**
- * The status a session counts as for what asks for the user's attention (the inbox, the Dock's
- * count, a folded task's or repository's mark): its own, unless it is snoozed, when it counts as
- * idle. Working still counts as working: running work is never hidden.
+ * The status a session counts as for what asks for the user's attention (the inbox, a folded
+ * task's or repository's mark): its own, unless it is snoozed, when it counts as idle. Working
+ * still counts as working: running work is never hidden.
  */
 export function statusSeen(session: Session, now: number): SessionStatus {
     if (!snoozed(session, now) || session.status === "working") {

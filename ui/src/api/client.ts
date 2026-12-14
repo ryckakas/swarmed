@@ -681,8 +681,6 @@ export interface Api {
     stylesheetOpen(): Promise<void>;
     /** Leaves the user's stylesheet out until Swarmed quits, or with `false` takes it back. */
     stylesheetLeftOut(leftOut: boolean): Promise<Stylesheet>;
-    /** Shows on the app's icon how many sessions wait for the user; nothing for none. */
-    setBadge(count: number): Promise<void>;
     /** Calls `listener` for every line a hook prints while a task is created or removed. */
     onHookOutput(listener: (output: HookOutput) => void): Promise<Unsubscribe>;
     /** Creates a session in a task. Its agent starts with the first message. */

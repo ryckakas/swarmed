@@ -8,7 +8,7 @@ use swarmed_core::agent::{AgentEvent, Auth, BackgroundState, Effort, FakeBackend
 use swarmed_core::{
     Action, Attached, BackgroundCount, Core, Error, NewSchedule, NewTaskOptions, RemoveOptions,
     ScheduleRule, ScheduleTarget, Session, SessionEvent, SessionOptions, SessionSettings,
-    SessionStatus, SettingsReach, follow_others, hooks,
+    SessionStatus, Settings, SettingsReach, follow_others, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -582,6 +582,63 @@ async fn the_app_left_over_shows_the_notices_once_the_first_has_quit() {
         .expect("the turn's end");
     let notice = second.notice_for(done).expect("reads");
     assert!(notice.is_some_and(|notice| notice.title.starts_with("Finished")));
+}
+
+#[tokio::test]
+async fn the_app_left_over_takes_the_house_and_says_so_with_nothing_to_settle() {
+    let fx = fixture();
+    let (first, second) = two_cores(&fx).await;
+    first.arrive().expect("arrives");
+    second.arrive().expect("arrives");
+    let command =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    assert!(first.house_here());
+    assert!(!second.house_here(), "the first keeps it");
+    assert!(second.house_kept(), "kept, elsewhere");
+    // The first look takes stock.
+    second.notice_others().expect("looks");
+    drop(first);
+    let mut bus = second.subscribe();
+
+    // Nothing was left busy, and the tree is as it was: taking the house is told all the same,
+    // so that what only the house shows appears at once.
+    noticed(&second, &mut bus, tree_changed).await;
+    assert!(second.house_here());
+    // A command never keeps house, though it is free.
+    command.notice_others().expect("looks");
+    assert!(!command.house_here());
+}
+
+#[tokio::test]
+async fn only_the_house_shows_the_menu_bar_icon_and_the_one_left_over_shows_it_once_it_is_the_house()
+ {
+    let fx = fixture();
+    let (first, second) = two_cores(&fx).await;
+    // One settings file for both: the icon is on for each.
+    let on = Settings {
+        menu_bar_icon: true,
+        ..first.settings().expect("reads")
+    };
+    first.set_settings(&on).expect("saves");
+    first.arrive().expect("arrives");
+    second.arrive().expect("arrives");
+    assert!(first.menu_bar_icon_shown());
+    assert!(!second.menu_bar_icon_shown(), "the first keeps house");
+    second.notice_others().expect("looks");
+
+    drop(first);
+    let mut bus = second.subscribe();
+    noticed(&second, &mut bus, tree_changed).await;
+    assert!(second.menu_bar_icon_shown());
+    let off = Settings {
+        menu_bar_icon: false,
+        ..second.settings().expect("reads")
+    };
+    second.set_settings(&off).expect("saves");
+    assert!(
+        !second.menu_bar_icon_shown(),
+        "the house shows it only while it is on"
+    );
 }
 
 /// Starts a turn that does not end, and waits until its agent has said all it says before it

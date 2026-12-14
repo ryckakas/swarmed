@@ -329,14 +329,6 @@ export function countBusy(projects: Project[]): number {
         .filter((session) => session.status === "working" || session.status === "waiting").length;
 }
 
-/** How many sessions are waiting for a decision at `now`, snoozed ones aside. */
-export function countWaiting(projects: Project[], now: number): number {
-    return projects
-        .flatMap((project) => project.tasks)
-        .flatMap((task) => task.sessions)
-        .filter((session) => statusSeen(session, now) === "waiting").length;
-}
-
 /** The statuses, the most urgent first. */
 const URGENCY: SessionStatus[] = ["waiting", "errored", "working", "idle"];
 

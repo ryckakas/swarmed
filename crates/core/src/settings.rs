@@ -108,6 +108,11 @@ pub struct Settings {
     /// Whether a conversation draws a line where each turn that showed something ends. A turn
     /// that failed or was stopped keeps its line either way.
     pub turn_end_lines: bool,
+    /// Whether the Swarmed that keeps house shows an icon in the menu bar, with the Dock's
+    /// count beside it, whose menu lists what waits for the user and what runs, session titles
+    /// included, for anyone who sees the screen (`inbox.rs`). On macOS. Off unless chosen; done
+    /// at once through `configure`, since it only shows elsewhere what the window shows.
+    pub menu_bar_icon: bool,
     /// Which formulas in what agents write are drawn as math.
     pub math: MathShown,
     /// Which levels of the account's usage the notice at the top of the window says.
@@ -376,6 +381,7 @@ impl Default for Settings {
             claude_artifacts: true,
             tool_calls: ToolCalls::Folded,
             turn_end_lines: true,
+            menu_bar_icon: false,
             math: MathShown::Standard,
             limit_warnings: LimitWarnings::Frequent,
             continue_after_limit: false,
@@ -922,6 +928,7 @@ mod tests {
             claude_artifacts: false,
             tool_calls: ToolCalls::Hidden,
             turn_end_lines: false,
+            menu_bar_icon: true,
             math: MathShown::WithSingleDollars,
             limit_warnings: LimitWarnings::Rare,
             continue_after_limit: true,
@@ -1054,6 +1061,31 @@ mod tests {
         assert!(Settings::load(&path).expect("loads").turn_end_lines);
         std::fs::write(&path, "turn_end_lines = false").expect("writes");
         assert!(!Settings::load(&path).expect("loads").turn_end_lines);
+    }
+
+    #[test]
+    fn the_menu_bar_icon_is_off_unless_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        assert!(!Settings::load(&path).expect("defaults").menu_bar_icon);
+        // A file written before the setting existed.
+        std::fs::write(&path, "theme = \"dark\"").expect("writes");
+        assert!(!Settings::load(&path).expect("loads").menu_bar_icon);
+        std::fs::write(&path, "menu_bar_icon = true").expect("writes");
+        assert!(Settings::load(&path).expect("loads").menu_bar_icon);
+    }
+
+    #[test]
+    fn a_menu_bar_icon_that_cannot_be_read_costs_only_itself() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let written = "menu_bar_icon = \"yes\"\nturn_end_lines = false\n";
+        std::fs::write(&path, written).expect("writes");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert!(!settings.menu_bar_icon);
+        assert!(!settings.turn_end_lines, "the others are read");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("`menu_bar_icon`"), "{problems:?}");
     }
 
     #[test]

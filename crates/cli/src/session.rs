@@ -13,9 +13,9 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, BackgroundCount, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts,
-    Goes, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent,
-    SessionOptions, SessionSettings, SettingsReach, Task, nested_sessions,
+    Attached, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts, Goes, Older,
+    OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
+    SessionSettings, SettingsReach, Task, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -991,27 +991,10 @@ fn show(core: &Core, id: i64) -> Result<()> {
     if let Some(snoozed) = crate::snooze::snoozed_said(&session, seconds_now()) {
         say(&snoozed);
     }
-    if let Some(running) = in_background(session.background) {
+    if let Some(running) = session.background.said() {
         say(&running);
     }
     Ok(())
-}
-
-/// What is said of what a session's agent has running in the background, if anything.
-fn in_background(count: BackgroundCount) -> Option<String> {
-    let counted = |n: u32, one: &str, many: &str| match n {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        n => Some(format!("{n} {many}")),
-    };
-    let parts: Vec<String> = [
-        counted(count.agents, "sub-agent", "sub-agents"),
-        counted(count.commands, "command", "commands"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!parts.is_empty()).then(|| format!("{} in the background", parts.join(", ")))
 }
 
 /// Sets a session to go on by itself when the usage limit that stopped it resets, or cancels
@@ -1990,17 +1973,6 @@ mod tests {
             "\tactive 4m ago\tunread for 2h 13m"
         );
         assert_eq!(times_said("idle", now - 10, None, now), "\tactive just now");
-    }
-
-    #[test]
-    fn what_runs_in_the_background_is_said_by_kind_and_nothing_is_not() {
-        let said = |agents, commands| in_background(BackgroundCount { agents, commands });
-        assert_eq!(
-            said(2, 1).as_deref(),
-            Some("2 sub-agents, 1 command in the background")
-        );
-        assert_eq!(said(0, 3).as_deref(), Some("3 commands in the background"));
-        assert_eq!(said(0, 0), None);
     }
 
     #[test]

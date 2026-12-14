@@ -92,6 +92,32 @@ pub struct BackgroundCount {
 }
 
 impl BackgroundCount {
+    /// Whether anything runs in the background.
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.agents > 0 || self.commands > 0
+    }
+
+    /// What runs in the background, in words, sub-agents before commands: "2 sub-agents, 1
+    /// command in the background". `None` while nothing does. What the command line and the
+    /// menu bar's list say (`inbox.rs`).
+    #[must_use]
+    pub fn said(self) -> Option<String> {
+        let counted = |n: u32, one: &str, many: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {many}")),
+        };
+        let parts: Vec<String> = [
+            counted(self.agents, "sub-agent", "sub-agents"),
+            counted(self.commands, "command", "commands"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!parts.is_empty()).then(|| format!("{} in the background", parts.join(", ")))
+    }
+
     /// What is still running among `tasks`, counted by kind.
     fn of(tasks: &[BackgroundTask]) -> Self {
         let running = tasks
@@ -537,6 +563,26 @@ pub(crate) fn cut(bytes: &[u8], start: u64, from: Option<u64>) -> BackgroundOutp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_runs_in_the_background_is_said_by_kind_and_nothing_is_not() {
+        let said = |agents, commands| BackgroundCount { agents, commands }.said();
+        assert_eq!(
+            said(2, 1).as_deref(),
+            Some("2 sub-agents, 1 command in the background")
+        );
+        assert_eq!(said(1, 0).as_deref(), Some("1 sub-agent in the background"));
+        assert_eq!(said(0, 3).as_deref(), Some("3 commands in the background"));
+        assert_eq!(said(0, 0), None);
+        assert!(!BackgroundCount::default().any());
+        assert!(
+            BackgroundCount {
+                agents: 0,
+                commands: 1
+            }
+            .any()
+        );
+    }
 
     fn report(session: i64, id: &str, state: BackgroundState) -> Reported {
         let started = state == BackgroundState::Running;

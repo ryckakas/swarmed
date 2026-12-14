@@ -31,6 +31,8 @@ tokio = { workspace = true, features = ["sync", "time"] }
 
 # The system's notifications, where there is a system we know how to ask.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The menu bar's icon (`tray.rs`), on a Mac alone: elsewhere the tray is never built.
+tauri = { workspace = true, features = ["tray-icon"] }
 mac-notification-sys = { workspace = true }
 mac-usernotifications = { workspace = true }
 # For asking the notification centre for the badge on the icon too, which the wrapper leaves out.
@@ -44,3 +46,5 @@ objc2-user-notifications = { workspace = true }
 [dev-dependencies]
 tauri = { workspace = true, features = ["test"] }
 tempfile = { workspace = true }
+# The refresher's waits are tested on Tokio's paused clock (`inbox.rs`).
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

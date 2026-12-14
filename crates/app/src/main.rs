@@ -7,10 +7,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+#[cfg(target_os = "macos")]
+mod glyph;
+mod inbox;
 mod keys;
 mod menu;
 mod navigation;
 mod notify;
+#[cfg(target_os = "macos")]
+mod tray;
 mod update;
 mod windows;
 
@@ -137,8 +142,9 @@ fn media_refused<R: Runtime>(
     }
 }
 
-/// Passes every session event on to the UI until the core goes away, and notifies the user of
-/// the ones worth it.
+/// Passes every session event on to the UI until the core goes away, notifies the user of the
+/// ones worth it, and has the Dock's count and the menu bar's icon read again for those that
+/// could change them (`inbox.rs`).
 async fn forward_events<R: Runtime>(
     mut bus: Receiver<SessionEvent>,
     app: AppHandle<R>,
@@ -149,6 +155,7 @@ async fn forward_events<R: Runtime>(
         match bus.recv().await {
             Ok(event) => {
                 notify(&app, &core, &event);
+                inbox::heard(&app, &event);
                 app.emit(SESSION_EVENT, event).ok()
             }
             Err(RecvError::Lagged(_)) => app.emit(SESSION_EVENTS_LAGGED, ()).ok(),
@@ -235,6 +242,7 @@ fn with_state<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
     builder
         .plugin(navigation::guard())
         .manage(Arc::clone(&core))
+        .manage(inbox::InboxPoke::default())
         .manage(update::Updates::default())
         .manage(windows::SessionWindows::default())
         .on_window_event(windows::window_event)
@@ -318,7 +326,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::session_stop_background, commands::session_send_to_background,
         commands::task_background,
         commands::session_background_output,
-        commands::session_configure, commands::slash_commands, commands::badge_set,
+        commands::session_configure, commands::slash_commands,
         commands::view_put, commands::view_open, commands::app_put, commands::session_app_call,
         commands::terminal_open,
         commands::terminal_write, commands::terminal_resize, commands::claude_terminal_open,
@@ -408,6 +416,7 @@ fn main() {
     let pulling = Arc::downgrade(&core);
     let tidying = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
+    let inboxing = Arc::downgrade(&core);
     let bus = core.subscribe();
     let terminals = core.subscribe_terminals();
     let claude_terminals = core.subscribe_claude_terminals();
@@ -428,6 +437,12 @@ fn main() {
             // What the command line or another Swarmed on the same data writes reaches the
             // window as if this core had written it, and is noticed within a second.
             drop(tauri::async_runtime::spawn(following));
+            // The Dock's count, and the menu bar's icon where the user chose it, follow what
+            // waits and what runs.
+            drop(tauri::async_runtime::spawn(inbox::follow(
+                app.handle().clone(),
+                inboxing,
+            )));
             // Sessions a usage limit stopped go on by themselves when it resets, where the user
             // asked for that. Only the first Swarmed on the data sends them.
             drop(tauri::async_runtime::spawn(follow_resets(resetting)));

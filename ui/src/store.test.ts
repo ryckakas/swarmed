@@ -21,6 +21,7 @@ import type {
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
 import { inbox } from "./inbox";
+import { removalKey, removalShown } from "./removal";
 import { draftKey, emptyDraft, withDraftComment, withoutReview, withReply } from "./reviewing";
 import { NO_DRAFT } from "./sending";
 import {
@@ -38,6 +39,7 @@ import {
 } from "./store";
 import { PLAN_TOOL } from "./transcript";
 import { findSession, findSessionHome, withSession } from "./tree";
+import { wordsFor } from "./wording";
 
 const text = (value: string): AgentEvent => ({ type: "text", text: value });
 const published = (sessionId: number, event: AgentEvent): SessionEvent => ({
@@ -2318,9 +2320,49 @@ describe("Claude Code opened in a session's terminal", () => {
     });
 });
 
+describe("the removal dialog", () => {
+    const words = wordsFor("colony");
+    const target = { project: "storefront", task: "fix-login-redirect" };
+    const shown = () => {
+        const { projects, removals } = useStore.getState();
+        const project = projects.find((one) => one.name === target.project);
+        if (!project) {
+            throw new Error("storefront is not in the tree");
+        }
+        return removalShown(target, project, words, removals);
+    };
+    /** The tree read again once the core archived the task, the first step of its removal. */
+    const taskArchived = () =>
+        useStore.setState((state) => ({
+            projects: state.projects.map((project) => ({
+                ...project,
+                tasks: project.tasks.map((task) =>
+                    task.name === target.task ? { ...task, archived: true } : task,
+                ),
+            })),
+        }));
+
+    beforeEach(() => {
+        useStore.setState({ projects: sampleProjects(), removals: {} });
+    });
+
+    it("says what it said as the user confirmed while the tree changes, until the removal ends", () => {
+        const said = shown();
+        expect(said.what).toContain("the branch you/fix-login-redirect");
+        useStore.getState().removalBegun(removalKey(target), said);
+
+        taskArchived();
+        expect(shown()).toEqual(said);
+
+        useStore.getState().removalEnded(removalKey(target));
+        expect(useStore.getState().removals).toEqual({});
+        expect(shown().what).toContain("and so is its branch");
+    });
+});
+
 describe("the menu bar", () => {
     beforeEach(() => {
-        useStore.setState({ banner: null, settingsOpen: false });
+        useStore.setState({ banner: null, settingsOpen: false, inboxOpen: false });
     });
 
     it("opens the About view, the shortcuts and the settings for its own items", () => {
@@ -2332,9 +2374,31 @@ describe("the menu bar", () => {
         expect(useStore.getState().settingsOpen).toBe(true);
     });
 
+    it("shows New task for the menu bar icon's New task, as ⌘N does", () => {
+        useStore.setState({ panes: [3, 4], selectedSessionId: 4, draftProject: "fsum" });
+        menuChosen("new-task");
+        expect(useStore.getState()).toMatchObject({
+            panes: [],
+            selectedSessionId: null,
+            draftProject: null,
+        });
+    });
+
+    it("opens the inbox for the menu bar icon's More, and leaves it open if it is", () => {
+        menuChosen("inbox");
+        expect(useStore.getState().inboxOpen).toBe(true);
+        // Unlike ⌘I, which closes it again: the window was just brought forward to show it.
+        menuChosen("inbox");
+        expect(useStore.getState().inboxOpen).toBe(true);
+    });
+
     it("does nothing for an item it does not know", () => {
         menuChosen("quit");
-        expect(useStore.getState()).toMatchObject({ banner: null, settingsOpen: false });
+        expect(useStore.getState()).toMatchObject({
+            banner: null,
+            settingsOpen: false,
+            inboxOpen: false,
+        });
     });
 
     it("reads the installed version when it connects", async () => {
