@@ -419,7 +419,7 @@ function ItemView(props: ItemProps) {
         case "forked":
             return <p className="forked-line">{words.forkedFrom(item.from)}</p>;
         case "taken-in":
-            return <p className="forked-line">{takenInSaid(item.agent)}</p>;
+            return <p className="forked-line">{takenInSaid(item.agent, item.from)}</p>;
         case "regrouped":
             return <p className="aside regrouped-line">{regroupedSaid(item, sessionId, words)}</p>;
         case "role":

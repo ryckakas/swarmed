@@ -232,13 +232,23 @@ import type {
 //   there yet, so it has none. Open in the editor does nothing in a browser.
 // - Conversations started outside Swarmed (`mockOutside.ts`), from the terminal button on a
 //   repository's row: storefront lists a Claude Code one in `invoice-export` with its title and
-//   count, which Take in makes a session of, holding the two turns typed in the terminal, each
-//   marked as typed outside Swarmed, then the line it was taken in at; one in `shop-142` open
-//   in a terminal, whose first Take in is refused under its row, the dialog staying open, and
-//   which is closed there then, so Take in again takes it in; a Codex one in
+//   count, which Take in moves into a session there, holding the two turns typed in the
+//   terminal, each marked as typed outside Swarmed, then the line it was taken in at; one in
+//   `shop-142` open in a terminal, whose first Take in is refused under its row, the dialog
+//   staying open, and which is closed there then, so Take in again takes it in; a Codex one in
 //   `fix-login-redirect` with no count, which says to close it in the terminal first; and a
-//   line that OpenCode did not answer in time. The list takes a moment, so its skeleton shows.
-//   The other repositories have none.
+//   line that OpenCode did not answer in time. Its copies: one from its checkout,
+//   `~/code/storefront`, still open in a terminal, which says it stays open there, and one from
+//   `~/code/storefront/.claude/worktrees/tidy-css`, each into a new task, so the "Leave out
+//   uncommitted changes" box shows; and one from a folder inside `invoice-export`'s worktree,
+//   into that task. A copy opens its session with the line that names the folder it was copied
+//   from. The list takes a moment, so its skeleton shows. fsum and bonsai-lint list older ones
+//   from their checkouts. The new-task screen's From a terminal card reads every conversation on
+//   this machine, its skeleton first, and shows the newest three: choosing the `shop-142` one is
+//   refused under its row once. Its "All" opens the same dialog over the whole machine, which
+//   adds a copy from `~/code/recipe-box`, a repository the sample lacks, whose take-in adds it
+//   with a new task, and one from the home folder, which goes into a new chat; it holds more
+//   than a page, so "Show older" reads the rest, skeleton rows standing where they come.
 // - Pull requests to review (`mockReviews.ts`), from a repository's row or ⌘⇧U: storefront's
 //   #433 by mira, your review asked for, with HTML GitHub draws and does not and an image in
 //   its description, reviews and comments, three files (one already Viewed) and threads open,
@@ -4983,6 +4993,40 @@ function sampleChatNew(projects: Project[], name: string): Task {
     return created;
 }
 
+/** Adds the sample repository at `path` under `name`, refused where a repository has that name. */
+function sampleRepositoryAdd(projects: Project[], path: string, name: string): Project {
+    if (projects.some((project) => project.name === name)) {
+        throw new Error(`project \`${name}\` already exists`);
+    }
+    const project = {
+        id: projects.length + 1,
+        name,
+        repo_path: path,
+        chats: false,
+        tasks: [],
+        has_note: false,
+        cloud: [],
+        pinned: false,
+    };
+    projects.push(project);
+    return project;
+}
+
+/** A new sample task `name` of `project`, set up, on a branch named with the prefix. */
+function sampleTaskMade(projects: Project[], project: Project, name: string, prefix: string): Task {
+    const slot = freeSampleSlot(projects);
+    const made: Task = {
+        ...task(Date.now(), project.id, name, []),
+        slot,
+        url: sampleAddress(slot),
+        urls: [sampleAddress(slot)],
+        branch: sampleBranch(prefix, name),
+        worktree_path: `/Users/you/swarmed/${project.name}/${name}`,
+    };
+    project.tasks.push(made);
+    return made;
+}
+
 /** `actions` with the one called `name` moved `by` places, no further than either end. */
 function movedAction(actions: Action[], name: string, by: number): Action[] {
     const from = actions.findIndex((action) => action.name === name);
@@ -5509,24 +5553,8 @@ export function createMockApi(): Api {
         pickFolder: async () => "/Users/you/code/new-repo",
         pickSavePath: async (name) => `/Users/you/Desktop/${name}`,
         sessionExport: (id, format, _parts, path) => sampleExport(tasks(), id, format, path),
-        projectAdd: async (path) => {
-            const name = path.split("/").pop() ?? "repo";
-            if (agent.projects.some((project) => project.name === name)) {
-                throw new Error(`project \`${name}\` already exists`);
-            }
-            const project = {
-                id: agent.projects.length + 1,
-                name,
-                repo_path: path,
-                chats: false,
-                tasks: [],
-                has_note: false,
-                cloud: [],
-                pinned: false,
-            };
-            agent.projects.push(project);
-            return project;
-        },
+        projectAdd: async (path) =>
+            sampleRepositoryAdd(agent.projects, path, path.split("/").pop() ?? "repo"),
         ...removeApi(
             () => agent.projects,
             (id) => setups.stop(id, "removed"),
@@ -5537,6 +5565,10 @@ export function createMockApi(): Api {
             projects: () => agent.projects,
             newSession: (taskId) => agent.newSession(taskId),
             record: (id, events) => agent.events.set(id, events),
+            newTask: (project, name) =>
+                sampleTaskMade(agent.projects, project, name, settings.branch_prefix),
+            newChat: (name) => sampleChatNew(agent.projects, name),
+            addRepository: (path, name) => sampleRepositoryAdd(agent.projects, path, name),
         }),
         ...reviewsApi(
             () => agent.projects,

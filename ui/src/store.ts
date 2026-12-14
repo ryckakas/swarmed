@@ -73,6 +73,7 @@ import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
+import type { OutsideScope } from "./outside";
 import {
     type Arrangement,
     nextArrangement as arrangementAfter,
@@ -375,10 +376,13 @@ interface State {
     memoriesOf: string | null;
     /** Shows what Claude Code keeps in its memory for a repository; `null` puts it away. */
     showMemories(project: string | null): void;
-    /** The repository whose conversations started outside Swarmed are listed, to take one in. */
-    outsideOf: string | null;
-    /** Lists a repository's conversations started outside Swarmed; `null` puts them away. */
-    showOutside(project: string | null): void;
+    /**
+     * Whose conversations started outside Swarmed are listed, to take one in: a repository's, or
+     * every one on this machine.
+     */
+    outsideOf: OutsideScope | null;
+    /** Lists the conversations started outside Swarmed of `scope`; `null` puts them away. */
+    showOutside(scope: OutsideScope | null): void;
     /** The events of every session whose transcript has been opened. */
     events: Record<number, AgentEvent[]>;
     /** Per task id, a count that goes up whenever its agents may have changed files. */
@@ -2495,7 +2499,7 @@ export const useStore = create<State>((set, get) => ({
     memoriesOf: null,
     showMemories: (project) => set({ memoriesOf: project }),
     outsideOf: null,
-    showOutside: (project) => set({ outsideOf: project }),
+    showOutside: (scope) => set({ outsideOf: scope }),
     reviewing: null,
     showReviews: (project) => set((state) => reviewsShown(state, project)),
     reviewBack: (api) => backFromReviews(api),

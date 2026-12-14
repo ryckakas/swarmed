@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { takeInSession } from "../actions";
 import { api } from "../api";
-import type { Issue, Project, Template } from "../api/types";
+import type { Issue, OutsideSession, Project, Template } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
+import { shortAge } from "../cleanup";
 import { type PlacedSession, pickUpSessions } from "../inbox";
 import { FIRST_FILTER, issueCount } from "../issues";
 import {
@@ -13,13 +15,20 @@ import {
     issuesNote,
     LISTED,
     newTaskKeys,
+    type OutsideCard,
+    type OutsideRead,
+    outsideAll,
+    outsideCard,
+    outsideCardNote,
     PROMPTS_SHOWN,
     promptsShown,
 } from "../newTask";
+import { goesSaid, outsideKey, outsideTitle, takeInTitle } from "../outside";
 import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, statusKind } from "../wording";
+import { TerminalIcon } from "./IconButton";
 import { IssuePaths, IssueRowLine } from "./IssueLabels";
 import { KeyLine } from "./KeyLine";
 import { Pill } from "./Pill";
@@ -200,6 +209,203 @@ function IssueStart({ project, issue }: { project: string; issue: Issue }) {
             <span className="new-task-item-title">{issue.title}</span>
             <IssueRowLine issue={issue} className="new-task-item-line" />
         </button>
+    );
+}
+
+/**
+ * Every conversation from a terminal on this machine that no session holds, read once each time
+ * the screen shows, never again on a timer; `null` while it is read.
+ */
+function useOutsideRead(): OutsideRead | null {
+    const [read, setRead] = useState<OutsideRead | null>(null);
+    useEffect(() => {
+        let current = true;
+        api.outsideSessions(null, null)
+            .then((list) => current && setRead({ list }))
+            .catch((error: unknown) => current && setRead({ problem: problemOf(error) }));
+        return () => {
+            current = false;
+        };
+    }, []);
+    return read;
+}
+
+/** Why taking in a conversation from the card, known by its key, was refused. */
+interface CardRefused {
+    key: string;
+    reason: string;
+}
+
+/**
+ * The newest conversations started in a terminal on this machine that no session holds, beside
+ * the box: choosing one takes it in with its folder's uncommitted changes, where it goes
+ * (`goesSaid`), and opens its session; why it was refused shows under it. "All" opens the list of
+ * every one, which can leave the changes out and read older ones. While they are read, the card
+ * stands at its full size with skeleton rows, so that nothing pops in; with none to take in once
+ * read, it is not drawn, as Pick up is not.
+ */
+export function FromTerminal() {
+    const words = useWords();
+    const card = outsideCard(useOutsideRead());
+    const showOutside = useStore((state) => state.showOutside);
+    // The conversation being taken in, by its key, while that runs.
+    const [taking, setTaking] = useState<string | null>(null);
+    const [refused, setRefused] = useState<CardRefused | null>(null);
+    if (card.kind === "none") {
+        return null;
+    }
+    const takeIn = (conversation: OutsideSession) => {
+        const key = outsideKey(conversation);
+        setTaking(key);
+        setRefused(null);
+        takeInSession(conversation, "copied").then(
+            () => setTaking(null),
+            (error: unknown) => {
+                setTaking(null);
+                setRefused({ key, reason: problemOf(error) });
+            },
+        );
+    };
+    return (
+        <section
+            className="new-task-section"
+            aria-label={words.fromTerminal}
+            aria-busy={card.kind === "loading"}
+        >
+            <div className="new-task-section-head">
+                <svg className="new-task-section-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <TerminalIcon />
+                </svg>
+                <h2>{words.fromTerminal}</h2>
+                {card.kind === "loading" && (
+                    <span className="new-task-section-asking">Reading…</span>
+                )}
+                {card.kind === "conversations" && (
+                    <button
+                        type="button"
+                        className="new-task-section-all"
+                        title="Every conversation from a terminal on this machine, to leave their changes out or read older ones"
+                        onClick={() => showOutside({ everywhere: true })}
+                    >
+                        {outsideAll(card.list)}
+                    </button>
+                )}
+            </div>
+            <OutsideRoom card={card} taking={taking} refused={refused} onTakeIn={takeIn} />
+        </section>
+    );
+}
+
+interface OutsideRoomProps {
+    card: OutsideCard;
+    taking: string | null;
+    refused: CardRefused | null;
+    onTakeIn(conversation: OutsideSession): void;
+}
+
+/**
+ * The card's rows, in a room as tall as `LISTED` conversation rows, as the issues card's is:
+ * skeleton rows stand in it while the conversations are read, and stay, unseen, under what takes
+ * their place. The conversations then fill it from the top, each with why its take-in was refused
+ * under it, or a note says why they could not be read.
+ */
+function OutsideRoom({ card, taking, refused, onTakeIn }: OutsideRoomProps) {
+    const note = outsideCardNote(card);
+    return (
+        <div className="new-task-list new-task-room" data-state={card.kind}>
+            <div className="new-task-room-skeleton" aria-hidden="true">
+                {Array.from({ length: LISTED }, (_, at) => (
+                    <div
+                        // biome-ignore lint/suspicious/noArrayIndexKey: the rows are alike and never move.
+                        key={at}
+                        className="new-task-item new-task-item-session new-task-item-skeleton"
+                    >
+                        <span className="new-task-item-text">
+                            <span className="new-task-item-title">
+                                <Skeleton width={skeletonWidth(at, 58, 7)} />
+                            </span>
+                            <span className="new-task-item-line">
+                                <Skeleton width={skeletonWidth(at, 44, -9)} />
+                            </span>
+                        </span>
+                        <span className="new-task-item-status">
+                            <Skeleton width="8ch" />
+                        </span>
+                    </div>
+                ))}
+            </div>
+            {card.kind === "conversations" && (
+                <div className="new-task-room-rows">
+                    {card.shown.map((conversation) => {
+                        const key = outsideKey(conversation);
+                        return (
+                            <OutsideStart
+                                key={key}
+                                conversation={conversation}
+                                taking={taking}
+                                refusal={refused?.key === key ? refused.reason : null}
+                                onTakeIn={onTakeIn}
+                            />
+                        );
+                    })}
+                </div>
+            )}
+            {note !== null && <p className="new-task-room-note">{note}</p>}
+        </div>
+    );
+}
+
+/** When a conversation last changed, from `now`, as its row says it at its end. */
+function changedAgo(at: number | null, now: number): string {
+    if (at === null) {
+        return "";
+    }
+    const age = shortAge(at, now);
+    return age === "now" ? "just now" : `${age} ago`;
+}
+
+/**
+ * One conversation, which takes it in when chosen: what it is called over where it goes, and
+ * when it last changed, each on one line, as tall as a skeleton row. Its whole title, the folder
+ * it ran in and what taking it in does show under the pointer, the title on a line of its own,
+ * as a title may end in a full stop; why it was refused, under it.
+ */
+function OutsideStart(props: {
+    conversation: OutsideSession;
+    taking: string | null;
+    /** Why its last take-in was refused; `null` if it was not. */
+    refusal: string | null;
+    onTakeIn(conversation: OutsideSession): void;
+}) {
+    const { conversation, taking, refusal, onTakeIn } = props;
+    const title = outsideTitle(conversation);
+    const mine = taking === outsideKey(conversation);
+    const now = Math.floor(Date.now() / 1000);
+    return (
+        <>
+            <button
+                type="button"
+                className="new-task-item new-task-item-session"
+                disabled={taking !== null}
+                title={`${title}\n\nRan in ${conversation.folder}. ${takeInTitle(conversation, "copied")}`}
+                onClick={() => onTakeIn(conversation)}
+            >
+                <span className="new-task-item-text">
+                    <span className="new-task-item-title">{title}</span>
+                    <span className="new-task-item-line">
+                        {capitalized(goesSaid(conversation.goes))}
+                    </span>
+                </span>
+                <span className="new-task-item-status">
+                    {mine ? "Taking in…" : changedAgo(conversation.changed_at, now)}
+                </span>
+            </button>
+            {refusal !== null && (
+                <p className="new-task-item-refused" role="alert">
+                    {refusal}
+                </p>
+            )}
+        </>
     );
 }
 

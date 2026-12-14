@@ -177,9 +177,10 @@ export type Item =
     | { kind: "forked"; key: number; from: number }
     /**
      * Where what was said outside Swarmed ends, in a conversation the session took in, and the
-     * session's own begins: `agent` held it, by its id.
+     * session's own begins: `agent` held it, by its id; `from` is the folder it ran in where the
+     * session carries on a copy of it, `null` where it was moved.
      */
-    | { kind: "taken-in"; key: number; agent: string }
+    | { kind: "taken-in"; key: number; agent: string; from: string | null }
     | RewoundItem;
 
 /**
@@ -454,7 +455,7 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
         case "forked":
             return { kind: "forked", key, from: event.from };
         case "taken_in":
-            return { kind: "taken-in", key, agent: event.agent };
+            return { kind: "taken-in", key, agent: event.agent, from: event.from ?? null };
         case "screen": {
             const { command, title, note, sections } = event;
             return { kind: "screen", key, command, title, note, sections };

@@ -10155,6 +10155,16 @@ code {
     pointer-events: none;
 }
 
+/* Why a conversation from a terminal was not taken in, under its row. */
+.new-task-item-refused {
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--clay);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
 .new-task-room-note {
     align-self: center;
     margin: 0;
@@ -11145,13 +11155,27 @@ button.issue-task:focus-visible {
     overflow-wrap: anywhere;
 }
 
-/* The agent, the task, when it changed and the count, apart by dots. */
+/* The agent, when it changed and the count, apart by dots. */
 .outside-line {
     color: var(--muted);
     font-size: var(--text-xs);
 }
 
-/* Whether it is open elsewhere: said quietly where the agent cannot tell. */
+/* The folder it ran in, then where it goes; a long folder breaks anywhere rather than overflow. */
+.outside-where {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+}
+
+.outside-folder {
+    font-family: var(--font-mono);
+}
+
+/*
+ * Whether it is open elsewhere: said quietly where the agent cannot tell, or where it is a copy,
+ * which goes on all the same.
+ */
 .outside-note {
     color: var(--faint);
     font-size: var(--text-xs);
@@ -11182,6 +11206,21 @@ button.issue-task:focus-visible {
 .dialog .outside-none {
     margin: 0;
     padding: var(--space-2);
+}
+
+/* Show older, under the list while older conversations are left to read. */
+.outside-older {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-2);
+}
+
+/* Leave out uncommitted changes, at the footer's start, where its coming moves none of the list. */
+.outside-leave-out {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
 }
 
 /* The agents that could not be asked, under the list. */

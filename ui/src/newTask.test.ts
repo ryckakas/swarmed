@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, IssueList, Template } from "./api/types";
+import type { Issue, IssueList, OutsideSession, OutsideSessions, Template } from "./api/types";
 import {
     chipText,
     issuesCard,
     issuesNote,
     LISTED,
     newTaskKeys,
+    outsideAll,
+    outsideCard,
+    outsideCardNote,
     PROMPTS_SHOWN,
     promptsShown,
     renamedMoveBy,
@@ -160,5 +163,49 @@ describe("issuesCard", () => {
         const card = issuesCard({ project: "shop", problem: "HTTP 502" });
         expect(card).toEqual({ kind: "failed", problem: "HTTP 502" });
         expect(issuesNote(card)).toBe("The issues could not be read: HTTP 502");
+    });
+});
+
+describe("outsideCard", () => {
+    const conversation = (id: string): OutsideSession => ({
+        agent: "claude",
+        id,
+        title: null,
+        first_message: `Ask ${id}`,
+        changed_at: 1_800_000_000,
+        messages: 2,
+        open_elsewhere: false,
+        folder: "/Users/you/code/storefront",
+        goes: { kind: "new_task", project: "storefront" },
+    });
+    const list = (count: number, older = false): OutsideSessions => ({
+        sessions: Array.from({ length: count }, (_, at) => conversation(`c${at}`)),
+        problems: [],
+        older: older ? { changed_at: 1_799_000_000, id: "c9" } : null,
+    });
+
+    it("holds its room while they are read, and is not drawn with none", () => {
+        expect(outsideCard(null)).toEqual({ kind: "loading" });
+        expect(outsideCard({ list: list(0) })).toEqual({ kind: "none" });
+        expect(outsideCardNote(outsideCard(null))).toBeNull();
+    });
+
+    it("shows the newest few", () => {
+        const card = outsideCard({ list: list(LISTED + 2) });
+        expect(card.kind === "conversations" && card.shown.map((one) => one.id)).toEqual(
+            Array.from({ length: LISTED }, (_, at) => `c${at}`),
+        );
+        expect(outsideCardNote(card)).toBeNull();
+    });
+
+    it("says why they could not be read", () => {
+        const card = outsideCard({ problem: "no home folder" });
+        expect(card).toEqual({ kind: "failed", problem: "no home folder" });
+        expect(outsideCardNote(card)).toBe("The conversations could not be read: no home folder");
+    });
+
+    it("counts them on All, unless older ones are left to read", () => {
+        expect(outsideAll(list(5))).toBe("All 5");
+        expect(outsideAll(list(25, true))).toBe("All");
     });
 });
