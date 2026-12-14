@@ -252,13 +252,13 @@ export const PULSE_LASER = {
  * The flak cannon: a shell that bursts once it has flown its `fuse`, or on touching the swarm, the
  * boss or a husk, into `count` shards flying out all round, each fading after its `range`. The
  * shards strike whatever they reach, the one the shell burst on too, so a direct hit on one of the
- * tough lands the shell and most of the shards. It is a close-range gun of high damage, by the
- * user's choice: a shell reaches about `fuse` and a shard's `range` from the muzzle, so its damage
- * is paid for by the risk of closing in on the swarm.
+ * tough lands the shell and most of the shards. It is a short-range gun of high damage, by the
+ * user's choice: a shell reaches about `fuse` and a shard's `range` from the muzzle, under half the
+ * screen, so its damage is paid for by the risk of closing in on the swarm.
  */
 export const FLAK_CANNON = {
-    shell: { width: 4, height: 4, damage: 2, fuse: 40 },
-    shard: { width: 2, height: 2, damage: 2, speed: 200, range: 30, count: 8 },
+    shell: { width: 4, height: 4, damage: 2, fuse: 80 },
+    shard: { width: 2, height: 2, damage: 2, speed: 200, range: 40, count: 8 },
     tiers: [
         { cooldown: 0.6, speed: 200, shots: [{ dy: 0, angle: 0 }] },
         {
@@ -316,7 +316,7 @@ export const RIPPLE_GUN = {
  * What it struck along shows for `life`.
  */
 export const ARC_CASTER = {
-    reach: 110,
+    reach: 146,
     leap: 40,
     damage: 1,
     life: 0.1,

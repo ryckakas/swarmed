@@ -15,9 +15,10 @@
  * and a shell bursts (`blockShots` in `hazards.ts`).
  *
  * The shards strike whatever they reach, the one the shell burst on as well: a direct hit lands
- * the shell and most of its shards on one target. That is meant. The flak cannon is a close-range
- * gun of high damage by the user's choice, its short fuse and short shards making the player close
- * in on the swarm to use it: the risk is the price of the damage (`FLAK_CANNON` in `tuning.ts`).
+ * the shell and most of its shards on one target. That is meant. The flak cannon is a short-range
+ * gun of high damage by the user's choice, its fuse and shards reaching under half the screen and
+ * making the player close in on the swarm to use it: the risk is the price of the damage
+ * (`FLAK_CANNON` in `tuning.ts`).
  */
 
 import { cue, inPlay, middleOf, overlaps, strike, strikeBoss } from "./combat";
