@@ -1,7 +1,7 @@
 //! The `swarmed session` commands: run a turn in the terminal and read back history.
 
 use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
@@ -1623,6 +1623,27 @@ fn short(tokens: u64) -> String {
     }
 }
 
+/// The line where what was said outside Swarmed ends, in a session that took in `agent`'s
+/// `conversation`: moved in, or as a copy of the one in the folder `from`, which stays as it
+/// was, its uncommitted changes left out if `left_changes`.
+fn taken_in(agent: &str, conversation: &str, from: Option<&Path>, left_changes: bool) -> String {
+    let copy = from.map_or_else(String::new, |from| {
+        let left = if left_changes {
+            ", its uncommitted changes left out"
+        } else {
+            ""
+        };
+        format!(
+            " as a copy of the one in {}, which stays as it was{left}",
+            from.display()
+        )
+    });
+    format!(
+        "taken in from {agent}'s conversation {conversation}{copy}: what stands above was said \
+         outside Swarmed"
+    )
+}
+
 /// The line of an event the core records by itself or answers for, or `None` for events not
 /// worth a line.
 fn described_by_core(event: &AgentEvent) -> Option<String> {
@@ -1640,10 +1661,14 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
         AgentEvent::TakenIn {
             agent,
             conversation,
+            from,
+            left_changes,
             ..
-        } => Some(format!(
-            "taken in from {agent}'s conversation {conversation}: what stands above was said outside \
-             Swarmed"
+        } => Some(taken_in(
+            agent,
+            conversation,
+            from.as_deref(),
+            *left_changes,
         )),
         AgentEvent::ParentChanged {
             child,
@@ -2288,6 +2313,32 @@ mod tests {
             describe(&taken_in).as_deref(),
             Some(
                 "taken in from claude's conversation 8b4d: what stands above was said outside Swarmed"
+            )
+        );
+    }
+
+    #[test]
+    fn a_conversation_taken_in_as_a_copy_says_where_it_came_from_and_what_was_left_out() {
+        let copy = |left_changes| AgentEvent::TakenIn {
+            agent: "claude".to_string(),
+            conversation: "8b4d".to_string(),
+            cost_before: None,
+            from: Some("/code/shop".into()),
+            left_changes,
+        };
+        assert_eq!(
+            describe(&copy(false)).as_deref(),
+            Some(
+                "taken in from claude's conversation 8b4d as a copy of the one in /code/shop, which \
+                 stays as it was: what stands above was said outside Swarmed"
+            )
+        );
+        assert_eq!(
+            describe(&copy(true)).as_deref(),
+            Some(
+                "taken in from claude's conversation 8b4d as a copy of the one in /code/shop, which \
+                 stays as it was, its uncommitted changes left out: what stands above was said \
+                 outside Swarmed"
             )
         );
     }
