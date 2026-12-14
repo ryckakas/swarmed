@@ -16,7 +16,7 @@ import {
     takesKeyboard,
 } from "../gameLauncher";
 import { useStore } from "../store";
-import { IconButton, MutedIcon, SoundIcon } from "./IconButton";
+import { IconButton, MutedIcon, ReloadIcon, SoundIcon } from "./IconButton";
 import { KeyLine } from "./KeyLine";
 
 type GameModule = typeof import("../game");
@@ -82,7 +82,9 @@ function reducedMotion(): boolean {
  * the game keeps it on this machine, and after a restart it comes back paused, as here.
  *
  * The panel's head lists the game's keys and holds a button that mutes its sound, as M does in
- * the game; the game keeps the choice and tells the button of a change by M (`watchSound`).
+ * the game; the game keeps the choice and tells the button of a change by M (`watchSound`). Beside
+ * it, a button starts a new run, as R does: during a run the game pauses and asks whether the
+ * player is sure, on its own screen, and takes the keyboard for the answer.
  *
  * Its code is in `game/`, walled off from the app and reached only through a lazy `import()`,
  * so it costs nothing until New brood shows it.
@@ -184,6 +186,7 @@ function Panel({ game, asked, mascot, onFold }: PanelProps) {
             <div className="game-panel-head">
                 <span className="game-panel-title">Swarmed</span>
                 <KeyLine hints={GAME_KEYS} />
+                <RestartButton game={game} />
                 <SoundButton game={game} />
                 <IconButton label="Fold Swarmed away" onClick={onFold}>
                     <path d="M4 8h8" />
@@ -196,11 +199,29 @@ function Panel({ game, asked, mascot, onFold }: PanelProps) {
                     width={SCREEN_SIZE.width}
                     height={SCREEN_SIZE.height}
                     tabIndex={0}
-                    aria-label="Swarmed: arrows or WASD move, Space fires, K fires the super weapon, L raises a shield, H uses a medkit, Q and E switch guns, P pauses, M turns the sound off and on"
+                    aria-label="Swarmed: arrows or WASD move, Space fires, K fires the super weapon, L raises a shield, H uses a medkit, Q and E switch guns, P pauses, R restarts, M turns the sound off and on"
                     style={{ width: SCREEN_SIZE.width * scale }}
                 />
             </div>
         </section>
+    );
+}
+
+/**
+ * Starts a new run, as R does: the game asks first during a run, and takes the keyboard so Enter
+ * or Escape answer it there. Until the game's code arrives it holds its place, doing nothing.
+ */
+function RestartButton({ game }: { game: GameModule | null }) {
+    const playing = game?.theGame() ?? null;
+    return (
+        <IconButton
+            label="Restart Swarmed"
+            disabled={!playing}
+            keepFocus
+            onClick={() => playing?.restart()}
+        >
+            <ReloadIcon />
+        </IconButton>
     );
 }
 

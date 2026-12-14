@@ -194,7 +194,7 @@ describe("font", () => {
             expect(textWidth(text, 1), text).toBeLessThanOrEqual(SCREEN.width);
         }
         expect(textWidth(TEXT.title, LAYOUT.titleScale)).toBeLessThanOrEqual(SCREEN.width);
-        for (const heading of [TEXT.paused, TEXT.over, `${TEXT.sector} 99`]) {
+        for (const heading of [TEXT.paused, TEXT.over, TEXT.restartAsk, `${TEXT.sector} 99`]) {
             expect(textWidth(heading, LAYOUT.headingScale), heading).toBeLessThanOrEqual(
                 SCREEN.width,
             );
@@ -222,7 +222,7 @@ describe("layout", () => {
             `${TEXT.fire}  ${TEXT.secondary}`,
             `${TEXT.shield}  ${TEXT.medkit}`,
             TEXT.switch,
-            TEXT.pause,
+            `${TEXT.pause}  ${TEXT.restart}`,
             TEXT.soundOn,
         ]);
         const headingEnd = LAYOUT.headingY + GLYPH.height * LAYOUT.headingScale;
@@ -233,6 +233,15 @@ describe("layout", () => {
         expect(top).toBeGreaterThanOrEqual(HUD.height);
         expect(top).toBeLessThan(LAYOUT.headingY);
         expect(lastY + GLYPH.height).toBeLessThan(bottom);
+        expect(bottom).toBeLessThanOrEqual(SCREEN.height);
+    });
+
+    it("fits the restart question under its heading, its answer under it, in its band", () => {
+        const headingEnd = LAYOUT.headingY + GLYPH.height * LAYOUT.headingScale;
+        const { top, bottom } = band(LAYOUT.answerY);
+        expect(headingEnd).toBeLessThan(LAYOUT.subheadingY);
+        expect(LAYOUT.subheadingY + GLYPH.height).toBeLessThan(LAYOUT.answerY);
+        expect(top).toBeGreaterThanOrEqual(HUD.height);
         expect(bottom).toBeLessThanOrEqual(SCREEN.height);
     });
 

@@ -5,18 +5,20 @@
  * paused, and found as it was on the next attach. It outlives the app run too: it is saved
  * (`run.ts`) whenever it stops running (a pause, a blur, a hidden document, detaching, its end),
  * every `RUN.saveEvery` seconds of play while it runs, and as the page goes, so quitting in the
- * middle of play loses at most that much. Game over clears the save, and so does a new game started
- * from the title or game over. It pauses by itself whenever the player could not be playing: the
- * canvas loses focus (a click into the box, another window), the document is hidden, or it is
- * detached; P and Escape pause from the keyboard. It never resumes by itself, not on attach and not
- * on focus: only P, Enter, Space or a click on the canvas does, so the player is never killed by a
- * game that started without them.
+ * middle of play loses at most that much. Game over clears the save, and so does every new run
+ * (`startsRun`): from the title or game over, or by R once the player said they are sure. It
+ * pauses by itself whenever the player could not be playing: the canvas loses focus (a click into
+ * the box, another window), the document is hidden, or it is detached; P and Escape pause from the
+ * keyboard. It never resumes by itself, not on attach and not on focus: only P, Enter, Space or a
+ * click on the canvas does, so the player is never killed by a game that started without them.
  *
  * Each frame plays what the world asked to be heard since the last (`takeCues`), and hums the beam
  * while it burns, through the game's speaker (`audio.ts`), which opens on the first key or click a
  * browser allows it to and rests when nothing plays. M turns the sound off and on, kept as the
  * best is, and so does the launcher's button (`setSound`), which hears of every change
- * (`watchSound`) to show it; the hum stops whenever the loop does.
+ * (`watchSound`) to show it; the hum stops whenever the loop does. The launcher's restart button
+ * (`restart`) is R: it hands the canvas the keyboard first, so the question R asks during a run is
+ * answered in the game, by Enter or Escape, never by the text box the keyboard was in.
  *
  * The frame loop runs only while the game is attached, its canvas has focus, the document is
  * shown and the world is running (a banner or play, not paused): an idle game costs nothing.
@@ -30,14 +32,13 @@ import { loadSound, Speaker, saveSound } from "./audio";
 import { saveBest } from "./best";
 import { drawWorld } from "./draw";
 import type { Game } from "./index";
-import { actionFor, isHeld, noInput } from "./input";
+import { type Action, actionFor, isHeld, noInput } from "./input";
 import { startLoop } from "./loop";
 import { clearRun, saveRun } from "./run";
 import { art } from "./sprites";
 import { beaming } from "./supers";
 import { RUN, SCREEN } from "./tuning";
-import type { Phase } from "./types";
-import { isRunning, pause, press, resume, step, takeCues, type World } from "./world";
+import { isRunning, pause, press, resume, startsRun, step, takeCues, type World } from "./world";
 
 /** A game playing `world`, which keeps `world.best` once it beats what was kept. */
 export function createGame(world: World): Game {
@@ -132,6 +133,16 @@ class Play implements Game, EventListenerObject {
         return () => this.soundWatchers.delete(listener);
     }
 
+    restart(): void {
+        if (!this.canvas) {
+            return;
+        }
+        this.speaker.wake();
+        this.canvas.focus();
+        this.take("restart");
+        this.changed();
+    }
+
     handleEvent(event: Event): void {
         if (isKey(event)) {
             this.onKey(event);
@@ -176,11 +187,19 @@ class Play implements Game, EventListenerObject {
         if (action === "sound") {
             this.toggleSound();
         } else {
-            const before = this.world.phase;
-            press(this.world, action);
-            this.started(before);
+            this.take(action);
         }
         this.changed();
+    }
+
+    /** Takes a key pressed once, and clears the run kept once a new one starts. */
+    private take(action: Action): void {
+        const fresh = startsRun(this.world, action);
+        press(this.world, action);
+        if (fresh) {
+            this.savedAt = this.world.time;
+            clearRun();
+        }
     }
 
     /** Lets go of a held key, whatever modifier is down by now. */
@@ -276,14 +295,6 @@ class Play implements Game, EventListenerObject {
     private save(): void {
         this.savedAt = this.world.time;
         saveRun(this.world);
-    }
-
-    /** Clears the run kept once a new game starts from the title or game over. */
-    private started(before: Phase): void {
-        if ((before === "title" || before === "over") && this.world.phase === "banner") {
-            this.savedAt = this.world.time;
-            clearRun();
-        }
     }
 
     /** Keeps a beaten best, once the world is not running (paused or over), not on every kill. */

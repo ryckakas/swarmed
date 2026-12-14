@@ -41,6 +41,13 @@ export interface Game {
     setSound(on: boolean): void;
     /** Calls `listener` whenever the sound is turned on or off, either way; returns a stop. */
     watchSound(listener: () => void): () => void;
+    /**
+     * Starts a new run, as R does: during a run, or on the victory screen, it pauses and asks first,
+     * answered in the game (Enter starts it, Escape or P go back); on the title or game over it
+     * starts at once. Hands the canvas the keyboard, so the answer goes to the game. Does nothing
+     * when detached.
+     */
+    restart(): void;
 }
 
 let one: Game | null = null;

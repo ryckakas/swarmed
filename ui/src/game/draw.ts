@@ -33,8 +33,11 @@
  *
  * The paused screen lists every key, as the title does, from the one list of them (`keyLines`), so
  * a player who opens a saved run, or starts again after the end, still finds them: fire and
- * secondary fire share a line, as do the shield and the medkit. The last line says whether the
- * sound is on, and that M turns it off and on.
+ * secondary fire share a line, as do the shield and the medkit, and pausing and restarting. The
+ * last line says whether the sound is on, and that M turns it off and on.
+ *
+ * While R asks whether to restart (`restartAsked`), its question takes the place of the paused or
+ * victory screen: are you sure, as the run so far will be lost, and the keys that answer it.
  */
 
 import { barrierFront } from "./combat";
@@ -664,6 +667,10 @@ function drawBossBar(context: CanvasRenderingContext2D, share: number): void {
 }
 
 function drawScreen(context: CanvasRenderingContext2D, world: World, sound: boolean): void {
+    if (world.restartAsked) {
+        drawQuestion(context);
+        return;
+    }
     if (world.paused) {
         const keys = keyLines(sound);
         dim(context);
@@ -693,6 +700,15 @@ function drawScreen(context: CanvasRenderingContext2D, world: World, sound: bool
         default:
             return;
     }
+}
+
+/** The question R asks before a new run: whether the player is sure, and the keys that answer. */
+function drawQuestion(context: CanvasRenderingContext2D): void {
+    dim(context);
+    strip(context, LAYOUT.answerY);
+    heading(context, TEXT.restartAsk, COLOUR.danger);
+    subheading(context, TEXT.sure, COLOUR.text);
+    write(context, TEXT.answer, SCREEN.width / 2, LAYOUT.answerY, COLOUR.accent, "centre");
 }
 
 /** Where the tally's last line starts. */
@@ -738,8 +754,8 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
 
 /**
  * The lines of keys the title and the paused screen list, in this order: fire and secondary fire
- * share a line, as do the shield and the medkit. The sound's is last: whether it is on, and that M
- * turns it off and on.
+ * share a line, as do the shield and the medkit, and pausing and restarting. The sound's is last:
+ * whether it is on, and that M turns it off and on.
  */
 export function keyLines(sound: boolean): readonly string[] {
     return [
@@ -747,7 +763,7 @@ export function keyLines(sound: boolean): readonly string[] {
         `${TEXT.fire}  ${TEXT.secondary}`,
         `${TEXT.shield}  ${TEXT.medkit}`,
         TEXT.switch,
-        TEXT.pause,
+        `${TEXT.pause}  ${TEXT.restart}`,
         sound ? TEXT.soundOn : TEXT.soundOff,
     ];
 }

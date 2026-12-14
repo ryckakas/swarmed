@@ -2,8 +2,8 @@
  * A run of the game as pure data, and the rules that move it on.
  *
  * `step(world, input, dt)` moves a world on by `dt` with the keys held; `press(world, action)`
- * takes a key pressed once (start, pause, resume, switching guns, raising a shield, using a
- * medkit). Neither touches the DOM, the clock or `Math.random`: the world carries its own seeded
+ * takes a key pressed once (start, restart, pause, resume, switching guns, raising a shield, using
+ * a medkit). Neither touches the DOM, the clock or `Math.random`: the world carries its own seeded
  * generator, so the same seed and the same keys give the same run, and Vitest plays the rules
  * through.
  *
@@ -30,6 +30,13 @@
  * Paused is a flag over the banner or play, not a phase of its own: a paused world does not
  * change at all, and only the player resumes it (P, Enter, Space or J, or a click), never anything
  * else.
+ *
+ * R starts a new run at any time. On the title or game over there is no run to lose, and it starts
+ * at once, as Enter does. In a banner or play, paused or not, or on the victory screen, it asks
+ * first (`restartAsked`, a flag over the pause, as the pause is over the phase): the world pauses
+ * under the question, Enter starts the new run, and Escape or P go back to where it was, paused,
+ * never running. While it asks, no other key does anything and nothing resumes the world, a click
+ * included, so firing or a stray click never answers it.
  *
  * What is heard is asked for as the rules go: each thing that makes a sound adds its cue to
  * `world.cues` (`cue` in `combat.ts`), and the game takes them after each frame (`takeCues`) and
@@ -91,9 +98,9 @@ export function pause(world: World): void {
     }
 }
 
-/** Resumes a paused world. Only the player does this. */
+/** Resumes a paused world. Only the player does this, and never while asked to restart. */
 export function resume(world: World): void {
-    if (world.paused) {
+    if (world.paused && !world.restartAsked) {
         world.paused = false;
         cue(world, "resume");
     }
@@ -118,7 +125,13 @@ const SPENDS: Partial<Readonly<Record<Action, Spend>>> = {
 export function press(world: World, action: Action): void {
     const by = SWITCHES[action];
     const spend = SPENDS[action];
-    if (world.paused) {
+    if (startsRun(world, action)) {
+        startRun(world);
+    } else if (world.restartAsked) {
+        answer(world, action);
+    } else if (action === "restart") {
+        askRestart(world);
+    } else if (world.paused) {
         if (action === "pause" || action === "confirm" || action === "fire") {
             resume(world);
         }
@@ -130,6 +143,31 @@ export function press(world: World, action: Action): void {
         spendStock(world, spend);
     } else if (action === "confirm") {
         confirm(world);
+    }
+}
+
+/**
+ * Whether pressing `action` starts a new run: Enter or R on the title or game over, where there is
+ * no run to lose, and Enter answering the question R asks during one.
+ */
+export function startsRun(world: World, action: Action): boolean {
+    if (world.restartAsked) {
+        return action === "confirm";
+    }
+    const none = world.phase === "title" || world.phase === "over";
+    return none && (action === "confirm" || action === "restart");
+}
+
+/** Pauses the world, with its sound when it was running, and asks whether the player is sure. */
+function askRestart(world: World): void {
+    halt(world);
+    world.restartAsked = true;
+}
+
+/** Takes a key while R asks: Escape or P go back to where it was, any other does nothing. */
+function answer(world: World, action: Action): void {
+    if (action === "halt" || action === "pause") {
+        world.restartAsked = false;
     }
 }
 
@@ -155,11 +193,9 @@ function spendStock(world: World, { spend, sound }: Spend): void {
     }
 }
 
-/** Starts a run from the title or game over, or carries on from the victory screen. */
+/** Carries on from the victory screen; a run starts from the title or game over by `startsRun`. */
 function confirm(world: World): void {
-    if (world.phase === "title" || world.phase === "over") {
-        startRun(world);
-    } else if (world.phase === "victory") {
+    if (world.phase === "victory") {
         nextLevel(world);
     }
 }
@@ -179,6 +215,7 @@ export function step(world: World, input: Input, dt: number): void {
 function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
     return {
         paused: false,
+        restartAsked: false,
         time: 0,
         level: 1,
         wave: 0,

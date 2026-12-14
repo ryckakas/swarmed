@@ -15,7 +15,8 @@
  * What a key does in the game. `secondary` is K or X, held, which fires the super weapon kept;
  * `shield` is L or C, which raises a spare shield; `medkit` is H or Z, which uses a medkit. `halt`
  * is Escape, which pauses but never resumes; `sound` is M, which turns the sound off and on;
- * `previous` and `next` are Q and E, which switch to the gun held before or after the one in hand.
+ * `previous` and `next` are Q and E, which switch to the gun held before or after the one in hand;
+ * `restart` is R, which starts a new run, asking first while there is one to lose.
  */
 export type Action =
     | "up"
@@ -31,7 +32,8 @@ export type Action =
     | "confirm"
     | "sound"
     | "previous"
-    | "next";
+    | "next"
+    | "restart";
 
 /** The actions held down while their key is, the rest pressed once. */
 export type Held = "up" | "down" | "left" | "right" | "fire" | "secondary";
@@ -72,6 +74,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
     KeyM: "sound",
     KeyQ: "previous",
     KeyE: "next",
+    KeyR: "restart",
 };
 
 /** The actions held down while their key is: every other is pressed once. */

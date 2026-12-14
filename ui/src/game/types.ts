@@ -265,6 +265,12 @@ export interface Deeds {
 export interface World {
     phase: Phase;
     paused: boolean;
+    /**
+     * Whether R asked to start a new run and the player is being asked whether they are sure: a
+     * flag over a paused banner or play, or the victory screen. A saved run leaves it out, so a
+     * run comes back paused with no question open.
+     */
+    restartAsked: boolean;
     time: number;
     level: number;
     wave: number;
