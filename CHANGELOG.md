@@ -15,6 +15,13 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Swarmed, the game: restart at any time.** R, or the new restart button over the game, starts
+  a new run. During a run, or on the victory screen, the game pauses first and asks whether you
+  are sure: Enter restarts, Escape or P go back to where you were. On the title or after game over
+  it starts at once, as there is nothing to lose. Your best score is kept either way.
+
 ### Changed
 
 - **Swarmed, the game: the flak cannon reaches further.** Its shells burst twice as far from your

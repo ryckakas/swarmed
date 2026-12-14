@@ -29,6 +29,12 @@ describe("input", () => {
         expect(actionFor(key("KeyM"))).toBe("sound");
     });
 
+    it("maps R to restarting, pressed once, and never with ⌘", () => {
+        expect(actionFor(key("KeyR"))).toBe("restart");
+        expect(isHeld("restart")).toBe(false);
+        expect(actionFor(key("KeyR", { metaKey: true }))).toBeNull();
+    });
+
     it("maps Q to the gun before and E to the gun after, each pressed once", () => {
         expect(actionFor(key("KeyQ"))).toBe("previous");
         expect(actionFor(key("KeyE"))).toBe("next");
@@ -55,7 +61,7 @@ describe("input", () => {
     });
 
     it("takes no other key, and none held with ⌘, Ctrl or Alt", () => {
-        for (const code of ["KeyR", "Tab", "Backspace", "Digit1", "KeyV", "toString", ""]) {
+        for (const code of ["KeyT", "Tab", "Backspace", "Digit1", "KeyV", "toString", ""]) {
             expect(actionFor(key(code))).toBeNull();
         }
         expect(actionFor(key("KeyW", { metaKey: true }))).toBeNull();

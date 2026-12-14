@@ -269,8 +269,40 @@ describe("the game in its canvas", () => {
         expect(canvas.key("ArrowUp").defaultPrevented).toBe(true);
         expect(canvas.key("Space").defaultPrevented).toBe(true);
         expect(canvas.key("KeyE").defaultPrevented).toBe(true);
-        expect(canvas.key("KeyR").defaultPrevented).toBe(false);
+        expect(canvas.key("KeyT").defaultPrevented).toBe(false);
         expect(canvas.key("KeyW", { metaKey: true }).defaultPrevented).toBe(false);
+    });
+
+    it("never answers the question with a click, Space or the page losing the keyboard", () => {
+        const { canvas, world } = running();
+        canvas.key("KeyR");
+        canvas.click();
+        canvas.key("Space");
+        canvas.blur();
+        canvas.focus();
+        expect([world.paused, world.restartAsked, asking()]).toEqual([true, true, false]);
+        canvas.key("Enter");
+        expect([world.phase, world.paused, world.restartAsked]).toEqual(["banner", false, false]);
+    });
+
+    it("restarts from outside as R does, taking the keyboard for the answer", () => {
+        const { game, canvas, world } = running();
+        canvas.blur();
+        world.score = 300;
+        game.restart();
+        expect(canvas.ownerDocument.activeElement).toBe(canvas);
+        expect([world.paused, world.restartAsked, asking()]).toEqual([true, true, false]);
+        canvas.key("Enter");
+        expect([world.score, world.paused, asking()]).toEqual([0, false, true]);
+        const title = newWorld(2, 0);
+        const fresh = attached(title, false);
+        fresh.game.restart();
+        expect([title.phase, title.restartAsked, asking()]).toEqual(["banner", false, true]);
+        fresh.game.detach();
+        game.detach();
+        const detached = newWorld(3, 0);
+        createGame(detached).restart();
+        expect(detached.phase).toBe("title");
     });
 });
 
@@ -327,6 +359,36 @@ describe("the game kept between app runs", () => {
         kept.set(RUN_KEY, "another window's run");
         title.canvas.key("Enter");
         expect(kept.has(RUN_KEY)).toBe(false);
+    });
+
+    it("keeps the run while R asks and after going back, and clears it once a new run starts", () => {
+        const { canvas, world } = running();
+        world.hero.shield = 1000;
+        world.score = 700;
+        runFrame(0);
+        runFrame(500);
+        canvas.key("KeyR");
+        expect([world.paused, world.restartAsked, asking()]).toEqual([true, true, false]);
+        expect(savedWorld()?.score).toBe(700);
+        expect(savedWorld()).not.toHaveProperty("restartAsked");
+        canvas.key("Escape");
+        expect([world.paused, world.restartAsked]).toEqual([true, false]);
+        expect(savedWorld()?.score).toBe(700);
+        canvas.key("KeyR");
+        canvas.key("Enter");
+        expect([world.phase, world.score, world.paused, asking()]).toEqual([
+            "banner",
+            0,
+            false,
+            true,
+        ]);
+        expect(kept.has(RUN_KEY)).toBe(false);
+        let now = 500;
+        while (world.time < RUN.saveEvery + 0.1) {
+            now += 100;
+            runFrame(now);
+        }
+        expect(savedWorld()?.score).toBe(0);
     });
 
     it("comes back paused, and resumes only when the player says so, not on attach or focus", () => {

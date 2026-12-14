@@ -54,5 +54,6 @@ export const GAME_KEYS: KeyHint[] = [
     { keys: ["H", "Z"], does: "medkit" },
     { keys: ["Q", "E"], does: "switch gun" },
     { keys: ["P"], does: "pause" },
+    { keys: ["R"], does: "restart" },
     { keys: ["M"], does: "sound" },
 ];

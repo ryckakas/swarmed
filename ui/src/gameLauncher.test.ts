@@ -41,6 +41,7 @@ const SHOWN: Readonly<Record<string, string>> = {
     KeyQ: "Q",
     KeyE: "E",
     KeyP: "P",
+    KeyR: "R",
     KeyM: "M",
 };
 
@@ -66,6 +67,7 @@ describe("GAME_KEYS", () => {
                 "KeyZ",
                 "KeyQ",
                 "KeyE",
+                "KeyR",
                 "KeyM",
             ]),
         );
@@ -85,6 +87,7 @@ describe("GAME_KEYS", () => {
             "medkit",
             "switch gun",
             "pause",
+            "restart",
             "sound",
         ]);
     });

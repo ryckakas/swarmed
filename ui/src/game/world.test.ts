@@ -40,7 +40,17 @@ import {
 } from "./tuning";
 import type { Bolt, Cue, Enemy, EnemyKind, PickupKind, WeaponKind, World } from "./types";
 import { BOLTS, boltOf, cooldownOf, FIRE_CUES, GUNS, TOP_TIER } from "./weapons";
-import { heroRight, isRunning, newWorld, pause, press, step, takeCues } from "./world";
+import {
+    heroRight,
+    isRunning,
+    newWorld,
+    pause,
+    press,
+    resume,
+    startsRun,
+    step,
+    takeCues,
+} from "./world";
 
 const DT = LOOP.step;
 
@@ -677,6 +687,125 @@ describe("world", () => {
         expect(play(42)).toEqual(first);
         expect(first.score).toBeGreaterThan(0);
         expect(play(43)).not.toEqual(first);
+    });
+});
+
+describe("restarting", () => {
+    /** A world in play some way into its run, with points scored and a gun found. */
+    function midRun(): World {
+        const world = playing();
+        world.level = 2;
+        world.wave = 2;
+        world.score = 1200;
+        world.hero.arsenal.push("slugGun");
+        world.hero.medkits = 2;
+        run(world, held({ fire: true }), 30);
+        return world;
+    }
+
+    it("asks first during a run, paused under the question, which nothing but its keys changes", () => {
+        const world = midRun();
+        takeCues(world);
+        press(world, "restart");
+        expect([world.paused, world.restartAsked]).toEqual([true, true]);
+        expect(takeCues(world)).toEqual(["pause"]);
+        const before = structuredClone(world);
+        run(world, held({ fire: true, up: true }), 120);
+        const others = [
+            "fire",
+            "secondary",
+            "shield",
+            "medkit",
+            "next",
+            "restart",
+            "sound",
+        ] as const;
+        for (const action of others) {
+            press(world, action);
+        }
+        resume(world);
+        expect(world).toEqual(before);
+    });
+
+    it("goes back to the pause on Escape or P, never running, and asks again on R", () => {
+        for (const back of ["halt", "pause"] as const) {
+            const world = midRun();
+            press(world, "restart");
+            const asked = structuredClone(world);
+            press(world, back);
+            expect([world.paused, world.restartAsked], back).toEqual([true, false]);
+            expect({ ...world, restartAsked: true }, back).toEqual(asked);
+            press(world, "restart");
+            expect([world.paused, world.restartAsked], back).toEqual([true, true]);
+        }
+    });
+
+    it("asks from a pause too, and starts a new run on Enter, the best kept", () => {
+        const world = midRun();
+        world.best = 1500;
+        press(world, "pause");
+        takeCues(world);
+        press(world, "restart");
+        expect(takeCues(world)).toEqual([]);
+        press(world, "confirm");
+        expect([world.phase, world.paused, world.restartAsked]).toEqual(["banner", false, false]);
+        expect([world.level, world.wave, world.score, world.time]).toEqual([1, 0, 0, 0]);
+        expect([world.hero.arsenal, world.hero.medkits, world.hero.pips]).toEqual([
+            ["blaster"],
+            0,
+            HERO.pips,
+        ]);
+        expect(world.best).toBe(1500);
+        expect(takeCues(world)).toEqual(["sector"]);
+    });
+
+    it("asks on the victory screen, going back to it or starting over from the first level", () => {
+        const world = midRun();
+        world.phase = "victory";
+        press(world, "restart");
+        expect([world.paused, world.restartAsked]).toEqual([false, true]);
+        press(world, "halt");
+        expect([world.phase, world.restartAsked]).toEqual(["victory", false]);
+        press(world, "restart");
+        press(world, "confirm");
+        expect([world.phase, world.level, world.score]).toEqual(["banner", 1, 0]);
+    });
+
+    it("starts a run at once on the title or game over, with no run to lose", () => {
+        const title = newWorld(1, 0);
+        expect(startsRun(title, "restart")).toBe(true);
+        press(title, "restart");
+        expect([title.phase, title.restartAsked]).toEqual(["banner", false]);
+        const over = midRun();
+        over.phase = "over";
+        press(over, "restart");
+        expect([over.phase, over.level, over.score, over.restartAsked]).toEqual([
+            "banner",
+            1,
+            0,
+            false,
+        ]);
+    });
+
+    it("says which keys start a new run, as pressing them does", () => {
+        const actions = ["confirm", "restart", "fire", "pause", "halt", "medkit"] as const;
+        const worlds: [string, () => World][] = [
+            ["title", () => newWorld(1, 0)],
+            ["over", () => Object.assign(midRun(), { phase: "over" })],
+            ["playing", midRun],
+            ["paused", () => Object.assign(midRun(), { paused: true })],
+            ["victory", () => Object.assign(midRun(), { phase: "victory" })],
+            ["asked", () => Object.assign(midRun(), { paused: true, restartAsked: true })],
+        ];
+        for (const [name, make] of worlds) {
+            for (const action of actions) {
+                const world = make();
+                world.score = 1;
+                const said = startsRun(world, action);
+                press(world, action);
+                expect(said, `${name} ${action}`).toBe(world.level === 1 && world.score === 0);
+            }
+        }
     });
 });
 

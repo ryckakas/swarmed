@@ -4,7 +4,8 @@
  *
  * Saved is `{ version, world }` as JSON, leaving the best out: that is `best.ts`'s, and a run
  * restored takes it from there. The sounds asked for and not yet played are left out too: a run
- * comes back silent. A run on the title or over is not one to come back to: saving it
+ * comes back silent. So is whether R is asking to restart: a run comes back with no question open,
+ * and the saved shape is as it was without it, so no version reads it. A run on the title or over is not one to come back to: saving it
  * clears what was kept, and reading one gives nothing. The victory screen is kept, since the player
  * carries on from it.
  *
@@ -125,7 +126,7 @@ export function saveRun(world: World): void {
         clearRun();
         return;
     }
-    const { best: _best, cues: _cues, ...kept } = world;
+    const { best: _best, cues: _cues, restartAsked: _asked, ...kept } = world;
     try {
         globalThis.localStorage.setItem(KEY, JSON.stringify({ version: VERSION, world: kept }));
     } catch {
@@ -144,16 +145,16 @@ export function clearRun(): void {
 
 /**
  * The run in `value`, as `saveRun` wrote it now or in a version `UPGRADES` brings on, with its own
- * score as its best until the kept one is added, and no sounds to play; null for anything else:
- * another version, a field missing or of the wrong type, a hero whose guns do not hold together,
- * or a run on the title or over.
+ * score as its best until the kept one is added, no sounds to play and no question open; null for
+ * anything else: another version, a field missing or of the wrong type, a hero whose guns do not
+ * hold together, or a run on the title or over.
  */
 export function readRun(value: unknown): World | null {
     const world = isObject(value) ? currentWorld(value) : null;
     if (!(isSaved(world) && armed(world.hero))) {
         return null;
     }
-    return { ...world, best: world.score, cues: [] };
+    return { ...world, best: world.score, cues: [], restartAsked: false };
 }
 
 /** Whether a hero's arsenal holds the blaster and the gun in hand, and each gun once. */
@@ -370,8 +371,8 @@ const KEPT: Record<Exclude<Phase, "title" | "over">, true> = {
     victory: true,
 };
 
-/** A saved world: every field but the best and the cues, which are not saved. */
-type Saved = Omit<World, "best" | "cues">;
+/** A saved world: every field but the best, the cues and the question, which are not saved. */
+type Saved = Omit<World, "best" | "cues" | "restartAsked">;
 
 const SAVED = record<Saved>({
     phase: oneOf(KEPT),
