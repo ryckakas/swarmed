@@ -2,21 +2,37 @@
 //!
 //! Claude Code keeps each conversation as a file of JSON lines,
 //! `projects/<folder>/<id>.jsonl` in its home, the folder named after the path the
-//! conversation started in ([`folder_name`]) and `<id>` being Claude Code's own id for it, the
-//! one `--resume` takes. [`conversations`] lists some folders', [`earlier`] reads one into
-//! the events a session shows, and [`running`] and [`held_elsewhere`] tell which a live Claude
-//! Code process holds, so that none is driven twice.
+//! conversation runs in ([`folder_name`]) and `<id>` being Claude Code's own id for it, the
+//! one `--resume` takes. Across every folder, [`candidates`] finds the transcripts by their
+//! names alone, [`peek`] passes over one whose folder is gone, [`listed_at`] reads one as it
+//! is listed, [`earlier_at`] into the events a session shows, and [`find`] finds one by its
+//! id. [`running`] and [`held_elsewhere`] tell which a live Claude Code process holds, so that
+//! none is driven twice.
 //!
-//! - **Read only.** Nothing is written into Claude Code's files, and the transcript is not
-//!   copied: a conversation taken in goes on in Claude Code's own file.
+//! - **Read only.** Nothing is written into Claude Code's files, and Swarmed copies no
+//!   transcript: a conversation taken in goes on in Claude Code's own file, or in the copy
+//!   Claude Code makes of it under a new id (`--fork-session`), which leaves the file it came
+//!   from as it was.
 //! - **Only `~/.claude`**, beside Claude Code's config file (`Paths::claude_home`), never
 //!   `$CLAUDE_CONFIG_DIR`: Swarmed removes `CLAUDE*` variables from the Claude Code it starts
-//!   (`apply_auth`), so a conversation kept under another folder could not be resumed by it. A
-//!   path so long that Claude Code shortens its folder's name is missed, as in `memories.rs`.
-//! - **Where a conversation started** is the first `cwd` its lines record; later ones follow
-//!   the agent into subfolders. One that started elsewhere is not listed, since folder names
-//!   collide (`/a/b-c` and `/a/b/c` are both `-a-b-c`). Claude Code records the path with its
-//!   links followed, which the core asks about beside the path as Swarmed writes it.
+//!   (`apply_auth`), so a conversation kept under another folder could not be resumed by it.
+//! - **The folder a conversation ran in** is the `cwd` its lines record that names the folder
+//!   its transcript is kept in, else the first `cwd` recorded. A conversation Claude Code
+//!   moves, into a worktree it makes (`-w`) or to another folder (`/cd`), is kept under the
+//!   folder it moved to, while its first lines record the one it left; later ones also follow
+//!   the agent into subfolders, which name no folder of their own. Claude Code cuts a name
+//!   longer than [`NAME_KEPT`] characters to that many, then adds a `-` and a hash of the path
+//!   (Bun's, not worked out here): a `cwd` whose name begins the same names such a folder.
+//!   Claude Code records the path with its links followed, which the core matches beside the
+//!   path as Swarmed writes it (`outside/folders.rs`). Names collide (`/a/b-c` and `/a/b/c`
+//!   are both `-a-b-c`), so a folder's name only narrows where to look, and what a transcript
+//!   records decides.
+//! - **Listed by name first** ([`candidates`]): every transcript of the folders whose names a
+//!   filter passes is found by its file's name and when it changed alone, newest first, and
+//!   the conversations to skip are passed over by name, unread. One whose first `cwd` is gone,
+//!   such as a removed worktree's, is passed over once its first lines are read ([`peek`]), so
+//!   that only what may be shown is read whole. An id kept in two folders is the newest's, as
+//!   [`find`] finds it, so that what is listed is what a take-in reads and resumes.
 //! - **A conversation is a prompt and a reply.** One the user typed nothing in, or that nothing
 //!   answered, is not listed: such as one Claude Code's own screens leave, opened from a
 //!   session's terminal on `/vim` and the like, whose command counts as typed.
@@ -26,7 +42,7 @@
 //!   any type, across a compaction through `logicalParentUuid` where `parentUuid` is null, and
 //!   is read in the file's order. A file with no such line is a sub-agent's, not a
 //!   conversation; Claude Code 2.1.333 keeps those in a folder beside the transcript, which is
-//!   not looked in.
+//!   not looked in, as it keeps its memory in a `memory` folder there.
 //! - **What the user typed** is a `user` line whose content is a string or text blocks (an
 //!   image's block is left out), with no tool result in it (`toolUseResult`, `tool_result`),
 //!   not Claude Code's own (`isMeta`, `isSidechain`, `isCompactSummary`, a `promptSource` of
@@ -46,8 +62,13 @@
 //! - **Lenient.** A line or block of a kind not named here is passed over, as is one that
 //!   cannot be read: never an error.
 //! - **Large files.** A transcript can be hundreds of megabytes, mostly tools' results. It is
-//!   read line by line, only the fields used are kept, and [`earlier`] reads it twice, once
+//!   read line by line, only the fields used are kept, and [`earlier_at`] reads it twice, once
 //!   for its chain and once for the lines on it, rather than hold it.
+//! - **A copy looks like any conversation.** Claude Code 2.1.333 writes a fork's lines,
+//!   those it copied too, with the fork's folder, id and branch, so that its transcript is of
+//!   the folder it was forked in and names nothing of the one it came from but, on copied
+//!   replies, `requestSessionId`, which is not read. Its running total goes on from the
+//!   conversation it came from, as a resumed one's does.
 //!
 //! **Running conversations.** Claude Code writes a record of each of its processes,
 //! `sessions/<pid>.json` in its home, with the conversation it holds (`sessionId`) and when
@@ -64,6 +85,7 @@
 //!
 //! Plain `std` I/O and `ps` through `std::process`: this works without a Tokio runtime.
 
+use std::cmp::{Ordering, Reverse};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -95,64 +117,149 @@ const OWN_WORDING: [&str; 8] = [
     "<system-reminder>",
 ];
 
+/// How many characters of a folder's name Claude Code keeps as they are ([`folder_name`]): it
+/// cuts a longer one to these, then adds a `-` and a hash of the path.
+pub(crate) const NAME_KEPT: usize = 200;
+
 /// The name of Claude Code's folder for what it keeps of `path`, under `projects/` in its
-/// home: the path with every character but an ASCII letter or digit made a `-`.
+/// home: the path with every character but an ASCII letter or digit made a `-`. One longer
+/// than [`NAME_KEPT`] Claude Code shortens further, which this does not ([`kept_under`]).
 pub(crate) fn folder_name(path: &Path) -> String {
     let named = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
     path.to_string_lossy().chars().map(named).collect()
 }
 
-/// Claude Code's conversations of the folders `cwds`, newest first: one per transcript that
-/// started in one of them and holds a prompt the user typed and a reply. Those whose ids are in
-/// `skip` are passed over unread: the core passes the ids its own sessions hold. Which a live
-/// process holds is read once for all of them. None of a folder Claude Code keeps nothing of.
-pub(crate) fn conversations(
+/// Whether Claude Code keeps what it keeps of the folder `cwd` in its folder named `stored`:
+/// the one of `cwd`'s name, or for a name it shortens, one that begins with the
+/// [`NAME_KEPT`] characters it keeps of it and a `-`.
+fn kept_under(cwd: &Path, stored: &str) -> bool {
+    let name = folder_name(cwd);
+    if name == stored {
+        return true;
+    }
+    let kept = name.get(..NAME_KEPT).filter(|_| name.len() > NAME_KEPT);
+    let rest = kept.and_then(|kept| stored.strip_prefix(kept));
+    rest.is_some_and(|rest| rest.starts_with('-'))
+}
+
+/// The name of the folder the transcript at `path` is kept in; nothing where it has none.
+fn stored_name(path: &Path) -> &str {
+    let folder = path.parent().and_then(Path::file_name);
+    folder.and_then(OsStr::to_str).unwrap_or_default()
+}
+
+/// A transcript as it is found, before anything of it is read ([`candidates`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    /// Claude Code's id for its conversation, from the file's name.
+    pub(crate) id: String,
+    /// The transcript.
+    pub(crate) path: PathBuf,
+    /// When it last changed, in seconds since 1970; 0 where the system cannot tell.
+    pub(crate) changed_at: i64,
+}
+
+/// Every transcript of Claude Code's folders whose names `name_filter` passes, but for those
+/// of the conversations in `skip`, passed over by name: found by their files' names and when
+/// they changed alone, nothing of them read. Newest first, then by id; an id in two folders is
+/// the newest's, as [`find`] finds it. Sub-agents' transcripts, in folders beside these, are
+/// not looked in. None where Claude Code keeps nothing.
+pub(crate) fn candidates(
     claude_home: &Path,
-    cwds: &[PathBuf],
+    name_filter: impl Fn(&str) -> bool,
     skip: &HashSet<String>,
-) -> Vec<Listed> {
-    let mut listed: Vec<Listed> = cwds
-        .iter()
-        .flat_map(|cwd| of_folder(claude_home, cwd, skip))
+) -> Vec<Candidate> {
+    let folders = project_folders(claude_home).filter(|(name, _)| name_filter(name));
+    let found = folders.flat_map(|(_, folder)| transcripts_in(&folder));
+    let unskipped = found.filter(|(id, _)| !skip.contains(id));
+    let mut found: Vec<Candidate> = unskipped
+        .map(|(id, path)| {
+            let changed_at = changed_at(&path).unwrap_or_default();
+            Candidate {
+                id,
+                path,
+                changed_at,
+            }
+        })
         .collect();
-    if listed.is_empty() {
-        return listed;
-    }
-    let running = running(claude_home);
-    for conversation in &mut listed {
-        conversation.open_elsewhere = Some(running.contains_key(&conversation.id));
-    }
-    listed.sort_by(|a, b| b.changed_at.cmp(&a.changed_at).then(a.id.cmp(&b.id)));
-    listed
-}
-
-/// The conversations of the folder `cwd`, but for those in `skip`, as they are listed.
-fn of_folder(claude_home: &Path, cwd: &Path, skip: &HashSet<String>) -> Vec<Listed> {
-    let folder = claude_home.join("projects").join(folder_name(cwd));
-    let found = transcripts_in(&folder).filter(|(id, _)| !skip.contains(id));
+    found.sort_by(newest_first);
+    let mut seen = HashSet::new();
+    found.retain(|candidate| seen.insert(candidate.id.clone()));
     found
-        .filter_map(|(id, path)| listed(id, &path, cwd))
-        .collect()
 }
 
-/// The conversation `id` of `cwd`, read into the events a session shows of it, with Claude
-/// Code's running total of its cost. A transcript that is not there, or that started
-/// elsewhere, is an error.
-pub(crate) fn earlier(claude_home: &Path, cwd: &Path, id: &str) -> Result<Earlier> {
-    let missing = || {
-        let said = format!("Claude Code has no conversation {id} in {}", cwd.display());
-        io::Error::new(io::ErrorKind::NotFound, said)
-    };
+/// The one changed last first, then by id, then by path, so that the order holds from one
+/// reading to the next.
+fn newest_first(a: &Candidate, b: &Candidate) -> Ordering {
+    let changed = b.changed_at.cmp(&a.changed_at);
+    changed.then_with(|| (&a.id, &a.path).cmp(&(&b.id, &b.path)))
+}
+
+/// Claude Code's folders under `projects/` in its home, each with its name. One whose name is
+/// not text is not one Claude Code named.
+fn project_folders(claude_home: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+    let projects = claude_home.join("projects");
+    let entries = std::fs::read_dir(projects).into_iter().flatten().flatten();
+    let folders = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    folders.filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
+}
+
+/// When the file at `path` last changed, in seconds since 1970, if the system tells.
+fn changed_at(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path)
+        .and_then(|file| file.modified())
+        .ok()?;
+    let since = modified.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs()).ok()
+}
+
+/// The transcript of Claude Code's conversation `id`: the newest file of its name in any of
+/// its folders. `None` where there is none, or for an id Claude Code could not have given.
+pub(crate) fn find(claude_home: &Path, id: &str) -> Option<PathBuf> {
     if !plain(id) {
-        return Err(missing().into());
+        return None;
     }
-    let folder = claude_home.join("projects").join(folder_name(cwd));
-    let path = folder.join(format!("{id}.jsonl"));
-    let scan = scan(&path)?;
-    if scan.cwd.as_deref() != Some(cwd) {
-        return Err(missing().into());
-    }
-    let events = replay(&path, &scan.chain())?;
+    let name = format!("{id}.jsonl");
+    let named = project_folders(claude_home).map(|(_, folder)| folder.join(&name));
+    let files = named.filter(|path| std::fs::symlink_metadata(path).is_ok_and(|f| f.is_file()));
+    files.max_by_key(|path| (changed_at(path).unwrap_or_default(), Reverse(path.clone())))
+}
+
+/// The folder the transcript at `path` records first, if it is still there. It is read only
+/// as far as the first line that records one, so that a transcript whose folder is gone, such
+/// as a removed worktree's, is passed over without reading the rest. `None` too for one that
+/// records none, or cannot be read.
+pub(crate) fn peek(path: &Path) -> Option<PathBuf> {
+    let reader = BufReader::new(File::open(path).ok()?);
+    let mut lines = reader.split(b'\n').map_while(io::Result::ok);
+    let first = lines.find_map(|line| serde_json::from_slice::<Recorded>(&line).ok()?.cwd)?;
+    first.is_dir().then_some(first)
+}
+
+/// What [`peek`] reads of a line: only the folder it records.
+#[derive(Deserialize)]
+struct Recorded {
+    #[serde(default)]
+    cwd: Option<PathBuf>,
+}
+
+/// The conversation in the transcript at `path`, as it is listed, in the folder it ran in:
+/// if the transcript is one by its name, the user typed anything in it and something
+/// answered. Whether a live process holds it is not read: `open_elsewhere` is `None`.
+pub(crate) fn listed_at(path: &Path) -> Option<Listed> {
+    listed(transcript_id(path)?, path)
+}
+
+/// The conversation in the transcript at `path`, read into the events a session shows of it,
+/// with Claude Code's running total of its cost. A transcript that cannot be read is an error.
+pub(crate) fn earlier_at(path: &Path) -> Result<Earlier> {
+    let scan = scan(path)?;
+    Ok(replayed(path, &scan)?)
+}
+
+/// The earlier conversation in the transcript at `path`, of which `scan` is what it holds.
+fn replayed(path: &Path, scan: &Scan) -> io::Result<Earlier> {
+    let events = replay(path, &scan.chain())?;
     Ok(Earlier {
         events,
         cost_before: scan.cost,
@@ -204,8 +311,8 @@ fn held_asking(
 }
 
 /// The transcripts directly in `folder`, each with its id. Sub-agents' are in folders beside
-/// them, which are not looked in.
-fn transcripts_in(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> {
+/// them, which are not looked in. What it gives borrows nothing of `folder`.
+fn transcripts_in(folder: &Path) -> impl Iterator<Item = (String, PathBuf)> + use<> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let files = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()));
     files.filter_map(|entry| {
@@ -231,13 +338,11 @@ fn plain(id: &str) -> bool {
     !id.is_empty() && id.chars().all(named)
 }
 
-/// The conversation `id` in the transcript at `path`, as it is listed, if it started in `cwd`,
-/// the user typed anything in it and something answered.
-fn listed(id: String, path: &Path, cwd: &Path) -> Option<Listed> {
+/// The conversation `id` in the transcript at `path`, as it is listed, in the folder it ran in
+/// ([`Scan::folder`]), if the user typed anything in it and something answered.
+fn listed(id: String, path: &Path) -> Option<Listed> {
     let scan = scan(path).ok()?;
-    if scan.cwd.as_deref() != Some(cwd) {
-        return None;
-    }
+    let cwd = scan.folder(stored_name(path))?.to_path_buf();
     let chain = scan.chain();
     if !chain.iter().any(|node| node.replies()) {
         return None;
@@ -247,16 +352,12 @@ fn listed(id: String, path: &Path, cwd: &Path) -> Option<Listed> {
         .iter()
         .map(|node| node.said())
         .fold(0, u32::saturating_add);
-    let modified = std::fs::metadata(path)
-        .and_then(|file| file.modified())
-        .ok();
-    let since = modified.and_then(|modified| modified.duration_since(UNIX_EPOCH).ok());
     Some(Listed {
         id,
-        cwd: cwd.to_path_buf(),
+        cwd,
         title: scan.title,
         first_message: Some(first_message),
-        changed_at: since.and_then(|since| i64::try_from(since.as_secs()).ok()),
+        changed_at: changed_at(path),
         messages: Some(messages),
         open_elsewhere: None,
     })
@@ -271,8 +372,8 @@ struct Scan {
     /// The last line of the user's or the agent's that is not a sub-agent's: where the main
     /// chain ends.
     leaf: Option<String>,
-    /// Where the conversation started: the first `cwd` a line records.
-    cwd: Option<PathBuf>,
+    /// Every folder its lines record, each once, in the order first recorded.
+    cwds: Vec<PathBuf>,
     /// The title Claude Code gave it last.
     title: Option<String>,
     /// Claude Code's running total of its cost, last said.
@@ -340,8 +441,8 @@ fn scan(path: &Path) -> io::Result<Scan> {
 impl Scan {
     /// Takes in `line`, the line `at` of the transcript.
     fn add(&mut self, at: usize, mut line: Line) {
-        if self.cwd.is_none() {
-            self.cwd = line.cwd.take();
+        if let Some(cwd) = line.cwd.take().filter(|cwd| !self.cwds.contains(cwd)) {
+            self.cwds.push(cwd);
         }
         if line.kind == "ai-title" && line.ai_title.is_some() {
             self.title = line.ai_title.take();
@@ -362,6 +463,14 @@ impl Scan {
             .or_else(|| line.logical_parent_uuid.take());
         let kind = line.gives();
         self.nodes.insert(uuid, Node { at, follows, kind });
+    }
+
+    /// The folder the conversation ran in, its transcript being kept in Claude Code's folder
+    /// named `stored`: the one recorded that is kept there ([`kept_under`]), else the first
+    /// recorded. `None` where no line records one.
+    fn folder(&self, stored: &str) -> Option<&Path> {
+        let kept = self.cwds.iter().find(|cwd| kept_under(cwd, stored));
+        kept.or_else(|| self.cwds.first()).map(PathBuf::as_path)
     }
 
     /// The lines of the main chain, in the file's order.
@@ -875,11 +984,6 @@ mod tests {
         include_str!("../../../tests/fixtures/claude/screen.jsonl"),
     );
 
-    /// The fixtures' folder, as the core asks about it.
-    fn cwds() -> [PathBuf; 1] {
-        [PathBuf::from(CWD)]
-    }
-
     /// A Claude Code home with `transcripts`, each an id and its text, in the folder of
     /// [`CWD`].
     fn home_with(transcripts: &[(&str, &str)]) -> tempfile::TempDir {
@@ -907,8 +1011,25 @@ mod tests {
             .expect("sets the time");
     }
 
+    /// The transcript of conversation `id` in the folder of [`CWD`] in `home`.
+    fn at(home: &Path, id: &str) -> PathBuf {
+        let folder = home.join("projects").join(folder_name(Path::new(CWD)));
+        folder.join(format!("{id}.jsonl"))
+    }
+
     fn earlier_of(home: &Path, id: &str) -> Earlier {
-        earlier(home, Path::new(CWD), id).expect("reads the conversation")
+        earlier_at(&at(home, id)).expect("reads the conversation")
+    }
+
+    /// The conversations of [`CWD`] in `home` but for those in `skip`, newest first, as the
+    /// core lists them: each transcript found by its name, read where it is, and kept if it
+    /// ran in [`CWD`].
+    fn conversations(home: &Path, skip: &HashSet<String>) -> Vec<Listed> {
+        let found = candidates(home, |_| true, skip);
+        let listed = found.iter().filter_map(|found| listed_at(&found.path));
+        listed
+            .filter(|listed| listed.cwd == Path::new(CWD))
+            .collect()
     }
 
     fn shown(events: &[AgentEvent]) -> Vec<String> {
@@ -1049,16 +1170,15 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_that_is_not_there_or_started_elsewhere_is_refused() {
+    fn a_transcript_that_is_not_there_is_not_read_and_one_kept_beside_is_of_its_own_folder() {
         let home = home_with(&[REWIND, ELSEWHERE]);
-        let cwd = Path::new(CWD);
-        assert!(earlier(home.path(), cwd, ELSEWHERE.0).is_err());
-        assert!(earlier(home.path(), cwd, "5f0c4a77-0000-4000-8000-000000000000").is_err());
-        let beyond = format!("../{}/{}", folder_name(cwd), REWIND.0);
-        assert!(
-            earlier(home.path(), cwd, &beyond).is_err(),
-            "an id names no path"
-        );
+        let missing = at(home.path(), "5f0c4a77-0000-4000-8000-000000000000");
+        assert!(earlier_at(&missing).is_err());
+        assert_eq!(listed_at(&missing), None);
+        // Kept in the same folder, by a name that collides: it ran in a folder of its own.
+        let elsewhere = listed_at(&at(home.path(), ELSEWHERE.0)).expect("lists it");
+        let ran = PathBuf::from("/Users/someone/swarmed/demo/task/a");
+        assert_eq!(elsewhere.cwd, ran);
     }
 
     #[test]
@@ -1148,7 +1268,7 @@ mod tests {
         changed(home.path(), COMPACTED.0, 1_796_000_000);
         changed(home.path(), REWIND.0, 1_796_100_000);
         // Nothing answered in the screen's: it is no conversation to carry on.
-        let listed = conversations(home.path(), &cwds(), &HashSet::new());
+        let listed = conversations(home.path(), &HashSet::new());
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [REWIND.0, COMPACTED.0]);
         let rewound = Listed {
@@ -1158,7 +1278,7 @@ mod tests {
             first_message: Some("Add a greeting to the demo page".to_string()),
             changed_at: Some(1_796_100_000),
             messages: Some(13),
-            open_elsewhere: Some(false),
+            open_elsewhere: None,
         };
         assert_eq!(listed[0], rewound);
         assert_eq!(listed[1].title, None);
@@ -1177,7 +1297,7 @@ mod tests {
                 AgentEvent::UserMessage { .. } | AgentEvent::Text { .. }
             )
         };
-        for listed in conversations(home.path(), &cwds(), &HashSet::new()) {
+        for listed in conversations(home.path(), &HashSet::new()) {
             let events = earlier_of(home.path(), &listed.id).events;
             let count = u32::try_from(events.iter().filter(said).count()).expect("fits");
             assert_eq!(listed.messages, Some(count), "{}", listed.id);
@@ -1188,7 +1308,7 @@ mod tests {
     fn conversations_to_skip_are_not_listed() {
         let home = home_with(&[REWIND, COMPACTED]);
         let skip = HashSet::from([REWIND.0.to_string()]);
-        let listed = conversations(home.path(), &cwds(), &skip);
+        let listed = conversations(home.path(), &skip);
         let ids: Vec<&str> = listed.iter().map(|one| one.id.as_str()).collect();
         assert_eq!(ids, [COMPACTED.0]);
     }
@@ -1196,7 +1316,7 @@ mod tests {
     #[test]
     fn a_folder_claude_code_keeps_nothing_of_has_no_conversations() {
         let home = tempfile::tempdir().expect("makes a folder");
-        assert_eq!(conversations(home.path(), &cwds(), &HashSet::new()), []);
+        assert_eq!(conversations(home.path(), &HashSet::new()), []);
     }
 
     /// When this process started, as Claude Code records it: `ps`'s `lstart` in the C locale and
@@ -1302,17 +1422,241 @@ mod tests {
         }
     }
 
+    /// A transcript as Claude Code 2.1.333 records one of conversation `id`: lines of its own
+    /// that record no folder, then each of `turns`, a prompt typed in a folder and its reply in
+    /// the same, and its running total.
+    fn recorded(id: &str, turns: &[(&str, &str)]) -> String {
+        let mut lines = vec![
+            json!({"type": "mode", "mode": "normal", "sessionId": id}),
+            json!({"type": "queue-operation", "operation": "enqueue", "sessionId": id}),
+        ];
+        let mut parent: Option<String> = None;
+        for (n, (cwd, prompt)) in turns.iter().enumerate() {
+            let (asked, answered) = (format!("{id}-u{n}"), format!("{id}-a{n}"));
+            lines.push(json!({
+                "parentUuid": parent, "isSidechain": false, "type": "user",
+                "message": {"role": "user", "content": prompt}, "promptSource": "typed",
+                "origin": {"kind": "human"}, "uuid": asked, "cwd": cwd, "sessionId": id,
+                "version": "2.1.333",
+            }));
+            lines.push(json!({
+                "parentUuid": asked, "isSidechain": false, "type": "assistant",
+                "message": {"role": "assistant", "content": [
+                    {"type": "text", "text": format!("Done: {prompt}")},
+                ]},
+                "uuid": answered, "cwd": cwd, "sessionId": id, "version": "2.1.333",
+            }));
+            lines.push(json!({"type": "last-prompt", "lastPrompt": prompt, "sessionId": id}));
+            parent = Some(answered);
+        }
+        lines.push(json!({"type": "cost-state", "sessionId": id, "totalCostUSD": 0.5}));
+        let mut text = String::new();
+        for line in lines {
+            text.push_str(&line.to_string());
+            text.push('\n');
+        }
+        text
+    }
+
+    /// Writes `text` as the transcript of conversation `id` in Claude Code's folder named
+    /// `stored` in `home`, and gives its path.
+    fn kept(home: &Path, stored: &str, id: &str, text: &str) -> PathBuf {
+        let folder = home.join("projects").join(stored);
+        std::fs::create_dir_all(&folder).expect("makes the project's folder");
+        let path = folder.join(format!("{id}.jsonl"));
+        std::fs::write(&path, text).expect("writes the transcript");
+        path
+    }
+
+    /// Sets when the file at `path` last changed, to `secs` after 1970.
+    fn changed_file(path: &Path, secs: u64) {
+        let file = File::options().write(true).open(path).expect("opens");
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+        file.set_modified(at).expect("sets the time");
+    }
+
+    fn named(path: &str) -> String {
+        folder_name(Path::new(path))
+    }
+
+    fn folder_of(path: &Path) -> PathBuf {
+        listed_at(path).expect("lists the conversation").cwd
+    }
+
+    fn ids_of(candidates: &[Candidate]) -> Vec<&str> {
+        candidates.iter().map(|one| one.id.as_str()).collect()
+    }
+
+    const ID_A: &str = "3a90c1d2-0000-4000-8000-00000000000a";
+    const ID_B: &str = "3a90c1d2-0000-4000-8000-00000000000b";
+    const ID_C: &str = "3a90c1d2-0000-4000-8000-00000000000c";
+    const ID_D: &str = "3a90c1d2-0000-4000-8000-00000000000d";
+
     #[test]
-    fn a_listed_conversation_says_whether_a_live_process_holds_it() {
-        let home = home_with(&[REWIND, COMPACTED]);
-        let own = std::process::id();
-        record(home.path(), "1.json", own, REWIND.0, Some(&own_start()));
-        let listed = conversations(home.path(), &cwds(), &HashSet::new());
-        let open: HashMap<&str, Option<bool>> = listed
-            .iter()
-            .map(|one| (one.id.as_str(), one.open_elsewhere))
-            .collect();
-        let expected = HashMap::from([(REWIND.0, Some(true)), (COMPACTED.0, Some(false))]);
-        assert_eq!(open, expected);
+    fn a_conversation_claude_code_moved_into_a_worktree_is_the_worktrees() {
+        // `claude -w`: its first lines record the checkout, the rest the worktree Claude Code
+        // made, and the transcript is kept under the worktree's name.
+        let checkout = "/Users/someone/code/demo";
+        let worktree = "/Users/someone/code/demo/.claude/worktrees/fix-login";
+        let home = tempfile::tempdir().expect("makes a folder");
+        let turns = [(checkout, "Fix the login"), (worktree, "Now test it")];
+        let path = kept(home.path(), &named(worktree), ID_A, &recorded(ID_A, &turns));
+        let listed = listed_at(&path).expect("lists the conversation");
+        assert_eq!(listed.cwd, PathBuf::from(worktree));
+        assert_eq!(listed.first_message.as_deref(), Some("Fix the login"));
+        assert_eq!((listed.messages, listed.open_elsewhere), (Some(4), None));
+        let read = earlier_at(&path).expect("reads it by its path");
+        assert_eq!(read.cost_before, Some(0.5));
+        assert_eq!(
+            shown(&read.events),
+            [
+                "typed: Fix the login",
+                "text: Done: Fix the login",
+                "turn done",
+                "typed: Now test it",
+                "text: Done: Now test it",
+                "turn done",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_conversation_moved_to_another_folder_is_of_the_folder_it_is_kept_under() {
+        // `/cd`: the first lines record the folder it left, the rest the one it went to.
+        let (api, web) = ("/Users/someone/code/api", "/Users/someone/code/web");
+        let home = tempfile::tempdir().expect("makes a folder");
+        let text = recorded(ID_A, &[(api, "Read the API"), (web, "Use it in the page")]);
+        let moved = kept(home.path(), &named(web), ID_A, &text);
+        assert_eq!(folder_of(&moved), PathBuf::from(web));
+        // Kept where it started, it is of that folder.
+        let stayed = kept(home.path(), &named(api), ID_B, &text);
+        assert_eq!(folder_of(&stayed), PathBuf::from(api));
+        // Lines that follow the agent into a subfolder name no folder of their own.
+        let sub = format!("{api}/src");
+        let text = recorded(ID_C, &[(api, "Read the API"), (&sub, "Look in src")]);
+        let wandered = kept(home.path(), &named(api), ID_C, &text);
+        assert_eq!(folder_of(&wandered), PathBuf::from(api));
+    }
+
+    #[test]
+    fn a_name_claude_code_shortened_is_matched_by_what_it_keeps_else_the_first_folder_is() {
+        let long = format!("/Users/someone/{}demo", "a-very-deep-folder/".repeat(12));
+        let name = named(&long);
+        assert!(name.len() > NAME_KEPT, "{}", name.len());
+        let shortened = format!("{}-1x2y3z", &name[..NAME_KEPT]);
+        let home = tempfile::tempdir().expect("makes a folder");
+        let alone = kept(
+            home.path(),
+            &shortened,
+            ID_A,
+            &recorded(ID_A, &[(&long, "Fix it")]),
+        );
+        assert_eq!(folder_of(&alone), PathBuf::from(&long));
+        // Moved into a worktree whose name Claude Code shortened, it is the worktree's.
+        let checkout = "/Users/someone/code/demo";
+        let text = recorded(ID_B, &[(checkout, "Start"), (&long, "Go on")]);
+        let moved = kept(home.path(), &shortened, ID_B, &text);
+        assert_eq!(folder_of(&moved), PathBuf::from(&long));
+        // Kept under a name none of its folders gives, it is of the first.
+        let elsewhere = kept(home.path(), "-somewhere-else-9z8y", ID_C, &text);
+        assert_eq!(folder_of(&elsewhere), PathBuf::from(checkout));
+        // A name that begins the same but goes on without the `-` names another folder.
+        assert!(!kept_under(
+            Path::new(&long),
+            &format!("{}x1y2", &name[..NAME_KEPT])
+        ));
+        assert!(!kept_under(Path::new(checkout), &named(&long)));
+    }
+
+    #[test]
+    fn candidates_are_found_by_name_newest_first_but_those_skipped() {
+        let home = tempfile::tempdir().expect("makes a folder");
+        let home = home.path();
+        let text = recorded(ID_A, &[(CWD, "Fix it")]);
+        let a = kept(home, "-repo-one", ID_A, &text);
+        let b = kept(home, "-repo-one", ID_B, &text);
+        let c = kept(home, "-repo-two", ID_C, &text);
+        let d = kept(home, "-other", ID_D, &text);
+        for (path, secs) in [(&a, 300), (&b, 100), (&c, 300), (&d, 200)] {
+            changed_file(path, secs);
+        }
+        // What is not a transcript by its name, and a sub-agent's beside it, is not found.
+        kept(home, "-repo-one", "not plain", &text);
+        std::fs::write(home.join("projects/-repo-one/notes.txt"), "notes").expect("writes");
+        kept(
+            home,
+            &format!("-repo-one/{ID_A}/subagents"),
+            "agent-1",
+            &text,
+        );
+        std::fs::create_dir_all(home.join("projects/-repo-one/memory")).expect("makes it");
+        let everything = candidates(home, |_| true, &HashSet::new());
+        assert_eq!(ids_of(&everything), [ID_A, ID_C, ID_D, ID_B]);
+        let first = Candidate {
+            id: ID_A.to_string(),
+            path: a,
+            changed_at: 300,
+        };
+        assert_eq!(everything[0], first);
+        let skip = HashSet::from([ID_A.to_string()]);
+        let repo = candidates(home, |name| name.starts_with("-repo-"), &skip);
+        assert_eq!(ids_of(&repo), [ID_C, ID_B]);
+        assert_eq!(repo[1].path, b);
+        let nowhere = tempfile::tempdir().expect("makes a folder");
+        assert_eq!(candidates(nowhere.path(), |_| true, &HashSet::new()), []);
+    }
+
+    #[test]
+    fn a_conversation_is_found_by_its_id_in_whichever_folder_holds_it_the_newest() {
+        let home = tempfile::tempdir().expect("makes a folder");
+        let home = home.path();
+        let text = recorded(ID_A, &[(CWD, "Fix it")]);
+        let older = kept(home, "-repo-one", ID_A, &text);
+        let newer = kept(home, "-repo-two", ID_A, &text);
+        let other = kept(home, "-other", ID_B, &text);
+        changed_file(&older, 100);
+        changed_file(&newer, 200);
+        changed_file(&other, 50);
+        assert_eq!(find(home, ID_A), Some(newer.clone()));
+        assert_eq!(find(home, ID_B), Some(other));
+        assert_eq!(find(home, ID_C), None);
+        assert_eq!(
+            find(home, &format!("../-repo-one/{ID_A}")),
+            None,
+            "an id names no path"
+        );
+        // Listed, an id in two folders is the one found.
+        let found = candidates(home, |_| true, &HashSet::new());
+        assert_eq!(ids_of(&found), [ID_A, ID_B]);
+        assert_eq!(found[0].path, newer);
+        changed_file(&older, 200);
+        let tied = find(home, ID_A).expect("finds it");
+        assert_eq!(candidates(home, |_| true, &HashSet::new())[0].path, tied);
+    }
+
+    #[test]
+    fn a_transcript_whose_first_folder_is_gone_is_passed_over_from_its_first_lines() {
+        let place = tempfile::tempdir().expect("makes a folder");
+        let (ran, then) = (place.path().join("ran"), place.path().join("then"));
+        for folder in [&ran, &then] {
+            std::fs::create_dir(folder).expect("makes the folder");
+        }
+        let (ran_at, then_at) = (ran.to_string_lossy(), then.to_string_lossy());
+        let home = tempfile::tempdir().expect("makes a folder");
+        let text = recorded(ID_A, &[(&ran_at, "Fix it"), (&then_at, "Go on")]);
+        // Read only as far as the first folder recorded: what follows, here a line that is no
+        // JSON, changes nothing.
+        let path = kept(
+            home.path(),
+            &named(&ran_at),
+            ID_A,
+            &format!("{text}\u{0}{{"),
+        );
+        assert_eq!(peek(&path), Some(ran.clone()));
+        std::fs::remove_dir(&ran).expect("removes the folder");
+        assert_eq!(peek(&path), None, "the first folder decides");
+        let nothing = kept(home.path(), "-none", ID_B, "{\"type\": \"mode\"}\n");
+        assert_eq!(peek(&nothing), None);
+        assert_eq!(peek(&home.path().join("missing.jsonl")), None);
     }
 }

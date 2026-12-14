@@ -4,30 +4,280 @@
 //! repository's worktree records goes through `on_worktrees` (`worktrees_lock` says why).
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::error::{Error, Result};
 
-/// Runs `git <args>` in `dir` and returns trimmed stdout.
-pub(crate) async fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
+/// `git <args>` to run in `dir`, with what every git Swarmed runs has: no asking for a password
+/// that nobody would type.
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
         .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .await?;
+        .env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
+/// Runs `git <args>` in `dir` and returns trimmed stdout.
+pub(crate) async fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let output = command(dir, args).output().await?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
     } else {
-        Err(Error::Git {
-            args: args.join(" "),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        })
+        Err(failed(args, &output.stderr))
     }
+}
+
+/// Runs `git <args>` in `dir` as [`git`] does, and returns its output byte for byte, untrimmed:
+/// a patch, or paths that need not be UTF-8. With `stdin`, git reads that.
+pub(crate) async fn git_bytes(
+    dir: &Path,
+    args: &[&str],
+    stdin: Option<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    output_of(command(dir, args), args, stdin).await
+}
+
+/// What `command`, which runs `git <args>`, printed. `stdin` is written to it meanwhile, so
+/// that neither pipe fills up and holds the other.
+async fn output_of(mut command: Command, args: &[&str], stdin: Option<Vec<u8>>) -> Result<Vec<u8>> {
+    let input = if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
+    let mut child = command
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let pipe = child.stdin.take();
+    // The pipe closes once written, which tells git the input has ended. A git that stops
+    // reading early says why itself.
+    let writing = async move {
+        if let (Some(mut pipe), Some(stdin)) = (pipe, stdin) {
+            pipe.write_all(&stdin).await.ok();
+        }
+    };
+    let ((), output) = tokio::join!(writing, child.wait_with_output());
+    let output = output?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(failed(args, &output.stderr))
+}
+
+/// Git's failure of `git <args>`, in its own words.
+fn failed(args: &[&str], stderr: &[u8]) -> Error {
+    Error::Git {
+        args: args.join(" "),
+        stderr: String::from_utf8_lossy(stderr).trim().to_string(),
+    }
+}
+
+/// A path as git printed it, byte for byte.
+fn path_from(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(OsStr::from_bytes(bytes))
+}
+
+/// The repository a folder is in, as git finds it from there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Repository {
+    /// The top level of the folder's own worktree (`--show-toplevel`): the repository's
+    /// checkout, or one of its linked worktrees.
+    pub(crate) top: PathBuf,
+    /// The repository's main worktree, the first `git worktree list` names: where a linked
+    /// worktree, Claude Code's `.claude/worktrees/*` among them, belongs.
+    pub(crate) main: PathBuf,
+    /// Whether the main worktree is a bare repository, with no checkout of its own.
+    pub(crate) bare: bool,
+}
+
+/// How git, in English, begins to say that a folder is in no repository, having looked in every
+/// folder above it, or up to a filesystem's boundary.
+const IN_NONE: &str = "not a git repository (or any";
+
+/// The repository `folder` is in, or `None` when git says it is in none. Any other failure,
+/// such as a repository git will not read, is an error.
+pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
+    let args = ["rev-parse", "--show-toplevel"];
+    // In English, so that git's words for "in none" are known whatever language it speaks.
+    let mut asked = command(folder, &args);
+    asked.env("LC_ALL", "C");
+    let top = match output_of(asked, &args, None).await {
+        Ok(top) => path_from(top.strip_suffix(b"\n").unwrap_or(&top)),
+        // Git looked in every folder above and found none. A `.git` file whose repository is
+        // gone gets other words: `not a git repository: <gitdir>` from git 2.53, `gitfile does
+        // not point to a valid repository: <path>` from git 2.56. Either is a repository git
+        // cannot read now.
+        Err(Error::Git { stderr, .. }) if stderr.contains(IN_NONE) => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    // An older git says nothing from inside a repository's own git folder.
+    if top.as_os_str().is_empty() {
+        return Err(failed(&args, b"no worktree is here"));
+    }
+    let listed = worktrees_listed(&top).await?;
+    let (main, bare) = main_worktree(&listed).unwrap_or_else(|| (top.clone(), false));
+    Ok(Some(Repository { top, main, bare }))
+}
+
+/// What `git worktree list --porcelain -z` prints in the repository at `repo`, byte for byte,
+/// under the repository's lock as [`on_worktrees`] takes it.
+async fn worktrees_listed(repo: &Path) -> Result<Vec<u8>> {
+    let lock = worktrees_lock(repo);
+    let _one_at_a_time = lock.lock().await;
+    git_bytes(repo, &["worktree", "list", "--porcelain", "-z"], None).await
+}
+
+/// The first worktree `listed` names, the repository's main one, and whether it is bare.
+fn main_worktree(listed: &[u8]) -> Option<(PathBuf, bool)> {
+    let mut fields = listed.split(|byte| *byte == 0);
+    let path = fields.next()?.strip_prefix(b"worktree ")?;
+    let mut record = fields.take_while(|field| !field.is_empty());
+    let bare = record.any(|field| field == b"bare");
+    Some((path_from(path), bare))
+}
+
+/// Where a folder's `HEAD` is, as a new task copied from it needs to know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FolderHead {
+    /// The commit it is on; `None` while its branch has none yet (an unborn `HEAD`).
+    pub(crate) commit: Option<String>,
+    /// The local branch it is on; `None` when it is on none (a detached `HEAD`).
+    pub(crate) branch: Option<String>,
+}
+
+/// Where `HEAD` is in the worktree that holds `folder`.
+pub(crate) async fn head_of(folder: &Path) -> Result<FolderHead> {
+    let named = quietly(git(folder, &["symbolic-ref", "--quiet", "HEAD"]).await)?;
+    let branch = named.and_then(|name| name.strip_prefix("refs/heads/").map(String::from));
+    let commit = ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"];
+    let commit = quietly(git(folder, &commit).await)?;
+    Ok(FolderHead { commit, branch })
+}
+
+/// What git printed, or `None` when it failed without a word, as `--quiet` makes it do for a
+/// ref that is not there.
+fn quietly(said: Result<String>) -> Result<Option<String>> {
+    match said {
+        Ok(printed) => Ok(Some(printed)),
+        Err(Error::Git { stderr, .. }) if stderr.is_empty() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// What a `git diff` of a folder Swarmed only reads begins with, so that git writes nothing
+/// there. A file touched but not changed has `git diff` refresh the index and write it, which
+/// `diff.autoRefreshIndex` off stops; `--no-optional-locks` alone does not (git 2.53), but
+/// stops what else may write when it can, such as an untracked cache.
+const READ_ONLY: [&str; 3] = ["--no-optional-locks", "-c", "diff.autoRefreshIndex=false"];
+
+/// The changes of the worktree at `top` since `commit`, staged or not, as a patch that
+/// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name. Fixed
+/// prefixes and three lines of context, so that a user's `diff.noprefix`,
+/// `diff.mnemonicPrefix` or `diff.context` does not change it, and no external diff or text
+/// conversion. The worktree is only read ([`READ_ONLY`]).
+pub(crate) async fn diff_binary(top: &Path, commit: &str) -> Result<Vec<u8>> {
+    let args = [
+        READ_ONLY[0],
+        READ_ONLY[1],
+        READ_ONLY[2],
+        "diff",
+        "--binary",
+        "-U3",
+        "--full-index",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        commit,
+        "--",
+    ];
+    git_bytes(top, &args, None).await
+}
+
+/// Applies `patch`, as [`diff_binary`] made it, to the files of the worktree at `worktree`,
+/// leaving it unstaged. An empty patch changes nothing, and git is not asked.
+pub(crate) async fn apply_patch(worktree: &Path, patch: Vec<u8>) -> Result<()> {
+    if patch.is_empty() {
+        return Ok(());
+    }
+    let args = ["apply", "--binary", "--whitespace=nowarn"];
+    git_bytes(worktree, &args, Some(patch)).await.map(drop)
+}
+
+/// The submodules of the worktree at `top` that differ from `commit`: moved to another commit,
+/// or changed inside, which no patch carries. Files git does not track inside one do not
+/// count. Only read ([`READ_ONLY`]).
+pub(crate) async fn submodules_changed(top: &Path, commit: &str) -> Result<Vec<PathBuf>> {
+    let args = [
+        READ_ONLY[0],
+        READ_ONLY[1],
+        READ_ONLY[2],
+        "diff",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=untracked",
+        commit,
+        "--",
+    ];
+    Ok(gitlinks(&git_bytes(top, &args, None).await?))
+}
+
+/// The paths of `listed`, as `git diff --raw -z --no-renames` prints it, that are a submodule
+/// on either side: of mode `160000`.
+fn gitlinks(listed: &[u8]) -> Vec<PathBuf> {
+    let mut fields = listed.split(|byte| *byte == 0);
+    let mut found = Vec::new();
+    while let Some(record) = fields.next().filter(|record| !record.is_empty()) {
+        let Some(path) = fields.next() else {
+            break;
+        };
+        let record = record.strip_prefix(b":").unwrap_or(record);
+        let mut modes = record.split(|byte| *byte == b' ').take(2);
+        if modes.any(|mode| mode == b"160000") {
+            found.push(path_from(path));
+        }
+    }
+    found
+}
+
+/// The files of the worktree at `top` that git does not track and does not ignore, with the
+/// tracked ones too if `with_cached`: each path relative to `top`, as it is, once, sorted. Only
+/// read: git is told to write nothing it might, such as an untracked cache.
+pub(crate) async fn untracked_z(top: &Path, with_cached: bool) -> Result<Vec<PathBuf>> {
+    let mut args = vec![
+        "--no-optional-locks",
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+    ];
+    if with_cached {
+        args.push("--cached");
+    }
+    let listed = git_bytes(top, &args, None).await?;
+    let fields = listed
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty());
+    let mut paths: Vec<PathBuf> = fields.map(path_from).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    Ok(paths)
 }
 
 /// The lock that keeps a repository's worktree records to one git at a time in this process.
@@ -576,5 +826,118 @@ mod tests {
         // The repository's own top level is on its branch; a folder in it answers nothing.
         assert_eq!(head_now(home.path()), Some(Head(Some("main".to_string()))));
         assert_eq!(head_now(&chat), None);
+    }
+
+    /// Runs `git <args>` in `dir` as a user with a name would, and says what it printed.
+    fn run(dir: &Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "git {args:?} failed");
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_head_is_told_on_a_branch_detached_and_before_any_commit() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let repo = dir.path();
+        run(repo, &["init", "--quiet", "--initial-branch", "main"]);
+
+        let unborn = head_of(repo).await.expect("reads");
+        let main = Some("main".to_string());
+        assert_eq!((unborn.commit, unborn.branch), (None, main.clone()));
+
+        run(repo, &["commit", "--quiet", "--allow-empty", "-m", "first"]);
+        let commit = Some(run(repo, &["rev-parse", "HEAD"]));
+        let on_main = head_of(repo).await.expect("reads");
+        assert_eq!((on_main.commit, on_main.branch), (commit.clone(), main));
+
+        run(repo, &["switch", "--quiet", "--detach"]);
+        let detached = head_of(repo).await.expect("reads");
+        assert_eq!((detached.commit, detached.branch), (commit, None));
+    }
+
+    #[tokio::test]
+    async fn git_bytes_reads_its_input_and_keeps_its_output_whole() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let input = Some(b"hello\n".to_vec());
+        let hashed = git_bytes(dir.path(), &["hash-object", "--stdin"], input)
+            .await
+            .expect("hashes");
+        assert_eq!(hashed, b"ce013625030ba8dba906f756967f9e9ca394464a\n");
+
+        let refused = git_bytes(dir.path(), &["no-such-command"], None).await;
+        assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    }
+
+    #[tokio::test]
+    async fn untracked_paths_are_read_whole_and_ignored_ones_left_out() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let repo = dir.path();
+        run(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        std::fs::write(repo.join(".gitignore"), "*.log\n").expect("test setup");
+        run(repo, &["add", ".gitignore"]);
+        std::fs::create_dir(repo.join("deep")).expect("test setup");
+        let files = ["a b\nc.txt", "deep/x", "noise.log"];
+        let written = files.map(|file| std::fs::write(repo.join(file), "x"));
+        assert!(written.iter().all(std::io::Result::is_ok), "{written:?}");
+
+        let untracked = untracked_z(repo, false).await.expect("lists");
+        assert_eq!(untracked, [PathBuf::from("a b\nc.txt"), "deep/x".into()]);
+        let all = untracked_z(repo, true).await.expect("lists");
+        let with_tracked = [".gitignore", "a b\nc.txt", "deep/x"].map(PathBuf::from);
+        assert_eq!(all, with_tracked);
+    }
+
+    #[tokio::test]
+    async fn a_folder_in_no_repository_is_in_none() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let found = repository_of(dir.path()).await.expect("asks");
+        assert_eq!(found, None);
+    }
+
+    /// Whether `found` is git's failure to read a repository, not that there is none: in
+    /// whatever words this git says it, but those of finding none.
+    fn unread(found: &Result<Option<Repository>>) -> bool {
+        let Err(Error::Git { stderr, .. }) = found else {
+            return false;
+        };
+        !stderr.contains(IN_NONE)
+    }
+
+    #[tokio::test]
+    async fn a_git_file_whose_repository_is_gone_is_a_repository_git_cannot_read() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let gone = dir.path().join("gone/.git/worktrees/x");
+        let worktree = dir.path().join("worktree");
+        std::fs::create_dir_all(worktree.join("src")).expect("test setup");
+        let link = format!("gitdir: {}\n", gone.display());
+        std::fs::write(worktree.join(".git"), link).expect("test setup");
+        let at_top = repository_of(&worktree).await;
+        assert!(unread(&at_top), "{at_top:?}");
+        let inside = repository_of(&worktree.join("src")).await;
+        assert!(unread(&inside), "{inside:?}");
+    }
+
+    #[test]
+    fn a_submodule_is_told_by_its_mode_on_either_side() {
+        let listed = b":160000 160000 aaa bbb M\0lib\0:100644 100644 ccc 000 M\0r\0\
+                       :000000 160000 000 ddd A\0new sub\0:160000 000000 eee 000 D\0old\0";
+        let found = gitlinks(listed);
+        assert_eq!(found, ["lib", "new sub", "old"].map(PathBuf::from));
+        assert_eq!(gitlinks(b""), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn the_main_worktree_is_the_first_listed_and_may_be_bare() {
+        let listed = b"worktree /r/x.git\0bare\0\0worktree /w/a\0HEAD abc\0branch b\0\0";
+        assert_eq!(main_worktree(listed), Some(("/r/x.git".into(), true)));
+        let listed = b"worktree /r\0HEAD abc\0branch refs/heads/main\0\0worktree /w\0bare\0\0";
+        assert_eq!(main_worktree(listed), Some(("/r".into(), false)));
+        assert_eq!(main_worktree(b""), None);
     }
 }

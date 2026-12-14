@@ -200,7 +200,7 @@ pub use merging::{MergeMethod, MergeOutcome, MergeReport, MergeRules, MergeWhen}
 pub use naming::TaskNaming;
 pub use notices::Notice;
 pub use open::open_link;
-pub use outside::{OutsideSession, OutsideSessions};
+pub use outside::{Changes, Goes, Older, OutsideSession, OutsideSessions};
 pub use overview::{ProjectOverview, TaskOverview};
 pub use parents::{Descendant, nested_sessions};
 pub use pasted::MAX_IMAGE_MB;

@@ -71,7 +71,9 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 ///   connection as Claude Code does, without saying where the session is: on once more,
 ///   reconnecting, and on again;
 /// - `resumed`: replies with where it was started to resume its conversation: the session id
-///   and the point in it it was given, or `none`;
+///   and the point in it it was given, or `none`, and `forked` after them where it was asked
+///   to carry it on as a copy ([`SessionSpec::fork`]), whose `init` then gives a new id, as
+///   Claude Code's does;
 /// - `settings`: replies with the model, effort and supervision it runs on, as it was started
 ///   with them and told of them since (`default` for a model or effort left to it);
 /// - `app`: calls an MCP tool whose server attached an app to it, which is read once the call
@@ -419,8 +421,10 @@ impl Script {
 
     fn init(&self) -> AgentEvent {
         let fresh = || format!("fake-{}", self.number);
+        // A copy goes on under an id of its own, as Claude Code's `--fork-session` does.
+        let resumed = self.spec.resume.clone().filter(|_| !self.spec.fork);
         AgentEvent::Init {
-            agent_session_id: self.spec.resume.clone().unwrap_or_else(fresh),
+            agent_session_id: resumed.unwrap_or_else(fresh),
             model: self
                 .spec
                 .model
@@ -443,9 +447,10 @@ impl Script {
             "resumed" => {
                 let at = |what: &Option<String>| what.clone().unwrap_or_else(|| "none".into());
                 Some(format!(
-                    "resumed {} at {}",
+                    "resumed {} at {}{}",
                     at(&spec.resume),
-                    at(&spec.resume_at)
+                    at(&spec.resume_at),
+                    forked(spec)
                 ))
             }
             "settings" => {
@@ -865,6 +870,16 @@ fn sends_or_stops(command: &AgentCommand) -> bool {
     )
 }
 
+/// What the fake says of a start after where it resumed: ` forked` where it was asked to
+/// carry the conversation on as a copy ([`SessionSpec::fork`]), else nothing.
+fn forked(spec: &SessionSpec) -> &'static str {
+    if spec.fork && spec.resume.is_some() {
+        " forked"
+    } else {
+        ""
+    }
+}
+
 /// The end of a turn, as the scripted agent reports it.
 fn done(is_error: bool, result: Option<&str>) -> AgentEvent {
     AgentEvent::TurnDone {
@@ -939,5 +954,62 @@ async fn wait_for(
         if let AgentCommand::UserMessage(text) = command {
             told.push(text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The script of a start on `spec`, run number 7, not running.
+    fn script(spec: SessionSpec) -> Script {
+        let (events, _) = mpsc::unbounded_channel();
+        let (_, commands) = mpsc::unbounded_channel();
+        Script {
+            spec,
+            number: 7,
+            events,
+            commands,
+            requests: 0,
+            initialised: false,
+            told: Vec::new(),
+            remote: false,
+            turns: 0,
+        }
+    }
+
+    /// The conversation a start on `spec` says it runs on, and what it says to `resumed`.
+    fn started(resume: Option<&str>, fork: bool) -> (String, Option<String>) {
+        let spec = SessionSpec {
+            resume: resume.map(String::from),
+            fork,
+            ..SessionSpec::default()
+        };
+        let script = script(spec);
+        let AgentEvent::Init {
+            agent_session_id, ..
+        } = script.init()
+        else {
+            panic!("an init is an init");
+        };
+        (agent_session_id, script.about_itself("resumed"))
+    }
+
+    #[test]
+    fn a_copy_says_it_forked_and_goes_on_under_an_id_of_its_own() {
+        let said = |text: &str| Some(text.to_string());
+        assert_eq!(
+            started(Some("abc"), false),
+            ("abc".to_string(), said("resumed abc at none"))
+        );
+        assert_eq!(
+            started(Some("abc"), true),
+            ("fake-7".to_string(), said("resumed abc at none forked"))
+        );
+        // With nothing to copy there is nothing to fork.
+        assert_eq!(
+            started(None, true),
+            ("fake-7".to_string(), said("resumed none at none"))
+        );
     }
 }

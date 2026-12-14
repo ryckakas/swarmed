@@ -803,8 +803,8 @@ function PullsButton({ project }: { project: string }) {
 }
 
 /**
- * Lists the conversations started outside Swarmed in the repository's task worktrees, such as
- * in a terminal, to take one in as a session.
+ * Lists the repository's conversations started outside Swarmed, such as in a terminal, from any
+ * of its folders, its tasks' worktrees or any other, to take one in as a session.
  */
 function OutsideButton({ project }: { project: string }) {
     const showOutside = useStore((state) => state.showOutside);
@@ -814,8 +814,8 @@ function OutsideButton({ project }: { project: string }) {
             type="button"
             className="row-note"
             aria-label={`${label} in ${project}`}
-            title={`${label}: take one started outside Swarmed in as a session`}
-            onClick={() => showOutside(project)}
+            title={`${label} in any folder of ${project}: take one in as a session, moved from a task's worktree, else as a copy`}
+            onClick={() => showOutside({ project })}
         >
             <ButtonIcon>
                 <TerminalIcon />

@@ -64,7 +64,7 @@ import { ClockIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
 import { ModePicker } from "./ModePicker";
-import { NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
+import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
 import {
     CLAUDE,
     modelChoices,
@@ -322,6 +322,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 </div>
                 <div className="new-task-more">
                     {repository && <RepositoryIssues project={repository.name} />}
+                    <FromTerminal />
                     <PickUp projects={projects} />
                 </div>
                 <NewTaskKeys chat={repository === null} />

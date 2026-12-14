@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHATS } from "../chats";
 import { parseDiff, splitDiff } from "../diff";
 import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
+import { takenInto } from "../outside";
 import { PLAIN_TASK } from "../schedules";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
-import type { BrowserEvent, SessionEvent } from "./types";
+import type { BrowserEvent, Changes, Older, OutsideSession, SessionEvent } from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
 // what the store makes of an `Api` is tested with the store.
@@ -93,30 +94,51 @@ describe("the mock's revised plans", () => {
 describe("the mock's conversations from a terminal", () => {
     afterEach(() => vi.useRealTimers());
 
-    it("lists storefront's, takes one in with what was said, and leaves it off the list", async () => {
+    /** What `api.outsideSessions` lists, once its moment has passed. */
+    const read = async (
+        api: ReturnType<typeof createMockApi>,
+        project: string | null,
+        before: Older | null = null,
+    ) => {
+        const listed = api.outsideSessions(project, before);
+        await vi.advanceTimersByTimeAsync(2000);
+        return listed;
+    };
+
+    /** What `api.sessionTakeIn` makes, once its moment has passed. */
+    const taken = async (
+        api: ReturnType<typeof createMockApi>,
+        one: OutsideSession,
+        changes: Changes = "copied",
+    ) => {
+        const { project, task } = takenInto(one.goes);
+        const taking = api.sessionTakeIn(project, one.agent, one.id, task, changes);
+        await vi.advanceTimersByTimeAsync(2000);
+        return taking;
+    };
+
+    it("lists storefront's, moves one in with what was said, and leaves it off the list", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        const listed = api.outsideSessions("storefront");
-        await vi.advanceTimersByTimeAsync(2000);
-        const { sessions, problems } = await listed;
-        expect(sessions.map((one) => [one.agent, one.task, one.open_elsewhere])).toEqual([
-            ["claude", "invoice-export", false],
-            ["claude", "shop-142", true],
-            ["codex", "fix-login-redirect", null],
+        const { sessions, problems, older } = await read(api, "storefront");
+        expect(sessions.map((one) => [one.agent, one.goes.kind, one.open_elsewhere])).toEqual([
+            ["claude", "task", true],
+            ["claude", "new_task", true],
+            ["claude", "task", false],
+            ["claude", "in_task", false],
+            ["claude", "new_task", false],
+            ["codex", "task", null],
         ]);
-        expect(sessions[2]).toMatchObject({ messages: null, first_message: null });
+        expect(sessions[5]).toMatchObject({ messages: null, first_message: null });
         expect(problems).toEqual(["OpenCode did not answer in time"]);
+        expect(older).toBeNull();
 
-        const [csv, open] = sessions;
-        if (!(csv && open)) {
-            throw new Error("the sample lists two Claude Code conversations");
+        const csv = sessions.find((one) => one.id === "5f0c2a8e-csv-speed");
+        if (!csv) {
+            throw new Error("the sample lists the CSV conversation");
         }
-        await expect(api.sessionTakeIn("storefront", "claude", open.id, open.task)).rejects.toThrow(
-            /open in a terminal/,
-        );
-        const taking = api.sessionTakeIn("storefront", "claude", csv.id, csv.task);
-        await vi.advanceTimersByTimeAsync(2000);
-        const made = await taking;
+        expect(csv.goes).toEqual({ kind: "task", project: "storefront", task: "invoice-export" });
+        const made = await taken(api, csv);
         expect(made).toMatchObject({
             agent: "claude",
             title: "Speed up the CSV export",
@@ -137,35 +159,27 @@ describe("the mock's conversations from a terminal", () => {
             conversation: csv.id,
             cost_before: 0.84,
         });
-
-        const again = api.outsideSessions("storefront");
-        await vi.advanceTimersByTimeAsync(2000);
-        expect((await again).sessions.map((one) => one.id)).not.toContain(csv.id);
+        expect((await read(api, "storefront")).sessions.map((one) => one.id)).not.toContain(csv.id);
     });
 
-    it("refuses one open in a terminal, and takes it in once it was closed there", async () => {
+    it("refuses one open in a terminal, and moves it in once it was closed there", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        const listed = api.outsideSessions("storefront");
-        await vi.advanceTimersByTimeAsync(2000);
-        const open = (await listed).sessions.find((one) => one.open_elsewhere === true);
+        const open = (await read(api, "storefront")).sessions.find(
+            (one) => one.open_elsewhere === true && one.goes.kind === "task",
+        );
         if (!open) {
             throw new Error("the sample lists one open in a terminal");
         }
         await expect(
-            api.sessionTakeIn("storefront", open.agent, open.id, open.task),
+            api.sessionTakeIn("storefront", open.agent, open.id, "shop-142", "copied"),
         ).rejects.toThrow(
             "This conversation is open in a terminal: close it there, then take it in.",
         );
         // Asked again, it was closed there since.
-        const again = api.outsideSessions("storefront");
-        await vi.advanceTimersByTimeAsync(2000);
-        expect((await again).sessions.find((one) => one.id === open.id)?.open_elsewhere).toBe(
-            false,
-        );
-        const taking = api.sessionTakeIn("storefront", open.agent, open.id, open.task);
-        await vi.advanceTimersByTimeAsync(2000);
-        const made = await taking;
+        const again = (await read(api, "storefront")).sessions.find((one) => one.id === open.id);
+        expect(again?.open_elsewhere).toBe(false);
+        const made = await taken(api, open);
         expect(made).toMatchObject({ agent: "claude", agent_session_id: open.id });
         expect((await api.sessionEvents(made.id)).at(-1)).toMatchObject({
             type: "taken_in",
@@ -173,13 +187,103 @@ describe("the mock's conversations from a terminal", () => {
         });
     });
 
-    it("has none for the other repositories, and refuses a chat", async () => {
+    it("copies one from storefront's checkout into a new task, open in a terminal or not", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        const listed = api.outsideSessions("fsum");
-        await vi.advanceTimersByTimeAsync(2000);
-        expect(await listed).toEqual({ sessions: [], problems: [] });
-        await expect(api.outsideSessions(CHATS)).rejects.toThrow(/no repository/);
+        const checkout = (await read(api, "storefront")).sessions.find(
+            (one) => one.folder === "/Users/you/code/storefront",
+        );
+        if (!checkout) {
+            throw new Error("the sample lists one from storefront's checkout");
+        }
+        expect(checkout).toMatchObject({ open_elsewhere: true, goes: { kind: "new_task" } });
+        const made = await taken(api, checkout, "left_out");
+        // A copy holds no id of the agent's until its first start forks the conversation.
+        expect(made).toMatchObject({ agent: "claude", agent_session_id: null });
+        const storefront = (await api.overview()).find((one) => one.name === "storefront");
+        const task = storefront?.tasks.find((one) => one.sessions.some((s) => s.id === made.id));
+        expect(task?.name).toBe("say-why-a-card-was-declined-at-checkout");
+        expect((await api.sessionEvents(made.id)).at(-1)).toEqual({
+            type: "taken_in",
+            agent: "claude",
+            conversation: checkout.id,
+            cost_before: 0.31,
+            from: "/Users/you/code/storefront",
+            left_changes: true,
+        });
+    });
+
+    it("refuses a copy into a repository or task it does not go into", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const worktree = (await read(api, "storefront")).sessions.find(
+            (one) => one.goes.kind === "new_task" && one.folder.includes(".claude/worktrees"),
+        );
+        if (!worktree) {
+            throw new Error("the sample lists one from a Claude Code worktree");
+        }
+        await expect(
+            api.sessionTakeIn("fsum", "claude", worktree.id, null, "copied"),
+        ).rejects.toThrow(
+            /goes a copy into a new task of storefront, not into the repository fsum/,
+        );
+        await expect(
+            api.sessionTakeIn("storefront", "claude", worktree.id, "shop-142", "copied"),
+        ).rejects.toThrow(/not into the task shop-142/);
+    });
+
+    it("lists every one of Claude Code's on this machine, a page at a time", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const first = await read(api, null);
+        expect(first.sessions).toHaveLength(25);
+        expect(first.sessions.every((one) => one.agent === "claude")).toBe(true);
+        expect(first.problems).toEqual([]);
+        expect(first.older).not.toBeNull();
+        const kinds = new Set(first.sessions.map((one) => one.goes.kind));
+        expect(kinds).toEqual(new Set(["task", "in_task", "new_task", "new_repository", "chat"]));
+        const second = await read(api, null, first.older);
+        expect(second.older).toBeNull();
+        expect(second.sessions.length).toBeGreaterThan(0);
+        const ids = [...first.sessions, ...second.sessions].map((one) => one.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        const changed = [...first.sessions, ...second.sessions].map((one) => one.changed_at ?? 0);
+        expect(changed).toEqual([...changed].sort((a, b) => b - a));
+    });
+
+    it("adds the repository a copy ran in, and takes one from home into a new chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { sessions } = await read(api, null);
+        const added = sessions.find((one) => one.goes.kind === "new_repository");
+        const home = sessions.find((one) => one.goes.kind === "chat");
+        if (!(added && home)) {
+            throw new Error("the sample lists a new repository's and a home folder's");
+        }
+        const inAdded = await taken(api, added);
+        const tree = await api.overview();
+        const recipes = tree.find((one) => one.name === "recipe-box");
+        expect(recipes?.repo_path).toBe("/Users/you/code/recipe-box");
+        expect(recipes?.tasks[0]?.sessions.map((one) => one.id)).toEqual([inAdded.id]);
+        expect((await api.sessionEvents(inAdded.id)).at(-1)).toMatchObject({
+            from: "/Users/you/code/recipe-box",
+        });
+
+        const inChat = await taken(api, home);
+        const chats = (await api.overview()).find((one) => one.name === CHATS);
+        expect(chats?.tasks.some((one) => one.sessions.some((s) => s.id === inChat.id))).toBe(true);
+        const last = (await api.sessionEvents(inChat.id)).at(-1);
+        expect(last).toMatchObject({ type: "taken_in", from: "/Users/you" });
+        expect(last).not.toHaveProperty("left_changes");
+    });
+
+    it("lists older ones for fsum, and refuses a chat", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const fsum = await read(api, "fsum");
+        expect(fsum.problems).toEqual([]);
+        expect(fsum.sessions.every((one) => one.folder === "/Users/you/code/fsum")).toBe(true);
+        await expect(api.outsideSessions(CHATS, null)).rejects.toThrow(/no repository/);
     });
 });
 

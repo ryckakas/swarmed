@@ -123,11 +123,13 @@ pub(crate) fn resume_at(events: &[AgentEvent]) -> Option<String> {
 }
 
 /// Whether an agent is to be told what was said before `event` with its next message: after a
-/// fork, and after a rewind in which it started a new conversation.
+/// fork, after a rewind in which it started a new conversation, and after a copy of a
+/// conversation taken in started a new one, the one it was to fork being gone (`outside.rs`).
 pub(crate) fn starts_anew(event: &AgentEvent) -> bool {
     matches!(
         event,
         AgentEvent::Forked { .. }
+            | AgentEvent::CopyStartedAnew { .. }
             | AgentEvent::Rewound {
                 resume_at: None,
                 ..
@@ -764,5 +766,9 @@ mod tests {
         assert!(starts_anew(&AgentEvent::Forked { from: 1 }));
         assert!(starts_anew(&rewound(1, None)));
         assert!(!starts_anew(&rewound(1, Some("p1"))));
+        let gone = AgentEvent::CopyStartedAnew {
+            conversation: "c".to_string(),
+        };
+        assert!(starts_anew(&gone));
     }
 }

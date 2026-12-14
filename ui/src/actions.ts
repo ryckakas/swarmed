@@ -1,6 +1,6 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import type { Action, MarkColour } from "./api/types";
+import type { Action, Changes, MarkColour, OutsideSession } from "./api/types";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
 import type { RowInHand } from "./hotkeysNow";
 import {
@@ -12,6 +12,7 @@ import {
     pinTarget,
     targetOf,
 } from "./ordering";
+import { takenInto } from "./outside";
 import { type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
@@ -372,19 +373,21 @@ export async function newSession(project: string, task: string) {
 }
 
 /**
- * Takes conversation `id` of agent `agent`, started outside Swarmed in task `task`, in as a new
- * session there, and opens it: it shows what was said, and resumes the conversation on its next
- * message. Rejects with the core's reason where it was refused, such as while the conversation
- * is open in a terminal, for the list it was taken from to say beside it; once the session is
- * made, what goes wrong opening it is reported.
+ * Takes `conversation`, started outside Swarmed, in as a new session where it goes, and opens
+ * it: moved into the task whose worktree it ran in, or carried on as a copy, into a new task
+ * with the folder's uncommitted changes unless `changes` leaves them out. It shows what was
+ * said, and carries the conversation on with its next message. Rejects with the core's reason
+ * where it was refused, such as a move while the conversation is open in a terminal, for the
+ * list it was taken from to say beside it; once the session is made, what goes wrong opening it
+ * is reported.
  */
 export async function takeInSession(
-    project: string,
-    agent: string,
-    id: string,
-    task: string,
+    conversation: Pick<OutsideSession, "agent" | "id" | "goes">,
+    changes: Changes,
 ): Promise<void> {
-    const session = await api.sessionTakeIn(project, agent, id, task);
+    const { project, task } = takenInto(conversation.goes);
+    const { agent, id } = conversation;
+    const session = await api.sessionTakeIn(project, agent, id, task, changes);
     const { refresh, open, report } = useStore.getState();
     try {
         await refresh(api);

@@ -21,18 +21,18 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     AccountUsage, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
     BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin, CloudProvider,
-    CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment, EnvironmentChoice,
-    ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession, Found, GitHubItem,
-    GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput, McpServerInput,
-    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput,
-    NewSchedule, NewTaskOptions, NewWatch, OutsideSessions, PickedElement, Project,
-    ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage,
-    ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork,
-    ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session, SessionOptions,
-    SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill, SlashCommand, Snapshot,
-    Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Turn,
-    TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
+    BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin,
+    CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment,
+    EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession,
+    Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput,
+    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
+    MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement,
+    Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
+    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
+    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
+    SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill, SlashCommand,
+    Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened,
+    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -347,6 +347,7 @@ pub(crate) async fn task_new<R: Runtime>(
     let options = NewTaskOptions {
         existing_branch: branch.as_deref(),
         from: None,
+        at: None,
         environment: environment.unwrap_or_default(),
         free_name: true,
         issue: None,
@@ -406,6 +407,7 @@ pub(crate) async fn task_start<R: Runtime>(
     let options = NewTaskOptions {
         existing_branch: start.branch.as_deref(),
         from: None,
+        at: None,
         environment: start.environment.unwrap_or_default(),
         free_name: true,
         issue: start.issue,
@@ -1873,30 +1875,35 @@ pub(crate) fn session_fork_into(
     Ok(core.session_fork_into(id, &project, &task)?)
 }
 
-/// The conversations started outside Swarmed in the worktrees of repository `project`'s tasks
-/// that no session holds, with the agents that could not list theirs. It reads transcripts and
-/// waits on agents.
+/// A page of the conversations started outside Swarmed that no session holds, with the agents
+/// that could not list theirs: those that go into repository `project`, or without one every
+/// Claude Code conversation on this machine; older than `before`, where an earlier page ended,
+/// if given. It reads transcripts, asks git and waits on agents.
 #[tauri::command]
 pub(crate) async fn outside_sessions(
     core: CoreState<'_>,
-    project: String,
+    project: Option<String>,
+    before: Option<Older>,
 ) -> Command<OutsideSessions> {
-    Ok(core.outside_sessions(&project).await?)
+    let page = core.outside_sessions(project.as_deref(), before.as_ref());
+    Ok(page.await?)
 }
 
-/// Takes in conversation `id` of `agent`, started outside Swarmed in the worktree of task
-/// `task` of `project`, as a new session that resumes it on its next message.
+/// Takes in conversation `id` of `agent`, started outside Swarmed, as a new session: moved
+/// into the task whose worktree it ran in, or carried on as a copy, with the folder's
+/// uncommitted changes as `changes` says for a new task. `project` and `task`, where given,
+/// are where it is to go. A new task's setup goes on by itself.
 #[tauri::command]
 pub(crate) async fn session_take_in(
     core: CoreState<'_>,
-    project: String,
+    project: Option<String>,
     agent: String,
     id: String,
-    task: String,
+    task: Option<String>,
+    changes: Changes,
 ) -> Command<Session> {
-    Ok(core
-        .session_take_in(&project, &agent, &id, Some(&task))
-        .await?)
+    let taken = core.session_take_in(project.as_deref(), &agent, &id, task.as_deref(), changes);
+    Ok(taken.await?)
 }
 
 /// Asks the agent of session `id` a side question about it, with the side chat so far

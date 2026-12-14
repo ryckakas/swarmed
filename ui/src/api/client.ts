@@ -17,6 +17,7 @@ import type {
     BrowserSetup,
     BrowserState,
     BuiltinMcpView,
+    Changes,
     Check,
     Cleaned,
     Cleanup,
@@ -57,6 +58,7 @@ import type {
     MouseInput,
     NewSchedule,
     NewWatch,
+    Older,
     OutsideSessions,
     PickedElement,
     Project,
@@ -699,19 +701,32 @@ export interface Api {
      */
     sessionForkInto(id: number, project: string, task: string): Promise<Session>;
     /**
-     * The conversations of repository `project`'s task worktrees that agents hold and no session
-     * does, started outside Swarmed, such as in a terminal: Claude Code's from its transcripts,
-     * and those of each agent that lists them over ACP. An agent that could not be asked is a
-     * line in `problems`, never a rejection. A chat is refused: it has no repository.
+     * A page of the conversations started outside Swarmed that no session holds, such as in a
+     * terminal, newest first. With `project`, those that go into that repository: Claude Code's
+     * of any of its folders, and on the first page those of each agent that lists them over ACP
+     * of its tasks' worktrees. With `null`, Claude Code's of every folder on this machine.
+     * `before` is the `older` of the page before, `null` for the first. An agent that could not
+     * be asked is a line in `problems`, never a rejection. A chat is refused: it has no
+     * repository.
      */
-    outsideSessions(project: string): Promise<OutsideSessions>;
+    outsideSessions(project: string | null, before: Older | null): Promise<OutsideSessions>;
     /**
-     * Takes conversation `id` of agent `agent` in as a new session in task `task` of `project`,
-     * the one it ran in: the session shows what was said in it, and resumes it on its next
-     * message. Rejects with the core's reason where it was refused, such as while it is still
-     * open in a terminal.
+     * Takes conversation `id` of agent `agent` in as a new session where it goes (`Goes`): moved
+     * into the task whose worktree it ran in, or carried on as a copy in a new task, with the
+     * folder's uncommitted changes unless `changes` leaves them out, in the task whose worktree
+     * holds the folder, or in a new chat. `project` and `task`, where given, are where it is to
+     * go, and refused where it goes elsewhere; an agent other than Claude Code needs `project`.
+     * The session shows what was said in it, and carries it on with its next message. Rejects
+     * with the core's reason where it was refused, such as a move while it is still open in a
+     * terminal.
      */
-    sessionTakeIn(project: string, agent: string, id: string, task: string): Promise<Session>;
+    sessionTakeIn(
+        project: string | null,
+        agent: string,
+        id: string,
+        task: string | null,
+        changes: Changes,
+    ): Promise<Session>;
     /**
      * Asks a question about session `id` on the side (`/btw`): its agent answers from what was
      * said there and the side questions `earlier`, with no tools, and nothing of it is kept in

@@ -33,6 +33,10 @@ pub struct NewTaskOptions<'a> {
     /// of the repository's base, which it then is for the task: its changes, its pull
     /// request's base. For work stacked on another branch's. Not with `existing_branch`.
     pub from: Option<&'a str>,
+    /// The commit the new branch starts at, in place of its base's tip. The base stays what
+    /// `from` or the project gives. For a conversation taken in from another folder, the commit
+    /// that folder is on (`outside.rs`). Not with `existing_branch` or `pull`.
+    pub at: Option<&'a str>,
     /// The environment of the project to set the task up in: by default the project's default
     /// one, if it has one.
     pub environment: EnvironmentChoice,
@@ -168,6 +172,7 @@ impl Core {
         let config = self.config_in(&project.name, environment.as_deref())?;
         let repo = project.repo()?;
         refuse_pull_with_branch(options)?;
+        refuse_existing_at(options)?;
 
         sink("fetching");
         git::fetch(repo).await?;
@@ -199,7 +204,8 @@ impl Core {
         let checkout = checkout_for(repo, wanted, sink).await?;
         let branch = checkout.branch.as_str();
         sink(&format!("making the worktree, on {branch}"));
-        if let Err(error) = add_worktree(repo, &worktree, &checkout, &base).await {
+        let start = options.at.unwrap_or(&base);
+        if let Err(error) = add_worktree(repo, &worktree, &checkout, start).await {
             // A branch fetched for the task goes with it, and the worktree a failing hook
             // left: the task was never written down.
             let fetched = checkout.fetched.is_some().then_some(branch);
@@ -1134,15 +1140,25 @@ impl Core {
     }
 }
 
-/// Refuses a task for a pull request that is also asked to check out or start from a branch:
-/// it is made on the pull request's.
+/// Refuses a task for a pull request that is also asked to check out or start from a branch,
+/// or to start at a commit: it is made on the pull request's.
 fn refuse_pull_with_branch(options: &NewTaskOptions<'_>) -> Result<()> {
+    let elsewhere = [options.existing_branch, options.from, options.at];
     match options.pull {
-        Some(number) if options.existing_branch.is_some() || options.from.is_some() => {
-            Err(Error::Review(format!(
-                "a task for pull request #{number} is made on its branch, and takes no other \
-                 to check out or start from"
-            )))
+        Some(number) if elsewhere.iter().any(Option::is_some) => Err(Error::Review(format!(
+            "a task for pull request #{number} is made on its branch, and takes no other to \
+             check out or start from"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a task on an existing branch that is also asked to start at a commit: the branch is
+/// checked out as it is, as with `from`.
+fn refuse_existing_at(options: &NewTaskOptions<'_>) -> Result<()> {
+    match (options.existing_branch, options.at) {
+        (Some(existing), Some(_)) => {
+            Err(Error::ExistingBranchStartsFromNothing(existing.to_string()))
         }
         _ => Ok(()),
     }
@@ -1257,11 +1273,17 @@ async fn start_point(repo: &Path, from: &str, existing: Option<&str>) -> Result<
     Err(Error::NoBranchToStartFrom(from.to_string()))
 }
 
-/// Adds the worktree at `worktree` on the branch `checkout` says, made from `base` if it is new.
-async fn add_worktree(repo: &Path, worktree: &Path, checkout: &Checkout, base: &str) -> Result<()> {
+/// Adds the worktree at `worktree` on the branch `checkout` says, made at `start` if it is new:
+/// the base, or the commit the task was asked to start at.
+async fn add_worktree(
+    repo: &Path,
+    worktree: &Path,
+    checkout: &Checkout,
+    start: &str,
+) -> Result<()> {
     let branch = &checkout.branch;
     match &checkout.way {
-        Way::New => git::worktree_add_new(repo, worktree, branch, base).await,
+        Way::New => git::worktree_add_new(repo, worktree, branch, start).await,
         Way::Existing => git::worktree_add_existing(repo, worktree, branch).await,
         Way::Tracking(upstream) => {
             git::worktree_add_tracking(repo, worktree, branch, upstream).await

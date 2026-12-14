@@ -1,12 +1,15 @@
 // What the new-task screen shows around its box: the saved prompts offered as chips, what one
-// does to the text already typed, the issues card under it and the keys listed at its foot. Pure,
-// so it can be tested.
+// does to the text already typed, the issues and From a terminal cards under it and the keys
+// listed at its foot. Pure, so it can be tested.
 
-import type { Issue, IssueList, Template } from "./api/types";
+import type { Issue, IssueList, OutsideSession, OutsideSessions, Template } from "./api/types";
 import { HOTKEYS, type HotkeyId, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
 import { uncapitalized, type Words } from "./wording";
 
-/** How many issues, and how many sessions to go back to, the screen lists under the box. */
+/**
+ * How many issues, conversations from a terminal and sessions to go back to the screen lists
+ * under the box.
+ */
 export const LISTED = 3;
 
 /** A repository's first issues as read for the screen, or why they could not be. */
@@ -52,6 +55,55 @@ export function issuesNote(card: IssuesCard): string | null {
             return `No issues can be listed here: ${card.why}`;
         case "failed":
             return `The issues could not be read: ${card.problem}`;
+    }
+}
+
+/** The first page of every conversation from a terminal on this machine, or why it could not be read. */
+export type OutsideRead = { list: OutsideSessions } | { problem: string };
+
+/**
+ * What the From a terminal card shows: skeleton rows while the conversations are read, the
+ * newest `LISTED` once they are, a note where there is none to take in, or why they could not be
+ * read. Each is drawn in the same room, so nothing beside the card moves when they arrive.
+ */
+export type OutsideCard =
+    | { kind: "loading" }
+    | { kind: "conversations"; list: OutsideSessions; shown: OutsideSession[] }
+    | { kind: "none" }
+    | { kind: "failed"; problem: string };
+
+/** What the From a terminal card shows for what was read: loading while nothing is yet (`null`). */
+export function outsideCard(read: OutsideRead | null): OutsideCard {
+    if (read === null) {
+        return { kind: "loading" };
+    }
+    if ("problem" in read) {
+        return { kind: "failed", problem: read.problem };
+    }
+    const shown = read.list.sessions.slice(0, LISTED);
+    return shown.length === 0
+        ? { kind: "none" }
+        : { kind: "conversations", list: read.list, shown };
+}
+
+/**
+ * What the card's way to every conversation says: how many there are, or no count while older
+ * ones are left to read, which only the dialog reads.
+ */
+export function outsideAll(list: OutsideSessions): string {
+    return list.older === null ? `All ${list.sessions.length}` : "All";
+}
+
+/** What the From a terminal card says in place of its conversations; `null` while it lists or reads them. */
+export function outsideCardNote(card: OutsideCard): string | null {
+    switch (card.kind) {
+        case "loading":
+        case "conversations":
+            return null;
+        case "none":
+            return "No conversation from a terminal to take in.";
+        case "failed":
+            return `The conversations could not be read: ${card.problem}`;
     }
 }
 

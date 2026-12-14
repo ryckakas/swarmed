@@ -339,27 +339,35 @@ export interface Memory {
 }
 
 /**
- * The conversations agents hold of a repository's task worktrees that no Swarmed session holds,
- * for taking one in.
+ * A page of the conversations started outside Swarmed that no session holds, for taking one in:
+ * a repository's, or every one of Claude Code's on this machine (`outside.rs`).
  */
 export interface OutsideSessions {
     /** Newest changed first. */
     sessions: OutsideSession[];
     /** The agents that could not be asked, each in words. */
     problems: string[];
+    /** Where the next page goes on from, which `outsideSessions` takes as `before`; `null` once there are no older ones. */
+    older: Older | null;
+}
+
+/** Where a listing of conversations goes on from: the last of Claude Code's that a page read. */
+export interface Older {
+    /** When its transcript last changed, in Unix seconds. */
+    changed_at: number;
+    /** Claude Code's id for it. */
+    id: string;
 }
 
 /**
- * A conversation an agent holds of one of the repository's task worktrees that no Swarmed
- * session holds. What the agent cannot tell is `null`.
+ * A conversation started outside Swarmed that no session holds, and where it goes if it is taken
+ * in. What the agent cannot tell is `null`.
  */
 export interface OutsideSession {
     /** The agent that holds it, by its id. */
     agent: string;
     /** The agent's own id for the conversation. */
     id: string;
-    /** The task whose worktree it ran in. */
-    task: string;
     title: string | null;
     /** The first message the user typed in it. */
     first_message: string | null;
@@ -367,9 +375,36 @@ export interface OutsideSession {
     changed_at: number | null;
     /** How many messages it holds. */
     messages: number | null;
-    /** Whether it is open elsewhere now, such as in a terminal, so that it cannot be taken in. */
+    /**
+     * Whether it is open elsewhere now, such as in a terminal: a move is refused while it is, a
+     * copy goes on all the same.
+     */
     open_elsewhere: boolean | null;
+    /** The folder it ran in, as the agent says it. */
+    folder: string;
+    /** Where it goes when it is taken in. */
+    goes: Goes;
 }
+
+/**
+ * Where a conversation started outside Swarmed goes when it is taken in, by the folder it ran
+ * in: `task`, moved into the task whose worktree it ran in; `in_task`, a copy in the task whose
+ * worktree holds the folder; `new_task`, a copy in a new task of the repository; `new_repository`,
+ * the same in a repository Swarmed does not have, added first from its main worktree; `chat`, a
+ * copy in a new chat, for a folder in no repository.
+ */
+export type Goes =
+    | { kind: "task"; project: string; task: string }
+    | { kind: "in_task"; project: string; task: string }
+    | { kind: "new_task"; project: string }
+    | { kind: "new_repository"; repository: string }
+    | { kind: "chat" };
+
+/**
+ * What a conversation taken in as a copy into a new task takes of the folder it ran in, beside
+ * its commit: its uncommitted changes, tracked and untracked, or nothing of them.
+ */
+export type Changes = "copied" | "left_out";
 
 /** Which of a repository's pull requests to list for reviewing. */
 export type ReviewListKind = "requested" | "mine" | "open";
@@ -2340,9 +2375,24 @@ export type AgentEvent =
      * What stands before this is what was said in a conversation started outside Swarmed, which
      * the session took in: `agent` held it, by its id, and `conversation` is the agent's own id
      * for it. `cost_before` is what the agent reported it cost before, which the session's
-     * costs start from without counting it; absent when it reported none.
+     * costs start from without counting it; absent when it reported none. `from` is the folder
+     * it ran in where it was taken in as a copy, the conversation there left as it was, and absent
+     * where it was moved; `left_changes` where that folder's uncommitted changes were left out.
      */
-    | { type: "taken_in"; agent: string; conversation: string; cost_before?: number | null }
+    | {
+          type: "taken_in";
+          agent: string;
+          conversation: string;
+          cost_before?: number | null;
+          from?: string | null;
+          left_changes?: boolean;
+      }
+    /**
+     * A conversation taken in as a copy could not be forked on the session's first start: Claude
+     * Code keeps no transcript of `conversation` any more. The agent started a new one, told what
+     * was said, and no later start forks. Stored, never shown.
+     */
+    | { type: "copy_started_anew"; conversation: string }
     /**
      * Where Claude Code's own record of the conversation stood as a turn ended, at which a
      * rewind resumes it. Stored, never shown.

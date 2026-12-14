@@ -3247,3 +3247,72 @@ async fn removing_a_task_keeps_the_branch_another_task_is_based_on() {
         .expect("removes");
     assert_eq!(notes, Vec::<String>::new());
 }
+
+/// What `git <args>` printed in `dir`.
+fn git_says(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?} failed");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[tokio::test]
+async fn a_task_can_start_at_an_older_commit_of_the_branch_it_is_based_on() {
+    let fx = fixture();
+    git(&fx.repo, &["switch", "--quiet", "-c", "feature"]);
+    commit_file(&fx, "README.md", "older\n");
+    let older = git_says(&fx.repo, &["rev-parse", "HEAD"]);
+    commit_file(&fx, "README.md", "newer\n");
+    git(&fx.repo, &["switch", "--quiet", "main"]);
+    let core = core_with_project(&fx).await;
+    let at_older = NewTaskOptions {
+        from: Some("feature"),
+        at: Some(&older),
+        ..NewTaskOptions::default()
+    };
+
+    let task = core
+        .task_new("demo", "copied", at_older, &hooks::discard)
+        .await
+        .expect("creates");
+
+    assert_eq!(task.base_ref, "feature");
+    assert_eq!(git_says(&task.worktree_path, &["rev-parse", "HEAD"]), older);
+    let on = git_says(&task.worktree_path, &["branch", "--show-current"]);
+    assert_eq!(on, task.branch);
+    assert_ne!(task.branch, "feature");
+}
+
+#[tokio::test]
+async fn a_commit_to_start_at_is_refused_with_an_existing_branch_or_a_pull_request() {
+    let fx = fixture();
+    git(&fx.repo, &["branch", "feature"]);
+    let core = core_with_project(&fx).await;
+    let head = git_says(&fx.repo, &["rev-parse", "HEAD"]);
+    let on_existing = NewTaskOptions {
+        existing_branch: Some("feature"),
+        at: Some(&head),
+        ..NewTaskOptions::default()
+    };
+    let for_pull = NewTaskOptions {
+        pull: Some(7),
+        at: Some(&head),
+        ..NewTaskOptions::default()
+    };
+
+    let existing = core
+        .task_new("demo", "one", on_existing, &hooks::discard)
+        .await;
+    assert!(
+        matches!(existing, Err(Error::ExistingBranchStartsFromNothing(ref b)) if b == "feature"),
+        "{existing:?}"
+    );
+    let pull = core
+        .task_new("demo", "two", for_pull, &hooks::discard)
+        .await;
+    assert!(matches!(pull, Err(Error::Review(_))), "{pull:?}");
+}

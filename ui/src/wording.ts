@@ -250,6 +250,11 @@ export interface Words {
      * which is moving a chat into a repository.
      */
     pickUp: string;
+    /**
+     * The heading of the conversations started in a terminal that the new-task screen offers to
+     * take in.
+     */
+    fromTerminal: string;
     /** The picker that runs a new task's prompt on another agent too. */
     alsoRunOn: string;
     /** A task set up with no environment: the repository's own setup. */
@@ -494,6 +499,7 @@ const PLAIN: Words = {
     chat: "chat",
     carryOn: "Carry on in a repository",
     pickUp: "Pick up where you left off",
+    fromTerminal: "From a terminal",
     alsoRunOn: "Also run on…",
     ownSetup: "Repository's own setup",
     readingChanges: "Reading the changes…",

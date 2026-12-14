@@ -2767,57 +2767,144 @@ fn the_ui_can_start_a_chat_and_carry_it_on_in_a_repository() {
     app.ok("task_remove", remove);
 }
 
-#[test]
-fn the_ui_can_list_a_conversation_started_in_a_terminal_and_take_it_in() {
-    let app = app();
-    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
-    let repository = json!({ "project": "demo" });
-    // No task, so no worktree a conversation could have run in.
-    let nothing = json!({ "sessions": [], "problems": [] });
-    assert_eq!(app.ok("outside_sessions", repository.clone()), nothing);
-    let task = json!({ "project": "demo", "name": "one", "branch": null });
-    let made = app.ok("task_new", task);
-    let worktree = made["worktree_path"].as_str().expect("a path");
-
-    // Claude Code's transcript of a conversation run in the task's worktree, in its folder for
-    // that path, under the home beside its config file.
-    let id = "8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071";
+/// Writes Claude Code's transcript of conversation `id`, run in `folder`, where Claude Code
+/// keeps it for that folder under the home beside `app`'s Claude Code config file.
+fn transcript_of(app: &App, id: &str, folder: &str) {
     let recorded =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/claude/compacted.jsonl");
     let text = std::fs::read_to_string(recorded).expect("reads the fixture");
-    let text = text.replace("/Users/someone/swarmed/demo/task-a", worktree);
-    let named: String = worktree
+    let text = text.replace("/Users/someone/swarmed/demo/task-a", folder);
+    let named: String = folder
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
     let home = app.repo.parent().expect("a folder");
-    let folder = home.join(".claude/projects").join(named);
-    std::fs::create_dir_all(&folder).expect("makes the folder");
-    std::fs::write(folder.join(format!("{id}.jsonl")), text).expect("writes the transcript");
+    let kept = home.join(".claude/projects").join(named);
+    std::fs::create_dir_all(&kept).expect("makes the folder");
+    std::fs::write(kept.join(format!("{id}.jsonl")), text).expect("writes the transcript");
+}
 
-    let listed = app.ok("outside_sessions", repository.clone());
-    assert_eq!(listed["problems"], json!([]));
-    let found = &listed["sessions"][0];
+/// The conversation `id` in a page of `outside_sessions`, if listed.
+fn listed_in<'a>(page: &'a Value, id: &str) -> Option<&'a Value> {
+    let sessions = page["sessions"].as_array()?;
+    sessions.iter().find(|session| session["id"] == id)
+}
+
+/// The conversation of Claude Code's run in a task's worktree, which is moved if taken in.
+const MOVED: &str = "8b4d62f1-1e2c-4d9f-8a3b-2c3d4e5f6071";
+
+/// The conversation of Claude Code's run in a folder inside that worktree, carried on there as
+/// a copy if taken in.
+const COPIED: &str = "5c1e0a9d-2b3f-4c8e-9d7a-6f5e4d3c2b1a";
+
+/// The repository `demo` with its task `one`, and the transcripts of [`MOVED`], run in its
+/// worktree, and of [`COPIED`], run in a folder inside it; with that worktree and that folder.
+/// (The repository's own checkout is in the system's temporary folder here, whose
+/// conversations are left out; core's tests take one in from a checkout elsewhere.)
+fn conversations_from_a_terminal(app: &App) -> (String, String) {
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    let made = app.ok("task_new", task);
+    let worktree = made["worktree_path"].as_str().expect("a path").to_string();
+    transcript_of(app, MOVED, &worktree);
+    let inside = Path::new(&worktree).join("docs");
+    std::fs::create_dir(&inside).expect("makes a folder in the worktree");
+    let inside = inside.to_str().expect("a path").to_string();
+    transcript_of(app, COPIED, &inside);
+    (worktree, inside)
+}
+
+/// A page of `outside_sessions` with nothing in it.
+fn nothing_outside() -> Value {
+    json!({ "sessions": [], "problems": [], "older": null })
+}
+
+#[test]
+fn the_ui_can_list_conversations_from_a_terminal_for_a_repository_or_everywhere_page_by_page() {
+    let app = app();
+    let repository = json!({ "project": "demo", "before": null });
+    let everywhere = json!({ "project": null, "before": null });
+    // Nothing run anywhere yet.
     assert_eq!(
-        (&found["agent"], &found["id"], &found["task"]),
-        (&json!("claude"), &json!(id), &json!("one"))
+        app.ok("outside_sessions", everywhere.clone()),
+        nothing_outside()
     );
+    let (worktree, inside) = conversations_from_a_terminal(&app);
+
+    let listed = app.ok("outside_sessions", repository);
+    assert_eq!(listed["problems"], json!([]));
+    assert_eq!(listed["older"], Value::Null);
+    let found = listed_in(&listed, MOVED).expect("the worktree's is listed");
+    assert_eq!(
+        (&found["agent"], &found["folder"]),
+        (&json!("claude"), &json!(worktree))
+    );
+    let moved = json!({ "kind": "task", "project": "demo", "task": "one" });
+    assert_eq!(found["goes"], moved);
     assert_eq!(found["first_message"], "Write the release notes");
     assert_eq!(found["messages"], 4);
     assert_eq!(found["open_elsewhere"], false);
+    let found = listed_in(&listed, COPIED).expect("the one inside it is listed");
+    let in_task = json!({ "kind": "in_task", "project": "demo", "task": "one" });
+    assert_eq!(
+        (&found["folder"], &found["goes"]),
+        (&json!(inside), &in_task)
+    );
+    // Every one on the machine: the same two.
+    let all = app.ok("outside_sessions", everywhere);
+    assert_eq!(all["sessions"].as_array().map(Vec::len), Some(2));
+    // From where an earlier page ended: only those older than it.
+    let ended = json!({ "project": null, "before": { "changed_at": 0, "id": MOVED } });
+    assert_eq!(app.ok("outside_sessions", ended), nothing_outside());
+    let later = json!({ "changed_at": 9_999_999_999_i64, "id": MOVED });
+    let after = app.ok(
+        "outside_sessions",
+        json!({ "project": "demo", "before": later }),
+    );
+    assert_eq!(after["sessions"].as_array().map(Vec::len), Some(2));
+}
 
-    let take_in = json!({ "project": "demo", "agent": "claude", "id": id, "task": "one" });
-    let session = app.ok("session_take_in", take_in.clone());
-    assert_eq!(session["agent_session_id"], id);
+#[test]
+fn the_ui_can_take_in_a_conversation_from_a_terminal_moved_or_as_a_copy() {
+    let app = app();
+    let (_, inside) = conversations_from_a_terminal(&app);
+    let move_in = json!({ "project": "demo", "agent": "claude", "id": MOVED, "task": "one", "changes": "copied" });
+    let session = app.ok("session_take_in", move_in.clone());
+    assert_eq!(session["agent_session_id"], MOVED);
     assert_eq!(session["title"], "Write the release notes");
     let events = app.ok("session_events", json!({ "id": session["id"] }));
     let last = events.as_array().and_then(|events| events.last());
     assert_eq!(last.map(|event| &event["type"]), Some(&json!("taken_in")));
 
+    // A copy, where its folder says it goes, as the UI asks for one: with the box to leave a
+    // folder's uncommitted changes out ticked, which a copy into a task there already ignores.
+    let copy = json!({ "project": null, "agent": "claude", "id": COPIED, "task": null, "changes": "left_out" });
+    let carried = app.ok("session_take_in", copy);
+    // Its own id comes with its first start, which forks the conversation.
+    assert_eq!(carried["agent_session_id"], Value::Null);
+    let events = app.ok("session_events", json!({ "id": carried["id"] }));
+    let last = events.as_array().and_then(|events| events.last());
+    let filled = last.expect("the copy is filled");
+    assert_eq!(
+        (&filled["type"], &filled["from"]),
+        (&json!("taken_in"), &json!(inside))
+    );
+    let tasks = app.ok("overview", json!({}))[0]["tasks"].clone();
+    assert_eq!(tasks[0]["name"], "one");
+    let ids = tasks[0]["sessions"].as_array().map(|sessions| {
+        let ids = sessions.iter().map(|session| session["id"].clone());
+        ids.collect::<Vec<_>>()
+    });
+    assert_eq!(
+        ids,
+        Some(vec![session["id"].clone(), carried["id"].clone()])
+    );
+
     // Held now: no longer listed, and a second take-in is refused in words the UI can show.
-    assert_eq!(app.ok("outside_sessions", repository), nothing);
+    let everywhere = json!({ "project": null, "before": null });
+    assert_eq!(app.ok("outside_sessions", everywhere), nothing_outside());
     let refused = app
-        .invoke("session_take_in", take_in)
+        .invoke("session_take_in", move_in)
         .expect_err("held already");
     let holds = format!("session {} holds this conversation already", session["id"]);
     assert!(refused.to_string().contains(&holds), "{refused}");

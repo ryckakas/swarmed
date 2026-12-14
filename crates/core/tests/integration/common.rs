@@ -49,7 +49,12 @@ pub fn git(dir: &Path, args: &[&str]) {
 }
 
 pub fn fixture() -> Fixture {
-    let dir = TempDir::new().expect("test setup");
+    fixture_at(TempDir::new().expect("test setup"))
+}
+
+/// A fixture in `dir`, which goes with it: for one that must be outside the system's temporary
+/// folder, which some listings leave out.
+pub fn fixture_at(dir: TempDir) -> Fixture {
     // macOS temp dirs are symlinks; git reports the resolved path.
     let root = dir.path().canonicalize().expect("test setup");
     let repo = root.join("demo");

@@ -1304,7 +1304,7 @@ describe("a conversation taken in from outside Swarmed", () => {
         ]);
         expect(items[0]).toMatchObject({ text: "make the export faster", outside: true });
         expect(items[2]).toMatchObject({ costUsd: null });
-        expect(items[3]).toEqual({ kind: "taken-in", key: 3, agent: "claude" });
+        expect(items[3]).toEqual({ kind: "taken-in", key: 3, agent: "claude", from: null });
         expect(items[4]).toMatchObject({ text: "now add a test" });
         expect(items[4]).not.toHaveProperty("outside");
     });
@@ -1314,7 +1314,26 @@ describe("a conversation taken in from outside Swarmed", () => {
             { type: "user_message", text: "check the cookie", outside: true },
             { type: "taken_in", agent: "codex", conversation: "019a" },
         ]);
-        expect(items[1]).toEqual({ kind: "taken-in", key: 1, agent: "codex" });
+        expect(items[1]).toEqual({ kind: "taken-in", key: 1, agent: "codex", from: null });
+    });
+
+    it("carries the folder a copy came from to its line", () => {
+        const items = toItems([
+            { type: "user_message", text: "say why the card was declined", outside: true },
+            {
+                type: "taken_in",
+                agent: "claude",
+                conversation: "c41e",
+                from: "/Users/you/code/storefront",
+                left_changes: true,
+            },
+        ]);
+        expect(items[1]).toEqual({
+            kind: "taken-in",
+            key: 1,
+            agent: "claude",
+            from: "/Users/you/code/storefront",
+        });
     });
 });
 
