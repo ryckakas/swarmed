@@ -17,9 +17,9 @@
 //! through the agent's words or the conversation. Removing the repository removes them, so that
 //! one added again under its name starts with none.
 //!
-//! What was read is kept in memory for as long as the app runs (`Remembered`): a value another
-//! process changes meanwhile, such as `swarmed key set`, is seen by a running app at its next
-//! start.
+//! What was read is kept in memory for as long as the app runs (`Remembered`), and so is what
+//! was found missing or removed: a value another process sets or replaces meanwhile, such as
+//! with `swarmed key set`, is seen by a running app at its next start.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -360,7 +360,9 @@ impl Core {
         if value.is_empty() {
             return Err(Error::EmptySecret);
         }
-        // The keychain first, so that a name listed always has its value.
+        // The value first, so that no name is listed without its value having been kept. Where
+        // the store keeps nothing past the process (`MemorySecrets`, without a keychain), a later
+        // process finds the name without it, and passes it over (`project_secret_env`).
         self.secrets
             .set(&project_account(&project.name, name), value)?;
         self.store().project_secret_add(project.id, name)

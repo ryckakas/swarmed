@@ -535,6 +535,9 @@ async fn every_agent_of_the_repository_gets_a_secret_and_no_other_does() {
     );
 }
 
+/// Only the names are seen here, which would go with the repository's row by themselves: that
+/// the values leave the keychain too (`forget_project_secrets`) is held by the unit test in
+/// `secrets.rs`, which reads the store.
 #[tokio::test]
 async fn a_repository_added_again_under_its_name_finds_none_of_its_secrets() {
     let fx = fixture();
@@ -554,4 +557,37 @@ async fn a_repository_added_again_under_its_name_finds_none_of_its_secrets() {
     let session = started_in(&core, "demo", "again");
     let unset = answer(&core, &mut bus, session.id, "env: STRIPE_TEST_KEY").await;
     assert_eq!(unset, "unset");
+}
+
+#[tokio::test]
+async fn claude_code_is_refused_a_secret_under_a_name_it_is_never_given() {
+    let fx = fixture();
+    let core = core_with_task(&fx).await;
+    let mut bus = core.subscribe();
+    // The scripted agent stands in for Claude Code.
+    let session = started_in(&core, "demo", "one");
+    assert_eq!(session.agent, swarmed_core::CLAUDE);
+    let socket = core.serve_session_tools().expect("serves");
+
+    for name in ["ANTHROPIC_TEST_KEY", "CLAUDE_TEST_TOKEN", "CLAUDEKEY"] {
+        let (ok, said) = configure(&socket, session.id, save(name)).await;
+        assert!(!ok, "{name}: {said}");
+        assert_eq!(
+            said,
+            "Claude Code is not given variables whose names start with ANTHROPIC_ or CLAUDE, \
+             which decide how it signs in and behaves: ask for the secret under another name. \
+             Nothing of this call was kept."
+        );
+    }
+    for heard in heard(&mut bus) {
+        let proposed = matches!(heard.event, AgentEvent::ConfigProposed { .. });
+        assert!(!proposed, "{heard:?}");
+    }
+    // A name that only holds one of those words is asked for as ever.
+    let (ok, said) = configure(&socket, session.id, save("MY_CLAUDE_TOKEN")).await;
+    assert!(ok, "{said}");
+    assert_eq!(
+        proposed(&mut bus).await.secret.as_deref(),
+        Some("MY_CLAUDE_TOKEN")
+    );
 }

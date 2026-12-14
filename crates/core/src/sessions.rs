@@ -2583,9 +2583,10 @@ enum Restart {
     /// Its effort or fast mode changed: a message waiting as the turn ends goes to an agent
     /// started again with the rest as it was.
     Settings,
-    /// Its variables changed (a repository's secret, `secrets.rs`): these are the ones it has
-    /// now, which a message waiting as the turn ends goes to an agent started with. Its
-    /// `Debug` prints their names only.
+    /// Its variables changed (a repository's secret, `secrets.rs`): these are the ones it had
+    /// when the change was accepted, which a message waiting as the turn ends goes to an agent
+    /// started with. A secret changed in Settings or with `swarmed key` after that is not among
+    /// them until the agent's next start. Its `Debug` prints their names only.
     Environment(SecretEnv),
     /// Its variables changed, but could not be read: it is only stopped, and starts with the
     /// next message through everything a start works out (`spec_for`), never with the old ones.
@@ -3168,7 +3169,8 @@ impl Live {
     }
 
     /// Forgets a run whose agent has gone. The session no longer counts as running, unless
-    /// it was started again in the meantime.
+    /// it was started again in the meantime. A restart kept for its turn's end goes with it:
+    /// that turn never ends, and an agent started later is started with what holds then.
     fn forget(&self, id: i64, run: u64) {
         lock(&self.endings).remove(&run);
         let mut commands = self.commands();
@@ -3184,6 +3186,8 @@ impl Live {
         drop(commands);
         self.sending_ends_unless_running(id);
         if !running {
+            // Variables kept in it are let go of too, rather than held for no agent.
+            lock(&self.restarts).remove(&id);
             self.apps.end(id);
         }
     }
@@ -3730,6 +3734,17 @@ mod tests {
         assert!(dropped_when_late(&so_far));
         assert!(dropped_when_late(&of_sub(so_far)));
         assert!(!dropped_when_late(&words));
+    }
+
+    #[test]
+    fn a_restart_kept_for_a_turn_s_end_goes_with_an_agent_that_went_before_it() {
+        let live = Live::default();
+        let env = SecretEnv(vec![("KEY".into(), "made up".into())]);
+        lock(&live.restarts).insert(7, Restart::Environment(env));
+        lock(&live.restarts).insert(8, Restart::Settings);
+        live.forget(7, 1);
+        let kept: Vec<i64> = lock(&live.restarts).keys().copied().collect();
+        assert_eq!(kept, [8]);
     }
 
     #[test]
