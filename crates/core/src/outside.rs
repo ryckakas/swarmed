@@ -20,13 +20,17 @@
 //!   stay as #744 left them: only their conversations of a task's worktree are offered, moved.
 //! - **A copy forks on its first start.** It holds no id of the agent's when taken in: its
 //!   `TakenIn` names the folder it came from (`from`). A start with nothing to resume, while no
-//!   `init` or `rewound` follows that event, resumes the conversation's transcript by its path,
-//!   or by its id where none is found, as a copy ([`SessionSpec::fork`], `taken_in_start`). Its
-//!   `init` brings the new id, which every later start resumes as any session's; a run that
-//!   ends before its `init` forks again. A rewind before the first start carries the earlier
-//!   conversation as text, as after a fork, and forks nothing. An older Swarmed, which cannot
-//!   read `from`, starts such a session afresh and never touches the original: what it cannot
-//!   read costs only itself.
+//!   `init` or `rewound` follows that event, resumes the conversation's transcript by its path
+//!   as a copy ([`SessionSpec::fork`], `taken_in_start`). Its `init` brings the new id, which
+//!   every later start resumes as any session's; a run that ends before its `init` forks again.
+//!   A rewind before the first start carries the earlier conversation as text, as after a fork,
+//!   and forks nothing. So does a first start that finds no transcript of the original any
+//!   more, which Claude Code could not resume, ending before its `init` on every start: the
+//!   session records that it starts anew ([`AgentEvent::CopyStartedAnew`]), its agent starts a
+//!   new conversation, told what was said with the next message, and no later start forks.
+//!   Until its first start forks, a copy's agent cannot be changed: only Claude Code can fork
+//!   it ([`Error::SessionBegun`]). An older Swarmed, which cannot read `from`, starts such a
+//!   session afresh and never touches the original: what it cannot read costs only itself.
 //! - **The agent alone is told** where a copy came from, on every start ([`copy_guidance`],
 //!   `Core::guidance`): that it now works in the task's worktree or the chat's folder, and that
 //!   the paths the earlier tool calls name are the old folder's, to be neither read nor changed.
@@ -352,11 +356,12 @@ fn refusal(id: &str, holder: Holder) -> Error {
 }
 
 /// Readies the start of session `id`'s agent on `spec` for a conversation the session took in
-/// (`launch` in `sessions.rs`, a restart too). A copy of Claude Code's that has not run yet
-/// (no `init` or `rewound` since its `taken_in`) and has nothing to resume forks the
-/// conversation it came from: its transcript by path, else its id. One moved in is refused
-/// while another Claude Code holds it, but for the session's own last run, which may still be
-/// on its way out. The store is let go of before anything else is asked.
+/// (`launch` in `sessions.rs`, a restart too). A copy of Claude Code's that is still to be
+/// forked ([`Store::awaits_fork`]) and has nothing to resume forks the conversation it came
+/// from, by its transcript's path; where Claude Code keeps none any more, it starts anew
+/// instead ([`fork_or_start_anew`]). One moved in is refused while another Claude Code holds
+/// it, but for the session's own last run, which may still be on its way out. The store is let
+/// go of before anything else is asked.
 pub(crate) fn taken_in_start(
     store: &Mutex<Store>,
     live: &Live,
@@ -366,12 +371,9 @@ pub(crate) fn taken_in_start(
 ) -> Result<()> {
     // Asked for here alone, so that a restart of a copy that ran since asks for nothing.
     spec.fork = false;
-    let (taken_in, ran) = {
+    let (taken_in, to_fork) = {
         let store = lock(store);
-        let taken_in = store.latest_event(id, "taken_in")?;
-        let copy = matches!(&taken_in, Some(AgentEvent::TakenIn { from: Some(_), .. }));
-        let ran = copy && store.moved_on_since_taken_in(id)?;
-        (taken_in, ran)
+        (store.latest_event(id, "taken_in")?, store.awaits_fork(id)?)
     };
     let Some(AgentEvent::TakenIn {
         agent,
@@ -386,9 +388,8 @@ pub(crate) fn taken_in_start(
         return Ok(());
     }
     if from.is_some() {
-        if !ran && spec.resume.is_none() {
-            spec.resume = Some(forked_from(paths, conversation));
-            spec.fork = true;
+        if to_fork && spec.resume.is_none() {
+            fork_or_start_anew((store, live), paths, id, conversation, spec)?;
         }
         return Ok(());
     }
@@ -399,13 +400,27 @@ pub(crate) fn taken_in_start(
     refuse_if_open(paths, resume, own)
 }
 
-/// What a copy's first start resumes of Claude Code's conversation `id`: its transcript, by its
-/// path, which Claude Code finds from any folder; else the id, which Claude Code looks for
-/// itself, and if it finds nothing ends before its `init`, so that the next start forks again.
-fn forked_from(paths: &Paths, id: String) -> String {
-    let transcript = transcripts::find(&paths.claude_home(), &id);
-    let path = transcript.and_then(|path| path.into_os_string().into_string().ok());
-    path.unwrap_or(id)
+/// Readies `spec` for the first start of session `id`, a copy of Claude Code's conversation
+/// `conversation`: to fork its transcript, by its path, which Claude Code finds from any
+/// folder, or by the id where the path is not text. Where Claude Code keeps no transcript of it
+/// any more, resuming it by its id would end before its `init`, on every start: the session
+/// records that it starts anew ([`AgentEvent::CopyStartedAnew`]), its agent starts a new
+/// conversation and is told what was said with the next message (`fork::carried`), and no
+/// later start forks.
+fn fork_or_start_anew(
+    (store, live): (&Mutex<Store>, &Live),
+    paths: &Paths,
+    id: i64,
+    conversation: String,
+    spec: &mut SessionSpec,
+) -> Result<()> {
+    let Some(transcript) = transcripts::find(&paths.claude_home(), &conversation) else {
+        return live.note(store, id, AgentEvent::CopyStartedAnew { conversation });
+    };
+    let path = transcript.into_os_string().into_string();
+    spec.resume = Some(path.unwrap_or(conversation));
+    spec.fork = true;
+    Ok(())
 }
 
 /// The heading of what the agent of a copy is told of where its conversation began.
@@ -977,15 +992,26 @@ impl Store {
         Ok(holder.optional()?)
     }
 
-    /// Whether session `id`'s agent ran, or the session was taken back, since it took in a
-    /// conversation last: an `init` or a `rewound` after its latest `taken_in`.
+    /// Whether session `id` took in a conversation as a copy that its next start is still to
+    /// fork: its latest `taken_in` has `from`, and its agent has not run, the session was not
+    /// taken back and did not start anew since ([`Store::moved_on_since_taken_in`]).
+    pub(crate) fn awaits_fork(&self, id: i64) -> Result<bool> {
+        let taken_in = self.latest_event(id, "taken_in")?;
+        let copy = matches!(taken_in, Some(AgentEvent::TakenIn { from: Some(_), .. }));
+        Ok(copy && !self.moved_on_since_taken_in(id)?)
+    }
+
+    /// Whether session `id`'s agent ran, the session was taken back, or a copy in it started
+    /// anew, since it took in a conversation last: an `init`, a `rewound` or a
+    /// `copy_started_anew` after its latest `taken_in`.
     fn moved_on_since_taken_in(&self, id: i64) -> Result<bool> {
         // The event's type is the first thing in its JSON, which keeps these prefix matches.
         let sql = "SELECT EXISTS (SELECT 1 FROM session_events WHERE session_id = ?1
                      AND id > (SELECT MAX(id) FROM session_events WHERE session_id = ?1
                                AND event LIKE '{\"type\":\"taken_in\"%')
                      AND (event LIKE '{\"type\":\"init\"%'
-                          OR event LIKE '{\"type\":\"rewound\"%'))";
+                          OR event LIKE '{\"type\":\"rewound\"%'
+                          OR event LIKE '{\"type\":\"copy_started_anew\"%'))";
         let moved_on = self.conn.query_row(sql, params![id], |row| row.get(0))?;
         Ok(moved_on)
     }

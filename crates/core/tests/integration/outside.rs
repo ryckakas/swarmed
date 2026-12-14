@@ -724,6 +724,89 @@ async fn a_copy_forks_on_its_first_start_and_resumes_its_own_id_after() {
 }
 
 #[tokio::test]
+async fn a_copy_whose_run_ended_before_its_init_forks_again_on_its_next_start() {
+    let fx = listed_fixture();
+    let (core, _) = core_with_task(&fx).await;
+    transcript(&fx, &fx.repo, "compacted", COMPACTED);
+    let (session, _) = taken_in(&core, (Some("demo"), None), COMPACTED, Changes::LeftOut).await;
+
+    // Started, then stopped before anything was sent: its agent never said its init.
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    core.session_stop(session.id);
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(
+        core.session(session.id).expect("reads").agent_session_id,
+        None
+    );
+
+    let mut bus = core.subscribe();
+    let again = say(&core, &mut bus, session.id, "resumed").await;
+    let path = transcript_path(&fx, &fx.repo, COMPACTED);
+    assert_eq!(again, format!("resumed {} at none forked", path.display()));
+    // The second run's own id: the first started, and this one forked again.
+    let own = core.session(session.id).expect("reads").agent_session_id;
+    assert_eq!(own.as_deref(), Some("fake-2"));
+    core.session_stop(session.id);
+}
+
+#[tokio::test]
+async fn a_copy_whose_original_is_gone_starts_anew_told_what_was_said() {
+    let fx = listed_fixture();
+    let (core, _) = core_with_task(&fx).await;
+    transcript(&fx, &fx.repo, "compacted", COMPACTED);
+    let (session, _) = taken_in(&core, (Some("demo"), None), COMPACTED, Changes::LeftOut).await;
+    // Claude Code keeps it no more: resumed by its id, it would end before its init each time.
+    std::fs::remove_file(transcript_path(&fx, &fx.repo, COMPACTED)).expect("removes it");
+
+    let mut bus = core.subscribe();
+    let first = say(&core, &mut bus, session.id, "Go on").await;
+    assert!(first.contains("<earlier-conversation>"), "{first}");
+    assert!(first.contains("Write the release notes"), "{first}");
+    let events = core.session_events(session.id).expect("reads");
+    let anew = AgentEvent::CopyStartedAnew {
+        conversation: COMPACTED.into(),
+    };
+    assert_eq!(events.iter().filter(|event| **event == anew).count(), 1);
+    let resumed = say(&core, &mut bus, session.id, "resumed").await;
+    assert_eq!(resumed, "resumed none at none");
+
+    // From then on it resumes its own conversation, told once, and forks nothing.
+    let own = core.session(session.id).expect("reads").agent_session_id;
+    let own = own.expect("the init gave it an id");
+    core.session_stop(session.id);
+    let again = say(&core, &mut bus, session.id, "resumed").await;
+    assert_eq!(again, format!("resumed {own} at none"));
+    let next = say(&core, &mut bus, session.id, "Go on").await;
+    assert!(!next.contains("<earlier-conversation>"), "{next}");
+    core.session_stop(session.id);
+}
+
+#[tokio::test]
+async fn a_copy_still_to_fork_keeps_its_agent_until_it_is_taken_back() {
+    let fx = listed_fixture();
+    let (core, _) = core_with(&fx, scripted_agent(&[])).await;
+    transcript(&fx, &fx.repo, "compacted", COMPACTED);
+    let (session, _) = taken_in(&core, (Some("demo"), None), COMPACTED, Changes::LeftOut).await;
+
+    // Only Claude Code can fork it.
+    let refused = core.session_set_agent(session.id, AGENT);
+    assert!(
+        matches!(refused, Err(Error::SessionBegun(id)) if id == session.id),
+        "{refused:?}"
+    );
+    // Taken back to before its first message, it is told what was said as text, which any
+    // agent takes.
+    core.session_rewind(session.id, 1, false)
+        .await
+        .expect("takes it back");
+    let moved = core
+        .session_set_agent(session.id, AGENT)
+        .expect("changes agent");
+    assert_eq!(moved.agent, AGENT);
+}
+
+#[tokio::test]
 async fn a_copy_without_the_changes_copies_nothing_and_says_so() {
     let fx = listed_fixture();
     let (core, _) = core_with_task(&fx).await;

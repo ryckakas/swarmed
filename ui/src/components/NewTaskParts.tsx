@@ -242,7 +242,8 @@ interface CardRefused {
  * (`goesSaid`), and opens its session; why it was refused shows under it. "All" opens the list of
  * every one, which can leave the changes out and read older ones. While they are read, the card
  * stands at its full size with skeleton rows, so that nothing pops in; with none to take in once
- * read, it is not drawn, as Pick up is not.
+ * read, a note says so in the same room, as the issues card's does, so that the cards beside it
+ * keep their places.
  */
 export function FromTerminal() {
     const words = useWords();
@@ -251,9 +252,6 @@ export function FromTerminal() {
     // The conversation being taken in, by its key, while that runs.
     const [taking, setTaking] = useState<string | null>(null);
     const [refused, setRefused] = useState<CardRefused | null>(null);
-    if (card.kind === "none") {
-        return null;
-    }
     const takeIn = (conversation: OutsideSession) => {
         const key = outsideKey(conversation);
         setTaking(key);
@@ -307,7 +305,7 @@ interface OutsideRoomProps {
  * The card's rows, in a room as tall as `LISTED` conversation rows, as the issues card's is:
  * skeleton rows stand in it while the conversations are read, and stay, unseen, under what takes
  * their place. The conversations then fill it from the top, each with why its take-in was refused
- * under it, or a note says why they could not be read.
+ * under it, or a note says there are none or why they could not be read.
  */
 function OutsideRoom({ card, taking, refused, onTakeIn }: OutsideRoomProps) {
     const note = outsideCardNote(card);

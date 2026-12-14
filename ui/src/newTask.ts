@@ -63,8 +63,8 @@ export type OutsideRead = { list: OutsideSessions } | { problem: string };
 
 /**
  * What the From a terminal card shows: skeleton rows while the conversations are read, the
- * newest `LISTED` once they are, or why they could not be, each in the same room; `none` where
- * there is none to take in, when it is not drawn at all.
+ * newest `LISTED` once they are, a note where there is none to take in, or why they could not be
+ * read. Each is drawn in the same room, so nothing beside the card moves when they arrive.
  */
 export type OutsideCard =
     | { kind: "loading" }
@@ -96,7 +96,15 @@ export function outsideAll(list: OutsideSessions): string {
 
 /** What the From a terminal card says in place of its conversations; `null` while it lists or reads them. */
 export function outsideCardNote(card: OutsideCard): string | null {
-    return card.kind === "failed" ? `The conversations could not be read: ${card.problem}` : null;
+    switch (card.kind) {
+        case "loading":
+        case "conversations":
+            return null;
+        case "none":
+            return "No conversation from a terminal to take in.";
+        case "failed":
+            return `The conversations could not be read: ${card.problem}`;
+    }
 }
 
 /** How many saved prompts stand under the box before "More…" shows the rest. */

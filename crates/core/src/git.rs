@@ -102,6 +102,10 @@ pub(crate) struct Repository {
     pub(crate) bare: bool,
 }
 
+/// How git, in English, begins to say that a folder is in no repository, having looked in every
+/// folder above it, or up to a filesystem's boundary.
+const IN_NONE: &str = "not a git repository (or any";
+
 /// The repository `folder` is in, or `None` when git says it is in none. Any other failure,
 /// such as a repository git will not read, is an error.
 pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
@@ -111,7 +115,9 @@ pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
     asked.env("LC_ALL", "C");
     let top = match output_of(asked, &args, None).await {
         Ok(top) => path_from(top.strip_suffix(b"\n").unwrap_or(&top)),
-        Err(Error::Git { stderr, .. }) if stderr.contains("not a git repository") => {
+        // Git looked in every folder above and found none. A `.git` file whose repository is
+        // gone says `not a git repository: <gitdir>` instead: a repository git cannot read now.
+        Err(Error::Git { stderr, .. }) if stderr.contains(IN_NONE) => {
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -170,14 +176,25 @@ fn quietly(said: Result<String>) -> Result<Option<String>> {
     }
 }
 
+/// What a `git diff` of a folder Swarmed only reads begins with, so that git writes nothing
+/// there. A file touched but not changed has `git diff` refresh the index and write it, which
+/// `diff.autoRefreshIndex` off stops; `--no-optional-locks` alone does not (git 2.53), but
+/// stops what else may write when it can, such as an untracked cache.
+const READ_ONLY: [&str; 3] = ["--no-optional-locks", "-c", "diff.autoRefreshIndex=false"];
+
 /// The changes of the worktree at `top` since `commit`, staged or not, as a patch that
 /// [`apply_patch`] applies byte for byte: binary files whole, each blob by its full name. Fixed
-/// prefixes, so that a user's `diff.noprefix` or `diff.mnemonicPrefix` does not change it, and
-/// no external diff or text conversion.
+/// prefixes and three lines of context, so that a user's `diff.noprefix`,
+/// `diff.mnemonicPrefix` or `diff.context` does not change it, and no external diff or text
+/// conversion. The worktree is only read ([`READ_ONLY`]).
 pub(crate) async fn diff_binary(top: &Path, commit: &str) -> Result<Vec<u8>> {
     let args = [
+        READ_ONLY[0],
+        READ_ONLY[1],
+        READ_ONLY[2],
         "diff",
         "--binary",
+        "-U3",
         "--full-index",
         "--no-color",
         "--no-ext-diff",
@@ -200,10 +217,54 @@ pub(crate) async fn apply_patch(worktree: &Path, patch: Vec<u8>) -> Result<()> {
     git_bytes(worktree, &args, Some(patch)).await.map(drop)
 }
 
+/// The submodules of the worktree at `top` that differ from `commit`: moved to another commit,
+/// or changed inside, which no patch carries. Files git does not track inside one do not
+/// count. Only read ([`READ_ONLY`]).
+pub(crate) async fn submodules_changed(top: &Path, commit: &str) -> Result<Vec<PathBuf>> {
+    let args = [
+        READ_ONLY[0],
+        READ_ONLY[1],
+        READ_ONLY[2],
+        "diff",
+        "--raw",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=untracked",
+        commit,
+        "--",
+    ];
+    Ok(gitlinks(&git_bytes(top, &args, None).await?))
+}
+
+/// The paths of `listed`, as `git diff --raw -z --no-renames` prints it, that are a submodule
+/// on either side: of mode `160000`.
+fn gitlinks(listed: &[u8]) -> Vec<PathBuf> {
+    let mut fields = listed.split(|byte| *byte == 0);
+    let mut found = Vec::new();
+    while let Some(record) = fields.next().filter(|record| !record.is_empty()) {
+        let Some(path) = fields.next() else {
+            break;
+        };
+        let record = record.strip_prefix(b":").unwrap_or(record);
+        let mut modes = record.split(|byte| *byte == b' ').take(2);
+        if modes.any(|mode| mode == b"160000") {
+            found.push(path_from(path));
+        }
+    }
+    found
+}
+
 /// The files of the worktree at `top` that git does not track and does not ignore, with the
-/// tracked ones too if `with_cached`: each path relative to `top`, as it is, once, sorted.
+/// tracked ones too if `with_cached`: each path relative to `top`, as it is, once, sorted. Only
+/// read: git is told to write nothing it might, such as an untracked cache.
 pub(crate) async fn untracked_z(top: &Path, with_cached: bool) -> Result<Vec<PathBuf>> {
-    let mut args = vec!["ls-files", "-z", "--others", "--exclude-standard"];
+    let mut args = vec![
+        "--no-optional-locks",
+        "ls-files",
+        "-z",
+        "--others",
+        "--exclude-standard",
+    ];
     if with_cached {
         args.push("--cached");
     }
@@ -835,6 +896,37 @@ mod tests {
         let dir = tempfile::tempdir().expect("test setup");
         let found = repository_of(dir.path()).await.expect("asks");
         assert_eq!(found, None);
+    }
+
+    /// Whether `found` is git's failure to read a repository, not that there is none.
+    fn unread(found: &Result<Option<Repository>>) -> bool {
+        let Err(Error::Git { stderr, .. }) = found else {
+            return false;
+        };
+        stderr.contains("not a git repository")
+    }
+
+    #[tokio::test]
+    async fn a_git_file_whose_repository_is_gone_is_a_repository_git_cannot_read() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let gone = dir.path().join("gone/.git/worktrees/x");
+        let worktree = dir.path().join("worktree");
+        std::fs::create_dir_all(worktree.join("src")).expect("test setup");
+        let link = format!("gitdir: {}\n", gone.display());
+        std::fs::write(worktree.join(".git"), link).expect("test setup");
+        let at_top = repository_of(&worktree).await;
+        assert!(unread(&at_top), "{at_top:?}");
+        let inside = repository_of(&worktree.join("src")).await;
+        assert!(unread(&inside), "{inside:?}");
+    }
+
+    #[test]
+    fn a_submodule_is_told_by_its_mode_on_either_side() {
+        let listed = b":160000 160000 aaa bbb M\0lib\0:100644 100644 ccc 000 M\0r\0\
+                       :000000 160000 000 ddd A\0new sub\0:160000 000000 eee 000 D\0old\0";
+        let found = gitlinks(listed);
+        assert_eq!(found, ["lib", "new sub", "old"].map(PathBuf::from));
+        assert_eq!(gitlinks(b""), Vec::<PathBuf>::new());
     }
 
     #[test]

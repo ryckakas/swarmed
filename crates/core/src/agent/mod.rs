@@ -918,6 +918,15 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         left_changes: bool,
     },
+    /// A conversation taken in as a copy ([`AgentEvent::TakenIn`] with `from`) could not be
+    /// forked on the session's first start: Claude Code keeps no transcript of it any more.
+    /// The agent starts a new conversation instead, told what was said up to here with the next
+    /// message, as after a rewind to before its first message, and no later start forks.
+    /// Recorded by the core, not produced by a backend; stored, never shown.
+    CopyStartedAnew {
+        /// The agent's own id for the conversation that is gone.
+        conversation: String,
+    },
     /// Where the agent's own record of the conversation stands as a turn ends: Claude Code's
     /// id of the last message of the turn that it keeps, at which a session taken back to the
     /// next message resumes it ([`SessionSpec::resume_at`]). Stored, never shown.

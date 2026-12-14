@@ -6,14 +6,16 @@
 //! - **By git.** What is tracked goes as one binary patch from the commit the folder is on
 //!   (`git::diff_binary`), pinned to the commit read with it, so that a commit made meanwhile
 //!   cannot leave the patch on another; it is applied with `git apply`, and the copy lands
-//!   unstaged. What git neither tracks nor ignores is copied file by file
+//!   unstaged. A submodule moved to another commit or changed inside is refused as it is read:
+//!   `git apply` would pass over its change without a word. What git neither tracks nor ignores is copied file by file
 //!   (`git::untracked_z`). A folder with no commit yet has no patch: every file it would
 //!   commit is copied.
 //! - **As files, never through a link.** A regular file is copied with its permissions, a link
 //!   is made again as a link, and anything else is skipped, as is a path that would leave the
 //!   worktree, by its wording or through a link there.
-//! - **The original folder is only read**: no `git add`, no stash, nothing that writes. A test
-//!   holds its status and every file to the byte.
+//! - **The original folder is only read**: no `git add`, no stash, nothing that writes, the
+//!   index a `git diff` would refresh included (`git::READ_ONLY`). A test holds its status and
+//!   every file, `.git`'s too, to the byte, with a file touched but not changed among them.
 //! - **A failure says git's or the filesystem's words**, and the caller takes the take-in back.
 
 use std::io::ErrorKind;
@@ -47,6 +49,7 @@ pub(crate) async fn read(folder: &Path) -> Result<Uncommitted> {
     let head = git::head_of(&top).await?;
     let (patch, untracked) = match &head.commit {
         Some(commit) => {
+            refuse_submodules(&top, commit).await?;
             let patch = git::diff_binary(&top, commit).await?;
             (patch, git::untracked_z(&top, false).await?)
         }
@@ -58,6 +61,19 @@ pub(crate) async fn read(folder: &Path) -> Result<Uncommitted> {
         patch,
         untracked,
     })
+}
+
+/// Refuses the changes of the worktree at `top` since `commit` if a submodule is among them:
+/// `git apply` passes over a submodule's change without a word, so the copy would lack it.
+async fn refuse_submodules(top: &Path, commit: &str) -> Result<()> {
+    let changed = git::submodules_changed(top, commit).await?;
+    let Some(first) = changed.first() else {
+        return Ok(());
+    };
+    Err(Error::TakeIn(format!(
+        "the submodule {} changed, which a copy cannot carry",
+        first.display()
+    )))
 }
 
 /// Puts `changes` into the worktree at `worktree`, which starts at the commit they are from:
@@ -219,7 +235,8 @@ mod tests {
     const BINARY: &[u8] = b"\x00\x01\x02binary\xff\xfe";
 
     /// A source with a change of each kind: modified, staged, deleted, binary, made
-    /// executable, an untracked file, link and nested folder, and an ignored file.
+    /// executable, an untracked file, link and nested folder, an ignored file, a file touched
+    /// but not changed, and a change in the middle of a file, with no context asked of a diff.
     fn changed_source(source: &Path) {
         let committed: &[(&str, &[u8])] = &[
             ("modified.txt", b"one\ntwo\n"),
@@ -228,8 +245,25 @@ mod tests {
             ("image.bin", BINARY),
             ("run.sh", b"echo hi\n"),
             (".gitignore", b"*.log\n"),
+            ("touched.txt", b"same\n"),
+            ("middle.txt", b"1\n2\n3\n4\n5\n6\n7\n8\n9\n"),
         ];
         repository(source, committed);
+        // A patch with no lines of context around a change is one `git apply` refuses.
+        git(source, &["config", "diff.context", "0"]);
+        std::fs::write(source.join("middle.txt"), b"1\n2\n3\n4\nfive\n6\n7\n8\n9\n")
+            .expect("test setup");
+        // Written again as it was, later: changed by its time alone, which a `git diff` that may
+        // write would refresh in the index.
+        std::fs::write(source.join("touched.txt"), b"same\n").expect("test setup");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let touched = std::fs::File::options()
+            .write(true)
+            .open(source.join("touched.txt"));
+        touched
+            .expect("test setup")
+            .set_modified(later)
+            .expect("test setup");
         std::fs::write(source.join("modified.txt"), b"one\nTWO\nthree\n").expect("test setup");
         std::fs::write(source.join("staged.txt"), b"after\n").expect("test setup");
         git(source, &["add", "staged.txt"]);
@@ -255,6 +289,7 @@ mod tests {
         let changes = read(&source.join("deep")).await.expect("reads");
         apply(&worktree, &changes).await.expect("applies");
 
+        // `.git` with the rest: the index a `git diff` would refresh for the file touched.
         assert_eq!(state(&source), before, "the source is only read");
         let mut wanted = files(&source, false);
         wanted.remove(Path::new("noise.log"));
@@ -305,6 +340,38 @@ mod tests {
 
         let said = matches!(&failed, Err(Error::TakeIn(why)) if why.contains("secret.txt"));
         assert!(readable || said, "{failed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_submodule_moved_or_changed_inside_refuses_the_copy_as_it_is_read() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let (lib, source) = (dir.path().join("lib"), dir.path().join("source"));
+        repository(&lib, &[("a.txt", b"a\n")]);
+        repository(&source, &[("r.txt", b"r\n")]);
+        let from = lib.to_string_lossy();
+        let allowed = ["-c", "protocol.file.allow=always"];
+        let added = [&allowed[..], &["submodule", "add", "--quiet", &from, "lib"]].concat();
+        git(&source, &added);
+        git(&source, &["commit", "--quiet", "-m", "sub"]);
+        let inside = source.join("lib");
+        std::fs::write(inside.join("b.txt"), b"b\n").expect("test setup");
+        git(&inside, &["add", "b.txt"]);
+        git(&inside, &["commit", "--quiet", "-m", "moved"]);
+        let before = state(&source);
+
+        let moved = read(&source).await.err().map(|error| error.to_string());
+        let said = moved.as_deref().unwrap_or_default();
+        assert_eq!(said, "the submodule lib changed, which a copy cannot carry");
+        assert_eq!(state(&source), before, "the source is only read");
+
+        // Back on its commit, with a file changed inside.
+        git(&inside, &["reset", "--quiet", "--hard", "HEAD~1"]);
+        std::fs::write(inside.join("a.txt"), b"changed\n").expect("test setup");
+        assert!(read(&source).await.is_err(), "a change inside counts");
+        // A file it does not track does not.
+        git(&inside, &["checkout", "--quiet", "a.txt"]);
+        std::fs::write(inside.join("loose.txt"), b"loose\n").expect("test setup");
+        assert!(read(&source).await.is_ok());
     }
 
     #[test]

@@ -570,11 +570,14 @@ no commits yet gets the empty first commit any new task gives it.
 **A copy is a fork.** Claude Code carries the conversation on under a new id, and the one in the
 terminal stays as it was: it may stay open there, and you can go on with it. The copy's first
 start resumes it with `--fork-session`, and Claude Code's first answer brings the copy's own id,
-which every later start resumes; a start that ends before that forks again next time. Copies need
-Claude Code 2.1.223 or later, which resumes a conversation of another folder. The agent alone is
-told, on every start, where the conversation began, that it now works in the task's worktree or
-the chat's folder, and that the paths its earlier tool calls name are the old folder's, to be
-neither read nor changed.
+which every later start resumes; a start that ends before that forks again next time. Where Claude
+Code no longer keeps the conversation the copy came from by its first start, the copy starts a new
+conversation instead, and the agent is told what was said with your next message, as after taking
+a session back to before its first message. Until its first start forks it, a copy stays on Claude
+Code: only Claude Code can fork it. Copies need Claude Code 2.1.223 or later, which resumes a
+conversation of another folder. The agent alone is told, on every start, where the conversation
+began, that it now works in the task's worktree or the chat's folder, and that the paths its
+earlier tool calls name are the old folder's, to be neither read nor changed.
 
 | Agent | What is read |
 | --- | --- |
@@ -586,11 +589,13 @@ neither read nor changed.
   under the list, and `--without-changes` leave them out: the new worktree is then as the commit
   has it. A conversation chosen on the **From a terminal** card takes them along. In a repository
   with no commits yet, every file it would commit is copied. The folder the conversation ran in is
-  only read: nothing there is staged or stashed, and its files stay as they were.
-- **All or nothing.** Changes git cannot apply in the new worktree, as can happen with Git LFS
-  files or changes inside a submodule, refuse the take-in, in git's words: leave them out, or
-  commit them first. Nothing is left behind: the session, the task and its branch and the chat go
-  again, and a repository added for it is forgotten again, its folder left as it is.
+  only read: nothing there is staged or stashed, and its files, git's own among them, stay as they
+  were.
+- **All or nothing.** A submodule moved to another commit or changed inside, which no patch
+  carries, refuses the take-in before anything is made, and so do changes git cannot apply in the
+  new worktree, as can happen with Git LFS files, in git's words: leave the changes out, or commit
+  them first. Nothing is left behind: the session, the task and its branch and the chat go again,
+  and a repository added for it is forgotten again, its folder left as it is.
 - **A page at a time, newest first.** Claude Code's conversations are listed 25 at a time, the one
   changed last first, and only as many transcripts are read as a page needs. **Show older** lists
   the next page, and `session outside` prints on stderr the command that does.

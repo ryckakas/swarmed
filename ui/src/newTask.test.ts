@@ -184,10 +184,13 @@ describe("outsideCard", () => {
         older: older ? { changed_at: 1_799_000_000, id: "c9" } : null,
     });
 
-    it("holds its room while they are read, and is not drawn with none", () => {
+    it("holds its room while they are read, and says so in it when there are none", () => {
         expect(outsideCard(null)).toEqual({ kind: "loading" });
-        expect(outsideCard({ list: list(0) })).toEqual({ kind: "none" });
         expect(outsideCardNote(outsideCard(null))).toBeNull();
+        const none = outsideCard({ list: list(0) });
+        expect(none).toEqual({ kind: "none" });
+        // A note in the card's room, as the issues card's, so the cards beside it do not move.
+        expect(outsideCardNote(none)).toBe("No conversation from a terminal to take in.");
     });
 
     it("shows the newest few", () => {

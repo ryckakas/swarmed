@@ -2388,6 +2388,12 @@ export type AgentEvent =
           left_changes?: boolean;
       }
     /**
+     * A conversation taken in as a copy could not be forked on the session's first start: Claude
+     * Code keeps no transcript of `conversation` any more. The agent started a new one, told what
+     * was said, and no later start forks. Stored, never shown.
+     */
+    | { type: "copy_started_anew"; conversation: string }
+    /**
      * Where Claude Code's own record of the conversation stood as a turn ended, at which a
      * rewind resumes it. Stored, never shown.
      */

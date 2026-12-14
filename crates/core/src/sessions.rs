@@ -165,6 +165,7 @@ impl SessionStatus {
             | AgentEvent::UsageLimits { .. }
             | AgentEvent::Forked { .. }
             | AgentEvent::TakenIn { .. }
+            | AgentEvent::CopyStartedAnew { .. }
             | AgentEvent::ResumePoint { .. }
             | AgentEvent::Rewound { .. }
             | AgentEvent::FilesPutBack { .. }
@@ -1762,7 +1763,9 @@ impl Core {
     ///
     /// Only before the first message reaches an agent: from then on the agent holds the
     /// conversation, and another would not know what was said. A fork has not begun either,
-    /// since what it starts from is handed to its agent as text.
+    /// since what it starts from is handed to its agent as text. A copy of Claude Code's
+    /// conversation taken in has, until its first start forks it (`outside.rs`): only Claude
+    /// Code can.
     ///
     /// A role whose supervision differs on the new agent holds the session again there
     /// (`roles::holds`): a reviewer's Auto counts only on Claude Code, and is plan mode on any
@@ -1775,7 +1778,10 @@ impl Core {
         }
         self.agents_now().backend(agent)?;
         let running = self.live.sender(id).is_ok();
-        if running || session.agent_session_id.is_some() {
+        // A copy of Claude Code's conversation that its first start is still to fork holds it
+        // as much as one that resumes it does (`outside.rs`).
+        let to_fork = self.store().awaits_fork(id)?;
+        if running || session.agent_session_id.is_some() || to_fork {
             return Err(Error::SessionBegun(id));
         }
         self.store().session_set_agent(id, agent)?;
