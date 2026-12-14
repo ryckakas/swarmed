@@ -1010,10 +1010,10 @@ names.
 Settings → API keys lists them under Repository secrets, one repository at a time, by name only:
 a value is never shown again. Each can be replaced, by pasting a new value, or removed. Agents
 already running keep what they started with; a change reaches each agent at its next start.
-Removing the repository from Swarmed removes its secrets from the Keychain too. A value you
-replace with `swarmed key set` while the app runs reaches the app's agents once the app is started
-again, since the app reads each value from the Keychain once, so that you are asked about it as
-seldom as can be.
+Removing the repository from Swarmed removes its secrets from the Keychain too. A value you set
+or replace with `swarmed key set` while the app runs reaches the app's agents once the app is
+started again: the app remembers what it read from the Keychain, a value or that there was none,
+so that you are asked about it as seldom as can be.
 
 ### Voice input
 

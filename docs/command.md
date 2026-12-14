@@ -254,4 +254,5 @@ on the role's defaults from the settings, if it has any
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it
 from standard input, so it stays out of the shell's history. `key set` reads one line, as in
 `pbpaste | swarmed key set STRIPE_TEST_KEY --project shop`; neither a key nor a secret is ever
-printed.
+printed. Off macOS, where there is no keychain, `key set` keeps nothing past the command, an API
+key and a repository's secret alike.

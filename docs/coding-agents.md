@@ -1252,7 +1252,9 @@ An agent can list the repository's secrets, by name only, and propose removing o
 effect as any proposal does and has the agent that asked started again too. A call that carries
 anything but a name and a why is refused without saying back what it carried, since that may be
 the value; so is a name that cannot be a variable's or that starts with `SWARMED_`, Swarmed's own.
-A chat has no repository, and so no secrets. You replace or remove a repository's secrets in
+A Claude Code session is refused a name starting with `ANTHROPIC_` or `CLAUDE` too, since Claude
+Code is never given such a variable, and its agent is told to ask under another name. A chat has
+no repository, and so no secrets. You replace or remove a repository's secrets in
 Settings → API keys ([Repository secrets](configuration.md#repository-secrets)), or with
 `swarmed key --project` ([Commands](command.md#commands)).
 
