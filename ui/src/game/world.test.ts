@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dropAt } from "./combat";
+import { dropAt, strike } from "./combat";
+import { launchDisk } from "./disks";
 import { hudMiddle } from "./draw";
-import { enemyFrom, hpOf, pointsFor } from "./enemies";
+import { enemyFrom, hpOf, pointsFor, sizeOf } from "./enemies";
 import { pressEdge } from "./hazards";
 import { type Input, noInput } from "./input";
 import { clearChance, dropChance, dropKind } from "./pickups";
@@ -16,6 +17,7 @@ import {
     BLASTER,
     BOSS,
     CARAPACE,
+    DISK_LAUNCHER,
     FLAK_CANNON,
     GLOB,
     HATCHER,
@@ -28,6 +30,7 @@ import {
     PICKUP,
     PRESS,
     PULSE_LASER,
+    RANK,
     RAPID,
     RIPPLE_GUN,
     ROCKET,
@@ -39,7 +42,7 @@ import {
     WAVE,
 } from "./tuning";
 import type { Bolt, Cue, Enemy, EnemyKind, PickupKind, WeaponKind, World } from "./types";
-import { BOLTS, boltOf, cooldownOf, FIRE_CUES, GUNS, TOP_TIER } from "./weapons";
+import { BOLTS, boltOf, cooldownOf, FIRE_CUES, GUNS, modeOf, TOP_TIER } from "./weapons";
 import {
     heroRight,
     isRunning,
@@ -72,8 +75,14 @@ function boltAt(x: number, y: number, vx = 0): Bolt {
     return boltOf("bolt", { x, y }, vx, 0);
 }
 
-function enemyAt(kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
-    return enemyFrom({ at: 0, kind, rank, x, y, path: "straight", phase: 0 }, seeded(3));
+/**
+ * One of `kind` of `rank` at (`x`, `y`), given `world`'s next id as the game gives one, its draws
+ * from a generator of its own so the world's runs on as it would.
+ */
+function enemyAt(world: World, kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
+    world.enlisted += 1;
+    const spawn = { at: 0, kind, rank, x, y, path: "straight" as const, phase: 0 };
+    return enemyFrom(spawn, seeded(3), world.enlisted);
 }
 
 function held(keys: Partial<Input>): Input {
@@ -209,7 +218,9 @@ describe("world", () => {
         const world = playing();
         bystander(world);
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("skitter", x + 60, y + HERO.muzzleY - SKITTER.height / 2, 1));
+        world.enemies.push(
+            enemyAt(world, "skitter", x + 60, y + HERO.muzzleY - SKITTER.height / 2, 1),
+        );
         world.bolts.push(boltAt(x + 60, y + HERO.muzzleY));
         step(world, noInput(), DT);
         expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toHaveLength(1);
@@ -226,7 +237,7 @@ describe("world", () => {
             const world = playing();
             bystander(world);
             const { x, y } = world.hero;
-            world.enemies.push(enemyAt(kind, x, y));
+            world.enemies.push(enemyAt(world, kind, x, y));
             step(world, noInput(), DT);
             expect(world.hero.pips, kind).toBe(HERO.pips - 1);
             const kept = world.enemies.some((enemy) => enemy.kind === kind);
@@ -237,7 +248,7 @@ describe("world", () => {
     it("bursts a killed hatcher into mites", () => {
         const world = playing();
         bystander(world);
-        const hatcher = enemyAt("hatcher", 200, 80);
+        const hatcher = enemyAt(world, "hatcher", 200, 80);
         hatcher.hp = 1;
         world.enemies.push(hatcher);
         world.bolts.push(boltAt(202, 85));
@@ -250,7 +261,9 @@ describe("world", () => {
         const world = playing();
         bystander(world);
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("skitter", x + 40, y + HERO.muzzleY - SKITTER.height / 2));
+        world.enemies.push(
+            enemyAt(world, "skitter", x + 40, y + HERO.muzzleY - SKITTER.height / 2),
+        );
         run(world, held({ fire: true }), 30);
         expect(world.enemies.filter((enemy) => enemy.kind === "skitter")).toEqual([]);
         expect(world.score).toBe(SKITTER.points);
@@ -262,7 +275,7 @@ describe("world", () => {
         bystander(world);
         world.hero.tier = 3;
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("carapace", x, y));
+        world.enemies.push(enemyAt(world, "carapace", x, y));
         step(world, noInput(), DT);
         expect(world.hero.pips).toBe(HERO.pips - 1);
         expect(world.hero.tier).toBe(2);
@@ -305,7 +318,7 @@ describe("world", () => {
         press(world, "shield");
         expect(world.hero.shield).toBeGreaterThan(0);
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("carapace", x, y));
+        world.enemies.push(enemyAt(world, "carapace", x, y));
         world.globs.push({ x: x + 4, y: y + 4, vx: 0, vy: 0 });
         run(world, noInput(), 5);
         expect([world.hero.pips, world.hero.tier]).toEqual([HERO.pips, 3]);
@@ -320,7 +333,10 @@ describe("world", () => {
         expect(standing(world)).toEqual([BARRIER.hits, HERO.pips, 3]);
         // Struck three times in one frame, the barrier takes one hit, then the hero blinks.
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("carapace", x, y), enemyAt("carapace", x + 2, y + 2));
+        world.enemies.push(
+            enemyAt(world, "carapace", x, y),
+            enemyAt(world, "carapace", x + 2, y + 2),
+        );
         world.husks.push({ size: "small", x, y });
         step(world, noInput(), DT);
         expect(standing(world)).toEqual([BARRIER.hits - 1, HERO.pips, 3]);
@@ -363,7 +379,7 @@ describe("world", () => {
         take(world, "shield");
         press(world, "shield");
         const { x, y } = world.hero;
-        world.enemies.push(enemyAt("carapace", x, y));
+        world.enemies.push(enemyAt(world, "carapace", x, y));
         spit(world);
         run(world, noInput(), 5);
         expect(standing(world)).toEqual([BARRIER.hits, HERO.pips, 3]);
@@ -414,7 +430,10 @@ describe("world", () => {
         step(world, noInput(), DT);
         expect(world.hero.special?.kind).toBe("beam");
         const line = world.hero.y + HERO.muzzleY - SKITTER.height / 2;
-        world.enemies.push(enemyAt("skitter", 120, line), enemyAt("skitter", 260, line));
+        world.enemies.push(
+            enemyAt(world, "skitter", 120, line),
+            enemyAt(world, "skitter", 260, line),
+        );
         world.husks.push({ size: "large", x: 200, y: line - 4 });
         const box = beamBox(world.hero, world.husks);
         expect(box.x + box.width).toBe(200);
@@ -469,7 +488,10 @@ describe("world", () => {
         run(world, held({ secondary: true }), 30);
         expect(world.rockets).toEqual([]);
         expect(world.hero.special?.left).toBe(2);
-        world.enemies.push(enemyAt("carapace", 200, 20), enemyAt("carapace", 214, 20));
+        world.enemies.push(
+            enemyAt(world, "carapace", 200, 20),
+            enemyAt(world, "carapace", 214, 20),
+        );
         run(world, held({ fire: true }), 30);
         expect(world.rockets).toEqual([]);
         expect(world.hero.special?.left).toBe(2);
@@ -521,7 +543,7 @@ describe("world", () => {
         world.mists.push(mist);
         world.hero.x = 110;
         world.hero.y = 50;
-        world.enemies.push(enemyAt("carapace", 150, 60));
+        world.enemies.push(enemyAt(world, "carapace", 150, 60));
         world.bolts.push(boltAt(120, 66, 300));
         step(world, noInput(), DT);
         expect(world.hero.pips).toBe(HERO.pips);
@@ -584,7 +606,7 @@ describe("world", () => {
     it("does not change while paused, and resumes only by the player", () => {
         const world = playing();
         run(world, held({ fire: true }), 3);
-        world.enemies.push(enemyAt("spitter", 200, 60));
+        world.enemies.push(enemyAt(world, "spitter", 200, 60));
         press(world, "halt");
         expect(world.paused).toBe(true);
         const before = structuredClone(world);
@@ -1094,7 +1116,7 @@ describe("the world's cues", () => {
         bystander(world);
         expect(heard(world, held({ fire: true }))).toEqual(["fire"]);
         world.bolts = [];
-        const tough = enemyAt("carapace", 200, 80);
+        const tough = enemyAt(world, "carapace", 200, 80);
         world.enemies.push(tough);
         boltOn(world, tough);
         expect(heard(world)).toEqual(["hit"]);
@@ -1107,7 +1129,7 @@ describe("the world's cues", () => {
             hatcher: "crunch",
         };
         for (const [kind, cue] of Object.entries(kills)) {
-            const enemy = enemyAt(kind as EnemyKind, 200, 120);
+            const enemy = enemyAt(world, kind as EnemyKind, 200, 120);
             enemy.hp = 1;
             world.enemies.push(enemy);
             boltOn(world, enemy);
@@ -1166,7 +1188,7 @@ describe("the world's cues", () => {
         const world = playing();
         bystander(world);
         world.hero.special = { kind: "rockets", left: 1, cooldown: 0, firing: false };
-        world.enemies.push(enemyAt("carapace", 200, 20));
+        world.enemies.push(enemyAt(world, "carapace", 200, 20));
         expect(heard(world, held({ secondary: true }))).toContain("rocket");
         const cues: Cue[] = [];
         for (let index = 0; index < 120 && !cues.includes("blast"); index += 1) {
@@ -1191,7 +1213,7 @@ describe("the world's cues", () => {
     it("warns once as a stinger lines up for its dart", () => {
         const world = playing();
         bystander(world);
-        const stinger = enemyAt("stinger", 200, 80);
+        const stinger = enemyAt(world, "stinger", 200, 80);
         stinger.x = stinger.hoverX;
         stinger.timer = STINGER.tell + DT / 2;
         world.enemies.push(stinger);
@@ -1220,6 +1242,8 @@ describe("the world's cues", () => {
         boss.timer = 1e6;
         boltOn(world, boss);
         expect(heard(world)).toEqual(["thud"]);
+        // She drops nothing for a hero holding her gun, so her fall is heard alone.
+        world.hero.arsenal.push("diskLauncher");
         boss.hp = 1;
         boltOn(world, boss);
         expect(heard(world)).toEqual(["thud", "fall", "sector"]);
@@ -1228,6 +1252,7 @@ describe("the world's cues", () => {
     it("plays the victory after the last level's boss", () => {
         const world = playing();
         world.level = LEVEL.victoryAfter;
+        world.hero.arsenal.push("diskLauncher");
         const boss = bossIn(world);
         boss.hp = 1;
         world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
@@ -1270,7 +1295,7 @@ function muzzle(world: World) {
 /** A carapace standing on the muzzle's line, its left edge `dx` ahead of the muzzle. */
 function onLine(world: World, dx: number): Enemy {
     const { x, y } = muzzle(world);
-    const enemy = enemyAt("carapace", x + dx, y - CARAPACE.height / 2);
+    const enemy = enemyAt(world, "carapace", x + dx, y - CARAPACE.height / 2);
     world.enemies.push(enemy);
     return enemy;
 }
@@ -1361,8 +1386,10 @@ function drops(world: World, kept: World["pickups"], count: number): PickupKind[
     });
 }
 
-/** The guns that drop. */
-const DROPPED: readonly PickupKind[] = GUNS.filter((gun) => gun !== "blaster");
+/** The guns that drop from kills and cleared waves: all but the blaster and the boss's own. */
+const DROPPED: readonly PickupKind[] = GUNS.filter(
+    (gun) => gun !== "blaster" && gun !== "diskLauncher",
+);
 
 /** A run from `seed` holding every gun, fired throughout, switching to the next now and then. */
 function playGuns(seed: number): World {
@@ -1372,6 +1399,9 @@ function playGuns(seed: number): World {
     for (let index = 0; index < 3000; index += 1) {
         if (index % 150 === 0) {
             press(world, "next");
+        }
+        if (index % 150 === 75) {
+            press(world, "mode");
         }
         const up = Math.floor(index / 90) % 2 === 0;
         step(world, held({ fire: true, up, down: !up }), DT);
@@ -1464,6 +1494,7 @@ describe("guns firing", () => {
             flakCannon: "lob",
             rippleGun: "ripple",
             arcCaster: "zap",
+            diskLauncher: "disk",
         };
         for (const gun of GUNS) {
             const world = holding(gun);
@@ -1590,7 +1621,7 @@ describe("holding guns", () => {
         expect([world.hero.weapon, takeCues(world)]).toEqual(["slugGun", ["switch"]]);
         press(world, "previous");
         press(world, "previous");
-        expect(world.hero.weapon).toBe("arcCaster");
+        expect(world.hero.weapon).toBe("diskLauncher");
     });
 
     it("plays the same run from the same seed, switching guns", () => {
@@ -1612,14 +1643,24 @@ describe("gun drops", () => {
     it("drops guns from level 2, about one drop in six, among those not held or on screen", () => {
         const world = playing(9);
         world.level = ARMS.from;
-        const dropped = drops(world, [], 6000).filter((kind) => DROPPED.includes(kind));
+        const kinds = drops(world, [], 6000);
+        const dropped = kinds.filter((kind) => DROPPED.includes(kind));
         expect(dropped.length / 6000).toBeGreaterThan(ARMS.share * 0.8);
         expect(dropped.length / 6000).toBeLessThan(ARMS.share * 1.2);
         expect(new Set(dropped)).toEqual(new Set(DROPPED));
+        expect(kinds).not.toContain("diskLauncher");
         world.hero.arsenal = ["blaster", "slugGun", "pulseLaser"];
         const onScreen = [{ kind: "flakCannon" as const, x: 200, y: 40 }];
         const left = drops(world, onScreen, 3000).filter((kind) => DROPPED.includes(kind));
         expect(new Set(left)).toEqual(new Set(["rippleGun", "arcCaster"]));
+    });
+
+    it("never drops the disk launcher, drawing nothing for it with every other gun held", () => {
+        const world = playing(9);
+        world.level = ARMS.from + 1;
+        world.hero.arsenal = GUNS.filter((gun) => gun !== "diskLauncher");
+        const same = seeded(world.rng.state);
+        expect(drops(world, [], 500)).toEqual(Array.from({ length: 500 }, () => dropKind(same)));
     });
 
     it("drops no gun with every gun held, and draws nothing for one", () => {
@@ -1660,7 +1701,7 @@ describe("each gun's shots", () => {
         const near = onLine(world, 60);
         const far = onLine(world, 120);
         const hidden = onLine(world, 230);
-        const aside = enemyAt("carapace", muzzle(world).x + 60, muzzle(world).y + 30);
+        const aside = enemyAt(world, "carapace", muzzle(world).x + 60, muzzle(world).y + 30);
         world.enemies.push(aside);
         world.husks.push({ size: "large", x: muzzle(world).x + 180, y: muzzle(world).y - 8 });
         world.globs.push({ x: muzzle(world).x + 90, y: muzzle(world).y - 1, vx: 0, vy: 0 });
@@ -1775,7 +1816,7 @@ describe("each gun's shots", () => {
     it("arcs to the nearest ahead within reach, leaps on within its leap, over husks", () => {
         const world = holding("arcCaster");
         const { x, y } = muzzle(world);
-        const behind = enemyAt("carapace", world.hero.x - 30, y - CARAPACE.height / 2);
+        const behind = enemyAt(world, "carapace", world.hero.x - 30, y - CARAPACE.height / 2);
         world.enemies.push(behind);
         const beyond = onLine(world, ARC_CASTER.reach + 10);
         expect(shoot(world)).toEqual([]);
@@ -1862,5 +1903,584 @@ describe("guns on the boss and on husks", () => {
         expect(world.bolts).toEqual([]);
         expect(sparks).toBeGreaterThan(0);
         expect(furthest).toBeLessThanOrEqual(x + 30 + HUSK.small.width);
+    });
+});
+
+describe("numbering the swarm", () => {
+    /** The swarm's ids, in the order it stands in. */
+    function idsOf(world: World): number[] {
+        return world.enemies.map((enemy) => enemy.id);
+    }
+
+    /** `count` ids on from `after`: one more than it, two more, and so on. */
+    function idsAfter(after: number, count: number): number[] {
+        return Array.from({ length: count }, (_, index) => after + 1 + index);
+    }
+
+    /** Steps `world` with no keys held until `done`, for at most a minute of play. */
+    function stepUntil(world: World, done: () => boolean): void {
+        for (let frame = 0; frame < 60 * 60 && !done(); frame += 1) {
+            step(world, noInput(), DT);
+        }
+        expect(done()).toBe(true);
+    }
+
+    it("numbers a wave's swarm from 1 as it enters, and counts all it sent", () => {
+        const world = newWorld(1, 0);
+        press(world, "confirm");
+        world.banner = 0;
+        step(world, noInput(), DT);
+        world.hero.shield = 1e6;
+        const sent = world.queue.length;
+        expect([sent > 1, world.enlisted]).toEqual([true, 0]);
+        stepUntil(world, () => world.enemies.length > 0);
+        expect(idsOf(world)).toEqual(idsAfter(0, world.enemies.length));
+        expect(world.enlisted).toBe(world.enemies.length);
+        stepUntil(world, () => world.queue.length === 0);
+        expect(world.enlisted).toBe(sent);
+        // Some may have left by the left edge or rammed the hero: those left stand in order.
+        const ids = idsOf(world);
+        expect(ids).toEqual([...new Set(ids)].sort((a, b) => a - b));
+        expect(Math.max(...ids)).toBeLessThanOrEqual(world.enlisted);
+    });
+
+    it("numbers on what a hatcher hatches and what a kill leaves", () => {
+        const world = playing();
+        bystander(world);
+        const hatcher = enemyAt(world, "hatcher", 200, 80);
+        hatcher.timer = 0;
+        world.enemies.push(hatcher);
+        step(world, noInput(), DT);
+        const hatched = idsAfter(1, HATCHER.hatch);
+        expect(idsOf(world)).toEqual([1, ...hatched]);
+        expect(world.enlisted).toBe(1 + HATCHER.hatch);
+        strike(world, hatcher, hatcher.hp);
+        expect(idsOf(world)).toEqual([...hatched, ...idsAfter(1 + HATCHER.hatch, HATCHER.burst)]);
+        expect(world.enlisted).toBe(1 + HATCHER.hatch + HATCHER.burst);
+    });
+
+    it("numbers on the brood the boss sends", () => {
+        const world = playing();
+        const boss = bossIn(world);
+        world.enemies.push(enemyAt(world, "carapace", 200, 60));
+        boss.attack = 1;
+        boss.timer = 0;
+        step(world, noInput(), DT);
+        expect(idsOf(world)).toEqual([1, ...idsAfter(1, BOSS.brood)]);
+        expect(world.enlisted).toBe(1 + BOSS.brood);
+    });
+
+    it("never strikes a target twice with an arc, the boss among them", () => {
+        const { world, boss } = facingBoss("arcCaster");
+        world.hero.tier = TOP_TIER;
+        boss.timer = 1e6;
+        const middle = boss.y + BOSS.height / 2;
+        const x = boss.x - CARAPACE.width - 4;
+        const front = enemyAt(world, "carapace", x, middle - CARAPACE.height / 2);
+        const above = enemyAt(world, "carapace", x, front.y - CARAPACE.height - 4);
+        world.enemies.push(front, above);
+        expect(shoot(world)).toContain("zap");
+        const full = hpOf("carapace", 0);
+        expect([front.hp, above.hp, boss.hp]).toEqual([full - 1, full - 1, boss.maxHp - 1]);
+        // The top tier leaps six times, but there are three to strike: each once, then no more.
+        expect(world.traces[0]?.points).toHaveLength(4);
+    });
+});
+
+/** A world holding every gun, the disk launcher in hand at `tier`, in `mode`. */
+function launching(mode: "bounce" | "pierce", tier = 1): World {
+    const world = holding("diskLauncher", tier);
+    world.hero.modes = { diskLauncher: mode };
+    return world;
+}
+
+/** One of `kind` of `rank` with its middle at (`x`, `y`), in the swarm. */
+function centredAt(world: World, kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
+    const size = sizeOf(kind);
+    const enemy = enemyAt(world, kind, x - size.width / 2, y - size.height / 2, rank);
+    world.enemies.push(enemy);
+    return enemy;
+}
+
+/**
+ * Steps `world` with nothing held until no disk is left, at most ten seconds, doing `between`
+ * after each step; returns the cues heard.
+ */
+function untilGone(world: World, between: () => void = () => undefined): Cue[] {
+    const cues: Cue[] = [];
+    for (let frame = 0; frame < 600 && world.disks.length > 0; frame += 1) {
+        step(world, noInput(), DT);
+        cues.push(...takeCues(world));
+        between();
+    }
+    expect(world.disks).toEqual([]);
+    return cues;
+}
+
+/** How many of `cues` are `cue`. */
+function count(cues: readonly Cue[], cue: Cue): number {
+    return cues.filter((one) => one === cue).length;
+}
+
+/**
+ * A world from `seed` that beat the Brood Mother, after `before` set it up, a disk in flight as
+ * she fell; where she fell, and how many disk launchers she dropped.
+ */
+function beaten(seed: number, before: (world: World) => void = () => undefined) {
+    const world = playing(seed);
+    const boss = bossIn(world);
+    before(world);
+    const launchers = () => world.pickups.filter((one) => one.kind === "diskLauncher").length;
+    const had = launchers();
+    world.disks.push(launchDisk(world.hero));
+    boss.hp = 1;
+    world.bolts.push(boltAt(boss.x + 10, boss.y + 10));
+    step(world, noInput(), DT);
+    // Where she fell: she is gone from the world, but keeps her last place.
+    const middle = { x: boss.x + BOSS.width / 2, y: boss.y + BOSS.height / 2 };
+    return { world, middle, dropped: launchers() - had };
+}
+
+describe("the disk launcher firing and bouncing", () => {
+    it("fires one disk a shot from the muzzle's line, at its tier's pace, with its whirr and no bolt", () => {
+        for (const tier of [1, 2, 3, 4]) {
+            const world = launching("bounce", tier);
+            const cues = shoot(world);
+            const { cooldown, bounces } = DISK_LAUNCHER.tiers[tier - 1] ?? DISK_LAUNCHER.tiers[0];
+            expect([cues, world.bolts, world.hero.cooldown], String(tier)).toEqual([
+                ["disk"],
+                [],
+                cooldown,
+            ]);
+            expect(world.disks).toEqual([
+                {
+                    mode: "bounce",
+                    x: muzzle(world).x + DISK_LAUNCHER.bounce.speed * DT,
+                    y: muzzle(world).y - DISK_LAUNCHER.height / 2,
+                    vx: DISK_LAUNCHER.bounce.speed,
+                    vy: 0,
+                    hits: 1 + bounces,
+                    struck: [],
+                    target: null,
+                },
+            ]);
+            expect(shoot(world)).toEqual([]);
+            expect(world.disks).toHaveLength(1);
+        }
+        const piercing = launching("pierce");
+        shoot(piercing);
+        expect(piercing.disks).toEqual([
+            {
+                mode: "pierce",
+                x: muzzle(piercing).x + DISK_LAUNCHER.pierce.speed * DT,
+                y: muzzle(piercing).y - DISK_LAUNCHER.height / 2,
+                vx: DISK_LAUNCHER.pierce.speed,
+                vy: 0,
+                contacts: [],
+            },
+        ]);
+    });
+
+    it("bounces on through its tier's bounces, each strike at full damage, never one twice", () => {
+        const full = hpOf("carapace", 0);
+        for (const tier of [1, 2, 3, 4]) {
+            const world = launching("bounce", tier);
+            const { x, y } = muzzle(world);
+            // Fifteen, more than the top tier strikes, every one within reach of every other.
+            const grid = [0, 1, 2, 3, 4].flatMap((column) =>
+                [-20, 0, 20].map((dy) =>
+                    centredAt(world, "carapace", x + 48 + column * 24, y + dy),
+                ),
+            );
+            shoot(world);
+            const cues = untilGone(world);
+            const { bounces } = DISK_LAUNCHER.tiers[tier - 1] ?? DISK_LAUNCHER.tiers[0];
+            const struck = grid.filter((enemy) => enemy.hp === full - DISK_LAUNCHER.bounce.damage);
+            const spared = grid.filter((enemy) => enemy.hp === full);
+            expect([struck.length, spared.length], String(tier)).toEqual([
+                1 + bounces,
+                grid.length - 1 - bounces,
+            ]);
+            expect(count(cues, "ricochet"), String(tier)).toBe(bounces);
+        }
+    });
+
+    it("strikes what it bounces to as hard as the first, killing what that kills", () => {
+        const world = launching("bounce");
+        const { x, y } = muzzle(world);
+        const first = centredAt(world, "carapace", x + 48, y);
+        const next = centredAt(world, "mite", x + 48, y + 40);
+        const last = centredAt(world, "carapace", x + 48, y + 80, 1);
+        shoot(world);
+        untilGone(world);
+        expect(world.enemies).not.toContain(next);
+        expect([first.hp, last.hp]).toEqual([
+            hpOf("carapace", 0) - DISK_LAUNCHER.bounce.damage,
+            hpOf("carapace", 1) - DISK_LAUNCHER.bounce.damage,
+        ]);
+    });
+
+    it("flies on past what is beyond its reach, keeping its bounces, to strike the next it touches", () => {
+        const world = launching("bounce");
+        world.hero.y = HUD.height;
+        const { x, y } = muzzle(world);
+        const first = centredAt(world, "carapace", x + 48, y);
+        // On its way on, past its reach of the first; and one below, out of reach of either.
+        const ahead = centredAt(world, "carapace", x + 48 + DISK_LAUNCHER.bounce.reach + 60, y);
+        const below = centredAt(world, "carapace", x + 48, y + DISK_LAUNCHER.bounce.reach + 40);
+        shoot(world);
+        const { cues } = stepUntil(world, noInput(), () => first.hp < hpOf("carapace", 0));
+        step(world, noInput(), DT);
+        expect(world.disks[0]).toMatchObject({
+            target: null,
+            vx: DISK_LAUNCHER.bounce.speed,
+            vy: 0,
+            hits: 5,
+        });
+        cues.push(...untilGone(world));
+        const full = hpOf("carapace", 0);
+        expect([first.hp, ahead.hp, below.hp]).toEqual([
+            full - DISK_LAUNCHER.bounce.damage,
+            full - DISK_LAUNCHER.bounce.damage,
+            full,
+        ]);
+        // A ricochet off each, neither its last, and it left the screen with bounces to spare.
+        expect(count(cues, "ricochet")).toBe(2);
+    });
+
+    it("steers for the nearest in reach of what it struck, and for another when that one is gone", () => {
+        const world = launching("bounce");
+        const { x, y } = muzzle(world);
+        const first = centredAt(world, "carapace", x + 48, y);
+        const above = centredAt(world, "carapace", x + 80, y - 30);
+        const below = centredAt(world, "carapace", x + 80, y + 45);
+        shoot(world);
+        stepUntil(world, noInput(), () => first.hp < hpOf("carapace", 0));
+        expect(world.disks[0]?.mode === "bounce" && world.disks[0].target).toBe(above.id);
+        step(world, noInput(), DT);
+        expect(world.disks[0]?.vy).toBeLessThan(0);
+        world.enemies = world.enemies.filter((enemy) => enemy !== above);
+        step(world, noInput(), DT);
+        expect(world.disks[0]?.mode === "bounce" && world.disks[0].target).toBe(below.id);
+        expect(world.disks[0]?.vy).toBeGreaterThan(0);
+        stepUntil(world, noInput(), () => below.hp < hpOf("carapace", 0));
+        expect([above.hp, below.hp]).toEqual([
+            hpOf("carapace", 0),
+            hpOf("carapace", 0) - DISK_LAUNCHER.bounce.damage,
+        ]);
+    });
+
+    it("steers for none it has struck, should a disk hold one as its target", () => {
+        const world = launching("bounce");
+        const { x, y } = muzzle(world);
+        const struck = centredAt(world, "carapace", x + 60, y);
+        const other = centredAt(world, "carapace", x + 100, y + 30);
+        const speed = DISK_LAUNCHER.bounce.speed;
+        const disk = { x: x + 20, y: y - 3, vx: speed, vy: 0, hits: 3, struck: [struck.id] };
+        world.disks.push({ mode: "bounce", ...disk, target: struck.id });
+        step(world, noInput(), DT);
+        expect(world.disks[0]).toMatchObject({ target: other.id, struck: [struck.id] });
+        expect(world.disks[0]?.vy).toBeGreaterThan(0);
+        // With no other in reach, it lets its target go and flies on as it was going.
+        world.enemies = world.enemies.filter((enemy) => enemy !== other);
+        world.disks = [{ mode: "bounce", ...disk, target: struck.id }];
+        step(world, noInput(), DT);
+        expect(world.disks[0]).toMatchObject({ target: null, vx: speed, vy: 0 });
+        expect(struck.hp).toBe(hpOf("carapace", 0));
+    });
+
+    it("bounces on to the mites a hatcher it kills leaves, each new to it, numbered on", () => {
+        const world = launching("bounce");
+        const { x, y } = muzzle(world);
+        const hatcher = centredAt(world, "hatcher", x + 120, y);
+        hatcher.hp = 1;
+        hatcher.timer = 1e6;
+        const before = world.enlisted;
+        shoot(world);
+        const { cues } = stepUntil(world, noInput(), () => !world.enemies.includes(hatcher));
+        const brood = world.enemies.filter((enemy) => enemy.id > before);
+        expect(brood.map((mite) => [mite.kind, mite.id])).toEqual(
+            Array.from({ length: HATCHER.burst }, (_, index) => ["mite", before + 1 + index]),
+        );
+        const disk = world.disks[0];
+        expect(
+            disk?.mode === "bounce" && [disk.struck, brood.some((one) => one.id === disk.target)],
+        ).toEqual([[hatcher.id], true]);
+        cues.push(...untilGone(world));
+        // The hatcher and every mite it left, one strike each, the disk's last hit to spare.
+        expect(world.enemies.filter((enemy) => brood.includes(enemy))).toEqual([]);
+        expect(count(cues, "ricochet")).toBe(1 + HATCHER.burst);
+    });
+
+    it("strikes the boss once in a bounce, and leaves her for the next", () => {
+        const { world, boss } = facingBoss("diskLauncher");
+        boss.timer = 1e6;
+        const bob = boss.bob;
+        const middle = boss.y + BOSS.height / 2;
+        const guard = centredAt(world, "carapace", boss.x - 30, middle - 50);
+        shoot(world);
+        untilGone(world, () => {
+            boss.bob = bob;
+        });
+        expect([boss.hp, guard.hp]).toEqual([
+            boss.maxHp - DISK_LAUNCHER.bounce.damage,
+            hpOf("carapace", 0) - DISK_LAUNCHER.bounce.damage,
+        ]);
+    });
+});
+
+describe("the disk launcher piercing", () => {
+    it("pierces a line, striking each in it once at full damage, and flies on", () => {
+        const world = launching("pierce");
+        const { x, y } = muzzle(world);
+        // Of the second rank, so the pierce's damage leaves each standing.
+        const line = [48, 78, 108, 138].map((dx) => centredAt(world, "carapace", x + dx, y, 1));
+        const cues = shoot(world);
+        let furthest = 0;
+        cues.push(
+            ...untilGone(world, () => {
+                furthest = Math.max(furthest, ...world.disks.map((disk) => disk.x));
+            }),
+        );
+        const full = hpOf("carapace", 1);
+        expect(line.map((enemy) => enemy.hp)).toEqual(
+            line.map(() => full - DISK_LAUNCHER.pierce.damage),
+        );
+        expect(count(cues, "hit")).toBe(line.length);
+        expect(furthest).toBeGreaterThan(SCREEN.width - DISK_LAUNCHER.width);
+    });
+
+    it("pierces the boss on contact, then again every tick while it touches her", () => {
+        const { world, boss } = facingBoss("diskLauncher");
+        world.hero.modes = { diskLauncher: "pierce" };
+        boss.timer = 1e6;
+        const bob = boss.bob;
+        shoot(world);
+        const strikes: number[] = [];
+        let frame = 0;
+        let hp = boss.hp;
+        untilGone(world, () => {
+            // Held where she was, so the disk crosses her whole width.
+            boss.bob = bob;
+            frame += 1;
+            if (boss.hp < hp) {
+                strikes.push(frame);
+                hp = boss.hp;
+            }
+        });
+        // Through her 48 px at its speed: on contact, and twice more a tick apart.
+        const tick = Math.round(DISK_LAUNCHER.pierce.tick / DT);
+        expect(strikes.slice(1).map((at, index) => at - (strikes[index] ?? 0))).toEqual([
+            tick,
+            tick,
+        ]);
+        expect(boss.hp).toBe(boss.maxHp - 3 * DISK_LAUNCHER.pierce.damage);
+    });
+
+    it("strikes again at once what it touches anew, after it was let go", () => {
+        const world = launching("pierce");
+        const { x, y } = muzzle(world);
+        world.disks.push({ mode: "pierce", x: x + 60, y: y - 3, vx: 140, vy: 0, contacts: [] });
+        // Of the top rank, so it stands three strikes.
+        const target = centredAt(world, "carapace", 0, 0, RANK.top);
+        const full = target.hp;
+        /** Sets the carapace on the disk's way this step, or well clear of it. */
+        const place = (on: boolean) => {
+            const disk = world.disks[0];
+            target.x = on ? (disk?.x ?? 0) : SCREEN.width - CARAPACE.width;
+            target.baseY = (disk?.y ?? 0) - 4;
+            target.age = 0;
+            target.phase = 0;
+        };
+        const damage = DISK_LAUNCHER.pierce.damage;
+        place(true);
+        step(world, noInput(), DT);
+        expect([
+            target.hp,
+            world.disks[0]?.mode === "pierce" && world.disks[0].contacts.length,
+        ]).toEqual([full - damage, 1]);
+        place(false);
+        step(world, noInput(), DT);
+        expect([target.hp, world.disks[0]?.mode === "pierce" && world.disks[0].contacts]).toEqual([
+            full - damage,
+            [],
+        ]);
+        // Two steps after the first strike, far under a tick: new to it, so struck at once.
+        place(true);
+        step(world, noInput(), DT);
+        expect(target.hp).toBe(full - 2 * damage);
+    });
+
+    it("ends on a husk in a spark, in either mode, sparing what is behind it", () => {
+        for (const mode of ["bounce", "pierce"] as const) {
+            const world = launching(mode);
+            const { x, y } = muzzle(world);
+            world.husks.push({ size: "large", x: x + 40, y: y - 8 });
+            const behind = onLine(world, 90);
+            shoot(world);
+            let sparks = 0;
+            untilGone(world, () => {
+                sparks += world.bursts.filter(
+                    (one) => one.kind === "spark" && one.age <= DT,
+                ).length;
+            });
+            expect([sparks, behind.hp], mode).toEqual([1, hpOf("carapace", 0)]);
+        }
+    });
+});
+
+describe("the disk launcher's modes", () => {
+    it("switches the disk launcher's mode with F, keeping it through Q and E, never firing sooner", () => {
+        const world = holding("blaster");
+        takeCues(world);
+        press(world, "mode");
+        expect([world.hero.modes, world.hero.named, takeCues(world)]).toEqual([{}, 0, []]);
+        press(world, "previous");
+        expect([world.hero.weapon, modeOf(world.hero), hudMiddle(world)]).toEqual([
+            "diskLauncher",
+            "bounce",
+            TEXT.bounce,
+        ]);
+        shoot(world);
+        world.hero.named = 0;
+        const cooldown = world.hero.cooldown;
+        takeCues(world);
+        press(world, "mode");
+        expect([modeOf(world.hero), world.hero.modes, takeCues(world)]).toEqual([
+            "pierce",
+            { diskLauncher: "pierce" },
+            ["switch"],
+        ]);
+        expect([world.hero.named, world.hero.cooldown, hudMiddle(world)]).toEqual([
+            ARMS.nameTime,
+            cooldown,
+            TEXT.pierce,
+        ]);
+        expect(shoot(world)).toEqual([]);
+        press(world, "mode");
+        expect(modeOf(world.hero)).toBe("bounce");
+        press(world, "mode");
+        press(world, "next");
+        expect([world.hero.weapon, modeOf(world.hero)]).toEqual(["blaster", null]);
+        press(world, "previous");
+        expect(modeOf(world.hero)).toBe("pierce");
+        press(world, "pause");
+        takeCues(world);
+        press(world, "mode");
+        expect([modeOf(world.hero), world.paused, takeCues(world)]).toEqual(["pierce", true, []]);
+    });
+
+    it("switches the mode in a level's banner, and never on the title", () => {
+        const title = newWorld(1, 0);
+        title.hero.arsenal = [...GUNS];
+        title.hero.weapon = "diskLauncher";
+        press(title, "mode");
+        expect([modeOf(title.hero), takeCues(title)]).toEqual(["bounce", []]);
+        press(title, "confirm");
+        expect(title.phase).toBe("banner");
+        title.hero.arsenal = [...GUNS];
+        title.hero.weapon = "diskLauncher";
+        takeCues(title);
+        press(title, "mode");
+        expect([modeOf(title.hero), takeCues(title)]).toEqual(["pierce", ["switch"]]);
+    });
+});
+
+describe("the disk launcher dropping", () => {
+    it("drops from a beaten Brood Mother about one time in two, at her middle, to drift on", () => {
+        const runs = Array.from({ length: 200 }, (_, seed) => beaten(seed + 1));
+        const dropping = runs.filter((one) => one.dropped === 1);
+        expect(dropping.length).toBeGreaterThan(80);
+        expect(dropping.length).toBeLessThan(120);
+        expect(runs.every((one) => one.dropped <= 1)).toBe(true);
+        const { world, middle } = dropping[0] ?? beaten(1);
+        expect([world.phase, world.disks, world.boss]).toEqual(["banner", [], null]);
+        const launcher = world.pickups.find((one) => one.kind === "diskLauncher");
+        expect(launcher).toEqual({
+            kind: "diskLauncher",
+            x: middle.x - PICKUP.width / 2,
+            y: middle.y - PICKUP.height / 2,
+        });
+        expect(world.cues).toContain("drop");
+        const at = launcher?.x ?? 0;
+        step(world, noInput(), DT);
+        expect(launcher?.x).toBeLessThan(at);
+        world.hero.x = launcher?.x ?? 0;
+        world.hero.y = launcher?.y ?? 0;
+        takeCues(world);
+        step(world, noInput(), DT);
+        expect([world.hero.weapon, world.hero.arsenal.includes("diskLauncher")]).toEqual([
+            "diskLauncher",
+            true,
+        ]);
+        expect(takeCues(world)).toContain("power");
+    });
+
+    it("fells the boss it strikes down in that step, in either mode, scoring her and clearing it", () => {
+        for (const mode of ["bounce", "pierce"] as const) {
+            const { world, boss } = facingBoss("diskLauncher");
+            world.hero.modes = { diskLauncher: mode };
+            boss.timer = 1e6;
+            boss.hp = 1;
+            const bob = boss.bob;
+            const score = world.score;
+            shoot(world);
+            const { cues } = stepUntil(
+                world,
+                noInput(),
+                () => world.boss === null || world.boss.hp <= 0,
+                () => {
+                    boss.bob = bob;
+                },
+            );
+            // Struck and fallen in one step: never left standing at no health.
+            expect([world.boss, world.disks, world.bolts], mode).toEqual([null, [], []]);
+            expect(cues, mode).toEqual(expect.arrayContaining(["thud", "fall", "sector"]));
+            expect([world.score - score, world.level, world.phase], mode).toEqual([
+                BOSS.pointsPerLevel,
+                2,
+                "banner",
+            ]);
+        }
+    });
+
+    it("keeps one dropped by the last level's boss through the victory screen, to drift on after", () => {
+        const won = Array.from({ length: 40 }, (_, seed) =>
+            beaten(seed + 1, (world) => {
+                world.level = LEVEL.victoryAfter;
+            }),
+        ).find((one) => one.dropped === 1);
+        if (!won) {
+            throw new Error("no seed dropped one");
+        }
+        const { world } = won;
+        const launcher = world.pickups.find((one) => one.kind === "diskLauncher");
+        const at = launcher?.x;
+        expect([world.phase, world.disks, at]).toEqual(["victory", [], expect.any(Number)]);
+        run(world, noInput(), 60);
+        expect(launcher?.x).toBe(at);
+        press(world, "confirm");
+        expect([world.phase, world.level, world.pickups]).toEqual([
+            "banner",
+            LEVEL.victoryAfter + 1,
+            expect.arrayContaining([launcher]),
+        ]);
+        step(world, noInput(), DT);
+        expect(launcher?.x).toBeLessThan(at ?? 0);
+    });
+
+    it("never drops while the hero holds it or one drifts on screen, drawing nothing for it", () => {
+        for (let seed = 1; seed <= 40; seed += 1) {
+            const free = beaten(seed);
+            const held = beaten(seed, (world) => {
+                world.hero.arsenal.push("diskLauncher");
+            });
+            const shown = beaten(seed, (world) => {
+                world.pickups.push({ kind: "diskLauncher", x: 200, y: 40 });
+            });
+            expect([held.dropped, shown.dropped], String(seed)).toEqual([0, 0]);
+            expect(shown.world.rng).toEqual(held.world.rng);
+            expect(free.world.rng).not.toEqual(held.world.rng);
+        }
     });
 });

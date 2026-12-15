@@ -1,6 +1,6 @@
 /**
- * The hero's guns: their order, the arsenal held, each gun's tiers and pace, and the bolts of a
- * volley.
+ * The hero's guns: their order, the arsenal held, each gun's tiers, pace and modes, and the bolts
+ * of a volley.
  *
  * The hero holds an arsenal of guns and fires one at a time (`hero.weapon`): the blaster every run
  * starts with, and the guns found on the way, which drop as power-ups from level 2 (`gunDrop` in
@@ -8,6 +8,12 @@
  * after the one in hand, in the order of `GUNS` (`switchGun`); a gun newly taken up is armed at once
  * (`arm`). Either names the gun in the HUD for a moment (`ARMS.nameTime`). A switch leaves the time
  * to the next shot as it was, so switching away and back never fires sooner.
+ *
+ * A gun may have modes (`MODES`), as the disk launcher has two, bounce and pierce: F switches the
+ * held gun to its next mode, round them (`switchMode`), and names it as a switch of guns does,
+ * leaving the time to the next shot as it was too. A gun of one mode ignores F. Each gun keeps the
+ * mode chosen for it (`hero.modes`) while the hero holds another; one never switched is in its
+ * first (`modeOf`).
  *
  * Every gun reads the hero's one tier, 1 to 4, through four tiers of its own (`tuning.ts`): a
  * weapon power-up raises it for all of them, and a tier a hit costs (`hurt` in `combat.ts`) is lost
@@ -17,9 +23,9 @@
  *
  * The blaster, the slug gun, the flak cannon and the ripple gun fire bolts that fly (`volley`, and
  * `bolts.ts` as they fly and strike); the pulse laser and the arc caster strike at once
- * (`zaps.ts`). This file reads only the tuning and the types, so what holds the guns
- * (`pickups.ts`, `draw.ts`) takes it without reaching what the guns strike: firing them is the
- * world's (`fireGun` in `world.ts`).
+ * (`zaps.ts`); the disk launcher fires a disk of its mode (`disks.ts`). This file reads only the
+ * tuning and the types, so what holds the guns (`pickups.ts`, `draw.ts`) takes it without reaching
+ * what the guns strike: firing them is the world's (`fireGun` in `world.ts`).
  */
 
 import {
@@ -27,6 +33,7 @@ import {
     ARMS,
     BLASTER,
     BOLT,
+    DISK_LAUNCHER,
     FAR,
     FLAK_CANNON,
     HERO,
@@ -38,7 +45,7 @@ import {
     type Tier,
     type Tiers,
 } from "./tuning";
-import type { Bolt, BoltKind, Cue, Hero, Place, WeaponKind } from "./types";
+import type { Bolt, BoltKind, Cue, GunMode, Hero, Place, WeaponKind } from "./types";
 
 /** The guns, in the order Q and E go through them and the arsenal is kept in. */
 export const GUNS: readonly WeaponKind[] = [
@@ -48,6 +55,7 @@ export const GUNS: readonly WeaponKind[] = [
     "flakCannon",
     "rippleGun",
     "arcCaster",
+    "diskLauncher",
 ];
 
 /** The highest tier, every gun's. */
@@ -61,6 +69,12 @@ export const FIRE_CUES: Readonly<Record<WeaponKind, Cue>> = {
     flakCannon: "lob",
     rippleGun: "ripple",
     arcCaster: "zap",
+    diskLauncher: "disk",
+};
+
+/** The modes of each gun that has more than one, in the order F goes through them. */
+export const MODES: Partial<Readonly<Record<WeaponKind, readonly GunMode[]>>> = {
+    diskLauncher: ["bounce", "pierce"],
 };
 
 /** What a bolt of each kind is: its size, the damage it deals and how far it flies. */
@@ -116,6 +130,7 @@ const PACES: Readonly<Record<WeaponKind, Tiers<{ readonly cooldown: number }>>> 
     flakCannon: FLAK_CANNON.tiers,
     rippleGun: RIPPLE_GUN.tiers,
     arcCaster: ARC_CASTER.tiers,
+    diskLauncher: DISK_LAUNCHER.tiers,
 };
 
 /** Tier `tier` of a gun's `tiers`, from 1; out of range reads as the nearest tier. */
@@ -140,11 +155,12 @@ export function boltOf(kind: BoltKind, place: Place, vx: number, vy: number, pha
     return { kind, x: place.x, y: place.y, vx, vy, damage, range, phase };
 }
 
-/** The bolts of one volley of the held gun; none for a gun that strikes at once. */
+/** The bolts of one volley of the held gun; none for a gun that strikes at once, or a disk's. */
 export function volley(hero: Hero): Bolt[] {
     switch (hero.weapon) {
         case "pulseLaser":
         case "arcCaster":
+        case "diskLauncher":
             return [];
         case "rippleGun":
             return ripples(hero);
@@ -207,5 +223,29 @@ export function switchGun(hero: Hero, by: 1 | -1): boolean {
     }
     const at = held.indexOf(hero.weapon);
     arm(hero, held[(at + by + held.length) % held.length] ?? hero.weapon);
+    return true;
+}
+
+/** The held gun's mode: the one chosen for it, else its first; null for a gun of one mode. */
+export function modeOf(hero: Hero): GunMode | null {
+    const modes = MODES[hero.weapon];
+    if (!modes) {
+        return null;
+    }
+    return hero.modes[hero.weapon] ?? modes[0] ?? null;
+}
+
+/**
+ * Switches the held gun to its next mode, round them, and names it, leaving the time to the next
+ * shot as it was; whether it switched, which it does not for a gun of fewer than two modes.
+ */
+export function switchMode(hero: Hero): boolean {
+    const modes = MODES[hero.weapon] ?? [];
+    const mode = modeOf(hero);
+    if (!mode || modes.length < 2) {
+        return false;
+    }
+    hero.modes[hero.weapon] = modes[(modes.indexOf(mode) + 1) % modes.length] ?? mode;
+    hero.named = ARMS.nameTime;
     return true;
 }

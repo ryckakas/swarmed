@@ -2,24 +2,28 @@
  * A run of the game as pure data, and the rules that move it on.
  *
  * `step(world, input, dt)` moves a world on by `dt` with the keys held; `press(world, action)`
- * takes a key pressed once (start, restart, pause, resume, switching guns, raising a shield, using
- * a medkit). Neither touches the DOM, the clock or `Math.random`: the world carries its own seeded
- * generator, so the same seed and the same keys give the same run, and Vitest plays the rules
- * through.
+ * takes a key pressed once (start, restart, pause, resume, switching guns or a gun's mode, raising
+ * a shield, using a medkit). Neither touches the DOM, the clock or `Math.random`: the world
+ * carries its own seeded generator, so the same seed and the same keys give the same run, and
+ * Vitest plays the rules through.
  *
  * A run: the title, then a level's banner ("Sector N"), then four waves and the boss. A wave is
  * cleared when all it sent are dead or gone, and the next starts; the boss beaten, the next
  * level's banner shows and the hero's pips are filled again, its guns, barrier, rapid fire and
- * stock kept as they are. After level 3's boss a victory screen; Enter carries on into bigger
- * levels. No pips left is game over ("You've got swarmed"), and a new run starts with the blaster
- * alone, no barrier, no rapid fire and nothing kept.
+ * stock kept as they are. A beaten boss may drop the disk launcher where she fell (`bossDrop` in
+ * `pickups.ts`), and it drifts on through the banner as any power-up does. After level 3's boss a
+ * victory screen; Enter carries on into bigger levels. No pips left is game over ("You've got
+ * swarmed"), and a new run starts with the blaster alone, no barrier, no rapid fire and nothing
+ * kept.
  *
  * The hero flies across the whole screen and fires the gun it holds while fire is held (`fireGun`):
- * a volley of bolts (`weapons.ts`, then `bolts.ts` as they fly), or a pulse or an arc that strikes
- * at once (`zaps.ts`). Q and E switch guns in a banner or in play (`switchGun` in `weapons.ts`),
- * never while paused, and do nothing with one gun held. What hurts and what kills is in
- * `combat.ts`, the super weapons in `supers.ts`, and the husks and the press that stand in the way
- * and the mists that hide the swarm in `hazards.ts`.
+ * a volley of bolts (`weapons.ts`, then `bolts.ts` as they fly), a disk of the disk launcher's
+ * mode (`disks.ts`), or a pulse or an arc that strikes at once (`zaps.ts`). Q and E switch guns in
+ * a banner or in play (`switchGun` in `weapons.ts`), never while paused, and do nothing with one
+ * gun held. F switches the held gun's mode the same way (`switchMode`), and does nothing, making
+ * no sound, for a gun of one mode. What hurts and what kills is in `combat.ts`, the super weapons
+ * in `supers.ts`, and the husks and the press that stand in the way and the mists that hide the
+ * swarm in `hazards.ts`.
  *
  * The hero keeps some power-ups for the player to use when they choose (`pickups.ts`): medkits and
  * spare shields, up to three of each, and one super weapon. K or X, held, fires the super weapon
@@ -45,8 +49,21 @@
 
 import { hitBoss, hitSwarm, moveBolts } from "./bolts";
 import { moveBoss, newBoss } from "./boss";
-import { burst, clamp, cue, dropAt, hurt, inPlay, middleOf, overlaps, score } from "./combat";
-import { enemyFrom, escaped, moveEnemy, rams, sizeOf, telling } from "./enemies";
+import {
+    burst,
+    clamp,
+    cue,
+    dropAt,
+    enlist,
+    hurt,
+    inPlay,
+    middleOf,
+    overlaps,
+    placeDrop,
+    score,
+} from "./combat";
+import { hitDisks, launchDisk, moveDisks } from "./disks";
+import { escaped, moveEnemy, rams, sizeOf, telling } from "./enemies";
 import {
     blockShots,
     huskAt,
@@ -57,13 +74,21 @@ import {
     pressEdge,
 } from "./hazards";
 import type { Action, Input } from "./input";
-import { applyPickup, clearDrops, isGun, isSuper, raiseShield, spendMedkit } from "./pickups";
+import {
+    applyPickup,
+    bossDrop,
+    clearDrops,
+    isGun,
+    isSuper,
+    raiseShield,
+    spendMedkit,
+} from "./pickups";
 import { seeded } from "./rng";
 import { burstRockets, fireSpecial, moveRockets } from "./supers";
 import { BOSS, GLOB, HERO, HUD, LEVEL, PICKUP, SCREEN } from "./tuning";
 import type { Cue, Deeds, Hero, World } from "./types";
 import { type Entry, huskLine, levelPlan, mistLine, spawnQueue } from "./waves";
-import { cooldownOf, FIRE_CUES, switchGun, volley } from "./weapons";
+import { cooldownOf, FIRE_CUES, switchGun, switchMode, volley } from "./weapons";
 import { ageTraces, arc, pulse } from "./zaps";
 
 export type { World } from "./types";
@@ -139,6 +164,8 @@ export function press(world: World, action: Action): void {
         halt(world);
     } else if (by !== undefined) {
         switchTo(world, by);
+    } else if (action === "mode") {
+        switchModeOf(world);
     } else if (spend) {
         spendStock(world, spend);
     } else if (action === "confirm") {
@@ -186,6 +213,13 @@ function switchTo(world: World, by: 1 | -1): void {
     }
 }
 
+/** Switches the held gun's mode, in a banner or in play, with a switch's sound when it did. */
+function switchModeOf(world: World): void {
+    if (isRunning(world) && switchMode(world.hero)) {
+        cue(world, "switch");
+    }
+}
+
 /** Spends from the stock in a banner or in play, with its sound when it did anything. */
 function spendStock(world: World, { spend, sound }: Spend): void {
     if (isRunning(world) && spend(world.hero)) {
@@ -228,6 +262,7 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
             pips: HERO.pips,
             weapon: "blaster",
             arsenal: ["blaster"],
+            modes: {},
             named: 0,
             tier: 1,
             cooldown: 0,
@@ -242,9 +277,11 @@ function freshRun(): Omit<World, "phase" | "best" | "rng" | "cues"> {
             spareShields: 0,
         },
         bolts: [],
+        disks: [],
         rockets: [],
         globs: [],
         enemies: [],
+        enlisted: 0,
         queue: [],
         boss: null,
         press: null,
@@ -283,6 +320,7 @@ function stepBanner(world: World, input: Input, dt: number): void {
     world.time += dt;
     moveHero(world, input, dt);
     moveShots(world, dt);
+    moveDisks(world, dt);
     moveRockets(world, dt);
     movePickups(world, dt);
     takePickups(world);
@@ -317,6 +355,7 @@ function stepPlay(world: World, input: Input, dt: number): void {
     moveHero(world, input, dt);
     release(world);
     moveShots(world, dt);
+    moveDisks(world, dt);
     moveRockets(world, dt);
     moveSwarm(world, dt);
     moveTheBoss(world, dt);
@@ -328,6 +367,7 @@ function stepPlay(world: World, input: Input, dt: number): void {
     burstRockets(world);
     hitSwarm(world);
     hitBoss(world);
+    hitDisks(world, dt);
     checkBoss(world);
     hitHero(world);
     takePickups(world);
@@ -369,8 +409,8 @@ function fire(world: World, input: Input): void {
 }
 
 /**
- * Fires the held gun once: a volley of bolts, or a pulse or an arc that strikes at once. Whether it
- * fired: the arc caster does not with nothing in its reach.
+ * Fires the held gun once: a volley of bolts, a disk, or a pulse or an arc that strikes at once.
+ * Whether it fired: the arc caster does not with nothing in its reach.
  */
 function fireGun(world: World): boolean {
     switch (world.hero.weapon) {
@@ -379,6 +419,9 @@ function fireGun(world: World): boolean {
             return true;
         case "arcCaster":
             return arc(world);
+        case "diskLauncher":
+            world.disks.push(launchDisk(world.hero));
+            return true;
         default:
             world.bolts.push(...volley(world.hero));
             return true;
@@ -396,7 +439,7 @@ function release(world: World): void {
         return;
     }
     world.queue = world.queue.filter((spawn) => spawn.at > world.waveTime);
-    world.enemies.push(...due.map((spawn) => enemyFrom(spawn, world.rng)));
+    enlist(world, due);
 }
 
 function moveShots(world: World, dt: number): void {
@@ -442,7 +485,7 @@ function moveTheBoss(world: World, dt: number): void {
 /** Adds what the swarm or the boss sent out to the world, and its sound: acid spat, mites hatched. */
 function sendOut(world: World, deeds: Deeds): void {
     world.globs.push(...deeds.globs);
-    world.enemies.push(...deeds.brood.map((spawn) => enemyFrom(spawn, world.rng)));
+    enlist(world, deeds.brood);
     if (deeds.globs.length > 0) {
         cue(world, "spit");
     }
@@ -465,14 +508,23 @@ function checkBoss(world: World): void {
     }
 }
 
+/**
+ * The boss beaten: she scores, bursts and falls, and may drop the disk launcher where she fell,
+ * left to drift through the banner as power-ups do; the field is cleared of all else.
+ */
 function bossDown(world: World): void {
     const boss = world.boss;
     if (!boss) {
         return;
     }
+    const middle = middleOf(boss, BOSS);
     score(world, BOSS.pointsPerLevel * world.level);
-    burst(world, middleOf(boss, BOSS), "boss");
+    burst(world, middle, "boss");
     cue(world, "fall");
+    const gun = bossDrop(world);
+    if (gun) {
+        placeDrop(world, gun, middle);
+    }
     for (const enemy of world.enemies) {
         burst(world, enemy, "swarm");
     }
@@ -481,6 +533,7 @@ function bossDown(world: World): void {
     world.enemies = [];
     world.globs = [];
     world.bolts = [];
+    world.disks = [];
     world.rockets = [];
     world.husks = [];
     world.mists = [];

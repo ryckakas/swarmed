@@ -93,8 +93,11 @@ export const LAYOUT = {
     arcJitter: 3,
 } as const;
 
-/** How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs. */
-export const ANIMATION = { blink: 10, flicker: 20, legs: 8 } as const;
+/**
+ * How fast things flicker: the hero's blink when struck, the jet flame, the skitters' legs, and a
+ * disk's two frames as it spins.
+ */
+export const ANIMATION = { blink: 10, flicker: 20, legs: 8, spin: 12 } as const;
 
 /**
  * The hero: size, speed (times `boost` under a speed power-up), health pips and how long a hit
@@ -152,6 +155,12 @@ export interface RippleTier {
 export interface ArcTier {
     readonly cooldown: number;
     readonly leaps: number;
+}
+
+/** The disk launcher's tier: the time between disks and how often a bounce disk bounces on. */
+export interface DiskTier {
+    readonly cooldown: number;
+    readonly bounces: number;
 }
 
 /** A gun's four tiers, 1 to 4. Every gun reads the hero's one tier through its own. */
@@ -330,9 +339,42 @@ export const ARC_CASTER = {
 } as const;
 
 /**
+ * The disk launcher, the one gun only a beaten Brood Mother drops: at `drop`, while the hero does
+ * not hold it and none drifts on screen, and never from a kill or a cleared wave. It fires one disk
+ * of `width`×`height` from the muzzle, in one of two modes, F switching between them.
+ *
+ * - `bounce`: a disk flying at `speed` strikes the first it touches for `damage`, then bounces on
+ *   to the nearest it has not struck within `reach` of the one struck, and again, its tier's
+ *   `bounces` times in all. With none in reach it flies on, keeping its bounces, and strikes the
+ *   next new one it touches.
+ * - `pierce`: a slower disk flies straight through everything in its line, striking each it
+ *   touches for `damage`, more than a bounce's, at once and again every `tick` while it still
+ *   touches, so what it stays in longest takes the most. At this `speed` and `tick` only the
+ *   Brood Mother is struck more than once: the swarm comes on toward the disk, so even a carapace
+ *   or a hatcher holds it under a tick (`disks.ts`). A slower disk or a shorter tick would strike
+ *   them twice.
+ *
+ * Every strike of either is at full damage, never less.
+ */
+export const DISK_LAUNCHER = {
+    width: 6,
+    height: 6,
+    drop: 0.5,
+    bounce: { damage: 5, speed: 280, reach: 110 },
+    pierce: { damage: 7, speed: 140, tick: 0.15 },
+    tiers: [
+        { cooldown: 0.9, bounces: 5 },
+        { cooldown: 0.9, bounces: 7 },
+        { cooldown: 0.8, bounces: 9 },
+        { cooldown: 0.7, bounces: 11 },
+    ],
+} as const;
+
+/**
  * The guns besides the blaster, which drop as power-ups: from level `from`, while a gun is left
- * that is neither held nor drifting on screen, a drop is a gun at `share`, about one a level. A gun
- * taken up, or switched to, is named in the HUD for `nameTime` seconds.
+ * that is neither held nor drifting on screen, a drop is a gun at `share`, about one a level; the
+ * disk launcher is not one of them (`DISK_LAUNCHER.drop`). A gun taken up, or switched to, or a
+ * gun's mode switched to, is named in the HUD for `nameTime` seconds.
  */
 export const ARMS = { from: 2, share: 1 / 6, nameTime: 1.5 } as const;
 

@@ -14,8 +14,11 @@
  * itself. Each rank is baked once, as a sheet of its own.
  *
  * The trooper is drawn once for each gun it may hold, the rest of it the same (`armed`), so the
- * gun in its hands shows which it holds. Each gun has its power-up's picture, named as the gun, and
- * each kind of bolt its own sprite, named as the kind.
+ * gun in its hands shows which it holds; the disk launcher once for each of its modes, with that
+ * mode's disk loaded, amber to bounce and sky blue to pierce. Each gun has its power-up's picture,
+ * named as the gun, and each kind of bolt its own sprite, named as the kind. A disk in flight has
+ * two of its mode's, drawn in turn so it spins: a round amber disk, turning its glints, to bounce,
+ * and a sky blue star of four blades, turning between a cross and a saltire, to pierce.
  *
  * All the art is original: a trooper with a jet pack, and a swarm in the app's brood words.
  */
@@ -116,6 +119,15 @@ const HERO_RIPPLE_GUN = armed(["ggkkkk.", "gkGGGGk", "kskkkk.", "gkGGGGk", "ggkk
 /** The arc caster: a rod tipped with a violet orb. */
 const HERO_ARC_CASTER = armed(["ggk.kk.", "gkkkllk", "ksskwlk", "gkkkllk", "ggk.kk."]);
 
+/**
+ * The disk launcher, loaded to bounce: a short grey launcher, an amber disk standing taller than
+ * its barrel at the front, a white hub in its middle.
+ */
+const HERO_DISK_BOUNCE = armed(["ggk.kak", "gkkkaAa", "ksssawa", "gkkkAAa", "ggk.kak"]);
+
+/** The disk launcher, loaded to pierce: the same, its disk sky blue. */
+const HERO_DISK_PIERCE = armed(["ggk.kbk", "gkkkbFb", "ksssbwb", "gkkkFFb", "ggk.kbk"]);
+
 const SKITTER_A: Sprite = [
     "...kkk..",
     "..kmmmk.",
@@ -208,6 +220,18 @@ const SHARD: Sprite = ["wy", "yo"];
 const RIPPLE: Sprite = ["GGw.", "GGww", "GGw."];
 
 const ROCKET: Sprite = [".gggr.", "ogggrr", ".gggr."];
+
+/** A bounce disk: round and amber, a white hub, its glints on one diagonal. */
+const DISK_BOUNCE_A: Sprite = [".yaaA.", "yaaaAA", "aawwaa", "aawwaa", "AAaaay", ".Aaay."];
+
+/** A bounce disk a quarter turned: its glints on the other diagonal. */
+const DISK_BOUNCE_B: Sprite = [".Aaay.", "AAaaay", "aawwaa", "aawwaa", "yaaaAA", ".yaaA."];
+
+/** A pierce disk: four sky blue blades about a white hub, as a cross, their tips cyan. */
+const DISK_PIERCE_A: Sprite = ["..tb..", "..bb..", "tbwwbb", "bbwwbt", "..bb..", "..bt.."];
+
+/** A pierce disk an eighth turned: its blades as a saltire. */
+const DISK_PIERCE_B: Sprite = ["tb..bt", "bb..bb", "..ww..", "..ww..", "bb..bb", "tb..bt"];
 
 const HEAL: Sprite = [
     ".kkkkkk.",
@@ -337,6 +361,18 @@ const ARC_CASTER: Sprite = [
     ".kkkkkk.",
 ];
 
+/** The disk launcher: a disk, half amber and half sky blue for its two modes, a white hub. */
+const DISK_LAUNCHER: Sprite = [
+    ".kkkkkk.",
+    "kfaabbfk",
+    "kaaabbbk",
+    "kaawwbbk",
+    "kAawwbFk",
+    "kAAabFFk",
+    "kfAAFFfk",
+    ".kkkkkk.",
+];
+
 const BEAM: Sprite = [
     ".kkkkkk.",
     "kssssssk",
@@ -384,6 +420,8 @@ export const SPRITES = {
     heroFlakCannon: HERO_FLAK_CANNON,
     heroRippleGun: HERO_RIPPLE_GUN,
     heroArcCaster: HERO_ARC_CASTER,
+    heroDiskBounce: HERO_DISK_BOUNCE,
+    heroDiskPierce: HERO_DISK_PIERCE,
     miteA: MITE_A,
     miteB: MITE_B,
     skitterA: SKITTER_A,
@@ -404,6 +442,10 @@ export const SPRITES = {
     shard: SHARD,
     ripple: RIPPLE,
     rocket: ROCKET,
+    diskBounceA: DISK_BOUNCE_A,
+    diskBounceB: DISK_BOUNCE_B,
+    diskPierceA: DISK_PIERCE_A,
+    diskPierceB: DISK_PIERCE_B,
     heal: HEAL,
     weapon: WEAPON,
     shield: SHIELD,
@@ -415,6 +457,7 @@ export const SPRITES = {
     flakCannon: FLAK_CANNON,
     rippleGun: RIPPLE_GUN,
     arcCaster: ARC_CASTER,
+    diskLauncher: DISK_LAUNCHER,
     beam: BEAM,
     rockets: ROCKETS,
     pip: PIP,

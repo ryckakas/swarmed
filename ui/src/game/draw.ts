@@ -24,17 +24,22 @@
  * hero after a hit, and a hit on the barrier bursts blue from the plate where a hit on the hero
  * bursts red from the hero.
  *
- * Each gun has a colour of its own (`GUN_COLOURS`): the weapon tier's bars in the HUD take the held
- * gun's, and for a moment after a switch or a new gun (`hero.named`) the HUD's middle names the gun
- * in it, in place of the sector and wave or the boss's name. The trooper is drawn holding the gun it
- * holds, each bolt as its kind, a pulse's line as cyan with a white core that thins as it fades,
- * and an arc as violet lightning, jagged afresh as time goes on (from a hash of the world's time,
- * since drawing draws nothing from the generator).
+ * Each gun has a colour of its own (`GUN_COLOURS`), and a gun with modes one for each mode, amber
+ * for the disk launcher's bounce and sky blue for its pierce: the held gun is drawn, coloured and
+ * named as its mode when it has one, as the gun itself when not (`lookOf`). The weapon tier's bars
+ * in the HUD take the held gun's colour, and for a moment after a switch, a new gun or a new mode
+ * (`hero.named`) the HUD's middle names it, BOUNCE DISK or PIERCE DISK for the disk launcher, in
+ * place of the sector and wave or the boss's name. The trooper is drawn holding the gun it holds,
+ * the disk launcher with its mode's disk loaded, each bolt as its kind, each disk in its mode's
+ * colours, spinning on two frames by the world's time, a pulse's line as cyan with a white core
+ * that thins as it fades, and an arc as violet lightning, jagged afresh as time goes on (from a
+ * hash of the world's time, since drawing draws nothing from the generator).
  *
  * The paused screen lists every key, as the title does, from the one list of them (`keyLines`), so
  * a player who opens a saved run, or starts again after the end, still finds them: fire and
- * secondary fire share a line, as do the shield and the medkit, and pausing and restarting. The
- * last line says whether the sound is on, and that M turns it off and on.
+ * secondary fire share a line, as do the shield and the medkit, switching guns and a gun's mode,
+ * and pausing and restarting. The last line says whether the sound is on, and that M turns it off
+ * and on.
  *
  * While R asks whether to restart (`restartAsked`), its question takes the place of the paused or
  * victory screen: are you sure, as the run so far will be lost, and the keys that answer it.
@@ -65,8 +70,20 @@ import {
     STOCK_ROW,
     WAVE,
 } from "./tuning";
-import type { Burst, BurstKind, Enemy, Hero, Husk, Place, Trace, WeaponKind, World } from "./types";
-import { TOP_TIER } from "./weapons";
+import type {
+    Burst,
+    BurstKind,
+    Disk,
+    Enemy,
+    GunMode,
+    Hero,
+    Husk,
+    Place,
+    Trace,
+    WeaponKind,
+    World,
+} from "./types";
+import { modeOf, TOP_TIER } from "./weapons";
 
 const COLOUR = {
     night: "#06070f",
@@ -91,25 +108,50 @@ const COLOUR = {
     pressEdge: "#2c3352",
 } as const;
 
-/** Each gun's colour: its tier's bars in the HUD, and its name there. */
-const GUN_COLOURS: Readonly<Record<WeaponKind, string>> = {
+/**
+ * What the held gun is drawn, coloured and named as: a gun with modes as its mode, every other gun
+ * as itself.
+ */
+type Look = Exclude<WeaponKind, "diskLauncher"> | GunMode;
+
+/** Each gun's colour, and each mode's: its tier's bars in the HUD, and its name there. */
+const GUN_COLOURS: Readonly<Record<Look, string>> = {
     blaster: COLOUR.accent,
     slugGun: PALETTE.C ?? COLOUR.accent,
     pulseLaser: PALETTE.t ?? COLOUR.accent,
     flakCannon: PALETTE.r ?? COLOUR.accent,
     rippleGun: PALETTE.G ?? COLOUR.accent,
     arcCaster: PALETTE.l ?? COLOUR.accent,
+    bounce: PALETTE.a ?? COLOUR.accent,
+    pierce: PALETTE.b ?? COLOUR.accent,
 };
 
-/** The trooper holding each gun. */
-const HEROES: Readonly<Record<WeaponKind, SpriteName>> = {
+/** The trooper holding each gun, and the disk launcher loaded for each mode. */
+const HEROES: Readonly<Record<Look, SpriteName>> = {
     blaster: "hero",
     slugGun: "heroSlugGun",
     pulseLaser: "heroPulseLaser",
     flakCannon: "heroFlakCannon",
     rippleGun: "heroRippleGun",
     arcCaster: "heroArcCaster",
+    bounce: "heroDiskBounce",
+    pierce: "heroDiskPierce",
 };
+
+/** The two frames of each mode's disk in flight, drawn in turn so it spins. */
+const DISK_FRAMES: Readonly<Record<GunMode, readonly [SpriteName, SpriteName]>> = {
+    bounce: ["diskBounceA", "diskBounceB"],
+    pierce: ["diskPierceA", "diskPierceB"],
+};
+
+/**
+ * What the gun `hero` holds is drawn as: its mode, for the disk launcher (its first, bounce, until
+ * F is pressed), else the gun.
+ */
+function lookOf(hero: Hero): Look {
+    const weapon = hero.weapon;
+    return weapon === "diskLauncher" ? (modeOf(hero) ?? "bounce") : weapon;
+}
 
 /** How much of a trace's life it shows at its brightest and widest, before it thins. */
 const TRACE_BRIGHT = 0.5;
@@ -222,9 +264,18 @@ function drawShots(context: CanvasRenderingContext2D, world: World, art: Art): v
     for (const bolt of world.bolts) {
         blit(context, art.plain[bolt.kind], bolt.x, bolt.y);
     }
+    for (const disk of world.disks) {
+        blit(context, art.plain[diskSprite(disk, world.time)], disk.x, disk.y);
+    }
     for (const rocket of world.rockets) {
         blit(context, art.plain.rocket, rocket.x, rocket.y);
     }
+}
+
+/** The frame a disk shows now: its mode's two, in turn by the world's time, so it spins. */
+function diskSprite(disk: Disk, time: number): SpriteName {
+    const [first, second] = DISK_FRAMES[disk.mode];
+    return Math.floor(time * ANIMATION.spin) % 2 === 0 ? first : second;
 }
 
 function huskSprite(husk: Husk): SpriteName {
@@ -420,7 +471,7 @@ export function drawHero(context: CanvasRenderingContext2D, hero: Hero, time: nu
         drawTrail(context, hero, time);
     }
     drawFlame(context, hero.x, hero.y, time);
-    blit(context, art.plain[HEROES[hero.weapon]], hero.x, hero.y);
+    blit(context, art.plain[HEROES[lookOf(hero)]], hero.x, hero.y);
     if (hero.flash > 0) {
         drawMuzzle(context, hero.x, hero.y);
     }
@@ -534,12 +585,12 @@ function drawHud(context: CanvasRenderingContext2D, world: World, art: Art): voi
         const image = pip < world.hero.pips ? art.plain.pip : art.plain.pipEmpty;
         blit(context, image, HUD.pipsX + pip * HUD.pipGap, top);
     }
-    drawTier(context, world.hero.tier, GUN_COLOURS[world.hero.weapon]);
+    drawTier(context, world.hero.tier, GUN_COLOURS[lookOf(world.hero)]);
     if (world.hero.barrier > 0) {
         drawBarrierBar(context, art.plain.barrier, world.hero.barrier);
     }
     const naming = world.hero.named > 0;
-    const middleColour = naming ? GUN_COLOURS[world.hero.weapon] : COLOUR.muted;
+    const middleColour = naming ? GUN_COLOURS[lookOf(world.hero)] : COLOUR.muted;
     write(context, hudMiddle(world), SCREEN.width / 2, top, middleColour, "centre");
     if (world.hero.shield > 0) {
         drawTimer(context, art.plain.shield, HUD.shieldX, world.hero.shield / PICKUP.shield);
@@ -644,12 +695,12 @@ function drawTier(context: CanvasRenderingContext2D, tier: number, colour: strin
 }
 
 /**
- * What the HUD's middle says: for a moment after a switch or a new gun, the gun's name; else the
- * boss's name, or the sector and wave.
+ * What the HUD's middle says: for a moment after a switch, a new gun or a new mode, the gun's name,
+ * or its mode's for a gun with modes; else the boss's name, or the sector and wave.
  */
 export function hudMiddle(world: World): string {
     if (world.hero.named > 0) {
-        return TEXT[world.hero.weapon];
+        return TEXT[lookOf(world.hero)];
     }
     if (world.boss) {
         return TEXT.boss;
@@ -754,15 +805,15 @@ function drawTally(context: CanvasRenderingContext2D, world: World, next: string
 
 /**
  * The lines of keys the title and the paused screen list, in this order: fire and secondary fire
- * share a line, as do the shield and the medkit, and pausing and restarting. The sound's is last:
- * whether it is on, and that M turns it off and on.
+ * share a line, as do the shield and the medkit, switching guns and a gun's mode, and pausing and
+ * restarting. The sound's is last: whether it is on, and that M turns it off and on.
  */
 export function keyLines(sound: boolean): readonly string[] {
     return [
         TEXT.move,
         `${TEXT.fire}  ${TEXT.secondary}`,
         `${TEXT.shield}  ${TEXT.medkit}`,
-        TEXT.switch,
+        `${TEXT.switch}  ${TEXT.mode}`,
         `${TEXT.pause}  ${TEXT.restart}`,
         sound ? TEXT.soundOn : TEXT.soundOff,
     ];

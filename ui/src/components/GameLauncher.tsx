@@ -199,7 +199,7 @@ function Panel({ game, asked, mascot, onFold }: PanelProps) {
                     width={SCREEN_SIZE.width}
                     height={SCREEN_SIZE.height}
                     tabIndex={0}
-                    aria-label="Swarmed: arrows or WASD move, Space fires, K fires the super weapon, L raises a shield, H uses a medkit, Q and E switch guns, P pauses, R restarts, M turns the sound off and on"
+                    aria-label="Swarmed: arrows or WASD move, Space fires, K fires the super weapon, L raises a shield, H uses a medkit, Q and E switch guns, F switches a gun's mode, P pauses, R restarts, M turns the sound off and on"
                     style={{ width: SCREEN_SIZE.width * scale }}
                 />
             </div>

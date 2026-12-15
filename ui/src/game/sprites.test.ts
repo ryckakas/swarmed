@@ -17,6 +17,7 @@ import {
     BOLT,
     BOSS,
     CARAPACE,
+    DISK_LAUNCHER,
     FLAK_CANNON,
     GLOB,
     HATCHER,
@@ -65,6 +66,8 @@ describe("sprites", () => {
             heroFlakCannon: HERO,
             heroRippleGun: HERO,
             heroArcCaster: HERO,
+            heroDiskBounce: HERO,
+            heroDiskPierce: HERO,
             miteA: MITE,
             miteB: MITE,
             skitterA: SKITTER,
@@ -85,6 +88,10 @@ describe("sprites", () => {
             shard: FLAK_CANNON.shard,
             ripple: RIPPLE_GUN,
             rocket: ROCKET,
+            diskBounceA: DISK_LAUNCHER,
+            diskBounceB: DISK_LAUNCHER,
+            diskPierceA: DISK_LAUNCHER,
+            diskPierceB: DISK_LAUNCHER,
             heal: PICKUP,
             weapon: PICKUP,
             shield: PICKUP,
@@ -96,6 +103,7 @@ describe("sprites", () => {
             flakCannon: PICKUP,
             rippleGun: PICKUP,
             arcCaster: PICKUP,
+            diskLauncher: PICKUP,
             beam: PICKUP,
             rockets: PICKUP,
         } as const;
@@ -128,6 +136,8 @@ describe("the trooper's guns", () => {
             SPRITES.heroFlakCannon,
             SPRITES.heroRippleGun,
             SPRITES.heroArcCaster,
+            SPRITES.heroDiskBounce,
+            SPRITES.heroDiskPierce,
         ];
         for (const [at, sprite] of armed.entries()) {
             const changed = changedFromHero(sprite);
@@ -221,7 +231,7 @@ describe("layout", () => {
             TEXT.move,
             `${TEXT.fire}  ${TEXT.secondary}`,
             `${TEXT.shield}  ${TEXT.medkit}`,
-            TEXT.switch,
+            `${TEXT.switch}  ${TEXT.mode}`,
             `${TEXT.pause}  ${TEXT.restart}`,
             TEXT.soundOn,
         ]);
@@ -263,6 +273,8 @@ describe("layout", () => {
             TEXT.flakCannon,
             TEXT.rippleGun,
             TEXT.arcCaster,
+            TEXT.bounce,
+            TEXT.pierce,
         ];
         for (const middle of [`${TEXT.sector} 99 ${TEXT.wave} 4/4`, TEXT.boss, ...guns]) {
             const left = Math.round(SCREEN.width / 2 - textWidth(middle, 1) / 2);

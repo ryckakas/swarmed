@@ -93,10 +93,11 @@ export function hpOf(kind: EnemyKind, rank: number): number {
     return hp + Math.round(hp * RANK.hpGrowth * rank);
 }
 
-/** An enemy entering from `spawn`. */
-export function enemyFrom(spawn: Spawn, rng: Rng): Enemy {
+/** An enemy entering from `spawn`, numbered `id` in its run (`enlist` in `combat.ts` gives it). */
+export function enemyFrom(spawn: Spawn, rng: Rng, id: number): Enemy {
     const draw = random(rng);
     return {
+        id,
         kind: spawn.kind,
         rank: spawn.rank,
         x: spawn.x,

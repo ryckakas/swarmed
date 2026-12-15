@@ -34,7 +34,16 @@ describe("the game's sounds", () => {
         for (const cue of ["sector", "over", "victory", "pickup", "power", "pause", "resume"]) {
             expect(SOUNDS[cue as keyof typeof SOUNDS].vary, cue).toBe(0);
         }
-        for (const cue of ["fire", "hit", "pop", "thud", "spit", "blast"] as const) {
+        for (const cue of [
+            "fire",
+            "hit",
+            "pop",
+            "thud",
+            "spit",
+            "blast",
+            "disk",
+            "ricochet",
+        ] as const) {
             expect(SOUNDS[cue].gap, cue).toBeGreaterThan(0);
         }
         for (const { vary, gap } of Object.values(SOUNDS)) {

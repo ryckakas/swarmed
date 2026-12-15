@@ -1,8 +1,9 @@
 /**
  * Every word the game's screens write, in one place, so a test can hold them to the font.
  *
- * Numbers are written with digits and `/`; everything else is here. The guns' names are keyed by
- * their kind, so `TEXT[weapon]` names the gun held.
+ * Numbers are written with digits and `/`; everything else is here. A gun is named in the HUD by
+ * its kind, so `TEXT[weapon]` names the gun held, but a gun with modes by its mode, so
+ * `TEXT[mode]` names the disk launcher as the hero has it, and it has no name of its own.
  */
 
 import { HUD } from "./tuning";
@@ -18,6 +19,7 @@ export const TEXT = {
     shield: "L OR C: SHIELD",
     medkit: "H OR Z: MEDKIT",
     switch: "Q OR E: SWITCH GUN",
+    mode: "F: GUN MODE",
     pause: "P: PAUSE",
     restart: "R: RESTART",
     soundOn: "M: SOUND ON",
@@ -44,6 +46,8 @@ export const TEXT = {
     flakCannon: "FLAK CANNON",
     rippleGun: "RIPPLE GUN",
     arcCaster: "ARC CASTER",
+    bounce: "BOUNCE DISK",
+    pierce: "PIERCE DISK",
 } as const;
 
 /**
