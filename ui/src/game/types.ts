@@ -24,7 +24,8 @@ export type SuperKind = "beam" | "rockets";
 
 /**
  * A gun the hero may hold, all of them sharing its one tier and its rapid fire: the blaster every
- * run starts with, and the guns found on the way.
+ * run starts with, and the guns found on the way, the disk launcher only from a beaten Brood
+ * Mother.
  */
 export type WeaponKind =
     | "blaster"
@@ -32,10 +33,17 @@ export type WeaponKind =
     | "pulseLaser"
     | "flakCannon"
     | "rippleGun"
-    | "arcCaster";
+    | "arcCaster"
+    | "diskLauncher";
 
 /** A gun found on the way, which drops as a power-up: every one but the blaster. */
 export type GunKind = Exclude<WeaponKind, "blaster">;
+
+/**
+ * A mode of a gun that has more than one, which F switches between: the disk launcher's, whose
+ * disk bounces on from what it strikes or pierces through everything in its line.
+ */
+export type GunMode = "bounce" | "pierce";
 
 /**
  * What a power-up gives: the plain ones, a super weapon, or a gun. Heal and shield are kept, not
@@ -62,7 +70,7 @@ export interface Place {
     y: number;
 }
 
-/** A shot: the hero's bolts and rockets, and the swarm's acid globs. */
+/** A shot: the hero's bolts, disks and rockets, and the swarm's acid globs. */
 export interface Shot extends Place {
     vx: number;
     vy: number;
@@ -85,6 +93,36 @@ export interface Bolt extends Shot {
     range: number;
     phase: number;
 }
+
+/**
+ * One of the swarm, or the boss, a pierce disk touches, by its id (`Target` in `combat.ts`), and
+ * `wait`, the seconds until the disk strikes it again while it still touches.
+ */
+export interface Contact {
+    id: number;
+    wait: number;
+}
+
+/**
+ * A bounce disk in flight. `hits` is the strikes it has left (one more than its tier's bounces
+ * when launched), `struck` the ids of all it has struck, never struck again, and `target` the id
+ * of the one it steers for, or null while it flies straight on.
+ */
+export interface BounceDisk extends Shot {
+    mode: "bounce";
+    hits: number;
+    struck: number[];
+    target: number | null;
+}
+
+/** A pierce disk in flight, and what it is touching (`contacts`), each struck again in time. */
+export interface PierceDisk extends Shot {
+    mode: "pierce";
+    contacts: Contact[];
+}
+
+/** A disk of the disk launcher in flight, of the mode it was launched in (`disks.ts`). */
+export type Disk = BounceDisk | PierceDisk;
 
 /** What a gun that strikes at once leaves to be seen: a pulse laser's line, an arc's lightning. */
 export type TraceKind = "pulse" | "arc";
@@ -113,8 +151,9 @@ export interface Special {
 }
 
 /**
- * The player's trooper. `weapon` is the gun it holds, `arsenal` every gun it has, in the order Q and
- * E go through them, and `named` the seconds the HUD still names the gun just taken up. `tier` and
+ * The player's trooper. `weapon` is the gun it holds, `arsenal` every gun it has, in the order Q
+ * and E go through them, `modes` the mode chosen for each gun with modes (one never chosen is in
+ * its first), and `named` the seconds the HUD still names the gun or mode just taken up. `tier` and
  * `rapid` are every gun's: the tier (1 to 4) each reads through its own tiers, and the stacks of
  * rapid fire taken (0 to `RAPID.most`). `shield` is the seconds the raised shield has left,
  * `barrier` the hits the barrier in front of it can still take (0 for none), and `invulnerable` the
@@ -127,6 +166,7 @@ export interface Hero extends Place {
     pips: number;
     weapon: WeaponKind;
     arsenal: WeaponKind[];
+    modes: Partial<Record<WeaponKind, GunMode>>;
     named: number;
     tier: number;
     cooldown: number;
@@ -141,8 +181,13 @@ export interface Hero extends Place {
     spareShields: number;
 }
 
-/** One of the swarm, of resilience `rank` (0 to `RANK.top`), which its colour shows. */
+/**
+ * One of the swarm, of resilience `rank` (0 to `RANK.top`), which its colour shows. `id` is its own
+ * number in the run, from 1 and never given twice (`enlist` in `combat.ts`), so a gun tells it from
+ * the rest by it, from one step to the next and in a saved run.
+ */
 export interface Enemy extends Place {
+    id: number;
     kind: EnemyKind;
     rank: number;
     baseY: number;
@@ -212,8 +257,9 @@ export interface Burst extends Place {
 
 /**
  * A sound the rules ask for, named for what happened: the hero's guns firing (`fire` for the
- * blaster, `slug`, `pulse`, `lob` for a flak shell, `ripple`, `zap` for an arc), a flak shell
- * bursting (`flak`), switching guns (`switch`), the super weapons (`rocket`, `blast`), the swarm
+ * blaster, `slug`, `pulse`, `lob` for a flak shell, `ripple`, `zap` for an arc, `disk` for the
+ * disk launcher), a flak shell bursting (`flak`), a bounce disk bouncing on (`ricochet`), switching
+ * guns or a gun's mode (`switch`), the super weapons (`rocket`, `blast`), the swarm
  * struck and killed (`hit`; `pop` for the small, `splat` for a spitter, `crunch` for the big), what
  * the swarm does (`spit`, `tell` as a stinger lines up, `hatch`), the Brood Mother (`roar` as she
  * comes, `thud` when struck, `windup` before a charge, `fall`), the hero hurt (`hurt`; `clang` on
@@ -229,6 +275,8 @@ export type Cue =
     | "flak"
     | "ripple"
     | "zap"
+    | "disk"
+    | "ricochet"
     | "switch"
     | "rocket"
     | "blast"
@@ -280,9 +328,15 @@ export interface World {
     best: number;
     hero: Hero;
     bolts: Bolt[];
+    disks: Disk[];
     rockets: Shot[];
     globs: Shot[];
     enemies: Enemy[];
+    /**
+     * How many of the swarm have entered this run, so the id of the last to enter: the next is
+     * given one more (`enlist` in `combat.ts`). A new run starts it at 0.
+     */
+    enlisted: number;
     queue: Spawn[];
     boss: Boss | null;
     press: Press | null;

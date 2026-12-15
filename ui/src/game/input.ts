@@ -16,7 +16,8 @@
  * `shield` is L or C, which raises a spare shield; `medkit` is H or Z, which uses a medkit. `halt`
  * is Escape, which pauses but never resumes; `sound` is M, which turns the sound off and on;
  * `previous` and `next` are Q and E, which switch to the gun held before or after the one in hand;
- * `restart` is R, which starts a new run, asking first while there is one to lose.
+ * `mode` is F, which switches the held gun's mode, for a gun that has more than one; `restart` is
+ * R, which starts a new run, asking first while there is one to lose.
  */
 export type Action =
     | "up"
@@ -33,6 +34,7 @@ export type Action =
     | "sound"
     | "previous"
     | "next"
+    | "mode"
     | "restart";
 
 /** The actions held down while their key is, the rest pressed once. */
@@ -74,6 +76,7 @@ const ACTIONS: Readonly<Record<string, Action>> = {
     KeyM: "sound",
     KeyQ: "previous",
     KeyE: "next",
+    KeyF: "mode",
     KeyR: "restart",
 };
 

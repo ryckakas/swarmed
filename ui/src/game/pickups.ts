@@ -26,10 +26,15 @@
  * they did. Taking a gun not held adds it to the arsenal, never to be lost, and arms it at once
  * (`arm` in `weapons.ts`); taking one already held, as when two of a kind were on screen, raises
  * the tier as Weapon does.
+ *
+ * The disk launcher is the Brood Mother's own (`BOSS_GUNS`): no kill or cleared wave drops it,
+ * `gunDrop` never picks it, and only she does, beaten, one time in two (`bossDrop`), while the
+ * hero does not hold it and none drifts on screen. While it is held or on screen she draws
+ * nothing from the generator for it, so a run that has found it goes on as it would without it.
  */
 
 import { type Rng, random } from "./rng";
-import { ARMS, BARRIER, BEAM, HERO, PICKUP, RAPID, ROCKET, STOCK } from "./tuning";
+import { ARMS, BARRIER, BEAM, DISK_LAUNCHER, HERO, PICKUP, RAPID, ROCKET, STOCK } from "./tuning";
 import type { GunKind, Hero, PickupKind, SuperKind, World } from "./types";
 import { arm, GUNS, TOP_TIER } from "./weapons";
 
@@ -48,8 +53,14 @@ const KINDS: readonly Weighted[] = [
     "rockets",
 ];
 
-/** The guns that drop: all but the blaster, which every run starts with. */
-const DROPPED_GUNS: readonly GunKind[] = GUNS.filter((gun): gun is GunKind => gun !== "blaster");
+/** The guns found on the way, as power-ups: all but the blaster, which every run starts with. */
+const FOUND_GUNS: readonly GunKind[] = GUNS.filter((gun): gun is GunKind => gun !== "blaster");
+
+/** The guns only a beaten Brood Mother drops (`bossDrop`), never a kill or a cleared wave. */
+const BOSS_GUNS: readonly GunKind[] = ["diskLauncher"];
+
+/** The guns a kill or a cleared wave may drop (`gunDrop`): those found, but the boss's. */
+const DROPPED_GUNS: readonly GunKind[] = FOUND_GUNS.filter((gun) => !BOSS_GUNS.includes(gun));
 
 /** What a super weapon holds when taken: seconds of the beam, or rockets. */
 const FULL: Readonly<Record<SuperKind, number>> = { beam: BEAM.time, rockets: ROCKET.count };
@@ -106,6 +117,21 @@ export function gunDrop(world: World): GunKind | null {
         return null;
     }
     return left[Math.floor(random(world.rng) * left.length)] ?? null;
+}
+
+/**
+ * The gun the Brood Mother, beaten, drops, if she drops one: her own (`BOSS_GUNS`), the first
+ * neither held nor drifting on screen, at `DISK_LAUNCHER.drop`. With none such, as while the hero
+ * holds the disk launcher or one is on screen, it draws nothing from the generator.
+ */
+export function bossDrop(world: World): GunKind | null {
+    const gun = BOSS_GUNS.find(
+        (one) => !(world.hero.arsenal.includes(one) || world.pickups.some((it) => it.kind === one)),
+    );
+    if (!gun || random(world.rng) >= DISK_LAUNCHER.drop) {
+        return null;
+    }
+    return gun;
 }
 
 /** Gives the hero what `kind` gives; returns the points it scores. */
@@ -211,9 +237,9 @@ function upgrade(hero: Hero): number {
     return 0;
 }
 
-/** Whether `kind` is a gun's power-up. */
+/** Whether `kind` is a gun's power-up: any gun but the blaster, the boss's too. */
 export function isGun(kind: PickupKind): kind is GunKind {
-    return DROPPED_GUNS.some((gun) => gun === kind);
+    return FOUND_GUNS.some((gun) => gun === kind);
 }
 
 /** Whether `kind` is a super weapon's power-up. */

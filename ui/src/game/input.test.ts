@@ -43,6 +43,13 @@ describe("input", () => {
         expect(actionFor(key("KeyE", { metaKey: true }))).toBeNull();
     });
 
+    it("maps F to switching the held gun's mode, pressed once, and never with ⌘", () => {
+        expect(actionFor(key("KeyF"))).toBe("mode");
+        expect(isHeld("mode")).toBe(false);
+        expect(actionFor(key("KeyF", { metaKey: true }))).toBeNull();
+        expect(actionFor(key("KeyF", { ctrlKey: true }))).toBeNull();
+    });
+
     it("maps K and X to secondary fire, held, L and C to the shield and H and Z to a medkit", () => {
         expect(["KeyK", "KeyX"].map((code) => actionFor(key(code)))).toEqual([
             "secondary",

@@ -6,15 +6,17 @@
  * pitched to the game's own side of things. The hero's are bright and short, each gun its own: a
  * high square that drops for the blaster, a deep thump for the slug gun, a short rising zap for the
  * pulse laser, a hollow pop as the flak cannon lobs a shell and a crackle as it bursts, a warble
- * for the ripple gun and a noisy crackle for the arc caster; two quick clicks for a switch, and a
- * hiss for a rocket. The swarm's are lower and wetter, its kills a pop, a
- * splat of acid or a crunch by size. The Brood Mother growls on saws with a slow wobble, and
- * everything of the run (a power-up, a new sector, the end) is a short tune in C.
+ * for the ripple gun, a noisy crackle for the arc caster, a whirr as the disk launcher lets a disk
+ * fly and a short metallic ping each time a disk ricochets on; two quick clicks for a switch, and
+ * a hiss for a rocket. The swarm's are lower and wetter, its kills a pop, a splat of acid or a
+ * crunch by size. The Brood Mother growls on saws with a slow wobble, and everything of the run
+ * (a power-up, a new sector, the end) is a short tune in C.
  *
  * Each cue says how it plays as well as how it sounds: `gap` is the least time between two of it,
- * so a cloud of mites dying at once, or the beam striking each step, sounds as one rather than a
- * roar of copies, and `vary` how far each playing may shift in pitch, either way, so a sound
- * heard over and over does not drone. Tunes do not vary: they would play out of key.
+ * so a cloud of mites dying at once, the beam striking each step, or a disk's long chain of
+ * ricochets, sounds as one rather than a roar of copies, and `vary` how far each playing may shift
+ * in pitch, either way, so a sound heard over and over does not drone. Tunes do not vary: they
+ * would play out of key.
  *
  * The beam is not a cue but a hum (`HUM`), looped for as long as it burns. Its waves are pitched
  * to come round whole within the loop, so it repeats with no seam.
@@ -130,6 +132,28 @@ const GUNS = {
             volume: 0.07,
             vibrato: { rate: 45, depth: 0.2 },
         },
+    ),
+    disk: effect(
+        0.1,
+        0.04,
+        {
+            wave: "saw",
+            from: 160,
+            to: 520,
+            decay: 0.18,
+            volume: 0.12,
+            vibrato: { rate: 38, depth: 0.12 },
+            lowpass: 2400,
+        },
+        { wave: "square", duty: 0.25, from: 330, to: 880, decay: 0.12, volume: 0.05 },
+        { wave: "noise", from: 3200, to: 1400, decay: 0.1, volume: 0.06, lowpass: 4200 },
+    ),
+    ricochet: effect(
+        0.07,
+        0.06,
+        { wave: "triangle", from: 2700, to: 2450, decay: 0.08, volume: 0.13 },
+        { wave: "square", from: 4050, decay: 0.045, volume: 0.035, lowpass: 7000 },
+        { wave: "noise", from: 11_000, decay: 0.01, volume: 0.04 },
     ),
     switch: effect(
         0.05,

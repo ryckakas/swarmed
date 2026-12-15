@@ -8,9 +8,13 @@ import { newWorld } from "./world";
 const DT = LOOP.step;
 const hero = newWorld(1, 0).hero;
 
-/** One of `kind` of `rank` entering at (`x`, `y`). */
+/** How many enemies the tests have made, so the id of the last. */
+let made = 0;
+
+/** One of `kind` of `rank` entering at (`x`, `y`), with an id of its own. */
 function entering(kind: EnemyKind, x: number, y: number, rank = 0): Enemy {
-    return enemyFrom({ at: 0, kind, rank, x, y, path: "straight", phase: 0 }, seeded(2));
+    made += 1;
+    return enemyFrom({ at: 0, kind, rank, x, y, path: "straight", phase: 0 }, seeded(2), made);
 }
 
 /**

@@ -48,6 +48,13 @@ notice adds its line under Unreleased.
   the command line, `swarmed issue source` sets where a repository's issues come from,
   `swarmed issue sign-in` and `sign-out` sign Swarmed in and out, and `task new --issue ENG-123`
   takes a key. Watches and `#` mentions still cover GitHub only.
+- **Swarmed, the game, has a disk launcher that only the Brood Mother drops.** Beat her and, one
+  time in two, she leaves behind a hard-hitting gun with two modes; press F to switch between
+  them. In bounce mode its amber disk strikes the first of the swarm it meets, then ricochets on
+  to the next and the next, five times at first and up to eleven as your weapon is upgraded,
+  every hit at full damage. In pierce mode its blue disk cuts slowly through everything in its
+  line, hitting each harder than a bounce, and keeps striking the Brood Mother all the way
+  through her. Obstacles stop both. A game you saved before keeps going.
 
 ### Fixed
 

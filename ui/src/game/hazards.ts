@@ -3,10 +3,11 @@
  * swarm: mists.
  *
  * Husks come with the waves from level 3 (`huskLine` in `waves.ts`) and drift slowly left until
- * they leave. They stop every shot: the guns' bolts and acid globs end on them in a spark, a flak
- * shell bursts on one into its shards, rockets burst on them (`supers.ts`), and the beam and each
- * line of the pulse laser end at the first in their line. Only lightning gets past: the arc
- * caster's arc leaps over them (`zaps.ts`), as lightning will. Touching one costs the hero a pip.
+ * they leave. They stop every shot but the arc: the guns' bolts, the disk launcher's disks of
+ * either mode and acid globs end on them in a spark, a flak shell bursts on one into its shards,
+ * rockets burst on them (`supers.ts`), and the beam and each line of the pulse laser end at the
+ * first in their line. Only lightning gets past: the arc caster's arc leaps over them (`zaps.ts`),
+ * as lightning will. Touching one costs the hero a pip.
  * The swarm flies past them, behind them on screen. They are not of the wave: a wave is cleared
  * with husks still about, and the next wave's join them. A beaten boss takes them with her.
  *
@@ -24,7 +25,7 @@
 
 import { burstShell } from "./bolts";
 import { burst, middleOf, overlaps, type Size } from "./combat";
-import { GLOB, HUSK, MIST, PRESS, SCREEN } from "./tuning";
+import { DISK_LAUNCHER, GLOB, HUSK, MIST, PRESS, SCREEN } from "./tuning";
 import type { Bolt, Husk, Place, Press, World } from "./types";
 import { BOLTS } from "./weapons";
 
@@ -54,7 +55,9 @@ export function moveMists(world: World, dt: number): void {
     world.mists = world.mists.filter((mist) => mist.x + MIST[mist.size].width > 0);
 }
 
-/** Ends every bolt and glob that hit a husk, in a spark, but a flak shell, which bursts there. */
+/**
+ * Ends every bolt, disk and glob that hit a husk, in a spark, but a flak shell, which bursts there.
+ */
 export function blockShots(world: World): void {
     if (world.husks.length === 0) {
         return;
@@ -75,6 +78,7 @@ export function blockShots(world: World): void {
     for (const shell of shells) {
         burstShell(world, shell);
     }
+    world.disks = world.disks.filter((disk) => !stopped(world, disk, DISK_LAUNCHER));
     world.globs = world.globs.filter((glob) => !stopped(world, glob, GLOB));
 }
 

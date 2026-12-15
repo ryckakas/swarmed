@@ -35,19 +35,42 @@ function inPlay(): World {
     return world;
 }
 
-/** `world` as a version 5 run held it, before the stock: a hero with no medkits or shields kept. */
+/**
+ * `world` as a version 6 run held it, before the swarm was numbered and the disk launcher: no ids,
+ * none enlisted, no disks and no modes.
+ */
+function beforeNumbers(world: Record<string, unknown>): Record<string, unknown> {
+    const enemies = (world.enemies as Record<string, unknown>[]).map(
+        ({ id: _id, ...enemy }) => enemy,
+    );
+    const { modes: _modes, ...hero } = world.hero as Record<string, unknown>;
+    const { enlisted: _enlisted, disks: _disks, ...rest } = world;
+    return { ...rest, hero, enemies };
+}
+
+/** `world` with its swarm numbered as a version 6 run's is read on: in order from 1. */
+function numbered(world: World): World {
+    const enemies = world.enemies.map((enemy, index) => ({ ...enemy, id: index + 1 }));
+    return { ...world, enemies, enlisted: enemies.length };
+}
+
+/**
+ * `world` as a version 5 run held it, before the stock and the numbers: a hero with no medkits or
+ * shields kept, and a swarm with no ids.
+ */
 function beforeStock(world: Record<string, unknown>): Record<string, unknown> {
+    const plain = beforeNumbers(world);
     const {
         medkits: _medkits,
         spareShields: _spareShields,
         ...hero
-    } = world.hero as Record<string, unknown>;
-    return { ...world, hero };
+    } = plain.hero as Record<string, unknown>;
+    return { ...plain, hero };
 }
 
 /**
- * `world` as a version 4 run held it, before the guns and the stock: a hero with no gun, arsenal,
- * name's time or stock, plain shots for bolts, and no traces.
+ * `world` as a version 4 run held it, before the guns, the stock and the numbers: a hero with no
+ * gun, arsenal, name's time or stock, plain shots for bolts, no traces and a swarm with no ids.
  */
 function beforeGuns(world: Record<string, unknown>): Record<string, unknown> {
     const plain = beforeStock(world);
@@ -65,6 +88,31 @@ function beforeGuns(world: Record<string, unknown>): Record<string, unknown> {
     }));
     const { traces: _traces, ...rest } = plain;
     return { ...rest, hero, bolts };
+}
+
+/** Expects every one of `values` to read as no run. */
+function readsNone(values: readonly unknown[]): void {
+    for (const value of values) {
+        expect(readRun(value), JSON.stringify(value).slice(0, 80)).toBeNull();
+    }
+}
+
+/**
+ * `back`, a run read back, played on unpaused beside `world` for two seconds with the same keys;
+ * `world`'s cues are taken first, as `back` came back with none.
+ */
+function playedBeside(world: World, back: World | null): World {
+    if (!back) {
+        throw new Error("no run read back");
+    }
+    back.paused = false;
+    takeCues(world);
+    const input = { ...noInput(), up: true, fire: true };
+    for (let frame = 0; frame < 120; frame += 1) {
+        step(world, input, 1 / 60);
+        step(back, input, 1 / 60);
+    }
+    return back;
 }
 
 /** What `saveRun` kept, parsed. */
@@ -165,9 +213,9 @@ describe("the run kept between app runs", () => {
         const broken: unknown[] = [
             { ...saved, version: 1 },
             { ...saved, version: 2 },
-            { ...saved, version: 7 },
+            { ...saved, version: 8 },
             { ...saved, version: 4.5 },
-            { ...saved, version: "6" },
+            { ...saved, version: "7" },
             { ...saved, version: 3, world: null },
             { ...saved, version: 4, world: null },
             { world },
@@ -205,6 +253,8 @@ describe("the run kept between app runs", () => {
             { ...saved, version: 4.999 },
             { ...saved, version: 5.999 },
             { ...saved, version: 5, world: null },
+            { ...saved, version: 6.999 },
+            { ...saved, version: 6, world: null },
             { ...saved, world: { ...world, hero: { ...hero, medkits: undefined } } },
             { ...saved, world: { ...world, hero: { ...hero, medkits: -1 } } },
             { ...saved, world: { ...world, hero: { ...hero, medkits: 1.5 } } },
@@ -247,7 +297,7 @@ describe("the run kept between app runs", () => {
         world.hero.barrier = 2;
         world.pickups.push({ kind: "barrier", x: 200, y: 40 });
         saveRun(world);
-        expect(savedIn(kept).version).toBe(6);
+        expect(savedIn(kept).version).toBe(7);
         const back = loadRun();
         expect(back?.hero.barrier).toBe(2);
         expect(back?.pickups.at(-1)?.kind).toBe("barrier");
@@ -327,7 +377,7 @@ describe("the run kept between app runs", () => {
         world.hero.spareShields = 3;
         world.hero.special = { kind: "beam", left: 4.5, cooldown: 0, firing: false };
         saveRun(world);
-        expect(savedIn(kept).version).toBe(6);
+        expect(savedIn(kept).version).toBe(7);
         const back = loadRun();
         expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
     });
@@ -342,8 +392,147 @@ describe("the run kept between app runs", () => {
         const upgraded = loadRun();
         expect([upgraded?.hero.medkits, upgraded?.hero.spareShields]).toEqual([0, 0]);
         expect(upgraded?.hero.special).toEqual(world.hero.special);
-        expect({ ...upgraded, paused: false }).toEqual({ ...world, cues: [] });
+        expect({ ...upgraded, paused: false }).toEqual({ ...numbered(world), cues: [] });
         expect(readRun({ ...old, world: { ...old.world, hero: null } })).toBeNull();
+    });
+
+    it("keeps the swarm's ids and how many have entered", () => {
+        const world = inPlay();
+        // Some of the swarm are gone by now, so the ids are not merely 1 up.
+        expect(world.enlisted).toBeGreaterThan(world.enemies.length);
+        saveRun(world);
+        expect(savedIn(kept).version).toBe(7);
+        const back = loadRun();
+        expect(back?.enemies.map((enemy) => enemy.id)).toEqual(
+            world.enemies.map((enemy) => enemy.id),
+        );
+        expect(back?.enlisted).toBe(world.enlisted);
+        expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
+    });
+
+    it("lets go a run whose swarm's ids repeat, or pass how many have entered", () => {
+        const world = inPlay();
+        expect(world.enemies.length).toBeGreaterThan(1);
+        saveRun(world);
+        const saved = savedIn(kept);
+        const enemies = saved.world.enemies as Record<string, unknown>[];
+        const [first, second] = enemies;
+        const top = Math.max(...world.enemies.map((enemy) => enemy.id));
+        const withWorld = (fields: Record<string, unknown>) => ({
+            ...saved,
+            world: { ...saved.world, ...fields },
+        });
+        const broken: unknown[] = [
+            withWorld({ enemies: [first, { ...second, id: first?.id }] }),
+            withWorld({ enemies: [...enemies, first] }),
+            withWorld({ enlisted: top - 1 }),
+            withWorld({ enlisted: undefined }),
+            withWorld({ enlisted: -1 }),
+            withWorld({ enlisted: 2.5 }),
+            withWorld({ enemies: [{ ...first, id: 0 }] }),
+            withWorld({ enemies: [{ ...first, id: 1.5 }] }),
+            withWorld({ enemies: [{ ...first, id: undefined }] }),
+        ];
+        readsNone(broken);
+        // As many entered as the highest id, or more, reads.
+        expect(readRun(withWorld({ enlisted: top }))?.enlisted).toBe(top);
+        expect(readRun(withWorld({ enlisted: top + 50 }))?.enlisted).toBe(top + 50);
+    });
+
+    it("reads a run of version 6 on with its swarm numbered in order from 1, all of it enlisted", () => {
+        const world = inPlay();
+        expect(world.enemies.length).toBeGreaterThan(1);
+        saveRun(world);
+        const old = { version: 6, world: beforeNumbers(savedIn(kept).world) };
+        expect(old.world).not.toHaveProperty("enlisted");
+        expect(old.world).not.toHaveProperty("disks");
+        expect(old.world.hero).not.toHaveProperty("modes");
+        kept.set(KEY, JSON.stringify(old));
+        const upgraded = loadRun();
+        expect([upgraded?.disks, upgraded?.hero.modes]).toEqual([[], {}]);
+        expect(upgraded?.enemies.map((enemy) => enemy.id)).toEqual(
+            world.enemies.map((_, index) => index + 1),
+        );
+        expect(upgraded?.enlisted).toBe(world.enemies.length);
+        expect({ ...upgraded, paused: false }).toEqual({ ...numbered(world), cues: [] });
+        // It plays on as the run it was, all alike but for the numbers.
+        expect(numbered(playedBeside(world, upgraded))).toEqual(numbered(world));
+        expect(readRun({ ...old, world: { ...old.world, enemies: null } })).toBeNull();
+    });
+
+    it("keeps the disks in flight, of either mode, and the mode chosen for each gun", () => {
+        const world = inPlay();
+        world.hero.arsenal = [...GUNS];
+        world.hero.weapon = "diskLauncher";
+        world.hero.modes = { diskLauncher: "pierce" };
+        world.disks.push(
+            { mode: "bounce", x: 40, y: 50, vx: 200, vy: -90, hits: 4, struck: [0, 3], target: 5 },
+            { mode: "bounce", x: 60, y: 50, vx: 280, vy: 0, hits: 6, struck: [], target: null },
+            { mode: "pierce", x: 80, y: 60, vx: 140, vy: 0, contacts: [{ id: 2, wait: 0.05 }] },
+        );
+        world.pickups.push({ kind: "diskLauncher", x: 200, y: 40 });
+        saveRun(world);
+        expect(savedIn(kept).version).toBe(7);
+        const back = loadRun();
+        expect({ ...back, paused: false }).toEqual({ ...world, cues: [] });
+    });
+
+    it("lets go a run with a disk of neither mode's shape, or a mode of no gun's", () => {
+        saveRun(inPlay());
+        const saved = savedIn(kept);
+        const hero = saved.world.hero as Record<string, unknown>;
+        const withWorld = (fields: Record<string, unknown>) => ({
+            ...saved,
+            world: { ...saved.world, ...fields },
+        });
+        const withModes = (modes: unknown) => withWorld({ hero: { ...hero, modes } });
+        const bounce = {
+            mode: "bounce",
+            x: 1,
+            y: 2,
+            vx: 3,
+            vy: 0,
+            hits: 2,
+            struck: [],
+            target: null,
+        };
+        const pierce = { mode: "pierce", x: 1, y: 2, vx: 3, vy: 0, contacts: [] };
+        readsNone([
+            withWorld({ disks: undefined }),
+            withWorld({ disks: {} }),
+            withWorld({ disks: [{ ...bounce, mode: "spin" }] }),
+            withWorld({ disks: [{ ...bounce, mode: "pierce" }] }),
+            withWorld({ disks: [{ ...pierce, mode: "bounce" }] }),
+            withWorld({ disks: [{ ...bounce, hits: 0 }] }),
+            withWorld({ disks: [{ ...bounce, hits: 1.5 }] }),
+            withWorld({ disks: [{ ...bounce, struck: [-1] }] }),
+            withWorld({ disks: [{ ...bounce, struck: undefined }] }),
+            withWorld({ disks: [{ ...bounce, target: "1" }] }),
+            withWorld({ disks: [{ ...bounce, vx: undefined }] }),
+            withWorld({ disks: [{ ...pierce, contacts: [{ id: 1 }] }] }),
+            withWorld({ disks: [{ ...pierce, contacts: [{ id: -1, wait: 0 }] }] }),
+            withWorld({ disks: [{ ...pierce, contacts: null }] }),
+            // Steering for one it struck already, or a wait that would strike every step.
+            withWorld({ disks: [{ ...bounce, struck: [4, 3], target: 3 }] }),
+            withWorld({ disks: [{ ...bounce, struck: [0], target: 0 }] }),
+            withWorld({ disks: [{ ...pierce, contacts: [{ id: 1, wait: -5 }] }] }),
+            withWorld({ disks: [{ ...pierce, contacts: [{ id: 1, wait: -0.001 }] }] }),
+            withModes(undefined),
+            withModes([]),
+            withModes({ blaster: "bounce" }),
+            withModes({ slugGun: "pierce" }),
+            withModes({ diskLauncher: "spin" }),
+            withModes({ diskLauncher: null }),
+            withModes({ toString: "bounce" }),
+            withModes({ bow: "bounce" }),
+        ]);
+        expect(readRun(withWorld({ disks: [bounce, pierce] }))?.disks).toEqual([bounce, pierce]);
+        const aimed = { ...bounce, struck: [4, 3], target: 0 };
+        const waiting = { ...pierce, contacts: [{ id: 1, wait: 0 }] };
+        expect(readRun(withWorld({ disks: [aimed, waiting] }))?.disks).toEqual([aimed, waiting]);
+        expect(readRun(withModes({ diskLauncher: "pierce" }))?.hero.modes).toEqual({
+            diskLauncher: "pierce",
+        });
     });
 
     it("never throws without storage, or with storage that refuses", () => {

@@ -20,11 +20,16 @@
  * pulses and arcs. A run of version 4 had the blaster alone, so it is read on as one holding the
  * blaster alone, its bolts all the blaster's and no traces. Version 6 added the stock, the medkits
  * and spare shields the hero keeps: a run of version 5 is read on with none kept, its super weapon
- * held, if any, now kept until fired. `UPGRADES` brings an older run on a version at a time, so a
- * run of version 3 is read on through 4 and 5 to 6. A Swarmed that knows an older version lets a
- * newer run go rather than drop what it cannot read. Storage may be missing or refuse (a private
- * window, a full disk): every access is in a try, as `best.ts`'s are, and the run then lives on
- * only in memory.
+ * held, if any, now kept until fired. Version 7 numbers the swarm: each of it has its id in the run
+ * (`Enemy.id`), and the run counts how many have entered (`enlisted`), so a run whose ids repeat or
+ * pass that count is let go. It adds the disk launcher too: its disks in flight (`disks`), each of
+ * its mode's shape, and the mode chosen for each gun with modes (`hero.modes`), which names only
+ * such a gun and one of its modes. A run of version 6 is read on with its swarm numbered in order
+ * from 1, as many enlisted as it holds, no disks and no mode chosen. `UPGRADES` brings an older
+ * run on a version at a time, so a run of version 3 is read on through 4, 5 and 6 to 7. A Swarmed
+ * that knows an older version lets a newer run go rather than drop what it cannot read. Storage
+ * may be missing or refuse (a private window, a full disk): every access is in a try, as
+ * `best.ts`'s are, and the run then lives on only in memory.
  */
 
 import { loadBest, saveBest } from "./best";
@@ -33,9 +38,11 @@ import type {
     BoltKind,
     Boss,
     BossMode,
+    BounceDisk,
     Bulk,
     Burst,
     BurstKind,
+    Contact,
     Enemy,
     EnemyKind,
     GunKind,
@@ -46,6 +53,7 @@ import type {
     Phase,
     Pickup,
     PickupKind,
+    PierceDisk,
     Place,
     Press,
     Shot,
@@ -57,7 +65,7 @@ import type {
     WeaponKind,
     World,
 } from "./types";
-import { BOLTS } from "./weapons";
+import { BOLTS, MODES } from "./weapons";
 import { pause } from "./world";
 
 const KEY = "swarmed.game.run";
@@ -66,13 +74,14 @@ const KEY = "swarmed.game.run";
  * save of the old shape is then ignored rather than read wrong, unless `UPGRADES` brings it to the
  * new shape, for a change that leaves nothing to guess.
  */
-const VERSION = 6;
+const VERSION = 7;
 
 /**
  * The older versions still read, each with what brings its saved world to the next version's
  * shape; applied one after another up to the current version, the world is then checked as one of
  * the current version is. Version 3 had no rapid fire; version 4 had the blaster alone, and its
- * bolts were all the blaster's; version 5 kept no medkits or spare shields.
+ * bolts were all the blaster's; version 5 kept no medkits or spare shields; version 6 did not
+ * number the swarm, and had no disk launcher, so no disks and no modes.
  */
 const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unknown>> = {
     3: (world) => withHero(world, { rapid: 0 }),
@@ -82,11 +91,24 @@ const UPGRADES: Readonly<Record<number, (world: Record<string, unknown>) => unkn
         traces: [],
     }),
     5: (world) => withHero(world, { medkits: 0, spareShields: 0 }),
+    6: (world) => ({ ...withHero(numberedSwarm(world), { modes: {} }), disks: [] }),
 };
 
 /** `world` with `fields` set on its hero, when it has one to set them on. */
 function withHero(world: Record<string, unknown>, fields: object): Record<string, unknown> {
     return isObject(world.hero) ? { ...world, hero: { ...world.hero, ...fields } } : world;
+}
+
+/** `world` with its swarm, when it has one, numbered in order from 1, all of it enlisted. */
+function numberedSwarm(world: Record<string, unknown>): Record<string, unknown> {
+    return Array.isArray(world.enemies)
+        ? { ...world, enemies: world.enemies.map(numbered), enlisted: world.enemies.length }
+        : world;
+}
+
+/** One of the swarm of a version before ids, numbered by its place in the swarm, from 1. */
+function numbered(enemy: unknown, index: number): unknown {
+    return isObject(enemy) ? { ...enemy, id: index + 1 } : enemy;
 }
 
 /** A bolt of a version before the guns, as the blaster's bolt it was. */
@@ -147,11 +169,12 @@ export function clearRun(): void {
  * The run in `value`, as `saveRun` wrote it now or in a version `UPGRADES` brings on, with its own
  * score as its best until the kept one is added, no sounds to play and no question open; null for
  * anything else: another version, a field missing or of the wrong type, a hero whose guns do not
- * hold together, or a run on the title or over.
+ * hold together, a swarm whose ids do not, a bounce disk steering for one it struck already, or a
+ * run on the title or over.
  */
 export function readRun(value: unknown): World | null {
     const world = isObject(value) ? currentWorld(value) : null;
-    if (!(isSaved(world) && armed(world.hero))) {
+    if (!(isSaved(world) && armed(world.hero) && counted(world) && aimed(world))) {
         return null;
     }
     return { ...world, best: world.score, cues: [], restartAsked: false };
@@ -164,6 +187,23 @@ function armed(hero: Hero): boolean {
         arsenal.includes("blaster") &&
         arsenal.includes(weapon) &&
         new Set(arsenal).size === arsenal.length
+    );
+}
+
+/** Whether each of the swarm has an id of its own, none past the count of those enlisted. */
+function counted(world: Saved): boolean {
+    const ids = world.enemies.map((enemy) => enemy.id);
+    return new Set(ids).size === ids.length && ids.every((id) => id <= world.enlisted);
+}
+
+/**
+ * Whether no bounce disk steers for one it struck already, which the game never does: one that
+ * did would sit on it, never striking it again.
+ */
+function aimed(world: Saved): boolean {
+    return world.disks.every(
+        (disk) =>
+            disk.mode !== "bounce" || disk.target === null || !disk.struck.includes(disk.target),
     );
 }
 
@@ -242,9 +282,45 @@ const GUNS: Record<GunKind, true> = {
     flakCannon: true,
     rippleGun: true,
     arcCaster: true,
+    diskLauncher: true,
 };
 
 const isWeaponKind = oneOf<WeaponKind>({ blaster: true, ...GUNS });
+
+/** The modes of the gun named `gun`; none for a gun of one mode, or a name not a gun's. */
+function modesOf(gun: string): readonly unknown[] {
+    return Object.entries(MODES).find(([name]) => name === gun)?.[1] ?? [];
+}
+
+/** The mode chosen for each gun with modes: each named a gun with modes, and one of its modes. */
+const isModes: Check = (value) =>
+    isObject(value) && Object.entries(value).every(([gun, mode]) => modesOf(gun).includes(mode));
+
+/**
+ * A pierce disk's contact. Its wait is never below 0 between steps (`disks.ts`): one far below
+ * would strike every step.
+ */
+const isContact = record<Contact>({
+    id: isCount,
+    wait: (value) => isNumber(value) && Number(value) >= 0,
+});
+
+const isBounceDisk = record<BounceDisk>({
+    ...SHOT,
+    mode: oneOf<BounceDisk["mode"]>({ bounce: true }),
+    hits: isOrdinal,
+    struck: list(isCount),
+    target: nullable(isCount),
+});
+
+const isPierceDisk = record<PierceDisk>({
+    ...SHOT,
+    mode: oneOf<PierceDisk["mode"]>({ pierce: true }),
+    contacts: list(isContact),
+});
+
+/** A disk in flight, of the shape of its mode. */
+const isDisk: Check = (value) => isBounceDisk(value) || isPierceDisk(value);
 
 const isTrace = record<Trace>({
     kind: oneOf<TraceKind>({ pulse: true, arc: true }),
@@ -267,6 +343,7 @@ const isHero = record<Hero>({
     pips: isCount,
     weapon: isWeaponKind,
     arsenal: list(isWeaponKind),
+    modes: isModes,
     named: isNumber,
     tier: isOrdinal,
     cooldown: isNumber,
@@ -293,6 +370,7 @@ const isPath = oneOf<Path>({ straight: true, sine: true });
 
 const isEnemy = record<Enemy>({
     ...PLACE,
+    id: isOrdinal,
     kind: isEnemyKind,
     rank: isCount,
     baseY: isNumber,
@@ -385,9 +463,11 @@ const SAVED = record<Saved>({
     score: isCount,
     hero: isHero,
     bolts: list(isBolt),
+    disks: list(isDisk),
     rockets: list(isShot),
     globs: list(isShot),
     enemies: list(isEnemy),
+    enlisted: isCount,
     queue: list(isSpawn),
     boss: nullable(isBoss),
     press: nullable(isPress),
