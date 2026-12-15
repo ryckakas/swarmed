@@ -17,7 +17,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, tasks, sessions and everything said in them (SQLite) |
+| `swarmed.db` | projects, tasks, sessions and everything said in them, and the [accounts](#accounts) (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -284,6 +284,35 @@ environment they were set up in. Removing the default environment leaves the pro
 Environments are edited in the app and kept in `projects/<project>.environments.toml`, which
 Swarmed creates readable by you alone, since their variables may hold credentials. `swarmed environment <project>` lists
 them.
+
+## Accounts
+
+An account is another sign-in of Claude Code's, such as a work subscription beside your personal
+one: a name and the directory Claude Code is started with, its `CLAUDE_CONFIG_DIR`, never a
+credential. Your own sign-in needs none, and is called `main`. How Claude Code runs on one, and
+what Swarmed reads from its directory, is in [Accounts](coding-agents.md#accounts).
+
+- **Adding one.** In Settings → Agents, under Claude Code, **Accounts** lists them, each with its
+  directory and the command that signs it in, and adds one by a name and a directory. The
+  directory starts empty, and Swarmed writes nothing into it: run the command it shows,
+  `CLAUDE_CONFIG_DIR=~/.claude-work claude`, in a terminal once, then type `/login` there.
+- **A repository's default.** The same section chooses a repository and the account its new
+  tasks run on when none is chosen, `main` for none. Tasks already made keep theirs. It is kept
+  in `swarmed.db`, not in the project's configuration, as the default environment is.
+- **A task's.** The new-task window offers an account beside the environment, opening on the
+  repository's default, once an account exists and the agent is Claude Code. The task keeps it.
+- **A session's.** A Claude Code session runs on its task's account, and keeps it once it has
+  begun: its conversation is in that account's directory. A session on another agent runs on
+  that agent's own sign-in.
+- **Removing one** is refused while a task or a session that is not removed runs on it, and
+  while a **Send later** schedule's new task is to run on it; the repositories whose default it
+  was go back to `main`. Its directory is left as it is.
+- **From the command line:** `swarmed account list`, `add NAME --dir PATH`, which prints the
+  sign-in command, `remove NAME`, and `default PROJECT [NAME|main]`, which without a name prints
+  the default. `--account NAME|main` on `swarmed task new`, `swarmed task name` and `swarmed
+  session run` chooses one, and on `swarmed limits` shows its usage.
+
+Agents cannot add, remove or choose an account: it decides whose subscription pays.
 
 ## Snapshots
 
@@ -728,9 +757,11 @@ clocks it comes an hour earlier or later on the wall.
 - **A new task in a repository**, with its first session as chosen; its prompt goes once the
   task is set up. Only a schedule that runs once can start a task: each would make a worktree
   and run `setup`. Made with **Send later** in New task, it keeps what New task chose: the
-  role, the issue, the pull request or existing branch, the environment, attached files,
-  mentions and pasted images, and the task it starts has each, as New task's would. Otherwise
-  it is named as a new task is, in the repository's default environment.
+  role, the issue, the pull request or existing branch, the environment, the
+  [account](#accounts), attached files, mentions and pasted images, and the task it starts has
+  each, as New task's would. Its editor's **Starts with** lists them, the account by its name,
+  or **Main account**, when one was chosen. Otherwise it is named as a new task is, in the
+  repository's default environment and on its default account.
 
 A run that comes due while the previous run of the same schedule still works (its message still
 waiting in the queue, its session busy with it, or the session it started still busy or waiting
@@ -994,6 +1025,9 @@ rules or a layout as JSON, once it is kept.
 | `status_items`, `status_command` | branch, changes, model, context, cost | the status line: built-in pieces (also agent, worktree, duration, tokens), or a script whose first line is shown |
 | `theme`, `palette`, `style`, `layout`, `text_scale` | system, swarm, colony, classic, 100 | how the app looks |
 | `user_stylesheet` | `false` | whether the window applies your own stylesheet, `style.css`; see [Your own stylesheet](#your-own-stylesheet). Shown as Your stylesheet. Agents cannot change it |
+
+Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept in `swarmed.db`,
+not in `settings.toml`.
 
 A key Swarmed does not know stays in `settings.toml` when the settings are saved, so an older Swarmed beside a newer one does not erase that one's choices. What else happens to what it cannot understand is in [What Swarmed cannot understand](#what-swarmed-cannot-understand).
 

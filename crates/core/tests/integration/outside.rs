@@ -68,7 +68,7 @@ fn transcript(fx: &common::Fixture, cwd: &Path, fixture: &str, id: &str) {
 
 /// Puts a conversation of one prompt and its reply, run in `cwd`, in Claude Code's folder for
 /// it as conversation `id`, last changed `secs` after 1970.
-fn tiny_transcript(fx: &common::Fixture, cwd: &Path, id: &str, secs: u64) {
+pub(crate) fn tiny_transcript(fx: &common::Fixture, cwd: &Path, id: &str, secs: u64) {
     let user = json!({"type": "user", "uuid": "u1", "parentUuid": null, "cwd": cwd,
         "message": {"role": "user", "content": format!("Prompt {id}")}});
     let reply = json!({"type": "assistant", "uuid": "a1", "parentUuid": "u1", "cwd": cwd,
@@ -121,7 +121,7 @@ async fn core_with_task(fx: &common::Fixture) -> (Arc<Core>, PathBuf) {
 
 /// A fixture outside the system's temporary folder, whose checkout and other folders are
 /// listed.
-fn listed_fixture() -> common::Fixture {
+pub(crate) fn listed_fixture() -> common::Fixture {
     let dir = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).expect("test setup");
     common::fixture_at(dir)
 }

@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use crate::accounts::AccountChoice;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
 use crate::store::{NewTask, Project, SetupStatus, Task};
@@ -64,7 +65,8 @@ impl Core {
     pub(crate) async fn chat_new(&self, name: &str, options: &NewTaskOptions<'_>) -> Result<Task> {
         let repository_only = options.existing_branch.is_some()
             || options.pull.is_some()
-            || matches!(options.environment, EnvironmentChoice::Named(_));
+            || matches!(options.environment, EnvironmentChoice::Named(_))
+            || matches!(options.account, AccountChoice::Named(_));
         if repository_only {
             return Err(Error::NoRepository);
         }
@@ -89,6 +91,8 @@ impl Core {
             // A chat has no repository to have issues.
             issue: None,
             fetched_head: None,
+            // Nor a default account: its sessions run on the main one (`accounts.rs`).
+            account: None,
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,

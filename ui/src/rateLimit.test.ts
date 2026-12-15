@@ -15,6 +15,7 @@ import {
     lowestSaid,
     newestHeard,
     type RateLimit,
+    readDismissals,
     readDismissed,
     refusalNotice,
     resetWhen,
@@ -389,6 +390,14 @@ describe("the usage notice", () => {
             level: 2,
             resets: {},
         });
+    });
+
+    it("is kept apart for each account, those readable by their names", () => {
+        const dismissed = dismissalOf([window("seven_day", 1)], true);
+        const kept = JSON.parse(JSON.stringify({ work: dismissed, side: { level: 9 } }));
+        expect(readDismissals(kept)).toEqual({ work: dismissed });
+        expect(readDismissals(null)).toEqual({});
+        expect(readDismissals([dismissed])).toEqual({});
     });
 
     it("says what it should have said on 25 Nov: all but used up, and billed once reached", () => {

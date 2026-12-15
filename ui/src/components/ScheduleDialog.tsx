@@ -626,8 +626,8 @@ function NewTaskSetup({ task }: { task: TaskSetup | null }) {
     if (!keptWhole(task)) {
         return (
             <span className="settings-hint">
-                Named as a new {terms.task} is, and set up in the {terms.repository}'s default
-                environment.
+                Named as a new {terms.task} is, set up in the {terms.repository}'s default
+                environment, and run on its default account.
             </span>
         );
     }

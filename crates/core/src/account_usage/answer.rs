@@ -30,7 +30,8 @@ const REST_FOLLOWS: Duration = Duration::from_millis(500);
 
 impl Core {
     /// Asks the session's usage reader as [`Core::session_usage_refresh`] does, waits for its
-    /// whole answer, and returns the figures of the session's agent as they are then.
+    /// whole answer, and returns the figures of the session's agent and account as they are
+    /// then.
     ///
     /// A question held back is waited for, and then its answer. Must be called from within a
     /// tokio runtime.
@@ -41,7 +42,8 @@ impl Core {
     /// reader's reason if it could not fetch the figures, and [`Error::UsageNotAnswered`] if
     /// no answer came in time.
     pub async fn session_usage_fresh(&self, id: i64, auth: Auth) -> Result<AccountUsage> {
-        let agent = self.session(id)?.agent;
+        let session = self.session(id)?;
+        let (agent, account) = (session.agent, session.account);
         let reader = readers::reader(&agent)?;
         let bus = self.subscribe();
         let ask = self.session_usage_refresh(id, auth)?;
@@ -50,7 +52,7 @@ impl Core {
         tokio::time::timeout(wait, answered(reader, bus, id, ask.waits_until))
             .await
             .map_err(|_| Error::UsageNotAnswered(agent.clone()))??;
-        self.live.usage.of(&self.store, reader)
+        self.live.usage.of(&self.store, reader, account.as_deref())
     }
 }
 

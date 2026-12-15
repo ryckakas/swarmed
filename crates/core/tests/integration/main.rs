@@ -13,6 +13,7 @@
 
 mod common;
 
+mod accounts;
 mod acp;
 mod action_runs;
 mod agent_browser;

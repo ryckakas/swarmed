@@ -50,6 +50,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth, Effort, Supervision};
 use crate::chats::CHATS;
 use crate::cloud::{CloudOrigin, CloudProvider};
@@ -1063,6 +1064,8 @@ impl Core {
             fast: parent.fast,
             role: role.map(|role| role.name.to_string()),
             interactive: asked.interactive,
+            // Its task's, where that is for its agent, as any new session's (`accounts.rs`).
+            account: AccountChoice::Default,
         };
         let child = self.session_insert(parent.task_id, &options)?;
         self.store().session_set_spawned_by(child.id, parent.id)?;
@@ -1335,7 +1338,7 @@ impl Core {
             "use_skill" => {
                 let session = self.session(from)?;
                 let worktree = self.task_of(&session)?.worktree_path;
-                self.skill_for_session(&session.agent, &worktree, word("name").unwrap_or_default())
+                self.skill_for_session(&session, &worktree, word("name").unwrap_or_default())
             }
             _ => Err(refused(format!("Swarmed has no tool called `{tool}`"))),
         }

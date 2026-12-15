@@ -148,6 +148,7 @@ function BuiltIn({ project, task, session, events }: Props) {
                 <ContextCard
                     usage={usage}
                     agent={session.agent}
+                    account={session.account}
                     shows={shows}
                     events={events}
                     at={detail}
@@ -191,12 +192,15 @@ function Runs({ part }: { part: StatusPart }) {
 function ContextCard({
     usage,
     agent,
+    account,
     shows,
     events,
     at,
 }: {
     usage: ContextUsage;
     agent: string;
+    /** The session's account, whose usage windows are shown; `null` for the main one. */
+    account: string | null;
     shows: UsageSide;
     events: AgentEvent[];
     at: number;
@@ -228,7 +232,13 @@ function ContextCard({
                     </div>
                 ))}
             </dl>
-            <UsageSections agent={agent} shows={shows} events={events} look="card" />
+            <UsageSections
+                agent={agent}
+                account={account}
+                shows={shows}
+                events={events}
+                look="card"
+            />
         </div>
     );
 }

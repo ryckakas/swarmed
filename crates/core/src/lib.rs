@@ -9,6 +9,7 @@
 //! this crate should require one version exactly (`swarmed-core = "=X.Y.Z"`).
 
 mod account_usage;
+mod accounts;
 mod action_runs;
 mod actions;
 pub mod agent;
@@ -130,8 +131,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 
 pub use account_usage::{
-    AccountUsage, Billed, ExtraPays, ExtraUsageHeard, UsageShown, UsageSide, UsageWindow,
+    AccountUsage, Billed, ExtraPays, ExtraUsageHeard, UsageOfAccount, UsageShown, UsageSide,
+    UsageWindow,
 };
+pub use accounts::{Account, AccountChoice, MAIN_ACCOUNT};
 pub use action_runs::ActionRun;
 pub use actions::Action;
 use agent::{AgentBackend, ClaudeNamer, Namer};

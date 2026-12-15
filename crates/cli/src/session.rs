@@ -21,6 +21,7 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::account::account_choice;
 use crate::limits::{ago, seconds_now, span};
 use crate::times::local;
 use crate::{aside, printable, say};
@@ -67,6 +68,15 @@ pub(crate) enum SessionCommand {
         /// any other agent. Without it, it has no role.
         #[arg(long)]
         role: Option<String>,
+        /// Run a Claude Code session on this account, or on `main`, Claude Code's own sign-in;
+        /// see `swarmed account`. Without it, on the task's account. It keeps it.
+        #[arg(long, value_name = "NAME|main")]
+        account: Option<String>,
+        /// What Claude Code signs in with: its own login, the account's for a session on one;
+        /// `api-key`, the `ANTHROPIC_API_KEY` of this shell; `inherit`, this shell's
+        /// environment unchanged. The last two leave an account's directory unset: the
+        /// conversation begins in `~/.claude`, where a later start on the account will not find
+        /// it.
         #[arg(long, value_enum, default_value_t)]
         auth: AuthMode,
     },
@@ -440,7 +450,7 @@ fn export(core: &Core, args: &ExportArgs) -> Result<()> {
 /// Where the agent's credentials come from.
 #[derive(Debug, Clone, Copy, Default, ValueEnum)]
 pub(crate) enum AuthMode {
-    /// Claude Code's own stored login.
+    /// Claude Code's own stored login, or the session's account's.
     #[default]
     Subscription,
     /// The key in `ANTHROPIC_API_KEY`.
@@ -774,6 +784,7 @@ pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result
             plan,
             parent,
             role,
+            account,
             auth,
         } => {
             let chosen = (auto || ask || plan).then(|| supervision(auto, plan));
@@ -784,6 +795,7 @@ pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result
                 effort,
                 fast,
                 role: role.as_deref().and_then(role_asked).map(String::from),
+                account: account_choice(account),
                 ..SessionOptions::default()
             };
             let session = core.session_new(&project, &task, &options)?;

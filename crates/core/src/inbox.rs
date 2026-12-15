@@ -566,6 +566,7 @@ mod tests {
             issue: None,
             highlight: None,
             fetched_head: None,
+            account: None,
         }
     }
 

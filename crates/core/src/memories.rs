@@ -9,10 +9,13 @@
 //! Where the folder is, Claude Code says on its `/memory` screen (`get_memory_dialog`). The
 //! auto-memory folder it names there is kept as the repository's
 //! ([`AgentEvent::MemoryFolder`](crate::agent::AgentEvent::MemoryFolder)): the one part of a
-//! screen kept beyond it. Swarmed never asks for that screen by itself, only the user does, by
+//! screen kept beyond it. Only a session on the repository's default account (`accounts.rs`)
+//! names the folder kept, the one its new tasks' Claude Code keeps: each account keeps its own,
+//! in its own directory, and another's would show memories its sessions do not load. Swarmed never asks for that screen by itself, only the user does, by
 //! typing `/memory`: the request clears Claude Code's cache of its memory files. Until then
-//! the folder is guessed as Claude Code usually names it: `.claude/projects/` in the user's
-//! home, then the repository's path with every character but an ASCII letter or digit made a
+//! the folder is guessed as Claude Code usually names it: `projects/` in Claude Code's folder of
+//! the repository's default account (`accounts.rs`), `~/.claude` for the main one, then the
+//! repository's path with every character but an ASCII letter or digit made a
 //! `-` (`transcripts::folder_name`, which its transcripts' folders are named by too), then
 //! `memory`. The guess misses a folder set in Claude Code's settings
 //! (`autoMemoryDirectory`) or by its environment, and one for a path so long that Claude Code
@@ -39,7 +42,7 @@ use serde::Serialize;
 use crate::agent::transcripts;
 use crate::error::{Error, Result};
 use crate::front_matter::front_matter;
-use crate::paths::Paths;
+use crate::paths::ClaudeDirs;
 use crate::store::Store;
 use crate::{Core, open};
 
@@ -71,12 +74,11 @@ pub struct Memory {
     pub description: String,
 }
 
-impl Paths {
-    /// Where Claude Code usually keeps what it remembers of the repository at `repo`.
-    fn guessed_memory_folder(&self, repo: &Path) -> PathBuf {
-        let projects = self.claude_home().join("projects");
-        projects.join(transcripts::folder_name(repo)).join("memory")
-    }
+/// Where Claude Code, with its files in `claude`, usually keeps what it remembers of the
+/// repository at `repo`.
+fn guessed_memory_folder(claude: &ClaudeDirs, repo: &Path) -> PathBuf {
+    let projects = claude.home.join("projects");
+    projects.join(transcripts::folder_name(repo)).join("memory")
 }
 
 impl Store {
@@ -98,19 +100,22 @@ impl Store {
 }
 
 /// Keeps `folder` as where Claude Code keeps what it remembers of the repository session `id`
-/// works in, as its `/memory` screen said. Nothing is kept for a chat's session, or for one
-/// whose task or repository is gone, and nothing is said either way: the screen is the
-/// user's alone.
+/// works in, as its `/memory` screen said. Nothing is kept for a chat's session, for one
+/// whose task or repository is gone, or for one on another account than the repository's
+/// default (`accounts.rs`), and nothing is said either way: the screen is the user's alone.
 pub(crate) fn learned(store: &Store, id: i64, folder: &str) {
-    let task = store
-        .session_by_id(id)
-        .ok()
-        .and_then(|session| store.task_by_id(session.task_id).ok().flatten());
+    let Ok(session) = store.session_by_id(id) else {
+        return;
+    };
+    let task = store.task_by_id(session.task_id).ok().flatten();
     let project = task.and_then(|task| store.project_by_id(task.project_id).ok().flatten());
     let Some(project) = project.filter(|project| !project.chats) else {
         return;
     };
-    store.set_memory_folder(project.id, folder).ok();
+    let default = store.project_default_account(project.id);
+    if default.is_ok_and(|default| default == session.account) {
+        store.set_memory_folder(project.id, folder).ok();
+    }
 }
 
 impl Core {
@@ -141,14 +146,16 @@ impl Core {
         open::lone_file_in_editor(&self.settings()?.editor, &path)
     }
 
-    /// The repository's memory folder, and whether it is only a guess.
+    /// The repository's memory folder, and whether it is only a guess: one made from its
+    /// default account's files, where its new tasks' Claude Code keeps it.
     fn memory_folder(&self, project: &str) -> Result<(PathBuf, bool)> {
         let project = self.project(project)?;
         let repo = project.repo()?;
-        Ok(match self.store().memory_folder(project.id)? {
-            Some(folder) => (folder, false),
-            None => (self.paths.guessed_memory_folder(repo), true),
-        })
+        if let Some(folder) = self.store().memory_folder(project.id)? {
+            return Ok((folder, false));
+        }
+        let claude = self.project_claude_dirs(&project)?;
+        Ok((guessed_memory_folder(&claude, repo), true))
     }
 
     fn memory_file(&self, project: &str, file: &str) -> Result<PathBuf> {
@@ -245,19 +252,12 @@ mod tests {
 
     #[test]
     fn the_guess_is_the_repository_path_with_every_other_character_made_a_dash() {
-        let elsewhere = PathBuf::from("/elsewhere");
-        let paths = Paths {
-            data_dir: elsewhere.join("data"),
-            worktrees_root: elsewhere.join("worktrees"),
-            claude_config: PathBuf::from("/home/a/.claude.json"),
-            codex_config: elsewhere.join("codex.toml"),
-            opencode_config_dir: elsewhere.join("opencode"),
-            grok_config: elsewhere.join("grok.toml"),
-            cursor_mcp: elsewhere.join("cursor.json"),
-            chrome_caches: None,
+        let claude = ClaudeDirs {
+            config: PathBuf::from("/home/a/.claude.json"),
+            home: PathBuf::from("/home/a/.claude"),
         };
         assert_eq!(
-            paths.guessed_memory_folder(Path::new("/Users/a.b/My Code/swarmed_2")),
+            guessed_memory_folder(&claude, Path::new("/Users/a.b/My Code/swarmed_2")),
             Path::new("/home/a/.claude/projects/-Users-a-b-My-Code-swarmed-2/memory")
         );
     }

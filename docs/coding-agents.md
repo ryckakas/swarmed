@@ -83,11 +83,64 @@ your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`
 ## Claude Code
 
 Claude Code is built in. Swarmed runs your installed `claude` with your own login, settings and
-plugins, and speaks to it in its line-delimited JSON. It gets none of the API keys stored in
-Swarmed, and no variable whose name starts with `ANTHROPIC_` or `CLAUDE`, whether from a task's
-environment or a [repository's secrets](#secrets-an-agent-asks-for). From the command line,
-`--auth api-key` runs it on the `ANTHROPIC_API_KEY` of the shell you run `swarmed` from, and
-`--auth inherit` passes that shell's environment on unchanged, for Bedrock or Vertex.
+plugins, or those of an [account](#accounts) you added, and speaks to it in its line-delimited
+JSON. It gets none of the API keys stored in Swarmed, and no variable whose name starts with
+`ANTHROPIC_` or `CLAUDE`, whether from a task's environment or a
+[repository's secrets](#secrets-an-agent-asks-for). From the command line, `--auth api-key` runs
+it on the `ANTHROPIC_API_KEY` of the shell you run `swarmed` from, and `--auth inherit` passes
+that shell's environment on unchanged, for Bedrock or Vertex.
+
+### Accounts
+
+An account is another sign-in of Claude Code's, such as a work subscription beside your personal
+one, chosen per repository and task. It is a name and a directory, never a credential: Claude
+Code is started with `CLAUDE_CONFIG_DIR` set to the directory, and keeps everything of that
+sign-in there, its login (on macOS a keychain entry of the directory's own), settings, plugins,
+skills, MCP servers, conversations and memories. Your own sign-in, in `~/.claude`, needs no
+account: it is called `main`, and everything runs on it unless an account is chosen. Only Claude
+Code has accounts for now.
+
+- **Adding one.** In Settings → Agents, under Claude Code, **Accounts**, or with `swarmed account
+  add work --dir ~/.claude-work`. The directory starts empty: none of your settings, plugins,
+  skills or MCP servers, and Swarmed writes nothing into it. Sign it in once in a terminal with
+  the command Settings and `account add` show, `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then
+  type `/login` there; set up its plugins and servers the same way if you want them.
+- **Choosing one.** A repository can have a default account. A task runs on the account chosen
+  for it in the new-task window (shown once an account exists and the agent is Claude Code) or
+  with `--account` on `swarmed task new`, else on its repository's default, and keeps it:
+  changing the default later leaves tasks already made as they are. A Claude Code session runs
+  on its task's account, or on the one `--account` on `swarmed session run` names, `main`
+  included. A session on another agent runs on that agent's own sign-in.
+- **A session keeps its account** once it has begun, through rewinds too: its conversation is
+  kept in that account's directory, where only a session on that account can resume it. A fork
+  on Claude Code keeps its source's account, and a conversation taken in from a terminal runs on
+  `main`, where its transcript is. Sessions an agent starts, those a schedule or a watch starts,
+  and tasks an agent starts take the default; a chat runs on `main`.
+- **What Swarmed reads** of Claude Code's files for a session, its MCP servers, skills, plugins
+  and its copy of the usage figures, comes from its account's directory, and a repository's
+  memory folder is guessed in its default account's and kept only as a session on that account
+  names it ([Memories](#memories)). What no session asks for (Settings → MCP
+  servers and Skills, `swarmed mcp` and `swarmed skills`, the built-in repolore's page), the
+  conversations offered to take in, and the servers other agents are given of Claude Code's are
+  read from `~/.claude`, your own sign-in's.
+- **What Swarmed asks Claude Code by itself**, the titles it names sessions and tasks with,
+  commit messages, pull request text, guides, side questions and Claude Code cloud sessions
+  (`delegate_to_cloud`, `swarmed cloud`), runs on the account of the session or task it is for:
+  a new task's name on the account it is made on, a guide on the account of the task whose pull
+  request it is, or `main` for one no task has, and a cloud session on the delegating session's
+  account, else its task's, else the repository's default.
+- **`--auth api-key` and `--auth inherit`** are left as you ask them, on an account's session
+  too: the account's directory is not set, so such a run reads `~/.claude`, its servers, skills
+  and plugins too, and does not find a conversation kept under the account. A session whose
+  first start runs this way begins its conversation in `~/.claude`, so a later start on its
+  account does not find that one either.
+- **Removing one** is refused while a task or a session that is not removed runs on it, and
+  while a **Send later** schedule's new task is to run on it. Repositories whose default it was
+  go back to `main`, and its directory is left as it is. A session whose account is gone is
+  refused, never run on `main`, where its conversation is not.
+- **Agents cannot add, remove or choose one:** an account decides whose subscription pays, and
+  `configure` and `start_task` take none. An older Swarmed on the same data directory runs an
+  account's session on your own sign-in, where it finds no conversation to resume.
 
 ### Usage limits and extra usage
 
@@ -99,19 +152,21 @@ Code session:
 - **Extra usage:** what is spent beyond your plan this month, against your monthly cap.
 - **Spent in this session:** what the session's own turns cost.
 
-The usage limits and the extra usage are your account's, not a session's, so every Claude Code
-session shows the same: the newest figures any of them heard. A new session shows them before
-its first turn, and they are kept when Swarmed is opened again. Every Claude Code session runs
-on your own Claude Code sign-in, so they all report the same account. The one exception is a
-session you run from the command line with `--auth inherit` in a shell set up for another
-account: Swarmed cannot tell, and its figures show under every session too.
+The usage limits and the extra usage are an account's, not a session's, so every Claude Code
+session on one account shows the same: the newest figures any of them heard. A new session
+shows them before its first turn, and they are kept when Swarmed is opened again. Your own
+sign-in, `main`, and each [account](#accounts) have figures of their own: a session shows its
+account's, the overview and the notice name the account when it is not `main`, and one
+account's reports never change another's. The one exception is a session you run from the
+command line with `--auth inherit` in a shell set up for another sign-in: Swarmed cannot tell,
+and its figures show under every session of its account too.
 
 Swarmed only learns these figures from what Claude Code says while it works. It never asks for
 them on a timer or when the card opens. So each says how old it is ("As of 14:48"), and they can
 be out of date:
 
 - The 5-hour and weekly limits are as Claude Code reported them after the last turn of any
-  Claude Code session.
+  Claude Code session on the account.
 - A model's own weekly limit, such as Fable's, is named only when Claude Code is asked. After
   that, turns that use the model update it too: Claude Code reports it after such a turn
   without the model's name, and Swarmed shows it on the model's row. Until Claude Code has been
@@ -123,7 +178,8 @@ be out of date:
 - The extra usage is as it stood when Claude Code last started for a session, or last ran a
   turn on extra usage. Claude Code starts with a session's first message after Swarmed opens,
   or after the session was stopped.
-- Usage from other devices or claude.ai shows up after the next turn of any Claude Code session.
+- Usage from other devices or claude.ai shows up after the next turn of any Claude Code session
+  on the account.
 
 For figures as they are now, press the coins at the top right of a Claude Code session. They
 open an overview of the same figures, with a larger bar for each, and ask the session's Claude
@@ -139,8 +195,10 @@ says so. The answer lights them up for a moment, and the overview says when it c
 second, and whether the figures are new or the same as before.
 Nothing is sent to the model, so it costs nothing, and nothing is added to the conversation.
 Typing `/usage` in the session asks the same and shows the answer in the conversation. Either
-way, what Claude Code answers is kept, and every Claude Code session's card and coins show it.
-`swarmed limits` prints the same figures, with how old each is, and asks nothing.
+way, what Claude Code answers is kept, and the card and coins of every Claude Code session on
+the account show it. Claude Code's copy of a minute is the account's own, in its directory.
+`swarmed limits` prints the same figures, with how old each is, and asks nothing: `main`'s, or
+with `--account work` that account's.
 
 Codex sessions have coins and usage windows too, including the remaining allowance and reset
 time for each window the account returns. The Codex CLI must be installed and signed in with
@@ -158,13 +216,14 @@ reader have no coins and show only their reported spend.
 Once a window is 75% used, which is when Claude Code itself starts to warn, the coins carry a
 small yellow triangle, red once a limit is used up, and their label names the window. The bars
 are yellow and red likewise. Like the card, the triangle follows the figures last heard, so it
-appears after the turn that passes 75%, in every Claude Code session, and goes when the window
-resets.
+appears after the turn that passes 75%, in every Claude Code session on the account, and goes
+when the window resets.
 
 While a Claude Code session is on screen, a notice at the top of the window says how far the
-account's usage has come, with the window, how much of it is used and when it resets. It is
-worked out from the same figures as the coins, the newest any session heard, so it is the same
-in every session, and it shows one level, the highest any window has reached:
+usage of its account has come, with the window, how much of it is used and when it resets. It
+is worked out from the same figures as the coins, the newest any session on the account heard,
+so it is the same in every session on that account, and it shows one level, the highest any
+window has reached:
 
 1. 50% of a window used;
 2. 75% used;
@@ -206,10 +265,12 @@ session goes on by itself at that time:
   under the limit's line.
 - **Several sessions:** those one limit stopped go on a few seconds apart, not all at once.
 - **When Swarmed is closed:** it is kept with the session, and one whose time came while
-  Swarmed was closed is sent when the app next opens, unless the usage Swarmed last heard says a
-  limit still refuses requests: it then waits for that one to reset. One model's weekly limit
-  does not count for that, since it stops that model alone. Only the app sends it,
-  not the command line, and with two apps open only the one opened first does.
+  Swarmed was closed is sent when the app next opens, unless the usage Swarmed last heard of the
+  session's account says a limit still refuses requests: it then waits for that one to reset.
+  One model's weekly limit does not count for that, since it stops that model alone. Only the
+  app sends it, not the command line, and with two apps open only the one opened first does.
+- **Each account on its own:** a session waits only for its own [account](#accounts)'s limits.
+  A limit of `main` holds back none of a work account's sessions, which go on when theirs reset.
 
 **Continue after a limit** in Settings, under Storage and activity, does this for every turn a
 limit stops, without asking. It is off unless you turn it on, and an agent cannot turn it on
@@ -314,7 +375,7 @@ browser or a connector.
 
 An agent starts one with `spawn_session` and `interactive`. The helper is a session of the same
 task, working for that one, that runs `claude` with its own screen in a terminal of its own, on
-your sign-in, with the session's MCP servers (Swarmed's tools among them), its supervision as
+your sign-in or the session's [account](#accounts)'s, with the session's MCP servers (Swarmed's tools among them), its supervision as
 the permission mode, the model and effort asked for, and the agent's prompt as its first
 message. Only a Claude Code session can start one, only in the window, and it has no role.
 
@@ -406,8 +467,11 @@ name after it, it prints that memory.
 
 Where the folder is, Claude Code says on its `/memory` screen. Swarmed keeps the folder it names
 there for the repository, and never asks for that screen by itself: type `/memory` once in a
-session of the repository. Until then the folder is worked out as Claude Code usually names it,
-`~/.claude/projects/` and the repository's path with every character but a letter or a digit
+session of the repository on its default [account](#accounts), `main` unless it has another.
+A session on another account names that account's own folder, which the repository's sessions
+do not load, and is not kept. Until then the folder is worked out as Claude Code usually names it,
+`projects/` in the folder of the repository's default [account](#accounts) (`~/.claude/projects/`
+for your own sign-in) and the repository's path with every character but a letter or a digit
 made a `-`, and is said to be a guess. The guess misses a folder you set in Claude Code's
 settings (`autoMemoryDirectory`) or its environment. If you move the folder later, type
 `/memory` again in a session of the repository, and Swarmed follows it. Only repositories: a
@@ -604,9 +668,11 @@ earlier tool calls name are the old folder's, to be neither read nor changed.
   repository's tasks, and its conversations there are moved, as before. The **From a terminal**
   card and `outside` without a repository list Claude Code's alone, and taking in another agent's
   needs the repository named.
-- **Only `~/.claude`.** Claude Code's transcripts are read from there alone, never from a folder
-  `CLAUDE_CONFIG_DIR` names: Swarmed removes Claude Code's own variables from the Claude Code it
-  starts, which could not resume a conversation kept elsewhere.
+- **Only `~/.claude`.** Claude Code's transcripts are read from there alone, your own sign-in's:
+  never from an [account](#accounts)'s directory, nor from a folder `CLAUDE_CONFIG_DIR` names in
+  your shell. A conversation taken in runs on `main`, where its transcript is: Swarmed removes
+  Claude Code's own variables from the Claude Code it starts, and sets `CLAUDE_CONFIG_DIR` only
+  for an account's session.
 - **Gone folders are left out.** A conversation whose folder is not there any more is neither
   listed nor taken in: what it worked on is gone, its tool calls name files that are not there,
   and most such folders are removed worktrees, Swarmed's own removed tasks among them, whose
@@ -918,7 +984,7 @@ name, as they are configured, secrets included. Nothing is copied into an agent'
 
 | From | Read from |
 | --- | --- |
-| Claude Code | `~/.claude.json` (your servers, and yours for the repository), the repository's `.mcp.json`, and your user-scope plugins |
+| Claude Code | `~/.claude.json` (your servers, and yours for the repository), the repository's `.mcp.json`, and your user-scope plugins; for a Claude Code session on an [account](#accounts), its `.claude.json` and plugins, in its directory. Other agents are given those of your own sign-in |
 | Codex | `~/.codex/config.toml` |
 | OpenCode | `~/.config/opencode/opencode.json` or `opencode.jsonc` |
 | Grok Build | `~/.grok/config.toml` (`[mcp_servers]`) |
@@ -1107,7 +1173,10 @@ A skill is a folder holding a `SKILL.md`. Swarmed reads them from `~/.claude/ski
 `~/.codex/skills`, `~/.config/opencode/skills`, `~/.grok/skills`, `~/.cursor/skills`,
 `~/.agents/skills`, Claude Code's user-scope plugins, `skills/` in the data directory, and the
 task's own `.claude/skills` and `.agents/skills`. Each agent is offered the skills it does not
-read by itself, and `/name` calls one on any agent. Settings → Skills can keep a skill from
+read by itself, and `/name` calls one on any agent. For a Claude Code session on an
+[account](#accounts), Claude Code's own skills and plugins are those in the account's directory,
+so it is offered what that account's Claude Code lacks; other agents, Settings → Skills and
+`swarmed skills` go by `~/.claude`. Settings → Skills can keep a skill from
 agents that don't read it themselves.
 `swarmed skills --agent <id>` lists what an agent would be offered.
 
@@ -1162,7 +1231,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen. With `beside`, the new session shows beside the starter's on your screen, when that one is on screen and there is room, without taking the keyboard |
 | `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, for one you pinned, and while that session's task is being set up or its first prompt still waits for the setup |
 | `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. With `beside`, it shows beside the starter's on your screen, as with `spawn_session`. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
-| `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session |
+| `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session, which runs on the session's [account](#accounts) |
 | `use_skill` | read a skill Swarmed offers |
 | `set_mark` | put a colour and a few words on its own session in the sidebar |
 | `configure` | change Swarmed's own settings, within limits |
@@ -1282,7 +1351,8 @@ and `max`; anything else is refused with the list, so the agent can choose again
 cap: an agent may give a helper a larger model or a higher effort than its own. Each one left
 out is the [role's default](#a-roles-model-effort-and-mode), if the role has one, else the starting
 session's own, as before. The new session always runs on the starting session's agent, and its
-fast mode is the starter's: neither is chosen this way.
+fast mode is the starter's: neither is chosen this way. Its [account](#accounts) is its task's,
+as any new session's is, and a task `start_task` makes runs on its repository's default.
 
 Both are written with the session, before its first message goes, so a task whose setup is quick
 starts its agent on them. The answer the starting agent gets names the model and effort the

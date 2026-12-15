@@ -1,5 +1,6 @@
 //! Session lifecycle against the scripted fake agent.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use swarmed_core::agent::{
@@ -7,9 +8,9 @@ use swarmed_core::agent::{
     FakeBackend, Namer, Naming, PLAN_TOOL, SessionSpec, Supervision,
 };
 use swarmed_core::{
-    AccountUsage, AgentInfo, Attached, BackgroundCount, Core, Error, Mark, MarkColour,
-    NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
-    Settings, TerminalOutput, UsageWindow, hooks,
+    AccountChoice, AccountUsage, AgentInfo, Attached, BackgroundCount, Core, Error, Mark,
+    MarkColour, NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings,
+    SessionStatus, Settings, TerminalOutput, UsageWindow, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -366,7 +367,7 @@ async fn two_sessions_run_side_by_side() {
 struct FixedNamer(&'static str);
 
 impl Namer for FixedNamer {
-    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         let title = self.0.to_string();
         Box::pin(async move {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -374,12 +375,12 @@ impl Namer for FixedNamer {
         })
     }
 
-    fn commit_message(&self, changes: String) -> Naming {
+    fn commit_message(&self, changes: String, _account: Option<PathBuf>) -> Naming {
         // What it was shown, so that a test can see it.
         Box::pin(async move { Some(format!("```\nfeat: written\n\n{changes}\n```")) })
     }
 
-    fn pull_message(&self, branch: String) -> Naming {
+    fn pull_message(&self, branch: String, _account: Option<PathBuf>) -> Naming {
         // What it was shown, so that a test can see it.
         Box::pin(async move { Some(format!("# feat: add notes\n\n**Adds notes.**\n\n{branch}")) })
     }
@@ -497,7 +498,7 @@ async fn usage_asked_while_claude_code_answers_from_its_copy_waits_until_it_fetc
 async fn account_usage(bus: &mut Receiver<SessionEvent>) -> AccountUsage {
     loop {
         let heard = next(bus).await;
-        if let AgentEvent::AccountUsage { usage } = heard.event {
+        if let AgentEvent::AccountUsage { usage, .. } = heard.event {
             assert_eq!(heard.session_id, 0, "published apart");
             return usage;
         }
@@ -1911,13 +1912,20 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     let mut core = core_with_task(&fx).await;
     // Nothing to ask yet: the caller names the task itself.
     assert_eq!(
-        core.task_name_for("demo", "x", None).await.expect("asks"),
+        core.task_name_for("demo", "x", None, &AccountChoice::Default)
+            .await
+            .expect("asks"),
         None
     );
 
     core.set_namer(Arc::new(FixedNamer("\"Fix Login Redirect\"")));
     let naming = core
-        .task_name_for("demo", "users get stuck after logging in, please fix", None)
+        .task_name_for(
+            "demo",
+            "users get stuck after logging in, please fix",
+            None,
+            &AccountChoice::Default,
+        )
         .await
         .expect("asks")
         .expect("names");
@@ -1934,7 +1942,7 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     .await
     .expect("creates");
     let again = core
-        .task_name_for("demo", "same again", None)
+        .task_name_for("demo", "same again", None, &AccountChoice::Default)
         .await
         .expect("asks");
     assert_eq!(again.expect("names").name, "fix-login-redirect-2");
@@ -1960,11 +1968,14 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
     };
     core.set_settings(&off).expect("saves");
     assert_eq!(
-        core.task_name_for("demo", "x", None).await.expect("asks"),
+        core.task_name_for("demo", "x", None, &AccountChoice::Default)
+            .await
+            .expect("asks"),
         None
     );
     assert!(matches!(
-        core.task_name_for("nowhere", "x", None).await,
+        core.task_name_for("nowhere", "x", None, &AccountChoice::Default)
+            .await,
         Err(Error::ProjectNotFound(_))
     ));
 }
@@ -1975,7 +1986,7 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
 struct ModelNamer;
 
 impl Namer for ModelNamer {
-    fn name(&self, _prompt: String, model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
         let model = model.unwrap_or_else(|| "its default".to_string());
         Box::pin(async move { Some(format!("Claude on {model}")) })
     }
@@ -2060,7 +2071,9 @@ async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its
     };
     core.add_agent(info, Arc::new(titler));
     let title = async |agent: Option<&str>| {
-        let naming = core.task_name_for("demo", "fix the login", agent).await;
+        let naming = core
+            .task_name_for("demo", "fix the login", agent, &AccountChoice::Default)
+            .await;
         naming.expect("asks").map(|naming| naming.title)
     };
 
@@ -2114,7 +2127,12 @@ async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its
 
     // An agent whose turn fails names nothing: the task is left to its prompt, and so is a
     // session, whose own turn goes on as ever.
-    let failed = core.task_name_for("demo", "something unnameable", Some("other"));
+    let failed = core.task_name_for(
+        "demo",
+        "something unnameable",
+        Some("other"),
+        &AccountChoice::Default,
+    );
     assert_eq!(failed.await.expect("asks"), None);
     let second = core.session_new("demo", "one", &options).expect("creates");
     core.session_start(second.id, Auth::Subscription)
@@ -2154,7 +2172,7 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
         asked: Arc::clone(&asked),
     }));
     let naming = core
-        .task_name_for("demo", "/triage 123", None)
+        .task_name_for("demo", "/triage 123", None, &AccountChoice::Default)
         .await
         .expect("asks");
     assert_eq!(naming, None, "the caller names the task after the prompt");

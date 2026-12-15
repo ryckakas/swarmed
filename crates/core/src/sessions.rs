@@ -14,6 +14,7 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 
 use crate::account_usage::{UsageHeard, seconds_now};
+use crate::accounts::{AccountChoice, claude_dirs_in};
 use crate::agent::{
     AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
@@ -34,7 +35,7 @@ use crate::github_mentions;
 use crate::marks::{Mark, MarkColour};
 use crate::mcp::{McpServer, McpTransport};
 use crate::memories;
-use crate::paths::Paths;
+use crate::paths::{ClaudeDirs, Paths};
 use crate::queue::{self, Queues};
 use crate::rewind;
 use crate::secrets::SecretEnv;
@@ -294,6 +295,10 @@ pub struct Session {
     /// waited, failed or held an answer (`session_times.rs`). `None` when not known, for a
     /// session an older Swarmed made.
     pub status_since: Option<i64>,
+    /// The account its agent runs on, by name (`accounts.rs`); `None` for the main account.
+    /// Set when it is made, and kept once it has begun: its conversation is in that account's
+    /// directory, where a resume finds it.
+    pub account: Option<String>,
 }
 
 /// What can be changed about a session after it was created.
@@ -342,6 +347,9 @@ pub struct SessionOptions {
     /// Whether it is an interactive helper (`helpers.rs`), which only another session's agent
     /// starts.
     pub interactive: bool,
+    /// The account its agent runs on (`accounts.rs`): by default its task's, when that is for
+    /// its agent, else the main account. One that is not for its agent is refused.
+    pub account: AccountChoice,
 }
 
 /// Every reading of a session. The last column is when it was last active, from its latest
@@ -350,7 +358,7 @@ pub struct SessionOptions {
 const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model, supervision, status, agent, effort, unread, spawned_by, fast, mark_colour, mark_label, \
      setup_prompt IS NOT NULL, pinned, continue_at, background_agents, \
      background_commands + background_actions, \
-     highlight, spawned, role, snoozed_until, interactive, status_since, \
+     highlight, spawned, role, snoozed_until, interactive, status_since, account, \
      COALESCE((SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e \
                WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1), \
               CAST(strftime('%s', sessions.created_at) AS INTEGER)) FROM sessions";
@@ -367,6 +375,8 @@ struct Guided<'a> {
     /// Where the conversation it took in as a copy began, and where it works now
     /// (`outside::copy_guidance`); `None` for any other.
     copied: Option<&'a str>,
+    /// Where Claude Code keeps its files for the session's account, its skills among them.
+    claude: &'a ClaudeDirs,
 }
 
 /// The order the sidebar lists a task's sessions in: the pinned ones first, then as the user
@@ -415,7 +425,8 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         snoozed_until: row.get(22)?,
         interactive: row.get(23)?,
         status_since: row.get(24)?,
-        active_at: row.get(25)?,
+        account: row.get(25)?,
+        active_at: row.get(26)?,
     })
 }
 
@@ -432,14 +443,16 @@ pub(crate) struct Recorded {
 }
 
 impl Store {
+    /// Writes a session down as `options` say, on the account they name, or else the main
+    /// account: choosing it by default is [`Core::session_insert`]'s.
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let title = options.title.clone().unwrap_or_default();
         let agent = options.agent.clone().unwrap_or_else(|| CLAUDE.to_string());
         self.conn.execute(
             // At the end of its task's sessions, standing as it does since it was made.
             "INSERT INTO sessions (task_id, title, model, supervision, agent, effort, fast, \
-             role, interactive, status_since, position) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, \
-             ?8, ?9, CAST(strftime('%s', 'now') AS INTEGER), \
+             role, interactive, account, status_since, position) VALUES (?1, ?2, ?3, ?4, ?5, \
+             ?6, ?7, ?8, ?9, ?10, CAST(strftime('%s', 'now') AS INTEGER), \
              (SELECT COALESCE(MAX(position), 0) + 1 FROM sessions WHERE task_id = ?1))",
             params![
                 task_id,
@@ -450,7 +463,8 @@ impl Store {
                 options.effort.map(Effort::as_str),
                 options.fast,
                 options.role,
-                options.interactive
+                options.interactive,
+                options.account.named()
             ],
         )?;
         // Read back as every reading is, the times as the store keeps them.
@@ -1229,15 +1243,20 @@ impl Core {
     /// makes the session, a choice of theirs wins over the role's. The supervision a role
     /// that changes no files starts in is its default there too, plan mode or Auto, and wins
     /// over the one asked for, as the role's own does.
+    ///
+    /// Its account is the one `options` choose, or by default its task's, where that is for
+    /// its agent (`accounts.rs`).
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let role = options.role.as_deref().map(roles::known).transpose()?;
         let agent = options.agent.as_deref().unwrap_or(CLAUDE);
         let defaults = self.role_defaults(role, agent)?;
         let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
+        let account = self.account_for_session(task_id, agent, &options.account)?;
         let options = SessionOptions {
             supervision,
             model: options.model.clone().or(defaults.model),
             effort: options.effort.or(defaults.effort),
+            account: AccountChoice::resolved(account),
             ..options.clone()
         };
         let store = self.store();
@@ -1297,12 +1316,17 @@ impl Core {
     ///
     /// They are known from the last time the session's agent started. A session that has not
     /// run yet, or `None`, gets what the newest session on the same agent reported, which may
-    /// differ where projects bring their own commands.
+    /// differ where projects bring their own commands. The skills are read from Claude Code's
+    /// files of the session's account, or the main account's for `None`.
     pub fn slash_commands(&self, session: Option<i64>) -> Result<Vec<SlashCommand>> {
-        let agent = match session {
-            Some(id) => self.session(id)?.agent,
-            None => CLAUDE.to_string(),
-        };
+        let asked = session.map(|id| self.session(id)).transpose()?;
+        let agent = asked
+            .as_ref()
+            .map_or_else(|| CLAUDE.to_string(), |session| session.agent.clone());
+        let claude = asked.as_ref().map_or_else(
+            || self.paths.main_claude(),
+            |session| self.claude_dirs_of(session),
+        );
         let init = self.store().latest_init(session, &agent)?;
         let mut commands = match init {
             Some(AgentEvent::Init { slash_commands, .. }) => slash_commands,
@@ -1314,7 +1338,9 @@ impl Core {
             Some(id) => self.worktree_of_session(id),
             None => None,
         };
-        let skills = self.paths.skills_by_name(&agent, worktree.as_deref());
+        let skills = self
+            .paths
+            .skills_by_name(&agent, worktree.as_deref(), &claude);
         let known: HashSet<String> = commands.iter().cloned().collect();
         let names = skills.into_iter().map(|skill| skill.name);
         commands.extend(names.filter(|name| !known.contains(name)));
@@ -1405,7 +1431,8 @@ impl Core {
     }
 
     /// Everything the agent of `session`, which works in `task`, is started with, and which
-    /// repolore that gives it (`builtin_mcp.rs`).
+    /// repolore that gives it (`builtin_mcp.rs`). The sign-in `auth` asks for is the session's
+    /// account's, where it has one (`accounts.rs`); one whose account was removed is refused.
     pub(crate) fn spec_for(
         &self,
         session: Session,
@@ -1413,17 +1440,21 @@ impl Core {
         spool: &Path,
         auth: Auth,
     ) -> Result<(SessionSpec, RepoloreUse)> {
+        let auth = self.auth_of_session(&session, auth)?;
+        // What is read of Claude Code's files: those of the Claude Code it starts, its
+        // account's directory for an account's login, else `~/.claude` (`accounts.rs`).
+        let claude = self.paths.claude_dirs_started(&auth);
         let settings = self.settings()?;
-        let mut mcp_servers = self.mcp_servers_for(&session.agent, &task)?;
+        let mut mcp_servers = self.mcp_servers_for(&session.agent, &task, &claude)?;
         let mut own = self.own_mcp_servers()?;
         // Before any is left out by name, so that every other repolore is seen.
-        let repolore = self.repolore_use(&session.agent, &task, &mcp_servers, &mut own);
+        let repolore = self.repolore_use((&session.agent, &claude), &task, &mcp_servers, &mut own);
         // One set up here goes before another agent's of the same name.
         mcp_servers.retain(|shared| own.iter().all(|server| server.name != shared.name));
         mcp_servers.extend(own);
         // The user's own browser servers act on the task's browser, through the session's
         // address, which its agent and what it runs also find in a variable.
-        let browser = self.browser_for_agent(&session, &task, &mut mcp_servers);
+        let browser = self.browser_for_agent((&session, &claude), &task, &mut mcp_servers);
         mcp_servers.extend(self.own_tools(session.id, spool));
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
         let env = self.agent_env(&session, &task, endpoint)?;
@@ -1442,11 +1473,12 @@ impl Core {
             team: team.as_deref(),
             helper_of: session.parent.filter(|_| session.interactive),
             copied: copied.as_deref(),
+            claude: &claude,
         };
         let guidance = self.guidance(&settings, &session.agent, &task, told);
         let spec = SessionSpec {
             mcp_servers,
-            skills: self.skills_had(&session.agent, &task.worktree_path),
+            skills: self.skills_had(&session.agent, &task.worktree_path, &claude),
             env,
             append_system_prompt: Some(guidance),
             cwd: task.worktree_path,
@@ -1546,6 +1578,7 @@ impl Core {
             team,
             helper_of,
             copied,
+            claude,
         } = told;
         let rules = settings.rules.trim();
         let rules = (!rules.is_empty()).then(|| format!("{RULES_HEADING}\n{rules}"));
@@ -1556,7 +1589,8 @@ impl Core {
         };
         let sessions = self.tool_server.as_ref().map(|_| peers::INSTRUCTIONS);
         // Handed over through the tool server, so only worth naming when there is one.
-        let skills = sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path));
+        let skills =
+            sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path, claude));
         // Not only with session tools: it tells Claude Code to use its `Artifact` tools.
         let helpers = self.helpers_guidance(agent, helper_of, settings.claude_artifacts);
         let views = settings.html_views.then_some(views::INSTRUCTIONS);
@@ -1605,8 +1639,14 @@ impl Core {
     }
 
     /// The MCP servers of the other agents that a session on `agent` lacks: see `mcp_pool`.
-    /// Each agent's are read from its own configuration now, so one added there since is in.
-    fn mcp_servers_for(&self, agent: &str, task: &Task) -> Result<Vec<McpServer>> {
+    /// Each agent's are read from its own configuration now, so one added there since is in;
+    /// Claude Code's from its files in `claude`, the session's account's for its own sessions.
+    fn mcp_servers_for(
+        &self,
+        agent: &str,
+        task: &Task,
+        claude: &ClaudeDirs,
+    ) -> Result<Vec<McpServer>> {
         if !self.agents_now().gets_shared_mcp_servers(agent)? {
             return Ok(vec![]);
         }
@@ -1617,7 +1657,7 @@ impl Core {
             .and_then(|project| project.repo().ok().map(Path::to_path_buf));
         let repo = repo.unwrap_or_else(|| task.worktree_path.clone());
         let paths = &self.paths;
-        Ok(paths.shared_mcp_servers(agent, &repo, &task.worktree_path))
+        Ok(paths.shared_mcp_servers(agent, (&repo, &task.worktree_path), claude))
     }
 
     /// Gives a session a title of the user's choosing.
@@ -1641,9 +1681,14 @@ impl Core {
         // The session's agent and worktree, to find a skill the message calls by.
         let task = self.store().task_by_id(session.task_id).ok().flatten();
         let worktree = task.as_ref().map(|task| task.worktree_path.as_path());
-        let asked = self.naming_prompt(prompt, Some(&session.agent), worktree);
+        let claude = self.claude_dirs_of(&session);
+        let asked = self.naming_prompt(prompt, (Some(&session.agent), worktree), &claude);
         let limit = crate::naming::SESSION_TIMEOUT;
-        let Some(naming) = self.naming(&session.agent, asked, limit) else {
+        // On the session's account; one whose account is gone is not named on another.
+        let Ok(account) = self.session_account_dir(&session) else {
+            return;
+        };
+        let Some(naming) = self.naming(&session.agent, asked, limit, account) else {
             return;
         };
         let (store, live) = (Arc::clone(&self.store), Arc::clone(&self.live));
@@ -1812,26 +1857,38 @@ impl Core {
     /// A role whose supervision differs on the new agent holds the session again there
     /// (`roles::holds`): a reviewer's Auto counts only on Claude Code, and is plan mode on any
     /// other agent. One that holds the same on both leaves it as it is, the user's own choice
-    /// included.
+    /// included. Its account is chosen again, as a new session's on that agent is by default
+    /// (`accounts.rs`).
     pub fn session_set_agent(&self, id: i64, agent: &str) -> Result<Session> {
         let session = self.session(id)?;
         if session.agent == agent {
             return Ok(session);
         }
         self.agents_now().backend(agent)?;
-        let running = self.live.sender(id).is_ok();
-        // A copy of Claude Code's conversation that its first start is still to fork holds it
-        // as much as one that resumes it does (`outside.rs`).
-        let to_fork = self.store().awaits_fork(id)?;
-        if running || session.agent_session_id.is_some() || to_fork {
-            return Err(Error::SessionBegun(id));
-        }
-        self.store().session_set_agent(id, agent)?;
+        self.refuse_begun(&session)?;
+        let account = self.account_for_session(session.task_id, agent, &AccountChoice::Default)?;
+        let store = self.store();
+        store.session_set_agent(id, agent)?;
+        store.session_set_account(id, account.as_deref())?;
+        drop(store);
         let role = session.role.as_deref().and_then(roles::find);
         if self.role_holds(role, &session.agent)? != self.role_holds(role, agent)? {
             self.role_supervision(&self.session(id)?, role)?;
         }
         self.session(id)
+    }
+
+    /// Refuses [`Error::SessionBegun`] once `session` has talked to its agent, which holds the
+    /// conversation from then on: while it runs, once it has the agent's own id for it, and
+    /// while it holds a copy of Claude Code's conversation that its first start is still to
+    /// fork, which holds it as much as one that resumes it does (`outside.rs`).
+    pub(crate) fn refuse_begun(&self, session: &Session) -> Result<()> {
+        let running = self.live.sender(session.id).is_ok();
+        let to_fork = self.store().awaits_fork(session.id)?;
+        if running || session.agent_session_id.is_some() || to_fork {
+            return Err(Error::SessionBegun(session.id));
+        }
+        Ok(())
     }
 
     /// Stops the current turn. The session stays running, and the first message waiting in
@@ -2381,8 +2438,9 @@ pub(crate) fn skill_called(
     let store = lock(store);
     let session = store.session_by_id(id).ok()?;
     let task = store.task_by_id(session.task_id).ok()??;
+    let claude = claude_dirs_in(&store, paths, &session);
     drop(store);
-    paths.skill_called(&session.agent, &task.worktree_path, text)
+    paths.skill_called(&session.agent, &task.worktree_path, text, &claude)
 }
 
 /// The supervision `role`, the role of session `id` now, holds it in on its agent by the

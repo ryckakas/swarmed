@@ -3,7 +3,7 @@
 //! fork reads it, held to words, with nothing of it stored in the session; refused where it
 //! cannot be asked or answered; kept as a fork when asked; and never sent on as a message.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -40,11 +40,11 @@ impl Answerer {
 }
 
 impl Namer for Answerer {
-    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         Box::pin(async { None })
     }
 
-    fn side(&self, input: String, model: Option<String>) -> Naming {
+    fn side(&self, input: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
         self.heard
             .lock()
             .expect("not poisoned")
@@ -539,11 +539,11 @@ impl Hanging {
 }
 
 impl Namer for Hanging {
-    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         Box::pin(async { None })
     }
 
-    fn side(&self, _input: String, _model: Option<String>) -> Naming {
+    fn side(&self, _input: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         self.asked.fetch_add(1, Ordering::SeqCst);
         let held = Dropped(Arc::clone(&self.dropped));
         Box::pin(async move {

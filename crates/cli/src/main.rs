@@ -1,5 +1,6 @@
 //! The `swarmed` command: a thin front end over `swarmed-core`.
 
+mod account;
 mod action;
 mod browser;
 mod builtin;
@@ -29,6 +30,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use account::{AccountCommand, account_choice};
 use action::ActionCommand;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -100,6 +102,10 @@ enum Command {
     /// Set up an agent other than Claude Code: install it, or choose the models it offers.
     #[command(subcommand)]
     Agent(AgentCommand),
+    /// Manage accounts: sign-ins of Claude Code's other than your own, such as a work
+    /// subscription, chosen per repository, task and session. `main` is your own sign-in.
+    #[command(subcommand)]
+    Account(AccountCommand),
     /// Serve Swarmed's own tools to an agent over standard input and output. Agents start
     /// this themselves.
     #[command(name = swarmed_core::TOOL_SERVER_ARG, hide = true)]
@@ -366,6 +372,11 @@ struct NewArgs {
     /// Set the task up the project's own way, whatever its default environment.
     #[arg(long)]
     no_environment: bool,
+    /// Run the task's Claude Code sessions on this account, or on `main`, Claude Code's own
+    /// sign-in; see `swarmed account`. Without it, on the project's default account, if it has
+    /// one. The task keeps it.
+    #[arg(long, value_name = "NAME|main")]
+    account: Option<String>,
     /// Start the task's first session with this prompt: the session is made at once, the
     /// prompt waits for the setup, and goes once it finished well.
     #[arg(long)]
@@ -410,6 +421,10 @@ enum TaskCommand {
         /// The agent the task is to run on, which thinks of the name. Claude Code if left out.
         #[arg(long)]
         agent: Option<String>,
+        /// The account the task is to run on, which Claude Code names it on, or `main`.
+        /// Without it, the project's default account, if it has one.
+        #[arg(long, value_name = "NAME|main")]
+        account: Option<String>,
     },
     /// List a project's tasks.
     List {
@@ -663,6 +678,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         // since `action run` waits for what it started to end.
         Command::ToolServer | Command::Action(_) => Ok(()),
         Command::Agent(command) => agent(core, command).await,
+        Command::Account(command) => account::run(core, command),
         Command::Mcp(args) => mcp_command(core, args).await,
         Command::Usage => usage(core).await,
         Command::Limits(args) => limits::run(core, args).await,
@@ -1137,8 +1153,13 @@ pub(crate) fn created(task: &Task) -> String {
     let issue = task
         .issue
         .map_or_else(String::new, |number| format!(" for issue #{number}"));
+    // Said only for an account of its own: without one, it runs on Claude Code's own sign-in.
+    let on_account = task
+        .account
+        .as_ref()
+        .map_or_else(String::new, |name| format!(" on account `{name}`"));
     format!(
-        "created task `{}`{issue} on branch `{}` (slot {}){set_up_in} at {}",
+        "created task `{}`{issue} on branch `{}` (slot {}){set_up_in}{on_account} at {}",
         task.name,
         task.branch,
         task.slot,
@@ -1566,6 +1587,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         from,
         environment,
         no_environment,
+        account,
         prompt,
         agent,
         model,
@@ -1579,6 +1601,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         from: from.as_deref(),
         at: None,
         environment: environment_choice(environment, no_environment),
+        account: account_choice(account),
         free_name: false,
         issue,
         pull,
@@ -1603,8 +1626,10 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             project,
             prompt,
             agent,
+            account,
         } => {
-            let naming = core.task_name_for(&project, &prompt, agent.as_deref());
+            let account = account_choice(account);
+            let naming = core.task_name_for(&project, &prompt, agent.as_deref(), &account);
             let naming = naming.await?;
             say(&naming.map_or_else(
                 || "no name: naming is off, or no answer came in time".to_string(),

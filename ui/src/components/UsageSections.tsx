@@ -26,22 +26,24 @@ export type UsageLook = "card" | "overview";
 
 /**
  * The plan's usage limits and the extra usage, those there are, and what the session spent.
- * The first two are the account's newest figures for `agent`, shared by its sessions and
- * kept apart from other readers. `shows` is the reader's word for which side of a window is
+ * The first two are the newest figures of `agent`'s account `account` (`null` for the main
+ * one), shared by the sessions on it and kept apart from other accounts and readers. `shows` is the reader's word for which side of a window is
  * stated (`UsageShown`): with `remaining`, the allowance left is said beside what is used.
  */
 export function UsageSections({
     agent,
+    account: of,
     shows,
     events,
     look,
 }: {
     agent: string;
+    account: string | null;
     shows: UsageSide;
     events: AgentEvent[];
     look: UsageLook;
 }) {
-    const account = useAccountUsage(agent);
+    const account = useAccountUsage(agent, of);
     const usage = account.usage;
     return (
         <>

@@ -348,8 +348,8 @@ impl Core {
     /// A commit message for everything in a task's worktree, for the user to read and change
     /// before anything is committed. It is written by the agent of `session`, on that
     /// session's model, in a conversation of its own; for a session on Claude Code, or without
-    /// one, by Claude Code's smallest model. Whoever writes is shown what git says
-    /// changed, and nothing is committed here.
+    /// one, by Claude Code's smallest model, on the task's account (`accounts.rs`). Whoever
+    /// writes is shown what git says changed, and nothing is committed here.
     pub async fn task_commit_message(
         &self,
         project: &str,
@@ -372,7 +372,7 @@ impl Core {
                 self.ask_for_message(&session, COMMIT_INSTRUCTIONS, &changes)
                     .await?
             }
-            None => self.name_message(changes).await?,
+            None => self.name_message(changes, &task).await?,
         };
         let message = answer.map(|answer| message_of(&answer));
         message
@@ -380,11 +380,12 @@ impl Core {
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Has Claude Code's smallest model write the message.
-    async fn name_message(&self, changes: String) -> Result<Option<String>> {
+    /// Has Claude Code's smallest model write the message, on `task`'s account.
+    async fn name_message(&self, changes: String, task: &Task) -> Result<Option<String>> {
         let namer = self.namer.clone();
         let namer = namer.ok_or_else(|| refused("nothing here can write a commit message"))?;
-        Ok(namer.commit_message(changes).await)
+        let account = self.task_account_dir(task)?;
+        Ok(namer.commit_message(changes, account).await)
     }
 
     /// Has the agent of `session` write the message, on the session's model, in a
@@ -437,7 +438,8 @@ impl Core {
     /// from what the branch changes against its base, for the user to read and change before
     /// anything is opened. Written by the agent of `session` on that session's model, in a
     /// conversation of its own; for a session on Claude Code, or without one, by the small
-    /// model that titles sessions. A repository's own pull request template is filled in. For
+    /// model that titles sessions, on the task's account (`accounts.rs`). A repository's own
+    /// pull request template is filled in. For
     /// a task started for an issue, the writer is told so, and the description closes it.
     pub async fn task_pull_message(
         &self,
@@ -469,7 +471,8 @@ impl Core {
         } else {
             let namer = self.namer.clone();
             let namer = namer.ok_or_else(|| refused("nothing here can write a pull request"))?;
-            namer.pull_message(branch).await
+            let account = self.task_account_dir(&task)?;
+            namer.pull_message(branch, account).await
         };
         let draft = answer.as_deref().and_then(draft_of);
         let draft = draft

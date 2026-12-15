@@ -16,7 +16,9 @@
 //! - **Sent by one Swarmed:** the one that keeps house (`presence.rs`), a few seconds apart
 //!   when one limit stopped several sessions ([`follow_resets`]). One that came due while no
 //!   Swarmed ran goes when the house is next kept, unless what was last heard of the account
-//!   says a limit refuses requests still: it then waits for that limit's reset instead.
+//!   it runs on says a limit refuses requests still: it then waits for that limit's reset
+//!   instead. Each account's limits are its own (`accounts.rs`): one account at its limit
+//!   holds back only its own sessions, and the first due session of another goes on.
 //! - **Asks nothing:** the time comes from a report already heard, and nothing asks Claude
 //!   Code for its usage first. A limit that had not reset after all refuses the turn again,
 //!   which says so, with the new reset. Only Claude Code reports resets, so another agent's
@@ -221,24 +223,33 @@ impl Core {
         cancel(&self.store, &self.live, id)
     }
 
-    /// Continues the session whose continuation came due first, if this is the Swarmed that
-    /// keeps house, and says which. If what was last heard of the account says a limit
-    /// refuses requests still, every continuation that is due waits for its reset instead,
-    /// and none goes now. Must be called from within a tokio runtime.
+    /// Continues the session whose continuation came due first, among those whose account is
+    /// not refused, if this is the Swarmed that keeps house, and says which. Each due session
+    /// is held back only by what was last heard of the account it runs on (`accounts.rs`): one
+    /// whose account a limit refuses still waits for that limit's reset instead, and the
+    /// others go one by one, the first now. Must be called from within a tokio runtime.
     pub fn continue_due(&self) -> Result<Option<i64>> {
         if lock(&self.house).is_none() {
             return Ok(None);
         }
         let now = seconds_now();
+        // Read before the store is held again for each session's account.
         let due = self.store().continuations_due(now)?;
-        let Some(&first) = due.first() else {
+        let mut looked = Vec::with_capacity(due.len());
+        for id in due {
+            looked.push((id, self.refused_for(id, now)?));
+        }
+        // Each waits until the limit of its own account that refuses requests now resets.
+        let refused = looked
+            .iter()
+            .filter_map(|(id, until)| Some((*id, (*until)?)));
+        for (id, until) in refused {
+            move_if_due(&self.store, &self.live, id, now, Some(until))?;
+        }
+        let free = looked.iter().find(|(_, until)| until.is_none());
+        let Some(&(first, _)) = free else {
             return Ok(None);
         };
-        let usage = self.live.usage.now(&self.store)?;
-        if let Some(until) = refused_until(&usage, now) {
-            self.wait_until(&due, now, until)?;
-            return Ok(None);
-        }
         // Taken off before anything else, and only if it still stands.
         if !move_if_due(&self.store, &self.live, first, now, None)? {
             return Ok(None);
@@ -247,13 +258,18 @@ impl Core {
         Ok(Some(first))
     }
 
-    /// Has the continuations of `sessions` that are still due at `now` wait until `until`,
-    /// when the limit that refuses requests now resets.
-    fn wait_until(&self, sessions: &[i64], now: i64, until: i64) -> Result<()> {
-        for id in sessions {
-            move_if_due(&self.store, &self.live, *id, now, Some(until))?;
-        }
-        Ok(())
+    /// Until when what was last heard of the account session `id` runs on says requests are
+    /// refused, as [`refused_until`] reads it; `None` for not, and for a session that is gone.
+    fn refused_for(&self, id: i64, now: i64) -> Result<Option<i64>> {
+        let Ok(session) = self.session(id) else {
+            return Ok(None);
+        };
+        let account = session.account.as_deref();
+        let usage = self
+            .live
+            .usage
+            .of_account(&self.store, &session.agent, account)?;
+        Ok(refused_until(&usage, now))
     }
 
     /// Sends session `id` [`CONTINUE_MESSAGE`] through its queue, first in it, starting its

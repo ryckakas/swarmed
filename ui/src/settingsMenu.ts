@@ -211,6 +211,11 @@ function workEntries(words: Words): SettingEntry[] {
             label: `Side question ${terms.model}`,
             hint: "/btw, ask on the side",
         },
+        {
+            tab: "agents",
+            label: "Accounts",
+            hint: "Claude Code sign-ins, work, personal, subscription, CLAUDE_CONFIG_DIR, default",
+        },
         { tab: "skills", label: capitalized(terms.skills), hint: "instructions for agents" },
         { tab: "prompts", label: capitalized(terms.prompts), hint: "saved prompts, slash" },
         { tab: "actions", label: words.actions, hint: "buttons of your own, commands" },

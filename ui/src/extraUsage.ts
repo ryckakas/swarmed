@@ -1,7 +1,8 @@
 // The account's extra usage: what is spent beyond the plan's limits this billing period,
 // billed at API prices up to a monthly cap the user sets. Claude Code is asked for it when a
-// session starts and whenever a turn runs on it; other agents have nothing like it. What any
-// Claude Code session heard last is what every one shows.
+// session starts and whenever a turn runs on it; other agents have nothing like it. Each account
+// has its own: what any Claude Code session on an account heard last is what every one on it
+// shows (`usageOf` in `accounts.ts`).
 
 import type { AccountUsage, ExtraUsageHeard } from "./api/types";
 import { accountWindows, type LimitWindow, limitLevel } from "./rateLimit";

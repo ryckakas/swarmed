@@ -31,6 +31,7 @@
 // when it is changed, and keeps its repository. A one-off's time offers the choices snoozing a
 // session does (`oneOffChoices`), by the same hours, so that the two read alike.
 
+import { MAIN_ACCOUNT_LABEL } from "./accounts";
 import type {
     NewSchedule,
     PausedKind,
@@ -681,8 +682,9 @@ export function keptWhole(task: TaskSetup | null | undefined): task is TaskSetup
         return false;
     }
     const named = task.name !== null || task.branch !== null || task.environment !== "default";
+    const account = (task.account ?? "default") !== "default";
     const listed = [task.files, task.sessions, task.github, task.images].some((one) => one.length);
-    return named || task.issue !== null || task.pull !== null || listed;
+    return named || account || task.issue !== null || task.pull !== null || listed;
 }
 
 /**
@@ -803,9 +805,19 @@ function environmentSaid(task: TaskSetup, words: Words): string {
     return environment === "own" ? words.ownSetup : environment.named;
 }
 
+/** The account a new task runs on, in words, where one is chosen; `null` for the default. */
+function accountSaid(task: TaskSetup): string | null {
+    const account = task.account ?? "default";
+    if (account === "default") {
+        return null;
+    }
+    return account === "main" ? MAIN_ACCOUNT_LABEL : account.named;
+}
+
 /**
  * What a schedule's new task is set up with beyond its first session, line by line: its
- * environment, its branch, the issue it is for, the pull request it works on, and how many
+ * environment, the account it runs on where one is chosen, its branch, the issue it is for,
+ * the pull request it works on, and how many
  * pasted images it keeps, as the editor shows them. The titles of the issue and the pull
  * request where `links` holds them; its files are shown apart, as chips.
  */
@@ -815,8 +827,10 @@ export function taskSetupLines(
     links: { issue: IssueLink | null; pull: PullLink | null } = { issue: null, pull: null },
 ): SetupLine[] {
     const { branch, pullRequest } = words.terms;
+    const account = accountSaid(task);
     const lines: (SetupLine | null)[] = [
         [capitalized(words.environment), environmentSaid(task, words)],
+        account === null ? null : ["Account", account],
         task.branch === null ? null : [capitalized(branch), task.branch],
         task.issue === null ? null : ["Issue", linkSaid(task.issue, links.issue)],
         task.pull === null ? null : [capitalized(pullRequest), linkSaid(task.pull, links.pull)],

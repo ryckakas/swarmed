@@ -76,6 +76,8 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 ///   Claude Code's does;
 /// - `settings`: replies with the model, effort and supervision it runs on, as it was started
 ///   with them and told of them since (`default` for a model or effort left to it);
+/// - `account`: replies with the configuration directory of the account it was started on
+///   ([`Auth::ConfigDir`]), or `main` for any other sign-in;
 /// - `app`: calls an MCP tool whose server attached an app to it, which is read once the call
 ///   has its result; a tool called for the app between turns answers with its name and what
 ///   it was given;
@@ -440,7 +442,8 @@ impl Script {
     }
 
     /// What it says when asked about itself: where it was started to resume its conversation
-    /// (`resumed`), or what it runs on (`settings`); `None` for any other message.
+    /// (`resumed`), what it runs on (`settings`), or on which account (`account`); `None` for
+    /// any other message.
     fn about_itself(&self, message: &str) -> Option<String> {
         let spec = &self.spec;
         match message {
@@ -459,6 +462,11 @@ impl Script {
                 let supervision = spec.supervision.as_str();
                 Some(format!("model {model}, effort {effort}, {supervision}"))
             }
+            "account" => Some(
+                spec.auth
+                    .config_dir()
+                    .map_or_else(|| "main".to_string(), |dir| dir.display().to_string()),
+            ),
             _ => None,
         }
     }

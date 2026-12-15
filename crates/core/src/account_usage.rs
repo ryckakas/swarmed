@@ -1,4 +1,4 @@
-//! Account usage, kept apart by agent and refreshed only when the user asks.
+//! Account usage, kept apart by agent and account, and refreshed only when the user asks.
 //!
 //! Each agent whose account's usage can be read has a usage reader (`readers`), a strategy
 //! that says how it is asked, when its answer is whole and how its figures are kept. Every
@@ -12,14 +12,21 @@
 //!
 //! Usage limits belong to the account, not to a session. Claude Code reports them after each
 //! turn (`rate_limit`, only some windows) and when asked (`usage_limits`, every limit, with the
-//! extra usage). Every Claude Code session runs on the built-in `claude` agent with the user's
-//! own sign-in (`agents.toml` cannot redefine it), so all of them report one account, and what
-//! any of them heard last is what every session shows. Each window keeps the newest figure
-//! any report gave for it, since a report after a turn leaves out a model's own weekly limit
-//! ([`AccountUsage::hear`]). Its event and accessor from before there were other readers
-//! remain its own: [`AgentEvent::AccountUsage`] and [`Core::account_usage`]. A reader that
+//! extra usage). Every Claude Code session runs on the built-in `claude` agent (`agents.toml`
+//! cannot redefine it), on the user's own sign-in, the main account, or on one of the accounts
+//! of `accounts.rs`. So figures are kept by agent and account ([`UsageKey`]): a session's
+//! reports are its account's, the sessions of one account report the same figures, and what
+//! any of them heard last is what each of them shows. One account's figures never mix with
+//! another's. Each window keeps the newest figure any report gave for it, since a report
+//! after a turn leaves out a model's own weekly limit ([`AccountUsage::hear`]). Its event and
+//! accessor from before there were other readers remain its own: [`AgentEvent::AccountUsage`],
+//! which names the account, and [`Core::account_usage`], the main account's. A reader that
 //! asks by itself, as Codex's does (`codex`), gives its figures whole, as one snapshot
-//! ([`AgentEvent::AgentUsage`]) that takes the place of the last.
+//! ([`AgentEvent::AgentUsage`]) that takes the place of the last. Only Claude Code has
+//! accounts for now; every other agent's figures are its main account's.
+//!
+//! Figures are told apart by the account a session runs on, not by its sign-in: a session the
+//! command line runs with `--auth inherit` or an API key counts as its account's.
 //!
 //! Only the user asking brings the figures up to date between turns: the reader of the
 //! session's agent is asked, and its answer is recorded in the session, with nothing in the
@@ -42,7 +49,7 @@ use serde_json::Value;
 
 use crate::agent::{AgentEvent, Auth, UsageLimit};
 use crate::agents::CLAUDE;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::sessions::event_from_json;
 use crate::store::Store;
 use crate::usage_copy::UsageAsk;
@@ -308,11 +315,12 @@ impl AccountUsage {
         }
     }
 
-    /// Claude Code's usage as the sessions' records leave it: the newest answer to asking, the
-    /// newest extra usage and the latest reports after a turn, taken in as they came.
-    fn read(store: &Store) -> Result<Self> {
+    /// Claude Code's usage on `account`, `None` for the main one, as the records of its
+    /// sessions on it leave it: the newest answer to asking, the newest extra usage and the
+    /// latest reports after a turn, taken in as they came.
+    fn read(store: &Store, account: Option<&str>) -> Result<Self> {
         let mut usage = Self::default();
-        for (event, at) in store.usage_reports()? {
+        for (event, at) in store.usage_reports(account)? {
             usage.hear(&event, at);
         }
         Ok(usage)
@@ -545,16 +553,17 @@ fn report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, i64)> {
 }
 
 impl Store {
-    /// Claude Code's reports of the account's usage that [`AccountUsage::read`] takes in, as
-    /// they came, each with when it was heard: the newest answer to asking, the newest extra
-    /// usage, and the latest reports after a turn.
-    fn usage_reports(&self) -> Result<Vec<(AgentEvent, i64)>> {
+    /// Claude Code's reports of the usage of `account`, `None` for the main one, that
+    /// [`AccountUsage::read`] takes in, as they came, each with when it was heard: the newest
+    /// answer to asking, the newest extra usage, and the latest reports after a turn, of the
+    /// sessions on that account alone.
+    fn usage_reports(&self, account: Option<&str>) -> Result<Vec<(AgentEvent, i64)>> {
         // The event's type is the first thing in its JSON, which keeps this a prefix match.
         let mut statement = self.conn.prepare(
             "SELECT e.id, e.event, CAST(strftime('%s', e.created_at) AS INTEGER)
              FROM session_events e
              JOIN sessions s ON s.id = e.session_id
-             WHERE s.agent = ?1 AND e.event LIKE ?2
+             WHERE s.agent = ?1 AND s.account IS ?4 AND e.event LIKE ?2
              ORDER BY e.id DESC
              LIMIT ?3",
         )?;
@@ -566,7 +575,8 @@ impl Store {
         ];
         for (kind, newest) in wanted {
             let prefix = format!("{{\"type\":\"{kind}\"%");
-            let rows = statement.query_map(params![CLAUDE, prefix, newest], report_row)?;
+            let asked = params![CLAUDE, prefix, newest, account];
+            let rows = statement.query_map(asked, report_row)?;
             found.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
         }
         found.sort_unstable_by_key(|(id, ..)| *id);
@@ -608,71 +618,134 @@ pub(crate) fn shown(agent: &str, name: &str) -> Option<UsageShown> {
     Some(readers::reader(agent).ok()?.shown(name))
 }
 
-/// Each reader's latest figures, by its agent's id, read from what the sessions recorded
-/// when first needed.
+/// Whose figures are kept: an agent's id, and the name of its account (`accounts.rs`), `None`
+/// for the main one.
+pub(crate) type UsageKey = (String, Option<String>);
+
+/// The usage of one account of one agent, as [`Core::account_usages`] lists it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UsageOfAccount {
+    /// The agent whose account it is, by its id.
+    pub agent: String,
+    /// The account, by its name (`accounts.rs`); `None` for the main one, the agent's own
+    /// sign-in.
+    pub account: Option<String>,
+    /// Its figures as last heard.
+    pub usage: AccountUsage,
+}
+
+/// Each reader's latest figures, by its agent's id and the account, read from what the
+/// sessions on that account recorded when first needed.
 #[derive(Debug, Default)]
-pub(crate) struct UsageHeard(Mutex<BTreeMap<String, AccountUsage>>);
+pub(crate) struct UsageHeard(Mutex<BTreeMap<UsageKey, AccountUsage>>);
 
 impl UsageHeard {
-    /// Claude Code's account as last heard.
-    pub(crate) fn now(&self, store: &Mutex<Store>) -> Result<AccountUsage> {
-        self.of(store, readers::reader(CLAUDE)?)
-    }
-
-    /// The figures of `reader`'s account as last heard.
-    fn of(&self, store: &Mutex<Store>, reader: &dyn UsageReader) -> Result<AccountUsage> {
+    /// The figures of `reader`'s agent on `account`, `None` for the main one, as last heard.
+    fn of(
+        &self,
+        store: &Mutex<Store>,
+        reader: &dyn UsageReader,
+        account: Option<&str>,
+    ) -> Result<AccountUsage> {
+        let key = (reader.id().to_string(), account.map(String::from));
         let mut heard = lock(&self.0);
-        if let Some(usage) = heard.get(reader.id()) {
+        if let Some(usage) = heard.get(&key) {
             return Ok(usage.clone());
         }
-        let usage = reader.stored(&lock(store))?;
-        heard.insert(reader.id().to_string(), usage.clone());
+        let usage = reader.stored(&lock(store), account)?;
+        heard.insert(key, usage.clone());
         Ok(usage)
     }
 
+    /// Forgets the figures heard of account `name`, of whichever agent: it was removed, and one
+    /// added again under its name starts from what its own sessions report.
+    pub(crate) fn forget_account(&self, name: &str) {
+        lock(&self.0).retain(|(_, account), _| account.as_deref() != Some(name));
+    }
+
+    /// The figures of `agent` on `account`, `None` for the main one, as last heard; none for
+    /// an agent without a usage reader.
+    pub(crate) fn of_account(
+        &self,
+        store: &Mutex<Store>,
+        agent: &str,
+        account: Option<&str>,
+    ) -> Result<AccountUsage> {
+        match readers::reader(agent) {
+            Ok(reader) => self.of(store, reader, account),
+            Err(_) => Ok(AccountUsage::default()),
+        }
+    }
+
     /// Takes in an event session `session_id` recorded, and returns what tells every front
-    /// end the figures of the reader it is word of, if it is of any's and they are to be told.
-    /// Which reader that is, and what the event does to its figures, is the readers' to say
-    /// (`readers::hearing`).
+    /// end the figures of the reader and account it is word of, if it is of any's and they are
+    /// to be told. Which reader and account that is, and what the event does to its figures,
+    /// is the readers' to say (`readers::hearing`).
     pub(crate) fn hear(
         &self,
         store: &Mutex<Store>,
         session_id: i64,
         event: &AgentEvent,
     ) -> Option<AgentEvent> {
-        let session_agent = || Some(lock(store).session_by_id(session_id).ok()?.agent);
-        let reader = readers::hearing(event, session_agent)?;
+        let session = || {
+            let session = lock(store).session_by_id(session_id).ok()?;
+            Some((session.agent, session.account))
+        };
+        let (reader, account) = readers::hearing(event, session)?;
+        let key = (reader.id().to_string(), account.clone());
         let mut heard = lock(&self.0);
-        if let Some(usage) = heard.get_mut(reader.id()) {
+        if let Some(usage) = heard.get_mut(&key) {
             return reader
                 .hear(usage, event, seconds_now())
-                .then(|| reader.told(usage.clone()));
+                .then(|| reader.told(usage.clone(), account));
         }
         // Read for the first time: what was recorded holds this event already.
-        let usage = reader.stored(&lock(store)).ok()?;
-        heard.insert(reader.id().to_string(), usage.clone());
-        Some(reader.told(usage))
+        let usage = reader.stored(&lock(store), account.as_deref()).ok()?;
+        heard.insert(key, usage.clone());
+        Some(reader.told(usage, account))
     }
 }
 
+/// Whose figures [`Core::account_usages`] lists, in order: each reader's agent's main account,
+/// then each of its `accounts` by name.
+fn usage_keys(accounts: &[crate::Account]) -> Vec<(&'static dyn UsageReader, Option<String>)> {
+    let mut keys = Vec::new();
+    for reader in readers::READERS {
+        keys.push((*reader, None));
+        let own = accounts
+            .iter()
+            .filter(|account| account.agent == reader.id());
+        keys.extend(own.map(|account| (*reader, Some(account.name.clone()))));
+    }
+    keys
+}
+
 impl Core {
-    /// The account's usage as any Claude Code session last heard it: each window's newest
-    /// figure, the extra usage, and whether the latest turn ran on it. Nothing is asked of
-    /// Claude Code for it; [`Core::session_usage_refresh`] does that, when the user asks.
+    /// The main account's usage as any Claude Code session on it last heard it: each window's
+    /// newest figure, the extra usage, and whether the latest turn ran on it. Nothing is asked
+    /// of Claude Code for it; [`Core::session_usage_refresh`] does that, when the user asks.
+    /// [`Core::usage_of`] gives another account's.
     pub fn account_usage(&self) -> Result<AccountUsage> {
-        self.live.usage.now(&self.store)
+        self.usage_of(CLAUDE, None)
     }
 
-    /// The last usage heard for each agent with a usage reader, by its id, without asking any
-    /// agent or service. Their figures never mix, even when two providers use the same names
-    /// for their quota windows.
-    pub fn account_usages(&self) -> Result<BTreeMap<String, AccountUsage>> {
+    /// The last usage heard for each account of each agent with a usage reader, without asking
+    /// any agent or service: for each reader in turn, its agent's main account, then each of
+    /// its accounts by name (`accounts.rs`). Their figures never mix, even when two providers
+    /// use the same names for their quota windows, nor do two accounts' of one agent.
+    pub fn account_usages(&self) -> Result<Vec<UsageOfAccount>> {
         let heard = &self.live.usage;
-        let usage = |reader: &&dyn UsageReader| {
-            let usage = heard.of(&self.store, *reader)?;
-            Ok((reader.id().to_string(), usage))
+        let usage = |(reader, account): (&dyn UsageReader, Option<String>)| {
+            Ok(UsageOfAccount {
+                agent: reader.id().to_string(),
+                usage: heard.of(&self.store, reader, account.as_deref())?,
+                account,
+            })
         };
-        readers::READERS.iter().map(usage).collect()
+        usage_keys(&self.accounts()?)
+            .into_iter()
+            .map(usage)
+            .collect()
     }
 
     /// How the figures of `agent`'s account are shown, for an agent with a usage reader, set
@@ -683,21 +756,37 @@ impl Core {
         Ok(reader.shown(name.as_deref().unwrap_or(agent)))
     }
 
-    /// The last usage heard for `agent`, without starting a process or fetching new figures.
+    /// The last usage heard for `agent`'s main account, without starting a process or
+    /// fetching new figures.
     pub fn agent_usage(&self, agent: &str) -> Result<AccountUsage> {
-        self.live.usage.of(&self.store, readers::reader(agent)?)
+        self.usage_of(agent, None)
     }
 
-    /// Asks the usage reader of the session's agent for the account's usage as it is now,
-    /// and says when the question goes. The answer arrives as the session's events and
-    /// changes the figures of every session on that agent; [`Core::session_usage_fresh`]
-    /// waits for it. An agent without a reader is refused with
+    /// The last usage heard for `agent` on `account`, by its name, or on its main account with
+    /// `None`, without starting a process or fetching new figures. An agent without a usage
+    /// reader is refused with [`Error::UsageNotReported`], an account that is not there with
+    /// [`Error::NoSuchAccount`].
+    pub fn usage_of(&self, agent: &str, account: Option<&str>) -> Result<AccountUsage> {
+        let reader = readers::reader(agent)?;
+        if let Some(name) = account
+            && self.store().account(name)?.is_none()
+        {
+            return Err(Error::NoSuchAccount(name.to_string()));
+        }
+        self.live.usage.of(&self.store, reader, account)
+    }
+
+    /// Asks the usage reader of the session's agent for the usage of the session's account as
+    /// it is now, and says when the question goes. The answer arrives as the session's events
+    /// and changes the figures of every session on that agent and account;
+    /// [`Core::session_usage_fresh`] waits for it. An agent without a reader is refused with
     /// [`crate::Error::UsageNotReported`]. Must be called from within a tokio runtime.
     ///
     /// Claude Code is started with `auth` if it is not running. Its answer is
     /// [`crate::agent::AgentEvent::UsageLimits`] and [`crate::agent::AgentEvent::ExtraUsage`],
-    /// and changes [`Core::account_usage`]. It answers from its own copy of the figures for a
-    /// minute after it fetched them (`usage_copy`), so while that copy is younger, the
+    /// and changes the figures of the session's account. It answers from its own copy of the
+    /// figures, the account's, for a minute after it fetched them (`usage_copy`), so while
+    /// that copy is younger, the
     /// question waits until it is not, and the answer is fetched after this call. A question
     /// that waits is sent by the session's agent of that moment, and by none if it no longer
     /// runs.
@@ -708,20 +797,24 @@ impl Core {
     pub fn session_usage_refresh(&self, id: i64, auth: Auth) -> Result<UsageAsk> {
         let session = self.session(id)?;
         if self.store().session_is_closed(id)? {
-            return Err(crate::Error::SessionClosed(id));
+            return Err(Error::SessionClosed(id));
         }
         readers::reader(&session.agent)?.refresh(self, id, auth)
     }
 }
 
 impl Store {
-    fn agent_usage(&self, agent: &str) -> Result<AccountUsage> {
+    /// The latest snapshot of `agent`'s usage recorded in a session on `account`, `None` for
+    /// the main one.
+    fn agent_usage(&self, agent: &str, account: Option<&str>) -> Result<AccountUsage> {
         let text: Option<String> = self
             .conn
             .query_row(
-                "SELECT event FROM session_events WHERE event LIKE '{\"type\":\"agent_usage\"%'
-                 AND json_extract(event, '$.agent') = ?1 ORDER BY id DESC LIMIT 1",
-                [agent],
+                "SELECT e.event FROM session_events e JOIN sessions s ON s.id = e.session_id
+                 WHERE e.event LIKE '{\"type\":\"agent_usage\"%'
+                 AND json_extract(e.event, '$.agent') = ?1 AND s.account IS ?2
+                 ORDER BY e.id DESC LIMIT 1",
+                params![agent, account],
                 |row| row.get(0),
             )
             .optional()?;

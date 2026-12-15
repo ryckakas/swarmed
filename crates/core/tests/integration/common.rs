@@ -135,7 +135,7 @@ pub struct AskedNamer {
 }
 
 impl Namer for AskedNamer {
-    fn name(&self, prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         self.asked.lock().expect("not poisoned").push(prompt);
         let answer = self.answer.to_string();
         Box::pin(async move { Some(answer) })

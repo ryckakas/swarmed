@@ -117,6 +117,13 @@ describe("findSettings", () => {
         }
     });
 
+    it("finds Claude Code's accounts under Agents, by what people call them", () => {
+        for (const words of ["accounts", "subscription", "sign-ins"]) {
+            const [found] = findSettings(entries, words, colony);
+            expect(found, words).toMatchObject({ tab: "agents", label: "Accounts" });
+        }
+    });
+
     it("finds the menu bar icon under Appearance, by its name and by what people call it", () => {
         for (const words of ["menu bar icon", "tray", "status bar"]) {
             const [found] = findSettings(entries, words, colony);

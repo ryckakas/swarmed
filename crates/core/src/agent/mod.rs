@@ -10,7 +10,7 @@ mod fake;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ pub(crate) use self::claude::hook_said;
 pub(crate) use self::claude::kept_from_claude;
 pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
+pub(crate) use self::claude::{apply_auth, inherited};
 pub use self::fake::FakeBackend;
 use crate::error::Result;
 use crate::mcp::McpServer;
@@ -121,20 +122,37 @@ pub enum Auth {
     /// The CLI's own stored login. Credential variables are removed from the child's environment.
     #[default]
     Subscription,
+    /// The login of an account other than the CLI's own (`accounts.rs`): as
+    /// [`Auth::Subscription`], with Claude Code's configuration directory, and the login kept
+    /// with it, set to this one (`CLAUDE_CONFIG_DIR`). The core puts a session with an account
+    /// on it; nothing else asks for it.
+    ConfigDir(PathBuf),
     /// This key is passed to the child as `ANTHROPIC_API_KEY`.
     ApiKey(String),
     /// The parent environment is passed through unchanged (Bedrock, Vertex, custom setups).
     Inherit,
 }
 
+impl Auth {
+    /// The configuration directory it runs the agent with, for an account's login.
+    #[must_use]
+    pub fn config_dir(&self) -> Option<&Path> {
+        match self {
+            Self::ConfigDir(dir) => Some(dir),
+            Self::Subscription | Self::ApiKey(_) | Self::Inherit => None,
+        }
+    }
+}
+
 impl fmt::Debug for Auth {
     /// Never prints the key.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Subscription => "Subscription",
-            Self::ApiKey(_) => "ApiKey(<redacted>)",
-            Self::Inherit => "Inherit",
-        })
+        match self {
+            Self::Subscription => f.write_str("Subscription"),
+            Self::ConfigDir(dir) => f.debug_tuple("ConfigDir").field(dir).finish(),
+            Self::ApiKey(_) => f.write_str("ApiKey(<redacted>)"),
+            Self::Inherit => f.write_str("Inherit"),
+        }
     }
 }
 
@@ -655,12 +673,18 @@ pub enum AgentEvent {
         /// How far it is, and what it did so far.
         run: crate::CleanupRun,
     },
-    /// What a Claude Code session heard changed the account's usage, which every session
-    /// shows. It belongs to no session: published with session id 0, which no session has,
-    /// and never recorded. [`crate::Core::account_usage`] gives the same.
+    /// What a Claude Code session heard changed the usage of the account it runs on, which
+    /// every session on that account shows. It belongs to no session: published with session
+    /// id 0, which no session has, and never recorded. [`crate::Core::usage_of`] gives the
+    /// same.
     AccountUsage {
         /// The usage now.
         usage: crate::AccountUsage,
+        /// The account, by its name (`accounts.rs`); `None` for the main one, Claude Code's
+        /// own sign-in. Absent from what was published before there were accounts, which was
+        /// the main one's.
+        #[serde(default)]
+        account: Option<String>,
     },
     /// A usage reader's normalized account snapshot, recorded in the requesting session and
     /// published again with session id 0 for every session on the same agent.
@@ -1419,30 +1443,33 @@ pub struct Earlier {
 
 /// Something that can give a conversation on Claude Code a short title from its first message.
 /// A conversation on another agent is named by that agent (`naming.rs`).
+///
+/// Each call is made on an account (`accounts.rs`): `account` is the configuration directory of
+/// the account of the session or task it is for, or `None` for Claude Code's own sign-in.
 pub trait Namer: fmt::Debug + Send + Sync {
     /// A title of a few words for a conversation that starts with `prompt`, thought of on
     /// `model`; `None` leaves the model to whoever names.
-    fn name(&self, prompt: String, model: Option<String>) -> Naming;
+    fn name(&self, prompt: String, model: Option<String>, account: Option<PathBuf>) -> Naming;
 
     /// A commit message for `changes`, which is what git says was changed. `None` from a
     /// namer that only names.
-    fn commit_message(&self, changes: String) -> Naming {
-        drop(changes);
+    fn commit_message(&self, changes: String, account: Option<PathBuf>) -> Naming {
+        drop((changes, account));
         Box::pin(async { None })
     }
 
     /// A pull request, title first, for `branch`: its commits and what it changes. `None`
     /// from a namer that only names.
-    fn pull_message(&self, branch: String) -> Naming {
-        drop(branch);
+    fn pull_message(&self, branch: String, account: Option<PathBuf>) -> Naming {
+        drop((branch, account));
         Box::pin(async { None })
     }
 
     /// A guided reading of a pull request, as the instructions for guides ask for it, written on
     /// `model` from `pull`: its text, commits and diff, in tags. `None` leaves the model to
     /// whoever writes; `None` back from a namer that only names.
-    fn guide(&self, pull: String, model: Option<String>) -> Naming {
-        drop((pull, model));
+    fn guide(&self, pull: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
+        drop((pull, model, account));
         Box::pin(async { None })
     }
 
@@ -1450,8 +1477,8 @@ pub trait Namer: fmt::Debug + Send + Sync {
     /// for it, on `model` from `input`: the conversation, the side chat so far and the
     /// question, in tags. `None` leaves the model to whoever answers; `None` back from a namer
     /// that only names.
-    fn side(&self, input: String, model: Option<String>) -> Naming {
-        drop((input, model));
+    fn side(&self, input: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
+        drop((input, model, account));
         Box::pin(async { None })
     }
 }

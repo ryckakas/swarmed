@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, Supervision};
 use swarmed_core::{
-    Core, DoneWhy, EnvironmentChoice, Error, NewSchedule, NewTaskOptions, PausedKind,
-    RemoveOptions, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled, Session,
+    AccountChoice, Core, DoneWhy, EnvironmentChoice, Error, NewSchedule, NewTaskOptions,
+    PausedKind, RemoveOptions, RunKind, Schedule, ScheduleRule, ScheduleTarget, Scheduled, Session,
     SessionEvent, SessionOptions, SessionSetup, Settings, TargetParts, TaskSetup, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -1612,4 +1612,176 @@ async fn an_edit_keeps_the_images_it_names_and_removal_or_a_gone_repository_take
         .expect("cleans");
     assert_eq!(cleaned.deleted.len(), 1);
     assert!(!left.exists());
+}
+
+/// The JSON schedule `id` keeps its new task whole in, if it does.
+fn kept_whole(fx: &common::Fixture, id: i64) -> Option<String> {
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.query_row(
+        "SELECT new_task FROM schedules WHERE id = ?1",
+        rusqlite::params![id],
+        |row| row.get(0),
+    )
+    .expect("reads")
+}
+
+#[tokio::test]
+async fn a_scheduled_new_task_runs_on_the_account_chosen_and_an_old_one_on_the_default() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let dir = fx.repo.with_file_name("claude-work");
+    core.account_add("work", "claude", &dir).expect("adds");
+    let project_id = core.project("demo").expect("there").id;
+    let new_task = |task: TaskSetup| NewSchedule {
+        prompt: "Fix the login redirect".to_string(),
+        rule: in_an_hour(),
+        target: ScheduleTarget::NewTask {
+            project_id,
+            start: plain_setup(),
+            task,
+        },
+        images: Vec::new(),
+    };
+    let work = TaskSetup {
+        account: AccountChoice::Named("work".to_string()),
+        ..TaskSetup::default()
+    };
+    // An account that is not there is refused when it is saved.
+    let gone = TaskSetup {
+        account: AccountChoice::Named("gone".to_string()),
+        ..TaskSetup::default()
+    };
+    assert!(matches!(
+        core.schedule_add(&new_task(gone)),
+        Err(Error::NoSuchAccount(name)) if name == "gone"
+    ));
+    // One chosen is kept whole, so an older Swarmed passes it over rather than run it on the
+    // main account; one that chooses none leaves the key out, for an older Swarmed to read.
+    let schedule = added(&core, &new_task(work.clone()));
+    assert_eq!(task_of(&schedule), work);
+    let whole = kept_whole(&fx, schedule.id).expect("kept whole");
+    assert!(whole.contains(r#""account":{"named":"work"}"#), "{whole}");
+    let issue = TaskSetup {
+        issue: Some(5),
+        ..TaskSetup::default()
+    };
+    let plain = added(&core, &new_task(issue));
+    let whole = kept_whole(&fx, plain.id).expect("kept whole");
+    assert!(!whole.contains("account"), "{whole}");
+
+    // Its run makes the task on that account, and its first session runs on it.
+    due_at(&fx, schedule.id, now());
+    core.schedules_due().await.expect("runs");
+    let after = core.schedule(schedule.id).expect("kept");
+    let (_, task) = core
+        .task("demo", "fix-the-login-redirect")
+        .expect("started");
+    assert_eq!(task.account.as_deref(), Some("work"));
+    let session = core.session(after.last_session.expect("its session"));
+    assert_eq!(session.expect("there").account.as_deref(), Some("work"));
+
+    // A new task kept whole before there were accounts names none: it runs on the default.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    let start = serde_json::to_string(&plain_setup()).expect("writes");
+    let old = format!(r#"{{"start":{start},"task":{{"issue":7}}}}"#);
+    db.execute(
+        "INSERT INTO schedules (prompt, rule, project_id, new_task, next_at, created_at) \
+         VALUES ('old', ?1, ?2, ?3, ?4, ?4)",
+        rusqlite::params![
+            format!(r#"{{"kind":"once","at":{}}}"#, now() + 3600),
+            project_id,
+            old,
+            now()
+        ],
+    )
+    .expect("writes");
+    let kept = core.schedules().expect("lists");
+    let old = kept.iter().find(|schedule| schedule.prompt == "old");
+    let old = task_of(old.expect("read"));
+    assert_eq!((old.issue, old.account), (Some(7), AccountChoice::Default));
+}
+
+#[tokio::test]
+async fn an_agents_proposed_schedule_takes_the_default_account_whatever_it_passes() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let dir = fx.repo.with_file_name("claude-work");
+    core.account_add("work", "claude", &dir).expect("adds");
+    let mut bus = core.subscribe();
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+
+    // `configure` reads no account: what an agent passes for one is passed over.
+    let asked = serde_json::json!({
+        "kind": "schedule", "op": "save", "text": "Fix the login", "new_task": true,
+        "rule": { "kind": "once", "at": "2099-01-01 09:00" },
+        "account": { "named": "work" },
+        "task": { "account": { "named": "work" } },
+    });
+    let (ok, said) = configure(&socket, session.id, asked).await;
+    assert!(ok, "{said}");
+    let (accepted, ..) = proposed(&mut bus).await;
+    core.config_answer(&accepted, true).expect("accepts");
+    let kept = core.schedules().expect("lists");
+    let task = task_of(&kept[0]);
+    assert_eq!(task.account, AccountChoice::Default);
+    assert!(task.is_plain(), "{task:?}");
+}
+
+#[tokio::test]
+async fn an_account_a_schedules_new_task_is_to_run_on_cannot_be_removed() {
+    let fx = fixture();
+    let core = house(&fx).await;
+    for name in ["work", "side"] {
+        let dir = fx.repo.with_file_name(format!("claude-{name}"));
+        core.account_add(name, "claude", &dir).expect("adds");
+    }
+    let project_id = core.project("demo").expect("there").id;
+    let on = |name: &str| NewSchedule {
+        prompt: "Fix the login redirect".to_string(),
+        rule: in_an_hour(),
+        target: ScheduleTarget::NewTask {
+            project_id,
+            start: plain_setup(),
+            task: TaskSetup {
+                account: AccountChoice::Named(name.to_string()),
+                ..TaskSetup::default()
+            },
+        },
+        images: Vec::new(),
+    };
+    let work = added(&core, &on("work"));
+    added(&core, &on("side"));
+    // Refused, naming the schedule as tasks and sessions are named; another account's is no
+    // reason.
+    let refused = core.account_remove("work");
+    let users = format!("schedule {}", work.id);
+    assert!(
+        matches!(&refused, Err(Error::AccountInUse { account, users: said }) if account == "work" && *said == users),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.expect_err("refused").to_string(),
+        format!(
+            "account `work` is used by schedule {}: remove those first",
+            work.id
+        )
+    );
+    // A row that is not JSON names nothing, and refuses nothing.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "INSERT INTO schedules (prompt, rule, project_id, new_task, next_at, created_at) \
+         VALUES ('odd', '{\"kind\":\"daily\",\"time\":\"09:00\"}', ?1, 'not json', ?2, ?2)",
+        rusqlite::params![project_id, now()],
+    )
+    .expect("writes");
+    core.schedule_remove(work.id).expect("removes");
+    core.account_remove("work").expect("removes");
+    let names: Vec<String> = core
+        .accounts()
+        .expect("lists")
+        .into_iter()
+        .map(|account| account.name)
+        .collect();
+    assert_eq!(names, ["side"]);
 }

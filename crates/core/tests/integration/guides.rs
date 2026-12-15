@@ -4,6 +4,7 @@
 //! to write it from, and removed with the repository.
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::{Namer, Naming};
@@ -38,11 +39,11 @@ impl Writer {
 }
 
 impl Namer for Writer {
-    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         Box::pin(async { None })
     }
 
-    fn guide(&self, pull: String, model: Option<String>) -> Naming {
+    fn guide(&self, pull: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
         self.heard.lock().expect("not poisoned").push((pull, model));
         let answer = self.answer.lock().expect("not poisoned").clone();
         Box::pin(async move { answer })

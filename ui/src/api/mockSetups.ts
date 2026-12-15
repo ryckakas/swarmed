@@ -3,10 +3,12 @@ import { mentionsAsWords } from "../mentions";
 import { withFiles } from "../transcript";
 import { titleFrom } from "../tree";
 import type { Api } from "./client";
+import { sessionAccount } from "./mockAccounts";
 import { firstMessageIn } from "./mockMentions";
 import { sampleStartBranch } from "./mockReviews";
 import { sampleStartsIn } from "./mockRoles";
 import type {
+    AccountChoice,
     AgentEvent,
     EnvironmentChoice,
     Project,
@@ -229,6 +231,7 @@ export interface SetupDeps {
         name: string,
         branch: string | null,
         choice: EnvironmentChoice,
+        account: AccountChoice,
     ): Promise<Task>;
     /** A new session in task `taskId`, which nothing has been said to. */
     newSession(taskId: number): Session;
@@ -277,8 +280,8 @@ export function taskSetupApi(
         return task;
     };
     return {
-        taskNew: async (project, name, branch, choice) => {
-            const task = await deps.make(project, name, branch, choice);
+        taskNew: async (project, name, branch, choice, account) => {
+            const task = await deps.make(project, name, branch, choice, account);
             return project === CHATS ? task : setUp(project, task);
         },
         taskStart: async (project, name, start) => {
@@ -291,13 +294,15 @@ export function taskSetupApi(
                 start.github,
             );
             const branch = sampleStartBranch(project, start);
-            const task = await deps.make(project, name, branch, start.environment);
+            const task = await deps.make(project, name, branch, start.environment, start.account);
             // A chat has no repository, and so no issue.
             task.issue = project === CHATS ? null : start.issue;
             const session: Session = {
                 ...deps.newSession(task.id),
                 ...start.setup,
                 agent: start.setup.agent ?? "claude",
+                // Its task's account, where that is for its agent (`mockAccounts.ts`).
+                account: sessionAccount(task, start.setup.agent ?? "claude"),
                 fast: start.setup.fast ?? false,
                 title: start.title ?? titleFrom(mentionsAsWords(start.prompt)),
                 waits_for_setup: project !== CHATS,

@@ -13,7 +13,8 @@
 //!   (`TextDelta` is never stored). While the session is working or waits on a permission, the
 //!   agent is told the last turn is still under way.
 //! - **Held to words**, as a guide's writer is (`guides.rs`): Claude Code in one call with no
-//!   tools and nothing of the user's setup, which keeps nothing of it (`ClaudeNamer`); any other
+//!   tools and nothing of the user's setup, which keeps nothing of it (`ClaudeNamer`), on the
+//!   session's account (`accounts.rs`); any other
 //!   agent in a conversation of its own, held to planning with every tool refused
 //!   (`asking.rs`), which it may keep in its own history as it may a name it was asked for. In
 //!   no worktree, whatever the session's supervision. Read-only tools would bring a worktree
@@ -44,6 +45,7 @@
 //! conversation whose own may still run, which no lock of Swarmed's (`claim_run`) covers.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -213,8 +215,9 @@ fn none_came_back() -> Error {
 
 /// Whoever is to answer a side question, settled before anything is read.
 enum Asker {
-    /// Claude Code, through the namer, on the model if one is chosen.
-    Claude(Arc<dyn Namer>, Option<String>),
+    /// Claude Code, through the namer, on the model if one is chosen, and on the account whose
+    /// directory is given, or Claude Code's own sign-in.
+    Claude(Arc<dyn Namer>, Option<String>, Option<PathBuf>),
     /// Another agent, started as the spec says.
     Agent(Arc<dyn AgentBackend>, Box<SessionSpec>),
 }
@@ -224,7 +227,7 @@ impl Asker {
     /// input on its standard input, any other agent in a conversation of its own.
     async fn answer(self, input: String) -> Option<String> {
         match self {
-            Self::Claude(namer, model) => namer.side(input, model).await,
+            Self::Claude(namer, model, account) => namer.side(input, model, account).await,
             Self::Agent(backend, spec) => {
                 let question = format!("{SIDE_INSTRUCTIONS}\n\n{input}");
                 asking::ask(backend, *spec, question, SIDE_TIMEOUT).await
@@ -256,7 +259,7 @@ impl Core {
         let session = self.side_of(id)?;
         let events = self.session_events(id)?;
         let model = self.side_model(&session, &events)?;
-        let asker = self.side_asker(&session.agent, model.clone())?;
+        let asker = self.side_asker(&session, model.clone())?;
         let under_way = matches!(
             session.status,
             SessionStatus::Working | SessionStatus::Waiting
@@ -338,14 +341,17 @@ impl Core {
         Ok(chosen.or_else(own).or_else(reported).or_else(open))
     }
 
-    /// Who answers a side question for a session on `agent`: Claude Code through the namer,
-    /// or the agent set up here, in no worktree. Refused for an agent that is not set up, or
-    /// Claude Code with no namer.
-    fn side_asker(&self, agent: &str, model: Option<String>) -> Result<Asker> {
+    /// Who answers a side question for `session`: Claude Code through the namer, on the
+    /// session's account (`accounts.rs`), or the agent set up here, in no worktree. Refused for
+    /// an agent that is not set up, Claude Code with no namer, and a session whose account was
+    /// removed.
+    fn side_asker(&self, session: &Session, model: Option<String>) -> Result<Asker> {
+        let agent = session.agent.as_str();
         if agent == CLAUDE {
             let namer = self.namer.clone();
             let namer = namer.ok_or_else(|| refused("nothing here can answer a side question"))?;
-            return Ok(Asker::Claude(namer, model));
+            let account = self.session_account_dir(session)?;
+            return Ok(Asker::Claude(namer, model, account));
         }
         let backend = self.agents_now().backend(agent)?;
         let spec = SessionSpec {

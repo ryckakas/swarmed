@@ -350,7 +350,7 @@ async fn asking_and_waiting_returns_the_agents_fresh_figures_or_why_there_are_no
     core.live.note(&core.store, codex, failed).expect("records");
     let refused = wait.await.expect("waits");
     assert!(
-        matches!(&refused, Err(crate::Error::UsageRead(why)) if why == "Sign in again"),
+        matches!(&refused, Err(Error::UsageRead(why)) if why == "Sign in again"),
         "{refused:?}"
     );
     let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, None));

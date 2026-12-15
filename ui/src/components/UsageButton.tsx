@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { accountSaid } from "../accounts";
 import { api } from "../api";
 import type { AccountUsage, AgentEvent, Session, UsageShown, UsageSide } from "../api/types";
 import { agentName } from "../providerIcons";
@@ -40,7 +41,7 @@ export function UsageButton({
     const words = useWords();
     const [open, setOpen] = useState(false);
     // Past the warning, the coins say so before they are opened, until the window resets.
-    const { usage, now } = useAccountUsage(session.agent);
+    const { usage, now } = useAccountUsage(session.agent, session.account);
     const { asked, ask, before } = useAsking(session, events, usage, shown.no_answer);
     const wrap = useRef<HTMLDivElement>(null);
     useDismiss(wrap, open, setOpen);
@@ -52,7 +53,7 @@ export function UsageButton({
         setOpen(!open);
     };
     const warning = limitWarning(accountWindows(usage, now));
-    const about = coinsAbout(shown, words, agentName(session.agent));
+    const about = `${accountSaid(session.account)}${coinsAbout(shown, words, agentName(session.agent))}`;
     const label = warning ? `${about} ${warningLine(warning)}` : about;
     return (
         <div className="usage-wrap" ref={wrap}>
@@ -125,7 +126,15 @@ function UsageOverview({
     const detail = askedDetail(asked, now, reader);
     return (
         <div className="usage-overview" role="dialog" aria-label={words.usage}>
-            <p className="usage-overview-title">{words.usage}</p>
+            <p className="usage-overview-title">
+                {words.usage}
+                {/* Whose figures they are, where it is not the main account. */}
+                {session.account !== null && (
+                    <span className="usage-overview-account">
+                        Account <span className="mono">{session.account}</span>
+                    </span>
+                )}
+            </p>
             <div className="usage-asked" data-busy={busy}>
                 <p className="usage-asked-line">{askedLine(asked, now, same, reader)}</p>
                 {busy && <ProgressBar label="Refreshing" share={waitedShare(asked, now)} />}
@@ -139,6 +148,7 @@ function UsageOverview({
             >
                 <UsageSections
                     agent={session.agent}
+                    account={session.account}
                     shows={shows}
                     events={events}
                     look="overview"

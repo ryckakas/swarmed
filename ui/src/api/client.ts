@@ -1,6 +1,7 @@
 import type { Draft } from "../sending";
 import type {
-    AccountUsage,
+    Account,
+    AccountChoice,
     Action,
     ActionRun,
     AgentEvent,
@@ -106,6 +107,7 @@ import type {
     UpdateState,
     Usage,
     UsageAsk,
+    UsageOfAccount,
     Viewport,
     Watch,
     WindowClosed,
@@ -346,9 +348,14 @@ export interface Api {
      * A name for a task that starts with `prompt`, and a title for its first session, from
      * `agent`, which the task is to run on (`null` is Claude Code), on the model chosen for its
      * naming. `null` if naming is off or no answer came in time: the task is then named after
-     * the prompt's first words.
+     * the prompt's first words. It is asked on the account the task is to run on.
      */
-    taskNameFor(project: string, prompt: string, agent: string | null): Promise<TaskNaming | null>;
+    taskNameFor(
+        project: string,
+        prompt: string,
+        agent: string | null,
+        account: AccountChoice,
+    ): Promise<TaskNaming | null>;
     /**
      * Creates a task: a worktree on a new branch, or on `branch` if one is given, then the
      * project's `setup` hook. Resolves once it is set up, which can take a while.
@@ -358,6 +365,7 @@ export interface Api {
         name: string,
         branch: string | null,
         environment: EnvironmentChoice,
+        account: AccountChoice,
     ): Promise<Task>;
     /**
      * Starts a task from a prompt: a worktree on a new branch, or on `start.branch`, and its
@@ -436,6 +444,22 @@ export interface Api {
     environmentDefault(project: string): Promise<string | null>;
     /** Makes an environment the default for new tasks; `null` leaves them to the project's own setup. */
     environmentSetDefault(project: string, name: string | null): Promise<void>;
+    /** Every account, by name; the main account, Claude Code's own sign-in, is none of them. */
+    accounts(): Promise<Account[]>;
+    /**
+     * Adds an account of `agent`'s, run with `dir`, which must be given in full. Nothing is
+     * written into the directory: the user signs the account in with its `sign_in`.
+     */
+    accountAdd(name: string, agent: string, dir: string): Promise<Account>;
+    /**
+     * Removes an account; refused, saying by what, while a task or session runs on it or a
+     * schedule's new task is to.
+     */
+    accountRemove(name: string): Promise<void>;
+    /** The account new tasks of the project run on when none is chosen; `null` is the main one. */
+    accountDefault(project: string): Promise<string | null>;
+    /** Makes an account the default for new tasks; `null` leaves them on the main account. */
+    accountSetDefault(project: string, name: string | null): Promise<void>;
     /** The files the task has changed since its branch left its base, uncommitted ones included. */
     /** What of a task's work is not committed, and what is not pushed. */
     taskUnpublished(project: string, name: string): Promise<Unpublished>;
@@ -1031,11 +1055,12 @@ export interface Api {
      */
     statusLine(id: number): Promise<string | null>;
     /**
-     * The last usage figures heard, by the id of each agent with a usage reader. Asks no
-     * reader and fetches nothing; changes arrive as `account_usage` events for Claude Code,
+     * The last usage figures heard for each account of each agent with a usage reader: each
+     * agent's main account first, then its accounts by name. Asks no reader and fetches
+     * nothing; changes arrive as `account_usage` events for Claude Code, naming the account,
      * and `agent_usage` events for any other.
      */
-    accountUsages(): Promise<Record<string, AccountUsage>>;
+    accountUsages(): Promise<UsageOfAccount[]>;
     /**
      * Asks the session's reader for account usage now. Claude Code starts if it is not
      * running. Returns once asked, or once the question is set to go when Claude Code's own

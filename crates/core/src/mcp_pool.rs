@@ -7,6 +7,11 @@
 //!
 //! An agent is never given a server by a name it already has, switched on or off: it would
 //! refuse the second, and one the user switched off there is off for a reason.
+//!
+//! Claude Code's servers are read from the files of the account it runs on (`accounts.rs`): a
+//! Claude Code session's from its own account's, so that it is given nothing by a name it
+//! has. Sessions of other agents take Claude Code's servers from the main account's, the
+//! user's own sign-in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +21,7 @@ use crate::agents::CLAUDE;
 use crate::mcp::{self, McpServer};
 use crate::mcp_plugins;
 use crate::own_config::{own_config, own_configs};
-use crate::paths::Paths;
+use crate::paths::{ClaudeDirs, Paths};
 
 /// The servers of one agent, by the id that agent goes by.
 pub(crate) type Source = (&'static str, Vec<McpServer>);
@@ -37,22 +42,24 @@ pub(crate) fn pooled(agent: &str, sources: Vec<Source>, has: &BTreeSet<String>) 
 
 impl Paths {
     /// What a session on `agent` in `worktree` of the repository at `repo` is given of the
-    /// other agents' servers, each read from its agent's own configuration as it is now.
+    /// other agents' servers, each read from its agent's own configuration as it is now:
+    /// Claude Code's from its files in `claude`, the session's account's for a Claude Code
+    /// session and the main account's for any other.
     pub(crate) fn shared_mcp_servers(
         &self,
         agent: &str,
-        repo: &Path,
-        worktree: &Path,
+        (repo, worktree): (&Path, &Path),
+        claude: &ClaudeDirs,
     ) -> Vec<McpServer> {
         // Claude Code reads the repository's `.mcp.json` itself and asks the user about it.
         // What it has counts whole, so that it is given no second server of a name; what
         // the others are given of it is only what the user approved there.
         let configured = if agent == CLAUDE {
-            mcp::claude_code_servers(&self.claude_config, repo, worktree)
+            mcp::claude_code_servers(&claude.config, repo, worktree)
         } else {
-            mcp::claude_code_servers_to_share(&self.claude_config, repo, worktree)
+            mcp::claude_code_servers_to_share(claude, repo, worktree)
         };
-        let claude = self.claude_code_servers(configured);
+        let claude = claude_code_servers(claude, configured);
         let name = |server: &McpServer| server.name.clone();
         let has = if agent == CLAUDE {
             claude.iter().map(name).collect()
@@ -64,29 +71,31 @@ impl Paths {
         let sources = std::iter::once((CLAUDE, claude)).chain(others).collect();
         pooled(agent, sources, &has)
     }
+}
 
-    /// Claude Code's own servers for a session in `worktree` of the repository at `repo`, by
-    /// the names it starts them under: the user's, those of the repository's it was allowed
-    /// to start, and its plugins'. One it would ask about first is not among them: handed
-    /// over under its name, it would start without that question.
-    pub(crate) fn claude_code_own_servers(&self, repo: &Path, worktree: &Path) -> Vec<McpServer> {
-        let mut own = mcp::claude_code_servers_to_share(&self.claude_config, repo, worktree);
-        let home = self.claude_config.parent().map(|home| home.join(".claude"));
-        if let Some(home) = home {
-            own.extend(mcp_plugins::plugin_servers_as_claude_code_names_them(&home));
-        }
-        own
-    }
+/// Claude Code's own servers for a session in `worktree` of the repository at `repo`, read
+/// from its files in `claude`, by the names it starts them under: the user's, those of the
+/// repository's it was allowed to start, and its plugins'. One it would ask about first is
+/// not among them: handed over under its name, it would start without that question.
+pub(crate) fn claude_code_own_servers(
+    claude: &ClaudeDirs,
+    repo: &Path,
+    worktree: &Path,
+) -> Vec<McpServer> {
+    let mut own = mcp::claude_code_servers_to_share(claude, repo, worktree);
+    own.extend(mcp_plugins::plugin_servers_as_claude_code_names_them(
+        &claude.home,
+    ));
+    own
+}
 
-    /// Claude Code's servers: the ones its plugins bring, and the ones `configured`, which
-    /// go before a plugin's of the same name.
-    fn claude_code_servers(&self, configured: Vec<McpServer>) -> Vec<McpServer> {
-        let home = self.claude_config.parent().map(|home| home.join(".claude"));
-        let mut servers = home.map_or_else(Vec::new, |home| mcp_plugins::plugin_servers(&home));
-        servers.retain(|plugin| configured.iter().all(|server| server.name != plugin.name));
-        servers.extend(configured);
-        servers
-    }
+/// Claude Code's servers: the ones its plugins in `claude` bring, and the ones `configured`,
+/// which go before a plugin's of the same name.
+fn claude_code_servers(claude: &ClaudeDirs, configured: Vec<McpServer>) -> Vec<McpServer> {
+    let mut servers = mcp_plugins::plugin_servers(&claude.home);
+    servers.retain(|plugin| configured.iter().all(|server| server.name != plugin.name));
+    servers.extend(configured);
+    servers
 }
 
 #[cfg(test)]
@@ -191,7 +200,7 @@ mod tests {
         std::fs::write(&paths.grok_config, grok).expect("writes");
         let (repo, worktree) = (dir.path().join("repo"), dir.path().join("worktree"));
         let names = |agent: &str| -> Vec<String> {
-            let servers = paths.shared_mcp_servers(agent, &repo, &worktree);
+            let servers = paths.shared_mcp_servers(agent, (&repo, &worktree), &paths.main_claude());
             servers.into_iter().map(|server| server.name).collect()
         };
         // Claude Code's servers reach it from the pool, but for the name it has.
@@ -220,7 +229,7 @@ mod tests {
         std::fs::write(&paths.cursor_mcp, cursor.to_string()).expect("writes");
         let (repo, worktree) = (dir.path().join("repo"), dir.path().join("worktree"));
         let given = |agent: &str| -> Vec<(String, String)> {
-            let servers = paths.shared_mcp_servers(agent, &repo, &worktree);
+            let servers = paths.shared_mcp_servers(agent, (&repo, &worktree), &paths.main_claude());
             let target = |server: McpServer| match server.transport {
                 McpTransport::Stdio { command, .. } => (server.name, command),
                 McpTransport::Http { url, .. } => (server.name, url),

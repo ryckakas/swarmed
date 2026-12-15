@@ -41,6 +41,28 @@ pub enum Error {
     /// A name that cannot be an environment variable's.
     #[error("`{0}` cannot be the name of a variable: use letters, digits and underscores")]
     InvalidVariable(String),
+    /// No account has this name (`accounts.rs`): it was never added, or was removed since.
+    #[error(
+        "there is no account `{0}`: add it again, or choose another account (`main` is Claude \
+         Code's own sign-in)"
+    )]
+    NoSuchAccount(String),
+    /// An account of this name is there already (`accounts.rs`).
+    #[error("there is an account `{0}` already: choose another name")]
+    AccountExists(String),
+    /// An account cannot be added or used as asked: its name, agent or directory, or the agent
+    /// of the session it was chosen for. Says why (`accounts.rs`).
+    #[error("{0}")]
+    AccountInvalid(String),
+    /// An account that tasks or sessions still run on cannot be removed (`accounts.rs`): their
+    /// conversations are kept in its directory. Nor one a schedule's new task is to run on.
+    #[error("account `{account}` is used by {users}: remove those first")]
+    AccountInUse {
+        /// The account that was to be removed.
+        account: String,
+        /// The tasks, sessions and schedules that use it, said for the user.
+        users: String,
+    },
     /// The project already has an active task with this name.
     #[error("task `{task}` already exists in project `{project}`")]
     TaskExists {

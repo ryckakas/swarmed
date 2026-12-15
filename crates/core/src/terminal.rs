@@ -7,7 +7,8 @@
 //!
 //! A session on Claude Code can also open Claude Code itself in a terminal of its own, on the
 //! screen of a command that has one only there, such as `/vim`. It runs as the user would
-//! start it, with their own sign-in, and nothing it shows is given to the agent: a screen such
+//! start it, with their own sign-in, the session's account's if it has one (`accounts.rs`),
+//! and nothing it shows is given to the agent: a screen such
 //! as `/usage-credits` shows a balance and card digits. An interactive helper (`helpers.rs`)
 //! runs in that same terminal of its session's, started by the core rather than opened by a
 //! front end, and is kept with its last screen once it has ended, for the user to read.
@@ -27,6 +28,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Child;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
+use crate::accounts::CONFIG_DIR_ENV;
 use crate::error::{Error, Result};
 use crate::{Core, lock};
 
@@ -133,6 +135,9 @@ pub(crate) enum Program {
         program: PathBuf,
         /// The command, slash and all.
         command: String,
+        /// The configuration directory of the session's account, or `None` for Claude Code's
+        /// own sign-in (`accounts.rs`).
+        config_dir: Option<PathBuf>,
     },
 }
 
@@ -226,19 +231,28 @@ fn command(program: &Program) -> Command {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
             Command::new(shell).arg("-l")
         }
-        Program::Claude { program, command } => {
+        Program::Claude {
+            program,
+            command,
+            config_dir,
+        } => {
             let started = Command::new(program).arg(command);
-            as_the_users(started)
+            as_the_users(started, config_dir.as_deref())
         }
     }
 }
 
 /// `command` with the `PATH` a shell would give it, and none of the variables of Swarmed's
 /// own that would decide how Claude Code signs in or behaves: no credential, and no mark of a
-/// Claude Code that Swarmed itself may have been started from.
-pub(crate) fn as_the_users(command: Command) -> Command {
+/// Claude Code that Swarmed itself may have been started from. With `config_dir`, the
+/// configuration directory of an account (`accounts.rs`), it is then set to that one.
+pub(crate) fn as_the_users(command: Command, config_dir: Option<&Path>) -> Command {
     let started = command.env("PATH", crate::shellenv::path());
-    claude_variables().fold(started, Command::env_remove)
+    let started = claude_variables().fold(started, Command::env_remove);
+    match config_dir {
+        Some(dir) => started.env(CONFIG_DIR_ENV, dir),
+        None => started,
+    }
 }
 
 /// The variables of this process that would decide how Claude Code signs in or behaves.
@@ -673,7 +687,8 @@ impl Core {
     /// for a command whose screen Claude Code has only there, such as `vim`, named without its
     /// slash. One the session opened on the same command and that still runs is shown as it
     /// stands; any other is replaced. It starts in the task's worktree as the user would start
-    /// it, with their own sign-in. Nothing it shows is given to the agent.
+    /// it, with their own sign-in, or the session's account's (`accounts.rs`): refused when its
+    /// account was removed. Nothing it shows is given to the agent.
     ///
     /// It is a new conversation, never the session's: resuming that would put two Claude Codes
     /// on one conversation. In a new worktree it first asks whether to trust the folder, which
@@ -696,6 +711,7 @@ impl Core {
         let program = Program::Claude {
             program: backend.interactive().ok_or_else(refused)?,
             command: format!("/{command}"),
+            config_dir: self.session_account_dir(&session)?,
         };
         let worktree = self.worktree_of(session_id)?;
         let size = size(cols, rows);
@@ -744,6 +760,7 @@ async fn last_words_of_each(terminals: &Arc<Terminals>, rounds: i64) -> Vec<Stri
     let echo = Program::Claude {
         program: PathBuf::from("/bin/echo"),
         command: "last words".to_string(),
+        config_dir: None,
     };
     let at = (Path::new("/"), size(80, 24));
     let mut printed = vec![];
@@ -830,6 +847,7 @@ mod tests {
         Program::Claude {
             program: PathBuf::from("/bin/sleep"),
             command: seconds.to_string(),
+            config_dir: None,
         }
     }
 
@@ -897,6 +915,28 @@ mod tests {
             terminals.attach(9, size(80, 24)),
             Err(Error::TerminalNotOpen(9))
         ));
+    }
+
+    #[tokio::test]
+    async fn claude_code_in_a_terminal_runs_on_the_accounts_directory_and_nothing_inherited() {
+        let terminals = Arc::<Terminals>::default();
+        let mut output = terminals.bus.subscribe();
+        let at = (Path::new("/"), size(80, 24));
+        let printed = "printf '[%s]' \"${CLAUDE_CONFIG_DIR-unset}\"";
+        let script = || Command::new("/bin/sh").args(["-c", printed]);
+        let work = Path::new("/Users/me/.claude-work");
+        let account = as_the_users(script(), Some(work));
+        let (run, _) = terminals
+            .start(5, at, (account, Box::new(())))
+            .expect("starts");
+        let said = all_of_a_run(&mut output, (5, run)).await;
+        assert!(said.contains("[/Users/me/.claude-work]"), "{said}");
+        // On Claude Code's own sign-in, one Swarmed itself was started with is not passed on.
+        let (run, _) = terminals
+            .start(6, at, (as_the_users(script(), None), Box::new(())))
+            .expect("starts");
+        let said = all_of_a_run(&mut output, (6, run)).await;
+        assert!(said.contains("[unset]"), "{said}");
     }
 
     #[test]

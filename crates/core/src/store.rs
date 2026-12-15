@@ -115,6 +115,10 @@ pub struct Task {
     /// no upstream: only the commits after it are the task's own (`reviews/checkout.rs`).
     #[serde(skip)]
     pub(crate) fetched_head: Option<String>,
+    /// The account its sessions on that account's agent run on unless another is chosen for
+    /// them, by name (`accounts.rs`); `None` for the main account. Set when it is made, never
+    /// changed.
+    pub account: Option<String>,
 }
 
 pub(crate) struct NewTask<'a> {
@@ -131,6 +135,8 @@ pub(crate) struct NewTask<'a> {
     pub(crate) issue: Option<u64>,
     /// The commit fetched into the branch of a task on a fork's pull request.
     pub(crate) fetched_head: Option<&'a str>,
+    /// The account the task was made on, by name; `None` for the main account.
+    pub(crate) account: Option<&'a str>,
 }
 
 /// A removed task's branch, as the task left it.
@@ -594,6 +600,24 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (project_id, name)
     );
 ",
+    // Accounts (`accounts.rs`): a name, the agent it is for and the directory its process is
+    // started with, never a credential. A repository's default account, a task's and a
+    // session's, by name; NULL in each is the main account, Claude Code's own sign-in, which
+    // everything ran on before, so every row made before is right as it is. An older Swarmed
+    // does not know of them, and starts an account's session on the main sign-in, where its
+    // `--resume` finds no conversation: that costs only that session, in that version.
+    "
+    CREATE TABLE accounts (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        name       TEXT NOT NULL UNIQUE,
+        agent      TEXT NOT NULL,
+        dir        TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    ALTER TABLE projects ADD COLUMN account TEXT;
+    ALTER TABLE tasks ADD COLUMN account TEXT;
+    ALTER TABLE sessions ADD COLUMN account TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -613,7 +637,8 @@ pub(crate) const TASK_ORDER: &str = "pinned DESC, position, created_at, id";
 
 const TASK_SELECT: &str = "SELECT id, project_id, name, branch, base_ref, worktree_path, slot, \
                            setup_status, archived_at IS NOT NULL, environment, setup_reason, \
-                           pinned, done_at, done_why, issue, highlight, fetched_head FROM tasks";
+                           pinned, done_at, done_why, issue, highlight, fetched_head, account \
+                           FROM tasks";
 
 #[derive(Debug)]
 pub(crate) struct Store {
@@ -710,8 +735,8 @@ impl Store {
         self.conn.execute(
             // At the end of its repository's tasks.
             "INSERT INTO tasks (project_id, name, branch, base_ref, worktree_path, slot, environment,
-                                branch_made, issue, fetched_head, position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                                branch_made, issue, fetched_head, account, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
                      (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1))",
             params![
                 new.project_id,
@@ -723,7 +748,8 @@ impl Store {
                 new.environment,
                 new.branch_made,
                 new.issue.and_then(|number| i64::try_from(number).ok()),
-                new.fetched_head
+                new.fetched_head,
+                new.account
             ],
         )?;
         Ok(Task {
@@ -744,6 +770,7 @@ impl Store {
             issue: new.issue,
             highlight: None,
             fetched_head: new.fetched_head.map(String::from),
+            account: new.account.map(String::from),
         })
     }
 
@@ -931,6 +958,7 @@ fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
             .as_deref()
             .and_then(MarkColour::parse),
         fetched_head: row.get(16)?,
+        account: row.get(17)?,
     })
 }
 
