@@ -707,7 +707,8 @@ impl Core {
     /// other agent beside its own ([`Session::spawned`]), so one the user moved to work for
     /// `from` counts too, or `from`'s agent otherwise, with `start_task` or from its shell
     /// (`started_by`). What `from` may close ([`Core::peer_close`]) and reopen
-    /// ([`Core::peer_reopen`]).
+    /// ([`Core::peer_reopen`]). A session a switch to another account made in place of one of
+    /// these counts as one too (`parent_handed_on` in `parents.rs`).
     fn started_for(&self, session: &Session, from: i64) -> Result<bool> {
         if session.parent != Some(from) {
             return Ok(false);

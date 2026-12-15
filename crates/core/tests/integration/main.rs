@@ -64,5 +64,6 @@ mod setups;
 mod side;
 mod skills;
 mod snooze;
+mod switching;
 mod tasks;
 mod watches;

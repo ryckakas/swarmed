@@ -113,9 +113,10 @@ Code has accounts for now.
   included. A session on another agent runs on that agent's own sign-in.
 - **A session keeps its account** once it has begun, through rewinds too: its conversation is
   kept in that account's directory, where only a session on that account can resume it. A fork
-  on Claude Code keeps its source's account, and a conversation taken in from a terminal runs on
-  `main`, where its transcript is. Sessions an agent starts, those a schedule or a watch starts,
-  and tasks an agent starts take the default; a chat runs on `main`.
+  on Claude Code keeps its source's account, except the new session a switch after a limit
+  makes, and a conversation taken in from a terminal runs on `main`, where its transcript is.
+  Sessions an agent starts, those a schedule or a watch starts, and tasks an agent starts take
+  the default; a chat runs on `main`.
 - **What Swarmed reads** of Claude Code's files for a session, its MCP servers, skills, plugins
   and its copy of the usage figures, comes from its account's directory, and a repository's
   memory folder is guessed in its default account's and kept only as a session on that account
@@ -134,6 +135,10 @@ Code has accounts for now.
   and plugins too, and does not find a conversation kept under the account. A session whose
   first start runs this way begins its conversation in `~/.claude`, so a later start on its
   account does not find that one either.
+- **When a limit stops a session**, **Switch account after a limit** in Settings can carry its
+  work on at once in a new session on another account, `main` among them
+  ([When a limit stops a session](#when-a-limit-stops-a-session)). The session that was stopped
+  keeps its account; the new one runs on the other.
 - **Removing one** is refused while a task or a session that is not removed runs on it, and
   while a **Send later** schedule's new task is to run on it. Repositories whose default it was
   go back to `main`, and its directory is left as it is. A session whose account is gone is
@@ -275,6 +280,53 @@ session goes on by itself at that time:
 **Continue after a limit** in Settings, under Storage and activity, does this for every turn a
 limit stops, without asking. It is off unless you turn it on, and an agent cannot turn it on
 for you.
+
+**Switch account after a limit**, beside it, goes on at once instead of waiting, on another of
+your [accounts](#accounts). It is off unless you turn it on, an agent cannot turn it on for you,
+and with it off nothing here changes. When a limit stops a Claude Code session:
+
+- **What it changes:** a new session appears in the sidebar beside the first, in the same task:
+  a fork of it on the other account, its title followed by `(on work)`, say. It is handed the
+  conversation, as a fork's agent is, and sent "Continue where you stopped.", which says it was
+  sent by itself. The first session is left as it is, its conversation and its account
+  unchanged, and the new one does not take its place in the sidebar. The rest of the work is
+  paid by the other account's subscription.
+- **Who it works for:** a session that worked for another (a worker a planner started, say)
+  hands its place on: the new session works for that one, and is told so as it starts, and the
+  first works for nobody from then on, so as many work for it as before, and it can close the
+  new one as it could the first. Its agent gets one message, written by Swarmed in the new
+  session's name: which session a usage limit stopped, where its work goes on and on which
+  account, and that the new session works for it now. A fork you make yourself works for
+  nobody, as before.
+- **Which account:** the first by name, `main` among them, that is not the stopped session's own
+  and not known to be at a limit. Swarmed goes by what it last heard of each account and asks
+  nothing: an account whose figures say one of its limits is used up and not yet reset, one
+  model's weekly limit too, with no extra usage to pay past it, or one a session on it was
+  refused on with its reset still to come, is skipped; an account with no figures is tried. If
+  that one refuses too, its session goes on on the next in turn, and never back to an account
+  still at its limit.
+- **Both conversations say so:** the first that the work went on in the new session, on which
+  account; the new one whose work it carries on.
+- **No account free:** the conversation says so, and with **Continue after a limit** on, the
+  session goes on at its reset as above. With no account at all besides the session's own,
+  nothing is switched and nothing is said.
+- **With both on, switching comes first**, and the work is never done twice. The first session
+  keeps its time to go on at the reset until the new session's first turn has ended, and does
+  not go on while that turn is under way. Once that turn ends well, or is stopped by a limit of
+  the other account, which the new session then waits for or switches from in turn, the first
+  no longer goes on by itself, and its limit's line no longer offers it.
+- **When a switch does not take:** if the new session's first turn ends in any other error, as
+  it does on an account that was never signed in, the first session says that the switch did
+  not take, naming the account, keeps its time to go on at the reset, and offers it again.
+  A switch that fails before the new session goes on says so the same way. Neither is tried
+  again by itself.
+- **When it happens:** as soon as the refused turn has ended, in the app: the command line marks
+  the session, and the app switches it when it is open, up to the limit's reset; with two apps
+  open, only the one opened first does. Sessions one limit stopped go on a few seconds apart.
+  Writing to the session first, Stop, closing it or putting its task away takes the switch off,
+  and so does turning the setting off. Writing to the stopped session again while its account
+  is still at a limit has that turn refused too, and its work goes on in another new session,
+  on the next account free.
 
 Nothing asks Claude Code for your usage to do any of this: the reset time is the one Claude
 Code gave when it refused the turn. If the limit has not reset after all, the turn is refused

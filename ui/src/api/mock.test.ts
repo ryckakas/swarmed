@@ -7,6 +7,7 @@ import { PLAIN_TASK } from "../schedules";
 import { PLAN_TOOL, toItems } from "../transcript";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
+import { CONTINUE_MESSAGE } from "./mockContinuation";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
@@ -1039,6 +1040,55 @@ describe("the mock's browsers", () => {
         expect((await api.browserSetup()).name).toBeNull();
         const task = (await api.overview())[0]?.tasks[0];
         await expect(api.browserOpen(task?.id ?? 0)).rejects.toThrow("no Google Chrome");
+    });
+});
+
+describe("the mock's switch to another account after a limit", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** An idle Claude Code session on the main account, and the switch turned on or off. */
+    const ready = async (on: boolean) => {
+        const api = createMockApi();
+        await api.setSettings({ ...(await api.settings()), switch_account_after_limit: on });
+        const sessions = (await api.overview())
+            .flatMap((project) => project.tasks)
+            .flatMap((task) => task.sessions);
+        const first = sessions.find(
+            (one) => one.agent === "claude" && one.account === null && one.status === "idle",
+        );
+        return { api, id: first?.id ?? 0 };
+    };
+
+    it("carries the work on in a fork on the first free account, sent the message", async () => {
+        vi.useFakeTimers();
+        const { api, id } = await ready(true);
+        await api.sessionSend(id, "limit 60");
+        await vi.advanceTimersByTimeAsync(10_000);
+        const switched = (await api.sessionEvents(id)).findLast(
+            (event) => event.type === "account_switched",
+        );
+        // side comes before work, and main is the session's own.
+        expect(switched).toMatchObject({ account: "side" });
+        const to = switched?.type === "account_switched" ? (switched.to ?? 0) : 0;
+        expect(await sessionOf(api, to)).toMatchObject({ account: "side" });
+        const forked = await api.sessionEvents(to);
+        expect(forked).toContainEqual({ type: "switched_from", from: id, account: "side" });
+        const sent = { type: "user_message", text: CONTINUE_MESSAGE, at_reset: true };
+        expect(forked).toContainEqual(expect.objectContaining(sent));
+        // The fork's message says where it came from, not a reset.
+        const message = toItems(forked).findLast((item) => item.kind === "user");
+        expect(message).toMatchObject({ atReset: true, switched: true });
+    });
+
+    it("leaves a session a limit stopped as it is with the setting off", async () => {
+        vi.useFakeTimers();
+        const { api, id } = await ready(false);
+        const before = (await api.overview()).flatMap((project) => project.tasks).length;
+        await api.sessionSend(id, "limit 60");
+        await vi.advanceTimersByTimeAsync(10_000);
+        const events = await api.sessionEvents(id);
+        expect(events.some((event) => event.type === "account_switched")).toBe(false);
+        expect((await api.overview()).flatMap((project) => project.tasks).length).toBe(before);
     });
 });
 

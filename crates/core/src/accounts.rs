@@ -24,7 +24,8 @@
 //!   ([`Core::session_set_agent`]) chooses it again, as a new session's there; nothing else
 //!   changes it. Once begun, a session keeps its account, through rewinds too: its
 //!   conversation is kept in that account's directory, where `--resume` finds it.
-//! - **Who gets which.** A fork on the same agent takes its source's account; one on another
+//! - **Who gets which.** A fork on the same agent takes its source's account, except the one a
+//!   switch after a usage limit makes, on the account it chose (`switching.rs`); one on another
 //!   agent is chosen as a new session is. A session taken in from outside Swarmed gets the main
 //!   account, since its transcript is in `~/.claude` (`outside.rs`). Sessions another session's
 //!   agent spawns, those a schedule or a watch makes, and tasks an agent starts take the
@@ -51,7 +52,8 @@
 //!   account's: it is refused before it runs on it.
 //! - **Usage is kept per account** (`account_usage.rs`): each account's figures are its
 //!   sessions' reports alone, a usage limit holds back only the continuations of its own
-//!   sessions (`continuation.rs`), and asking for the figures reads that account's copy.
+//!   sessions (`continuation.rs`), a switch after a limit skips the accounts known to be at one
+//!   (`switching.rs`), and asking for the figures reads that account's copy.
 //! - **What Swarmed asks Claude Code by itself** (titles, commit messages, pull request text,
 //!   guides, side questions, cloud sessions) runs on the account of the session or task it is
 //!   for: a title and a side question on the session's, a commit message and a pull request's

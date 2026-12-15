@@ -78,6 +78,8 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 ///   with them and told of them since (`default` for a model or effort left to it);
 /// - `account`: replies with the configuration directory of the account it was started on
 ///   ([`Auth::ConfigDir`]), or `main` for any other sign-in;
+/// - on an account whose directory is named `signed-out`, anything: ends the turn with an
+///   error, as Claude Code does on an account never signed in;
 /// - `app`: calls an MCP tool whose server attached an app to it, which is read once the call
 ///   has its result; a tool called for the app between turns answers with its name and what
 ///   it was given;
@@ -359,7 +361,13 @@ impl Script {
         self.emit(AgentEvent::Heard {
             text: message.clone(),
         });
-        let next = self.turn(&message).await;
+        // On an account never signed in, nothing gets further.
+        let next = if self.signed_out() {
+            self.emit(done(true, Some("Not logged in · Please run /login")));
+            Next::Continue
+        } else {
+            self.turn(&message).await
+        };
         if next != Next::Continue || !self.remote {
             return next;
         }
@@ -681,6 +689,14 @@ impl Script {
             resets_at: Some(2_000_000_000),
             raw: json!({ "unifiedWindows": { "five_hour": window, "seven_day": window } }),
         });
+    }
+
+    /// Whether it runs on an account never signed in: one whose directory is named
+    /// `signed-out`.
+    fn signed_out(&self) -> bool {
+        let dir = self.spec.auth.config_dir();
+        dir.and_then(std::path::Path::file_name)
+            .is_some_and(|name| name == "signed-out")
     }
 
     /// Ends the turn refused by the 5-hour limit, which resets `seconds` from now, as Claude

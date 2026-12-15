@@ -23,6 +23,11 @@
 //!   Code for its usage first. A limit that had not reset after all refuses the turn again,
 //!   which says so, with the new reset. Only Claude Code reports resets, so another agent's
 //!   refusal sets nothing.
+//! - **After a switch to another account:** with `switch_account_after_limit` on too, a
+//!   session whose work went on on another account waits while the first turn there is under
+//!   way, and no longer goes on here at its reset once that turn ended well or at a limit of
+//!   its own, so that the work is never done twice (`switching.rs`). One for which no account
+//!   was free, or whose switch did not take, waits for its reset as before.
 //! - **Out of agents' reach:** `configure` cannot turn `continue_after_limit` on, since it
 //!   sends messages by itself.
 
@@ -39,7 +44,7 @@ use crate::paths::Paths;
 use crate::sessions::{Live, is_busy_status};
 use crate::settings::Settings;
 use crate::store::Store;
-use crate::{AccountUsage, Core, lock, queue};
+use crate::{AccountUsage, Core, lock, queue, switching};
 
 /// What a session is sent when the usage limit that stopped it resets.
 pub const CONTINUE_MESSAGE: &str = "Continue where you stopped.";
@@ -117,7 +122,7 @@ impl Store {
 
     /// The usage reports session `id` recorded since its latest message: those of the turn
     /// that message started, and of the turns its agent took up by itself after it.
-    fn reports_since_message(&self, id: i64) -> Result<Vec<AgentEvent>> {
+    pub(crate) fn reports_since_message(&self, id: i64) -> Result<Vec<AgentEvent>> {
         // The event's type is the first thing in its JSON, which keeps these prefix matches.
         let sql = "SELECT event FROM session_events WHERE session_id = ?1 AND event LIKE ?2 \
                    AND id > COALESCE((SELECT MAX(id) FROM session_events \
@@ -136,11 +141,14 @@ impl Store {
     }
 
     /// The open sessions of current tasks whose continuation is due at `now`, the one due
-    /// first first.
+    /// first first. One whose work a switch carried on to another account waits while that
+    /// session's first turn is still under way (`switching.rs`): its end says whether it goes.
     fn continuations_due(&self, now: i64) -> Result<Vec<i64>> {
         let sql = "SELECT s.id FROM sessions s JOIN tasks t ON t.id = s.task_id \
                    WHERE s.continue_at <= ?1 AND s.closed_at IS NULL \
-                   AND t.archived_at IS NULL ORDER BY s.continue_at, s.id";
+                   AND t.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM sessions f \
+                   WHERE f.id = s.switched_to AND f.closed_at IS NULL \
+                   AND f.status IN ('working', 'waiting')) ORDER BY s.continue_at, s.id";
         let mut statement = self.conn.prepare(sql)?;
         let rows = statement.query_map(params![now], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -170,9 +178,11 @@ fn move_if_due(
     Ok(moved)
 }
 
-/// Cancels session `id`'s continuation, if it has one: the user is back. A session that is
-/// not there has none, and what was asked of it says so in its own words.
+/// Cancels session `id`'s continuation, if it has one, and a switch to another account it is
+/// marked for (`switching.rs`): the user is back. A session that is not there has neither,
+/// and what was asked of it says so in its own words.
 pub(crate) fn cancel(store: &Mutex<Store>, live: &Live, id: i64) -> Result<()> {
+    switching::cancel(store, id)?;
     let session = lock(store).session_by_id(id);
     let waits = session.is_ok_and(|session| session.continue_at.is_some());
     if waits {
@@ -277,7 +287,7 @@ impl Core {
     /// goes twice: a message that cannot go waits in the queue, where the user sees it. One
     /// whose agent another Swarmed runs goes once that run is over; one whose agent is busy
     /// goes when its turn ends.
-    fn continue_now(&self, id: i64) -> Result<()> {
+    pub(crate) fn continue_now(&self, id: i64) -> Result<()> {
         self.live.queues.push_front_at_reset(id, CONTINUE_MESSAGE);
         queue::publish(&self.store, &self.live, id)?;
         if self.runs_elsewhere(id) {
@@ -297,11 +307,13 @@ impl Core {
     }
 }
 
-/// Continues sessions as their continuations come due, for a front end that stays.
+/// Continues sessions as their continuations come due, and carries the work of those a limit
+/// stopped on to another account, for a front end that stays.
 ///
-/// It calls [`Core::continue_due`] every second, and pauses a few seconds after each session
-/// it continued, so that sessions one limit stopped start again one by one. It holds the core
-/// only while it looks, and ends once nobody else holds it.
+/// It calls [`Core::switch_due`] every second, then [`Core::continue_due`] if that switched
+/// none, so that switching comes first, and pauses a few seconds after each session it started
+/// on another account or continued, so that sessions one limit stopped start again one by one.
+/// It holds the core only while it looks, and ends once nobody else holds it.
 pub async fn follow_resets(core: Weak<Core>) {
     let mut looks = tokio::time::interval(LOOK_EVERY);
     looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -312,7 +324,9 @@ pub async fn follow_resets(core: Weak<Core>) {
         };
         // A look that failed is made again next time. A message that could not go waits in
         // its session's queue, where the user sees it, and counts as sent for the pause.
-        let tried = core.continue_due();
+        let tried = core
+            .switch_due()
+            .and_then(|switched| switched.map_or_else(|| core.continue_due(), |id| Ok(Some(id))));
         drop(core);
         if !matches!(tried, Ok(None)) {
             tokio::time::sleep(APART).await;

@@ -26,6 +26,16 @@ notice adds its line under Unreleased.
   the limit notice and going on after a limit follow each account on its own. From the command
   line, `swarmed account` lists, adds and removes accounts and sets a repository's default, and
   `--account` chooses one on `task new`, `session run` and `limits`.
+- **Go on with another account when a usage limit stops a session.** Turn on **Switch account
+  after a limit** in Settings, under Storage and activity, and a Claude Code session a limit
+  stopped goes on at once on your next account that is not known to be at a limit, `main`
+  among them: a new session appears beside it, is handed the conversation and sent "Continue
+  where you stopped.", while the first stays as it was. The rest of the work is paid by that
+  account's subscription. A worker's new session works for its parent in its place, and the
+  parent is told. With **Continue after a limit** on too, switching comes first, and the first
+  session still goes on at its reset if the new one's first turn fails, as on an account never
+  signed in; when no account is free, the conversation says so and the session waits for the
+  reset. Off unless you turn it on, and agents cannot turn it on.
 
 ### Fixed
 

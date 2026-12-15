@@ -18,6 +18,7 @@ import { roleChangedSaid } from "../roles";
 import { scheduledSaid } from "../schedules";
 import { screenHtml } from "../screens";
 import { useStore } from "../store";
+import { sentBySelf, switchedFromSaid, switchedSaid, switchFailedSaid } from "../switching";
 import {
     activity,
     continueOffer,
@@ -419,6 +420,16 @@ function ItemView(props: ItemProps) {
             );
         case "forked":
             return <p className="forked-line">{words.forkedFrom(item.from)}</p>;
+        case "switched":
+            return <p className="aside switched-line">{switchedSaid(item, words)}</p>;
+        case "switched-from":
+            return <p className="forked-line">{switchedFromSaid(item, words)}</p>;
+        case "switch-failed":
+            return (
+                <p className="notice-line notice-warning" role="alert">
+                    {switchFailedSaid(item, words)}
+                </p>
+            );
         case "taken-in":
             return <p className="forked-line">{takenInSaid(item.agent, item.from)}</p>;
         case "regrouped":
@@ -465,7 +476,7 @@ function UserSaid(props: {
         <div className="said">
             {item.remote && <p className="said-from">Typed on claude.ai</p>}
             {item.outside && <p className="said-from">{TYPED_OUTSIDE}</p>}
-            {item.atReset && <p className="said-from">Sent by itself when the usage limit reset</p>}
+            {item.atReset && <p className="said-from">{sentBySelf(item.switched === true)}</p>}
             {item.afterError && <p className="said-from">Sent when you chose {words.goOn}</p>}
             {item.scheduled && (
                 <p className="said-from">{scheduledSaid(item.scheduled, new Date())}</p>

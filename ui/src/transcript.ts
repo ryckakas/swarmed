@@ -19,6 +19,7 @@ import { QUESTION_TOOL, type Question, questionsOf } from "./questions";
 import { type RateLimit, refusalNotice } from "./rateLimit";
 import { splitReasoning } from "./reasoning";
 import type { RoleChange } from "./roles";
+import type { SwitchedFromItem, SwitchedItem, SwitchFailedItem } from "./switching";
 import { type Words, wordsFor } from "./wording";
 
 // Turns a session's raw events into what the transcript shows. Pure, so it can be tested.
@@ -46,6 +47,11 @@ export type Item =
           outside?: true;
           /** Whether Swarmed sent it by itself, as the usage limit that stopped the session reset. */
           atReset: boolean;
+          /**
+           * Sent by itself, with `atReset`, to carry on on another account the work a usage limit
+           * stopped in another session, rather than at a reset. Absent if not.
+           */
+          switched?: true;
           /** Whether Swarmed sent it because the user chose Go on after the agent stopped with an error. */
           afterError?: true;
           /** The schedule that sent it, when it was due, and whether it went late; absent if typed. */
@@ -179,6 +185,9 @@ export type Item =
     | LimitItem
     /** Where the copy of an earlier conversation ends and the fork's own begins. */
     | { kind: "forked"; key: number; from: number }
+    | SwitchedItem
+    | SwitchedFromItem
+    | SwitchFailedItem
     /**
      * Where what was said outside Swarmed ends, in a conversation the session took in, and the
      * session's own begins: `agent` held it, by its id; `from` is the folder it ran in where the
@@ -458,6 +467,12 @@ function single(event: AgentEvent, key: number, words: Words): Item | null {
             };
         case "forked":
             return { kind: "forked", key, from: event.from };
+        case "account_switched":
+            return { kind: "switched", key, to: event.to, account: event.account };
+        case "switched_from":
+            return { kind: "switched-from", key, from: event.from, account: event.account };
+        case "switch_failed":
+            return { kind: "switch-failed", key, to: event.to, account: event.account };
         case "taken_in":
             return { kind: "taken-in", key, agent: event.agent, from: event.from ?? null };
         case "screen": {
@@ -542,6 +557,8 @@ interface Draft {
     asked: Map<string, Extract<Item, { kind: "asked" }>>;
     /** The line that says a usage limit refused the turn under way, so that it is said once. */
     refused: LimitItem | null;
+    /** Whether the session carries on another's work since its line said so, with no message since. */
+    switchedIn: boolean;
     /** Where Remote Control was last shown to be on, so that it is said once until it ends. */
     remoteAt: string | null;
     /** The messages sent so far, by number: where each is, and what it said. */
@@ -570,6 +587,7 @@ export function toItems(events: AgentEvent[], words: Words = wordsFor("plain")):
         proposals: new Map(),
         asked: new Map(),
         refused: null,
+        switchedIn: false,
         remoteAt: null,
         messages: [],
         rewinds: [],
@@ -823,6 +841,9 @@ function add(draft: Draft, event: AgentEvent, key: number) {
         draft.refused = null;
     }
     switch (event.type) {
+        case "switched_from":
+            draft.switchedIn = true;
+            return addSingle(draft, event, key);
         case "tool_use":
             return addTool(draft, event, key);
         case "tool_result":
@@ -858,7 +879,7 @@ function add(draft: Draft, event: AgentEvent, key: number) {
         case "user_message":
             draft.messages.push({ key, text: event.text });
             draft.lastImage = null;
-            return addSingle(draft, event, key);
+            return addMessage(draft, event, key);
         case "turn_done":
             return endTurn(draft, event, key);
         default:
@@ -992,6 +1013,21 @@ function addLimit(draft: Draft, event: RateLimit, key: number) {
 
 function laterOf(a: number | null, b: number | null): number | null {
     return a === null || b === null ? (a ?? b) : Math.max(a, b);
+}
+
+/**
+ * A message, marked as the one a switch to another account sent where it is the first since the
+ * line that says the session carries on another's work, whatever stands between: sent by itself,
+ * but not at a reset.
+ */
+function addMessage(draft: Draft, event: AgentEvent, key: number) {
+    const switchedIn = draft.switchedIn;
+    draft.switchedIn = false;
+    addSingle(draft, event, key);
+    const item = draft.items.at(-1);
+    if (switchedIn && item?.kind === "user" && item.atReset) {
+        item.switched = true;
+    }
 }
 
 function addSingle(draft: Draft, event: AgentEvent, key: number) {
@@ -1244,10 +1280,18 @@ export function latestMerge(items: Item[]): number | null {
 /**
  * The line of the latest turn a usage limit refused, by its key, if nothing was written to the
  * session since: only that one can offer to go on when the limit resets. A message since, the
- * user's or another session's, went on already.
+ * user's or another session's, went on already, and so did a switch to another account, whose
+ * new session does the work, unless it did not take since: going on here too would do it twice.
  */
 export function latestLimit(items: Item[]): number | null {
-    return latestUnwritten(items, (item) => item.kind === "limit");
+    const key = latestUnwritten(items, (item) => item.kind === "limit");
+    if (key === null) {
+        return null;
+    }
+    const since = items.filter((item) => item.key > key);
+    const wentOn = since.findLastIndex((item) => item.kind === "switched" && item.to !== null);
+    const failed = since.findLastIndex((item) => item.kind === "switch-failed");
+    return wentOn > failed ? null : key;
 }
 
 /** The key of the last item `wanted` picks, if nothing was written to the session after it. */
