@@ -577,6 +577,11 @@ code {
     font-size: var(--text-sm);
 }
 
+/* Read it's room, unseen, while whether the Issues view can read the task's issue is read. */
+.panel-issue-unseen {
+    visibility: hidden;
+}
+
 /* Putting the task away from the panel: when and why it was, or the offer once it merged. */
 .put-away {
     display: flex;
@@ -10951,6 +10956,184 @@ code {
     flex-direction: column;
     gap: var(--space-2);
     padding: var(--space-3);
+}
+
+/* Where the issues are from, over the filters, with the way to choose another at its end. */
+.dialog .issues-source-line {
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-3) var(--space-3) 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.issues-source-said {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.issues-source-said b {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.issues-source-line .issue-link[aria-pressed="true"] {
+    text-decoration: underline;
+}
+
+/*
+ * Whose issues, until the source says which can be asked for: as tall as the choice's track and
+ * as wide as GitHub's four choices, the default's, so that nothing moves there. Where the source
+ * is a tracker, its shorter choice takes the place as soon as the source is read, a row of the
+ * store, well before the list.
+ */
+.issues-who-skeleton {
+    font-size: var(--text-xs);
+    width: 34.5em;
+    max-width: 100%;
+    height: calc(max(24px, calc(var(--control-min, 0px) * 0.8)) + 6px);
+    border-radius: 999px;
+}
+
+/* Where the issues are from, chosen in the issue's place. */
+.issues-source-form {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    max-width: 60ch;
+    padding: var(--space-6);
+}
+
+.dialog .issues-source-title {
+    margin: 0;
+    color: var(--bright);
+    font-size: var(--text-md);
+    font-weight: 650;
+}
+
+.issues-source-key {
+    flex: none;
+    width: 28ch;
+}
+
+/* A Jira site's hostname, typed where the sites cannot be listed. */
+.issues-source-host {
+    flex: none;
+    width: 40ch;
+    max-width: 100%;
+}
+
+.issues-source-jql {
+    flex: none;
+    width: 100%;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+}
+
+.dialog .issues-source-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.dialog .issues-source-problem {
+    margin: 0;
+    color: var(--clay);
+    font-size: var(--text-sm);
+    user-select: text;
+}
+
+.issues-source-buttons {
+    display: flex;
+    gap: var(--space-2);
+}
+
+/* The Jira sites while they are read: a bar as tall as the picker that takes its place. */
+.issues-source-site-skeleton {
+    width: 24ch;
+    height: calc(max(24px, calc(var(--control-min, 0px) * 0.8)) + 2px);
+    border-radius: 999px;
+}
+
+/* Why the Jira sites could not be read, with a way to sign in under it. */
+.issues-source-sites {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+/* Why no issues can be listed, with a way to sign in under it where that is why. */
+.issues-unlisted {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding-bottom: var(--space-3);
+}
+
+/*
+ * Signing in to a tracker: the button holds both of what it says, one unseen, so it is as wide
+ * while it waits for the browser as before; a dot breathes while it waits.
+ */
+.sign-in {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.sign-in-button {
+    display: inline-grid;
+}
+
+.sign-in-label {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+}
+
+.sign-in-label[aria-hidden="true"] {
+    visibility: hidden;
+}
+
+.sign-in-mark {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentcolor;
+    animation: publish-writing 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sign-in-mark {
+        animation: none;
+        opacity: 0.4;
+    }
+}
+
+.sign-in-problem {
+    color: var(--clay);
+    font-size: var(--text-sm);
+    user-select: text;
+}
+
+.issues-unlisted .sign-in {
+    padding: 0 var(--space-3);
+}
+
+/* A tracker in Settings, a little wider than a provider's name, for whom it is signed in as. */
+.key-name.tracker-name {
+    width: 26ch;
 }
 
 /* Whose issues, and open or closed ones: apart at either end, on two lines if need be. */

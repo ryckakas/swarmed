@@ -1,4 +1,5 @@
-// The sample repositories' GitHub issues, as the core reads them through `gh` (`issues.rs`):
+// The sample repositories' GitHub issues, as the core reads them through `gh` (`issues.rs`);
+// those of a repository whose issues are on Linear or Jira are `mockTrackers.ts`'s:
 // storefront has a handful, one of them its task `shop-142`'s, and sixty older closed ones, so
 // that its closed list goes past the 50 a list holds and says how many there are in all;
 // bonsai-lint has three, one of them what the sample watch started its task `issue-57` for; a
@@ -6,9 +7,12 @@
 // so its list is empty and says why. Each issue counts its comments, as the list shows them.
 // One issue's text holds HTML GitHub draws, HTML it does not, an HTML comment and an image, to
 // check what the window draws of issue text, and that it says when it leaves something out.
+// A GitHub issue is read by its number whatever the repository's source, as a task started for
+// one before the repository moved to a tracker reads it (bonsai-lint's `issue-57`).
 
 import { shownIssues } from "../issues";
 import type { Api } from "./client";
+import { MockSources } from "./mockTrackers";
 import type { Issue, IssueComment, IssueDetail, IssueFilter, Project } from "./types";
 
 /** The user's login on GitHub, in the sample. */
@@ -33,7 +37,7 @@ function sample(
     project: string,
     issue: Omit<
         Issue,
-        "url" | "updated_at" | "assigned_to_me" | "opened_by_me" | "comment_count"
+        "key" | "url" | "updated_at" | "assigned_to_me" | "opened_by_me" | "comment_count"
     > & {
         hours: number;
     },
@@ -44,6 +48,8 @@ function sample(
     const comments = extra.comments ?? [];
     return {
         ...rest,
+        // GitHub's issues are known by their number alone.
+        key: null,
         url: `https://github.com/example/${project}/issues/${issue.number}`,
         updated_at: hoursAgo(hours),
         // As the core tells them, by the login `gh api user` gives.
@@ -368,9 +374,23 @@ export function sampleIssues(project: string): Issue[] | undefined {
     return ISSUES[project]?.map(listed);
 }
 
-export function issuesApi(
-    projects: () => Project[],
-): Pick<Api, "projectIssues" | "projectIssue" | "taskIssue"> {
+/** How long reading where a repository's issues are takes, in milliseconds: a row of the store. */
+const SOURCE_READ_IN = 120;
+
+type IssuesCalls =
+    | "projectIssues"
+    | "projectIssue"
+    | "taskIssue"
+    | "projectIssueSource"
+    | "projectIssueSourceSet"
+    | "trackerSignIns"
+    | "trackerSignInStart"
+    | "trackerSignInFinish"
+    | "trackerSignOut"
+    | "jiraSites";
+
+export function issuesApi(projects: () => Project[]): Pick<Api, IssuesCalls> {
+    const sources = new MockSources();
     const of = (project: string) => ISSUES[project];
     const one = (project: string, number: number) => {
         const found = of(project)?.find((issue) => issue.number === number);
@@ -379,33 +399,77 @@ export function issuesApi(
         }
         return found;
     };
+    /** `project`'s GitHub issues `filter` picks, as `gh` lists them. */
+    const onGitHub = (project: string, filter: IssueFilter) => {
+        const github = { kind: "github" } as const;
+        const issues = of(project);
+        if (!issues) {
+            const unavailable = NOT_ON_GITHUB;
+            return { issues: [], source: github, sign_in: null, unavailable, total: null };
+        }
+        const chosen = issues.filter((issue) => picked(issue, filter)).map(listed);
+        const found = shownIssues(chosen, filter.search);
+        // In the order GitHub lists them, the latest changed first.
+        const latest = [...found].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        return {
+            issues: latest.slice(0, filter.limit),
+            source: github,
+            sign_in: null,
+            unavailable: null,
+            total: found.length,
+        };
+    };
+    const taskOf = (project: string, name: string) => {
+        const tasks = projects().find((candidate) => candidate.name === project)?.tasks ?? [];
+        return tasks.find((task) => task.name === name && !task.archived);
+    };
     return {
         projectIssues: async (project, filter) => {
             await wait();
-            const issues = of(project);
-            if (!issues) {
-                return { issues: [], unavailable: NOT_ON_GITHUB, total: null };
-            }
-            const chosen = issues.filter((issue) => picked(issue, filter)).map(listed);
-            const found = shownIssues(chosen, filter.search);
-            // In the order GitHub lists them, the latest changed first.
-            const latest = [...found].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-            return {
-                issues: latest.slice(0, filter.limit),
-                unavailable: null,
-                total: found.length,
-            };
+            return sources.list(project, filter) ?? onGitHub(project, filter);
         },
-        projectIssue: async (project, number) => {
+        projectIssue: async (project, issue) => {
             await wait();
-            const { mentions: _mentions, ...detail } = one(project, number);
+            if (typeof issue === "string") {
+                return sources.read(project, issue);
+            }
+            const { mentions: _mentions, ...detail } = one(project, issue);
             return structuredClone(detail);
         },
         taskIssue: async (project, name) => {
             await wait();
-            const tasks = projects().find((candidate) => candidate.name === project)?.tasks ?? [];
-            const number = tasks.find((task) => task.name === name && !task.archived)?.issue;
+            const task = taskOf(project, name);
+            const tracked = task?.tracker_issue;
+            if (tracked) {
+                const {
+                    body: _b,
+                    comments: _c,
+                    created_at: _at,
+                    ...issue
+                } = sources.readTask(project, tracked);
+                return issue;
+            }
+            const number = task?.issue;
             return number == null ? null : listed(one(project, number));
+        },
+        projectIssueSource: async (project) => {
+            await new Promise((done) => setTimeout(done, SOURCE_READ_IN));
+            return sources.of(project);
+        },
+        projectIssueSourceSet: async (project, source) => {
+            await new Promise((done) => setTimeout(done, SOURCE_READ_IN));
+            sources.put(project, source);
+        },
+        trackerSignIns: async () => {
+            await new Promise((done) => setTimeout(done, SOURCE_READ_IN));
+            return sources.signIns();
+        },
+        trackerSignInStart: async (tracker) => sources.signInStart(tracker),
+        trackerSignInFinish: (id) => sources.signInFinish(id),
+        trackerSignOut: async (tracker) => sources.signOut(tracker),
+        jiraSites: async () => {
+            await wait();
+            return sources.sites();
         },
     };
 }

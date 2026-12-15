@@ -645,6 +645,7 @@ mod tests {
                 environment: None,
                 branch_made: true,
                 issue: None,
+                tracker_issue: None,
                 fetched_head: None,
                 account: None,
             })
@@ -883,6 +884,10 @@ mod tests {
             branch: Some("export".to_string()),
             environment: crate::EnvironmentChoice::Named("staging".to_string()),
             issue: Some(12),
+            tracker_issue: Some(crate::TrackerIssue {
+                tracker: crate::Tracker::Linear,
+                key: "BON-12".to_string(),
+            }),
             files: vec!["/tmp/notes.md".into()],
             sessions: vec![session_id],
             github: vec![14],

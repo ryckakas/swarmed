@@ -45,7 +45,8 @@ variants and fields are only ever added, never renamed, and schema changes are a
 ## What runs where
 
 - **Git** is the `git` program, never a library (`git.rs`). **GitHub** is the user's own `gh`.
-  The core links no HTTP client.
+  The core's one HTTP client is the MCP client that reads Linear's and Jira's issues from their
+  official servers, with Swarmed's own sign-in (`trackers.rs`).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers.

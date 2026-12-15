@@ -13,6 +13,7 @@ import type {
     DictationEvent,
     Guide,
     Issue,
+    IssueSource,
     NoteTarget,
     Project,
     Pull,
@@ -313,10 +314,15 @@ interface State {
     /** Says which issue the new task of repository `project` is for; `null` for none. */
     linkIssue(project: string, link: IssueLink | null): void;
     /**
-     * Starts a task on an issue: the new-task view of its repository opens with the issue's
-     * prompt in the box, for the user to read and send, and the task is linked to the issue.
+     * Starts a task on an issue, listed from `source`: the new-task view of its repository
+     * opens with the issue's prompt in the box, for the user to read and send, and the task is
+     * linked to the issue.
      */
-    startFromIssue(project: string, issue: Pick<Issue, "number" | "title" | "url">): void;
+    startFromIssue(
+        project: string,
+        issue: Pick<Issue, "number" | "key" | "title" | "url">,
+        source: IssueSource,
+    ): void;
     /**
      * The repository whose pull requests the centre shows, in place of a session: while set,
      * no session is selected. In memory only.
@@ -370,7 +376,7 @@ interface State {
      * branch.
      */
     startFromPull(project: string, link: PullLink): void;
-    /** The repository whose GitHub issues are listed, and the issue picked there first. */
+    /** The repository whose issues are listed, and the issue picked there first. */
     issuesOf: IssuesTarget | null;
     /** Opens a repository's issues; `null` puts them away. */
     showIssues(target: IssuesTarget | null): void;
@@ -2519,9 +2525,9 @@ export const useStore = create<State>((set, get) => ({
     newTaskIssues: {},
     linkIssue: (project, link) =>
         set((state) => ({ newTaskIssues: withIssue(state.newTaskIssues, project, link) })),
-    startFromIssue: (project, issue) =>
+    startFromIssue: (project, issue, source) =>
         set((state) => {
-            const link = issueLink(issue);
+            const link = issueLink(issue, source);
             const draft = state.newTaskDrafts[project] ?? NO_DRAFT;
             const before = state.newTaskIssues[project] ?? null;
             const text = withIssuePrompt(draft.text, before, link.prompt);

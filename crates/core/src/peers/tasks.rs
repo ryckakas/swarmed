@@ -122,6 +122,7 @@ impl Core {
             account: AccountChoice::Default,
             free_name: true,
             issue: None,
+            tracker_issue: None,
             pull: None,
         };
         let note = format!(

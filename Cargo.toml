@@ -18,6 +18,9 @@ categories = ["development-tools"]
 # must build with the core it was released with and no other. release-prep.sh moves it.
 swarmed-core = { path = "crates/core", version = "=0.4.31" }
 anyhow = "1.0.104"
+# For keeping the trackers' sign-ins where rmcp asks for them: its credential store is an
+# `async_trait` (`trackers/tokens.rs`).
+async-trait = "0.1.92"
 base64 = "0.23.1"
 mac-notification-sys = "0.6.15"
 mac-usernotifications = "0.3.1"
@@ -34,6 +37,15 @@ jiff = "1.0.3"
 pty-process = { version = "0.5.4", features = ["async"] }
 # Markdown drawn as HTML, for a conversation exported as a file (`export/html.rs`).
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+# The MCP client that reads Linear's and Jira's issues from their official servers, signed in
+# with OAuth (`trackers.rs`). Over the same reqwest and the system's TLS as the updater: no
+# rustls, no ISC-licensed crates.
+rmcp = { version = "3.14.0", default-features = false, features = [
+    "auth",
+    "client",
+    "reqwest-native-tls",
+    "transport-streamable-http-client-reqwest",
+] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustix = { version = "1.1.6", features = ["fs"] }
 security-framework = "3.7.0"

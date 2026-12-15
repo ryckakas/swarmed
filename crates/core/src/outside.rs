@@ -1086,6 +1086,7 @@ mod tests {
             done_at: None,
             done_why: None,
             issue: None,
+            tracker_issue: None,
             highlight: None,
             fetched_head: None,
             account: None,
@@ -1192,6 +1193,7 @@ mod tests {
                 environment: None,
                 branch_made: true,
                 issue: None,
+                tracker_issue: None,
                 fetched_head: None,
                 account: None,
             })
@@ -1371,6 +1373,7 @@ mod tests {
                 environment: None,
                 branch_made: true,
                 issue: None,
+                tracker_issue: None,
                 fetched_head: None,
                 account: None,
             })

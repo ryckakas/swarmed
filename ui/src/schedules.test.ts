@@ -440,7 +440,7 @@ describe("Send later in New task", () => {
         projectId: 1,
         typed: "Fix the [#142 VAT column] export",
         prompt: "Fix the [#142 VAT column] export",
-        issue: { number: 142, title: "VAT column", prompt: "" },
+        issue: { number: 142, tracker_issue: null, title: "VAT column", prompt: "" },
         pull: null,
         starts: [ROLE, CODEX],
         task: task({ issue: 142, environment: { named: "staging" }, files: ["/a/b.ts"] }),
@@ -589,6 +589,22 @@ describe("Send later in New task", () => {
         expect(keptWhole(task({ account: { named: "work" } }))).toBe(true);
         expect(keptWhole(task({ account: "main" }))).toBe(true);
         expect(keptWhole(task({ account: "default" }))).toBe(false);
+        // A tracker's issue is kept too.
+        const linear = { tracker: "linear", key: "BON-12" } as const;
+        expect(keptWhole(task({ tracker_issue: linear }))).toBe(true);
+    });
+
+    it("reads a setup the core wrote for no tracker issue, which leaves the key out", () => {
+        const { tracker_issue: _, ...written } = task({ issue: 142 });
+        expect(written).not.toHaveProperty("tracker_issue");
+        expect(keptWhole(written)).toBe(true);
+        const { tracker_issue: _none, ...plain } = task();
+        expect(keptWhole(plain)).toBe(false);
+        expect(taskSetupLines(written, words)).toEqual([
+            ["Environment", "The repository's default"],
+            ["Issue", "#142"],
+        ]);
+        expect(taskSetupLines(plain, words)).toEqual([["Environment", "The repository's default"]]);
     });
 
     it("keeps a new task's setup through the editor, its images by name", () => {
@@ -605,11 +621,22 @@ describe("Send later in New task", () => {
     });
 
     it("shows what the task is set up with, line by line", () => {
-        const links = { issue: { number: 142, title: "VAT column", prompt: "" }, pull: null };
+        const issue = { number: 142, tracker_issue: null, title: "VAT column", prompt: "" };
+        const links = { issue, pull: null };
         expect(taskSetupLines(task({ issue: 142, branch: "feature/vat" }), words, links)).toEqual([
             ["Environment", "The repository's default"],
             ["Branch", "feature/vat"],
             ["Issue", "#142 VAT column"],
+        ]);
+        const linear = { tracker: "linear", key: "BON-12" } as const;
+        const tracked = { issue: { ...issue, number: 12, tracker_issue: linear }, pull: null };
+        expect(taskSetupLines(task({ tracker_issue: linear }), words, tracked)[1]).toEqual([
+            "Issue",
+            "Linear BON-12 VAT column",
+        ]);
+        expect(taskSetupLines(task({ tracker_issue: linear }), words)[1]).toEqual([
+            "Issue",
+            "Linear BON-12",
         ]);
         const kept = task({ environment: { named: "staging" }, pull: 433, images: ["a", "b"] });
         expect(taskSetupLines(kept, words)).toEqual([

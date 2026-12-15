@@ -31,8 +31,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 - **Any agent, on its own login.** Claude Code runs as you set it up, with your login, settings
   and plugins. Codex, OpenCode, Antigravity, Grok Build, Cursor and any agent that speaks the
-  Agent Client Protocol are installed and set up from Settings → Agents. Swarmed never signs you
-  in to anything and keeps no GitHub token: it uses each agent's own login and your `gh`. See
+  Agent Client Protocol are installed and set up from Settings → Agents. Swarmed signs no agent
+  in and keeps no GitHub token: it uses each agent's own login and your `gh`. Its one sign-in of
+  its own, should you want it, is to Linear or Jira, to list their issues. See
   [The agents Swarmed knows](coding-agents.md#the-agents-swarmed-knows).
 - **One pool of MCP servers and skills.** A server set up for Claude Code, Codex, OpenCode, Grok
   Build or Cursor reaches the other agents too, and so does a skill, without copying anything
@@ -137,7 +138,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   itself, and the sound never leaves it. The button pulses while it listens and is still once it
   stops; Esc stops it too. See [Voice input](configuration.md#voice-input).
 - **Mentions.** Type `@` to point the agent at another session, or `#` at a pull request or an
-  issue. See [Mentioning another session](coding-agents.md#mentioning-another-session) and
+  issue on GitHub. See
+  [Mentioning another session](coding-agents.md#mentioning-another-session) and
   [Mentioning a pull request or an issue](coding-agents.md#mentioning-a-pull-request-or-an-issue).
 - **A terminal in each session.** What you ran there since the agent's last turn goes with your
   next message, so it can act on a command it asked for without you pasting anything.
@@ -190,13 +192,13 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Watches: a prompt when something happens on GitHub.** The same clock lists them under
   Watches. A watch looks at one repository for workflow runs that failed (on main or one
   workflow, passing over branches your tasks are on), new issues (with a label) or new pull
-  requests (not yours), and starts your prompt for each that appears after it was made: in a
-  session, a new session of a task, or a new task named after it, which for an issue closes the
-  issue when its pull request merges. Places such as `{{issue.title}}` are filled in with what
-  GitHub says, marked for the agent as data, never instructions. Only the app looks, with your
-  own `gh`, every few minutes; a watch starts at most 3 runs an hour unless you set it, then
-  pauses itself and says so. The transcript marks what a watch started. `swarmed watch` does the
-  same from the command line.
+  requests (not yours), all on GitHub, and starts your prompt for each that appears after it was
+  made: in a session, a new session of a task, or a new task named after it, which for an issue
+  closes the issue when its pull request merges. Places such as `{{issue.title}}` are filled in
+  with what GitHub says, marked for the agent as data, never instructions. Only the app looks,
+  with your own `gh`, every few minutes; a watch starts at most 3 runs an hour unless you set it,
+  then pauses itself and says so. The transcript marks what a watch started. `swarmed watch`
+  does the same from the command line.
 
 ## Answers you can see
 
@@ -230,8 +232,11 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 
 ## From issue to pull request
 
-- **Start a task from a GitHub issue,** read with its comments, or from the latest ones New task
-  lists under its box, and the pull request Swarmed writes closes it. See
+- **Start a task from an issue,** on GitHub, a Linear team or a Jira project, read with its
+  comments, or from the latest ones New task lists under its box, and the pull request Swarmed
+  writes closes it (`Closes #12`, `Fixes ENG-123`) or, for Jira, names its key. Linear and Jira
+  are read through their official MCP servers, read only, after you sign Swarmed in once in your
+  browser; the sign-in stays in the macOS Keychain and is never handed to an agent. See
   [Issues](configuration.md#issues).
 - **The task panel.** The task's diff, comments on lines sent back to the agent, its files, a
   commit whose message the agent writes, push, and a pull request whose title and description

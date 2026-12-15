@@ -1104,9 +1104,17 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
     // How many the filter picks is not known either: never said as none.
     assert_eq!(listed["total"], json!(null));
     let unread = app
-        .invoke("project_issue", json!({ "project": "demo", "number": 12 }))
+        .invoke("project_issue", json!({ "project": "demo", "issue": 12 }))
         .expect_err("nothing on GitHub to read");
     assert!(!unread.to_string().contains("invalid args"), "{unread}");
+    // A key names a tracker's issue, which a repository on GitHub has none of.
+    let keyed = app
+        .invoke(
+            "project_issue",
+            json!({ "project": "demo", "issue": "ENG-12" }),
+        )
+        .expect_err("on GitHub");
+    assert!(keyed.to_string().contains("on GitHub"), "{keyed}");
 
     // A task started for an issue records it, and the tree says so.
     let start = json!({
@@ -1119,6 +1127,7 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
         json!({ "project": "demo", "name": "login", "start": start }),
     );
     assert_eq!(started["task"]["issue"], 12);
+    assert_eq!(started["task"]["tracker_issue"], json!(null));
     assert_eq!(app.ok("overview", json!({}))[0]["tasks"][0]["issue"], 12);
     let target = json!({ "project": "demo", "name": "login" });
     let issue = app.invoke("task_issue", target).expect_err("not on GitHub");
@@ -1128,6 +1137,112 @@ fn the_ui_can_list_issues_and_start_a_task_for_one() {
     assert_eq!(app.ok("task_new", task)["issue"], json!(null));
     let other = json!({ "project": "demo", "name": "other" });
     assert_eq!(app.ok("task_issue", other), json!(null));
+}
+
+#[test]
+fn the_ui_can_sign_in_to_trackers_and_is_told_why_not() {
+    // Tests have no keychain: nothing is signed in, and signing in says why it cannot be.
+    let app = app();
+    assert_eq!(
+        app.ok("tracker_sign_ins", json!({})),
+        json!([
+            { "tracker": "linear", "who": null },
+            { "tracker": "jira", "who": null },
+        ])
+    );
+    for tracker in ["linear", "jira"] {
+        let refused = app
+            .invoke("tracker_sign_in_start", json!({ "tracker": tracker }))
+            .expect_err("no keychain");
+        assert!(
+            refused.to_string().contains("keychain"),
+            "{tracker}: {refused}"
+        );
+        // Signing out of a tracker not signed in to is no error.
+        app.ok("tracker_sign_out", json!({ "tracker": tracker }));
+    }
+    let unknown = app
+        .invoke("tracker_sign_in_finish", json!({ "id": "none" }))
+        .expect_err("nothing waits");
+    assert!(!unknown.to_string().contains("invalid args"), "{unknown}");
+    let sites = app
+        .invoke("jira_sites", json!({}))
+        .expect_err("not signed in");
+    assert!(!sites.to_string().contains("invalid args"), "{sites}");
+}
+
+#[test]
+fn the_ui_can_take_issues_from_a_tracker_and_start_a_task_for_one() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let project = json!({ "project": "demo" });
+    assert_eq!(
+        app.ok("project_issue_source", project.clone()),
+        json!({ "kind": "github" })
+    );
+    let linear = json!({ "kind": "linear", "team": "ENG" });
+    app.ok(
+        "project_issue_source_set",
+        json!({ "project": "demo", "source": linear }),
+    );
+    assert_eq!(app.ok("project_issue_source", project.clone()), linear);
+    // The list says where it was asked, and why it is empty.
+    let filter = json!({ "who": "anyone", "state": "open", "search": "", "limit": 50 });
+    let listed = app.ok(
+        "project_issues",
+        json!({ "project": "demo", "filter": filter }),
+    );
+    assert_eq!(listed["source"], linear);
+    assert_eq!(listed["issues"], json!([]));
+    assert!(listed["unavailable"].is_string(), "{listed}");
+    let unread = app
+        .invoke(
+            "project_issue",
+            json!({ "project": "demo", "issue": "ENG-12" }),
+        )
+        .expect_err("not read here");
+    assert!(!unread.to_string().contains("invalid args"), "{unread}");
+    // A Jira source names its site, and one of a project and a JQL filter.
+    let jira =
+        json!({ "kind": "jira", "site": "acme.atlassian.net", "project": "TEAM", "jql": null });
+    app.ok(
+        "project_issue_source_set",
+        json!({ "project": "demo", "source": jira }),
+    );
+    assert_eq!(app.ok("project_issue_source", project.clone()), jira);
+    let both = json!({ "kind": "jira", "site": "acme.atlassian.net", "project": "T", "jql": "x" });
+    let refused = app
+        .invoke(
+            "project_issue_source_set",
+            json!({ "project": "demo", "source": both }),
+        )
+        .expect_err("one of the two");
+    assert!(!refused.to_string().contains("invalid args"), "{refused}");
+
+    // A task started for a tracker's issue records its key.
+    let start = json!({
+        "branch": null, "environment": null, "agent": null,
+        "how": { "model": null, "supervision": "auto", "effort": null, "fast": false },
+        "title": null, "prompt": "Work on TEAM-7", "files": [], "images": [], "issue": null,
+        "tracker_issue": { "tracker": "jira", "key": "team-7" },
+    });
+    let started = app.ok(
+        "task_start",
+        json!({ "project": "demo", "name": "team-7", "start": start }),
+    );
+    let recorded = json!({ "tracker": "jira", "key": "TEAM-7" });
+    assert_eq!(started["task"]["tracker_issue"], recorded);
+    assert_eq!(started["task"]["issue"], json!(null));
+    let task = &app.ok("overview", json!({}))[0]["tasks"][0];
+    assert_eq!(task["tracker_issue"], recorded);
+    app.ok(
+        "project_issue_source_set",
+        json!({ "project": "demo", "source": { "kind": "github" } }),
+    );
+    assert_eq!(
+        app.ok("project_issue_source", project),
+        json!({ "kind": "github" })
+    );
 }
 
 #[test]

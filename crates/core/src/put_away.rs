@@ -732,6 +732,7 @@ mod tests {
             done_at,
             done_why: done_at.map(|_| DoneWhy::Hand),
             issue: None,
+            tracker_issue: None,
             highlight: None,
             fetched_head: None,
             account: None,

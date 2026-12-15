@@ -325,16 +325,26 @@ export const SAMPLE_CLOSED_SESSION = {
 export const SAMPLE_KEPT_IMAGE = "pasted-1.png";
 
 /**
- * The sample's one-off from New task: into a new task of storefront for issue #142, set up in
- * `staging`, with a file and a pasted image, and planned by a reviewer.
+ * A new task's setup as the core keeps it: `tracker_issue` left out when it is for none, so that
+ * older Swarmeds read the schedule (`TaskSetup` in `schedules.rs`).
  */
-export const SAMPLE_FROM_NEW_TASK: TaskSetup = {
+function asKept(task: TaskSetup): TaskSetup {
+    const { tracker_issue, ...rest } = task;
+    return tracker_issue == null ? rest : task;
+}
+
+/**
+ * The sample's one-off from New task: into a new task of storefront for issue #142, set up in
+ * `staging`, with a file and a pasted image, and planned by a reviewer. For no tracker issue, so
+ * its setup leaves `tracker_issue` out, as the core writes it.
+ */
+export const SAMPLE_FROM_NEW_TASK: TaskSetup = asKept({
     ...PLAIN_TASK,
     environment: { named: "staging" },
     issue: 142,
     files: ["/Users/you/code/storefront/src/export/csv.ts"],
     images: [SAMPLE_KEPT_IMAGE],
-};
+});
 
 /**
  * What the sample holds as the window opens: a one-off into "Why does the CSV export drop the
@@ -627,7 +637,7 @@ export class MockSchedules {
             kept.set(`pasted-${this.nextImage++}.png`, data);
         }
         this.images.set(id, kept);
-        return { ...target, task: { ...task, images: [...kept.keys()] } };
+        return { ...target, task: asKept({ ...task, images: [...kept.keys()] }) };
     }
 
     private found(id: number): Schedule {

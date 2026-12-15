@@ -14,10 +14,12 @@ categories.workspace = true
 workspace = true
 
 [dependencies]
+async-trait = { workspace = true }
 base64 = { workspace = true }
 jiff = { workspace = true }
 pty-process = { workspace = true }
 pulldown-cmark = { workspace = true }
+rmcp = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_ignored = { workspace = true }

@@ -17,7 +17,7 @@ every session, whichever Swarmed does it.
 
 ```sh
 swarmed project add ~/code/shop                       # register a git repository
-swarmed issue list shop --mine                        # its GitHub issues assigned to you
+swarmed issue list shop --mine                        # its issues assigned to you, on GitHub until you choose
 swarmed issue show shop 12                            # one whole, with its comments
 swarmed task new shop fix-login --issue 12            # branch, worktree, setup hook; for issue #12
 swarmed session run shop fix-login "Fix the login form's error message"
@@ -59,16 +59,46 @@ swarmed task undone shop fix-login                    # back with the others
 swarmed task rm shop fix-login                        # teardown hook, worktree removed
 ```
 
-`issue list` lists a repository's open issues through your own `gh`, the latest changed first:
-`--mine` those assigned to you, `--created` those you opened, `--mentioned` those that mention
-you, `--closed` closed ones, `--search` words in GitHub's search syntax (`label:bug login`) and
-`--limit` how many. Each row ends with whether the issue is yours, "assigned to you" or "opened
-by you", by the login `gh api user` gives, then how many comments it has, left empty when GitHub
-could not count them. A list that holds fewer issues than the filter picks says so under it,
-"50 of 230 listed". Without `gh`, or for a repository that is not on GitHub, it lists nothing
-and says why. `issue show` prints one whole, with its comments, leaving out those GitHub hides.
-`task new --issue 12` records that the task is for issue #12: the pull request text `task pr`
-and `task pr-message` write ends with `Closes #12`, so merging it closes the issue.
+`issue list` lists a repository's open issues, the latest changed first, from where they come
+from: GitHub through your own `gh`, unless `issue source` chose a Linear team or a Jira project
+or filter. `--mine` lists those assigned to you, `--created` those you opened (on Jira, those you
+reported), `--mentioned` those that mention you, `--closed` closed ones, `--search` words (in
+GitHub's search syntax for GitHub, `label:bug login`; plain words for Linear and Jira) and
+`--limit` how many. Linear picks by none but `--mine`, and Jira by none but `--mine` and
+`--created`: a filter its source cannot pick by lists nothing and says why. Each row starts with
+`#12` or a key such as `ENG-123`, and ends with whether the issue is yours, "assigned to you" or
+"opened by you", then how many comments it has, left empty when that could not be counted, as
+always for Linear and Jira. A list that holds fewer issues than the filter picks says so under
+it, "50 of 230 listed". Without `gh`, for a repository that is not on GitHub, or signed out of
+its tracker, it lists nothing and says why. `issue show` prints one whole, with its comments,
+leaving out those GitHub hides: `12` or `#12` is GitHub's issue, whatever the source, and a key
+one of the repository's tracker. `task new --issue 12` records that the task is for issue #12:
+the pull request text `task pr` and `task pr-message` write ends with `Closes #12`, so merging it
+closes the issue.
+
+```sh
+swarmed issue sign-in linear                          # once, in your browser; kept in the macOS Keychain
+swarmed issue source shop linear ENG                  # shop's issues from the Linear team ENG
+swarmed issue source shop jira acme.atlassian.net --project TEAM   # or a Jira project (--jql for a filter)
+swarmed issue source shop                             # where they come from now (github sets GitHub again)
+swarmed issue list shop --mine                        # those assigned to you, now from Linear
+swarmed task new shop fix-login --issue ENG-123       # its pull request says `Fixes ENG-123`
+swarmed issue sign-ins                                # whom Swarmed is signed in to Linear and Jira as
+swarmed issue sign-out linear                         # the sign-in leaves the Keychain
+```
+
+`issue source` says where a repository's issues come from, or sets it: `github`, `linear TEAM`
+(the team's key, name or id), or `jira SITE` (its hostname, `acme.atlassian.net`) with
+`--project KEY` or `--jql Q`, a filter on one line without `ORDER BY`. Tasks already made keep
+the issue they record. `issue sign-in linear` (or `jira`) prints the address of the tracker's
+consent page, opens it in your browser and waits for it, at most five minutes; Swarmed reads
+the tracker through its official MCP server, read only, and keeps the sign-in in the macOS
+Keychain, never handed to an agent. Off macOS it says there is nowhere to keep it. With a
+tracker's key, `task new --issue ENG-123` and `schedule add --issue ENG-123` record the issue of
+the repository's tracker, refused while its issues are on GitHub: the pull request text ends
+with `Fixes ENG-123` for Linear, whose GitHub integration closes the issue on merge, or with a
+`Jira: TEAM-123` line, the key at the title's end too, for Jira, whose GitHub integration links
+it. See [Issues](configuration.md#issues).
 
 `pr list` with `--requested`, `--mine` or `--open` lists open pull requests to review instead
 of what `#` offers: those whose review is asked of you, those you opened, or all of them, the
@@ -226,7 +256,7 @@ on the role's defaults from the settings, if it has any
 | --- | --- |
 | `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
 | `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`), resume sending its news to the agent by itself (`task pull --resume`), ask for a review (`task review`) and merge it (`task merge`) |
-| `issue` | list a repository's GitHub issues with filters, or print one with its comments, through your own `gh` |
+| `issue` | list a repository's issues with filters, or print one with its comments, from GitHub through your own `gh`, or from a Linear team or Jira project; say or set where they come from (`source`); sign Swarmed in to Linear or Jira and out again (`sign-in`, `sign-out`), and list those sign-ins (`sign-ins`): [Issues](configuration.md#issues) |
 | `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |
 | `session` | run, continue, list, show, fork, rename, mark, move, pin, highlight, close, reopen and delete sessions; snooze one until a time (`snooze`, with `--until` a time, `HH:MM` for the next such time, `YYYY-MM-DD HH:MM` or RFC 3339, or `--for` a duration such as `90m`, `2h`, `1d` or `1h30m`), which the app leaves out of its task's list and the inbox until then while its agent goes on, and wake it early (`wake`; writing to it yourself, here or on claude.ai, going on after an error, a permission request or question and an error wake it too, while a message another session leaves and the one sent when a usage limit resets do not; `show` and `list` say until when); choose whom one works for (`parent`, or `--parent` on `run`, which without it takes the session whose agent runs the command, from `SWARMED_SESSION`); choose what one is for (`role`, or `--role` on `run`); list a session's turns with the files each changed (`turns`) and print one turn's diff (`turn-diff`); take a session back to before one of its messages, its files too with `--files` (`rewind`), and put those files back (`put-back`); ask a side question about a session and print the answer, which adds nothing to its conversation, keeping the question and answer as a fork with `--keep` (`btw`); print a session's conversation as a Markdown or HTML file (`export`, `--format md` or `html`), without what a rewind took back, with what the model thought, tool calls, tool results, terminal output sent to the agent and pasted images only with `--thinking`, `--tools`, `--results`, `--terminal` and `--images`; change a session's model, effort or supervision (`set`, which says whether the app passes the change on to the agent it runs, within a second, or the agent takes it when it next starts); let a Claude Code session be reached from claude.ai (`remote-control`); let one a usage limit stopped go on by itself when the limit resets (`continue-at-reset`, which the app sends); go on with one whose agent stopped with an error (`go-on`, which starts its agent again, tells it to continue where it stopped, marked as sent because you chose to, and shows the turn) |
 | `environment` | list a project's environments; choose the default one new tasks are set up in |
@@ -240,7 +270,7 @@ on the role's defaults from the settings, if it has any
 | `memories` | list what Claude Code remembers of a repository, `MEMORY.md` first, after the folder it is in (said to be a guess until a `/memory` screen of the repository named it); with a memory's file name, print that memory: [Memories](coding-agents.md#memories) |
 | `action` | manage the buttons of your own that send a prompt or run a command (`save --background` keeps one whose command runs out of sight); `run SESSION NAME` runs one that runs in the background in that session's task, prints what it prints and ends with its exit code; Ctrl-C stops it, and so does closing its session or removing its task, here or in the app |
 | `prompt` | saved prompts: `list` them in their order, one line each with name, label and first line; `save` one (`--label` for the few words New task's chip shows it by, empty to take it away); `move` one (`--by`, negative for earlier); `remove` one. New task offers the first few as chips |
-| `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort`, `--supervision` and `--role` say, a new task set up with `--issue N`, `--pr N` (or `--pull`), `--environment NAME` or `--no-environment`, and `--file PATH` (more than once), as `task new` takes them; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
+| `schedule` | prompts sent at a time, or again and again: `add` one into a session (`--session`), into a new session in a task each time (`--task PROJECT TASK`) or once into a new task (`--new-task PROJECT`), once (`--at`, read as a snooze's `--until`), every N hours (`--every`, from `--from` or the next whole minute), daily (`--daily HH:MM`) or on weekdays (`--weekdays mon,thu --time HH:MM`), a new session running as `--agent`, `--model`, `--effort`, `--supervision` and `--role` say, a new task set up with `--issue N` (or a tracker's key, `--issue ENG-123`), `--pr N` (or `--pull`), `--environment NAME` or `--no-environment`, and `--file PATH` (more than once), as `task new` takes them; `list` them, one line each with when, where, next time, last run, missed runs and why one is paused; `pause`, `resume`, `run` one now and `remove` one. Only the app sends them, while it runs: [Schedules](configuration.md#schedules) |
 | `watch` | prompts started when something happens on GitHub: `add` one on a repository for failed runs (`--failed-runs`, with `--branch` or `--workflow`), new issues (`--issues`, with `--label`) or new pull requests (`--pulls`, with `--not-mine`), into a session (`--session`), a new session in one of its tasks (`--task TASK`) or a new task each time (`--new-task`), at most `--per-hour` runs an hour (3 unless set, 1 to 20), a new session running as `--agent`, `--model`, `--effort` and `--supervision` say; `list` them, one line each with what it looks for, where, its limit, its last look, what it last started and why one is paused; `pause`, `resume` and `remove` one. Only the app looks, with your own `gh`: [Watches](configuration.md#watches) |
 | `cloud` | hand a prompt to a Codex cloud agent or a Claude Code cloud session and list what was handed over; move one among the others; print or apply a Codex task's changes |
 | `search` | find the sessions where something was said |

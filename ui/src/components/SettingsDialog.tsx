@@ -33,6 +33,7 @@ import { ShortcutLists } from "./Shortcuts";
 import { SkillsSettings } from "./SkillsSettings";
 import { SwarmDictionary } from "./SwarmDictionary";
 import { TemplatesSettings } from "./TemplatesSettings";
+import { IssueTrackers } from "./TrackerSignIn";
 import { UsageSettings } from "./UsageSettings";
 import { VoiceInputRow } from "./VoiceInputSettings";
 
@@ -118,7 +119,12 @@ function Panel({ tab, settings }: { tab: SettingsTab; settings: Settings }) {
         case "mcp":
             return <McpSettings />;
         case "keys":
-            return <ApiKeys />;
+            return (
+                <>
+                    <ApiKeys />
+                    <IssueTrackers />
+                </>
+            );
         case "usage":
             return <UsageSettings settings={settings} />;
         case "shortcuts":

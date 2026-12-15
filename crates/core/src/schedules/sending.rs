@@ -28,6 +28,7 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
+use crate::issues::TrackerIssue;
 use crate::naming::name_from;
 use crate::sessions::{Origin, SessionOptions, is_busy_status, title_from};
 use crate::setups::SettingUp;
@@ -129,6 +130,8 @@ pub(crate) struct NewTaskPlan<'a> {
     pub(crate) named: Option<(String, String)>,
     /// The GitHub issue it is for, which it records (`issues.rs`).
     pub(crate) issue: Option<u64>,
+    /// The Linear or Jira issue it is for, which it records (`issues/source.rs`).
+    pub(crate) tracker_issue: Option<TrackerIssue>,
     /// The branch it checks out instead of making one from the base.
     pub(crate) existing_branch: Option<&'a str>,
     /// The environment it is set up in.
@@ -310,6 +313,7 @@ impl Core {
             account: plan.account,
             free_name: true,
             issue: plan.issue,
+            tracker_issue: plan.tracker_issue,
             pull: plan.pull,
             existing_branch: plan.existing_branch,
             ..NewTaskOptions::default()

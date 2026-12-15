@@ -17,7 +17,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, tasks, sessions and everything said in them, and the [accounts](#accounts) (SQLite) |
+| `swarmed.db` | projects, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)) (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -364,7 +364,7 @@ forget them all at once.
 
 ## Pull requests
 
-Swarmed asks GitHub through your own `gh`, signed in as you; it holds no token of its own. While
+Swarmed asks GitHub through your own `gh`, signed in as you; it holds no GitHub token. While
 the app runs, it follows the pull requests of your tasks and says what changed: checks that
 failed, all checks passing, a review or a comment from someone else (who, never what they
 wrote), a branch that conflicts with its base, a merge and a close. Each is one line in the
@@ -471,33 +471,51 @@ pull request read again. No branch is deleted; a merge queue is named as one.
 
 ## Issues
 
-A repository's GitHub issues are read through the same `gh`, never on a timer: the issue
-button on the repository's row, or ⌘⇧I, lists them, and New task lists a repository's latest
-open ones under its box each time it shows that repository; picking one in the list reads it
-whole, with its comments. Each row says how many comments the issue has, and the count beside
-the heading how many issues the filter picks in all, even past the 50 the list holds, which a
-line under the list then says; when GitHub cannot say, the list shows no counts, and the
-heading "50+" for a full list. Anyone can write an issue, so it is drawn as GitHub draws it and no
-further: Markdown, and of its HTML only what formats text, such as a folded `<details>` or
-`<kbd>` keys, with no styles, scripts, frames or forms. Its labels are coloured by what they
-mean (a bug, an enhancement, a good first issue), never by GitHub's colours; a comment's author
-is a letter, since no picture is loaded from GitHub. An issue assigned to you or opened by you
-says so on its row, "assigned to you" or "by you", told by your GitHub login, which `gh` gives
-once while the app runs; when it gives none, as signed out, no issue is marked. An image in it is a link, never loaded, and
-nothing in it is run or shown as a view. **Show source** shows the issue as written, which is
-what the agent reads; when the drawing leaves anything out, such as an HTML comment (which
-GitHub hides too) or HTML it does not draw, the issue says so above its text. A comment GitHub
-hides, as spam say, keeps its place, with who wrote it, when, and why GitHub hides it, but not
-its words. **Start a task on #N…**, or the issue in New task's list, opens New task with a prompt
-naming the issue and asking the agent to read it with `gh`; nothing of what the issue says is
-pasted in, and nothing is sent until you send it.
+A repository's issues come from one place: GitHub, as every repository's do until you choose
+another, a Linear team, or a Jira project or JQL filter on an Atlassian site
+([Where issues come from](#where-issues-come-from)). Nothing reads
+them on a timer: the issue button on the repository's row, or ⌘⇧I, lists them, and New task
+lists a repository's latest open ones under its box each time it shows that repository; picking
+one in the list reads it whole, with its comments.
 
-The task records the issue. Its number shows beside the task in the sidebar, and its panel says
-whether it is still open; the pull request title and description Swarmed writes for it end with
-`Closes #N`, which you can take out before opening it. Nothing reads an issue on a timer: a task
-learns that its issue was closed elsewhere when its panel next opens.
+GitHub's issues are read through the same `gh`. Each row says how many comments the issue has,
+and the count beside the heading how many issues the filter picks in all, even past the 50 the
+list holds, which a line under the list then says; when GitHub cannot say, the list shows no
+counts, and the heading "50+" for a full list. A Linear or Jira list shows no counts. Anyone can
+write an issue, so it is drawn as GitHub draws it and no further, whichever source it comes
+from: Markdown, and of its HTML only what formats text, such as a folded `<details>` or `<kbd>`
+keys, with no styles, scripts, frames or forms. Its labels are coloured by what they mean (a
+bug, an enhancement, a good first issue), never by their source's colours; a comment's author is
+a letter, since no picture is loaded. An issue assigned to you or opened by you says so on its
+row, "assigned to you" or "by you". On GitHub that is told by your login, which `gh` gives once
+while the app runs; when it gives none, as signed out, no issue is marked. Linear and Jira do
+not say who you are, so their issues are marked only in a list of those assigned to you, or for
+Jira reported by you. An image in an issue is a link, never loaded, and nothing in it is run or
+shown as a view. **Show source** shows the issue as written, which is what the agent reads; when
+the drawing leaves anything out, such as an HTML comment (which GitHub hides too) or HTML it
+does not draw, the issue says so above its text. A comment GitHub hides, as spam say, keeps its
+place, with who wrote it, when, and why GitHub hides it, but not its words. **Start a task on
+#N…** (or **on ENG-123…**), or the issue in New task's list, opens New task with a prompt naming
+the issue and its address and asking the agent to read it: with `gh` for GitHub's, with a Linear
+or Jira tool the agent has, or at its address, for a tracker's ([How a task's agent is told of its
+issue](coding-agents.md#how-a-tasks-agent-is-told-of-its-issue)). Nothing of what the issue says
+is pasted in, and nothing is sent until you send it.
 
-| | |
+The task records the issue: GitHub's by its number, a Linear or Jira issue by its key. The number
+or key shows beside the task in the sidebar, and its panel says whether the issue is still open.
+The pull request title and description Swarmed writes for it name the issue, in the words its
+source acts on; you can take them out before opening it:
+
+| Source | What the pull request says | What it does |
+| --- | --- | --- |
+| GitHub | `Closes #12` at the description's end | merging closes the issue |
+| Linear | `Fixes ENG-123` at the description's end, unless one of Linear's closing words names the key already | Linear's GitHub integration, where your workspace has it, links the pull request and closes the issue as it is merged |
+| Jira | a `Jira: TEAM-123` line at the description's end, and the key at the title's end (`feat: login (TEAM-123)`), unless they name it already | Jira's GitHub integration, where your site has it, links the pull request by the key in its title |
+
+Nothing reads an issue on a timer: a task learns that its issue was closed elsewhere when its
+panel next opens.
+
+| GitHub | |
 | --- | --- |
 | The list, when it opens, a filter changes or you refresh | `gh issue list --json number,title,state,labels,assignees,author,updatedAt,url --state open\|closed --limit 50`, with `--assignee @me`, `--author @me` or `--mention @me`, and `--search=<words>` |
 | New task's list, each time it shows a repository | the same, for open issues, with no filter |
@@ -508,6 +526,107 @@ learns that its issue was closed elsewhere when its panel next opens.
 
 Without `gh`, or for a repository that is not on GitHub or has issues turned off, the list is
 empty and says why, in `gh`'s words.
+
+| Linear and Jira | Linear | Jira |
+| --- | --- | --- |
+| The list, when it opens, a filter changes or you refresh | `list_issues` with the team, the latest updated first, `assignee: "me"` for those assigned to you, and the words as `query`; then each next page, up to 4 pages (below) | `searchJiraIssuesUsingJql` with the site as `cloudId` and the JQL below, in pages of at most 100 |
+| New task's list, each time it shows a repository | the same, for open issues, with no filter | the same, for open issues, with no filter |
+| An issue you pick | `get_issue` by its key, then `list_comments` | `getJiraIssue`, then `listJiraIssueComments`, oldest first, at most 100 |
+| A task's issue, when its panel opens | `get_issue` by its key, without its comments | `getJiraIssue`, without its comments |
+| Your name, once each time you sign in | `whoami`, or `get_user` for `me` | `atlassianUserInfo` |
+| The sites, when you choose a Jira source in the window | | `getAccessibleAtlassianResources` |
+
+Linear and Atlassian change these tools' names and answers without notice. An answer Swarmed
+cannot read leaves the list empty and says so, naming the tool.
+
+### Where issues come from
+
+Each repository has one source of issues, kept in `swarmed.db`. **Change…** beside "Issues
+from" in its Issues view chooses it, and `swarmed issue source` sets it from the command line:
+
+- **GitHub**, read with your own `gh`, as you are signed in to it. Every repository starts here.
+- **A Linear team**, by its key (`ENG`), name or id.
+- **A Jira project or JQL filter on an Atlassian site.** The site is its hostname,
+  `acme.atlassian.net` (a whole address pasted in is cut down to it), picked in the window from
+  the sites your Atlassian sign-in reaches. Then a project by its key (`TEAM`), or a JQL filter
+  of your own (`project = TEAM AND labels = "frontend"`). A filter is one line, at most 2,000
+  bytes, and has no `ORDER BY`: Swarmed adds its own conditions to it and lists the latest
+  changed first.
+
+Not every source can pick by every filter of the list:
+
+| Filter | GitHub | Linear | Jira |
+| --- | --- | --- | --- |
+| Anyone's | ✓ | ✓ | ✓ |
+| Assigned to me | ✓ | ✓ | ✓ |
+| Opened by me | ✓ | | ✓ (reported by me) |
+| Mentioning me | ✓ | | |
+
+The window offers only those its source can pick by. On the command line, a filter a source
+cannot pick by lists nothing and says why. Words typed into the search are GitHub's search
+syntax (`label:bug login`) for GitHub, plain words for Linear and Jira. A Jira list's JQL is the
+project (`project = "TEAM"`) or your filter in brackets, then `statusCategory != Done` (or
+`= Done` for closed ones), `assignee = currentUser()` or `reporter = currentUser()`, the words as
+`text ~ "..."`, and `ORDER BY updated DESC`.
+
+Linear's `list_issues` cannot pick open or closed issues, so Swarmed picks them itself from what
+it gives: an issue is closed once its state is completed or canceled. It asks for twice the
+list's limit at a time, at most 250, the latest updated first, and follows the answer to its
+next page until the list is full, Linear has no more, or 4 pages were read. A list the 4 pages
+cut short can hold fewer issues than there are, and since a Linear list says no total, nothing
+says so; one they leave empty says "none of the latest issues Linear gave, in 4 pages, is
+closed" (or open). Words to search for reach older issues.
+
+Changing the source changes what the Issues view and New task list; a task made before keeps
+the issue it records. An issue's number names GitHub's issue whatever the source, so
+`swarmed issue show shop 12` reads GitHub's issue #12 even in a repository whose source is
+Linear; a key names one of the repository's tracker. A source a newer Swarmed set, which this one
+cannot read, leaves the list empty and says why, and can be set again. An agent's `configure`
+can say where a repository's issues come from, and only propose another source
+([coding agents](coding-agents.md#what-swarmed-gives-every-agent)).
+
+For now, the rest of Swarmed reads GitHub alone, whatever the source: a
+[watch](#watches) for new issues looks at GitHub's, and the `#` menu of a message box
+([Mentioning a pull request or an issue](coding-agents.md#mentioning-a-pull-request-or-an-issue))
+lists GitHub's pull requests and issues, never a Linear or Jira issue.
+
+### Signing in to Linear and Jira
+
+Swarmed reads Linear and Jira through their own official MCP servers, signed in once in your
+browser: no program to install and no app to register. Signing in is the one place Swarmed
+holds a token of its own; GitHub stays your own `gh`. The sign-ins of the claude.ai connectors
+are claude.ai's, and Swarmed never uses them.
+
+**Sign in to Linear** (or Jira) stands in the Issues view when that is why no issues can be
+listed, and in Settings → API keys, under Issue trackers, where each tracker's row says whom you
+are signed in as; `swarmed issue sign-in linear` does the same from the command line. It opens
+the tracker's consent page in your browser and waits for it, at most five minutes. Swarmed signs
+in with OAuth 2.1 as the MCP specification has it: it reads the server's metadata, registers a
+client named Swarmed for this sign-in, and asks the browser to come back to a listener of its
+own on `127.0.0.1`, on a free port, with PKCE. The tab it comes back to says how it went and can
+be closed.
+
+| | Server | Scopes asked |
+| --- | --- | --- |
+| Linear | `https://mcp.linear.app/mcp/readonly`, which offers read tools only | `read` |
+| Jira | `https://mcp.atlassian.com/v2/mcp` | `read:jira:agent-interface` and `search:jira:agent-interface`, and, where the server offers them, `read:me` and `read:account`, to learn your name |
+
+Nothing is written to Linear or Jira. Renewing the token (`offline_access`) is asked too where
+the server offers it. An organisation's Atlassian administrator may have to allow the client
+before anyone in it can sign in.
+
+**What is kept, and where.** The tokens and the client registered for them are kept in the macOS
+Keychain, as `tracker.linear` and `tracker.jira`, never in Swarmed's files. They are never
+logged, shown or handed to an agent: an agent of yours reads a tracker's issues with its own
+Linear or Jira tools, if it has them. The name you signed in as is kept in `swarmed.db`, so
+that listing the sign-ins never reads the Keychain. A token that runs out is renewed when next
+needed, one renewal at a time across every Swarmed on the data directory. A renewal the tracker
+refuses signs you out: the list says so and offers to sign in again. **Sign out**, or
+`swarmed issue sign-out linear`, removes the tokens from the Keychain and the name from the
+database; `swarmed issue sign-ins` lists both trackers and whom you are signed in as.
+
+Signing in needs the macOS Keychain: on Linux there is nowhere to keep a sign-in, so signing in
+says so and keeps nothing, and a repository whose source is Linear or Jira lists nothing there.
 
 ## Reviewing pull requests
 
@@ -768,8 +887,9 @@ waiting in the queue, its session busy with it, or the session it started still 
 for its setup) is skipped and counted as missed.
 
 **A new task kept until its run.** Nothing asks GitHub when it is saved: an issue's text is not
-read then, as New task writes it into the prompt, and the task records the issue's number. A
-pull request and `#` mentions are read when it runs, through your `gh`. Pasted images are kept
+read then, as New task writes it into the prompt, and the task records the issue's number, or
+a Linear or Jira issue's key. A pull request and `#` mentions are read when it runs, through
+your `gh`. Pasted images are kept
 in a folder of the schedule's own in the data directory, `schedules/<schedule id>/`, readable by
 you alone, and moved into the new session when it runs. They count with pasted images in
 Storage and activity and go when the schedule is removed; a folder left behind, as when the
@@ -829,7 +949,9 @@ schedules, under the clock button beside New task (**Schedules and watches**), o
   main or a release branch.
 - **New issues**, with one label if it says. It starts for issues that have the label when it
   looks, newer than the newest it saw: an issue labelled later than a newer labelled issue it
-  saw already is passed over.
+  saw already is passed over. These are GitHub's issues, whatever the repository's
+  [source of issues](#where-issues-come-from): Linear's and Jira's are not watched
+  yet.
 - **New pull requests**, leaving out your own if it says.
 
 **Only what appears after it was made counts.** Its first look takes stock and starts nothing.

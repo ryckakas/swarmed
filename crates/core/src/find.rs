@@ -200,6 +200,8 @@ impl Places {
             called.push(pull.title.to_lowercase());
         }
         called.extend(task.issue.map(|issue| format!("#{issue}")));
+        let key = task.tracker_issue.as_ref();
+        called.extend(key.map(|issue| issue.key.to_lowercase()));
         Some(TaskPlace {
             project,
             task,

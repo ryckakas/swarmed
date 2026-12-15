@@ -233,7 +233,7 @@ export const HOTKEYS: Hotkey[] = [
     {
         id: "issues",
         keys: "cmd+shift+i",
-        label: "List the repository's GitHub issues, to start a task on one",
+        label: "List the repository's issues, to start a task on one",
         group: "Task",
     },
     { id: "pulls", keys: "cmd+shift+u", label: "Pull requests of the repository", group: "Task" },

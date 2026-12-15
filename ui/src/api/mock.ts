@@ -161,6 +161,7 @@ import type {
     TerminalOpened,
     TerminalOutput,
     Tokens,
+    TrackerIssue,
     TurnStats,
     Unpublished,
     UpdateState,
@@ -249,6 +250,22 @@ import type {
 //   GitHub, and none for fsum, which is not on GitHub, with why. Each counts its comments;
 //   storefront's 62 closed ones go past the 50 a list holds, so its head says the total.
 //   `#` offers: `mockGithub.ts`.
+// - Linear and Jira issues (`mockTrackers.ts`): bonsai-lint's issues are in the Linear team
+//   `BON`, so its Issues view and New task's card list Linear's, with no comment counts, and its
+//   task `rule-engine` was started for `BON-12`, its sidebar badge and task panel naming the
+//   key; `issue-57` was started for GitHub's #57 before, and still reads it. With bonsai-lint set
+//   back to GitHub, `rule-engine`'s panel says BON-12 is a Linear issue, listed from elsewhere
+//   now, and its badge and panel open it on Linear instead of the Issues view. Linear is signed in
+//   as Ada Sample, Jira is not: Settings → API keys → Issue trackers signs in and out of each,
+//   and a list from a tracker signed out of says so with a Sign in button, which opens a sample
+//   address in a new tab and comes back signed in after a second and a half, then lists again.
+//   "Change…" in the Issues view sets any repository's source: a Linear team, or a Jira site
+//   picked from the two the sign-in reaches (none while signed out of Jira, with Sign in in
+//   their place) with a project or a JQL filter, lists that source's samples under its key
+//   (Jira's `-101` holds an attachment, written as a word; a JQL filter lists the project it
+//   names, else `OPS`'s); a Jira key that cannot be one and JQL with an `ORDER BY` are refused
+//   under the form, as the core refuses them. Linear offers Anyone's and Assigned to me, Jira
+//   Reported by me too.
 // - Claude Code's memories (`mockMemories.ts`), from Memories under `/memory` in a session of a
 //   repository, or ⌘⇧K: storefront's folder is the one `/memory` named, with the index and four
 //   memories, one with no frontmatter; bonsai-lint's is worked out, and says so; fsum's is not
@@ -762,8 +779,10 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         pull: SAMPLE_PULLS[name]?.() ?? null,
         done_at: null,
         done_why: null,
-        // One sample task was started for one of its repository's issues.
+        // Two sample tasks were started for one of their repository's GitHub issues.
         issue: SAMPLE_ISSUES[name] ?? null,
+        // And one for a Linear issue, by its key (`mockTrackers.ts`).
+        tracker_issue: SAMPLE_TRACKER_ISSUES[name] ?? null,
         // The task whose stack runs has its browser running too.
         browser: SAMPLE_STACKS[id] === "running",
         // One sample task is highlighted, where it is.
@@ -773,6 +792,11 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
 
 /** The issue each sample task was started for, by the task's name (`mockIssues.ts`). */
 const SAMPLE_ISSUES: Record<string, number> = { "shop-142": 142, "issue-57": 57 };
+
+/** The Linear or Jira issue a sample task was started for, by the task's name (`mockTrackers.ts`). */
+const SAMPLE_TRACKER_ISSUES: Record<string, TrackerIssue> = {
+    "rule-engine": { tracker: "linear", key: "BON-12" },
+};
 
 /** How long ago the sample task that is put away was, in seconds. */
 const PUT_AWAY_AGO = 2 * 86_400;
@@ -5587,6 +5611,7 @@ function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHo
                 github: task.github,
                 images,
                 issue: task.issue,
+                tracker_issue: task.tracker_issue ?? null,
                 pull: task.pull,
             });
             agent.markQueued(session.id, scheduled);
