@@ -232,6 +232,7 @@ function machineEntries(words: Words): SettingEntry[] {
         },
         { tab: "terminal", label: "Terminal", hint: "terminal.json, font, cursor, colours" },
         { tab: "keys", label: "API keys", hint: "keychain, secrets, tokens, repository secrets" },
+        { tab: "keys", label: "Issue trackers", hint: "Linear, Jira, sign in, sign out, issues" },
         {
             tab: "usage",
             usageTab: "warnings",

@@ -855,6 +855,71 @@ async fn an_agent_changes_how_often_usage_warnings_are_said_at_once() {
 }
 
 #[tokio::test]
+async fn an_agent_proposes_where_the_issues_of_a_repository_are_read_from() {
+    let fx = fixture();
+    let core = Arc::new(core_with_task(&fx).await);
+    let mut bus = core.subscribe();
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    let issues = |op: &str, source: serde_json::Value| serde_json::json!({ "kind": "issues", "op": op, "source": source });
+
+    let (ok, said) = configure(&socket, session.id, issues("list", serde_json::Value::Null)).await;
+    assert!(ok, "{said}");
+    assert!(said.contains("read from GitHub"), "{said}");
+
+    // Set only once the user accepts it, as they are shown it.
+    let linear = serde_json::json!({ "kind": "linear", "team": " BON " });
+    let (ok, said) = configure(&socket, session.id, issues("save", linear)).await;
+    assert!(ok, "{said}");
+    assert!(said.contains("NOT in effect"), "{said}");
+    let (request, title, detail) = proposed(&mut bus).await;
+    assert_eq!(title, "Read the issues of demo from Linear team BON?");
+    assert!(
+        detail.starts_with("Now: GitHub\nThen: Linear team BON"),
+        "{detail}"
+    );
+    assert_eq!(
+        core.issue_source("demo").expect("reads"),
+        swarmed_core::IssueSource::Github
+    );
+    core.config_answer(&request, true).expect("accepts");
+    let linear = swarmed_core::IssueSource::Linear {
+        team: "BON".to_string(),
+    };
+    assert_eq!(core.issue_source("demo").expect("reads"), linear);
+
+    // What cannot be kept is refused before the user is asked.
+    let ordered = serde_json::json!({
+        "kind": "jira", "site": "example.atlassian.net", "jql": "project = A ORDER BY rank"
+    });
+    let (ok, said) = configure(&socket, session.id, issues("save", ordered)).await;
+    assert!(!ok && said.contains("without `ORDER BY`"), "{said}");
+    let siteless = serde_json::json!({ "kind": "jira", "project": "TEAM" });
+    let (ok, said) = configure(&socket, session.id, issues("save", siteless)).await;
+    assert!(!ok && said.contains("`site`"), "{said}");
+    let (ok, said) = configure(
+        &socket,
+        session.id,
+        issues("save", serde_json::json!("jira")),
+    )
+    .await;
+    assert!(!ok && said.contains("give `source`"), "{said}");
+
+    // Back to GitHub is proposed too.
+    let (ok, said) = configure(
+        &socket,
+        session.id,
+        issues("remove", serde_json::Value::Null),
+    )
+    .await;
+    assert!(ok, "{said}");
+    let (request, title, _) = proposed(&mut bus).await;
+    assert_eq!(title, "Read the issues of demo from GitHub?");
+    core.config_answer(&request, false).expect("declines");
+    assert_eq!(core.issue_source("demo").expect("reads"), linear);
+}
+
+#[tokio::test]
 async fn an_agent_cannot_change_how_many_sessions_may_work_for_one() {
     let fx = fixture();
     let core = Arc::new(core_with_task(&fx).await);

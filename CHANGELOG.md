@@ -36,6 +36,18 @@ notice adds its line under Unreleased.
   session still goes on at its reset if the new one's first turn fails, as on an account never
   signed in; when no account is free, the conversation says so and the session waits for the
   reset. Off unless you turn it on, and agents cannot turn it on.
+- **Start a task from a Linear or Jira issue, as from a GitHub one.** A repository's issues can
+  come from a Linear team, or a Jira project or JQL filter on an Atlassian site, instead of
+  GitHub: choose it with **Change…** in the repository's Issues view. Sign Swarmed in to Linear
+  or Jira once in your browser, from that view or Settings → API keys under Issue trackers: it
+  reads them through their official MCP servers, read only, and keeps the sign-in in the macOS
+  Keychain, never handed to an agent. An organisation's Atlassian administrator may have to allow
+  it first. The Issues view and New task list and read the tracker's issues, and a task started
+  on one records its key: its pull request ends with `Fixes ENG-123` for Linear, which closes the
+  issue on merge, and names the key in its title and description for Jira, which links it. From
+  the command line, `swarmed issue source` sets where a repository's issues come from,
+  `swarmed issue sign-in` and `sign-out` sign Swarmed in and out, and `task new --issue ENG-123`
+  takes a key. Watches and `#` mentions still cover GitHub only.
 - **Swarmed, the game, has a disk launcher that only the Brood Mother drops.** Beat her and, one
   time in two, she leaves behind a hard-hitting gun with two modes; press F to switch between
   them. In bounce mode its amber disk strikes the first of the swarm it meets, then ricochets on

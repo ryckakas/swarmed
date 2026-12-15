@@ -338,6 +338,106 @@ describe("the mock's issues", () => {
         expect((await api.taskIssue("storefront", "shop-142"))?.number).toBe(142);
         expect(await api.taskIssue("storefront", "invoice-export")).toBeNull();
     });
+
+    it("lists bonsai-lint's issues from its Linear team, by their keys", async () => {
+        const api = createMockApi();
+        expect(await api.projectIssueSource("bonsai-lint")).toEqual({
+            kind: "linear",
+            team: "BON",
+        });
+        expect(await api.projectIssueSource("storefront")).toEqual({ kind: "github" });
+        const filter = { who: "anyone", state: "open", search: "", limit: 50 } as const;
+        const open = await api.projectIssues("bonsai-lint", filter);
+        expect(open.source.kind).toBe("linear");
+        expect(open.total).toBeNull();
+        expect(open.issues.map((issue) => issue.key)).toContain("BON-12");
+        expect(open.issues.every((issue) => issue.comment_count === null)).toBe(true);
+        // Marked the user's only in a list of their own, as the core marks a tracker's.
+        expect(open.issues.some((issue) => issue.assigned_to_me)).toBe(false);
+        const mine = await api.projectIssues("bonsai-lint", { ...filter, who: "assigned" });
+        expect(mine.issues.map((issue) => [issue.key, issue.assigned_to_me])).toEqual([
+            ["BON-12", true],
+        ]);
+        const asked = await api.projectIssues("bonsai-lint", { ...filter, who: "mentioned" });
+        expect(asked.unavailable).toContain("Linear lists");
+    });
+
+    it("reads a tracker's issue by its key, and a task's, and GitHub's by its number", async () => {
+        const api = createMockApi();
+        const detail = await api.projectIssue("bonsai-lint", "BON-12");
+        expect(detail.title).toContain("Rule engine");
+        expect(detail.url).toContain("linear.app");
+        await expect(api.projectIssue("bonsai-lint", "BON-99")).rejects.toThrow("not found");
+        await expect(api.projectIssue("storefront", "BON-12")).rejects.toThrow("on GitHub");
+        expect((await api.taskIssue("bonsai-lint", "rule-engine"))?.key).toBe("BON-12");
+        // Started for GitHub's #57 before the repository moved to Linear: still read there.
+        expect((await api.taskIssue("bonsai-lint", "issue-57"))?.number).toBe(57);
+        expect((await api.projectIssue("bonsai-lint", 57)).key).toBeNull();
+        // Its repository back on GitHub: the task's issue is still read, the view refuses its key.
+        await api.projectIssueSourceSet("bonsai-lint", { kind: "github" });
+        const kept = await api.taskIssue("bonsai-lint", "rule-engine");
+        expect(kept?.url).toContain("linear.app/example/issue/BON-12");
+        await expect(api.projectIssue("bonsai-lint", "BON-12")).rejects.toThrow("on GitHub");
+    });
+
+    it("sets a repository's source, refusing what the core refuses", async () => {
+        const api = createMockApi();
+        const site = "example.atlassian.net";
+        const jira = { kind: "jira", site, project: "SHOP", jql: null } as const;
+        await api.projectIssueSourceSet("storefront", jira);
+        expect(await api.projectIssueSource("storefront")).toEqual(jira);
+        const byJql = {
+            kind: "jira",
+            site,
+            project: null,
+            jql: "project = OPS ORDER BY created",
+        } as const;
+        await expect(api.projectIssueSourceSet("storefront", byJql)).rejects.toThrow("ORDER BY");
+        const key = { kind: "jira", site, project: "9 lives", jql: null } as const;
+        await expect(api.projectIssueSourceSet("storefront", key)).rejects.toThrow("project's key");
+        const host = { ...jira, site: "not a host" };
+        await expect(api.projectIssueSourceSet("storefront", host)).rejects.toThrow("hostname");
+        const team = { kind: "linear", team: "  " } as const;
+        await expect(api.projectIssueSourceSet("storefront", team)).rejects.toThrow("not named");
+        await expect(api.projectIssueSourceSet(CHATS, { kind: "github" })).rejects.toThrow(
+            "no repository",
+        );
+    });
+
+    it("lists a tracker's issues only once signed in to it, as the sign-in comes back", async () => {
+        // The sample's browser comes back after a second and a half, and each list takes a while.
+        const api = createMockApi();
+        const site = "example.atlassian.net";
+        const jira = { kind: "jira", site, project: "SHOP", jql: null } as const;
+        expect(await api.trackerSignIns()).toEqual([
+            { tracker: "linear", who: "Ada Sample" },
+            { tracker: "jira", who: null },
+        ]);
+        await expect(api.jiraSites()).rejects.toThrow("not signed in to Jira");
+        await api.projectIssueSourceSet("storefront", jira);
+        const filter = { who: "authored", state: "open", search: "", limit: 50 } as const;
+        const out = await api.projectIssues("storefront", filter);
+        expect(out).toMatchObject({ issues: [], sign_in: "jira" });
+        await expect(api.projectIssue("storefront", "SHOP-98")).rejects.toThrow("signed in");
+
+        const begun = await api.trackerSignInStart("jira");
+        expect(begun.url).toContain("example.com");
+        expect(await api.trackerSignInFinish(begun.id)).toEqual({
+            tracker: "jira",
+            who: "Ada Sample",
+        });
+        await expect(api.trackerSignInFinish(begun.id)).rejects.toThrow("no sign-in");
+        expect((await api.jiraSites()).map((one) => one.url)).toContain(`https://${site}`);
+        const mine = await api.projectIssues("storefront", filter);
+        expect(mine.sign_in).toBeNull();
+        expect(mine.issues.map((issue) => [issue.key, issue.url])).toEqual([
+            ["SHOP-98", `https://${site}/browse/SHOP-98`],
+        ]);
+
+        await api.trackerSignOut("linear");
+        const bonsai = await api.projectIssues("bonsai-lint", { ...filter, who: "anyone" });
+        expect(bonsai.sign_in).toBe("linear");
+    }, 10_000);
 });
 
 describe("the mock's removing", () => {
@@ -1307,6 +1407,8 @@ describe("the mock's schedules", () => {
             start: { role: "reviewer" },
             task: { issue: 142, environment: { named: "staging" }, images: ["pasted-1.png"] },
         });
+        // For no tracker issue, which the core leaves out of the setup it writes.
+        expect(sample?.target).not.toHaveProperty("task.tracker_issue");
         await api.scheduleRunNow(4);
         // Run now goes after a second and a half, and making the worktree takes more.
         await vi.advanceTimersByTimeAsync(5000);
@@ -1318,7 +1420,7 @@ describe("the mock's schedules", () => {
         const task = (await api.overview())
             .flatMap((project) => project.tasks)
             .find((one) => one.sessions.some((each) => each.id === session));
-        expect(task).toMatchObject({ issue: 142, environment: "staging" });
+        expect(task).toMatchObject({ issue: 142, tracker_issue: null, environment: "staging" });
         expect((await sessionOf(api, session))?.role).toBe("reviewer");
         const first = await told(api, session);
         expect(first).toContain("/Users/you/code/storefront/src/export/csv.ts");
@@ -2030,6 +2132,7 @@ describe("the mock's accounts", () => {
             github: [],
             images: [],
             issue: null,
+            tracker_issue: null,
             pull: null,
         });
         const started = async (name: string, agent: string | null) => {

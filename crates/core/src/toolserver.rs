@@ -457,8 +457,11 @@ fn configure_tool() -> Value {
             value into the proposal: never ask for one in words or take one from a message. \
             Kept, it is in $NAME for this repository's agents from their next start; you are \
             started again first. \
-            Rules, environments, schedules, watches, secrets, a command for an action and a \
-            script for the status line are not made at once: they are proposed to the user, \
+            issues: where this repository's issues are read from, as `source`: {kind: github}, \
+            {kind: linear, team} or {kind: jira, site, project or jql}; remove sets GitHub \
+            again. \
+            Rules, environments, schedules, watches, secrets, an issue source, a command for an \
+            action and a script for the status line are not made at once: they are proposed to the user, \
             who accepts or declines them in the conversation. API keys, MCP servers, sign-ins, permissions and notes cannot be \
             changed this way. List before you change something you have not seen.",
         "inputSchema": {
@@ -477,7 +480,7 @@ fn configure_properties() -> Value {
             "type": "string",
             "enum": [
                 "prompt", "action", "rule", "status_line", "appearance", "layout",
-                "terminal", "environment", "schedule", "watch", "secret",
+                "terminal", "environment", "schedule", "watch", "secret", "issues",
             ],
         },
         "op": { "type": "string", "enum": ["list", "save", "remove"] },
@@ -533,6 +536,7 @@ fn configure_properties() -> Value {
         "watch": { "type": "object", "description": "What a watch looks for." },
         "per_hour": { "type": "integer", "description": "How many runs an hour a watch may start." },
         "id": { "type": "integer", "description": "The schedule or watch to remove." },
+        "source": { "type": "object", "description": "Where this repository's issues are read from." },
     })
 }
 

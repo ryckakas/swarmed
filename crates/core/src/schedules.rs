@@ -98,6 +98,7 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
+use crate::issues::TrackerIssue;
 use crate::pasted::{self, Pasted};
 use crate::sessions::SessionOptions;
 use crate::store::Task;
@@ -306,6 +307,12 @@ pub struct TaskSetup {
     pub account: AccountChoice,
     /// The number of the GitHub issue it is for, which it records (`issues.rs`).
     pub issue: Option<u64>,
+    /// The Linear or Jira issue it is for, by its key, which it records (`issues/source.rs`).
+    /// Written only when there is one, as an account is: a setup without one is read by an
+    /// older Swarmed as before, and one with one is passed over by it rather than started
+    /// without it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracker_issue: Option<TrackerIssue>,
     /// The number of the pull request whose branch it works on, read when its run starts.
     pub pull: Option<u64>,
     /// Files its first message points the agent at, each by its whole path.
@@ -697,8 +704,8 @@ impl Core {
     /// Refuses what a new task in repository `project_id` cannot be set up with: a name no
     /// task can have, an environment the repository does not have, an account that is not
     /// there, a branch to check out together with a pull request (whose branch it is made on),
-    /// and a file not named by its whole path or not there. What is read from GitHub is read
-    /// when its run starts, not now.
+    /// a tracker's issue whose key is not one or that is not of the repository's tracker, and a
+    /// file not named by its whole path or not there. What is read from GitHub is read when its run starts, not now.
     fn task_checked(&self, project_id: i64, task: &TaskSetup) -> Result<()> {
         if task.is_plain() {
             return Ok(());
@@ -718,6 +725,9 @@ impl Core {
             project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {project_id}")))?;
         self.environment_chosen(&project.name, &task.environment)?;
         self.account_for_task(&project, &task.account)?;
+        if let Some(issue) = &task.tracker_issue {
+            self.tracker_issue_checked(&project, issue)?;
+        }
         if !task.files.is_empty() {
             // Checked as the message that will name them checks them.
             with_files("", &task.files)?;
@@ -1089,6 +1099,21 @@ mod tests {
         assert_eq!(
             written["target"]["task"]["environment"],
             serde_json::json!({ "named": "staging" })
+        );
+        // Without a tracker's issue, none is written, for an older Swarmed to read it as before.
+        assert!(written["target"]["task"].get("tracker_issue").is_none());
+        let for_key = TaskSetup {
+            tracker_issue: Some(TrackerIssue {
+                tracker: crate::Tracker::Jira,
+                key: "TEAM-7".to_string(),
+            }),
+            ..TaskSetup::default()
+        };
+        assert!(!for_key.is_plain());
+        let kept = serde_json::to_value(&for_key).expect("writes");
+        assert_eq!(
+            kept["tracker_issue"],
+            serde_json::json!({ "tracker": "jira", "key": "TEAM-7" })
         );
         let own = serde_json::to_value(EnvironmentChoice::Own).expect("writes");
         assert_eq!(own, "own");

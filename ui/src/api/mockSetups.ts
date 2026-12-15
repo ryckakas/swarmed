@@ -19,6 +19,7 @@ import type {
     SetupStep,
     SetupStop,
     Task,
+    TaskStart,
 } from "./types";
 
 // How the sample repositories' tasks are set up, to see in a browser what a slow or a failing
@@ -26,6 +27,14 @@ import type {
 // so a task started on it ends at once and is never seen, while its staging environment's is
 // quick; bonsai-lint's takes half a minute, and fsum's is killed the first time, as one the
 // system ends for memory is, and does well when run again.
+
+/** The issues a task started by `start` records: none in a chat, which has no repository. */
+function issuesOf(project: string, start: TaskStart): Pick<Task, "issue" | "tracker_issue"> {
+    if (project === CHATS) {
+        return { issue: null, tracker_issue: null };
+    }
+    return { issue: start.issue, tracker_issue: start.tracker_issue };
+}
 
 interface Script {
     /** What it prints, one line at a time; nothing for no hook, which is not run. */
@@ -295,8 +304,7 @@ export function taskSetupApi(
             );
             const branch = sampleStartBranch(project, start);
             const task = await deps.make(project, name, branch, start.environment, start.account);
-            // A chat has no repository, and so no issue.
-            task.issue = project === CHATS ? null : start.issue;
+            Object.assign(task, issuesOf(project, start));
             const session: Session = {
                 ...deps.newSession(task.id),
                 ...start.setup,

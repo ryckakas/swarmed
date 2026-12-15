@@ -321,6 +321,9 @@ pub enum Error {
     /// A repository's issue could not be read. Says why.
     #[error("{0}")]
     Issue(String),
+    /// Signing in to an issue tracker, or out, did not work. Says why.
+    #[error("{0}")]
+    Tracker(String),
     /// A pull request under review could not be read, or a review, a reply or a Viewed mark
     /// could not be sent. Says why.
     #[error("{0}")]

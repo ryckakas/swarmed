@@ -763,6 +763,7 @@ mod tests {
             done_at: None,
             done_why: None,
             issue: None,
+            tracker_issue: None,
             highlight: None,
             fetched_head: None,
             account: None,

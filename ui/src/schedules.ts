@@ -52,7 +52,7 @@ import { repositoriesOf } from "./chats";
 import { CLAUDE } from "./claude";
 import type { PillTone } from "./components/Pill";
 import type { PastedImage } from "./images";
-import type { IssueLink } from "./issues";
+import { type IssueLink, trackerWords } from "./issues";
 import type { PullLink } from "./reviewing";
 import { roleHolds } from "./roles";
 import { fieldTime, type SnoozeHours, snoozeChoices, timeOfField, wakeTime } from "./snooze";
@@ -666,6 +666,7 @@ export const PLAIN_TASK: TaskSetup = {
     branch: null,
     environment: "default",
     issue: null,
+    tracker_issue: null,
     pull: null,
     files: [],
     sessions: [],
@@ -684,7 +685,9 @@ export function keptWhole(task: TaskSetup | null | undefined): task is TaskSetup
     const named = task.name !== null || task.branch !== null || task.environment !== "default";
     const account = (task.account ?? "default") !== "default";
     const listed = [task.files, task.sessions, task.github, task.images].some((one) => one.length);
-    return named || account || task.issue !== null || task.pull !== null || listed;
+    const tracked = (task.tracker_issue ?? null) !== null;
+    const linked = task.issue !== null || tracked || task.pull !== null;
+    return named || account || linked || listed;
 }
 
 /**
@@ -796,6 +799,17 @@ function linkSaid(number: number, link: { number: number; title: string } | null
     return link?.number === number ? `#${number} ${link.title}` : `#${number}`;
 }
 
+/** The issue a new task is for, GitHub's or a tracker's, with its title where it is known. */
+function issueLinkSaid(task: TaskSetup, link: IssueLink | null): string | null {
+    // Left out of a setup for none, as the core writes one (`TaskSetup`).
+    const tracked = task.tracker_issue ?? null;
+    if (tracked === null) {
+        return task.issue === null ? null : linkSaid(task.issue, link);
+    }
+    const said = `${trackerWords(tracked.tracker)} ${tracked.key}`;
+    return link?.tracker_issue?.key === tracked.key ? `${said} ${link.title}` : said;
+}
+
 /** The environment a new task is set up in, in words. */
 function environmentSaid(task: TaskSetup, words: Words): string {
     const { environment } = task;
@@ -828,11 +842,12 @@ export function taskSetupLines(
 ): SetupLine[] {
     const { branch, pullRequest } = words.terms;
     const account = accountSaid(task);
+    const issue = issueLinkSaid(task, links.issue);
     const lines: (SetupLine | null)[] = [
         [capitalized(words.environment), environmentSaid(task, words)],
         account === null ? null : ["Account", account],
         task.branch === null ? null : [capitalized(branch), task.branch],
-        task.issue === null ? null : ["Issue", linkSaid(task.issue, links.issue)],
+        issue === null ? null : ["Issue", issue],
         task.pull === null ? null : [capitalized(pullRequest), linkSaid(task.pull, links.pull)],
         task.images.length === 0 ? null : ["Pasted images", String(task.images.length)],
     ];

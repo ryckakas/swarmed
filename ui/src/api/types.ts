@@ -166,6 +166,8 @@ export interface Task {
     done_why: DoneWhy | null;
     /** The number of the repository's GitHub issue it was started for; `null` for none. */
     issue: number | null;
+    /** The Linear or Jira issue it was started for, by its key; `null` for none. */
+    tracker_issue: TrackerIssue | null;
     /** Whether the task's own Chrome runs, here or in another Swarmed. */
     browser: boolean;
     /** The colour the user highlighted it in, where it is; `null` for none. */
@@ -251,6 +253,8 @@ export interface TaskStart {
     images: string[];
     /** The number of the repository's GitHub issue the task is for, which it records. */
     issue: number | null;
+    /** The Linear or Jira issue the task is for, by its key, which it records. */
+    tracker_issue: TrackerIssue | null;
     /**
      * The number of the repository's pull request to work on: the task is made on its branch,
      * or for a fork's on a copy of its head. Never with `branch`.
@@ -258,17 +262,62 @@ export interface TaskStart {
     pull: number | null;
 }
 
+/**
+ * Where a repository's issues are (`IssueSource` in `issues/source.rs`): GitHub, as with none
+ * set, a Linear team, or a Jira project or JQL filter, exactly one of the two, on a Jira site
+ * by its hostname (`acme.atlassian.net`).
+ */
+export type IssueSource =
+    | { kind: "github" }
+    | { kind: "linear"; team: string }
+    | { kind: "jira"; site: string; project: string | null; jql: string | null };
+
+/** The trackers beside GitHub an issue can come from. */
+export type Tracker = "linear" | "jira";
+
+/** A Linear or Jira issue, by its key, such as `ENG-123`. */
+export interface TrackerIssue {
+    tracker: Tracker;
+    key: string;
+}
+
+/** Which issue to read: GitHub's by its number, a tracker's by its key. */
+export type IssueRef = number | string;
+
+/**
+ * Whether Swarmed is signed in to a tracker's MCP server, and as whom: `who` is the user's name
+ * there, `null` while signed out. The sign-in itself stays in the macOS Keychain.
+ */
+export interface TrackerSignIn {
+    tracker: Tracker;
+    who: string | null;
+}
+
+/** A sign-in begun: the address to open in the browser, and what to wait on it by. */
+export interface SignInStart {
+    id: string;
+    url: string;
+}
+
+/** A Jira site the user's Atlassian sign-in reaches, to pick a source's site from. */
+export interface JiraSite {
+    id: string;
+    name: string;
+    /** Its address, such as `https://acme.atlassian.net`, whose hostname a source keeps. */
+    url: string;
+}
+
 /** Whose issues a list holds: everyone's, or those assigned to, opened by or mentioning the user. */
 export type IssueWho = "anyone" | "assigned" | "authored" | "mentioned";
 
-/** Whether an issue is open, as GitHub says. */
+/** Whether an issue is open; one done or cancelled on Linear or Jira is closed. */
 export type IssueState = "open" | "closed";
 
 /** Which of a repository's issues to list. */
 export interface IssueFilter {
     who: IssueWho;
     state: IssueState;
-    /** Words to look for, in GitHub's search syntax; empty for none. */
+    /** Words to look for, in GitHub's search syntax on GitHub, plain words elsewhere; empty for none. */
     search: string;
     /** How many at most, up to 200. */
     limit: number;
@@ -276,10 +325,13 @@ export interface IssueFilter {
 
 /** One of a repository's issues, as a list shows it. Anyone can write one: nothing in it is run. */
 export interface Issue {
+    /** GitHub's number; for a tracker's issue, its key's number, which `key` is known by. */
     number: number;
+    /** A Linear or Jira issue's key, such as `ENG-123`, which it is known by; `null` on GitHub. */
+    key: string | null;
     title: string;
     state: IssueState;
-    /** Where it is on GitHub. */
+    /** Where it is on GitHub, Linear or Jira. */
     url: string;
     /** The names of its labels. */
     labels: string[];
@@ -289,11 +341,14 @@ export interface Issue {
     author: string;
     /** When it last changed, as GitHub writes it. */
     updated_at: string;
-    /** Whether it is assigned to the user; false while `gh` does not say who they are. */
+    /**
+     * Whether it is assigned to the user; false while `gh` does not say who they are, and for a
+     * tracker's issue, true only in a list of those assigned to the user.
+     */
     assigned_to_me: boolean;
-    /** Whether the user opened it; false while `gh` does not say who they are. */
+    /** Whether the user opened it, told as `assigned_to_me` is, in a list of those they opened. */
     opened_by_me: boolean;
-    /** How many comments it has; `null` when GitHub could not count them, never shown as 0. */
+    /** How many comments it has; `null` when uncounted, as a tracker's are, never shown as 0. */
     comment_count: number | null;
 }
 
@@ -319,7 +374,11 @@ export interface IssueDetail extends Issue {
 /** A repository's issues, the latest changed first, or why none could be listed. */
 export interface IssueList {
     issues: Issue[];
-    /** Why there are none to show: no `gh`, not on GitHub, no sign-in, in `gh`'s words. */
+    /** Where they were asked for: the repository's issue source. */
+    source: IssueSource;
+    /** The tracker to sign in to, when not being signed in is why the list is empty. */
+    sign_in: Tracker | null;
+    /** Why there are none to show: no `gh`, not on GitHub, not signed in, in plain words. */
     unavailable: string | null;
     /** How many issues the filter picks in all, which may be more than are listed; `null` when unread. */
     total: number | null;
@@ -746,6 +805,11 @@ export interface TaskSetup {
     account?: AccountChoice;
     /** The number of the repository's issue the task is for. */
     issue: number | null;
+    /**
+     * The Linear or Jira issue the task is for, by its key. Left out when it is for none, as the
+     * core writes it so that older Swarmeds read the schedule, and as one kept before reads.
+     */
+    tracker_issue?: TrackerIssue | null;
     /** The number of the repository's pull request it works on. Never with `branch`. */
     pull: number | null;
     /** The files its first message points the agent at. */

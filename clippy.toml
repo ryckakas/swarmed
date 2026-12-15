@@ -4,3 +4,21 @@ excessive-nesting-threshold = 3
 cognitive-complexity-threshold = 15
 # Product names written in CamelCase are names, not identifiers that want backticks.
 doc-valid-idents = ["OpenRouter", "OpenCode", "DevTools", "WebSocket", ".."]
+# The crates a chosen dependency brings in a second version of, by name; any other duplicate
+# still fails `multiple_crate_versions`.
+allowed-duplicate-crates = [
+    # oauth2 5.0, through rmcp's `auth`, which signs Swarmed in to issue trackers
+    # (`trackers.rs`): its own base64, sha2 (with digest, block-buffer, crypto-common and
+    # cpufeatures) and thiserror.
+    "base64",
+    "block-buffer",
+    "cpufeatures",
+    "crypto-common",
+    "digest",
+    "sha2",
+    "thiserror",
+    "thiserror-impl",
+    # reqwest's system-proxy lookup (system-configuration), which the updater turns on for the
+    # whole workspace: core-foundation 0.9 beside security-framework's 0.10.
+    "core-foundation",
+]

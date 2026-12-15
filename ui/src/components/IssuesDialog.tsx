@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import type { Issue, IssueComment, IssueDetail, IssueFilter, IssueList, Task } from "../api/types";
+import type {
+    Issue,
+    IssueComment,
+    IssueDetail,
+    IssueFilter,
+    IssueList,
+    IssueRef,
+    IssueSource,
+    Task,
+} from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { issueLeavesOut } from "../issueHtml";
 import {
@@ -11,14 +20,19 @@ import {
     type IssuesTarget,
     issueCount,
     issueOpened,
+    issueRef,
     issueRowsShown,
     issuesAsking,
     issuesBeyond,
     issuesCloseBeside,
     issueTasks,
+    refSaid,
     STATE_CHOICES,
+    searchHint,
     shownIssues,
-    WHO_CHOICES,
+    trackerIssueOf,
+    trackerWords,
+    whoChoices,
 } from "../issues";
 import { skeletonWidth } from "../skeleton";
 import { useStore } from "../store";
@@ -27,64 +41,101 @@ import { Dialog } from "./Dialog";
 import { FindBox } from "./FindBox";
 import { IconButton, OpenOutIcon, ReloadIcon } from "./IconButton";
 import { IssueLabels, IssuePaths, IssueRowLine, IssueStateIcon } from "./IssueLabels";
+import { SourceForm, SourceLine, useIssueSource } from "./IssueSource";
 import { UntrustedMarkdown } from "./Markdown";
 import { Pill } from "./Pill";
 import { Segmented } from "./Segmented";
 import { Skeleton } from "./Skeleton";
+import { SignInButton } from "./TrackerSignIn";
 
-/** How long typing in the search box has to pause before GitHub is asked, in milliseconds. */
+/** How long typing in the search box has to pause before the source is asked, in milliseconds. */
 const PAUSE_MS = 450;
 
-/** How many skeleton rows hold the list's room while GitHub is asked: more than fit, cut off. */
+/** How many skeleton rows hold the list's room while the source is asked: more than fit, cut off. */
 const SKELETON_ROWS = 8;
 
 /**
- * A repository's GitHub issues, opened from its row in the sidebar or the keyboard: the
- * filters and the list on one side, the issue picked on the other, and a way to start a task
- * on it. Anyone can write an issue: what it says is drawn as GitHub draws it, with only the
- * HTML GitHub allows, narrowed further, nothing run or loaded, and its source a press away.
+ * A repository's issues, from where it keeps them (GitHub, a Linear team or a Jira project),
+ * opened from its row in the sidebar or the keyboard: the filters and the list on one side, the
+ * issue picked on the other, and a way to start a task on it. Anyone can write an issue: what it
+ * says is drawn as GitHub draws it, with only the HTML GitHub allows, narrowed further, nothing
+ * run or loaded, and its source a press away. Where the issues come from is changed here too:
+ * the list then starts again, on the new source.
  */
 export function IssuesDialog() {
     const target = useStore((state) => state.issuesOf);
+    // Each change of source starts the view again, on that source, with nothing picked. It
+    // holds for this opening alone: another, even of the same repository, starts as asked.
+    const [changed, setChanged] = useState<SourceChanged | null>(null);
     if (target === null) {
         return null;
     }
+    const now = changed?.target === target ? changed : null;
+    const first = now === null ? target : { ...target, issue: null };
     // A key per repository and issue asked for, so one's list never shows under another's name.
-    return <Issues key={`${target.project}#${target.issue ?? ""}`} target={target} />;
+    return (
+        <Issues
+            key={`${target.project}#${target.issue ?? ""}#${now?.count ?? 0}`}
+            target={first}
+            known={now?.source ?? null}
+            onSource={(source) => setChanged({ target, count: (now?.count ?? 0) + 1, source })}
+        />
+    );
 }
 
-function Issues({ target }: { target: IssuesTarget }) {
+/** The sources set in one opening of the Issues view: how many, and the last. */
+interface SourceChanged {
+    /** The opening they were set in, as the store holds it. */
+    target: IssuesTarget;
+    count: number;
+    source: IssueSource;
+}
+
+interface IssuesProps {
+    target: IssuesTarget;
+    /** The source just set here, which the view starts again on; `null` to read it. */
+    known: IssueSource | null;
+    /** Called with the source set here, once the core took it. */
+    onSource(source: IssueSource): void;
+}
+
+function Issues({ target, known, onSource }: IssuesProps) {
     const words = useWords();
     const { project } = target;
     const showIssues = useStore((state) => state.showIssues);
     const startFromIssue = useStore((state) => state.startFromIssue);
     const [filter, setFilter] = useState<IssueFilter>(FIRST_FILTER);
     const [typed, setTyped] = useState("");
-    const [picked, setPicked] = useState<number | null>(target.issue);
+    const [picked, setPicked] = useState<IssueRef | null>(target.issue);
+    const [choosing, setChoosing] = useState(false);
     const { list, reading, read } = useIssueList(project, filter);
-    const detail = useIssueDetail(project, picked);
-    // GitHub is asked for the words once typing pauses; the list holds back meanwhile.
+    const told = useIssueSource(project, known);
+    // What the list says it was asked from, else what was read of the repository.
+    const source = list?.source ?? told.source;
+    const { detail, readAgain } = useIssueDetail(project, picked);
+    // The source is asked for the words once typing pauses; the list holds back meanwhile.
     useEffect(() => {
-        // The same words keep the same filter: a new one would ask GitHub again.
+        // The same words keep the same filter: a new one would ask the source again.
         const settle = () =>
             setFilter((now) => (now.search === typed ? now : { ...now, search: typed }));
         const timer = setTimeout(settle, PAUSE_MS);
         return () => clearTimeout(timer);
     }, [typed]);
     const shown = list ? shownIssues(list.issues, typed) : [];
-    // Words typed are sent to GitHub once typing pauses: while it is asked or about to be, the
+    // Words typed are sent to the source once typing pauses: while it is asked or about to be, the
     // list does not say that none matches.
     const rows = issueRowsShown(list, shown.length, reading || typed !== filter.search);
-    const asking = issuesAsking(list, reading);
+    const asking = issuesAsking(list, reading, source);
     const chosen = pickedIssue(picked, shown, detail);
-    const start = () => chosen && startFromIssue(project, chosen);
+    // An issue is started on once it is known where it is from, which its link records.
+    const start = () => chosen && source && startFromIssue(project, chosen, source);
     return (
         <Dialog
             title={`Issues of ${project}`}
             icon={<IssuePaths />}
             iconTone="moss"
             badge={<ListedCount list={list} filter={filter} reading={reading} />}
-            // While GitHub is asked again the list stays as it is, never dimmed: this says so.
+            // While the source is asked again the list stays as it is, never dimmed: this says so.
             {...(asking === null ? {} : { subtitle: asking })}
             headActions={
                 <IconButton label="Refresh" onClick={read}>
@@ -94,7 +145,7 @@ function Issues({ target }: { target: IssuesTarget }) {
             size="wide"
             fixedHeight={true}
             panes={true}
-            closeOnBackdrop={issuesCloseBeside(filter, typed)}
+            closeOnBackdrop={!choosing && issuesCloseBeside(filter, typed)}
             onClose={() => showIssues(null)}
             aside={
                 <p className="issues-start-said">
@@ -102,11 +153,19 @@ function Issues({ target }: { target: IssuesTarget }) {
                     sending
                 </p>
             }
-            actions={<StartButton chosen={chosen} onStart={start} />}
+            actions={
+                <StartButton chosen={chosen && source && { chosen, source }} onStart={start} />
+            }
         >
             <div className="issues-main">
                 <section className="issues-side" aria-label="Issues">
+                    <SourceLine
+                        told={told}
+                        choosing={choosing}
+                        onChoose={() => setChoosing(true)}
+                    />
                     <Filters
+                        source={source}
                         filter={filter}
                         onFilter={setFilter}
                         typed={typed}
@@ -119,11 +178,32 @@ function Issues({ target }: { target: IssuesTarget }) {
                         shown={shown}
                         reading={reading}
                         picked={picked}
-                        onPick={setPicked}
+                        onPick={(ref) => {
+                            setPicked(ref);
+                            setChoosing(false);
+                        }}
+                        onSignedIn={() => {
+                            read();
+                            readAgain();
+                        }}
                     />
                 </section>
                 <section className="issues-detail" aria-live="polite">
-                    <IssueShown picked={picked} chosen={chosen} detail={detail} />
+                    {choosing ? (
+                        <SourceForm
+                            project={project}
+                            source={told.source}
+                            onCancel={() => setChoosing(false)}
+                            onSet={onSource}
+                        />
+                    ) : (
+                        <IssueShown
+                            picked={picked}
+                            chosen={chosen}
+                            detail={detail}
+                            source={source}
+                        />
+                    )}
                 </section>
             </div>
         </Dialog>
@@ -132,8 +212,8 @@ function Issues({ target }: { target: IssuesTarget }) {
 
 /**
  * How many issues the filter picks, beside the heading: "6 open", or "230 open" past the most
- * the list holds; "50+ open" when GitHub could not say. A skeleton in its place until GitHub
- * first answers.
+ * the list holds; "50+ open" when the source could not say. A skeleton in its place until the
+ * source first answers.
  */
 function ListedCount(props: { list: IssueList | null; filter: IssueFilter; reading: boolean }) {
     const { list, filter } = props;
@@ -154,70 +234,82 @@ function ListedCount(props: { list: IssueList | null; filter: IssueFilter; readi
     );
 }
 
+/** An issue picked, and the source it was listed from. */
+interface ChosenIssue {
+    chosen: Picked;
+    source: IssueSource;
+}
+
 /**
  * What starts a task on the issue picked: it opens the new-task view with the issue's prompt
  * filled in, for the user to read and send, so it ends with an ellipsis. Enter does not press
  * it, so it shows no key.
  */
-function StartButton(props: { chosen: Pick<Issue, "number"> | null; onStart(): void }) {
+function StartButton(props: { chosen: ChosenIssue | null; onStart(): void }) {
     const words = useWords();
-    const { chosen } = props;
+    const named = props.chosen && refSaid(issueRef(props.chosen.chosen));
     return (
         <button
             type="button"
             className="button button-primary"
-            disabled={chosen === null}
+            disabled={named === null}
             title={
-                chosen
-                    ? `Opens ${words.startTask} with a prompt about #${chosen.number}, for you to read and send`
+                named
+                    ? `Opens ${words.startTask} with a prompt about ${named}, for you to read and send`
                     : "Pick an issue first"
             }
             onClick={props.onStart}
         >
-            {chosen
-                ? `Start a ${words.terms.task} on #${chosen.number}…`
-                : `Start a ${words.terms.task}…`}
+            {named ? `Start a ${words.terms.task} on ${named}…` : `Start a ${words.terms.task}…`}
         </button>
     );
 }
 
+/** An issue as the buttons act on it. */
+type Picked = Pick<Issue, "number" | "key" | "title" | "url">;
+
 /** The issue the buttons act on: the one picked, as the list or its own reading has it. */
-function pickedIssue(
-    picked: number | null,
-    shown: Issue[],
-    detail: IssueRead,
-): Pick<Issue, "number" | "title" | "url"> | null {
+function pickedIssue(picked: IssueRef | null, shown: Issue[], detail: IssueRead): Picked | null {
     if (picked === null) {
         return null;
     }
     const read = typeof detail === "object" && detail !== null ? detail : null;
-    return read ?? shown.find((issue) => issue.number === picked) ?? null;
+    return read ?? shown.find((issue) => issueRef(issue) === picked) ?? null;
 }
 
 interface FiltersProps {
+    /** Where the issues are from, which says whose can be asked for; `null` while unknown. */
+    source: IssueSource | null;
     filter: IssueFilter;
     onFilter(filter: IssueFilter): void;
     typed: string;
     onTyped(typed: string): void;
 }
 
-/** Words to look for, whose issues, and open or closed ones. */
-function Filters({ filter, onFilter, typed, onTyped }: FiltersProps) {
+/**
+ * Words to look for, whose issues, and open or closed ones. Whose issues can be asked for
+ * depends on the source: until it is known, a skeleton holds the choice's room.
+ */
+function Filters({ source, filter, onFilter, typed, onTyped }: FiltersProps) {
     return (
         <div className="issues-filters">
             <FindBox
                 label="Find an issue"
-                placeholder="label:bug login"
+                placeholder={searchHint(source)}
                 value={typed}
                 onChange={onTyped}
             />
             <div className="issues-choices">
-                <Segmented
-                    label="Whose issues"
-                    value={filter.who}
-                    onChange={(who) => onFilter({ ...filter, who: who as IssueFilter["who"] })}
-                    options={WHO_CHOICES}
-                />
+                {source === null ? (
+                    <Skeleton className="issues-who-skeleton" />
+                ) : (
+                    <Segmented
+                        label="Whose issues"
+                        value={filter.who}
+                        onChange={(who) => onFilter({ ...filter, who: who as IssueFilter["who"] })}
+                        options={whoChoices(source)}
+                    />
+                )}
                 <Segmented
                     label="Open or closed"
                     value={filter.state}
@@ -238,16 +330,20 @@ interface RowsProps {
     rows: IssueRowsShown;
     shown: Issue[];
     reading: boolean;
-    picked: number | null;
-    onPick(number: number): void;
+    picked: IssueRef | null;
+    onPick(ref: IssueRef): void;
+    /** Called once signed in to the tracker the list asked for, to list again. */
+    onSignedIn(): void;
 }
 
 /**
  * The issues listed, each its state, its title and what it is about on a line under it. While
- * GitHub is asked and nothing it gave matches yet, skeleton rows as tall as issue rows stand in
- * the list's place, so that the issues take it without anything popping in.
+ * the source is asked and nothing it gave matches yet, skeleton rows as tall as issue rows stand
+ * in the list's place, so that the issues take it without anything popping in. Where none can
+ * be listed for want of a sign-in, a way to sign in stands under why.
  */
-function IssueRows({ project, list, rows, shown, reading, picked, onPick }: RowsProps) {
+function IssueRows(props: RowsProps) {
+    const { project, list, rows, shown, reading, picked, onPick } = props;
     const repository = useStore((state) => state.projects.find((one) => one.name === project));
     if (rows === "reading") {
         return <SkeletonRows />;
@@ -256,7 +352,7 @@ function IssueRows({ project, list, rows, shown, reading, picked, onPick }: Rows
         return <p className="issues-note" />;
     }
     if (list.unavailable !== null) {
-        return <p className="issues-note">No issues can be listed here: {list.unavailable}</p>;
+        return <Unlisted list={list} onSignedIn={props.onSignedIn} />;
     }
     const beyond = issuesBeyond(list);
     return (
@@ -265,10 +361,10 @@ function IssueRows({ project, list, rows, shown, reading, picked, onPick }: Rows
             <ul className="issues-list" aria-busy={reading}>
                 {shown.map((issue) => (
                     <IssueRow
-                        key={issue.number}
+                        key={refSaid(issueRef(issue))}
                         issue={issue}
-                        current={issue.number === picked}
-                        tasks={issueTasks(repository, issue.number)}
+                        current={issueRef(issue) === picked}
+                        tasks={issueTasks(repository, issueRef(issue))}
                         onPick={onPick}
                     />
                 ))}
@@ -278,7 +374,19 @@ function IssueRows({ project, list, rows, shown, reading, picked, onPick }: Rows
     );
 }
 
-/** Rows as tall as an issue's, with a label, in the list's place while GitHub is asked. */
+/** Why no issues can be listed, with a way to sign in where that is why. */
+function Unlisted({ list, onSignedIn }: { list: IssueList; onSignedIn(): void }) {
+    return (
+        <div className="issues-unlisted">
+            <p className="issues-note">No issues can be listed here: {list.unavailable}</p>
+            {list.sign_in !== null && (
+                <SignInButton tracker={list.sign_in} onSignedIn={onSignedIn} primary={true} />
+            )}
+        </div>
+    );
+}
+
+/** Rows as tall as an issue's, with a label, in the list's place while the source is asked. */
 function SkeletonRows() {
     return (
         <ul className="issues-list issues-list-skeleton" aria-busy={true}>
@@ -311,7 +419,7 @@ interface RowProps {
     current: boolean;
     /** The tasks started for it, which its row names and opens. */
     tasks: Task[];
-    onPick(number: number): void;
+    onPick(ref: IssueRef): void;
 }
 
 /** One issue of the list: picking it shows it whole; a task started for it is a press away. */
@@ -322,7 +430,7 @@ function IssueRow({ issue, current, tasks, onPick }: RowProps) {
                 type="button"
                 className="issue-row"
                 aria-current={current}
-                onClick={() => onPick(issue.number)}
+                onClick={() => onPick(issueRef(issue))}
             >
                 <IssueStateIcon state={issue.state} />
                 <span className="issue-row-text">
@@ -366,44 +474,62 @@ function IssueTask({ task }: { task: Task }) {
     );
 }
 
+/**
+ * Where an issue is, by name: its tracker's for one with a key listed from a tracker, else
+ * GitHub, as for one picked before the source is known.
+ */
+function issueHome(issue: Pick<Issue, "key">, source: IssueSource | null): string {
+    const tracked = source && trackerIssueOf(issue, source);
+    return trackerWords(tracked?.tracker ?? null);
+}
+
 /** The issue picked, read whole, or why it is not shown yet. */
 function IssueShown(props: {
-    picked: number | null;
-    chosen: Pick<Issue, "url"> | null;
+    picked: IssueRef | null;
+    chosen: Pick<Issue, "key" | "url"> | null;
     detail: IssueRead;
+    source: IssueSource | null;
 }) {
-    const { picked, chosen, detail } = props;
+    const { picked, chosen, detail, source } = props;
     if (picked === null) {
         return <p className="issues-note">Pick an issue to read it here.</p>;
     }
-    // Until it is read, or where it cannot be, the list's address still opens it on GitHub.
+    // Until it is read, or where it cannot be, the list's address still opens it where it is.
     if (detail === null || typeof detail === "string") {
+        const named = refSaid(picked);
         return (
             <div className="issue-unread">
                 <p className="issues-note">
                     {detail === null
-                        ? `Reading #${picked}…`
-                        : `#${picked} could not be read: ${detail}`}
+                        ? `Reading ${named}…`
+                        : `${named} could not be read: ${detail}`}
                 </p>
-                {chosen && <GitHubLink url={chosen.url} />}
+                {chosen && <IssueLink url={chosen.url} home={issueHome(chosen, source)} />}
             </div>
         );
     }
     // A key per issue, so each one opens formatted, whatever the one before was shown as.
-    return <IssueText key={detail.number} detail={detail} />;
+    return (
+        <IssueText
+            key={refSaid(issueRef(detail))}
+            detail={detail}
+            home={issueHome(detail, source)}
+        />
+    );
 }
 
 /**
  * What an issue and its comments say: drawn as GitHub draws it, or as the text it is, which is
- * what an agent reads. When drawing it leaves anything out, it says so.
+ * what an agent reads. When drawing it leaves anything out, it says so. `home` is where it is:
+ * GitHub, Linear or Jira.
  */
-function IssueText({ detail }: { detail: IssueDetail }) {
+function IssueText({ detail, home }: { detail: IssueDetail; home: string }) {
     const [source, setSource] = useState(false);
     const leftOut = useMemo(() => issueLeavesOut(detail), [detail]);
     return (
         <article className="issue-detail">
-            <IssueHead detail={detail} />
-            <TextChoice source={source} onSource={setSource} />
+            <IssueHead detail={detail} home={home} />
+            <TextChoice source={source} onSource={setSource} home={home} />
             {leftOut && !source && (
                 <p className="issue-left-out">
                     Parts of this issue are not shown here; Show source shows the whole text.
@@ -434,7 +560,8 @@ function IssueText({ detail }: { detail: IssueDetail }) {
  * How the issue's text is shown: formatted, as GitHub draws it, or as written, which is what an
  * agent reads. Over the text, at its right.
  */
-function TextChoice({ source, onSource }: { source: boolean; onSource(source: boolean): void }) {
+function TextChoice(props: { source: boolean; onSource(source: boolean): void; home: string }) {
+    const { source, onSource, home } = props;
     return (
         <div className="issue-text-choice">
             <Segmented
@@ -444,7 +571,7 @@ function TextChoice({ source, onSource }: { source: boolean; onSource(source: bo
                 options={[
                     [
                         "formatted",
-                        <span key="formatted" title="Shows the issue formatted, as GitHub would">
+                        <span key="formatted" title={`Shows the issue formatted, as ${home} would`}>
                             Show formatted
                         </span>,
                     ],
@@ -464,10 +591,10 @@ function TextChoice({ source, onSource }: { source: boolean; onSource(source: bo
 }
 
 /**
- * An issue's title, then its state, number and labels, who opened it and when, when it changed
- * and whom it is assigned to, with a way to open it on GitHub.
+ * An issue's title, then its state, number or key and labels, who opened it and when, when it
+ * changed and whom it is assigned to, with a way to open it where it is (`home`).
  */
-function IssueHead({ detail }: { detail: IssueDetail }) {
+function IssueHead({ detail, home }: { detail: IssueDetail; home: string }) {
     const now = Date.now() / 1000;
     const changed = ageOf(detail.updated_at, now);
     const open = detail.state === "open";
@@ -482,7 +609,7 @@ function IssueHead({ detail }: { detail: IssueDetail }) {
                 ) : (
                     <Pill dot={true}>Closed</Pill>
                 )}
-                <span className="mono">#{detail.number}</span>
+                <span className="mono">{refSaid(issueRef(detail))}</span>
                 <IssueLabels labels={detail.labels} />
                 <span>{issueOpened(detail, now)}</span>
                 {changed && <span>· changed {changed}</span>}
@@ -490,15 +617,15 @@ function IssueHead({ detail }: { detail: IssueDetail }) {
                     <span>· assigned to {detail.assignees.join(", ")}</span>
                 )}
                 <span className="issue-detail-links">
-                    <GitHubLink url={detail.url} />
+                    <IssueLink url={detail.url} home={home} />
                 </span>
             </div>
         </header>
     );
 }
 
-/** Opens an issue on GitHub, in the browser. */
-function GitHubLink({ url }: { url: string }) {
+/** Opens an issue where it is (`home`: GitHub, Linear or Jira), in the browser. */
+function IssueLink({ url, home }: { url: string; home: string }) {
     const report = useStore((state) => state.report);
     return (
         <button
@@ -507,7 +634,7 @@ function GitHubLink({ url }: { url: string }) {
             title={`Opens ${url}`}
             onClick={() => api.openLink(url).catch(report)}
         >
-            On GitHub
+            On {home}
             <svg viewBox="0 0 16 16" aria-hidden="true">
                 <OpenOutIcon />
             </svg>
@@ -516,7 +643,7 @@ function GitHubLink({ url }: { url: string }) {
 }
 
 /**
- * One comment: its author as a letter (never a picture, which would be loaded from GitHub), who
+ * One comment: its author as a letter (never a picture, which would be loaded from afar), who
  * and when, and what it says. One GitHub hides stays where it was, as one quiet dashed line:
  * who, when, and why it is hidden, never its words.
  */
@@ -578,21 +705,26 @@ function useIssueList(project: string, filter: IssueFilter) {
 /** An issue read whole, why it could not be, or `null` while it is read. */
 type IssueRead = IssueDetail | string | null;
 
-/** Issue `number` read whole, read again when another is picked. */
-function useIssueDetail(project: string, number: number | null): IssueRead {
+/**
+ * Issue `ref` (GitHub's number or a tracker's key) read whole, again when another is picked,
+ * and when asked to, as once signed in to its tracker.
+ */
+function useIssueDetail(project: string, ref: IssueRef | null) {
     const [detail, setDetail] = useState<IssueRead>(null);
+    const [asked, setAsked] = useState(0);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: asked exists to trigger a re-read
     useEffect(() => {
         setDetail(null);
-        if (number === null) {
+        if (ref === null) {
             return;
         }
         let current = true;
-        api.projectIssue(project, number)
+        api.projectIssue(project, ref)
             .then((read) => current && setDetail(read))
             .catch((error: unknown) => current && setDetail(problemOf(error)));
         return () => {
             current = false;
         };
-    }, [project, number]);
-    return detail;
+    }, [project, ref, asked]);
+    return { detail, readAgain: () => setAsked((count) => count + 1) };
 }

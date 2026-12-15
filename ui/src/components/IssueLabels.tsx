@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { Issue, IssueState } from "../api/types";
-import { issueComments, issueWhoAndWhen, labelTone } from "../issues";
+import { issueComments, issueRef, issueWhoAndWhen, labelTone, refSaid } from "../issues";
 import { Pill } from "./Pill";
 
 /**
@@ -20,7 +20,7 @@ export function IssueLabels({ labels }: { labels: string[] }) {
 }
 
 /**
- * What a list says of an issue under its title: its number, its labels, then who opened it,
+ * What a list says of an issue under its title: its number or key, its labels, then who opened it,
  * whether it is assigned to the user, when it last changed and how many comments it has, "#428
  * · bug · sam · assigned to you · changed today · 3 comments". What says the issue is the
  * user's own stands out in the accent.
@@ -30,7 +30,7 @@ export function IssueRowLine({ issue, className }: { issue: Issue; className: st
     const comments = issueComments(issue.comment_count);
     return (
         <span className={className}>
-            <span className="mono">#{issue.number}</span>
+            <span className="mono">{refSaid(issueRef(issue))}</span>
             {issue.labels.length > 0 && (
                 <>
                     <span aria-hidden="true">·</span>

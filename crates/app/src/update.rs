@@ -21,7 +21,8 @@
 //! the data directory), so the next launch says why and does not download it again by itself.
 //!
 //! This is the one part of the app crate that decides something: the updater is the window's,
-//! and the core links no HTTP client. What it decides is in [`step`] and [`progress_step`],
+//! and the core's one HTTP client is the MCP client that reads Linear's and Jira's issues
+//! (`trackers.rs` there), which downloads nothing. What it decides is in [`step`] and [`progress_step`],
 //! which are pure and tested here: add to those rather than to the code around them.
 //!
 //! The plugin's own commands are in no capability: the window reaches updating through

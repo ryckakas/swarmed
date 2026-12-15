@@ -43,8 +43,8 @@ use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
     AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, Found, FoundKind, MarkColour, McpServerView, NewTaskOptions, Paths,
-    RemoveOptions, Settings, SetupStatus, Task,
+    EnvironmentChoice, Found, FoundKind, IssueRef, MarkColour, McpServerView, NewTaskOptions,
+    Paths, RemoveOptions, Settings, SetupStatus, Task,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -68,7 +68,9 @@ enum Command {
     /// Run agent sessions in a task's worktree.
     #[command(subcommand)]
     Session(SessionCommand),
-    /// List a repository's GitHub issues, or read one, through your own `gh`.
+    /// List a repository's issues, or read one, from GitHub through your own `gh`, or from the
+    /// Linear team or Jira project its issues come from; say or set where that is; sign Swarmed
+    /// in to Linear or Jira.
     #[command(subcommand)]
     Issue(IssueCommand),
     /// List a repository's pull requests and issues, as `#` in the message box offers them,
@@ -394,10 +396,12 @@ struct NewArgs {
     /// role.
     #[arg(long, requires = "prompt")]
     role: Option<String>,
-    /// The number of the repository's GitHub issue the task is for, which it records: its
-    /// pull request text then says `Closes #N`. See `swarmed issue list`.
-    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
-    issue: Option<u64>,
+    /// The issue the task is for, which it records: a GitHub issue's number (`12`), which its
+    /// pull request text then closes (`Closes #12`), or a key of the tracker the repository's
+    /// issues come from (`ENG-123`), which its pull request text names. See `swarmed issue
+    /// list` and `swarmed issue source`.
+    #[arg(long, value_parser = issue::issue_ref)]
+    issue: Option<IssueRef>,
     /// Make the task on this pull request's branch, after a fetch. One from a fork is
     /// fetched into a branch of the task's own, `pr-N`, which cannot be pushed back to it: no
     /// remote is added. See `swarmed pr list --open`.
@@ -1150,9 +1154,8 @@ pub(crate) fn created(task: &Task) -> String {
         .environment
         .as_ref()
         .map_or_else(String::new, |name| format!(" in environment `{name}`"));
-    let issue = task
-        .issue
-        .map_or_else(String::new, |number| format!(" for issue #{number}"));
+    let issue = issue::issue_said(task.issue, task.tracker_issue.as_ref())
+        .map_or_else(String::new, |said| format!(" for {said}"));
     // Said only for an account of its own: without one, it runs on Claude Code's own sign-in.
     let on_account = task
         .account
@@ -1595,6 +1598,8 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         issue,
         pull,
     } = args;
+    let (issue, tracker_issue) =
+        issue::recorded(issue, |key| core.tracker_issue_of(&project, key))?;
     // The name is the user's own: one that is taken is refused, not changed.
     let options = NewTaskOptions {
         existing_branch: branch.as_deref(),
@@ -1604,6 +1609,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
         account: account_choice(account),
         free_name: false,
         issue,
+        tracker_issue,
         pull,
     };
     if let Some(prompt) = prompt {
