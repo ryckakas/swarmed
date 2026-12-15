@@ -618,6 +618,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tasks ADD COLUMN account TEXT;
     ALTER TABLE sessions ADD COLUMN account TEXT;
 ",
+    // A session a usage limit stopped going on on another account (`switching.rs`):
+    // `switch_until`, until when it is to, the reset of that limit in seconds since 1970, set
+    // where the refusal is heard and taken by the Swarmed that keeps house, which may be
+    // another; and `switched_to`, the session its work went on in, until that one's first turn
+    // has ended, which holds its continuation back meanwhile. An older Swarmed does not know
+    // of either, and switches nothing.
+    "
+    ALTER TABLE sessions ADD COLUMN switch_until INTEGER;
+    ALTER TABLE sessions ADD COLUMN switched_to INTEGER;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

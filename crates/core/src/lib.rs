@@ -116,6 +116,7 @@ mod starting;
 mod statusline;
 mod store;
 mod stylesheet;
+mod switching;
 mod tasks;
 mod templates;
 mod termconfig;

@@ -84,6 +84,7 @@ import { MockSetups, taskSetupApi } from "./mockSetups";
 import { sideApi } from "./mockSide";
 import { mockLongReply, mockWake, type Streamed } from "./mockStream";
 import { leaveSampleOut, restyleSample, stylesheetApi } from "./mockStylesheet";
+import { MAIN_ACCOUNT_NAME, MockSwitching, switchTitle } from "./mockSwitching";
 import {
     ACP_TURN_TOKENS,
     countEvent,
@@ -180,7 +181,9 @@ import type {
 // command ends, about five seconds later (`mockStream.ts`),
 // `warn <percent>` ends its turn with a usage warning for the weekly window that full
 // (`warn <percent> <seconds>`: one that resets that soon), `limit <seconds>` ends its turn
-// refused by a 5-hour limit that resets that soon, `slow` runs until interrupted,
+// refused by a 5-hour limit that resets that soon (with "Switch account after a limit" on in
+// Settings, its work then goes on in a fork on another account: `mockSwitching.ts`), `slow`
+// runs until interrupted,
 // `long: <command>` runs a command the turn waits on until it is sent to the background or
 // stopped, `helper` starts an interactive helper waiting on a permission prompt in its
 // terminal (`mockHelpers.ts`), `beside` starts a session with `beside` set, which the window
@@ -3148,6 +3151,10 @@ class MockAgent {
     );
     /** Whether every refused turn goes on by itself when its limit resets, as the setting says. */
     continueAfterLimit = false;
+    /** Whether a refused turn goes on at once on another account, as the setting says. */
+    switchAccountAfterLimit = false;
+    /** The sessions marked to go on on another account, and what was heard of each account. */
+    private readonly switching = new MockSwitching();
     /** Sending tasks' pull request news by itself, as the settings have it (`mockPullFixes.ts`). */
     readonly pullFixes = new MockPullFixes(secondsNow());
     /**
@@ -3321,6 +3328,7 @@ class MockAgent {
         this.tell(sessionId, event, status, background, times);
         this.hearUsage(sessionId, event);
         this.followContinuation(sessionId, event);
+        this.followSwitch(sessionId, event);
         // A turn that ended well makes room for the next waiting message, as in the core.
         if (event.type === "turn_done" && !event.is_error) {
             this.sendQueued(sessionId);
@@ -3472,6 +3480,78 @@ class MockAgent {
         if (this.continueAfterLimit && reset !== null && reset > waits) {
             this.publish(id, { type: "continuation", at: reset }, null);
         }
+    }
+
+    /**
+     * Marks a session whose turn a limit refused to go on on another account, when the setting
+     * says so, and switches it a moment after that turn has ended, as the core's house does; a
+     * message to it first takes the mark off.
+     */
+    private followSwitch(id: number, event: AgentEvent) {
+        if (event.type === "user_message") {
+            this.switching.take(id);
+            return;
+        }
+        const reset = resetToWaitFor([event], Date.now() / 1000);
+        if (reset !== null) {
+            const account = this.openSession(id)?.account ?? null;
+            this.switching.heard(id, account, reset, this.switchAccountAfterLimit);
+            return;
+        }
+        if (event.type !== "turn_done") {
+            return;
+        }
+        this.firstTurnOver(id, event.is_error);
+        if (this.switching.take(id)) {
+            setTimeout(() => this.switchAccount(id), 1_000);
+        }
+    }
+
+    /**
+     * Ends the wait of the session whose work fork `id` carries on, if this ended the fork's
+     * first turn, as the core does: its continuation goes once the turn ended well or at a
+     * limit, and stands, with a line that says so, where it ended in another error.
+     */
+    private firstTurnOver(id: number, isError: boolean) {
+        const source = this.switching.firstTurnOver(id);
+        if (source === undefined) {
+            return;
+        }
+        const refused = resetToWaitFor(this.history(id), 0) !== null;
+        if (!isError || refused) {
+            this.cancelContinuation(source);
+            return;
+        }
+        const account = this.openSession(id)?.account ?? MAIN_ACCOUNT_NAME;
+        this.publish(source, { type: "switch_failed", to: id, account }, null);
+    }
+
+    /**
+     * Carries session `id`'s work on to the first account free, as the core does: a fork there,
+     * sent the continuation's message, the first's continuation waiting for the end of the
+     * fork's first turn; or, with none free, a line in the first that says so. Turned off since
+     * it was marked, nothing.
+     */
+    private switchAccount(id: number) {
+        const source = this.openSession(id);
+        if (!(source && this.switchAccountAfterLimit)) {
+            return;
+        }
+        const names = this.accounts.list().map((account) => account.name);
+        const name = this.switching.freeAccount(source.account, names, Date.now() / 1000);
+        if (name === null) {
+            this.publish(id, { type: "account_switched", to: null, account: null }, null);
+            return;
+        }
+        const account = name === MAIN_ACCOUNT_NAME ? null : name;
+        const fork = sampleFork(this, this.tasks(), id, null);
+        fork.account = account;
+        fork.title = switchTitle(source.title, source.account, name);
+        this.publish(fork.id, { type: "switched_from", from: id, account }, null);
+        this.publish(id, { type: "account_switched", to: fork.id, account }, null);
+        this.switching.carriedOn(fork.id, id);
+        this.tell(0, { type: "tree_changed" }, null);
+        this.continueNow(fork.id);
     }
 
     /** The session, if it is open in a task. */
@@ -5592,6 +5672,7 @@ export function createMockApi(): Api {
         math: "standard",
         limit_warnings: "frequent",
         continue_after_limit: false,
+        switch_account_after_limit: false,
         // On in the sample, off by default in the core, so the cards say how it stands.
         fix_pull_requests: true,
         fix_pull_requests_per_hour: 3,
@@ -5851,6 +5932,7 @@ export function createMockApi(): Api {
         setSettings: async (changed) => {
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
+            agent.switchAccountAfterLimit = changed.switch_account_after_limit;
             agent.pullFixes.on = changed.fix_pull_requests;
             agent.pullFixes.perHour = changed.fix_pull_requests_per_hour;
         },

@@ -1610,6 +1610,12 @@ export interface Settings {
     /** Whether a session a usage limit stopped goes on by itself when it resets, unasked. */
     continue_after_limit: boolean;
     /**
+     * Whether a Claude Code session a usage limit stopped goes on at once in a new session on
+     * another account not known to be at a limit, the first left as it is. Comes before
+     * `continue_after_limit`. Off unless turned on. Agents cannot change it.
+     */
+    switch_account_after_limit: boolean;
+    /**
      * Whether the news of a task's pull request (failed checks, a conflict with its base, review
      * comments from people with write access and GitHub Apps) goes to the task's agent unasked.
      * Off unless turned on. Agents cannot change it.
@@ -2519,6 +2525,24 @@ export type AgentEvent =
      * seconds since 1970, or no longer does (`null`). A message of the user's takes it off too.
      */
     | { type: "continuation"; at: number | null }
+    /**
+     * A usage limit stopped the session's work, and Swarmed carried it on in session `to` on
+     * another account, by name (`null` for the main one), or found none free (`to` is `null`).
+     * The session is left as it is.
+     */
+    | { type: "account_switched"; to: number | null; account: string | null }
+    /**
+     * The session carries on the work of session `from`, which a usage limit stopped, on
+     * `account` (`null` for the main one). What stands before the fork's mark was said there.
+     */
+    | { type: "switched_from"; from: number; account: string | null }
+    /**
+     * A switch of the session's work to another account did not take: session `to` ended its
+     * first turn in an error that was no usage limit, or the switch failed before that (`to` is
+     * `null`). `account` is the one it was to go on on, `main` for the main one, empty where none
+     * was chosen. The session's continuation, if it has one, stands.
+     */
+    | { type: "switch_failed"; to: number | null; account: string }
     /** What the agent expects the user to say next, offered after a turn. */
     | { type: "suggestion"; text: string }
     /** What the session's queue of waiting messages now holds. Never part of the history. */

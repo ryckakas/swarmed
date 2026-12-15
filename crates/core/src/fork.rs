@@ -207,6 +207,7 @@ impl Core {
             agent,
             task,
             side: &[],
+            account: None,
         };
         self.fork_to(&source, &fork, title)
     }
@@ -224,6 +225,7 @@ impl Core {
             agent: None,
             task: task.id,
             side: &[],
+            account: None,
         };
         self.fork_to(&source, &fork, title)
     }
@@ -252,8 +254,12 @@ impl Core {
                     role: source.role.clone(),
                     // A helper's fork is an ordinary session: what it carries is its prompt.
                     interactive: false,
-                    // On its source's account, as it is (`accounts.rs`).
-                    account: AccountChoice::resolved(source.account.clone()),
+                    // On its source's account, as it is (`accounts.rs`), unless it goes on on
+                    // another (`switching.rs`).
+                    account: fork
+                        .account
+                        .clone()
+                        .unwrap_or_else(|| AccountChoice::resolved(source.account.clone())),
                 };
                 // As it is, with what its role took the place of: a supervision the user chose
                 // in the first session still wins over the role's in the fork.
@@ -302,12 +308,14 @@ impl Core {
 }
 
 /// Where a fork goes and what it takes: from which message, on which agent, in which task,
-/// and the side chat it takes after what was said.
+/// the side chat it takes after what was said, and on the same agent the account it runs on
+/// in place of its source's (`switching.rs`).
 pub(crate) struct Fork<'a> {
     pub(crate) from: Option<usize>,
     pub(crate) agent: Option<&'a str>,
     pub(crate) task: i64,
     pub(crate) side: &'a [SideTurn],
+    pub(crate) account: Option<AccountChoice>,
 }
 
 #[cfg(test)]

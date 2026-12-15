@@ -128,9 +128,9 @@ function UsageTabs({ tabs, tab }: { tabs: [UsageTab, string][]; tab: UsageTab })
 
 /**
  * Which levels of the account's usage the notice at the top of the window says, with a scale
- * of where they are on the way to a limit, and whether a session a limit stopped goes on by
- * itself when it resets. With the usage figures, where someone looking for less of them would
- * look.
+ * of where they are on the way to a limit, whether a session a limit stopped goes on by itself
+ * when it resets, and whether it goes on at once on another account. With the usage figures,
+ * where someone looking for less of them would look.
  */
 function UsageWarnings({ settings }: { settings: Settings }) {
     const words = useWords();
@@ -176,6 +176,11 @@ function UsageWarnings({ settings }: { settings: Settings }) {
                         <ContinueAfterLimit settings={settings} />
                     </div>
                 </div>
+                <div className="usage-card-part">
+                    <div className="settings-row">
+                        <SwitchAccountAfterLimit settings={settings} />
+                    </div>
+                </div>
             </div>
         </section>
     );
@@ -203,6 +208,42 @@ function ContinueAfterLimit({ settings }: { settings: Settings }) {
                 label={`Continue a ${session} by itself when the ${words.usage.toLowerCase()} limit that stopped it resets`}
                 checked={settings.continue_after_limit}
                 onChange={(on) => void change(api, { continue_after_limit: on })}
+            />
+        </>
+    );
+}
+
+/**
+ * Whether a session a usage limit stopped goes on at once on another account, with what that
+ * changes: a new session in the sidebar, the first left as it is, and the rest of the work paid
+ * by another subscription.
+ */
+function SwitchAccountAfterLimit({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const session = words.session;
+    const usage = words.usage.toLowerCase();
+    return (
+        <>
+            <div className="usage-said">
+                <p className="settings-label">Switch account after a limit</p>
+                <p className="settings-hint">
+                    A Claude Code {session} a {usage} limit stopped goes on at once on another of
+                    your accounts: the first by name, main among them, that is not known to be at a
+                    limit. What this changes: a new {session} appears in the sidebar beside the
+                    first, is handed the conversation and sent “Continue where you stopped.”; the
+                    first {session} is left as it is; and the rest of the work is paid by the other
+                    account's subscription. With Continue after a limit on too, this comes first;
+                    when no account is free, the {session} says so and waits for the reset. Swarmed
+                    has to be open, and needs a second account, added under Agents. Nothing asks
+                    Claude Code for its {usage}: an account is skipped by what Swarmed last heard of
+                    it.
+                </p>
+            </div>
+            <Switch
+                label={`Go on with another account when a ${usage} limit stops a ${session}`}
+                checked={settings.switch_account_after_limit}
+                onChange={(on) => void change(api, { switch_account_after_limit: on })}
             />
         </>
     );

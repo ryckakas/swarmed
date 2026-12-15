@@ -244,6 +244,12 @@ function machineEntries(words: Words): SettingEntry[] {
             label: "Continue after a limit",
             hint: "go on when the limit resets",
         },
+        {
+            tab: "usage",
+            usageTab: "warnings",
+            label: "Switch account after a limit",
+            hint: "go on on another account, subscription, usage limit",
+        },
         { tab: "usage", usageTab: "cost", label: "Cost", hint: "spent, dollars, API prices" },
         {
             tab: "usage",

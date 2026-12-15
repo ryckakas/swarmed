@@ -447,8 +447,9 @@ fn main() {
                 app.handle().clone(),
                 inboxing,
             )));
-            // Sessions a usage limit stopped go on by themselves when it resets, where the user
-            // asked for that. Only the first Swarmed on the data sends them.
+            // Sessions a usage limit stopped go on on another account at once, or by themselves
+            // when it resets, where the user asked for that. Only the first Swarmed on the data
+            // does either.
             drop(tauri::async_runtime::spawn(follow_resets(resetting)));
             // Schedules send their prompts at their times. Only the first Swarmed on the data
             // sends them.

@@ -9,6 +9,13 @@
 //! told who works with them now along with their next message, so that one given a new parent,
 //! or one that lost a session working for it, does not carry on as before.
 //!
+//! A session a usage limit stopped whose work goes on in a new session on another account
+//! (`switching.rs`) hands its place on to that one ([`Core::parent_handed_on`]): the new
+//! session works for its parent from its start, counted as that parent's agent started it, so
+//! that the agent may close and reopen it as it could the first (`peers.rs`), and the first
+//! works for nobody from then on, so that as many work for the parent as before. A fork the
+//! user makes keeps nobody's place.
+//!
 //! Closing a session leaves the ones that work for it open, unless the user asks to close them
 //! too (#470): [`Core::session_descendants`] lists every session under one, at every depth and
 //! in any task, and closing takes them along, the deepest first, or none of them at all.
@@ -275,6 +282,26 @@ impl Store {
         }))
     }
 
+    /// Has session `to` work for the session `from` works for, counted as started by whoever
+    /// started `from`, and `from` work for nobody: in one transaction, so that the parent's
+    /// count of workers never passes through one more or one fewer.
+    fn session_hand_on_parent(&self, from: i64, to: i64) -> Result<()> {
+        let held = self.conn.unchecked_transaction()?;
+        held.execute(
+            "UPDATE sessions SET \
+             spawned_by = (SELECT spawned_by FROM sessions WHERE id = ?1), \
+             started_by = (SELECT started_by FROM sessions WHERE id = ?1), \
+             spawned = (SELECT spawned FROM sessions WHERE id = ?1) WHERE id = ?2",
+            params![from, to],
+        )?;
+        held.execute(
+            "UPDATE sessions SET spawned_by = NULL WHERE id = ?1",
+            params![from],
+        )?;
+        held.commit()?;
+        Ok(())
+    }
+
     /// Who works with session `id`: the session it works for, and the open ones that work for
     /// it. A parent that was deleted is none.
     pub(crate) fn relations(&self, id: i64) -> Result<Relations> {
@@ -402,6 +429,33 @@ impl Core {
         self.store().session_set_started_by(id, parent)?;
         self.live.publish_apart(AgentEvent::TreeChanged);
         self.session(id)
+    }
+
+    /// Puts session `to`, a new session that carries on the work of `from` on another account
+    /// (`switching.rs`), in `from`'s place under the session `from` works for, and says which
+    /// that is; `None`, with nothing changed, when `from` works for nobody. `to` works for it
+    /// from its start, as a session its agent started does, and its agent learns so as it
+    /// starts; it counts as started by whoever started `from`, so that the parent's agent may
+    /// close and reopen it (`started_for` in `peers.rs`). `from` works for nobody from then on,
+    /// recorded as [`AgentEvent::ParentChanged`] in it and in the parent, as any change is.
+    /// Not checked as a choice of the user's is: the parent had `from` already.
+    pub(crate) fn parent_handed_on(&self, from: &Session, to: i64) -> Result<Option<i64>> {
+        let Some(parent) = from.parent.filter(|parent| *parent != from.id) else {
+            return Ok(None);
+        };
+        self.store().session_hand_on_parent(from.id, to)?;
+        let event = AgentEvent::ParentChanged {
+            child: from.id,
+            parent: None,
+            previous: Some(parent),
+        };
+        // The parent may have been deleted since.
+        let concerned = [from.id, parent].into_iter();
+        for session in concerned.filter(|session| self.session(*session).is_ok()) {
+            self.live.note(&self.store, session, event.clone())?;
+        }
+        self.live.publish_apart(AgentEvent::TreeChanged);
+        Ok(Some(parent))
     }
 
     /// Refuses `parent` for `child` unless it is another open session of the same repository,

@@ -796,6 +796,37 @@ pub enum AgentEvent {
         /// When the message is sent, in seconds since 1970; `None` for no longer.
         at: Option<i64>,
     },
+    /// A usage limit stopped the session's work, and Swarmed carried it on in a new session on
+    /// another account of its agent's, or found none free to (`switching.rs`). Recorded by the
+    /// core in the session the limit stopped, which is left as it is.
+    AccountSwitched {
+        /// The session the work goes on in; `None` where no other account was free.
+        to: Option<i64>,
+        /// The account it goes on on, by name; `None` for the main account, and where none
+        /// was free.
+        account: Option<String>,
+    },
+    /// A switch of the session's work to another account did not take (`switching.rs`): the
+    /// session made for it ended its first turn in an error that was no usage limit, as one on
+    /// an account never signed in does, or the switch failed before that. Recorded by the core
+    /// in the session the limit stopped, whose continuation, if it has one, stands.
+    SwitchFailed {
+        /// The session made to carry the work on; `None` where the switch failed before it
+        /// went on there.
+        to: Option<i64>,
+        /// The account it was to go on on, by name, `main` for the main one; empty where the
+        /// switch failed before one was chosen.
+        account: String,
+    },
+    /// The session carries on the work of another that a usage limit stopped, on another
+    /// account (`switching.rs`): what stands before the fork's mark is a copy of what was said
+    /// there. Recorded by the core before the message that sets it going.
+    SwitchedFrom {
+        /// The session the limit stopped.
+        from: i64,
+        /// The account this session runs on, by name; `None` for the main account.
+        account: Option<String>,
+    },
     /// What the agent expects the user to say next, offered after a turn. It stands until the
     /// conversation moves on.
     Suggestion {

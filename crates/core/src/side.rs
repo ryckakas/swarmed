@@ -315,6 +315,7 @@ impl Core {
             agent: None,
             task: source.task_id,
             side,
+            account: None,
         };
         self.fork_to(&source, &fork, fork::fork_title(&source))
     }

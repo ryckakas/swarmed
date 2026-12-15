@@ -146,6 +146,8 @@ describe("findSettings", () => {
     it("says which part of Storage and activity a setting is in", () => {
         const [found] = findSettings(entries, "continue after", colony);
         expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });
+        const [switched] = findSettings(entries, "another account", colony);
+        expect(switched).toMatchObject({ label: "Switch account after a limit", tab: "usage" });
     });
 
     it("leaves out the dictionary where its tab is not shown", () => {

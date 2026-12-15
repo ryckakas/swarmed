@@ -120,6 +120,13 @@ pub struct Settings {
     /// Whether a Claude Code session that a usage limit stopped goes on by itself when the
     /// limit resets, without being asked to each time: a message is sent to it then.
     pub continue_after_limit: bool,
+    /// Whether a Claude Code session that a usage limit stopped goes on at once in a new
+    /// session on another account of its agent's, one not known to be at a limit
+    /// (`switching.rs`): a fork of it, which is sent a message as a continuation is, the first
+    /// left as it is and the rest of the work paid by another subscription. With
+    /// `continue_after_limit` too, switching comes first. Not reachable through `configure`,
+    /// not even as a proposal: it starts agents by itself, on whichever subscription is free.
+    pub switch_account_after_limit: bool,
     /// Whether the Swarmed that keeps house sends what happens on a task's pull request into
     /// the task's session by itself (`pull_fixes.rs`): failed checks with their logs and
     /// summaries, a conflict with the base, and reviews and comments from people with write
@@ -385,6 +392,7 @@ impl Default for Settings {
             math: MathShown::Standard,
             limit_warnings: LimitWarnings::Frequent,
             continue_after_limit: false,
+            switch_account_after_limit: false,
             fix_pull_requests: false,
             fix_pull_requests_per_hour: FIXES_PER_HOUR,
             status_items: StatusItem::defaults(),
@@ -932,6 +940,7 @@ mod tests {
             math: MathShown::WithSingleDollars,
             limit_warnings: LimitWarnings::Rare,
             continue_after_limit: true,
+            switch_account_after_limit: true,
             fix_pull_requests: true,
             fix_pull_requests_per_hour: 7,
             status_items: vec![StatusItem::Cost],

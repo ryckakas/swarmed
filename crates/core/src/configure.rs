@@ -45,7 +45,9 @@
 //!   Claude Code's `Artifact` tools are on (`claude_artifacts`): they publish to claude.ai, and
 //!   an agent must not widen what it may do. Nor what sends messages by itself, not even as a
 //!   proposal: whether a session a usage limit stopped goes on when it resets
-//!   (`continue_after_limit`, `continuation.rs`), and whether a task's pull request news is
+//!   (`continue_after_limit`, `continuation.rs`), or at once in a new session on another
+//!   account, which another subscription pays for (`switch_account_after_limit`,
+//!   `switching.rs`), and whether a task's pull request news is
 //!   sent to its agent by itself, and how often (`fix_pull_requests`,
 //!   `fix_pull_requests_per_hour`, `pull_fixes.rs`), on text anyone with write access or a
 //!   GitHub App wrote. Nor voice input, whether it is offered or the language it listens for

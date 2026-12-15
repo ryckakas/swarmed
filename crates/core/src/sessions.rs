@@ -41,6 +41,7 @@ use crate::rewind;
 use crate::secrets::SecretEnv;
 use crate::settings::Settings;
 use crate::store::{Store, Task};
+use crate::switching;
 use crate::terminal::Terminals;
 use crate::toolserver::{
     SERVER_NAME, SESSION_ENV, SHOW_HTML_FOR_CLAUDE, SOCKET_ENV, TOOL_SERVER_ARG, VIEW_SPOOL_ENV,
@@ -138,6 +139,9 @@ impl SessionStatus {
             | AgentEvent::RoleChanged { .. }
             | AgentEvent::Applied { .. }
             | AgentEvent::Continuation { .. }
+            | AgentEvent::AccountSwitched { .. }
+            | AgentEvent::SwitchFailed { .. }
+            | AgentEvent::SwitchedFrom { .. }
             | AgentEvent::Suggestion { .. }
             | AgentEvent::Closed
             | AgentEvent::Deleted
@@ -897,9 +901,10 @@ impl Store {
                 params![session_id, agent_session_id],
             )?,
             // Writing starts something new: a mark was about what came before, and it goes on
-            // now, not when a limit resets.
+            // now, here, not when a limit resets or on another account.
             AgentEvent::UserMessage { text, .. } => self.conn.execute(
                 "UPDATE sessions SET mark_colour = NULL, mark_label = '', continue_at = NULL, \
+                 switch_until = NULL, \
                  title = CASE WHEN title = '' THEN ?2 ELSE title END WHERE id = ?1",
                 params![session_id, title_from(text)],
             )?,
@@ -3690,11 +3695,19 @@ fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
     // even if storing it failed.
     live.note(store, id, event).ok();
     if let Some(reset) = refused {
+        // The continuation first: a switch made the moment it is marked drops it, so that the
+        // work is never done twice (`switching.rs`).
         continuation::after_refusal(store, live, &shared.paths, id, reset);
+        switching::after_refusal(store, &shared.paths, id, reset);
     }
     if settled {
         show_views(store, live, id, &shared.spool);
         notice_moved(shared, id);
+    }
+    if turn_over || gone {
+        // The first turn of a session a switch made decides whether its source still goes on
+        // at its reset (`switching.rs`).
+        switching::after_turn(store, live, id, finished);
     }
     if turn_over {
         end_turn(shared, id, finished);

@@ -13,9 +13,9 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts, Goes, Older,
-    OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent, SessionOptions,
-    SessionSettings, SettingsReach, Task, nested_sessions,
+    Attached, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts, Goes,
+    MAIN_ACCOUNT, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent,
+    SessionOptions, SessionSettings, SettingsReach, Task, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -1670,6 +1670,13 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
             parent,
             previous,
         } => Some(regrouped(*child, *parent, *previous)),
+        AgentEvent::AccountSwitched { to, account } => Some(switched(*to, account.as_deref())),
+        AgentEvent::SwitchFailed { to, account } => Some(switch_failed(*to, account)),
+        AgentEvent::SwitchedFrom { from, account } => Some(format!(
+            "switched from session {from}, which a usage limit stopped: its work goes on here, on \
+             account {}",
+            account.as_deref().unwrap_or(MAIN_ACCOUNT)
+        )),
         AgentEvent::RoleChanged { role, previous } => {
             let now = role.as_deref().unwrap_or("none");
             let before = previous
@@ -1693,6 +1700,34 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// The line of a session a usage limit stopped, whose work went on in session `to` on
+/// `account`, `None` for the main one; or for which no other account was free, with no `to`.
+fn switched(to: Option<i64>, account: Option<&str>) -> String {
+    to.map_or_else(
+        || "switched: no other account was free to go on on".to_string(),
+        |to| {
+            let account = account.unwrap_or(MAIN_ACCOUNT);
+            format!("switched: the work went on in session {to}, on account {account}")
+        },
+    )
+}
+
+/// The line of a switch to account `account`, empty for none chosen, that did not take: in
+/// session `to`, whose first turn ended in an error, or before one was made.
+fn switch_failed(to: Option<i64>, account: &str) -> String {
+    let on = if account.is_empty() {
+        String::new()
+    } else {
+        format!(" to account {account}")
+    };
+    to.map_or_else(
+        || format!("switched: the switch{on} failed"),
+        |to| {
+            format!("switched: the switch{on} did not take, its first turn in session {to} failed")
+        },
+    )
 }
 
 /// The line of a change of whom session `child` works for, the same in its history and in
@@ -2323,6 +2358,55 @@ mod tests {
                 "taken in from claude's conversation 8b4d as a copy of the one in /code/shop, which \
                  stays as it was, its uncommitted changes left out: what stands above was said \
                  outside Swarmed"
+            )
+        );
+    }
+
+    #[test]
+    fn a_switch_to_another_account_is_said_on_both_sides() {
+        let went = AgentEvent::AccountSwitched {
+            to: Some(42),
+            account: Some("work".to_string()),
+        };
+        assert_eq!(
+            describe(&went).as_deref(),
+            Some("switched: the work went on in session 42, on account work")
+        );
+        let none = AgentEvent::AccountSwitched {
+            to: None,
+            account: None,
+        };
+        assert_eq!(
+            describe(&none).as_deref(),
+            Some("switched: no other account was free to go on on")
+        );
+        let failed = AgentEvent::SwitchFailed {
+            to: Some(43),
+            account: "side".to_string(),
+        };
+        assert_eq!(
+            describe(&failed).as_deref(),
+            Some(
+                "switched: the switch to account side did not take, its first turn in session 43 failed"
+            )
+        );
+        let unchosen = AgentEvent::SwitchFailed {
+            to: None,
+            account: String::new(),
+        };
+        assert_eq!(
+            describe(&unchosen).as_deref(),
+            Some("switched: the switch failed")
+        );
+        let came = AgentEvent::SwitchedFrom {
+            from: 7,
+            account: None,
+        };
+        assert_eq!(
+            describe(&came).as_deref(),
+            Some(
+                "switched from session 7, which a usage limit stopped: its work goes on here, on \
+                 account main"
             )
         );
     }
