@@ -10,6 +10,12 @@
 //! Claude Code reads by itself and other agents are offered. And a repository can keep skills
 //! beside its code, in `.claude/skills` or `.agents/skills`: those go with the task, so a
 //! session is offered the ones of its own worktree that its agent would not read by itself.
+//!
+//! Claude Code's skills and plugins are read from the files of an account (`accounts.rs`,
+//! `ClaudeDirs`): for a session on Claude Code, its own account's, so that a skill in an
+//! account directory's `skills` is that account's sessions' alone. Sessions of other agents,
+//! and the lists no session asks for ([`Core::skills`], [`Core::skills_offered`]), read the
+//! main account's, the user's own sign-in.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -23,7 +29,7 @@ use crate::error::{Error, Result};
 use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
 use crate::own_config::{own_config, own_configs};
-use crate::paths::{self, Paths};
+use crate::paths::{self, ClaudeDirs, Paths};
 
 /// The file a skill is written in, inside its folder.
 const SKILL_FILE: &str = "SKILL.md";
@@ -169,17 +175,16 @@ pub(crate) fn reads_by_default(agent: &str, origin: &str) -> bool {
 }
 
 impl Paths {
-    /// Where each agent keeps its skills, by whose they are: Claude Code's, then each of
-    /// those whose own files Swarmed reads (`own_config.rs`). The folder several agents read
-    /// goes last, by `agents`.
-    fn skill_folders(&self) -> Vec<(&'static str, PathBuf)> {
-        let home = self.claude_config.parent().unwrap_or_else(|| Path::new(""));
-        let mut folders = vec![(CLAUDE, home.join(".claude").join("skills"))];
+    /// Where each agent keeps its skills, by whose they are: Claude Code's, in its files in
+    /// `claude`, then each of those whose own files Swarmed reads (`own_config.rs`). The
+    /// folder several agents read, in the user's home, goes last, by `agents`.
+    fn skill_folders(&self, claude: &ClaudeDirs) -> Vec<(&'static str, PathBuf)> {
+        let mut folders = vec![(CLAUDE, claude.home.join("skills"))];
         for config in own_configs() {
             let own = config.skill_folders(self).into_iter();
             folders.extend(own.map(|folder| (config.id(), folder)));
         }
-        folders.push((AGENTS, home.join(".agents").join("skills")));
+        folders.push((AGENTS, self.user_home().join(".agents").join("skills")));
         folders
     }
 
@@ -225,16 +230,16 @@ impl Paths {
     }
 
     /// Every skill Swarmed knows of wherever a session runs: its own first, then each agent's
-    /// by name, then the ones Claude Code's plugins bring; and, where a session works in
-    /// `worktree`, the ones kept in the repository checked out there at the end.
-    fn skills_with(&self, worktree: Option<&Path>) -> Vec<Skill> {
+    /// by name, then the ones Claude Code's plugins bring, Claude Code's read from its files
+    /// in `claude`; and, where a session works in `worktree`, the ones kept in the repository
+    /// checked out there at the end.
+    fn skills_with(&self, worktree: Option<&Path>, claude: &ClaudeDirs) -> Vec<Skill> {
         let sharing = self.sharing();
         let mut skills = skills_in(&self.own_skills_folder(), OWN);
-        for (origin, folder) in self.skill_folders() {
+        for (origin, folder) in self.skill_folders(claude) {
             skills.extend(skills_in(&folder, origin));
         }
-        let home = self.claude_config.parent();
-        skills.extend(home.map_or_else(Vec::new, |home| plugin_skills(&home.join(".claude"))));
+        skills.extend(plugin_skills(&claude.home));
         skills.extend(worktree.map_or_else(Vec::new, repo_skills));
         for skill in &mut skills {
             skill.shared = !sharing.hidden.contains(&key(&skill.origin, &skill.name));
@@ -243,10 +248,15 @@ impl Paths {
     }
 
     /// The skills offered to a session on `agent` that works in `worktree`, if it is known
-    /// where it works: the shared ones its agent does not have by itself, each name once,
-    /// Swarmed's own before the others'.
-    fn skills_offered(&self, agent: &str, worktree: Option<&Path>) -> Vec<Skill> {
-        let all = self.skills_with(worktree);
+    /// where it works, with Claude Code's files in `claude`: the shared ones its agent does
+    /// not have by itself, each name once, Swarmed's own before the others'.
+    fn skills_offered(
+        &self,
+        agent: &str,
+        worktree: Option<&Path>,
+        claude: &ClaudeDirs,
+    ) -> Vec<Skill> {
+        let all = self.skills_with(worktree, claude);
         let native = |skill: &Skill| reads_itself(agent, &skill.origin);
         let has: BTreeSet<&str> = all
             .iter()
@@ -265,13 +275,19 @@ impl Paths {
     /// The skills a message to `agent` can call as `/name` with Swarmed handing over what
     /// the skill says. Claude Code answers to its own skills by itself, so for it these are
     /// the ones it is offered; no other agent takes a skill by name, so for them they are
-    /// their own and the offered ones alike, their own first.
-    pub(crate) fn skills_by_name(&self, agent: &str, worktree: Option<&Path>) -> Vec<Skill> {
-        let offered = self.skills_offered(agent, worktree);
+    /// their own and the offered ones alike, their own first. Claude Code's files are those in
+    /// `claude`.
+    pub(crate) fn skills_by_name(
+        &self,
+        agent: &str,
+        worktree: Option<&Path>,
+        claude: &ClaudeDirs,
+    ) -> Vec<Skill> {
+        let offered = self.skills_offered(agent, worktree, claude);
         if agent == CLAUDE {
             return offered;
         }
-        let own = self.skills_with(worktree);
+        let own = self.skills_with(worktree, claude);
         let own = own
             .into_iter()
             .filter(|skill| reads_itself(agent, &skill.origin));
@@ -284,18 +300,19 @@ impl Paths {
     /// What the skill `/name` calls says it is for, only when that is certain: one skill can
     /// answer to the name, or all that can say the same. A name that is also one of Claude
     /// Code's own commands is never certain, nor one no skill has. Names are matched whole, so
-    /// a plugin's `plugin:name` is never taken for another skill called `name`.
+    /// a plugin's `plugin:name` is never taken for another skill called `name`. Claude Code's
+    /// files are those in `claude`.
     pub(crate) fn skill_description(
         &self,
-        agent: Option<&str>,
-        worktree: Option<&Path>,
+        (agent, worktree): (Option<&str>, Option<&Path>),
         name: &str,
+        claude: &ClaudeDirs,
     ) -> Option<String> {
         let claude_may_answer = agent.is_none_or(|agent| agent == CLAUDE);
         if claude_may_answer && commands::is_claude_command(name) {
             return None;
         }
-        let answering = self.answering(agent, worktree, name);
+        let answering = self.answering((agent, worktree), name, claude);
         let said: Vec<&str> = answering
             .iter()
             .map(|skill| skill.description.trim())
@@ -306,15 +323,20 @@ impl Paths {
     }
 
     /// The skills that may answer to `/name` on `agent` in `worktree`, or on any agent when
-    /// which is not known yet.
-    fn answering(&self, agent: Option<&str>, worktree: Option<&Path>, name: &str) -> Vec<Skill> {
+    /// which is not known yet, with Claude Code's files in `claude`.
+    fn answering(
+        &self,
+        (agent, worktree): (Option<&str>, Option<&Path>),
+        name: &str,
+        claude: &ClaudeDirs,
+    ) -> Vec<Skill> {
         let named = || {
-            let all = self.skills_with(worktree);
+            let all = self.skills_with(worktree, claude);
             all.into_iter().filter(|skill| skill.name == name)
         };
         // The one Swarmed hands over in place of the message (`skill_called`): the first.
         let handed = |agent: &str| {
-            let callable = self.skills_by_name(agent, worktree);
+            let callable = self.skills_by_name(agent, worktree, claude);
             let found = callable.into_iter().find(|skill| skill.name == name);
             found.into_iter().collect::<Vec<_>>()
         };
@@ -337,13 +359,19 @@ impl Paths {
     /// whatever follows: what the skill says, then the rest of the message. `None` for any
     /// other message, which goes as it is. The message is recorded as it was typed. This is on
     /// `Paths`, not `Core`, so that a queued message, sent from a task without the core, gets
-    /// the same.
-    pub(crate) fn skill_called(&self, agent: &str, worktree: &Path, text: &str) -> Option<String> {
+    /// the same. Claude Code's files are those in `claude`, the session's account's.
+    pub(crate) fn skill_called(
+        &self,
+        agent: &str,
+        worktree: &Path,
+        text: &str,
+        claude: &ClaudeDirs,
+    ) -> Option<String> {
         let called = text.strip_prefix('/')?;
         let (name, rest) = called
             .split_once(char::is_whitespace)
             .unwrap_or((called, ""));
-        let skills = self.skills_by_name(agent, Some(worktree));
+        let skills = self.skills_by_name(agent, Some(worktree), claude);
         let skill = skills.iter().find(|skill| skill.name == name)?;
         let said = std::fs::read_to_string(skill.folder.join(SKILL_FILE)).ok()?;
         let asked = match rest.trim() {
@@ -361,9 +389,10 @@ impl Paths {
 
 impl Core {
     /// Every skill Swarmed knows of wherever a session runs: its own first, then each
-    /// agent's by name, then the ones Claude Code's plugins bring.
+    /// agent's by name, then the ones Claude Code's plugins bring. Claude Code's are the main
+    /// account's: no session asks.
     pub fn skills(&self) -> Vec<Skill> {
-        self.paths.skills_with(None)
+        self.paths.skills_with(None, &self.paths.main_claude())
     }
 
     fn own_skills_folder(&self) -> PathBuf {
@@ -439,21 +468,31 @@ impl Core {
 
     /// The skills offered to a session on `agent` that works in `worktree`, if it is known
     /// where it works: the shared ones its agent does not have by itself, each name once,
-    /// Swarmed's own before the others'.
+    /// Swarmed's own before the others'. Claude Code's are the main account's: no session
+    /// asks.
     pub fn skills_offered(&self, agent: &str, worktree: Option<&Path>) -> Vec<Skill> {
-        self.paths.skills_offered(agent, worktree)
+        let claude = self.paths.main_claude();
+        self.paths.skills_offered(agent, worktree, &claude)
     }
 
     /// How many skills a session on `agent` in `worktree` has: its agent's own and the ones it
-    /// is offered. For agents that do not count theirs; Claude Code reports its own number.
-    pub(crate) fn skills_had(&self, agent: &str, worktree: &Path) -> usize {
-        self.paths.skills_by_name(agent, Some(worktree)).len()
+    /// is offered, with Claude Code's files in `claude`, the session's account's. For agents
+    /// that do not count theirs; Claude Code reports its own number.
+    pub(crate) fn skills_had(&self, agent: &str, worktree: &Path, claude: &ClaudeDirs) -> usize {
+        self.paths
+            .skills_by_name(agent, Some(worktree), claude)
+            .len()
     }
 
-    /// What a session on `agent` is told about the skills it is offered, or `None` if there
-    /// are none.
-    pub(crate) fn skills_guidance(&self, agent: &str, worktree: &Path) -> Option<String> {
-        let offered = self.skills_offered(agent, Some(worktree));
+    /// What a session on `agent` is told about the skills it is offered, with Claude Code's
+    /// files in `claude`, the session's account's, or `None` if there are none.
+    pub(crate) fn skills_guidance(
+        &self,
+        agent: &str,
+        worktree: &Path,
+        claude: &ClaudeDirs,
+    ) -> Option<String> {
+        let offered = self.paths.skills_offered(agent, Some(worktree), claude);
         if offered.is_empty() {
             return None;
         }
@@ -462,15 +501,19 @@ impl Core {
         Some(format!("{SKILLS_HEADING}\n{}", list.join("\n")))
     }
 
-    /// A skill as it is handed to the agent of session `from` that asked for it: what it says,
-    /// and where its other files are.
+    /// A skill as it is handed to the agent of `session`, which works in `worktree` and asked
+    /// for it: what it says, and where its other files are. Claude Code's are read from its
+    /// files of the session's account.
     pub(crate) fn skill_for_session(
         &self,
-        agent: &str,
+        session: &crate::Session,
         worktree: &Path,
         name: &str,
     ) -> Result<String> {
-        let offered = self.skills_offered(agent, Some(worktree));
+        let claude = self.claude_dirs_of(session);
+        let offered = self
+            .paths
+            .skills_offered(&session.agent, Some(worktree), &claude);
         let skill = offered.iter().find(|skill| skill.name == name);
         let skill = skill.ok_or_else(|| no_skill(name))?;
         let text = std::fs::read_to_string(skill.folder.join(SKILL_FILE))?;

@@ -15,10 +15,10 @@
 //! Where it goes is kept in the columns a watch's row has too ([`columns_of`], [`target_of`]):
 //! a session, a task or a repository by id, and a new session's setup in `start`. A new task
 //! with more than its first session's setup (its issue, pull request, branch, environment,
-//! files, mentions or pasted images: [`TaskSetup`]) is kept whole instead, in `new_task`, with
-//! `start` NULL: an older Swarmed then reads the row as one it cannot, passes it over and never
-//! starts the task without what it was set up with. A plain one is written as before, for an
-//! older Swarmed to run.
+//! account, files, mentions or pasted images: [`TaskSetup`]) is kept whole instead, in
+//! `new_task`, with `start` NULL: an older Swarmed then reads the row as one it cannot, passes
+//! it over and never starts the task without what it was set up with. A plain one is written
+//! as before, for an older Swarmed to run.
 //!
 //! `new_task` is read strictly ([`whole_read`]): a key this Swarmed does not know, at any
 //! depth, makes the row one it cannot read. A later part of a new task's setup is added as a
@@ -646,6 +646,7 @@ mod tests {
                 branch_made: true,
                 issue: None,
                 fetched_head: None,
+                account: None,
             })
             .expect("inserts");
         let options = crate::SessionOptions::default();

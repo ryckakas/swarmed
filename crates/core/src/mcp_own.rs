@@ -285,7 +285,8 @@ impl Core {
     /// Claude Code's own servers: those in its configuration, with what Swarmed can read of
     /// them, and those it only reported, such as connectors of the user's Claude account.
     /// While the built-in repolore is turned on (`builtin_on`), a `repolore` it only reported
-    /// is that one, which is shown with the built-ins.
+    /// is that one, which is shown with the built-ins. Its configuration is the main
+    /// account's (`accounts.rs`): no session asks for this list.
     fn claude_views(
         &self,
         status: &BTreeMap<String, String>,

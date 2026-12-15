@@ -80,6 +80,7 @@ mod tests {
                 branch_made: true,
                 issue: None,
                 fetched_head: None,
+                account: None,
             })
             .expect("inserts");
         let options = SessionOptions::default();

@@ -472,6 +472,7 @@ pub(crate) mod tests {
             interactive: false,
             active_at: 0,
             status_since: None,
+            account: None,
         }
     }
 

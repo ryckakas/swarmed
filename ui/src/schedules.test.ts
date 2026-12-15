@@ -585,6 +585,10 @@ describe("Send later in New task", () => {
         expect(keptWhole(task({ issue: 7 }))).toBe(true);
         expect(keptWhole(task({ images: ["pasted-1.png"] }))).toBe(true);
         expect(keptWhole(task({ name: "feature-vat", branch: "feature/vat" }))).toBe(true);
+        // An account chosen is kept; the default, written or left out, is not.
+        expect(keptWhole(task({ account: { named: "work" } }))).toBe(true);
+        expect(keptWhole(task({ account: "main" }))).toBe(true);
+        expect(keptWhole(task({ account: "default" }))).toBe(false);
     });
 
     it("keeps a new task's setup through the editor, its images by name", () => {
@@ -617,6 +621,14 @@ describe("Send later in New task", () => {
             "Environment",
             "Repository's own setup",
         ]);
+        // The account only where one is chosen.
+        const onWork = task({ account: { named: "work" } });
+        expect(taskSetupLines(onWork, words)[1]).toEqual(["Account", "work"]);
+        expect(taskSetupLines(task({ account: "main" }), words)[1]).toEqual([
+            "Account",
+            "Main account",
+        ]);
+        expect(taskSetupLines(task({ account: "default" }), words)).toHaveLength(1);
     });
 
     it("shows the repository, each agent, the mode the role holds and the role", () => {

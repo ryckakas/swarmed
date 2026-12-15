@@ -12,7 +12,8 @@
 //!
 //! - **How it runs.** Claude Code starts in its session's terminal for Claude Code
 //!   (`terminal.rs`, where `/vim` and the like open), in the task's worktree, on the user's own
-//!   sign-in, with what a headless start of the session would get (`Core::spec_for`): its MCP
+//!   sign-in or its session's account's (`accounts.rs`), with what a headless start of the
+//!   session would get (`Core::spec_for`): its MCP
 //!   servers in a file only the user can read, Swarmed's guidance with a paragraph of its own,
 //!   the supervision as its permission mode, the model and effort. Its prompt is its first
 //!   message. Only a process that stays starts one ([`Core::set_stays`]), since the helper ends
@@ -361,9 +362,8 @@ impl Core {
             .envs(launch.env);
         let at = (worktree.as_path(), size(FIRST_SIZE.0, FIRST_SIZE.1));
         let held: Held = launch.held;
-        let started = self
-            .claude_terminals
-            .start(id, at, (as_the_users(command), held));
+        let command = as_the_users(command, spec.auth.config_dir());
+        let started = self.claude_terminals.start(id, at, (command, held));
         let (run, ended) = match started {
             Ok(started) => started,
             Err(error) => {

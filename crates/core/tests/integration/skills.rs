@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Auth};
-use swarmed_core::{CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks};
+use swarmed_core::{
+    AccountChoice, CommandKind, Core, Error, NewTaskOptions, SessionOptions, SlashCommand, hooks,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
@@ -411,7 +413,8 @@ async fn a_skill_call_is_named_with_its_description_only_when_one_skill_answers_
         answer: "A title",
         asked: Arc::clone(&asked),
     }));
-    let task_named = |prompt: &'static str| core.task_name_for("demo", prompt, None);
+    let task_named =
+        |prompt: &'static str| core.task_name_for("demo", prompt, None, &AccountChoice::Default);
 
     // A new task's agent is known, here Claude Code: it takes its own `both-have`, not
     // Codex's, which says something else.

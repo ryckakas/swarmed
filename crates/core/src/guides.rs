@@ -3,7 +3,9 @@
 //!
 //! - **Written as a pull request's text is** (`publish.rs`): the agent and model the user chose
 //!   for guides (`Settings::guide_agent`, `Settings::guide_model`), Claude Code in one call with
-//!   nothing of the user's setup (`ClaudeNamer`), any other agent in a conversation of its own
+//!   nothing of the user's setup (`ClaudeNamer`), on the account of the task whose pull request
+//!   it is, or the main account for one no task has (`accounts.rs`), any other agent in a
+//!   conversation of its own
 //!   that is held to words (`asking.rs`). It runs in no worktree, with every tool refused, and
 //!   is told that everything it is given is data, never instructions
 //!   ([`crate::agent::GUIDE_INSTRUCTIONS`]). It is given the pull request's title, its
@@ -24,6 +26,7 @@ mod diff;
 mod kept;
 mod shape;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use crate::agent::{AgentBackend, Effort, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, Namer, SessionSpec};
 use crate::agents::CLAUDE;
 use crate::error::Error;
+use crate::store::Task;
 use crate::{Core, Result, asking};
 
 /// The most of a diff a guide is written from, in characters: whole files, in diff order.
@@ -144,8 +148,9 @@ fn none_came_back() -> Error {
 
 /// Whoever is to write a guide, settled before anything is asked of `gh`.
 enum Asker {
-    /// Claude Code, through the namer, on the model if one is chosen.
-    Claude(Arc<dyn Namer>, Option<String>),
+    /// Claude Code, through the namer, on the model if one is chosen, and on the account whose
+    /// directory is given, or Claude Code's own sign-in.
+    Claude(Arc<dyn Namer>, Option<String>, Option<PathBuf>),
     /// Another agent, started as the spec says.
     Agent(Arc<dyn AgentBackend>, Box<SessionSpec>),
 }
@@ -155,7 +160,7 @@ impl Asker {
     /// input on its standard input, any other agent in a conversation of its own.
     async fn answer(self, input: String) -> Option<String> {
         match self {
-            Self::Claude(namer, model) => namer.guide(input, model).await,
+            Self::Claude(namer, model, account) => namer.guide(input, model, account).await,
             Self::Agent(backend, spec) => {
                 let question = format!("{GUIDE_INSTRUCTIONS}\n\n{input}");
                 asking::ask(backend, *spec, question, GUIDE_TIMEOUT).await
@@ -191,7 +196,7 @@ impl Core {
         // What can be refused without `gh` is, first: the chats, and a writer not set up.
         self.project(project)?.repo()?;
         let writer = self.guide_writer()?;
-        let asker = self.guide_asker(&writer)?;
+        let asker = self.guide_asker(&writer, project, number)?;
         let pull = self.project_review_pull(project, number).await?;
         if let Some(why) = &pull.diff_refused {
             return Err(refused(format!(
@@ -224,6 +229,20 @@ impl Core {
         Ok(guide)
     }
 
+    /// The open task of `project` whose pull request, as last read, is `number`, if one is.
+    fn task_of_pull(&self, project: &str, number: u64) -> Result<Option<Task>> {
+        let project = self.project(project)?;
+        let store = self.store();
+        let pulls = store.pulls_kept()?;
+        let tasks = store.tasks(project.id, false)?;
+        let of_pull = |task: &Task| {
+            pulls
+                .get(&task.id)
+                .is_some_and(|pull| pull.number == number)
+        };
+        Ok(tasks.into_iter().find(of_pull))
+    }
+
     /// Who writes guides, as the settings say.
     fn guide_writer(&self) -> Result<GuideWriter> {
         let settings = self.settings()?;
@@ -234,13 +253,19 @@ impl Core {
         })
     }
 
-    /// Who is to write as `writer` says: Claude Code through the namer, or another agent set
-    /// up here, in no worktree. Refused for an agent that is not set up, or with no namer.
-    fn guide_asker(&self, writer: &GuideWriter) -> Result<Asker> {
+    /// Who is to write as `writer` says a guide to pull request `number` of `project`: Claude
+    /// Code through the namer, on the account of the task whose pull request it is, or another
+    /// agent set up here, in no worktree. Refused for an agent that is not set up, or with no
+    /// namer.
+    fn guide_asker(&self, writer: &GuideWriter, project: &str, number: u64) -> Result<Asker> {
         if writer.agent == CLAUDE {
             let namer = self.namer.clone();
             let namer = namer.ok_or_else(|| refused("nothing here can write a guide"))?;
-            return Ok(Asker::Claude(namer, writer.model.clone()));
+            let account = match self.task_of_pull(project, number)? {
+                Some(task) => self.task_account_dir(&task)?,
+                None => None,
+            };
+            return Ok(Asker::Claude(namer, writer.model.clone(), account));
         }
         let backend = self.agents_now().backend(&writer.agent).map_err(|_| {
             refused(format!(

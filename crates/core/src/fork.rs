@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Supervision};
 use crate::agent_setup::plans_first;
 use crate::rewind;
@@ -189,7 +190,9 @@ impl Core {
     /// With `agent`, the new session runs on that agent instead: a clone of the conversation
     /// for another agent to carry on. It gets what was said, as text, and not what the first
     /// agent did or read to say it. Model, effort and fast mode are that agent's own to start
-    /// with, since they mean something else on every agent.
+    /// with, since they mean something else on every agent. On the same agent it runs on the
+    /// first session's account; on another, on the one a new session there gets by default
+    /// (`accounts.rs`).
     pub fn session_fork(
         &self,
         id: i64,
@@ -249,6 +252,8 @@ impl Core {
                     role: source.role.clone(),
                     // A helper's fork is an ordinary session: what it carries is its prompt.
                     interactive: false,
+                    // On its source's account, as it is (`accounts.rs`).
+                    account: AccountChoice::resolved(source.account.clone()),
                 };
                 // As it is, with what its role took the place of: a supervision the user chose
                 // in the first session still wins over the role's in the fork.
@@ -272,6 +277,8 @@ impl Core {
                     fast: false,
                     role: source.role.clone(),
                     interactive: false,
+                    // As a new session on that agent gets it (`accounts.rs`).
+                    account: AccountChoice::Default,
                 };
                 self.session_insert(fork.task, &options)?
             }

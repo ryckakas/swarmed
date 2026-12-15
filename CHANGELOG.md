@@ -15,6 +15,18 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Several Claude Code accounts, chosen per repository and task.** Keep a work subscription
+  apart from a personal one: add an account in Settings → Agents, under Claude Code, with a
+  directory of its own, and sign it in once with the command shown there
+  (`CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`). A repository can have a default
+  account, the new-task window picks one beside the environment, and a session keeps its task's.
+  Its settings, plugins, skills and MCP servers are those of that account, and the usage coins,
+  the limit notice and going on after a limit follow each account on its own. From the command
+  line, `swarmed account` lists, adds and removes accounts and sets a repository's default, and
+  `--account` chooses one on `task new`, `session run` and `limits`.
+
 ### Fixed
 
 - **Answering the agent goes to the latest message.** Approve plan, Keep planning, Allow, Deny,

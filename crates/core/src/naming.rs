@@ -5,7 +5,8 @@
 //! whoever titles sessions, and one answer serves as both.
 //!
 //! Whoever names is the agent the task or session runs on, with its own login: Claude Code in
-//! one short call with nothing of the user's setup (`ClaudeNamer`), any other agent in a
+//! one short call with nothing of the user's setup (`ClaudeNamer`), on the session's account,
+//! or for a new task on the account it is to be made on (`accounts.rs`), any other agent in a
 //! conversation of its own that is held to words (`asking.rs`), which that agent may keep in
 //! its own history. The model is the one the user chose for that agent's naming
 //! (`Settings::naming_models`), or else the agent's default, as a session that leaves the
@@ -13,16 +14,18 @@
 //! with, not a `model` from its own settings, which the call leaves out with the rest of the
 //! user's setup. No answer, for whatever reason, leaves the name to the prompt.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
 
 use crate::Core;
+use crate::accounts::AccountChoice;
 use crate::agent::{Effort, NAMING_INSTRUCTIONS, Naming, SessionSpec};
 use crate::agents::CLAUDE;
 use crate::asking;
 use crate::error::Result;
+use crate::paths::ClaudeDirs;
 use crate::sessions::title_of;
 
 /// How long a task waits to be named. Past that, whoever asked falls back on the prompt. An
@@ -122,33 +125,42 @@ async fn within(limit: Duration, naming: Naming) -> Option<String> {
 impl Core {
     /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
     /// where those are known: the message itself, or for a message that calls a skill or
-    /// command, the request that stands for.
+    /// command, the request that stands for, read with Claude Code's files in `claude`.
     pub(crate) fn naming_prompt(
         &self,
         message: &str,
-        agent: Option<&str>,
-        worktree: Option<&Path>,
+        (agent, worktree): (Option<&str>, Option<&Path>),
+        claude: &ClaudeDirs,
     ) -> String {
         let Some((name, rest)) = command_called(message) else {
             return message.to_string();
         };
-        let description = self.paths.skill_description(agent, worktree, name);
+        let description = self
+            .paths
+            .skill_description((agent, worktree), name, claude);
         naming_request(name, rest, description.as_deref())
     }
 
     /// `agent`'s answer to naming `asked` within `limit`, on the model chosen for its naming
-    /// or else its default. `None` if the user has naming switched off or nothing here names.
+    /// or else its default, and for Claude Code on the account whose directory is `account`
+    /// (`accounts.rs`). `None` if the user has naming switched off or nothing here names.
     /// It borrows nothing, so that it can be awaited after the caller has gone on.
     ///
     /// The limit is kept here and not by the caller: an agent asked through `asking::ask` is
     /// ended for certain only by that, and one whose answer is merely no longer waited for
     /// would stay.
-    pub(crate) fn naming(&self, agent: &str, asked: String, limit: Duration) -> Option<Naming> {
+    pub(crate) fn naming(
+        &self,
+        agent: &str,
+        asked: String,
+        limit: Duration,
+        account: Option<PathBuf>,
+    ) -> Option<Naming> {
         let settings = self.settings().ok()?;
         let namer = self.namer.clone().filter(|_| settings.auto_title)?;
         let model = settings.naming_models.get(agent).cloned();
         if agent == CLAUDE {
-            let naming = namer.name(asked, model);
+            let naming = namer.name(asked, model, account);
             return Some(Box::pin(within(limit, naming)));
         }
         let backend = self.agents_now().backend(agent).ok()?;
@@ -164,14 +176,17 @@ impl Core {
     }
 
     /// A name for a task in `project` that starts with `prompt` on `agent` (`None` is Claude
-    /// Code), and the title its first session gets. `None` if the user has naming switched
-    /// off, nothing here can name, or no usable answer came in time: the caller then names the
-    /// task itself.
+    /// Code), and the title its first session gets. Claude Code names it on the account
+    /// `account` comes to for the task (`accounts.rs`): the one it is to be made on. `None` if
+    /// the user has naming switched off, nothing here can name, or no usable answer came in
+    /// time: the caller then names the task itself. A named account that is not there is
+    /// refused.
     pub async fn task_name_for(
         &self,
         project: &str,
         prompt: &str,
         agent: Option<&str>,
+        account: &AccountChoice,
     ) -> Result<Option<TaskNaming>> {
         // A removed task's name too: its branch may still be there.
         let taken: Vec<String> = self
@@ -182,10 +197,16 @@ impl Core {
         let agent = agent.unwrap_or(CLAUDE);
         // No task yet, so no worktree: the repository's own skills are the same. A chat has
         // neither.
-        let repo = self.project(project).ok();
-        let repo = repo.as_ref().and_then(|project| project.repo().ok());
-        let asked = self.naming_prompt(prompt, Some(agent), repo);
-        let Some(naming) = self.naming(agent, asked, TASK_TIMEOUT) else {
+        let project = self.project(project).ok();
+        let repo = project.as_ref().and_then(|project| project.repo().ok());
+        // A chat has no account but the main one.
+        let repository = project.as_ref().filter(|project| !project.chats);
+        let account = repository.map(|project| self.claude_account_for_task(project, account));
+        let account = account.transpose()?.flatten();
+        let claude = self.paths.claude_dirs(account.as_ref());
+        let asked = self.naming_prompt(prompt, (Some(agent), repo), &claude);
+        let dir = account.map(|account| account.dir);
+        let Some(naming) = self.naming(agent, asked, TASK_TIMEOUT, dir) else {
             return Ok(None);
         };
         let title = naming.await;

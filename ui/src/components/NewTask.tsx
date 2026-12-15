@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { accountSent } from "../accounts";
 import { api } from "../api";
 import type {
+    AccountChoice,
     AgentInfo,
     BranchChoices,
     Effort,
@@ -54,6 +56,7 @@ import { taskNameForPrompt, taskNameFrom, uniqueTaskName } from "../tree";
 import { useWords } from "../useWords";
 import type { Words } from "../wording";
 import { capitalized, wordsFor } from "../wording";
+import { AccountPicker, type Accounts, useAccounts } from "./AccountPicker";
 import { AgentNotice } from "./AgentNotice";
 import { Autocomplete } from "./Autocomplete";
 import { ComposerBox, type ComposerHandle } from "./ComposerBox";
@@ -146,6 +149,11 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const [picked, setPicked] = useState<Record<string, string>>({});
     // Nothing is ever picked for the chats, which have no environments.
     const environment = picked[home];
+    // The account, picked the same way: by repository, none for the chats, which have no
+    // default and run on the main account.
+    const accounts = useAccounts(repository?.name);
+    const [pickedAccount, setPickedAccount] = useState<Record<string, string>>({});
+    const account = accountSent(accounts.list ?? [], agentId, pickedAccount[home]);
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
@@ -165,6 +173,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
         pull,
         from,
         environment: environmentChoice(environments.names, environment),
+        account,
         first: { ...setupFor(agentId, model, supervision, effort, fast), role },
         variants,
         how: { supervision, effort, role },
@@ -179,7 +188,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
             // A task on a new branch is named for what it is about; one on an existing branch,
             // or a pull request's, keeps that branch's name.
             const asked = mentionsAsWords(prompt.trim());
-            const naming = modelNames(from, pull) ? await named(home, asked, agentId) : null;
+            const naming = modelNames(from, pull)
+                ? await named(home, asked, agentId, account)
+                : null;
             const chosen = naming ? uniqueTaskName(naming.name, taken) : name;
             useStore.getState().forgetHookLine(hookKey(home, chosen));
             noteCreating(home, chosen);
@@ -189,6 +200,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 title: naming?.title ?? null,
                 branch: from,
                 environment: environmentChoice(environments.names, environment),
+                account,
                 setup: { ...setupFor(agentId, model, supervision, effort, fast), role },
                 prompt: expandTokens(prompt.trim()),
                 files,
@@ -276,6 +288,13 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 environment={environment}
                                 onEnvironment={(name) =>
                                     setPicked({ ...picked, [repository.name]: name })
+                                }
+                                project={repository.name}
+                                accounts={accounts}
+                                agent={agentId}
+                                account={pickedAccount[repository.name]}
+                                onAccount={(name) =>
+                                    setPickedAccount({ ...pickedAccount, [repository.name]: name })
                                 }
                             />
                         )}
@@ -518,6 +537,8 @@ interface Chosen {
     /** The existing branch it starts on; `null` for a new one. */
     from: string | null;
     environment: EnvironmentChoice;
+    /** The account it runs on, each other agent's task too. */
+    account: AccountChoice;
     /** The first session's setup. */
     first: SessionSetup;
     /** The other agents to run the same prompt on, each in a task of its own, set up as `how`. */
@@ -554,6 +575,7 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
         name: modelNames(from, pull) ? null : taskBase(pull, from, typed) || null,
         branch: from,
         environment: chosen.environment,
+        account: chosen.account,
         issue: numberOf(issue),
         pull: numberOf(pull),
         files: draft.files,
@@ -647,11 +669,18 @@ interface RepositoryPickersProps {
     environments: Environments;
     environment: string | undefined;
     onEnvironment(name: string): void;
+    /** The repository the task is made in. */
+    project: string;
+    accounts: Accounts;
+    /** The agent the first session runs on: only Claude Code is offered accounts. */
+    agent: string;
+    account: string | undefined;
+    onAccount(name: string): void;
 }
 
 /**
  * What only a task in a repository is asked: the branch it starts from, found by typing part of
- * its name, and its environment. The chip draws the branch in the same room whatever it is
+ * its name, its environment, and for Claude Code the account it runs on. The chip draws the branch in the same room whatever it is
  * (`BRANCH_ROOM`), cut short if longer, and names it whole under the pointer and in its name.
  * While the branches are read, a skeleton fills that room where the base will be, the pointer
  * finds that they are being read (`branchShown`), and the chip's name and the list say "the
@@ -695,6 +724,13 @@ function RepositoryPickers(props: RepositoryPickersProps) {
                 picked={props.environment}
                 onChange={props.onEnvironment}
             />
+            <AccountPicker
+                accounts={props.accounts}
+                project={props.project}
+                agent={props.agent}
+                picked={props.account}
+                onChange={props.onAccount}
+            />
         </>
     );
 }
@@ -729,15 +765,16 @@ function note(creating: string | null, hookLine: string | null, hint: string, wo
 }
 
 /**
- * What `agent`, which the task is to run on, calls it, or `null` to name it after the prompt.
- * Never fails a send.
+ * What `agent`, which the task is to run on, calls it, on the account it is to run on, or
+ * `null` to name it after the prompt. Never fails a send.
  */
 async function named(
     project: string,
     prompt: string,
     agent: string | null,
+    account: AccountChoice,
 ): Promise<TaskNaming | null> {
-    return api.taskNameFor(project, prompt, agent).catch(() => null);
+    return api.taskNameFor(project, prompt, agent, account).catch(() => null);
 }
 
 interface Start {
@@ -748,6 +785,8 @@ interface Start {
     branch: string | null;
     /** The environment of the project to set the task up in. */
     environment: EnvironmentChoice;
+    /** The account the task runs on; each variant's task too. */
+    account: AccountChoice;
     setup: SessionSetup;
     prompt: string;
     /** The files the first message points the agent at. */
@@ -813,8 +852,8 @@ async function startTask(start: Start, show: boolean) {
     const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
         start;
     const { refresh, open } = useStore.getState();
-    const environment = start.environment;
-    const how = { branch: start.branch, environment, setup, title };
+    const { environment, account } = start;
+    const how = { branch: start.branch, environment, account, setup, title };
     const begun = { ...how, prompt, files, sessions, github, images, issue, pull };
     const { session } = await api.taskStart(project, name, begun);
     await refresh(api);

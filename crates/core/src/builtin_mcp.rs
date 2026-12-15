@@ -87,6 +87,7 @@ use crate::hooks::{self, OutputSink};
 use crate::mcp::{self, McpServer, McpTransport};
 use crate::mcp_own::quoted;
 use crate::own_config::{own_config, own_configs};
+use crate::paths::ClaudeDirs;
 use crate::repolore::{
     self, Doctor, FirstLine, Home, MANAGED_ENV, MANAGER, MINIMUM, Page, Registration, Repolore,
     SERVER_PROGRAM, ServerStatus,
@@ -767,13 +768,10 @@ fn empty_or_missing(folder: &Path) -> bool {
     std::fs::read_dir(folder).map_or(true, |mut entries| entries.next().is_none())
 }
 
-/// Whether Claude Code's settings beside its file `claude_config` run `repolore session-start`
-/// as a hook.
-fn repolore_hook(claude_config: &Path) -> bool {
-    let Some(home) = claude_config.parent() else {
-        return false;
-    };
-    let path = home.join(".claude").join("settings.json");
+/// Whether Claude Code's settings in its folder `claude_home` run `repolore session-start` as
+/// a hook. The built-in's view reads the main account's (`accounts.rs`): no session asks.
+fn repolore_hook(claude_home: &Path) -> bool {
+    let path = claude_home.join("settings.json");
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let settings: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     settings.get("hooks").is_some_and(starts_a_session)
@@ -1156,9 +1154,11 @@ impl Core {
     /// own or another's, or none. A repolore of the agent's own, a repository's `.mcp.json`
     /// one among them, or another agent's goes before the built-in, which is then taken out
     /// of `own`: never two at once. The gate (`builtin_repolore`) reads no repository's file.
+    /// Claude Code's own configuration is read from its files in `claude`, the session's
+    /// account's.
     pub(crate) fn repolore_use(
         &self,
-        agent: &str,
+        (agent, claude): (&str, &ClaudeDirs),
         task: &Task,
         shared: &[McpServer],
         own: &mut Vec<McpServer>,
@@ -1166,7 +1166,7 @@ impl Core {
         let other = |server: &McpServer| repolore_like(server) && !is_builtin(server);
         // Its own configuration is read only when what it is given does not tell already.
         let has = || {
-            self.agent_own_servers(agent, task)
+            self.agent_own_servers(agent, task, claude)
                 .iter()
                 .any(repolore_like)
         };
@@ -1251,7 +1251,7 @@ impl Core {
             registrations: Vec::new(),
             old_server: None,
             sessions: self.held_sessions(),
-            hook: repolore_hook(&self.paths.claude_config),
+            hook: repolore_hook(&self.paths.main_claude().home),
             checks: Vec::new(),
             checked: None,
             status,
@@ -1349,11 +1349,13 @@ impl Core {
     }
 
     /// The servers like repolore in the agents' configurations Swarmed reads, and in `own`,
-    /// the servers set up here.
+    /// the servers set up here. Claude Code's are the main account's (`accounts.rs`): no
+    /// session asks.
     fn found_in_readers(&self, own: &[McpServer]) -> Vec<Found> {
         let paths = &self.paths;
+        let claude = paths.main_claude();
         let mut found = Vec::new();
-        for (folder, server) in mcp::claude_code_servers_anywhere(&paths.claude_config) {
+        for (folder, server) in mcp::claude_code_servers_anywhere(&claude.config) {
             let place = folder.as_ref().map_or_else(
                 || "Claude Code's own servers".to_string(),
                 |folder| format!("Claude Code's servers for {folder}"),
@@ -1361,12 +1363,7 @@ impl Core {
             let scope = folder.as_ref().map_or("user", |_| "local");
             found.extend(Found::of(CLAUDE, scope, &server, &place));
         }
-        let plugins = paths
-            .claude_config
-            .parent()
-            .map(|home| home.join(".claude"));
-        let plugins = plugins.map(|home| mcp_plugins::plugin_servers(&home));
-        for server in plugins.into_iter().flatten() {
+        for server in mcp_plugins::plugin_servers(&claude.home) {
             found.extend(Found::of(
                 CLAUDE,
                 "plugin",
@@ -1387,8 +1384,9 @@ impl Core {
         found
     }
 
-    /// The servers `agent` has in its own configuration, which it starts by itself.
-    fn agent_own_servers(&self, agent: &str, task: &Task) -> Vec<McpServer> {
+    /// The servers `agent` has in its own configuration, which it starts by itself: Claude
+    /// Code's read from its files in `claude`, the session's account's.
+    fn agent_own_servers(&self, agent: &str, task: &Task, claude: &ClaudeDirs) -> Vec<McpServer> {
         let paths = &self.paths;
         match agent {
             CLAUDE => {
@@ -1398,13 +1396,8 @@ impl Core {
                 let worktree = &task.worktree_path;
                 // Of the repository's `.mcp.json`, only what the user approved in Claude Code:
                 // a branch's file alone does not take the built-in away.
-                let config = &paths.claude_config;
-                let mut own = mcp::claude_code_servers_to_share(config, &repo, worktree);
-                let home = paths
-                    .claude_config
-                    .parent()
-                    .map(|home| home.join(".claude"));
-                own.extend(home.map_or_default(|home| mcp_plugins::plugin_servers(&home)));
+                let mut own = mcp::claude_code_servers_to_share(claude, &repo, worktree);
+                own.extend(mcp_plugins::plugin_servers(&claude.home));
                 own
             }
             other => own_config(other).map_or_else(Vec::new, |config| config.mcp_servers(paths)),
@@ -2233,9 +2226,9 @@ mod tests {
     #[test]
     fn a_session_start_hook_is_found_anywhere_in_the_hooks() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let config = dir.path().join(".claude.json");
+        let config = dir.path().join(".claude");
         assert!(!repolore_hook(&config));
-        std::fs::create_dir_all(dir.path().join(".claude")).expect("made");
+        std::fs::create_dir_all(&config).expect("made");
         let settings = dir.path().join(".claude/settings.json");
         let hook = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"repolore session-start --hours 12 >/dev/null 2>&1 &"}]}]}}"#;
         std::fs::write(&settings, hook).expect("written");

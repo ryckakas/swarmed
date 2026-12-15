@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
 import type { Api } from "./api/client";
@@ -17,6 +18,7 @@ import type {
     SideAnswer,
     SideTurn,
     Style,
+    UsageOfAccount,
 } from "./api/types";
 import { CHATS } from "./chats";
 import { NOTHING_HELD } from "./guide";
@@ -2017,6 +2019,13 @@ describe("the account's usage", () => {
         billed: null,
         pays: null,
     });
+    const read: UsageOfAccount[] = [
+        { agent: "claude", account: null, usage: usage(0.4) },
+        { agent: "claude", account: "work", usage: usage(0.1) },
+        { agent: "codex", account: null, usage: usage(0.2) },
+    ];
+    const of = (agent: string, account: string | null = null) =>
+        usageOf(useStore.getState().accountUsages, agent, account);
 
     it("is read once connected, and follows what any session hears, for every session", async () => {
         let heard: (event: SessionEvent) => void = () => {};
@@ -2024,7 +2033,7 @@ describe("the account's usage", () => {
         const base = createMockApi();
         const api: Api = {
             ...base,
-            accountUsages: async () => ({ claude: usage(0.4), codex: usage(0.2) }),
+            accountUsages: async () => read,
             overview: async () => {
                 refreshes += 1;
                 return base.overview();
@@ -2037,15 +2046,24 @@ describe("the account's usage", () => {
         useStore.setState({ accountUsages: null });
         const disconnect = connect(api);
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.4));
+        expect(of("claude")).toEqual(usage(0.4));
+        expect(of("claude", "work")).toEqual(usage(0.1));
         const before = refreshes;
 
+        // One from before there were accounts names none: the main account's.
         heard(published(0, { type: "account_usage", usage: usage(0.88) }));
-        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
-        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.2));
+        expect(of("claude")).toEqual(usage(0.88));
+        expect(of("claude", "work")).toEqual(usage(0.1));
+        expect(of("codex")).toEqual(usage(0.2));
+        // Each account's is filed under it, and leaves the others' alone.
+        heard(published(0, { type: "account_usage", usage: usage(0.5), account: "work" }));
+        expect(of("claude", "work")).toEqual(usage(0.5));
+        expect(of("claude")).toEqual(usage(0.88));
+        heard(published(0, { type: "account_usage", usage: usage(0.3), account: null }));
+        expect(of("claude")).toEqual(usage(0.3));
         heard(published(0, { type: "agent_usage", agent: "codex", usage: usage(0.63) }));
-        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.63));
-        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
+        expect(of("codex")).toEqual(usage(0.63));
+        expect(of("claude")).toEqual(usage(0.3));
         // It belongs to no session: nothing is read again for it, and no transcript holds it.
         expect(refreshes).toBe(before);
         expect(useStore.getState().events[0]).toBeUndefined();
@@ -2054,7 +2072,7 @@ describe("the account's usage", () => {
 
     it("is not put back by a read that an event overtook", async () => {
         let heard: (event: SessionEvent) => void = () => {};
-        let answer: (usage: Record<string, AccountUsage>) => void = () => {};
+        let answer: (usage: UsageOfAccount[]) => void = () => {};
         const api: Api = {
             ...createMockApi(),
             accountUsages: () => new Promise((resolve) => (answer = resolve)),
@@ -2066,11 +2084,12 @@ describe("the account's usage", () => {
         useStore.setState({ accountUsages: null });
         const disconnect = connect(api);
         await new Promise((resolve) => setTimeout(resolve, 0));
-        heard(published(0, { type: "account_usage", usage: usage(0.88) }));
-        answer({ claude: usage(0.4), codex: usage(0.2) });
+        heard(published(0, { type: "account_usage", usage: usage(0.88), account: "work" }));
+        answer(read);
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(useStore.getState().accountUsages?.claude).toEqual(usage(0.88));
-        expect(useStore.getState().accountUsages?.codex).toEqual(usage(0.2));
+        expect(of("claude", "work")).toEqual(usage(0.88));
+        expect(of("claude")).toEqual(usage(0.4));
+        expect(of("codex")).toEqual(usage(0.2));
         disconnect();
     });
 });

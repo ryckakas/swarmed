@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { MAIN_ACCOUNT, usageKey, usagesByKey } from "./accounts";
 import { runSaid, type Starting, startingWith, startingWithout } from "./actionbar";
 import type { Api } from "./api/client";
 import type {
@@ -91,7 +92,7 @@ import { pullNewsHeard } from "./pullFixes";
 import { pullsOf, withMessage } from "./pulls";
 import { doneShownFor, type Removed, removedIds, removedSaid } from "./putAway";
 import { changesHeard, oneMoreHeard, queuesAnswered } from "./queue";
-import { type Dismissed, readDismissed } from "./rateLimit";
+import { type Dismissed, readDismissals, readDismissed } from "./rateLimit";
 import type { Browsing } from "./recall";
 import type { RemovalWording } from "./removal";
 import { type ReviewComment, withComment } from "./review";
@@ -430,7 +431,8 @@ interface State {
      */
     backgroundHeard: number;
     /**
-     * The last account figures by agent. Keys name supported readers; figures never cross
+     * The last figures of each account of each agent with a reader, by `usageKey`: the agent's
+     * id for its main account, `agent/name` for another. Figures never cross accounts or
      * providers. `null` until the initial read, which asks no reader for new figures.
      */
     accountUsages: Record<string, AccountUsage> | null;
@@ -477,11 +479,12 @@ interface State {
     /** The last thing that went wrong when acting on a session, shown until dismissed. */
     problem: string | null;
     /**
-     * The usage notice as it was last dismissed, for the account and kept on this machine:
-     * it stays away in every session until a higher level, or until its window resets.
+     * The usage notice as it was last dismissed for each account, by name (`MAIN_ACCOUNT` for
+     * the main one), kept on this machine: it stays away in every session on that account until
+     * a higher level, or until its window resets. One account's leaves the others' alone.
      */
-    usageDismissed: Dismissed | null;
-    dismissUsage(dismissed: Dismissed): void;
+    usageDismissed: Record<string, Dismissed>;
+    dismissUsage(account: string | null, dismissed: Dismissed): void;
     refresh(api: Api): Promise<void>;
     /**
      * Focuses a session and loads its transcript if it has not been opened yet: one already in
@@ -1195,15 +1198,43 @@ const STATUS_IN_SPLIT = "swarmed.status-in-split";
 const ARRANGEMENT = "swarmed.pane-arrangement";
 const FOLDED = "swarmed.folded-projects";
 const FOLDED_TASKS = "swarmed.folded-tasks";
+/** The main account's dismissal, where it was kept before there were accounts. */
 const USAGE_DISMISSED = "swarmed.usage-dismissed";
+/** Every other account's, by name. */
+const USAGE_DISMISSED_ACCOUNTS = "swarmed.usage-dismissed-accounts";
 
-/** The usage notice's dismissal as this machine kept it; `null` for none, or none readable. */
-function readUsageDismissed(): Dismissed | null {
-    try {
-        return readDismissed(JSON.parse(localStorage.getItem(USAGE_DISMISSED) ?? "null"));
-    } catch {
-        return null;
+/**
+ * `all` with `dismissed` as `account`'s, kept on this machine: the main account's where it was
+ * kept before there were accounts, so that an older Swarmed still finds it, the others apart.
+ */
+function keepDismissal(
+    all: Record<string, Dismissed>,
+    account: string | null,
+    dismissed: Dismissed,
+): Record<string, Dismissed> {
+    const kept = { ...all, [account ?? MAIN_ACCOUNT]: dismissed };
+    if (account === null) {
+        writeStored(USAGE_DISMISSED, JSON.stringify(dismissed));
+    } else {
+        const { [MAIN_ACCOUNT]: _main, ...others } = kept;
+        writeStored(USAGE_DISMISSED_ACCOUNTS, JSON.stringify(others));
     }
+    return kept;
+}
+
+/** The usage notice's dismissals as this machine kept them, by account; those readable. */
+function readUsageDismissed(): Record<string, Dismissed> {
+    const read = (key: string, fallback: string): unknown => {
+        try {
+            return JSON.parse(localStorage.getItem(key) ?? fallback);
+        } catch {
+            return null;
+        }
+    };
+    const main = readDismissed(read(USAGE_DISMISSED, "null"));
+    const others = readDismissals(read(USAGE_DISMISSED_ACCOUNTS, "{}"));
+    delete others[MAIN_ACCOUNT];
+    return main === null ? others : { ...others, [MAIN_ACCOUNT]: main };
 }
 
 /** A list of ids remembered on this machine; empty if nothing usable is stored. */
@@ -2565,10 +2596,8 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ creating: withEntry(state.creating, project, name) })),
     problem: null,
     usageDismissed: readUsageDismissed(),
-    dismissUsage: (dismissed) => {
-        writeStored(USAGE_DISMISSED, JSON.stringify(dismissed));
-        set({ usageDismissed: dismissed });
-    },
+    dismissUsage: (account, dismissed) =>
+        set({ usageDismissed: keepDismissal(get().usageDismissed, account, dismissed) }),
     settings: null,
     panelOpen: readFlag(PANEL_OPEN, true),
     togglePanel: () => {
@@ -3258,13 +3287,17 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     if (heard.type === "reordered" || heard.type === "tree_changed") {
         void useStore.getState().refresh(api);
     } else if (heard.type === "account_usage") {
+        // Claude Code's own event, from before there were other readers: it names no agent,
+        // only the account, and none for the main one.
+        const key = usageKey(CLAUDE, heard.account ?? null);
         useStore.setState((state) => ({
-            // Claude Code's own event, from before there were other readers: it names no agent.
-            accountUsages: { ...state.accountUsages, [CLAUDE]: heard.usage },
+            accountUsages: { ...state.accountUsages, [key]: heard.usage },
         }));
     } else if (heard.type === "agent_usage") {
+        // Other agents have no accounts yet: their figures are their main account's.
+        const key = usageKey(heard.agent, null);
         useStore.setState((state) => ({
-            accountUsages: { ...state.accountUsages, [heard.agent]: heard.usage },
+            accountUsages: { ...state.accountUsages, [key]: heard.usage },
         }));
     } else if (heard.type === "pull_read") {
         const { task_id, pull } = heard;
@@ -3377,8 +3410,8 @@ function heardOfSetup(api: Api, progress: SetupProgress) {
  */
 function readAccountUsage(api: Api) {
     void reporting(async () => {
-        const usages = await api.accountUsages();
-        // Each provider can be overtaken independently while this read is under way.
+        const usages = usagesByKey(await api.accountUsages());
+        // Each account can be overtaken independently while this read is under way.
         useStore.setState((state) => ({ accountUsages: { ...usages, ...state.accountUsages } }));
     });
 }

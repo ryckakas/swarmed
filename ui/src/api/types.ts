@@ -80,6 +80,12 @@ export interface Session {
      * made (`sinceWhen` falls back on `active_at`).
      */
     status_since: number | null;
+    /**
+     * The account its agent runs on, by name (`accounts.rs`); `null` for the main account, the
+     * agent's own sign-in. Kept once the session has begun: its conversation is in that
+     * account's directory.
+     */
+    account: string | null;
 }
 
 /**
@@ -143,6 +149,11 @@ export interface Task {
     closed: number;
     /** The environment of its project the task was set up in, if any. */
     environment: string | null;
+    /**
+     * The account its sessions on that account's agent run on, by name; `null` for the main
+     * account. Set when the task is made, never changed.
+     */
+    account: string | null;
     /** How far along what the task keeps running is; `null` if its project starts nothing. */
     stack: StackState | null;
     /** Whether the user pinned it above its repository's tasks that are not. */
@@ -225,6 +236,8 @@ export interface TaskStart {
     /** An existing branch to check out instead of making one. */
     branch: string | null;
     environment: EnvironmentChoice;
+    /** The task's account; its first session takes it when it is for its agent. */
+    account: AccountChoice;
     setup: SessionSetup;
     /** The first session's title, if a model named the task. */
     title: string | null;
@@ -726,6 +739,11 @@ export interface TaskSetup {
     /** An existing branch to check out instead of making one. */
     branch: string | null;
     environment: EnvironmentChoice;
+    /**
+     * The account it runs on; left out for the repository's default, as the core keeps one that
+     * chooses none, and as one kept before there were accounts reads.
+     */
+    account?: AccountChoice;
     /** The number of the repository's issue the task is for. */
     issue: number | null;
     /** The number of the repository's pull request it works on. Never with `branch`. */
@@ -1192,6 +1210,26 @@ export interface PullFixes {
  * it has none), the project's own setup, or the one of this name.
  */
 export type EnvironmentChoice = "default" | "own" | { named: string };
+
+/**
+ * Which account a new task runs on: the repository's default one (the main account when it has
+ * none), the main account, Claude Code's own sign-in, or the one of this name (`accounts.rs`).
+ */
+export type AccountChoice = "default" | "main" | { named: string };
+
+/**
+ * A sign-in of an agent's other than its own, such as a work subscription of Claude Code's. Never
+ * a credential: the user signs it in with `sign_in`, then `/login`.
+ */
+export interface Account {
+    name: string;
+    /** The agent it is for: only Claude Code for now. */
+    agent: string;
+    /** The directory the agent is started with, Claude Code's `CLAUDE_CONFIG_DIR`. */
+    dir: string;
+    /** What the user runs in a terminal to sign it in, followed by `/login` there. */
+    sign_in: string;
+}
 
 /**
  * One way of setting a project's tasks up on this machine. Whatever is left empty is as the
@@ -2129,7 +2167,7 @@ export interface ExtraUsageHeard {
     heard_at: number;
 }
 
-/** One agent's account usage, shared by its sessions and kept apart from other agents. */
+/** One account's usage, shared by the sessions on it and kept apart from other accounts. */
 export interface AccountUsage {
     /** Every window heard of, each with its newest figure, by kind. */
     windows: UsageWindow[];
@@ -2146,6 +2184,15 @@ export interface AccountUsage {
      * (`asked` says it came from one). Not whether it does: a limit within needs nothing paid.
      */
     pays: { can: boolean; heard_at: number; asked: boolean } | null;
+}
+
+/** The figures last heard for one account of one agent's. */
+export interface UsageOfAccount {
+    /** The agent whose account it is, by its id. */
+    agent: string;
+    /** The account, by its name; `null` for the main one, the agent's own sign-in. */
+    account: string | null;
+    usage: AccountUsage;
 }
 
 /**
@@ -2361,10 +2408,11 @@ export type AgentEvent =
      */
     | { type: "watch_paused"; watch: number; why: string; kind: PausedKind }
     /**
-     * What a Claude Code session heard changed the account's usage. It belongs to no session:
-     * it comes with session id 0, and every session shows it.
+     * What a Claude Code session heard changed the usage of the account it runs on. It belongs
+     * to no session: it comes with session id 0, and every session on that account shows it.
+     * `account` is `null` (or absent, from before there were accounts) for the main one.
      */
-    | { type: "account_usage"; usage: AccountUsage }
+    | { type: "account_usage"; usage: AccountUsage; account?: string | null }
     /** A reader's normalized snapshot, also published with session id 0 for its agent. */
     | { type: "agent_usage"; agent: string; usage: AccountUsage }
     /** A failed refresh leaves the last figures and the session's status unchanged. */

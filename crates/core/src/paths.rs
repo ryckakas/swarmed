@@ -1,7 +1,25 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::accounts::Account;
+use crate::agent::Auth;
 use crate::error::{Error, Result};
+
+/// Where Claude Code keeps what Swarmed reads of it, for one account (`accounts.rs`): its
+/// config file and its folder. Only ever read.
+///
+/// For the main account, Claude Code's own sign-in, they are `~/.claude.json` and `~/.claude`
+/// ([`Paths::claude_config`] and `.claude` beside it). For an account, both are in the
+/// account's directory, as Claude Code keeps them under `CLAUDE_CONFIG_DIR`:
+/// `<dir>/.claude.json` and `<dir>` itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ClaudeDirs {
+    /// Its config file, `.claude.json`: the user's MCP servers, what Claude Code knows of each
+    /// folder, and when it last fetched the account's usage.
+    pub(crate) config: PathBuf,
+    /// Its folder: settings, skills, plugins, conversations and memories.
+    pub(crate) home: PathBuf,
+}
 
 /// Where Swarmed keeps its own files. Nothing is ever written into a project's repo.
 #[derive(Debug, Clone)]
@@ -129,12 +147,58 @@ impl Paths {
         })
     }
 
-    /// Claude Code's own folder, `.claude` beside its config file: what it keeps of each
-    /// project and its records of the processes it runs. Only ever read.
+    /// Claude Code's own folder for the main account, `.claude` beside its config file: what
+    /// it keeps of each project and its records of the processes it runs. Only ever read.
     #[must_use]
     pub(crate) fn claude_home(&self) -> PathBuf {
         let home = self.claude_config.parent().unwrap_or_else(|| Path::new(""));
         home.join(".claude")
+    }
+
+    /// Where Claude Code keeps its files for `account`, or for the main account with `None`.
+    /// An account of another agent's is none of Claude Code's: the main account's are given.
+    #[must_use]
+    pub(crate) fn claude_dirs(&self, account: Option<&Account>) -> ClaudeDirs {
+        let account = account.filter(|account| account.agent == crate::CLAUDE);
+        self.claude_dirs_in(account.map(|account| account.dir.as_path()))
+    }
+
+    /// Where Claude Code started with `auth` keeps its files: in the account's directory for an
+    /// account's login, else the main account's, its own sign-in's, an API key's and the
+    /// inherited environment's alike. What a session's start reads, so that it reads the files
+    /// of the Claude Code it starts.
+    #[must_use]
+    pub(crate) fn claude_dirs_started(&self, auth: &Auth) -> ClaudeDirs {
+        self.claude_dirs_in(auth.config_dir())
+    }
+
+    /// Where Claude Code keeps its files with its `CLAUDE_CONFIG_DIR` at `dir`, or the main
+    /// account's for none.
+    fn claude_dirs_in(&self, dir: Option<&Path>) -> ClaudeDirs {
+        match dir {
+            Some(dir) => ClaudeDirs {
+                config: dir.join(".claude.json"),
+                home: dir.to_path_buf(),
+            },
+            None => ClaudeDirs {
+                config: self.claude_config.clone(),
+                home: self.claude_home(),
+            },
+        }
+    }
+
+    /// Where Claude Code keeps its files for the main account, its own sign-in: what is read
+    /// where no session or account asks.
+    #[must_use]
+    pub(crate) fn main_claude(&self) -> ClaudeDirs {
+        self.claude_dirs(None)
+    }
+
+    /// The folder beside Claude Code's own config file, the user's home: where folders that
+    /// several agents share are, such as `.agents/skills`, whatever account a session runs on.
+    #[must_use]
+    pub(crate) fn user_home(&self) -> &Path {
+        self.claude_config.parent().unwrap_or_else(|| Path::new(""))
     }
 
     /// The SQLite database file.

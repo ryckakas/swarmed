@@ -308,6 +308,22 @@ export function readDismissed(stored: unknown): Dismissed | null {
 }
 
 /**
+ * The dismissals kept on this machine by account, each readable one by its name; none for
+ * anything else.
+ */
+export function readDismissals(stored: unknown): Record<string, Dismissed> {
+    if (!isRecord(stored) || Array.isArray(stored)) {
+        return {};
+    }
+    return Object.fromEntries(
+        Object.entries(stored).flatMap(([name, kept]) => {
+            const dismissed = readDismissed(kept);
+            return dismissed === null ? [] : [[name, dismissed]];
+        }),
+    );
+}
+
+/**
  * The reader's latest usage windows in the core's order. After its reset time, a window
  * counts as reset until another report arrives. `now` is in seconds since 1970.
  */

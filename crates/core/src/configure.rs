@@ -29,7 +29,11 @@
 //!   so what it can spend, and an agent must not raise its own ceiling. Nor the model, effort
 //!   and supervision each role's sessions start on (`role_defaults`): they decide what agents
 //!   cost and what they do unasked, and an agent picks the model and effort of a session it
-//!   starts in its call, where the user sees it. Nor the model each
+//!   starts in its call, where the user sees it. Nor the accounts agents run on: adding or
+//!   removing one, a repository's default, or a task's or session's (`accounts.rs`). An
+//!   account decides whose subscription pays, as `role_defaults` decides what agents cost, and
+//!   `start_task` takes none: a task an agent starts runs on its repository's default. Nor
+//!   the model each
 //!   agent names on (`naming_models`), which decides what naming costs, nor the model each agent
 //!   answers side questions on (`side_models`), which decides what they cost, nor the agent and
 //!   model that write guided readings of pull requests (`guide_agent`, `guide_model`), which
@@ -821,6 +825,8 @@ impl Core {
         };
         if asked.flag("new_task") {
             let project_id = self.project_of_session(from)?.id;
+            // Set up as its repository's default, its account too: nothing an agent passes
+            // chooses one (`accounts.rs`).
             return Ok(ScheduleTarget::NewTask {
                 project_id,
                 start,

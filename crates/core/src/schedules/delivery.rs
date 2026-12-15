@@ -288,6 +288,7 @@ impl Core {
             issue: task.issue,
             existing_branch: task.branch.as_deref(),
             environment: task.environment.clone(),
+            account: task.account.clone(),
             pull: task.pull,
             files: task.files.clone(),
             sessions: task.sessions.clone(),

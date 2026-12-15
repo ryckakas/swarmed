@@ -14,9 +14,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::process::Command;
 
+use crate::accounts::AccountChoice;
+use crate::agent::{Auth, apply_auth, inherited};
 use crate::agent_setup::find_program;
+use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::reviews::GitHubRepo;
+use crate::sessions::Session;
 use crate::store::Project;
 use crate::{Core, git, open};
 
@@ -205,6 +209,8 @@ impl Core {
     ///
     /// Refused, with what to do about it, if the repository is not on GitHub or has no cloud
     /// environment at the provider, and for a session that has delegated its share already.
+    /// A Claude Code cloud session is started on the account the work is for (`accounts.rs`):
+    /// refused when that account was removed, never started on the main one in its place.
     pub async fn cloud_delegate(
         &self,
         project: &str,
@@ -220,7 +226,10 @@ impl Core {
         let repo = self.cloud_repo(project.repo()?).await?;
         let started = match origin.provider {
             CloudProvider::Codex => self.start_codex(&project, &repo, prompt, origin).await?,
-            CloudProvider::Claude => self.start_claude(&project, prompt).await?,
+            CloudProvider::Claude => {
+                let account = self.cloud_account_dir(&project, &origin)?;
+                self.start_claude(&project, prompt, account).await?
+            }
         };
         let store = self.store();
         store.conn.execute(
@@ -276,30 +285,58 @@ impl Core {
         })
     }
 
-    /// Starts a Claude Code cloud session on the repository, as checked out in its own folder.
+    /// The configuration directory of the account a Claude Code cloud session is started on
+    /// (`accounts.rs`), as Claude Code's other calls for a session or task are: the delegating
+    /// session's, for a session on Claude Code; else the account of the task the work starts
+    /// from, the session's own task for a session on another agent; else, with no task, the
+    /// repository's default, which a new task of it would run on. `None` for the main account.
+    /// Refused when that account was removed.
+    fn cloud_account_dir(
+        &self,
+        project: &Project,
+        origin: &CloudOrigin<'_>,
+    ) -> Result<Option<PathBuf>> {
+        if let Some(id) = origin.session {
+            return self.delegating_account_dir(&self.session(id)?);
+        }
+        let named = origin
+            .task
+            .map(|name| self.store().task_by_name(project.id, name));
+        if let Some(task) = named.transpose()?.flatten() {
+            return self.task_account_dir(&task);
+        }
+        let account = self.claude_account_for_task(project, &AccountChoice::Default)?;
+        Ok(account.map(|account| account.dir))
+    }
+
+    /// The configuration directory of the account a cloud session `session` delegates runs
+    /// on: its own for a session on Claude Code, else its task's.
+    fn delegating_account_dir(&self, session: &Session) -> Result<Option<PathBuf>> {
+        if session.agent == CLAUDE {
+            return self.session_account_dir(session);
+        }
+        self.task_account_dir(&self.task_of(session)?)
+    }
+
+    /// Starts a Claude Code cloud session on the repository, as checked out in its own folder,
+    /// on the account whose configuration directory is `account`, or the user's own sign-in.
     ///
     /// Claude Code only creates one with a terminal attached, so it is given one. It is run in
     /// the repository's folder and not in a task's worktree: it asks once per folder whether
     /// the folder is trusted, a question only the user may answer, and a worktree is a new
     /// folder every time.
-    async fn start_claude(&self, project: &Project, prompt: &str) -> Result<Started> {
+    async fn start_claude(
+        &self,
+        project: &Project,
+        prompt: &str,
+        account: Option<PathBuf>,
+    ) -> Result<Started> {
         let program = find_program("claude", &self.tool_dirs).ok_or_else(|| {
             refused("Claude Code is not installed: install it from Settings, under Agents")
         })?;
         let repo = project.repo()?;
-        let mut command = with_terminal(&program, &["--cloud", prompt]);
-        command
-            .current_dir(repo)
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true);
-        // As for a session here: the user's own login, whatever Swarmed was started from.
-        let inherited = std::env::vars_os().map(|(name, _)| name);
-        for name in inherited.filter(|name| {
-            let name = name.to_string_lossy();
-            name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
-        }) {
-            command.env_remove(name);
-        }
+        let auth = account.map_or(Auth::Subscription, Auth::ConfigDir);
+        let mut command = cloud_command(&program, prompt, repo, &auth);
         let Ok(output) = tokio::time::timeout(CLAUDE_TIMEOUT, command.output()).await else {
             return Err(refused(format!(
                 "Claude Code did not answer. It is probably asking whether to trust {}: run \
@@ -505,6 +542,19 @@ fn said(ran: &Ran) -> String {
     text.strip_prefix("Error: ").unwrap_or(text).to_string()
 }
 
+/// What starts a Claude Code cloud session with `prompt`, the `claude` at `program` run in the
+/// repository at `repo`, signed in as `auth` says. As for a session here: the account's login
+/// or the user's own, whatever Swarmed was started from (`apply_auth`).
+fn cloud_command(program: &Path, prompt: &str, repo: &Path, auth: &Auth) -> Command {
+    let mut command = with_terminal(program, &["--cloud", prompt]);
+    command
+        .current_dir(repo)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    apply_auth(&mut command, auth, inherited());
+    command
+}
+
 /// `program` with `args`, run with a terminal of its own where this system has the means.
 /// Elsewhere it is run as it is, which is enough for a stand-in.
 fn with_terminal(program: &Path, args: &[&str]) -> Command {
@@ -555,6 +605,26 @@ fn last_line(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The value `command` sets `name` to, if it sets it.
+    fn set(command: &Command, name: &str) -> Option<String> {
+        let envs = command.as_std().get_envs();
+        let found = envs.into_iter().find(|(key, _)| *key == name);
+        found.and_then(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+    }
+
+    #[test]
+    fn a_cloud_session_is_started_on_the_account_the_work_is_for() {
+        let (program, repo) = (Path::new("/usr/local/bin/claude"), Path::new("/repo"));
+        let work = PathBuf::from("/Users/me/.claude-work");
+        let on_work = cloud_command(program, "tidy up", repo, &Auth::ConfigDir(work));
+        let dir = set(&on_work, "CLAUDE_CONFIG_DIR");
+        assert_eq!(dir.as_deref(), Some("/Users/me/.claude-work"));
+        assert_eq!(on_work.as_std().get_current_dir(), Some(repo));
+        // The user's own sign-in sets none, and one Swarmed was started with is not passed on.
+        let on_main = cloud_command(program, "tidy up", repo, &Auth::Subscription);
+        assert_eq!(set(&on_main, "CLAUDE_CONFIG_DIR"), None);
+    }
 
     #[test]
     fn a_github_remote_names_its_repository_and_nothing_else_does() {

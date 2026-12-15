@@ -7,7 +7,8 @@ import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
-import { useAgents } from "./options";
+import { AccountsSettings } from "./AccountsSettings";
+import { CLAUDE, useAgents } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
 import { Row } from "./SettingsRow";
@@ -54,7 +55,13 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                     <AgentRow
                         key={setup.id}
                         setup={setup}
-                        naming={agent && <AgentModels agent={agent} settings={settings} />}
+                        naming={
+                            <>
+                                {agent && <AgentModels agent={agent} settings={settings} />}
+                                {/* Only Claude Code has accounts for now (`accounts.rs`). */}
+                                {setup.id === CLAUDE && <AccountsSettings />}
+                            </>
+                        }
                         onChange={replace}
                     />
                 );
@@ -207,7 +214,10 @@ function AgentRow({
     onChange,
 }: {
     setup: AgentSetup;
-    /** The agent's naming and side question models, once sessions can run on it. */
+    /**
+     * The agent's naming and side question models, once sessions can run on it, and Claude
+     * Code's accounts.
+     */
     naming: ReactNode;
     onChange(setup: AgentSetup): void;
 }) {

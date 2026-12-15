@@ -220,9 +220,13 @@ fn usage_asked(app: &App, id: &Value) {
     let usage = app.wait_for_event(id, "usage_limits");
     assert_eq!(usage["limits"][0]["kind"], "session");
     let accounts = app.ok("account_usages", json!({}));
-    assert_eq!(accounts["claude"]["windows"][0]["kind"], "five_hour");
-    assert_eq!(accounts["claude"]["windows"][0]["used"], 0.36);
-    assert_eq!(accounts["codex"]["windows"], json!([]));
+    let claude = json!({ "agent": "claude", "account": null });
+    assert_eq!(accounts[0]["agent"], claude["agent"]);
+    assert_eq!(accounts[0]["account"], claude["account"]);
+    assert_eq!(accounts[0]["usage"]["windows"][0]["kind"], "five_hour");
+    assert_eq!(accounts[0]["usage"]["windows"][0]["used"], 0.36);
+    assert_eq!(accounts[1]["agent"], "codex");
+    assert_eq!(accounts[1]["usage"]["windows"], json!([]));
 }
 
 /// Lets session `id`, which a usage limit stops, go on by itself when the limit resets, as the
@@ -3930,6 +3934,176 @@ fn the_ui_can_make_an_environment_the_default_that_tasks_choosing_none_are_set_u
     assert_eq!(app.ok("environment_set_default", none), json!(null));
     assert_eq!(app.ok("environment_default", project), json!(null));
     assert_eq!(new("three", json!("default")), json!(null));
+}
+
+#[test]
+fn the_ui_can_add_an_account_and_remove_it_once_nothing_runs_on_it() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    assert_eq!(app.ok("accounts", json!({})), json!([]));
+    let dir = app.data_dir().join("claude-work");
+    let work = json!({ "name": "work", "agent": "claude", "dir": dir });
+    let added = app.ok("account_add", work.clone());
+    assert_eq!(
+        (&added["name"], &added["agent"]),
+        (&json!("work"), &json!("claude"))
+    );
+    let sign_in = format!("CLAUDE_CONFIG_DIR={} claude", dir.display());
+    assert_eq!(added["sign_in"], json!(sign_in));
+    assert_eq!(app.ok("accounts", json!({})), json!([added]));
+
+    // Refused, each in words the window shows: a name taken, the main account's name, a
+    // directory not given in full, an agent with no accounts.
+    let refused = |args: Value| app.invoke("account_add", args).expect_err("refused");
+    assert!(refused(work).to_string().contains("already"));
+    let main = json!({ "name": "main", "agent": "claude", "dir": "/tmp/swarmed-main" });
+    assert!(refused(main).to_string().contains("own sign-in"));
+    let relative = json!({ "name": "side", "agent": "claude", "dir": "claude-side" });
+    assert!(refused(relative).to_string().contains("in full"));
+    let codex = json!({ "name": "side", "agent": "codex", "dir": "/tmp/swarmed-side" });
+    assert!(refused(codex).to_string().contains("Claude Code only"));
+
+    // Not while a task runs on it; once the task is gone, it can go too.
+    let task = json!({
+        "project": "demo", "name": "one", "branch": null, "environment": null,
+        "account": { "named": "work" },
+    });
+    app.ok("task_new", task);
+    let remove = json!({ "name": "work" });
+    let in_use = app
+        .invoke("account_remove", remove.clone())
+        .expect_err("refused while the task uses it");
+    assert!(in_use.to_string().contains("demo/one"), "{in_use}");
+    let task = json!({ "project": "demo", "name": "one", "force": true, "deleteBranch": false });
+    assert_eq!(app.ok("task_remove", task), json!([]));
+    assert_eq!(app.ok("account_remove", remove.clone()), json!(null));
+    assert_eq!(app.ok("accounts", json!({})), json!([]));
+    app.invoke("account_remove", remove)
+        .expect_err("no such account");
+}
+
+#[test]
+fn the_ui_cannot_remove_an_account_a_schedule_is_to_start_a_new_task_on() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let project_id = app.ok("overview", json!({}))[0]["id"].clone();
+    let dir = app.data_dir().join("claude-work");
+    app.ok(
+        "account_add",
+        json!({ "name": "work", "agent": "claude", "dir": dir }),
+    );
+    let later = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs()
+        + 3600;
+    let start = json!({
+        "agent": null, "model": null, "supervision": "auto", "effort": null, "fast": false,
+    });
+    // As Send later in New task sends it, with the account picked there.
+    let task = json!({ "environment": "default", "account": { "named": "work" } });
+    let schedule = json!({
+        "prompt": "Fix the login",
+        "rule": { "kind": "once", "at": later },
+        "target": { "kind": "new_task", "project_id": project_id, "start": start, "task": task },
+    });
+    let kept = app.ok("schedule_add", json!({ "schedule": schedule }));
+    let id = kept[0]["id"].clone();
+    assert_eq!(
+        kept[0]["target"]["task"]["account"],
+        json!({ "named": "work" })
+    );
+    let remove = json!({ "name": "work" });
+    let refused = app
+        .invoke("account_remove", remove.clone())
+        .expect_err("refused while the schedule names it");
+    assert_eq!(
+        refused,
+        json!(format!(
+            "account `work` is used by schedule {id}: remove those first"
+        ))
+    );
+    assert_eq!(app.ok("schedule_remove", json!({ "id": id })), json!([]));
+    assert_eq!(app.ok("account_remove", remove), json!(null));
+}
+
+#[test]
+fn the_ui_can_make_an_account_the_default_that_tasks_choosing_none_run_on() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let project = json!({ "project": "demo" });
+    assert_eq!(app.ok("account_default", project.clone()), json!(null));
+    for name in ["work", "side"] {
+        let dir = app.data_dir().join(format!("claude-{name}"));
+        app.ok(
+            "account_add",
+            json!({ "name": name, "agent": "claude", "dir": dir }),
+        );
+    }
+    app.invoke(
+        "account_set_default",
+        json!({ "project": "demo", "name": "nope" }),
+    )
+    .expect_err("no such account");
+    let set = json!({ "project": "demo", "name": "work" });
+    assert_eq!(app.ok("account_set_default", set), json!(null));
+    assert_eq!(app.ok("account_default", project.clone()), json!("work"));
+
+    // The window sends what the menu says: the default, the main account, or a name.
+    let new = |name: &str, account: Value| {
+        let start = json!({
+            "project": "demo", "name": name, "branch": null, "environment": null,
+            "account": account,
+        });
+        app.ok("task_new", start)["account"].clone()
+    };
+    assert_eq!(new("one", json!("default")), json!("work"));
+    assert_eq!(new("two", json!("main")), json!(null));
+    assert_eq!(new("three", json!({ "named": "side" })), json!("side"));
+    assert_eq!(new("four", json!(null)), json!("work"));
+
+    // Tasks already made keep theirs.
+    let none = json!({ "project": "demo", "name": null });
+    assert_eq!(app.ok("account_set_default", none), json!(null));
+    assert_eq!(app.ok("account_default", project), json!(null));
+    assert_eq!(new("six", json!("default")), json!(null));
+    let tree = app.ok("overview", json!({}));
+    let one = tree[0]["tasks"]
+        .as_array()
+        .and_then(|tasks| tasks.iter().find(|task| task["name"] == "one"));
+    assert_eq!(one.map(|task| task["account"].clone()), Some(json!("work")));
+}
+
+#[test]
+fn the_ui_can_start_and_name_a_task_on_the_account_chosen() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let dir = app.data_dir().join("claude-side");
+    app.ok(
+        "account_add",
+        json!({ "name": "side", "agent": "claude", "dir": dir }),
+    );
+    let start = json!({
+        "branch": null, "environment": null, "account": { "named": "side" }, "agent": null,
+        "how": { "model": null, "supervision": "ask", "effort": null, "fast": false },
+        "title": null, "prompt": "Shape the export", "files": [], "images": [],
+    });
+    let started = app.ok(
+        "task_start",
+        json!({ "project": "demo", "name": "export", "start": start }),
+    );
+    assert_eq!(started["task"]["account"], json!("side"));
+    assert_eq!(started["session"]["account"], json!("side"));
+    // The scripted agent names nothing, on any account; one not there is refused.
+    let asked = json!({
+        "project": "demo", "prompt": "fix the login", "agent": "claude", "account": "main",
+    });
+    assert_eq!(app.ok("task_name_for", asked), json!(null));
+    let gone = json!({
+        "project": "demo", "prompt": "x", "agent": "claude", "account": { "named": "nope" },
+    });
+    app.invoke("task_name_for", gone)
+        .expect_err("no such account");
 }
 
 /// `stack_start` is not `async`, so Tauri runs it on a thread that has no Tokio runtime, as

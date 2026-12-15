@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
 use crate::chats::CHATS;
 use crate::config::ProjectConfig;
@@ -40,6 +41,9 @@ pub struct NewTaskOptions<'a> {
     /// The environment of the project to set the task up in: by default the project's default
     /// one, if it has one.
     pub environment: EnvironmentChoice,
+    /// The account its sessions run on (`accounts.rs`): by default the project's default one,
+    /// if it has one, else the main account. Kept with the task; a chat has none.
+    pub account: AccountChoice,
     /// Take the first of the name, `name-2`, `name-3` and so on that is free, as a name made
     /// up for the user is: one no task of the project has had, whose branch exists neither
     /// here nor on a remote, and whose folder is free. Without it, a name that is taken is
@@ -169,6 +173,7 @@ impl Core {
     ) -> Result<Made> {
         let project = self.project(project)?;
         let environment = self.environment_chosen(&project.name, &options.environment)?;
+        let account = self.account_for_task(&project, &options.account)?;
         let config = self.config_in(&project.name, environment.as_deref())?;
         let repo = project.repo()?;
         refuse_pull_with_branch(options)?;
@@ -224,6 +229,7 @@ impl Core {
             branch_made: checkout.made,
             issue: options.issue,
             fetched_head: checkout.fetched.as_deref(),
+            account: account.as_deref(),
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,

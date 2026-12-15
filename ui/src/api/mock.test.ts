@@ -10,7 +10,15 @@ import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
-import type { BrowserEvent, Changes, Older, OutsideSession, SessionEvent } from "./types";
+import type {
+    AccountChoice,
+    BrowserEvent,
+    Changes,
+    Older,
+    OutsideSession,
+    SessionEvent,
+    TaskStart,
+} from "./types";
 
 // The sample `Api` the UI runs on in a plain browser. These tests are about the mock alone:
 // what the store makes of an `Api` is tested with the store.
@@ -1623,7 +1631,7 @@ describe("the mock's new tasks", () => {
         const tasks = async () => (await api.overview()).flatMap((project) => project.tasks);
         for (const name of ["csv-export", "csv-import"]) {
             const free = lowestFree((await tasks()).map((task) => task.slot));
-            const making = api.taskNew("storefront", name, null, "default");
+            const making = api.taskNew("storefront", name, null, "default", "default");
             await vi.advanceTimersByTimeAsync(60_000);
             const made = await making;
             expect(made.slot).toBe(free);
@@ -1869,5 +1877,151 @@ describe("the mock's repository secrets", () => {
                 is_error: true,
             }),
         );
+    });
+});
+
+describe("the mock's accounts", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const taskOf = async (api: ReturnType<typeof createMockApi>, name: string) =>
+        (await api.overview())
+            .flatMap((project) => project.tasks)
+            .find((task) => task.name === name);
+
+    it("has two of Claude Code's, storefront's default, and a task and its sessions on one", async () => {
+        const api = createMockApi();
+        const accounts = await api.accounts();
+        expect(accounts.map((account) => [account.name, account.dir])).toEqual([
+            ["side", "/Users/you/.claude-side"],
+            ["work", "/Users/you/.claude-work"],
+        ]);
+        expect(accounts[1]?.sign_in).toBe("CLAUDE_CONFIG_DIR=/Users/you/.claude-work claude");
+        expect(await api.accountDefault("storefront")).toBe("work");
+        expect(await api.accountDefault("bonsai-lint")).toBeNull();
+        expect((await taskOf(api, "invoice-export"))?.account).toBe("work");
+        expect((await sessionOf(api, 3))?.account).toBe("work");
+        expect((await sessionOf(api, 1))?.account).toBeNull();
+    });
+
+    it("adds and removes one as the core does, refusing what it refuses", async () => {
+        const api = createMockApi();
+        const add = (name: string, dir: string, agent = "claude") =>
+            api.accountAdd(name, agent, dir);
+        await expect(add("main", "/x")).rejects.toThrow("Claude Code's own sign-in");
+        await expect(add("Bad Name", "/x")).rejects.toThrow("not a valid name");
+        await expect(add("home", "~/.claude-home")).rejects.toThrow("in full");
+        await expect(add("home", "/x", "codex")).rejects.toThrow("Claude Code only");
+        await expect(add("work", "/x")).rejects.toThrow("already");
+        await expect(add("home", "/Users/you/.claude-side")).rejects.toThrow("account `side`");
+        const home = await add("home", "/Users/you/.claude-home");
+        expect(home.sign_in).toBe("CLAUDE_CONFIG_DIR=/Users/you/.claude-home claude");
+        expect((await api.accounts()).map((account) => account.name)).toEqual([
+            "home",
+            "side",
+            "work",
+        ]);
+
+        // Not while a task runs on it, which is said; a default naming it goes with it.
+        await expect(api.accountRemove("work")).rejects.toThrow(
+            "account `work` is used by storefront/invoice-export: remove those first",
+        );
+        await api.accountSetDefault("bonsai-lint", "home");
+        expect(await api.accountDefault("bonsai-lint")).toBe("home");
+        await expect(api.accountSetDefault("bonsai-lint", "gone")).rejects.toThrow("gone");
+        await api.accountRemove("home");
+        expect(await api.accountDefault("bonsai-lint")).toBeNull();
+        await expect(api.accountRemove("home")).rejects.toThrow("no account");
+
+        // Nor while a schedule's new task is to run on it, which is said by its number.
+        const target = {
+            kind: "new_task" as const,
+            project_id: 1,
+            start: { agent: null, model: null, supervision: "auto" as const, effort: null },
+            task: { ...PLAIN_TASK, account: { named: "side" } },
+        };
+        const at = Math.floor(Date.now() / 1000) + 3600;
+        const kept = await api.scheduleAdd({
+            prompt: "Tidy the CSS",
+            rule: { kind: "once", at },
+            target,
+        });
+        const id = kept.at(-1)?.id;
+        await expect(api.accountRemove("side")).rejects.toThrow(
+            `account \`side\` is used by schedule ${id}: remove those first`,
+        );
+        await api.scheduleRemove(id ?? 0);
+        await api.accountRemove("side");
+    });
+
+    it("puts a new task on the account chosen, and its first session where it is for its agent", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const made = async (name: string, account: AccountChoice) => {
+            const making = api.taskNew("storefront", name, null, "default", account);
+            await vi.advanceTimersByTimeAsync(60_000);
+            return (await making).account;
+        };
+        expect(await made("on-default", "default")).toBe("work");
+        expect(await made("on-main", "main")).toBeNull();
+        expect(await made("on-side", { named: "side" })).toBe("side");
+        // Refused before anything is made.
+        const gone = api.taskNew("storefront", "on-gone", null, "default", { named: "gone" });
+        await expect(gone).rejects.toThrow("no account `gone`");
+
+        const start = (agent: string | null): TaskStart => ({
+            branch: null,
+            environment: "default",
+            account: { named: "side" },
+            setup: { agent, model: null, supervision: "auto", effort: null, fast: false },
+            title: null,
+            prompt: "Tidy the CSS",
+            files: [],
+            sessions: [],
+            github: [],
+            images: [],
+            issue: null,
+            pull: null,
+        });
+        const started = async (name: string, agent: string | null) => {
+            const starting = api.taskStart("storefront", name, start(agent));
+            await vi.advanceTimersByTimeAsync(60_000);
+            const { task, session } = await starting;
+            return [task.account, session.account];
+        };
+        expect(await started("tidy", null)).toEqual(["side", "side"]);
+        expect(await started("tidy-codex", "codex")).toEqual(["side", null]);
+    });
+
+    it("keeps each account's usage apart, and a session's refresh asks its own", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const usages = await api.accountUsages();
+        expect(usages.map((entry) => [entry.agent, entry.account])).toEqual([
+            ["claude", null],
+            ["claude", "side"],
+            ["claude", "work"],
+            ["codex", null],
+        ]);
+        const used = (account: string | null) =>
+            usages.find((entry) => entry.agent === "claude" && entry.account === account)?.usage
+                .windows[0]?.used;
+        expect(used("work")).toBeGreaterThan(used(null) ?? 1);
+        expect(used("side")).toBeLessThan(used(null) ?? 0);
+
+        const heard: SessionEvent[] = [];
+        await api.onSessionEvent((published) => heard.push(published));
+        await api.sessionUsageRefresh(3);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const told = heard.filter((one) => one.event.type === "account_usage");
+        expect(told.length).toBeGreaterThan(0);
+        expect(told.every((one) => one.session_id === 0)).toBe(true);
+        expect(told.map((one) => one.event)).toContainEqual(
+            expect.objectContaining({ type: "account_usage", account: "work" }),
+        );
+        const after = await api.accountUsages();
+        const work = after.find((entry) => entry.account === "work")?.usage;
+        const main = after.find((entry) => entry.agent === "claude" && entry.account === null);
+        expect(work?.windows.find((window) => window.kind === "five_hour")?.used).toBe(0.84);
+        expect(main?.usage.windows.find((window) => window.kind === "five_hour")?.used).toBe(0.12);
     });
 });

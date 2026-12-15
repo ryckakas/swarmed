@@ -82,11 +82,11 @@ impl Gh {
 struct Writer;
 
 impl Namer for Writer {
-    fn name(&self, _prompt: String, _model: Option<String>) -> Naming {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
         Box::pin(async { None })
     }
 
-    fn pull_message(&self, branch: String) -> Naming {
+    fn pull_message(&self, branch: String, _account: Option<PathBuf>) -> Naming {
         Box::pin(async move {
             Some(format!(
                 "feat: add notes\n\nWhy.\n\n<shown>{branch}</shown>"

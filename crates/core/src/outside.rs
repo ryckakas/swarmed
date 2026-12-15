@@ -3,6 +3,9 @@
 //!
 //! [`Core::outside_sessions`] lists them, [`Core::session_take_in`] makes a session of one. The
 //! session shows the earlier conversation and says where it came from ([`AgentEvent::TakenIn`]).
+//! Claude Code's are those of the main account, its own sign-in in `~/.claude`, whose files
+//! hold them: an account's (`accounts.rs`) are not listed, and a session taken in runs on the
+//! main account, where its transcript is.
 //! Where it goes is decided by the folder it ran in ([`Goes`], `outside/folders.rs`):
 //!
 //! - **Moved, from a task's worktree.** The session holds the agent's own id for it
@@ -106,6 +109,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
 
+use crate::accounts::AccountChoice;
 use crate::agent::transcripts::{self, Holder};
 use crate::agent::{AgentBackend, AgentEvent, Earlier, Listed, Listing, SessionSpec, Supervision};
 use crate::agents::{AgentInfo, CLAUDE};
@@ -813,6 +817,9 @@ impl Core {
             title: Some(title),
             // As a new session starts, where its agent plans first (`fork::supervision_on`).
             supervision: supervision_on(agent, self.settings()?.default_supervision),
+            // Its conversation is kept with Claude Code's own sign-in, in `~/.claude`, where
+            // only a session on the main account resumes it (`accounts.rs`).
+            account: AccountChoice::Main,
             ..SessionOptions::default()
         };
         let session = self.session_insert(task.id, &options)?;
@@ -1081,6 +1088,7 @@ mod tests {
             issue: None,
             highlight: None,
             fetched_head: None,
+            account: None,
         }
     }
 
@@ -1185,6 +1193,7 @@ mod tests {
                 branch_made: true,
                 issue: None,
                 fetched_head: None,
+                account: None,
             })
             .expect("inserts");
         let options = SessionOptions {
@@ -1363,6 +1372,7 @@ mod tests {
                 branch_made: true,
                 issue: None,
                 fetched_head: None,
+                account: None,
             })
             .expect("inserts");
         let session = store

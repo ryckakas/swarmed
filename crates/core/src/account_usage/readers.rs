@@ -55,9 +55,10 @@ pub(super) trait UsageReader: Debug + Sync {
         }
     }
 
-    /// Its figures as the sessions' records leave them: the latest snapshot it gave.
-    fn stored(&self, store: &Store) -> Result<AccountUsage> {
-        store.agent_usage(self.id())
+    /// Its figures on `account`, `None` for the main one, as the records of the sessions on it
+    /// leave them: the latest snapshot it gave.
+    fn stored(&self, store: &Store, account: Option<&str>) -> Result<AccountUsage> {
+        store.agent_usage(self.id(), account)
     }
 
     /// Whether an event is of a kind that tells of its figures: a snapshot.
@@ -89,8 +90,10 @@ pub(super) trait UsageReader: Debug + Sync {
         }
     }
 
-    /// The event that tells every front end its figures, published under session id 0.
-    fn told(&self, usage: AccountUsage) -> AgentEvent {
+    /// The event that tells every front end its figures on `account`, published under
+    /// session id 0. A snapshot names no account: only Claude Code has accounts for now.
+    fn told(&self, usage: AccountUsage, account: Option<String>) -> AgentEvent {
+        drop(account);
         AgentEvent::AgentUsage {
             agent: self.id().to_string(),
             usage,
@@ -118,31 +121,36 @@ pub(super) fn reader(agent: &str) -> Result<&'static dyn UsageReader> {
         .ok_or_else(|| Error::UsageNotReported(agent.to_string()))
 }
 
-/// The reader whose figures `event` tells of, if any's. A snapshot names its agent itself:
-/// the session it was recorded in may run another by now, since one that has not begun can
-/// change agents while a reader answers, or before another window reads it. Anything else is
-/// a report of the agent of the session that recorded it, which `session_agent` looks up,
-/// asked only for an event some reader hears. Reports are told apart by agent, not by
-/// sign-in: a session the command line runs with `--auth inherit` on another account's
-/// sign-in counts as the same account.
+/// The reader whose figures `event` tells of, if any's, and the account they are of: the one
+/// the session that recorded it runs on, as `session` looks up its agent and account, asked
+/// only for an event some reader hears. A snapshot names its agent itself: the session it was
+/// recorded in may run another by now, since one that has not begun can change agents while a
+/// reader answers, or before another window reads it; it is then of that agent's main account.
+/// Anything else is a report of the agent of the session that recorded it. Reports are told
+/// apart by agent and account (`accounts.rs`), not by sign-in: a session the command line runs
+/// with `--auth inherit` on another account's sign-in counts as its own account's.
 pub(super) fn hearing(
     event: &AgentEvent,
-    session_agent: impl FnOnce() -> Option<String>,
-) -> Option<&'static dyn UsageReader> {
+    session: impl FnOnce() -> Option<(String, Option<String>)>,
+) -> Option<(&'static dyn UsageReader, Option<String>)> {
     let hears = |reader: &&dyn UsageReader| reader.hears(event);
     if let AgentEvent::AgentUsage { agent, .. } = event {
-        return reader(agent).ok().filter(hears);
+        let reader = reader(agent).ok().filter(hears)?;
+        let on = session().filter(|(on, _)| on == agent);
+        return Some((reader, on.and_then(|(_, account)| account)));
     }
     if !READERS.iter().any(hears) {
         return None;
     }
-    reader(&session_agent()?).ok().filter(hears)
+    let (agent, account) = session()?;
+    Some((reader(&agent).ok().filter(hears)?, account))
 }
 
 /// Claude Code's reader: the session's own Claude Code is asked (`get_usage`), started for
 /// it if it is not running, and its answer is recorded in the session as its reports after a
-/// turn are. The figures are those reports put together, and are told as
-/// [`AgentEvent::AccountUsage`], the event they had before there were other readers.
+/// turn are. The figures of an account are its sessions' reports put together, and are told
+/// as [`AgentEvent::AccountUsage`], the event they had before there were other readers, which
+/// names the account.
 #[derive(Debug)]
 struct ClaudeReader;
 
@@ -153,11 +161,13 @@ impl UsageReader for ClaudeReader {
 
     /// Claude Code answers from its own copy of the figures for a minute after it fetched
     /// them (`usage_copy`), so while that copy is younger, the question waits until it is
-    /// not. A question that waits is sent by the session's agent of that moment.
+    /// not. A question that waits is sent by the session's agent of that moment. The copy is
+    /// the one in the config file of the session's account (`accounts.rs`).
     fn refresh(&self, core: &Core, session: i64, auth: Auth) -> Result<UsageAsk> {
         core.session_start(session, auth)?;
         let now = millis_now();
-        let ask = UsageAsk::at(copy_fetched_at(&core.paths.claude_config), now);
+        let claude = core.claude_dirs_of(&core.session(session)?);
+        let ask = UsageAsk::at(copy_fetched_at(&claude.config), now);
         let Some(until) = ask.waits_until else {
             core.live
                 .sender(session)?
@@ -180,8 +190,8 @@ impl UsageReader for ClaudeReader {
         }
     }
 
-    fn stored(&self, store: &Store) -> Result<AccountUsage> {
-        AccountUsage::read(store)
+    fn stored(&self, store: &Store, account: Option<&str>) -> Result<AccountUsage> {
+        AccountUsage::read(store, account)
     }
 
     fn hears(&self, event: &AgentEvent) -> bool {
@@ -206,8 +216,8 @@ impl UsageReader for ClaudeReader {
         }
     }
 
-    fn told(&self, usage: AccountUsage) -> AgentEvent {
-        AgentEvent::AccountUsage { usage }
+    fn told(&self, usage: AccountUsage, account: Option<String>) -> AgentEvent {
+        AgentEvent::AccountUsage { usage, account }
     }
 }
 

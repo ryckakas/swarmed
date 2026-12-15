@@ -19,20 +19,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
-    AccountUsage, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown, Attached,
-    BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup, BrowserState,
-    BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun, CloudOrigin,
-    CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant, Environment,
-    EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing, FirstSession,
-    Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter, IssueList, KeyInput,
-    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
-    MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement,
-    Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
-    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
-    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
-    SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn, Skill, SlashCommand,
-    Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened,
-    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, Viewport, Watch, hooks,
+    Account, AccountChoice, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown,
+    Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
+    BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun,
+    CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant,
+    Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
+    FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter,
+    IssueList, KeyInput, McpServerInput, McpServerView, Memories, MergeMethod, MergeReport,
+    MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older,
+    OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
+    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
+    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
+    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn,
+    Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
+    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
+    UsageOfAccount, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -327,9 +328,11 @@ pub(crate) async fn task_name_for(
     project: String,
     prompt: String,
     agent: Option<String>,
+    account: Option<AccountChoice>,
 ) -> Command<Option<TaskNaming>> {
+    let account = account.unwrap_or_default();
     Ok(core
-        .task_name_for(&project, &prompt, agent.as_deref())
+        .task_name_for(&project, &prompt, agent.as_deref(), &account)
         .await?)
 }
 
@@ -341,15 +344,17 @@ pub(crate) async fn task_new<R: Runtime>(
     name: String,
     branch: Option<String>,
     environment: Option<EnvironmentChoice>,
+    account: Option<AccountChoice>,
 ) -> Command<Task> {
     // The window makes the name up, from the prompt or a branch: one that is taken, by a task
     // or a branch here or on a remote, gives way to the first free one, which the task returned
-    // has. No environment named is the project's default.
+    // has. No environment or account named is the project's default.
     let options = NewTaskOptions {
         existing_branch: branch.as_deref(),
         from: None,
         at: None,
         environment: environment.unwrap_or_default(),
+        account: account.unwrap_or_default(),
         free_name: true,
         issue: None,
         pull: None,
@@ -364,6 +369,10 @@ pub(crate) struct Start {
     /// An existing branch to check out instead of making one.
     branch: Option<String>,
     environment: Option<EnvironmentChoice>,
+    /// The task's account; `None` is the project's default. The first session takes it when
+    /// it is for its agent.
+    #[serde(default)]
+    account: Option<AccountChoice>,
     /// The first session's agent; `None` is Claude Code.
     agent: Option<String>,
     /// The name of the first session's role; `None` for no role.
@@ -410,6 +419,7 @@ pub(crate) async fn task_start<R: Runtime>(
         from: None,
         at: None,
         environment: start.environment.unwrap_or_default(),
+        account: start.account.unwrap_or_default(),
         free_name: true,
         issue: start.issue,
         pull: start.pull,
@@ -424,6 +434,7 @@ pub(crate) async fn task_start<R: Runtime>(
             fast: start.how.fast,
             role: start.role,
             interactive: false,
+            account: AccountChoice::Default,
         },
         prompt: start.prompt,
         files: start.files,
@@ -1028,6 +1039,47 @@ pub(crate) fn environment_set_default(
     name: Option<String>,
 ) -> Command<()> {
     Ok(core.environment_set_default(&project, name.as_deref())?)
+}
+
+/// Every account, by name; the main account, Claude Code's own sign-in, is none of them.
+#[tauri::command(async)]
+pub(crate) fn accounts(core: CoreState<'_>) -> Command<Vec<Account>> {
+    Ok(core.accounts()?)
+}
+
+/// Adds an account of an agent's, run with a directory nothing is written into.
+#[tauri::command]
+pub(crate) fn account_add(
+    core: CoreState<'_>,
+    name: String,
+    agent: String,
+    dir: PathBuf,
+) -> Command<Account> {
+    Ok(core.account_add(&name, &agent, &dir)?)
+}
+
+/// Removes an account; refused while a task or session runs on it, or a schedule's new task
+/// is to.
+#[tauri::command]
+pub(crate) fn account_remove(core: CoreState<'_>, name: String) -> Command<()> {
+    Ok(core.account_remove(&name)?)
+}
+
+/// The account new tasks of a project run on when none is chosen; `null` is the main one.
+#[tauri::command(async)]
+pub(crate) fn account_default(core: CoreState<'_>, project: String) -> Command<Option<String>> {
+    Ok(core.account_default(&project)?)
+}
+
+/// Makes an account the one new tasks of a project run on when none is chosen; `null` leaves
+/// them on the main account. Tasks already made keep theirs.
+#[tauri::command]
+pub(crate) fn account_set_default(
+    core: CoreState<'_>,
+    project: String,
+    name: Option<String>,
+) -> Command<()> {
+    Ok(core.account_set_default(&project, name.as_deref())?)
 }
 
 #[tauri::command(async)]
@@ -1653,6 +1705,7 @@ pub(crate) fn session_new(
         fast: how.fast,
         role,
         interactive: false,
+        account: AccountChoice::Default,
     };
     Ok(core.session_new(&project, &task, &options)?)
 }
@@ -2319,10 +2372,10 @@ pub(crate) async fn status_line(core: CoreState<'_>, id: i64) -> Command<Option<
     Ok(core.status_line(id).await?)
 }
 
-/// The last usage heard, kept apart by agent. No reader fetches new figures for this call:
-/// the sessions' records are read for it the first time.
+/// The last usage heard, kept apart by agent and account. No reader fetches new figures for
+/// this call: the sessions' records are read for it the first time.
 #[tauri::command(async)]
-pub(crate) fn account_usages(core: CoreState<'_>) -> Command<BTreeMap<String, AccountUsage>> {
+pub(crate) fn account_usages(core: CoreState<'_>) -> Command<Vec<UsageOfAccount>> {
     Ok(core.account_usages()?)
 }
 

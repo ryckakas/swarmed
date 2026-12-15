@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use super::kinds::{Pause, PausedKind, Ran, RunKind};
 use super::{ScheduleTarget, SessionSetup};
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
@@ -132,6 +133,8 @@ pub(crate) struct NewTaskPlan<'a> {
     pub(crate) existing_branch: Option<&'a str>,
     /// The environment it is set up in.
     pub(crate) environment: EnvironmentChoice,
+    /// The account it runs on, and is named on (`accounts.rs`).
+    pub(crate) account: AccountChoice,
     /// The pull request whose branch it is made on.
     pub(crate) pull: Option<u64>,
     /// The files its first message points the agent at.
@@ -298,12 +301,13 @@ impl Core {
         let (name, title, named) = match plan.named {
             Some((name, title)) => (name, title, true),
             None => {
-                self.task_named(&project.name, prompt, start.agent.as_deref())
+                self.task_named(&project.name, prompt, start.agent.as_deref(), &plan.account)
                     .await
             }
         };
         let options = NewTaskOptions {
             environment: plan.environment,
+            account: plan.account,
             free_name: true,
             issue: plan.issue,
             pull: plan.pull,
@@ -347,17 +351,18 @@ impl Core {
         })
     }
 
-    /// A name and a title for a task started from `prompt` on `agent` in `project`, and whether
-    /// the namer gave them: made from the prompt's first words when it cannot answer, as the
-    /// window does.
+    /// A name and a title for a task started from `prompt` on `agent` in `project`, asked on
+    /// the account the task is made on, and whether the namer gave them: made from the prompt's
+    /// first words when it cannot answer, as the window does.
     async fn task_named(
         &self,
         project: &str,
         prompt: &str,
         agent: Option<&str>,
+        account: &AccountChoice,
     ) -> (String, String, bool) {
         // A namer that cannot answer leaves the name to the prompt, as the window does.
-        let naming = self.task_name_for(project, prompt, agent).await;
+        let naming = self.task_name_for(project, prompt, agent, account).await;
         let naming = naming.ok().flatten();
         let named = naming.is_some();
         let title = naming

@@ -7,7 +7,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Draft } from "../sending";
 import type { Api } from "./client";
 import type {
-    AccountUsage,
+    Account,
     Action,
     ActionRun,
     AgentEvent,
@@ -83,6 +83,7 @@ import type {
     UpdateState,
     Usage,
     UsageAsk,
+    UsageOfAccount,
     Watch,
     WindowClosed,
 } from "./types";
@@ -199,10 +200,10 @@ export const tauriApi: Api = {
         invoke<Descendant[]>("task_descendants_elsewhere", { project, name }),
     taskUndone: (project, name) => invoke<void>("task_undone", { project, name }),
     branchChoices: (project) => invoke<BranchChoices>("branch_choices", { project }),
-    taskNameFor: (project, prompt, agent) =>
-        invoke<TaskNaming | null>("task_name_for", { project, prompt, agent }),
-    taskNew: (project, name, branch, environment) =>
-        invoke<Task>("task_new", { project, name, branch, environment }),
+    taskNameFor: (project, prompt, agent, account) =>
+        invoke<TaskNaming | null>("task_name_for", { project, prompt, agent, account }),
+    taskNew: (project, name, branch, environment, account) =>
+        invoke<Task>("task_new", { project, name, branch, environment, account }),
     taskStart: (project, name, { setup: { agent, role, ...how }, ...start }) =>
         invoke<TaskStarted>("task_start", {
             project,
@@ -238,6 +239,11 @@ export const tauriApi: Api = {
     environmentDefault: (project) => invoke<string | null>("environment_default", { project }),
     environmentSetDefault: (project, name) =>
         invoke<void>("environment_set_default", { project, name }),
+    accounts: () => invoke<Account[]>("accounts"),
+    accountAdd: (name, agent, dir) => invoke<Account>("account_add", { name, agent, dir }),
+    accountRemove: (name) => invoke<void>("account_remove", { name }),
+    accountDefault: (project) => invoke<string | null>("account_default", { project }),
+    accountSetDefault: (project, name) => invoke<void>("account_set_default", { project, name }),
     taskUnpublished: (project, name) => invoke<Unpublished>("task_unpublished", { project, name }),
     taskPullMessage: (project, name, session) =>
         invoke<PullDraft>("task_pull_message", { project, name, session }),
@@ -463,7 +469,7 @@ export const tauriApi: Api = {
     onClaudeTerminalOutput: (listener) =>
         listen<TerminalOutput>("claude-terminal-output", (event) => listener(event.payload)),
     statusLine: (id) => invoke<string | null>("status_line", { id }),
-    accountUsages: () => invoke<Record<string, AccountUsage>>("account_usages"),
+    accountUsages: () => invoke<UsageOfAccount[]>("account_usages"),
     sessionUsageRefresh: (id) => invoke<UsageAsk>("session_usage_refresh", { id }),
     sessionRemoteControl: (id, on) => invoke("session_remote_control", { id, on }),
     sessionContinueAtReset: (id) => invoke<number>("session_continue_at_reset", { id }),

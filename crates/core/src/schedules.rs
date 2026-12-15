@@ -14,10 +14,10 @@
 //!   setup ([`Error::ScheduleRepeatsNewTask`]; the user's decision).
 //! - **A new task kept whole** ([`TaskSetup`], #721): what the window's New task starts one
 //!   with besides its session's setup (a name, an existing branch or a pull request, an
-//!   environment, the issue it is for, files, mentioned sessions, pull requests and issues,
-//!   pasted images), kept until its run starts it as New task would. Named as `name` says, else
-//!   as a new task is (`naming.rs`); in its repository's default environment unless another is
-//!   chosen. What can be checked is checked when it is saved; nothing asks GitHub then: a pull
+//!   environment, an account, the issue it is for, files, mentioned sessions, pull requests and
+//!   issues, pasted images), kept until its run starts it as New task would. Named as `name`
+//!   says, else as a new task is (`naming.rs`), on the account it runs on; in its repository's
+//!   default environment and on its default account unless others are chosen. What can be checked is checked when it is saved; nothing asks GitHub then: a pull
 //!   request and the mentioned numbers are read when the run starts. Kept so that an older
 //!   Swarmed passes it over rather than start it without its setup (`rows.rs`).
 //! - **Pasted images until the run:** a new task has no session yet for them to go to, so they
@@ -94,6 +94,7 @@ use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::account_usage::seconds_now;
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Effort, Supervision};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
@@ -275,6 +276,8 @@ impl SessionSetup {
             fast: self.fast,
             role: self.role.clone(),
             interactive: false,
+            // Its task's, where that is for its agent, as any new session's (`accounts.rs`).
+            account: AccountChoice::Default,
         }
     }
 }
@@ -293,6 +296,14 @@ pub struct TaskSetup {
     pub branch: Option<String>,
     /// The environment it is set up in, which the repository must have.
     pub environment: EnvironmentChoice,
+    /// The account it runs on (`accounts.rs`): the repository's default unless one is chosen,
+    /// which must be there. A setup kept before there were accounts has none, and is read as
+    /// the default. It is written only when one is chosen: a setup that chooses none is read
+    /// by an older Swarmed as before, and one that chooses one is passed over by it (`rows.rs`
+    /// reads strictly), rather than started on the main account. An agent cannot choose one:
+    /// a schedule `configure` proposes takes the default (`configure.rs`).
+    #[serde(skip_serializing_if = "is_default_account")]
+    pub account: AccountChoice,
     /// The number of the GitHub issue it is for, which it records (`issues.rs`).
     pub issue: Option<u64>,
     /// The number of the pull request whose branch it works on, read when its run starts.
@@ -309,6 +320,11 @@ pub struct TaskSetup {
     pub images: Vec<String>,
 }
 
+/// Whether `choice` is the repository's default account, which a kept setup leaves unwritten.
+fn is_default_account(choice: &AccountChoice) -> bool {
+    *choice == AccountChoice::Default
+}
+
 impl TaskSetup {
     /// Whether nothing is set: a new task with its session's setup alone, as a schedule kept
     /// one before #721, which an older Swarmed runs as well.
@@ -321,6 +337,11 @@ impl TaskSetup {
 /// Where a schedule sends its prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one is made per schedule saved or run, never in bulk; boxing a new task's setup \
+              would change every place that builds one, the command line's too"
+)]
 pub enum ScheduleTarget {
     /// Into an existing session, each time.
     Session {
@@ -674,9 +695,10 @@ impl Core {
     }
 
     /// Refuses what a new task in repository `project_id` cannot be set up with: a name no
-    /// task can have, an environment the repository does not have, a branch to check out
-    /// together with a pull request (whose branch it is made on), and a file not named by its
-    /// whole path or not there. What is read from GitHub is read when its run starts, not now.
+    /// task can have, an environment the repository does not have, an account that is not
+    /// there, a branch to check out together with a pull request (whose branch it is made on),
+    /// and a file not named by its whole path or not there. What is read from GitHub is read
+    /// when its run starts, not now.
     fn task_checked(&self, project_id: i64, task: &TaskSetup) -> Result<()> {
         if task.is_plain() {
             return Ok(());
@@ -695,6 +717,7 @@ impl Core {
         let project =
             project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {project_id}")))?;
         self.environment_chosen(&project.name, &task.environment)?;
+        self.account_for_task(&project, &task.account)?;
         if !task.files.is_empty() {
             // Checked as the message that will name them checks them.
             with_files("", &task.files)?;

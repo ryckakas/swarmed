@@ -1,36 +1,50 @@
-//! The `limits` command: account figures kept apart by agent, with an explicit refresh option.
+//! The `limits` command: account figures kept apart by agent and account, with an explicit
+//! refresh option.
 //!
 //! A plain read starts nothing. `--refresh SESSION_ID` asks that session's reader and waits
-//! for its answer, without sending anything to a model. The default remains Claude Code.
-//! Which side of a window is stated, and what is said while nothing is heard, is the reader's
-//! to say (`UsageShown`): nothing here tells agents apart.
+//! for its answer, without sending anything to a model. The default remains Claude Code, on the
+//! account `--account` names, else the refreshed session's, else the main one, Claude Code's
+//! own sign-in. Which side of a window is stated, and what is said while nothing is heard, is
+//! the reader's to say (`UsageShown`): nothing here tells agents apart.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use clap::Args;
 use swarmed_core::agent::Auth;
-use swarmed_core::{Core, ExtraUsageHeard, UsageSide, UsageWindow};
+use swarmed_core::{Core, ExtraUsageHeard, Session, UsageSide, UsageWindow};
 
+use crate::account::{account_named, account_word};
 use crate::say;
 
 /// Which account to show, and whether the user asked for fresh figures.
 #[derive(Debug, Args)]
 pub(crate) struct LimitsArgs {
-    /// The agent whose account to show. Figures are kept apart by agent.
+    /// The agent whose account to show. Figures are kept apart by agent and account.
     #[arg(long, default_value = swarmed_core::CLAUDE)]
     agent: String,
-    /// Ask this session's reader for fresh figures before printing them. No model turn.
+    /// The account whose figures to show, or `main`, the agent's own sign-in; see `swarmed
+    /// account`. Without it, the refreshed session's, else `main`.
+    #[arg(long, value_name = "NAME|main")]
+    account: Option<String>,
+    /// Ask this session's reader for fresh figures before printing them. No model turn. The
+    /// session runs on the agent, and on the account if one is named.
     #[arg(long, value_name = "SESSION_ID")]
     refresh: Option<i64>,
 }
 
 pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
     let agent = args.agent.as_str();
-    if let Some(id) = args.refresh {
-        refresh_usage(core, agent, id).await?;
+    let refreshed = args.refresh.map(|id| core.session(id)).transpose()?;
+    let account = match (&args.account, &refreshed) {
+        (Some(asked), _) => account_named(asked).map(String::from),
+        (None, Some(session)) => session.account.clone(),
+        (None, None) => None,
+    };
+    if let Some(session) = &refreshed {
+        refresh_usage(core, (agent, account.as_deref()), session).await?;
     }
-    let usage = core.agent_usage(agent)?;
+    let usage = core.usage_of(agent, account.as_deref())?;
     let shown = core.usage_shown(agent)?;
     let now = seconds_now();
     if usage.windows.is_empty() && usage.extra.is_none() {
@@ -52,12 +66,20 @@ pub(crate) async fn run(core: &Core, args: LimitsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Asks session `id`'s reader and waits for its whole answer: the wait is the core's, the
-/// same for every agent.
-async fn refresh_usage(core: &Core, agent: &str, id: i64) -> Result<()> {
+/// Asks `session`'s reader and waits for its whole answer: the wait is the core's, the same
+/// for every agent. Refused for a session on another agent or account than the one shown.
+async fn refresh_usage(
+    core: &Core,
+    (agent, account): (&str, Option<&str>),
+    session: &Session,
+) -> Result<()> {
+    let id = session.id;
+    anyhow::ensure!(session.agent == agent, "session {id} does not run {agent}");
     anyhow::ensure!(
-        core.session(id)?.agent == agent,
-        "session {id} does not run {agent}"
+        session.account.as_deref() == account,
+        "session {id} runs on account `{}`, not `{}`: refresh with a session on that account",
+        account_word(session.account.as_deref()),
+        account_word(account)
     );
     core.session_usage_fresh(id, Auth::default()).await?;
     Ok(())

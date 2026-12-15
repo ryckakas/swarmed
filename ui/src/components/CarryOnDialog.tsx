@@ -123,7 +123,7 @@ function CarryOnDialog({ session, chat, onClose }: Props & { onClose(): void }) 
 async function carryOn(id: number, chat: Task, repository: Project): Promise<number> {
     const taken = repository.tasks.map((task) => task.name);
     const name = uniqueTaskName(chat.name, taken);
-    const task = await api.taskNew(repository.name, name, null, "default");
+    const task = await api.taskNew(repository.name, name, null, "default", "default");
     const fork = await api.sessionForkInto(id, repository.name, task.name);
     return fork.id;
 }

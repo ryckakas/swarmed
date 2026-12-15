@@ -21,6 +21,8 @@ interface PickerProps {
      * a face of its own (`PickerFace`). Its accessible name is still `label`, read with its value.
      */
     prefix?: string;
+    /** With `prefix`: how wide the face draws what is chosen, whatever it is (`PickerFace`). */
+    width?: string;
 }
 
 /** A native menu dressed as a chip, so it behaves the way every other menu on the system does. */
@@ -83,7 +85,7 @@ function FacedPicker(props: PickerProps & { prefix: string }) {
     const kind = props.className ? ` ${props.className}` : "";
     return (
         <span className={`picker picker-faced${kind}`} data-unset={props.unset || undefined}>
-            <PickerFace icon={props.icon} prefix={props.prefix} shown={shown} />
+            <PickerFace icon={props.icon} prefix={props.prefix} shown={shown} width={props.width} />
             <select
                 aria-label={props.label}
                 value={props.value}
@@ -117,7 +119,7 @@ interface FaceProps {
      * keeps its width as the choice arrives or changes, and a longer one is cut short with an
      * ellipsis. Unset, it is as wide as it is, in the room the chip has.
      */
-    width?: string;
+    width?: string | undefined;
 }
 
 /**

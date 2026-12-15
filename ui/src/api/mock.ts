@@ -9,6 +9,15 @@ import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { PLAN_TOOL } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
+import {
+    accountShift,
+    accountsApi,
+    forkAccount,
+    MockAccounts,
+    SAMPLE_ACCOUNT_TASKS,
+    sessionAccount,
+    shiftedUsage,
+} from "./mockAccounts";
 import { MockActionRuns, placeOf } from "./mockActionRuns";
 import { CURSOR_MODELS, MORE_AGENTS } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
@@ -156,6 +165,7 @@ import type {
     UpdateState,
     Usage,
     UsageAsk,
+    UsageOfAccount,
 } from "./types";
 
 // Sample data and a scripted agent, for working on the UI in a browser where there is no Tauri
@@ -372,6 +382,16 @@ import type {
 //   the box; with voice input off the box offers none.
 // - Export… in any session's header runs the whole flow: Save… offers the title as the name,
 //   "saves" it on the Desktop after `EXPORT_WRITES_IN`, and closes; nothing is written.
+// - Accounts (`mockAccounts.ts`): Claude Code has two beside its own sign-in, `work`
+//   (`/Users/you/.claude-work`) and `side` (`/Users/you/.claude-side`), listed under Claude
+//   Code in Settings → Agents, where one is added, removed and made a repository's default.
+//   storefront's default is `work`, and `invoice-export` runs on it, with both its sessions:
+//   removing `work` is refused for it, in the core's words. Each account's usage is its own:
+//   `work` is further along in every window than the main account, past the warning in its
+//   weekly ones, so "Why does the CSV export drop the VAT column?" shows its coins marked, its
+//   popover and the notice naming the account; `side` is a little behind. Asking for the
+//   figures there answers with `work`'s. New task offers an account menu for Claude Code
+//   alone, on the repository's default.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
@@ -612,6 +632,8 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         interactive: false,
         active_at: at,
         status_since: at,
+        // Put on its task's account by `task`, where that is for its agent.
+        account: null,
     };
 }
 
@@ -705,6 +727,11 @@ function freeSampleSlot(projects: Project[]): number {
 }
 
 function task(id: number, projectId: number, name: string, sessions: Session[]): Task {
+    // One sample task runs on an account (`mockAccounts.ts`), and so do its sessions.
+    const account = SAMPLE_ACCOUNT_TASKS[name] ?? null;
+    for (const one of sessions) {
+        one.account = sessionAccount({ account }, one.agent);
+    }
     return {
         id,
         project_id: projectId,
@@ -724,6 +751,7 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         has_note: id === 1,
         closed: 0,
         environment: null,
+        account,
         // Two sample tasks have a dev server to start and stop, one of them running.
         stack: SAMPLE_STACKS[id] ?? null,
         // One sample task is pinned above the others of its repository.
@@ -3001,13 +3029,14 @@ const SAMPLE_CONTEXT: AgentEvent = {
 
 /**
  * Claude Code's usage report, as it comes after each turn: every window still allowed, one of
- * them nearly used up, resetting later today and in six days.
+ * them nearly used up, resetting later today and in six days. An account further along reports
+ * more of each window used (`mockAccounts.ts`).
  */
-function sampleLimits(): AgentEvent {
+function sampleLimits(shift = 0): AgentEvent {
     const now = Math.round(Date.now() / 1000);
     const window = (utilization: number, resetsAt: number) => ({
         status: "allowed",
-        utilization,
+        utilization: Math.min(0.97, Math.max(0.02, utilization + shift)),
         resetsAt,
     });
     return {
@@ -3033,23 +3062,31 @@ const SAMPLE_HOUR = Math.ceil(Date.now() / 3_600_000) * 3_600_000;
  * The plan's limits as Claude Code answers when asked: one model's weekly limit nearly reached,
  * and the same resets every time, as claude.ai gives them.
  */
-function sampleUsageLimits(): AgentEvent {
+function sampleUsageLimits(shift = 0): AgentEvent {
     const at = (hours: number) => new Date(SAMPLE_HOUR + hours * 3_600_000).toISOString();
+    // An account further along answers with more of each window used (`mockAccounts.ts`).
+    const share = (percent: number) => Math.min(97, Math.max(2, percent + Math.round(shift * 100)));
     return {
         type: "usage_limits",
         limits: [
-            { kind: "session", model: null, percent: 34, resets_at: at(3), severity: "normal" },
+            {
+                kind: "session",
+                model: null,
+                percent: share(34),
+                resets_at: at(3),
+                severity: "normal",
+            },
             {
                 kind: "weekly_all",
                 model: null,
-                percent: 30,
+                percent: share(30),
                 resets_at: at(140),
                 severity: "normal",
             },
             {
                 kind: "weekly_scoped",
                 model: "Fable",
-                percent: 87,
+                percent: share(87),
                 resets_at: at(140),
                 severity: "warning",
             },
@@ -3096,8 +3133,15 @@ class MockAgent {
     private readonly holds = new Map<number, number>();
     /** Sessions whose first message would have gone but was open for editing. */
     private readonly owed = new Set<number>();
-    /** The account's usage, as every Claude Code session's reports leave it. */
+    /** The main account's usage, as its Claude Code sessions' reports leave it. */
     usage: AccountUsage = sampleAccountUsage();
+    /** Each other account's usage, by its name, as its sessions' reports leave it. */
+    readonly accountUsage: Record<string, AccountUsage> = Object.fromEntries(
+        ["work", "side"].map((name) => [
+            name,
+            shiftedUsage(sampleAccountUsage(), accountShift(name)),
+        ]),
+    );
     /** The latest snapshot of each reader that asks by itself, by its agent's id. */
     otherUsage: Record<string, AccountUsage> = Object.fromEntries(
         Object.entries(SAMPLE_STANDALONE).map(([agent, sample]) => [agent, sample()]),
@@ -3106,8 +3150,11 @@ class MockAgent {
     continueAfterLimit = false;
     /** Sending tasks' pull request news by itself, as the settings have it (`mockPullFixes.ts`). */
     readonly pullFixes = new MockPullFixes(secondsNow());
-    /** When Claude Code last fetched the usage, which it answers from for a minute after. */
-    private usageFetchedAt: number | null = null;
+    /**
+     * When Claude Code last fetched each account's usage, by its name (`""` for the main one),
+     * which it answers from for a minute after.
+     */
+    private readonly usageFetchedAt = new Map<string, number>();
     private readonly continuations = new MockContinuations((id) => this.continueNow(id));
     private nextId = 100;
     /** The images the agent's tools returned, by path, as the core keeps them. */
@@ -3120,6 +3167,8 @@ class MockAgent {
     browsers: MockBrowsers | null = null;
     /** The repositories' secrets, by name (`mockSecrets.ts`). */
     readonly secrets = new MockSecrets(() => this.projects);
+    /** Claude Code's accounts and each repository's default (`mockAccounts.ts`). */
+    readonly accounts = new MockAccounts(() => this.projects);
     /** The background actions' runs (`mockActionRuns.ts`). */
     readonly actionRuns = new MockActionRuns({
         shown: (id, event) => this.showBackground(id, event),
@@ -3302,10 +3351,34 @@ class MockAgent {
         this.tell(sessionId, event, null, background);
     }
 
+    /** A session, if it is in a task. */
+    private sessionOf(sessionId: number): Session | undefined {
+        const sessions = this.tasks().flatMap((task) => task.sessions);
+        return sessions.find((session) => session.id === sessionId);
+    }
+
     /** The agent a session runs on, if it is in a task. */
     private agentOf(sessionId: number): string | undefined {
-        const sessions = this.tasks().flatMap((task) => task.sessions);
-        return sessions.find((session) => session.id === sessionId)?.agent;
+        return this.sessionOf(sessionId)?.agent;
+    }
+
+    /** An account's usage as last heard; `null` for the main one. None heard is no windows. */
+    usageOf(account: string | null): AccountUsage {
+        const none = { windows: [], extra: null, billed: null, pays: null };
+        return account === null ? this.usage : (this.accountUsage[account] ?? none);
+    }
+
+    /** Every account's usage, as the core lists it: each agent's main one first. */
+    usages(): UsageOfAccount[] {
+        const claude = [null, ...this.accounts.list().map((account) => account.name)].map(
+            (account) => ({ agent: CLAUDE, account, usage: this.usageOf(account) }),
+        );
+        const others = Object.entries(this.otherUsage).map(([agent, usage]) => ({
+            agent,
+            account: null,
+            usage,
+        }));
+        return [...claude, ...others];
     }
 
     /**
@@ -3320,12 +3393,18 @@ class MockAgent {
             }
             return;
         }
-        const usage = heardUsage(this.usage, event);
-        if (usage === null || this.agentOf(sessionId) !== CLAUDE) {
+        const heardIn = this.sessionOf(sessionId);
+        const account = heardIn?.account ?? null;
+        const usage = heardUsage(this.usageOf(account), event);
+        if (usage === null || heardIn?.agent !== CLAUDE) {
             return;
         }
-        this.usage = usage;
-        this.tell(0, { type: "account_usage", usage }, null);
+        if (account === null) {
+            this.usage = usage;
+        } else {
+            this.accountUsage[account] = usage;
+        }
+        this.tell(0, { type: "account_usage", usage, account }, null);
     }
 
     /**
@@ -3555,6 +3634,7 @@ class MockAgent {
             ...this.newSession(taskId),
             ...setup,
             agent: setup.agent ?? "claude",
+            account: sessionAccount(home, setup.agent ?? "claude"),
             fast: setup.fast ?? false,
             role: setup.role ?? null,
         };
@@ -3696,6 +3776,9 @@ class MockAgent {
         const created = session(this.nextId++, taskId, "", "idle");
         // Nothing has been said to an agent yet, so which one it is can still be chosen.
         created.agent_session_id = null;
+        // Its task's account, for Claude Code; one on another agent is put on none.
+        const home = this.tasks().find((one) => one.id === taskId);
+        created.account = sessionAccount(home, created.agent);
         this.events.set(created.id, []);
         return created;
     }
@@ -4159,10 +4242,10 @@ class MockAgent {
         }
         this.later(id, { type: "text", text: reply }, "working");
         this.later(id, this.replyEnd(id, done), "idle", 2);
+        const { model, effort, account } = this.configure(id, {});
         this.later(id, SAMPLE_CONTEXT, null, 3);
-        this.later(id, sampleLimits(), null, 3);
+        this.later(id, sampleLimits(accountShift(account)), null, 3);
         this.later(id, SAMPLE_EXTRA_USAGE, null, 3);
-        const { model, effort } = this.configure(id, {});
         const applied = { model: model ?? "claude-opus-5-5", effort: effort ?? "xhigh" };
         this.later(id, { type: "applied", ...applied }, null, 3);
         if (text.startsWith("suggest:")) {
@@ -4747,12 +4830,14 @@ class MockAgent {
         if (asked.agent !== CLAUDE) {
             throw `no account usage reader is available for \`${asked.agent}\``;
         }
+        // Each account's own copy, and its own figures.
+        const copy = asked.account ?? "";
         const now = Date.now();
-        const fetched = this.usageFetchedAt;
+        const fetched = this.usageFetchedAt.get(copy) ?? null;
         const goes = fetched === null ? now : Math.max(now, fetched + 61_000);
         setTimeout(() => {
-            this.usageFetchedAt = Date.now();
-            this.later(id, sampleUsageLimits(), null, 4);
+            this.usageFetchedAt.set(copy, Date.now());
+            this.later(id, sampleUsageLimits(accountShift(asked.account)), null, 4);
             this.later(id, { ...SAMPLE_EXTRA_USAGE, used: 4126 }, null, 4);
         }, goes - now);
         return goes > now
@@ -5013,6 +5098,7 @@ function sampleFork(
         ...agent.newSession(home.id),
         title: `${source.title} (fork)`,
         agent: onAgent ?? source.agent,
+        account: forkAccount(source, home, onAgent ?? source.agent),
     };
     const history = agent.history(id);
     const said = history.slice(from === null ? 0 : eventOfMessage(history, from));
@@ -5411,6 +5497,8 @@ function scheduleHost(agent: MockAgent, taskStart: Api["taskStart"]): ScheduleHo
             const { session } = await taskStart(home.name, name, {
                 branch: task.branch,
                 environment: task.environment,
+                // On the account it was set up with, else its repository's default, as the core's.
+                account: task.account ?? "default",
                 setup: start,
                 title: null,
                 prompt: text,
@@ -5544,10 +5632,12 @@ export function createMockApi(): Api {
     };
     const taskSetup = taskSetupApi(setups, {
         projects: () => agent.projects,
-        make: async (projectName, name, branch, choice) => {
+        make: async (projectName, name, branch, choice, accountChoice) => {
             if (projectName === CHATS) {
                 return sampleChatNew(agent.projects, name);
             }
+            // Refused before anything is made, as the core refuses an account that is gone.
+            const account = agent.accounts.forTask(projectName, accountChoice);
             const project = agent.projects.find((candidate) => candidate.name === projectName);
             if (!project) {
                 throw new Error(`project \`${projectName}\` not found`);
@@ -5568,6 +5658,7 @@ export function createMockApi(): Api {
                 urls: [sampleAddress(slot)],
                 branch: made,
                 environment,
+                account,
                 setup: "pending",
                 worktree_path: `/Users/you/swarmed/${projectName}/${name}`,
             };
@@ -5582,6 +5673,8 @@ export function createMockApi(): Api {
         send: (id, text) => agent.send(id, text),
     });
     const schedules = new MockSchedules(scheduleHost(agent, taskSetup.taskStart));
+    // An account a schedule's new task is to run on is refused removal, as the core refuses it.
+    agent.accounts.schedules = () => schedules.list();
     const watches = new MockWatches({
         projects: () => agent.projects,
         sessionState: (id) => agent.sessionState(id),
@@ -5786,6 +5879,7 @@ export function createMockApi(): Api {
                 ...agent.newSession(home.id),
                 ...setup,
                 agent: setup.agent ?? "claude",
+                account: sessionAccount(home, setup.agent ?? "claude"),
             };
             created.supervision = sampleStartsIn(created, settings.role_defaults);
             home.sessions.push(created);
@@ -5849,7 +5943,8 @@ export function createMockApi(): Api {
             return () => terminal.listeners.delete(listener);
         },
         statusLine: async (id) => scriptedStatus(settings.status_command, id),
-        accountUsages: async () => ({ [CLAUDE]: agent.usage, ...agent.otherUsage }),
+        accountUsages: async () => agent.usages(),
+        ...accountsApi(agent.accounts),
         sessionUsageRefresh: async (id) => agent.refreshUsage(id),
         sessionRemoteControl: async (id, on) => agent.remoteControl(id, on),
         sessionContinueAtReset: async (id) => agent.continueAtReset(id),

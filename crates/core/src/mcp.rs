@@ -8,6 +8,9 @@
 //! 2. the repository's, in `.mcp.json` at the top of the checkout;
 //! 3. the user's for that repository, under `projects.<path>.mcpServers` in `~/.claude.json`.
 //!
+//! For a session on an account (`accounts.rs`), `~/.claude.json` and `~/.claude` are the
+//! account's own, in its directory (`ClaudeDirs`).
+//!
 //! The second place is not the user's own. Whoever wrote the branch that is checked out
 //! wrote that file, and a server in it is a command to run. Claude Code asks before it uses
 //! one, and writes the answer down; Swarmed asks nothing, so it hands such a server to
@@ -22,6 +25,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
+
+use crate::paths::ClaudeDirs;
 
 /// How to reach one MCP server.
 #[derive(Clone, PartialEq, Eq)]
@@ -93,14 +98,14 @@ pub fn claude_code_servers(claude_config: &Path, repo: &Path, worktree: &Path) -
 /// Claude Code and has not rejected or switched off there.
 ///
 /// One that is not approved is left out as if the file did not name it, so a server of the
-/// user's own by the same name is still given.
+/// user's own by the same name is still given. Read from Claude Code's files in `claude`.
 pub(crate) fn claude_code_servers_to_share(
-    claude_config: &Path,
+    claude: &ClaudeDirs,
     repo: &Path,
     worktree: &Path,
 ) -> Vec<McpServer> {
-    let approvals = Approvals::read(claude_config, repo, worktree);
-    servers(claude_config, repo, worktree, Some(&approvals))
+    let approvals = Approvals::read(claude, repo, worktree);
+    servers(&claude.config, repo, worktree, Some(&approvals))
 }
 
 /// The servers from the three places. With `approvals`, the repository's are only those
@@ -172,6 +177,7 @@ fn project_pointer(folder: &Path) -> String {
 /// a rejection there as `disabledMcpjsonServers`. Earlier versions kept the same keys under
 /// the folder's entry in `~/.claude.json`, where a server switched off by hand is also
 /// noted (`disabledMcpServers`). The user's own `~/.claude/settings.json` may hold them too.
+/// For an account, both of the user's files are the account's own ([`ClaudeDirs`]).
 ///
 /// An approval only counts from a file the repository cannot have brought along: not from
 /// `.claude/settings.json`, which is checked in, and from `settings.local.json` only if git
@@ -189,12 +195,10 @@ struct Approvals {
 impl Approvals {
     /// What is written down for a session in `worktree` of the repository at `repo`. Both
     /// folders are asked: the user may have answered Claude Code in either.
-    fn read(claude_config: &Path, repo: &Path, worktree: &Path) -> Self {
+    fn read(claude: &ClaudeDirs, repo: &Path, worktree: &Path) -> Self {
         let mut found = Self::default();
-        let user_file = read_json(claude_config);
-        if let Some(home) = claude_config.parent() {
-            found.take(&read_json(&home.join(".claude/settings.json")), true);
-        }
+        let user_file = read_json(&claude.config);
+        found.take(&read_json(&claude.home.join("settings.json")), true);
         for folder in [repo, worktree] {
             let entry = user_file.pointer(&project_pointer(folder));
             let entry = entry.unwrap_or(&Value::Null);
@@ -416,7 +420,11 @@ mod tests {
             McpTransport::Stdio { command, .. } => (server.name, command),
             McpTransport::Http { url, .. } => (server.name, url),
         };
-        let servers = claude_code_servers_to_share(config, worktree, worktree);
+        let claude = ClaudeDirs {
+            config: config.to_path_buf(),
+            home: config.with_file_name(".claude"),
+        };
+        let servers = claude_code_servers_to_share(&claude, worktree, worktree);
         servers.into_iter().map(command).collect()
     }
 

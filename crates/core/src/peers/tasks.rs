@@ -13,6 +13,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{Starting, asks_beside, left_by, refused};
+use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Auth};
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
@@ -117,6 +118,8 @@ impl Core {
             from: asked.from,
             at: None,
             environment: EnvironmentChoice::Default,
+            // `start_task` takes no account: the repository's default pays (`accounts.rs`).
+            account: AccountChoice::Default,
             free_name: true,
             issue: None,
             pull: None,
@@ -142,6 +145,7 @@ impl Core {
                 fast: asking.fast,
                 role: role.map(|role| role.name.to_string()),
                 interactive: false,
+                account: AccountChoice::Default,
             },
             prompt: left_by(&asking, &format!("{}\n\n{note}", asked.prompt)),
             files: Vec::new(),

@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    Attached, CHATS, Core, Error, NewTaskOptions, SessionEvent, SessionOptions, hooks,
+    AccountChoice, Attached, CHATS, CLAUDE, Core, Error, NewTaskOptions, SessionEvent,
+    SessionOptions, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -273,4 +274,49 @@ async fn a_folder_kept_that_is_gone_holds_nothing_and_is_no_guess() {
     assert_eq!(memories.folder, named);
     assert!(!memories.guessed);
     assert_eq!(memories.memories, []);
+}
+
+#[tokio::test]
+async fn only_a_session_on_the_default_account_of_the_repository_says_where_its_memories_are() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let work = fx.paths.data_dir.with_file_name("claude-work");
+    core.account_add("work", CLAUDE, &work).expect("adds");
+    let (named, on_main) = in_task(&core, "one").await;
+    let on_work = SessionOptions {
+        account: AccountChoice::Named("work".into()),
+        ..SessionOptions::default()
+    };
+    let on_work = core
+        .session_new("demo", "one", &on_work)
+        .expect("test setup");
+    let mut bus = core.subscribe();
+
+    // Another account keeps memories of its own, which the repository's sessions do not load.
+    memory_screen(&core, &mut bus, on_work.id).await;
+    let memories = core.memories("demo").expect("lists");
+    assert!(memories.guessed);
+    assert_eq!(memories.folder, guessed(&fx));
+    // The repository's default, the main account, says where its are.
+    memory_screen(&core, &mut bus, on_main.id).await;
+    let memories = core.memories("demo").expect("lists");
+    assert_eq!((memories.folder, memories.guessed), (named, false));
+}
+
+#[tokio::test]
+async fn the_memory_folder_is_guessed_in_the_default_accounts_directory() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let work = fx.paths.data_dir.with_file_name("claude-work");
+    core.account_add("work", CLAUDE, &work).expect("adds");
+    core.account_set_default("demo", Some("work"))
+        .expect("sets");
+    let memories = core.memories("demo").expect("lists");
+    assert!(memories.guessed);
+    let main_home = fx.paths.claude_config.with_file_name(".claude");
+    let folder = guessed(&fx);
+    let within = folder
+        .strip_prefix(&main_home)
+        .expect("under the main account's");
+    assert_eq!(memories.folder, work.join(within));
 }

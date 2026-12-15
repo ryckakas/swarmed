@@ -28,6 +28,7 @@ use super::{
     HelperLaunch, McpServerInfo, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
     RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision, UsageLimit,
 };
+use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
 use crate::error::{Error, Result};
 use crate::mcp::{McpServer, McpTransport};
@@ -73,23 +74,35 @@ const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
 ///
 /// A title is thought of on the model the user chose for naming, or else on Claude Code's own
 /// default; commit messages and pull requests are written on its smallest model. The call
-/// uses the CLI's stored login and nothing else of the user's setup: no settings, no MCP
-/// servers, no tools, and no session is saved.
+/// uses the stored login of the account it is made on, the CLI's own or one of `accounts.rs`,
+/// and nothing else of the user's setup: no settings, no MCP servers, no tools, and no session
+/// is saved.
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeNamer {
     backend: ClaudeBackend,
 }
 
+/// The sign-in of a call on the account whose configuration directory is `account`: Claude
+/// Code's own for none.
+fn account_auth(account: Option<PathBuf>) -> Auth {
+    account.map_or(Auth::Subscription, Auth::ConfigDir)
+}
+
 impl ClaudeNamer {
-    fn command(&self, prompt: &str, model: Option<&str>) -> Command {
-        self.asking(NAMING_INSTRUCTIONS, prompt, model)
+    fn command(&self, prompt: &str, model: Option<&str>, auth: &Auth) -> Command {
+        self.asking(NAMING_INSTRUCTIONS, prompt, (model, auth))
     }
 
     /// One call under `instructions`, with nothing of the user's setup, on `model` or else on
-    /// Claude Code's own default. No skill or command runs either: Claude Code reads a prompt
-    /// that starts with `/` as one, even with no settings, and the model then answers with a
-    /// stand-in for a tool call.
-    fn asking(&self, instructions: &str, prompt: &str, model: Option<&str>) -> Command {
+    /// Claude Code's own default, signed in as `auth` says. No skill or command runs either:
+    /// Claude Code reads a prompt that starts with `/` as one, even with no settings, and the
+    /// model then answers with a stand-in for a tool call.
+    fn asking(
+        &self,
+        instructions: &str,
+        prompt: &str,
+        (model, auth): (Option<&str>, &Auth),
+    ) -> Command {
         let mut command = Command::new(self.backend.resolved());
         command
             .arg("-p")
@@ -104,7 +117,7 @@ impl ClaudeNamer {
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-        apply_auth(&mut command, &Auth::Subscription);
+        apply_auth(&mut command, auth, inherited());
         command
     }
 
@@ -112,21 +125,26 @@ impl ClaudeNamer {
     /// to come on its standard input and only a short prompt among its arguments. A pull
     /// request's diff can be far longer than one argument may be (128 KiB on Linux); Claude
     /// Code reads up to 10 MB from its standard input.
-    fn guide_command(&self, model: Option<&str>) -> Command {
-        self.on_standard_input(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, model)
+    fn guide_command(&self, model: Option<&str>, auth: &Auth) -> Command {
+        self.on_standard_input(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, (model, auth))
     }
 
     /// The call that answers a side question about a session (`side.rs`): as a guide's, with
     /// the conversation, the side chat and the question on its standard input, which a long
     /// conversation needs as a diff does.
-    fn side_command(&self, model: Option<&str>) -> Command {
-        self.on_standard_input(SIDE_INSTRUCTIONS, SIDE_PROMPT, model)
+    fn side_command(&self, model: Option<&str>, auth: &Auth) -> Command {
+        self.on_standard_input(SIDE_INSTRUCTIONS, SIDE_PROMPT, (model, auth))
     }
 
     /// One call under `instructions`, as [`ClaudeNamer::asking`], with what it is about to come
     /// on its standard input and only the short `prompt` among its arguments.
-    fn on_standard_input(&self, instructions: &str, prompt: &str, model: Option<&str>) -> Command {
-        let mut command = self.asking(instructions, prompt, model);
+    fn on_standard_input(
+        &self,
+        instructions: &str,
+        prompt: &str,
+        on: (Option<&str>, &Auth),
+    ) -> Command {
+        let mut command = self.asking(instructions, prompt, on);
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         command
     }
@@ -143,28 +161,30 @@ const SIDE_PROMPT: &str = "Answer the side question given on standard input, as 
                            instructions say.";
 
 impl Namer for ClaudeNamer {
-    fn name(&self, prompt: String, model: Option<String>) -> Naming {
-        let command = self.command(&prompt, model.as_deref());
+    fn name(&self, prompt: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
+        let command = self.command(&prompt, model.as_deref(), &account_auth(account));
         Box::pin(answer(command, NAMING_TIMEOUT))
     }
 
-    fn commit_message(&self, changes: String) -> Naming {
-        let command = self.asking(COMMIT_INSTRUCTIONS, &changes, Some(WRITING_MODEL));
+    fn commit_message(&self, changes: String, account: Option<PathBuf>) -> Naming {
+        let on = (Some(WRITING_MODEL), &account_auth(account));
+        let command = self.asking(COMMIT_INSTRUCTIONS, &changes, on);
         Box::pin(answer(command, COMMIT_TIMEOUT))
     }
 
-    fn pull_message(&self, branch: String) -> Naming {
-        let command = self.asking(PULL_INSTRUCTIONS, &branch, Some(WRITING_MODEL));
+    fn pull_message(&self, branch: String, account: Option<PathBuf>) -> Naming {
+        let on = (Some(WRITING_MODEL), &account_auth(account));
+        let command = self.asking(PULL_INSTRUCTIONS, &branch, on);
         Box::pin(answer(command, COMMIT_TIMEOUT))
     }
 
-    fn guide(&self, pull: String, model: Option<String>) -> Naming {
-        let command = self.guide_command(model.as_deref());
+    fn guide(&self, pull: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
+        let command = self.guide_command(model.as_deref(), &account_auth(account));
         Box::pin(answer_to(command, pull, GUIDE_TIMEOUT))
     }
 
-    fn side(&self, input: String, model: Option<String>) -> Naming {
-        let command = self.side_command(model.as_deref());
+    fn side(&self, input: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
+        let command = self.side_command(model.as_deref(), &account_auth(account));
         Box::pin(answer_to(command, input, SIDE_TIMEOUT))
     }
 }
@@ -546,19 +566,35 @@ pub(crate) fn kept_from_claude(name: &str) -> bool {
     name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
 }
 
-/// Shapes the child's environment for the chosen credentials.
-fn apply_auth(command: &mut Command, auth: &Auth) {
+/// The names of the variables this process has, which a child would inherit.
+pub(crate) fn inherited() -> impl Iterator<Item = OsString> {
+    std::env::vars_os().map(|(name, _)| name)
+}
+
+/// Shapes the child's environment for the chosen credentials, `inherited` being the names of
+/// the variables it would inherit: for an account's login (`accounts.rs`), its configuration
+/// directory is set once every inherited one is taken away, `CLAUDE_CONFIG_DIR` among them.
+pub(crate) fn apply_auth(
+    command: &mut Command,
+    auth: &Auth,
+    inherited: impl Iterator<Item = OsString>,
+) {
     if matches!(auth, Auth::Inherit) {
         return;
     }
     // Remove credentials and the markers of an enclosing Claude Code session, so the child
     // behaves the same whether Swarmed was started from a shell or from inside an agent.
-    let inherited = std::env::vars_os().map(|(name, _)| name);
     for name in inherited.filter(|name| kept_from_claude(&name.to_string_lossy())) {
         command.env_remove(name);
     }
-    if let Auth::ApiKey(key) = auth {
-        command.env("ANTHROPIC_API_KEY", key);
+    match auth {
+        Auth::ApiKey(key) => {
+            command.env("ANTHROPIC_API_KEY", key);
+        }
+        Auth::ConfigDir(dir) => {
+            command.env(CONFIG_DIR_ENV, dir);
+        }
+        Auth::Subscription | Auth::Inherit => {}
     }
 }
 
@@ -657,7 +693,7 @@ impl AgentBackend for ClaudeBackend {
             .iter()
             .filter(|(name, _)| !kept_from_claude(name));
         command.envs(given.map(|(name, value)| (name, value)));
-        apply_auth(&mut command, &spec.auth);
+        apply_auth(&mut command, &spec.auth, inherited());
         if let Some(flag) = artifact_flag(std::env::var_os(ARTIFACT_ENV), spec.artifacts) {
             command.env(ARTIFACT_ENV, flag);
         }
@@ -2010,10 +2046,10 @@ mod tests {
     fn naming_uses_the_model_chosen_for_it_and_none_of_the_users_setup() {
         let namer = ClaudeNamer::default();
         // No model chosen: Claude Code's own default, so none is named.
-        let open = namer.command("fix the login", None);
+        let open = namer.command("fix the login", None, &Auth::Subscription);
         let is_model = |arg: &OsStr| arg == "--model";
         assert!(!open.as_std().get_args().any(is_model));
-        let command = namer.command("fix the login", Some("haiku"));
+        let command = namer.command("fix the login", Some("haiku"), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2036,7 +2072,7 @@ mod tests {
     #[test]
     fn a_guide_is_asked_for_with_no_tools_and_the_pull_request_on_standard_input() {
         let namer = ClaudeNamer::default();
-        let command = namer.guide_command(Some("sonnet"));
+        let command = namer.guide_command(Some("sonnet"), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2059,14 +2095,14 @@ mod tests {
         assert_eq!(told, Some(GUIDE_INSTRUCTIONS));
         // Only the short prompt is an argument: the pull request goes on standard input.
         assert_eq!(args.last().map(String::as_str), Some(GUIDE_PROMPT));
-        let open = namer.guide_command(None);
+        let open = namer.guide_command(None, &Auth::Subscription);
         assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
     }
 
     #[test]
     fn a_side_question_is_asked_with_no_tools_and_the_conversation_on_standard_input() {
         let namer = ClaudeNamer::default();
-        let command = namer.side_command(Some("opus"));
+        let command = namer.side_command(Some("opus"), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2096,7 +2132,7 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some(SIDE_PROMPT));
         let std = command.as_std();
         assert_eq!(std.get_current_dir(), Some(std::env::temp_dir().as_path()));
-        let open = namer.side_command(None);
+        let open = namer.side_command(None, &Auth::Subscription);
         assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
     }
 
@@ -2636,6 +2672,99 @@ mod tests {
         assert_eq!(given(), flag, "wanted");
         let flag = flag_given(&backend, dir.path(), false).await;
         assert_eq!(given(), flag, "not wanted");
+    }
+
+    /// What `command` is told of each variable: its value, or `None` for one taken away.
+    fn envs_of(command: &Command) -> BTreeMap<String, Option<String>> {
+        let text = |value: &OsStr| value.to_string_lossy().into_owned();
+        let envs = command.as_std().get_envs();
+        envs.map(|(name, value)| (text(name), value.map(text)))
+            .collect()
+    }
+
+    #[test]
+    fn an_accounts_login_takes_every_inherited_claude_variable_away_then_sets_its_directory() {
+        let inherited = [
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDECODE",
+            "ANTHROPIC_API_KEY",
+            "HOME",
+        ];
+        let given = |auth: &Auth| {
+            let mut command = Command::new("claude");
+            apply_auth(
+                &mut command,
+                auth,
+                inherited.into_iter().map(OsString::from),
+            );
+            envs_of(&command)
+        };
+        let account = given(&Auth::ConfigDir(PathBuf::from("/Users/me/.claude-work")));
+        let dir = Some("/Users/me/.claude-work".to_string());
+        assert_eq!(account.get(CONFIG_DIR_ENV), Some(&dir));
+        assert_eq!(account.get("CLAUDECODE"), Some(&None));
+        assert_eq!(account.get("ANTHROPIC_API_KEY"), Some(&None));
+        assert!(!account.contains_key("HOME"), "{account:?}");
+        // Claude Code's own sign-in: one in the shell Swarmed came from is taken away too.
+        let main = given(&Auth::Subscription);
+        assert_eq!(main.get(CONFIG_DIR_ENV), Some(&None));
+        let key = given(&Auth::ApiKey("sk-test".to_string())); // gitleaks:allow
+        assert_eq!(key.get(CONFIG_DIR_ENV), Some(&None));
+        assert_eq!(given(&Auth::Inherit), BTreeMap::new());
+    }
+
+    #[test]
+    fn what_claude_code_is_asked_by_itself_runs_on_the_account_it_is_for() {
+        let namer = ClaudeNamer::default();
+        let dir = PathBuf::from("/Users/me/.claude-work");
+        let on = |command: Command| envs_of(&command).remove(CONFIG_DIR_ENV);
+        let account = account_auth(Some(dir.clone()));
+        let titling = namer.command("fix the login", None, &account);
+        assert_eq!(on(titling), Some(Some(dir.to_string_lossy().into_owned())));
+        let guide = namer.guide_command(Some("opus"), &account);
+        assert_eq!(on(guide), Some(Some(dir.to_string_lossy().into_owned())));
+        // Claude Code's own sign-in sets none: one inherited is taken away (above).
+        let main = namer.side_command(None, &account_auth(None));
+        assert_eq!(on(main).flatten(), None);
+    }
+
+    #[tokio::test]
+    async fn a_session_on_an_account_is_started_with_its_directory() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let said = dir.path().join("dir");
+        let script = dir.path().join("claude");
+        let body = format!(
+            "#!/bin/sh\nprintf '%s' \"${{CLAUDE_CONFIG_DIR-unset}}\" > '{}'\n",
+            said.display()
+        );
+        std::fs::write(&script, body).expect("written");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&script, mode).expect("made runnable");
+        let backend = ClaudeBackend { program: script };
+        let work = dir.path().join("claude-work");
+        let account = dir_given(&backend, dir.path(), Auth::ConfigDir(work.clone())).await;
+        assert_eq!(account, work.to_string_lossy());
+        assert_eq!(read(&said), account);
+        let main = dir_given(&backend, dir.path(), Auth::Subscription).await;
+        assert_eq!(main, "unset");
+    }
+
+    /// What the stand-in for `claude` in `folder` wrote of its configuration directory when
+    /// started on `auth`.
+    async fn dir_given(backend: &ClaudeBackend, folder: &Path, auth: Auth) -> String {
+        let spec = SessionSpec {
+            cwd: folder.to_path_buf(),
+            auth,
+            ..SessionSpec::default()
+        };
+        let mut handle = start_noting(backend, &spec).await;
+        let exited = tokio::time::timeout(Duration::from_secs(10), until_exited(&mut handle));
+        exited.await.expect("the child exits");
+        read(&folder.join("dir"))
+    }
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).expect("the child wrote")
     }
 
     #[tokio::test]
