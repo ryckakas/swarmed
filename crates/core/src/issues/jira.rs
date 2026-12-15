@@ -2,12 +2,13 @@
 //! (`trackers.rs`).
 //!
 //! - **A list** is `searchJiraIssuesUsingJql`, with the site as `cloudId`, the JQL [`jql_for`]
-//!   builds, the fields a list shows, and pages of at most 100 followed by `nextPageToken` up to
-//!   the filter's limit. The JQL is the project (`project = "TEAM"`) or the saved JQL in
-//!   brackets, then the state (`statusCategory != Done`, `= Done` for closed), the user's own
-//!   (`assignee = currentUser()`, `reporter = currentUser()`), the words typed (`text ~
-//!   "..."`, quotes and backslashes escaped), and the latest changed first, as Jira orders
-//!   them. Jira cannot search for the issues that mention the user: the list says so instead.
+//!   builds, the fields a list shows, and pages of at most 100 followed by the answer's
+//!   `nextPageToken`, or its issues' `pageInfo.endCursor`, up to the filter's limit. The JQL is
+//!   the project (`project = "TEAM"`) or the saved JQL in brackets, then the state
+//!   (`statusCategory != Done`, `= Done` for closed), the user's own (`assignee =
+//!   currentUser()`, `reporter = currentUser()`), the words typed (`text ~ "..."`, quotes and
+//!   backslashes escaped), and the latest changed first, as Jira orders them. Jira cannot
+//!   search for the issues that mention the user: the list says so instead.
 //! - **An issue** is `getJiraIssue` (its `evidence` view, which has the description), and its
 //!   comments `listJiraIssueComments`, oldest first, at most 100; a task's issue, read for its
 //!   panel, is `getJiraIssue` alone.
@@ -15,8 +16,11 @@
 //!   Markdown cannot hold them (Atlassian decides per issue): passed on as they are, and drawn
 //!   as any issue's, as untrusted Markdown.
 //! - **Only this module knows these tools**, and Atlassian changes their names and answers
-//!   without notice. An answer without the issues, or an issue without its key, is said to be
-//!   one Swarmed cannot read, naming the tool. The rest is read as far as it goes
+//!   without notice. An answer comes bare or under `data`, its issues as a list or as a
+//!   connection's `nodes` (`{"issues": {"nodes": [...], "pageInfo": {...}}}`), and
+//!   `getJiraIssue`'s one issue bare, under `issue` or as the first of such issues: each is read.
+//!   An answer without the issues, or an issue without its key, is said to be one Swarmed
+//!   cannot read, naming the tool. The rest is read as far as it goes
 //!   (`answers.rs`). An issue's address is `https://<site>/browse/<KEY>`; its times RFC 3339, in
 //!   UTC.
 //! - **The user's own**: an issue is marked assigned to the user only in a list of those
@@ -174,6 +178,40 @@ fn issue_of(raw: &Value, site: &str) -> Option<Issue> {
     })
 }
 
+/// What an answer says: under `data`, where Atlassian wraps it, else the answer itself.
+fn body(answer: &Value) -> &Value {
+    answer
+        .get("data")
+        .filter(|data| data.is_object())
+        .unwrap_or(answer)
+}
+
+/// The issues an answer holds under `issues`: a list, or a connection's `nodes`.
+fn issues_in(answer: &Value) -> Option<&Vec<Value>> {
+    let answer = body(answer);
+    list_in(answer, &["issues"]).or_else(|| list_in(answer.get("issues")?, &["nodes"]))
+}
+
+/// The token of the page after a search's: its `nextPageToken`, or its issues'
+/// `pageInfo.endCursor`; `None` when `isLast` or `hasNextPage` says this page is the last.
+fn next_token(answer: &Value) -> Option<String> {
+    let answer = body(answer);
+    let paged = answer.pointer("/issues/pageInfo");
+    let flag = |at: Option<&Value>, key: &str| at?.get(key)?.as_bool();
+    if flag(Some(answer), "isLast") == Some(true) || flag(paged, "hasNextPage") == Some(false) {
+        return None;
+    }
+    text_at(answer, &["nextPageToken"]).or_else(|| text_at(paged?, &["endCursor"]))
+}
+
+/// The issue `getJiraIssue` answered: under `issue`, the first of its `issues`, or the answer
+/// itself.
+fn issue_in(answer: &Value) -> &Value {
+    let answer = body(answer);
+    let first = || issues_in(answer)?.first();
+    answer.get("issue").or_else(first).unwrap_or(answer)
+}
+
 /// A page of a search: its issues, marked as the user's under `filter`, and the token of the
 /// next page, if there is one; `None` for an answer without its issues, or one without a key.
 fn page_of(
@@ -181,7 +219,7 @@ fn page_of(
     site: &str,
     filter: &IssueFilter,
 ) -> Option<(Vec<Issue>, Option<String>)> {
-    let raw = list_in(answer, &["issues"])?;
+    let raw = issues_in(answer)?;
     let mark = |mut issue: Issue| {
         issue.assigned_to_me = filter.who == IssueWho::Assigned;
         issue.opened_by_me = filter.who == IssueWho::Authored;
@@ -193,14 +231,12 @@ fn page_of(
         .iter()
         .map(|raw| issue_of(raw, site).map(mark))
         .collect();
-    let last = answer.get("isLast").and_then(Value::as_bool) == Some(true);
-    let next = text_at(answer, &["nextPageToken"]).filter(|_| !last);
-    Some((issues?, next))
+    Some((issues?, next_token(answer)))
 }
 
 /// The comments `listJiraIssueComments` answered, oldest first; `None` for another shape.
 fn comments_of(answer: &Value) -> Option<Vec<IssueComment>> {
-    let raw = list_in(answer, &["comments", "values"])?;
+    let raw = list_in(body(answer), &["comments", "values"])?;
     let comment = |raw: &Value| IssueComment {
         author: person_at(raw, &["author"]),
         body: text_at(raw, &["body", "renderedBody"]).unwrap_or_default(),
@@ -269,15 +305,14 @@ async fn got(core: &Core, site: &str, key: &str) -> Result<Value> {
 /// the reason when it cannot be read.
 pub(super) async fn one(core: &Core, site: &str, key: &str) -> Result<Issue> {
     let answer = got(core, site, key).await?;
-    let raw = answer.get("issue").unwrap_or(&answer);
-    issue_of(raw, site).ok_or_else(|| super::refused(unreadable(Tracker::Jira, GET)))
+    issue_of(issue_in(&answer), site).ok_or_else(|| super::refused(unreadable(Tracker::Jira, GET)))
 }
 
 /// Issue `key` of `site` read whole, with its comments, oldest first. Refused with the reason
 /// when it cannot be read.
 pub(super) async fn read(core: &Core, site: &str, key: &str) -> Result<IssueDetail> {
     let answer = got(core, site, key).await?;
-    let raw = answer.get("issue").unwrap_or(&answer);
+    let raw = issue_in(&answer);
     let issue =
         issue_of(raw, site).ok_or_else(|| super::refused(unreadable(Tracker::Jira, GET)))?;
     let fields = raw.get("fields").unwrap_or(raw);
@@ -404,6 +439,45 @@ mod tests {
         assert_eq!(read.map(|issue| issue.state), Some(IssueState::Closed));
         assert!(done(Some(&json!("Resolved"))));
         assert!(!done(Some(&json!({"name": "In Review"}))));
+    }
+
+    #[test]
+    fn atlassians_connection_shaped_answers_are_read() {
+        // A search, as Atlassian's server answers it now.
+        let answer = json!({"issues": {"nodes": [
+            {"id": "1", "key": "PM-7", "fields": {"summary": "Export fails",
+                "status": {"name": "Open", "statusCategory": {"key": "new"}}},
+             "webUrl": "https://example.atlassian.net/browse/PM-7"}
+        ], "pageInfo": {"hasNextPage": true, "endCursor": "c2"}}});
+        let filter = IssueFilter::default();
+        let (issues, next) = page_of(&answer, "example.atlassian.net", &filter).expect("reads");
+        assert_eq!(issues[0].key.as_deref(), Some("PM-7"));
+        assert_eq!(issues[0].title, "Export fails");
+        assert_eq!(next.as_deref(), Some("c2"));
+        let last = json!({"issues": {"nodes": [],
+            "pageInfo": {"hasNextPage": false, "endCursor": "c3"}}});
+        assert_eq!(page_of(&last, "s", &filter), Some((Vec::new(), None)));
+        assert_eq!(
+            page_of(&json!({"data": {"issues": []}}), "s", &filter),
+            Some((Vec::new(), None))
+        );
+        // One issue: the first of such issues, under `issue`, or the answer itself.
+        let one = json!({"issues": {"nodes": [{"key": "PM-8", "fields": {"summary": "One"}}]}});
+        assert_eq!(issue_in(&one)["key"], "PM-8");
+        assert_eq!(issue_in(&json!({"issue": {"key": "PM-9"}}))["key"], "PM-9");
+        assert_eq!(issue_in(&json!({"key": "PM-10"}))["key"], "PM-10");
+        // Comments, under `data`.
+        let comments = json!({"data": {"comments": [
+            {"author": {"displayName": "Ada Example"}, "body": "Seen it",
+             "created": "2026-12-15T16:29+0100"}
+        ], "isLast": true}});
+        let read = comments_of(&comments).expect("reads");
+        assert_eq!(
+            (read[0].author.as_str(), read[0].body.as_str()),
+            ("Ada Example", "Seen it")
+        );
+        // Comments come to the minute.
+        assert_eq!(read[0].created_at, "2026-12-15T15:29:00Z");
     }
 
     #[test]

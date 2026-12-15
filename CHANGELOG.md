@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Jira issues load again.** Atlassian changed the shape of what its server answers, so every
+  Jira list, issue and site picker said the answer could not be read. Swarmed also asked
+  Atlassian for too few permissions: the site picker said the scope was insufficient, and the
+  sign-in ended once its first token ran out. Sign out of Jira in Settings and sign in again to
+  get the missing permissions. When Jira refuses a search, as for a project key that does not
+  exist, its reason is now shown in plain words instead of raw JSON, and a sign-in that comes
+  without a name says "Signed in".
+
 ## [0.4.32] - 2026-12-15
 
 ### Added

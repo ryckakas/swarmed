@@ -6,7 +6,8 @@
 //!   open between calls, so nothing runs while no one asks.
 //! - **What a tool answers** is taken as JSON: its structured content when it gives one, else
 //!   its text, read as JSON where it is, as a JSON string where it is not. A tool that says it
-//!   failed is a failure in its own words.
+//!   failed is a failure in its own words: the `message` of the JSON object it fails with, as
+//!   Atlassian's do, else its text.
 //! - **Signed out** when there is no token, the server will not renew it, or the server
 //!   answers that it needs a sign-in (401) all the same.
 //! - **Within [`CALL_TIMEOUT`]**, connection and call together.
@@ -148,20 +149,31 @@ fn answer_of(tracker: Tracker, tool: &str, result: CallToolResult) -> Result<Val
         .collect::<Vec<_>>()
         .join("\n");
     if result.is_error == Some(true) {
-        let said = if text.trim().is_empty() {
-            "it gave no reason".to_string()
-        } else {
-            text.trim().to_string()
-        };
         return Err(TrackerFailed::Failed(format!(
-            "{}'s `{tool}` failed: {said}",
-            tracker.said()
+            "{}'s `{tool}` failed: {}",
+            tracker.said(),
+            failure_said(text.trim())
         )));
     }
     if let Some(structured) = result.structured_content {
         return Ok(structured);
     }
     Ok(serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
+/// Why a tool says it failed, from its `text`: the `message` of the JSON object Atlassian's
+/// tools fail with, else the text as it is.
+fn failure_said(text: &str) -> String {
+    if text.is_empty() {
+        return "it gave no reason".to_string();
+    }
+    let json = serde_json::from_str::<Value>(text).ok();
+    let message = json.as_ref().and_then(|json| json.get("message")?.as_str());
+    message
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .unwrap_or(text)
+        .to_string()
 }
 
 #[cfg(test)]
@@ -196,6 +208,20 @@ mod tests {
                 "Jira's `getJiraIssue` failed: Issue does not exist".to_string()
             ))
         );
+        // Atlassian fails with an object: its message is what is said.
+        let refused = CallToolResult::error(vec![Content::text(
+            r#"{"error":true,"message":"JQL validation failed: The value 'X' does not exist for the field 'project'.","field":"project","statusCode":400}"#,
+        )]);
+        assert_eq!(
+            answer_of(Tracker::Jira, "searchJiraIssuesUsingJql", refused),
+            Err(TrackerFailed::Failed(
+                "Jira's `searchJiraIssuesUsingJql` failed: JQL validation failed: The value 'X' \
+                 does not exist for the field 'project'."
+                    .to_string()
+            ))
+        );
+        assert_eq!(failure_said(""), "it gave no reason");
+        assert_eq!(failure_said(r#"{"message": " "}"#), r#"{"message": " "}"#);
     }
 
     #[test]
