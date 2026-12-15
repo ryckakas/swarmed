@@ -87,8 +87,9 @@ into one feature's details has them moved to that module.
   may spawn with Tokio, which aborts the app; use `std::process` (`stacks.rs`, `mcp.rs`).
 - **`crates/app/src/tests.rs` calls every command** as the UI does: a new or changed one gets a
   call there, with the argument names `ui/src/api/tauri.ts` sends.
-- **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`): the core
-  links no HTTP client, and the updater plugin's own commands are in no capability.
+- **Updating is the one thing the app crate decides** (`crates/app/src/update.rs`): the updater
+  plugin's own commands are in no capability, and the core's one HTTP client is the trackers'
+  MCP client (`trackers.rs`), which downloads nothing.
 - **Nothing is written into a user's repository.** Config and state live in the data directory
   (`Paths`), worktrees under `~/swarmed/<project>/<task>`. The one exception: an empty first
   commit for a repository with none (`git::ensure_first_commit`). Checkpoints write nothing there
@@ -191,6 +192,9 @@ into one feature's details has them moved to that module.
 
 - **API keys stay in the keychain** (`secrets.rs`): never returned, logged or written to
   Swarmed's files, and `Debug` prints names only. Keep it that way.
+- **Tracker sign-ins stay in the keychain too** (`trackers/tokens.rs`): Linear's and Jira's
+  tokens are never returned, logged, written to Swarmed's files or handed to an agent; the store
+  keeps only the signed-in name. No agent can reach signing in.
 - **MCP server definitions hold secrets** (`mcp.rs`, `mcp_pool.rs`, `mcp_own.rs`): passed on,
   never logged, and `McpServer`'s `Debug` leaves values out. Secrets of Swarmed's own servers are
   in the keychain: a front end sets one and never reads it. Claude Code gets its servers in a file
@@ -251,13 +255,14 @@ into one feature's details has them moved to that module.
   `on_worktrees`. A list of unknown length is read NUL-separated (`-z`).
 - **A hook's command takes each value as one word** (`Vars::render_for_shell`): a value a shell
   would read goes in as its `SWARMED_*` variable, never as text.
-- **The user's own `gh`, no token.** Pull requests, checks, merges and issues are asked of the
-  user's `gh`; Swarmed holds no GitHub token. No `gh`, not on GitHub or signed out means none,
-  said why, never an error (`pulls.rs`, `issues.rs`). Nothing asks `gh` on a timer but the
-  house's followers (`following.rs`, and `watches.rs` for repositories with a watch). Every
-  reading of a task's pull request goes through `pull_take_in`, so a change is said once; a
-  watch's readings do not, and move its `seen` on by compare-and-set instead, and `reviews.rs`,
-  which reads anyone's for review, records nothing.
+- **The user's own `gh`, no token.** Pull requests, checks, merges and GitHub's issues are asked
+  of the user's `gh`; Swarmed holds no GitHub token, its one token being a tracker's sign-in
+  (`trackers.rs`). No `gh`, not on GitHub or signed out means none, said why, never an error
+  (`pulls.rs`, `issues.rs`). Nothing asks `gh` on a timer but the house's followers
+  (`following.rs`, and `watches.rs` for repositories with a watch). Every reading of a task's
+  pull request goes through `pull_take_in`, so a change is said once; a watch's readings do not,
+  and move its `seen` on by compare-and-set instead, and `reviews.rs`, which reads anyone's for
+  review, records nothing.
 - **Work leaves the worktree only when asked** (`publish.rs`): commit, push and pull request are
   each a step the user takes, by their own git and `gh`, as them. Nothing is added to either.
 - **Follow the branch the worktree is on** (`git::current_branch`): what is shown, pushed and
@@ -331,7 +336,9 @@ into one feature's details has them moved to that module.
 - No `println!`: it panics on a closed pipe. The CLI writes through its `say` helper.
 - Tauri's dependency tree and cpal's Android backend are exempt from the duplicate-version rules:
   one `#![allow]` in the app crate, one in `crates/dictation`, and Tauri's in `deny.toml` too.
-  Nothing else is.
+  Beyond them, a duplicate is allowed only by name, in `clippy.toml`'s `allowed-duplicate-crates`
+  with where it comes from: oauth2 5.0's, through rmcp's `auth`, and core-foundation 0.9, from
+  reqwest's system-proxy lookup. Nothing else is.
 
 The UI is held to the same bar: Biome's recommended rules plus cognitive complexity at 15, no
 `any`, no non-null assertions, no default exports and no `console`; TypeScript in strict mode with

@@ -122,6 +122,7 @@ mod templates;
 mod termconfig;
 mod terminal;
 mod toolserver;
+mod trackers;
 mod usage;
 mod usage_copy;
 mod vars;
@@ -191,8 +192,8 @@ pub use handoff::MAX_HANDED;
 pub use hooks::OutputSink;
 pub use inbox::{Inbox, InboxItem, InboxKind, InboxLine, InboxSection, Motion, changes_inbox};
 pub use issues::{
-    ISSUES_LISTED, Issue, IssueComment, IssueDetail, IssueFilter, IssueList, IssueState, IssueWho,
-    MAX_ISSUES_LISTED,
+    ISSUES_LISTED, Issue, IssueComment, IssueDetail, IssueFilter, IssueList, IssueRef, IssueSource,
+    IssueState, IssueWho, MAX_ISSUES_LISTED, Tracker, TrackerIssue,
 };
 pub use layouts::{
     Colour, Colours, CustomLayout, LayoutBase, LevelColours, SidebarLevel, SidebarLevels,
@@ -259,6 +260,9 @@ use terminal::Terminals;
 pub use terminal::{TerminalOpened, TerminalOutput};
 pub use toolserver::{
     SERVER_NAME, SESSION_ENV, SHOW_BROWSER, SHOW_HTML, TOOL_SERVER_ARG, serve_tools,
+};
+pub use trackers::{
+    JiraSite, SignInStart, TrackerAnswer, TrackerCalls, TrackerFailed, TrackerSignIn,
 };
 pub use usage::{ProcessUsage, SessionUsage, Usage, WorktreeUsage};
 pub use usage_copy::UsageAsk;
@@ -328,6 +332,8 @@ pub struct Core {
     side_questions: side::SideQuestions,
     /// What the window dictates with, and the run going (`dictation.rs`).
     dictation: dictation::Dictation,
+    /// Swarmed's sign-ins to issue trackers, and how they are called (`trackers.rs`).
+    trackers: trackers::Trackers,
 }
 
 /// The store is only ever locked for one short query, never across an `.await`. A panic while
@@ -344,6 +350,7 @@ impl Core {
         let mut core = Self::with_agents(paths, agents)?;
         core.set_namer(Arc::new(ClaudeNamer::default()));
         core.secrets = secrets::platform_store();
+        core.trackers = trackers::Trackers::new(secrets::keychain(), &core.paths.data_dir);
         Ok(core)
     }
 
@@ -354,6 +361,8 @@ impl Core {
 
     fn with_agents(paths: Paths, agents: Agents) -> Result<Self> {
         let store = Store::open(&paths.db_file())?;
+        // No keychain until `open` says there is one: signed out of every tracker.
+        let trackers = trackers::Trackers::new(None, &paths.data_dir);
         Ok(Self {
             paths,
             store: Arc::new(Mutex::new(store)),
@@ -384,6 +393,7 @@ impl Core {
             cleaning: Mutex::default(),
             side_questions: side::SideQuestions::default(),
             dictation: dictation::Dictation::default(),
+            trackers,
         })
     }
 

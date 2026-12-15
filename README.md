@@ -29,10 +29,10 @@ desktop app and a `swarmed` command, over one Rust core.
   and its agent carries on, or fork it onto another agent.
 - **Answers you can see.** Agents answer with charts, tables and mock-ups, drawn in a sandbox
   right in the conversation, as are the apps MCP servers attach to their tools.
-- **From issue to merged pull request.** Start a task from a GitHub issue, review its diff,
-  commit, push, open the pull request and merge it, while Swarmed tells you when checks fail or
-  a review comes in. Review other people's pull requests in the window too, and turn their
-  comments into a task.
+- **From issue to merged pull request.** Start a task from a GitHub, Linear or Jira issue,
+  review its diff, commit, push, open the pull request and merge it, while Swarmed tells you
+  when checks fail or a review comes in. Review other people's pull requests in the window too,
+  and turn their comments into a task.
 - **A browser per task.** Each task has a live Chrome beside its sessions, on a profile of its
   own, where agents' Playwright and DevTools tools act while you watch.
 - **Cloud and phone.** Hand work to a Codex or Claude Code cloud agent, or carry a Claude Code

@@ -15,6 +15,7 @@ use crate::config::ProjectConfig;
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
+use crate::issues::TrackerIssue;
 use crate::paths::Paths;
 use crate::reviews::{PullHead, fork_branch_fetched};
 use crate::sessions::is_busy_status;
@@ -53,6 +54,12 @@ pub struct NewTaskOptions<'a> {
     /// pull request text then closes that issue (`issues.rs`). Left out of a chat, which has
     /// no repository.
     pub issue: Option<u64>,
+    /// The Linear or Jira issue the task is for, by its key, which it records beside `issue`
+    /// (`issues/source.rs`). Its pull request text then names it, and fixes a Linear one
+    /// (`issues/closing.rs`). Its key is checked and upper-cased; a key that is not one, or an
+    /// issue of another tracker than the one the repository's issues come from, is refused.
+    /// Left out of a chat, which has no repository.
+    pub tracker_issue: Option<TrackerIssue>,
     /// The number of a pull request of the repository to make the task on: its branch, or a
     /// copy of a fork's (`reviews/checkout.rs`). Not with `existing_branch` or `from`, and
     /// not in a chat.
@@ -178,6 +185,11 @@ impl Core {
         let repo = project.repo()?;
         refuse_pull_with_branch(options)?;
         refuse_existing_at(options)?;
+        let tracker_issue = options
+            .tracker_issue
+            .as_ref()
+            .map(|issue| self.tracker_issue_checked(&project, issue))
+            .transpose()?;
 
         sink("fetching");
         git::fetch(repo).await?;
@@ -228,6 +240,7 @@ impl Core {
             environment: environment.as_deref(),
             branch_made: checkout.made,
             issue: options.issue,
+            tracker_issue: tracker_issue.as_ref(),
             fetched_head: checkout.fetched.as_deref(),
             account: account.as_deref(),
         };

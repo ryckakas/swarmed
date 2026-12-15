@@ -1330,17 +1330,24 @@ line's pieces, the looks, which levels the usage notice says, whether turns end 
 whether the [menu bar's icon](configuration.md#settings) lists what waits and what runs (it only
 shows elsewhere what the window shows), the terminal's settings, removing an action, a prompt or
 the status line's script, and listing the
-[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach. Adding a rule, saving an environment, an action that runs a command (in the
+[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach and
+where its repository's [issues come from](configuration.md#where-issues-come-from)
+(kind `issues`). Adding a rule, saving an environment, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
-line script, hiding tool calls, adding or removing a schedule or a watch, or keeping or removing
-a repository's secret it can only propose: the change is shown in the conversation and made when
-you accept it. A schedule it proposes goes into its own session unless it names another it can
+line script, hiding tool calls, adding or removing a schedule or a watch, keeping or removing
+a repository's secret, or setting where its repository's issues come from (a Linear team, a
+Jira project or JQL filter, or GitHub again with `remove`) it can only propose: the change is
+shown in the conversation and made when you accept it. A source of issues chooses which of your
+sign-ins Swarmed reads the repository's issues with, so the proposal shows the source it has and
+the one it would have; tasks already made keep the issue they record. A schedule it proposes
+goes into its own session unless it names another it can
 reach, a task of its repository for a new session each time, or, once only, a new task; a new
 session runs on the proposing session's agent and settings, which the proposal shows. A watch it
 proposes looks at its own repository, goes where a schedule would or into a new task each time,
 and shows what it looks for and how many runs an hour it may start. A secret it asks for by name
 alone, and you type its value: see [Secrets an agent asks for](#secrets-an-agent-asks-for). API
-keys, MCP servers, sign-ins, supervision, notes and the branch prefix are out of its reach, and it
+keys, MCP servers, sign-ins (Swarmed's to Linear and Jira among them), supervision, notes and the
+branch prefix are out of its reach, and it
 tells an agent the names of an environment's variables and of a repository's secrets, never their
 values. Nor can it change
 how many sessions may work for one, nor the [role defaults](#a-roles-model-effort-and-mode):
@@ -1648,7 +1655,9 @@ GitHub's search once you stop typing. Without `gh`, or in a repository that is n
 list says why and offers nothing; a chat has no repository and no list. The one you pick stands
 in the box as one token, `[#142 Fix the login form]`. Escape, or a `#` you pick nothing after,
 such as a heading or a number typed by hand, leaves the text as typed: only what you pick is
-listed.
+listed. The menu lists GitHub's pull requests and issues alone, whatever the repository's
+[source of issues](configuration.md#where-issues-come-from): a Linear or Jira
+issue is not offered there yet.
 
 Under your words, and under the sessions it mentions, Swarmed lists each one by kind, number,
 title, state, branches and address, so that the agent knows which repository's it is and can read
@@ -1668,6 +1677,40 @@ transcript each shows as a chip coloured by that state; pressing it opens it on 
 editing a waiting message bring it back as a token. On the command line,
 `swarmed session send 7 "..." --pull 142 --issue 12` does the same, and `swarmed pr list <repo>`
 lists what `#` offers, with a number or words after it as the list takes them.
+
+### How a task's agent is told of its issue
+
+A task started on an issue, from the Issues view or New task's list, begins with a prompt that
+names the issue and says how to read it; nothing of what the issue says is pasted in, and you
+read the prompt before you send it ([Issues](configuration.md#issues)). Its first line is the
+issue's title with its number or key, which the session is titled after, then its address. For
+a GitHub issue the agent is asked to read it with `gh`:
+
+```
+Login loops (issue #12)
+https://github.com/o/r/issues/12
+
+Work on this issue of the repository. Read it first, with its comments: `gh issue view 12 --comments`.
+```
+
+For a Linear or Jira issue the prompt names its key and its address, and asks the agent to read
+it with a Linear or Jira tool it has, or at its address:
+
+```
+Login loops (issue ENG-123)
+https://linear.app/acme/issue/ENG-123/login-loops
+
+Work on this issue of the repository. Read it first, with a Linear tool you have, or at its address.
+```
+
+Swarmed's own sign-in to Linear or Jira, which lists and reads issues for you, is never handed to
+an agent ([Signing in to Linear and Jira](configuration.md#signing-in-to-linear-and-jira)): the
+agent reads the issue with tools of its own, such as Linear's or Atlassian's MCP server in the
+[pool](#mcp-servers-one-pool), signed in as it is there. The task records the issue, and the
+model that writes its pull request's title and description is told which issue the branch is
+for; the pull request then names it as its tracker acts on it, whether the model wrote that or
+not: `Closes #12`, `Fixes ENG-123`, or a `Jira: TEAM-123` line and the key at the title's end
+([Issues](configuration.md#issues)).
 
 ### Pointing at an element of the page
 

@@ -116,6 +116,7 @@ describe("newTaskKeys", () => {
 describe("issuesCard", () => {
     const issue = (number: number): Issue => ({
         number,
+        key: null,
         title: `Issue ${number}`,
         state: "open",
         url: `https://github.com/o/r/issues/${number}`,
@@ -129,6 +130,8 @@ describe("issuesCard", () => {
     });
     const list = (issues: Issue[], unavailable: string | null = null): IssueList => ({
         issues,
+        source: { kind: "github" },
+        sign_in: null,
         unavailable,
         total: unavailable === null ? issues.length : null,
     });

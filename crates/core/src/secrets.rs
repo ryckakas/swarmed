@@ -204,6 +204,16 @@ mod keychain {
     }
 }
 
+/// The keychain itself, read anew each time, where there is one Swarmed knows: for what
+/// another process may change meanwhile, such as a tracker's tokens (`trackers/tokens.rs`).
+#[must_use]
+pub fn keychain() -> Option<std::sync::Arc<dyn SecretStore>> {
+    #[cfg(target_os = "macos")]
+    return Some(std::sync::Arc::new(Keychain));
+    #[cfg(not(target_os = "macos"))]
+    return None;
+}
+
 /// Where API keys are kept on this platform.
 #[must_use]
 pub fn platform_store() -> Box<dyn SecretStore> {

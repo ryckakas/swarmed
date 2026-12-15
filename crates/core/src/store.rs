@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::chats::CHATS;
 use crate::elsewhere::Written;
 use crate::error::{Error, Result};
+use crate::issues::{Tracker, TrackerIssue};
 use crate::marks::MarkColour;
 use crate::put_away::DoneWhy;
 
@@ -109,6 +110,10 @@ pub struct Task {
     /// The number of the repository's GitHub issue the task was started for, if it was
     /// (`issues.rs`).
     pub issue: Option<u64>,
+    /// The Linear or Jira issue the task was started for, if it was, by its key
+    /// (`issues/source.rs`). `None` for a task made before there were trackers, and for one
+    /// whose tracker this Swarmed does not know.
+    pub tracker_issue: Option<TrackerIssue>,
     /// The colour the user highlighted it in, if any (`highlights.rs`).
     pub highlight: Option<MarkColour>,
     /// For a task on a pull request from a fork, the commit fetched into its branch, which has
@@ -133,6 +138,8 @@ pub(crate) struct NewTask<'a> {
     pub(crate) branch_made: bool,
     /// The repository's issue the task is for, if any.
     pub(crate) issue: Option<u64>,
+    /// The tracker's issue the task is for, if any.
+    pub(crate) tracker_issue: Option<&'a TrackerIssue>,
     /// The commit fetched into the branch of a task on a fork's pull request.
     pub(crate) fetched_head: Option<&'a str>,
     /// The account the task was made on, by name; `None` for the main account.
@@ -628,6 +635,23 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sessions ADD COLUMN switch_until INTEGER;
     ALTER TABLE sessions ADD COLUMN switched_to INTEGER;
 ",
+    // Issues from a tracker (`issues/source.rs`): where a repository's issues are read from,
+    // as JSON, NULL for GitHub, as every repository's were; the Linear or Jira issue a task was
+    // started for, its tracker and its key, beside GitHub's number in `issue`; and who is
+    // signed in to each tracker, by name, so that listing the sign-ins never reads the keychain,
+    // where their tokens are, as `project_secrets` keeps secrets' names. An older Swarmed does
+    // not know of them: it lists GitHub's issues, and its tasks' pull requests do not name a
+    // tracker's issue.
+    "
+    ALTER TABLE projects ADD COLUMN issue_source TEXT;
+    ALTER TABLE tasks ADD COLUMN issue_tracker TEXT;
+    ALTER TABLE tasks ADD COLUMN issue_key TEXT;
+    CREATE TABLE tracker_sign_ins (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        tracker TEXT NOT NULL UNIQUE,
+        who     TEXT
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -647,7 +671,8 @@ pub(crate) const TASK_ORDER: &str = "pinned DESC, position, created_at, id";
 
 const TASK_SELECT: &str = "SELECT id, project_id, name, branch, base_ref, worktree_path, slot, \
                            setup_status, archived_at IS NOT NULL, environment, setup_reason, \
-                           pinned, done_at, done_why, issue, highlight, fetched_head, account \
+                           pinned, done_at, done_why, issue, highlight, fetched_head, account, \
+                           issue_tracker, issue_key \
                            FROM tasks";
 
 #[derive(Debug)]
@@ -745,8 +770,9 @@ impl Store {
         self.conn.execute(
             // At the end of its repository's tasks.
             "INSERT INTO tasks (project_id, name, branch, base_ref, worktree_path, slot, environment,
-                                branch_made, issue, fetched_head, account, position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+                                branch_made, issue, fetched_head, account, issue_tracker, issue_key,
+                                position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                      (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1))",
             params![
                 new.project_id,
@@ -759,7 +785,9 @@ impl Store {
                 new.branch_made,
                 new.issue.and_then(|number| i64::try_from(number).ok()),
                 new.fetched_head,
-                new.account
+                new.account,
+                new.tracker_issue.map(|issue| issue.tracker.name()),
+                new.tracker_issue.map(|issue| issue.key.as_str())
             ],
         )?;
         Ok(Task {
@@ -778,6 +806,7 @@ impl Store {
             done_at: None,
             done_why: None,
             issue: new.issue,
+            tracker_issue: new.tracker_issue.cloned(),
             highlight: None,
             fetched_head: new.fetched_head.map(String::from),
             account: new.account.map(String::from),
@@ -969,7 +998,15 @@ fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
             .and_then(MarkColour::parse),
         fetched_head: row.get(16)?,
         account: row.get(17)?,
+        tracker_issue: tracker_issue_of(row.get(18)?, row.get(19)?),
     })
+}
+
+/// The tracker's issue a task's row records, from its `issue_tracker` and `issue_key`; none
+/// for a row without them, or with a tracker this Swarmed does not know.
+fn tracker_issue_of(tracker: Option<String>, key: Option<String>) -> Option<TrackerIssue> {
+    let tracker = Tracker::parse(&tracker?)?;
+    Some(TrackerIssue { tracker, key: key? })
 }
 
 /// Applies the migrations that have not run yet. `user_version` counts applied migrations.

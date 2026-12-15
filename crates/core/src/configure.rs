@@ -7,10 +7,12 @@
 //!   the app's appearance, the menu bar's icon among it (`menu_bar_icon`), which only shows
 //!   elsewhere what the window shows. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
-//!   line's script, hiding tool calls, and adding or removing a schedule or a watch (listing
-//!   them is done at once). These outlive the session: a rule is given to every agent from
-//!   then on, a command runs later, a schedule starts agent work unattended later
-//!   (`schedules.rs`), a watch starts it on text a stranger wrote on GitHub (`watches.rs`), and
+//!   line's script, hiding tool calls, adding or removing a schedule or a watch, and where a
+//!   repository's issues are read from (listing them is done at once). These outlive the
+//!   session: a rule is given to every agent from then on, a command runs later, a schedule
+//!   starts agent work unattended later (`schedules.rs`), a watch starts it on text a stranger
+//!   wrote on GitHub (`watches.rs`), an issue source chooses which of the user's sign-ins
+//!   (`gh`, Linear, Atlassian) Swarmed reads with for the repository (`configure/issues.rs`), and
 //!   with tool calls hidden no conversation shows what its agent does. An agent that read
 //!   something hostile on a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
@@ -81,6 +83,7 @@ use crate::{
     TaskSetup, Template, lock,
 };
 
+mod issues;
 mod secret;
 mod watching;
 
@@ -134,6 +137,12 @@ enum Change {
     },
     /// A repository's secret taken away.
     SecretRemove { project: String, name: String },
+    /// Where a repository's issues are read from, `was` before.
+    IssueSourceSet {
+        project: String,
+        was: crate::IssueSource,
+        source: crate::IssueSource,
+    },
 }
 
 /// How the button of an action that runs a command is said to run it.
@@ -162,6 +171,7 @@ impl Change {
             Self::ScheduleAdd { .. } | Self::ScheduleRemove { .. } => "schedule",
             Self::WatchAdd { .. } | Self::WatchRemove { .. } => "watch",
             Self::SecretSave { .. } | Self::SecretRemove { .. } => "secret",
+            Self::IssueSourceSet { .. } => "issues",
         }
     }
 
@@ -215,6 +225,9 @@ impl Change {
             Self::SecretRemove { project, name } => {
                 format!("Remove the secret `{name}` of {project}?")
             }
+            Self::IssueSourceSet {
+                project, source, ..
+            } => format!("Read the issues of {project} from {}?", source.said()),
         }
     }
 
@@ -250,6 +263,7 @@ impl Change {
             Self::SecretRemove { project, name } => format!(
                 "The agents of {project}'s tasks no longer get `${name}` from their next start."
             ),
+            Self::IssueSourceSet { was, source, .. } => Self::issue_source_detail(was, source),
         }
     }
 }
@@ -439,6 +453,9 @@ impl Core {
             // Kept only with its value, by `config_answer_secret`.
             Change::SecretSave { .. } => Err(refused(KEPT_WITH_VALUE)),
             Change::SecretRemove { project, name } => self.delete_project_secret(project, name),
+            Change::IssueSourceSet {
+                project, source, ..
+            } => self.issue_source_set(project, source).map(drop),
         }
     }
 
@@ -912,13 +929,14 @@ impl Core {
             "schedule" => self.configure_schedule(from, op, &asked),
             "watch" => self.configure_watch(from, op, &asked),
             "secret" => self.configure_secret(from, op, &asked),
+            "issues" => self.configure_issues(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule, watch, secret. \
+                 terminal, environment, schedule, watch, secret, issues. \
                  API keys, MCP servers, sign-ins, permissions, notes, voice input, how many \
                  sessions may work for one, the roles' models, efforts and modes and the user's \
                  own stylesheet cannot be changed by an agent.",

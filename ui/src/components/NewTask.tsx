@@ -12,6 +12,7 @@ import type {
     Supervision,
     TaskNaming,
     TaskSetup,
+    TrackerIssue,
 } from "../api/types";
 import {
     type Variant,
@@ -40,7 +41,7 @@ import {
 } from "../environments";
 import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
-import type { IssueLink } from "../issues";
+import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
@@ -208,7 +209,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 github: githubOf(prompt, repository?.name),
                 // Kept by the core as the session's own, once there is a session.
                 images: images.map((image) => image.data),
-                issue: numberOf(issue),
+                // GitHub's by its number, or a tracker's by its key.
+                ...linkedIssue(issue),
                 pull: numberOf(pull),
             };
             // The pull requests and issues it names are read first: the core lists them from that.
@@ -387,11 +389,16 @@ function BoxChip(props: BoxChipProps) {
     );
 }
 
-/** The issue a new task is for, with a way to start it for none. */
+/**
+ * The issue a new task is for, by its number or its Linear or Jira key, with a way to start it
+ * for none.
+ */
 function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): void }) {
     if (issue === null) {
         return null;
     }
+    const named = refSaid(linkRef(issue));
+    const where = trackerWords(issue.tracker_issue?.tracker ?? null);
     return (
         <BoxChip
             tone="moss"
@@ -400,11 +407,11 @@ function IssueChip({ issue, onRemove }: { issue: IssueLink | null; onRemove(): v
                     <IssuePaths />
                 </svg>
             }
-            title={`Started for issue #${issue.number}: ${issue.title}`}
-            remove={`Not for issue #${issue.number}`}
+            title={`Started for ${where} issue ${named}: ${issue.title}`}
+            remove={`Not for issue ${named}`}
             onRemove={onRemove}
         >
-            For issue #{issue.number}
+            For issue {named}
         </BoxChip>
     );
 }
@@ -576,7 +583,7 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
         branch: from,
         environment: chosen.environment,
         account: chosen.account,
-        issue: numberOf(issue),
+        ...linkedIssue(issue),
         pull: numberOf(pull),
         files: draft.files,
         sessions: mentionedIn(typed),
@@ -611,7 +618,7 @@ function variantsOffered(branch: string, pull: PullLink | null): boolean {
     return branch === NEW_BRANCH && pull === null;
 }
 
-/** The number of the issue or pull request a new task is for; `null` for none. */
+/** The number of the pull request a new task is for; `null` for none. */
 function numberOf(link: { number: number } | null): number | null {
     return link === null ? null : link.number;
 }
@@ -797,8 +804,10 @@ interface Start {
     github: number[];
     /** Images pasted into the first message, in base64. */
     images: string[];
-    /** The number of the repository's issue the task is for, if any. */
+    /** The number of the repository's GitHub issue the task is for, if any. */
     issue: number | null;
+    /** The Linear or Jira issue the task is for, by its key, if any. */
+    tracker_issue: TrackerIssue | null;
     /** The number of the repository's pull request the task works on, if any. */
     pull: number | null;
 }
@@ -852,9 +861,9 @@ async function startTask(start: Start, show: boolean) {
     const { project, name, title, setup, prompt, files, sessions, github, images, issue, pull } =
         start;
     const { refresh, open } = useStore.getState();
-    const { environment, account } = start;
+    const { environment, account, tracker_issue } = start;
     const how = { branch: start.branch, environment, account, setup, title };
-    const begun = { ...how, prompt, files, sessions, github, images, issue, pull };
+    const begun = { ...how, prompt, files, sessions, github, images, issue, tracker_issue, pull };
     const { session } = await api.taskStart(project, name, begun);
     await refresh(api);
     if (show) {

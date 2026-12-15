@@ -16,7 +16,7 @@ export const LISTED = 3;
 export type IssuesRead = { project: string } & ({ list: IssueList } | { problem: string });
 
 /**
- * What the issues card under the box shows: skeleton rows while GitHub is asked, the first
+ * What the issues card under the box shows: skeleton rows while the source is asked, the first
  * `LISTED` issues once it answers, or why there are none. Each is drawn in the same room, so
  * nothing on the screen moves when the answer comes.
  */

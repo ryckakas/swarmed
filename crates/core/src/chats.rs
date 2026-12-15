@@ -90,6 +90,7 @@ impl Core {
             branch_made: false,
             // A chat has no repository to have issues.
             issue: None,
+            tracker_issue: None,
             fetched_head: None,
             // Nor a default account: its sessions run on the main one (`accounts.rs`).
             account: None,

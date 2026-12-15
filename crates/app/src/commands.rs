@@ -25,15 +25,16 @@ use swarmed_core::{
     CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant,
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
     FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter,
-    IssueList, KeyInput, McpServerInput, McpServerView, Memories, MergeMethod, MergeReport,
-    MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older,
-    OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes,
-    PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList,
-    ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule,
-    SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer, SideTurn,
-    Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming, TaskStarted, Template,
-    TerminalConfig, TerminalOpened, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk,
-    UsageOfAccount, Viewport, Watch, hooks,
+    IssueList, IssueRef, IssueSource, JiraSite, KeyInput, McpServerInput, McpServerView, Memories,
+    MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions,
+    NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft,
+    PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions,
+    ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role,
+    Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer,
+    SideTurn, SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming,
+    TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn,
+    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, Viewport, Watch,
+    hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -357,6 +358,7 @@ pub(crate) async fn task_new<R: Runtime>(
         account: account.unwrap_or_default(),
         free_name: true,
         issue: None,
+        tracker_issue: None,
         pull: None,
     };
     let sink = hook_sink(&app, &project, &name);
@@ -396,6 +398,9 @@ pub(crate) struct Start {
     /// The number of the repository's GitHub issue the task is started for, if any.
     #[serde(default)]
     issue: Option<u64>,
+    /// The Linear or Jira issue the task is started for, by its key, if any.
+    #[serde(default)]
+    tracker_issue: Option<TrackerIssue>,
     /// The number of the repository's pull request the task is made on, if any: its branch,
     /// or a copy of a fork's.
     #[serde(default)]
@@ -422,6 +427,7 @@ pub(crate) async fn task_start<R: Runtime>(
         account: start.account.unwrap_or_default(),
         free_name: true,
         issue: start.issue,
+        tracker_issue: start.tracker_issue,
         pull: start.pull,
     };
     let first = FirstSession {
@@ -1267,14 +1273,70 @@ pub(crate) async fn project_issues(
     Ok(core.project_issues(&project, &filter).await?)
 }
 
-/// One issue of a repository read whole, with its comments.
+/// One issue of a repository read whole, with its comments: GitHub's by its number, the
+/// repository's tracker's by its key.
 #[tauri::command]
 pub(crate) async fn project_issue(
     core: CoreState<'_>,
     project: String,
-    number: u64,
+    issue: IssueRef,
 ) -> Command<IssueDetail> {
-    Ok(core.project_issue(&project, number).await?)
+    Ok(core.project_issue(&project, &issue).await?)
+}
+
+/// Where a repository's issues are read from.
+#[tauri::command]
+pub(crate) fn project_issue_source(core: CoreState<'_>, project: String) -> Command<IssueSource> {
+    Ok(core.issue_source(&project)?)
+}
+
+/// Makes `source` where a repository's issues are read from.
+#[tauri::command]
+pub(crate) fn project_issue_source_set(
+    core: CoreState<'_>,
+    project: String,
+    source: IssueSource,
+) -> Command<()> {
+    core.issue_source_set(&project, &source)?;
+    Ok(())
+}
+
+/// Who is signed in to each tracker, from what Swarmed keeps of them: the keychain is not read.
+#[tauri::command]
+pub(crate) fn tracker_sign_ins(core: CoreState<'_>) -> Command<Vec<TrackerSignIn>> {
+    Ok(core.tracker_sign_ins()?)
+}
+
+/// Begins signing Swarmed in to `tracker`: the consent page for the window to open, and the id
+/// to finish it by.
+#[tauri::command]
+pub(crate) async fn tracker_sign_in_start(
+    core: CoreState<'_>,
+    tracker: Tracker,
+) -> Command<SignInStart> {
+    Ok(core.tracker_sign_in_start(tracker).await?)
+}
+
+/// Finishes sign-in `id` once the browser comes back from the consent page, at most five
+/// minutes after it began, and says who is signed in.
+#[tauri::command]
+pub(crate) async fn tracker_sign_in_finish(
+    core: CoreState<'_>,
+    id: String,
+) -> Command<TrackerSignIn> {
+    Ok(core.tracker_sign_in_finish(&id).await?)
+}
+
+/// Signs Swarmed out of `tracker`.
+#[tauri::command]
+pub(crate) fn tracker_sign_out(core: CoreState<'_>, tracker: Tracker) -> Command<()> {
+    Ok(core.tracker_sign_out(tracker)?)
+}
+
+/// The Atlassian sites Swarmed's Jira sign-in reaches, for a repository's Jira source.
+#[tauri::command]
+pub(crate) async fn jira_sites(core: CoreState<'_>) -> Command<Vec<JiraSite>> {
+    Ok(core.jira_sites().await?)
 }
 
 /// A repository's open pull requests of `kind`, to review, or why none could be listed.

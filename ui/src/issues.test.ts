@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { Issue, IssueDetail, Project, Session, Task } from "./api/types";
+import type { Issue, IssueDetail, IssueSource, Project, Session, Task } from "./api/types";
 import { CHATS } from "./chats";
 import {
     ageOf,
     authorLetter,
+    draftSource,
+    elsewhereSaid,
     FIRST_FILTER,
     issueComments,
     issueCount,
     issueLink,
     issueOpened,
     issuePrompt,
+    issueRef,
     issueRowsShown,
     issueSaid,
     issuesAsking,
@@ -19,15 +22,37 @@ import {
     issueTasks,
     issueWhoAndWhen,
     labelTone,
+    linkedIssue,
+    linkRef,
+    refSaid,
+    sameSource,
+    searchHint,
     shownIssues,
+    signInSaid,
+    siteChoices,
+    siteHost,
+    sourceDraft,
+    sourceSaid,
+    sourceWords,
+    taskIssueRef,
+    taskIssueWhere,
+    taskIssueWords,
+    trackerIssueOf,
+    whoChoices,
     withIssuePrompt,
 } from "./issues";
 
 const DAY = 86_400;
 const NOW = Date.parse("2026-11-25T12:00:00Z") / 1000;
 
+const GITHUB: IssueSource = { kind: "github" };
+const LINEAR: IssueSource = { kind: "linear", team: "ENG" };
+const SITE = "acme.atlassian.net";
+const JIRA: IssueSource = { kind: "jira", site: SITE, project: "TEAM", jql: null };
+
 const issue = (number: number, title: string, more: Partial<Issue> = {}): Issue => ({
     number,
+    key: null,
     title,
     state: "open",
     url: `https://github.com/o/r/issues/${number}`,
@@ -65,11 +90,117 @@ describe("shownIssues", () => {
         expect(numbers(shownIssues(issues, "label:bug"))).toEqual([428, 425, 410]);
         expect(numbers(shownIssues(issues, "is:open invoice"))).toEqual([425]);
     });
+
+    it("finds a tracker's issue by its key, whole or in part", () => {
+        const keyed = [
+            issue(12, "Load rules", { key: "ENG-12" }),
+            issue(14, "SARIF", { key: "ENG-14" }),
+        ];
+        expect(numbers(shownIssues(keyed, "eng-12"))).toEqual([12]);
+        expect(numbers(shownIssues(keyed, "#14"))).toEqual([14]);
+    });
+});
+
+describe("issueRef", () => {
+    it("knows a GitHub issue by its number and a tracker's by its key", () => {
+        expect(issueRef(issue(428, "Loops"))).toBe(428);
+        expect(issueRef(issue(123, "Loops", { key: "ENG-123" }))).toBe("ENG-123");
+        expect(refSaid(428)).toBe("#428");
+        expect(refSaid("ENG-123")).toBe("ENG-123");
+    });
+
+    it("tells a tracker's issue by the source it was listed from", () => {
+        const keyed = issue(123, "Loops", { key: "ENG-123" });
+        expect(trackerIssueOf(keyed, LINEAR)).toEqual({ tracker: "linear", key: "ENG-123" });
+        expect(trackerIssueOf(issue(57, "Crash"), LINEAR)).toBeNull();
+        expect(trackerIssueOf(keyed, GITHUB)).toBeNull();
+    });
+});
+
+describe("sources", () => {
+    it("names each source, alone and in full", () => {
+        expect([GITHUB, LINEAR, JIRA].map(sourceWords)).toEqual(["GitHub", "Linear", "Jira"]);
+        expect(sourceSaid(LINEAR)).toBe("Linear, team ENG");
+        expect(sourceSaid(JIRA)).toBe("Jira, project TEAM on acme.atlassian.net");
+        expect(sourceSaid({ kind: "jira", site: SITE, project: null, jql: "labels = x" })).toBe(
+            "Jira, a JQL filter on acme.atlassian.net",
+        );
+    });
+
+    it("offers whose issues each source can list", () => {
+        const whose = (source: IssueSource) => whoChoices(source).map(([who]) => who);
+        expect(whose(GITHUB)).toEqual(["anyone", "assigned", "authored", "mentioned"]);
+        expect(whose(LINEAR)).toEqual(["anyone", "assigned"]);
+        expect(whose(JIRA)).toEqual(["anyone", "assigned", "authored"]);
+        expect(whoChoices(JIRA)[2]).toEqual(["authored", "Reported by me"]);
+    });
+
+    it("hints at GitHub's search syntax only where GitHub reads it", () => {
+        expect(searchHint(GITHUB)).toContain("label:");
+        expect(searchHint(null)).toContain("label:");
+        expect(searchHint(LINEAR)).not.toContain(":");
+    });
+
+    it("takes a source from the form, a Jira key in capitals, once what it needs is there", () => {
+        const draft = sourceDraft(GITHUB);
+        expect(draftSource(draft)).toEqual(GITHUB);
+        expect(draftSource({ ...draft, kind: "linear" })).toBeNull();
+        expect(draftSource({ ...draft, kind: "linear", team: " ENG " })).toEqual(LINEAR);
+        // A team may be named as Linear names it, which `linear --team` takes too.
+        const named = { ...draft, kind: "linear", team: "Platform" } as const;
+        expect(draftSource(named)).toEqual({ kind: "linear", team: "Platform" });
+        const jira = { ...draft, kind: "jira", site: SITE, project: "team" } as const;
+        expect(draftSource(jira)).toEqual(JIRA);
+        // A Jira source needs its site as well.
+        expect(draftSource({ ...jira, site: "" })).toBeNull();
+        const jql = { ...jira, jiraBy: "jql", jql: " labels = x " } as const;
+        expect(draftSource(jql)).toEqual({
+            kind: "jira",
+            site: SITE,
+            project: null,
+            jql: "labels = x",
+        });
+        expect(draftSource({ ...jql, jql: "  " })).toBeNull();
+    });
+
+    it("starts the form on the source as it is, and tells one source from another", () => {
+        const byJql: IssueSource = { kind: "jira", site: SITE, project: null, jql: "labels = x" };
+        expect(draftSource(sourceDraft(byJql))).toEqual(byJql);
+        expect(draftSource(sourceDraft(LINEAR))).toEqual(LINEAR);
+        expect(sameSource(LINEAR, { kind: "linear", team: "ENG" })).toBe(true);
+        expect(sameSource(LINEAR, { kind: "linear", team: "OPS" })).toBe(false);
+        expect(sameSource(JIRA, byJql)).toBe(false);
+        expect(sameSource(JIRA, { ...JIRA, site: "other.atlassian.net" })).toBe(false);
+        expect(sameSource(GITHUB, GITHUB)).toBe(true);
+    });
+
+    it("picks a Jira site by its hostname, keeping the one chosen among those listed", () => {
+        const sites = [
+            { id: "1", name: "acme", url: "https://acme.atlassian.net" },
+            { id: "2", name: "Acme Labs", url: "https://acme-labs.atlassian.net/" },
+        ];
+        expect(siteHost(sites[1] ?? { url: "" })).toBe("acme-labs.atlassian.net");
+        expect(siteHost({ url: "not an address" })).toBe("not an address");
+        expect(siteChoices(sites, SITE)).toEqual([
+            [SITE, SITE],
+            ["acme-labs.atlassian.net", "Acme Labs (acme-labs.atlassian.net)"],
+        ]);
+        expect(siteChoices(sites, "")).toHaveLength(2);
+        expect(siteChoices(sites, "gone.atlassian.net")[0]).toEqual([
+            "gone.atlassian.net",
+            "gone.atlassian.net",
+        ]);
+    });
+
+    it("says whether Swarmed is signed in to a tracker, and as whom", () => {
+        expect(signInSaid({ who: "Ada" })).toBe("Signed in as Ada");
+        expect(signInSaid({ who: null })).toBe("Not signed in");
+    });
 });
 
 describe("issuePrompt", () => {
     it("names the issue, where it is, and how to read it, without what it says", () => {
-        const prompt = issuePrompt(issue(428, "Login redirect loops"));
+        const prompt = issuePrompt(issue(428, "Login redirect loops"), null);
         expect(prompt).toBe(
             [
                 "Login redirect loops (issue #428)",
@@ -81,14 +212,58 @@ describe("issuePrompt", () => {
     });
 
     it("starts with the title, which a task named without a model is named after", () => {
-        const first = issuePrompt(issue(428, "Login redirect loops")).split("\n")[0];
+        const first = issuePrompt(issue(428, "Login redirect loops"), null).split("\n")[0];
         expect(first).toBe("Login redirect loops (issue #428)");
+    });
+
+    it("names a Linear issue by its key, read with a Linear tool or at its address", () => {
+        const keyed = issue(123, "Login loops", {
+            key: "ENG-123",
+            url: "https://linear.app/example/issue/ENG-123/login-loops",
+        });
+        expect(issuePrompt(keyed, "linear")).toBe(
+            [
+                "Login loops (issue ENG-123)",
+                "https://linear.app/example/issue/ENG-123/login-loops",
+                "",
+                "Work on this issue of the repository. Read it first, with a Linear tool you have, or at its address.",
+            ].join("\n"),
+        );
+    });
+
+    it("names a Jira issue by its key, read with a Jira tool or at its address", () => {
+        const keyed = issue(7, "Login loops", { key: "TEAM-7" });
+        const asked = issuePrompt(keyed, "jira").split("\n");
+        expect(asked[0]).toBe("Login loops (issue TEAM-7)");
+        expect(asked[3]).toBe(
+            "Work on this issue of the repository. Read it first, with a Jira tool you have, or at its address.",
+        );
+    });
+});
+
+describe("issueLink", () => {
+    it("links a task to GitHub's issue by its number, sent as `issue`", () => {
+        const link = issueLink(issue(57, "Crash"), LINEAR);
+        expect(link.tracker_issue).toBeNull();
+        expect(linkRef(link)).toBe(57);
+        expect(linkedIssue(link)).toEqual({ issue: 57, tracker_issue: null });
+    });
+
+    it("links a task to a tracker's issue by its key, sent as `tracker_issue` alone", () => {
+        const link = issueLink(issue(12, "Load rules", { key: "BON-12" }), LINEAR);
+        expect(link.prompt).toContain("with a Linear tool you have");
+        expect(linkRef(link)).toBe("BON-12");
+        expect(linkedIssue(link)).toEqual({
+            issue: null,
+            tracker_issue: { tracker: "linear", key: "BON-12" },
+        });
+        expect(linkedIssue(null)).toEqual({ issue: null, tracker_issue: null });
     });
 });
 
 describe("withIssuePrompt", () => {
-    const before = issueLink(issue(1, "First"));
-    const prompt = issuePrompt(issue(2, "Second"));
+    const before = issueLink(issue(1, "First"), GITHUB);
+    const prompt = issuePrompt(issue(2, "Second"), null);
 
     it("fills an empty box", () => {
         expect(withIssuePrompt("", null, prompt)).toBe(prompt);
@@ -239,11 +414,22 @@ describe("authorLetter", () => {
 });
 
 describe("issueTasks", () => {
-    const task = (name: string, issueOf: number | null, archived = false) =>
-        ({ name, issue: issueOf, archived, sessions: [] }) as unknown as Task;
+    const task = (name: string, issueOf: number | null, archived = false, key?: string) =>
+        ({
+            name,
+            issue: issueOf,
+            tracker_issue: key === undefined ? null : { tracker: "linear", key },
+            archived,
+            sessions: [],
+        }) as unknown as Task;
     const project = {
         name: "storefront",
-        tasks: [task("shop-142", 142), task("old-142", 142, true), task("other", 7)],
+        tasks: [
+            task("shop-142", 142),
+            task("old-142", 142, true),
+            task("other", 7),
+            task("eng-142", null, false, "ENG-142"),
+        ],
     } as Project;
 
     it("finds the tasks started for an issue, leaving out removed ones", () => {
@@ -251,9 +437,55 @@ describe("issueTasks", () => {
         expect(issueTasks(project, 1)).toEqual([]);
         expect(issueTasks(undefined, 142)).toEqual([]);
     });
+
+    it("finds a tracker's issue's tasks by its key, never by its number", () => {
+        expect(issueTasks(project, "ENG-142").map((one) => one.name)).toEqual(["eng-142"]);
+    });
+});
+
+describe("taskIssueRef", () => {
+    it("knows a task's issue by its tracker's key, else GitHub's number", () => {
+        const linear = { tracker: "linear", key: "BON-12" } as const;
+        expect(taskIssueRef({ issue: 142, tracker_issue: null })).toBe(142);
+        expect(taskIssueRef({ issue: null, tracker_issue: linear })).toBe("BON-12");
+        expect(taskIssueRef({ issue: null, tracker_issue: null })).toBeNull();
+        expect(taskIssueWords({ tracker_issue: linear })).toBe("Linear");
+        expect(taskIssueWords({ tracker_issue: { tracker: "jira", key: "T-1" } })).toBe("Jira");
+        expect(taskIssueWords({ tracker_issue: null })).toBe("GitHub");
+    });
+});
+
+describe("taskIssueWhere", () => {
+    const linear = { tracker: "linear", key: "BON-12" } as const;
+
+    it("reads a tracker's issue in the Issues view only while the repository lists from it", () => {
+        expect(taskIssueWhere({ tracker_issue: linear }, LINEAR)).toBe("view");
+        expect(taskIssueWhere({ tracker_issue: linear }, GITHUB)).toBe("elsewhere");
+        expect(taskIssueWhere({ tracker_issue: linear }, JIRA)).toBe("elsewhere");
+        // Where the source cannot be read, the view says what it can.
+        expect(taskIssueWhere({ tracker_issue: linear }, null)).toBe("view");
+    });
+
+    it("reads GitHub's issue in the view whatever the source, by its number", () => {
+        expect(taskIssueWhere({ tracker_issue: null }, LINEAR)).toBe("view");
+        expect(taskIssueWhere({ tracker_issue: null }, GITHUB)).toBe("view");
+    });
+
+    it("says plainly where an issue left behind is", () => {
+        expect(elsewhereSaid({ tracker_issue: linear }, GITHUB, "bonsai-lint")).toBe(
+            "a Linear issue, while bonsai-lint's issues are listed from GitHub now",
+        );
+    });
 });
 
 describe("issueSaid", () => {
+    it("says a tracker's issue by its key", () => {
+        expect(issueSaid("BON-12", null)).toBe("Issue BON-12");
+        expect(issueSaid("BON-12", issue(12, "Load rules", { key: "BON-12" }))).toBe(
+            "Issue BON-12, open: Load rules",
+        );
+    });
+
     it("says the number until the issue is read, then its state and title", () => {
         expect(issueSaid(12, null)).toBe("Issue #12");
         expect(issueSaid(12, issue(12, "Login loops"))).toBe("Issue #12, open: Login loops");
@@ -299,15 +531,21 @@ describe("issueRowsShown", () => {
 });
 
 describe("issuesAsking", () => {
-    const list = { issues: [], unavailable: null, total: 0 };
+    const list = { issues: [], source: GITHUB, sign_in: null, unavailable: null, total: 0 };
 
     it("says GitHub is asked the first time, and again beside what the list held", () => {
-        expect(issuesAsking(null, true)).toBe("Asking GitHub…");
-        expect(issuesAsking(list, true)).toBe("Asking GitHub again…");
+        expect(issuesAsking(null, true, GITHUB)).toBe("Asking GitHub…");
+        expect(issuesAsking(list, true, null)).toBe("Asking GitHub again…");
+    });
+
+    it("names the source the list was asked from, else the one read", () => {
+        expect(issuesAsking(null, true, LINEAR)).toBe("Asking Linear…");
+        expect(issuesAsking({ ...list, source: JIRA }, true, LINEAR)).toBe("Asking Jira again…");
+        expect(issuesAsking(null, true, null)).toBe("Asking…");
     });
 
     it("says nothing once it answered", () => {
-        expect(issuesAsking(null, false)).toBeNull();
-        expect(issuesAsking(list, false)).toBeNull();
+        expect(issuesAsking(null, false, GITHUB)).toBeNull();
+        expect(issuesAsking(list, false, GITHUB)).toBeNull();
     });
 });

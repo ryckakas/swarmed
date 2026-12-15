@@ -15,6 +15,7 @@ import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from
 import { taskTooltip } from "../environments";
 import { writtenHotkey } from "../hotkeys";
 import { inboxCount } from "../inbox";
+import { refSaid, taskIssueRef, taskIssueWords } from "../issues";
 import {
     gripTitle,
     orderAttributes,
@@ -63,6 +64,7 @@ import {
     TurningGlobeIcon,
 } from "./IconButton";
 import { Incubating } from "./Incubating";
+import { showTaskIssue } from "./IssuePart";
 import { ProviderMark } from "./ProviderMark";
 import { PullBadge } from "./PullRequest";
 import { RoleChip } from "./Role";
@@ -768,7 +770,7 @@ function CloudTasks({ project, tasks }: { project: string; tasks: CloudTask[] })
     );
 }
 
-/** Opens the repository's GitHub issues, to read them and start a task on one. */
+/** Opens the repository's issues, from GitHub, Linear or Jira, to read them and start a task on one. */
 function IssuesButton({ project }: { project: string }) {
     const showIssues = useStore((state) => state.showIssues);
     const label = `Issues of ${project}`;
@@ -847,26 +849,29 @@ function IssueIcon() {
 }
 
 /**
- * The issue a task was started for, beside its pull request: pressing it shows the issue in
- * the repository's Issues view.
+ * The issue a task was started for, beside its pull request: GitHub's by its number, a Linear
+ * or Jira issue by its key. Pressing it shows the issue in the repository's Issues view, or on
+ * its tracker where the repository lists its issues from elsewhere now (`showTaskIssue`).
  */
 function IssueBadge({ project, task }: { project: string; task: Task }) {
     const showIssues = useStore((state) => state.showIssues);
-    if (task.issue === null) {
+    const report = useStore((state) => state.report);
+    const ref = taskIssueRef(task);
+    if (ref === null) {
         return null;
     }
-    const label = `For issue #${task.issue}: show it`;
+    const label = `For ${taskIssueWords(task)} issue ${refSaid(ref)}: show it`;
     return (
         <button
             type="button"
             className="issue-badge"
             title={label}
             aria-label={label}
-            onClick={() => showIssues({ project, issue: task.issue })}
+            onClick={() => showTaskIssue(project, task, showIssues).catch(report)}
         >
             <IssueIcon />
             {/* Left out in a narrow sidebar, where the ring alone stands for it (#500). */}
-            <span className="issue-number">{task.issue}</span>
+            <span className="issue-number">{ref}</span>
         </button>
     );
 }

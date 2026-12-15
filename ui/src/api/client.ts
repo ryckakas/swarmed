@@ -47,6 +47,9 @@ import type {
     IssueDetail,
     IssueFilter,
     IssueList,
+    IssueRef,
+    IssueSource,
+    JiraSite,
     KeyInput,
     MarkColour,
     McpServerInput,
@@ -88,6 +91,7 @@ import type {
     SetupLog,
     SideAnswer,
     SideTurn,
+    SignInStart,
     Skill,
     SlashCommand,
     Snapshot,
@@ -100,6 +104,8 @@ import type {
     TerminalConfig,
     TerminalOpened,
     TerminalOutput,
+    Tracker,
+    TrackerSignIn,
     Turn,
     TurnChanges,
     TurnStats,
@@ -511,14 +517,40 @@ export interface Api {
      */
     taskPullResume(project: string, name: string): Promise<PullFixes | null>;
     /**
-     * The repository's GitHub issues that `filter` picks, the latest changed first, through the
-     * user's own `gh`. Without `gh`, or off GitHub, the list is empty and says why.
+     * The repository's issues that `filter` picks, the latest changed first, from its issue
+     * source: GitHub through the user's own `gh`, Linear and Jira through their MCP servers as
+     * Swarmed signed in to them. Without `gh`, off GitHub or not signed in, the list is empty and
+     * says why, naming the tracker to sign in to.
      */
     projectIssues(project: string, filter: IssueFilter): Promise<IssueList>;
-    /** One issue read whole, with its comments. Rejects with `gh`'s reason when it cannot be read. */
-    projectIssue(project: string, issue: number): Promise<IssueDetail>;
+    /**
+     * One issue read whole, with its comments: GitHub's by its number, the repository's
+     * tracker's by its key. Rejects with the tool's reason when it cannot be read.
+     */
+    projectIssue(project: string, issue: IssueRef): Promise<IssueDetail>;
     /** The issue a task was started for, read now; `null` for a task that is for none. */
     taskIssue(project: string, name: string): Promise<Issue | null>;
+    /** Where repository `project`'s issues are: GitHub unless another source was set. */
+    projectIssueSource(project: string): Promise<IssueSource>;
+    /**
+     * Sets where repository `project`'s issues are. Refused for the chats, for a team or filter
+     * not named or on more than one line, for a Jira project key that cannot be one, and for
+     * JQL with an `ORDER BY` of its own.
+     */
+    projectIssueSourceSet(project: string, source: IssueSource): Promise<void>;
+    /** Whether Swarmed is signed in to each tracker, and as whom. */
+    trackerSignIns(): Promise<TrackerSignIn[]>;
+    /** Begins signing in to `tracker`: the address to open in the browser, and an id to wait by. */
+    trackerSignInStart(tracker: Tracker): Promise<SignInStart>;
+    /**
+     * Waits for the sign-in begun as `id` to come back from the browser, at most five minutes,
+     * and says as whom. Rejects with why it did not.
+     */
+    trackerSignInFinish(id: string): Promise<TrackerSignIn>;
+    /** Forgets the sign-in to `tracker`. */
+    trackerSignOut(tracker: Tracker): Promise<void>;
+    /** The Jira sites the Atlassian sign-in reaches. Rejects while not signed in to Jira. */
+    jiraSites(): Promise<JiraSite[]>;
     /**
      * What Claude Code keeps in its auto-memory for repository `project`: the folder, and its
      * memories with the index first. An empty list where the folder is not there yet. A chat is

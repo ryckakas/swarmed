@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { takeInSession } from "../actions";
 import { api } from "../api";
-import type { Issue, OutsideSession, Project, Template } from "../api/types";
+import type { Issue, IssueSource, OutsideSession, Project, Template } from "../api/types";
 import { problemOf } from "../branchPrefix";
 import { placeName } from "../chats";
 import { shortAge } from "../cleanup";
 import { type PlacedSession, pickUpSessions } from "../inbox";
-import { FIRST_FILTER, issueCount } from "../issues";
+import { FIRST_FILTER, issueCount, issueRef, issuesAsking, refSaid, sourceWords } from "../issues";
 import {
     chipText,
     type IssuesCard,
@@ -82,32 +82,43 @@ export function PromptChips(props: { templates: Template[]; onChoose(text: strin
 }
 
 /**
- * The repository's open issues, read from GitHub once each time the screen shows the
- * repository, never again on a timer; `null` while they are read.
+ * The repository's open issues, read from its source once each time the screen shows the
+ * repository, never again on a timer; `null` while they are read. Where they are from is read
+ * beside them, to say whom it asks meanwhile; `null` until it is known.
  */
-function useFirstIssues(project: string): IssuesRead | null {
+function useFirstIssues(project: string): { read: IssuesRead | null; source: IssueSource | null } {
     const [read, setRead] = useState<IssuesRead | null>(null);
+    const [source, setSource] = useState<{ project: string; source: IssueSource } | null>(null);
     useEffect(() => {
         let current = true;
         api.projectIssues(project, FIRST_FILTER)
             .then((list) => current && setRead({ project, list }))
             .catch((error: unknown) => current && setRead({ project, problem: problemOf(error) }));
+        // Only to name it while the list is asked: a source that cannot be read is left unsaid.
+        api.projectIssueSource(project)
+            .then((told) => current && setSource({ project, source: told }))
+            .catch(() => undefined);
         return () => {
             current = false;
         };
     }, [project]);
     // What was read for another repository is never shown under this one's name.
-    return read?.project === project ? read : null;
+    return {
+        read: read?.project === project ? read : null,
+        source: source?.project === project ? source.source : null,
+    };
 }
 
 /**
- * The repository's latest open issues beside the box: choosing one puts a prompt about it in
- * the box, for the user to read and send, as "Start" in the Issues view does. "All" opens that
- * view. Titles are anyone's words, shown as plain text. While GitHub is asked, the card stands
- * at its full size with skeleton rows and says so where "All" will be, so that nothing pops in.
+ * The repository's latest open issues beside the box, from GitHub, Linear or Jira: choosing one
+ * puts a prompt about it in the box, for the user to read and send, as "Start" in the Issues
+ * view does. "All" opens that view. Titles are anyone's words, shown as plain text. While the
+ * source is asked, the card stands at its full size with skeleton rows and says so where "All"
+ * will be, so that nothing pops in.
  */
 export function RepositoryIssues({ project }: { project: string }) {
-    const card = issuesCard(useFirstIssues(project));
+    const first = useFirstIssues(project);
+    const card = issuesCard(first.read);
     const showIssues = useStore((state) => state.showIssues);
     return (
         <section
@@ -126,12 +137,15 @@ export function RepositoryIssues({ project }: { project: string }) {
                 </svg>
                 <h2>Issues in {project}</h2>
                 {card.kind === "loading" && (
-                    <span className="new-task-section-asking">Asking GitHub…</span>
+                    <span className="new-task-section-asking">
+                        {issuesAsking(null, true, first.source)}
+                    </span>
                 )}
                 {card.kind === "issues" && (
                     <button
                         type="button"
                         className="new-task-section-all"
+                        title={`All of ${project}'s issues on ${sourceWords(card.list.source)}`}
                         onClick={() => showIssues({ project, issue: null })}
                     >
                         All {issueCount(card.list, FIRST_FILTER.limit)}
@@ -154,8 +168,9 @@ function skeletonWidths(at: number) {
 
 /**
  * The card's rows, in a room as tall as `LISTED` issue rows: skeleton rows stand in it while
- * GitHub is asked, and stay, unseen, under what takes their place, holding the room. The issues
- * then fill it from the top, or a note says why there are none, so the card keeps its size.
+ * the source is asked, and stay, unseen, under what takes their place, holding the room. The
+ * issues then fill it from the top, or a note says why there are none, so the card keeps its
+ * size.
  */
 function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
     const note = issuesNote(card);
@@ -182,7 +197,12 @@ function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
             {card.kind === "issues" && (
                 <div className="new-task-room-rows">
                     {card.issues.map((issue) => (
-                        <IssueStart key={issue.number} project={project} issue={issue} />
+                        <IssueStart
+                            key={refSaid(issueRef(issue))}
+                            project={project}
+                            issue={issue}
+                            source={card.list.source}
+                        />
                     ))}
                 </div>
             )}
@@ -197,14 +217,15 @@ function IssuesRoom({ project, card }: { project: string; card: IssuesCard }) {
  * at the head of the button's own hint, as a hint on the title would cover the button's; the
  * line under it stays cut short, as "All" opens the Issues view, which shows it whole.
  */
-function IssueStart({ project, issue }: { project: string; issue: Issue }) {
+function IssueStart(props: { project: string; issue: Issue; source: IssueSource }) {
+    const { project, issue, source } = props;
     const startFromIssue = useStore((state) => state.startFromIssue);
     return (
         <button
             type="button"
             className="new-task-item"
-            title={`${issue.title}. Puts a prompt about #${issue.number} in the box, for you to read and send`}
-            onClick={() => startFromIssue(project, issue)}
+            title={`${issue.title}. Puts a prompt about ${refSaid(issueRef(issue))} in the box, for you to read and send`}
+            onClick={() => startFromIssue(project, issue, source)}
         >
             <span className="new-task-item-title">{issue.title}</span>
             <IssueRowLine issue={issue} className="new-task-item-line" />

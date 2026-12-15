@@ -286,6 +286,7 @@ impl Core {
         let plan = NewTaskPlan {
             named: task.name.clone().map(|name| (name, title_from(prompt))),
             issue: task.issue,
+            tracker_issue: task.tracker_issue.clone(),
             existing_branch: task.branch.as_deref(),
             environment: task.environment.clone(),
             account: task.account.clone(),

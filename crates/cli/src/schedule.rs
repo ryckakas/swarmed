@@ -13,10 +13,11 @@ use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 use swarmed_core::agent::{Effort, Supervision};
 use swarmed_core::{
-    Core, EnvironmentChoice, NewSchedule, Schedule, ScheduleRule, ScheduleTarget, SessionSetup,
-    TaskSetup, Weekday,
+    Core, EnvironmentChoice, IssueRef, NewSchedule, Schedule, ScheduleRule, ScheduleTarget,
+    SessionSetup, TaskSetup, TrackerIssue, Weekday,
 };
 
+use crate::issue::{issue_ref, issue_said, recorded};
 use crate::session::from_here;
 use crate::times::{local, until_time};
 use crate::{environment_choice, say};
@@ -126,15 +127,12 @@ const ELSEWHERE: [&str; 2] = ["session", "task"];
 /// it, kept until the schedule runs.
 #[derive(Debug, Args)]
 struct Setup {
-    /// The number of the repository's GitHub issue the task is for, which it records: its
-    /// pull request text then says `Closes #N`. Its text is not read: say in PROMPT what the
-    /// agent is to know of it.
-    #[arg(
-        long,
-        value_parser = clap::value_parser!(u64).range(1..),
-        conflicts_with_all = ELSEWHERE
-    )]
-    issue: Option<u64>,
+    /// The issue the task is for, which it records: a GitHub issue's number (`12`), which its
+    /// pull request text then closes (`Closes #12`), or a key of the tracker the project's
+    /// issues come from (`ENG-123`), which its pull request text names. Its text is not read:
+    /// say in PROMPT what the agent is to know of it.
+    #[arg(long, value_parser = issue_ref, conflicts_with_all = ELSEWHERE)]
+    issue: Option<IssueRef>,
     /// Make the task on this pull request's branch, read through your `gh` when the schedule
     /// runs. If it cannot be read then, the schedule is paused, saying why.
     #[arg(
@@ -231,11 +229,18 @@ fn role_of(start: &Start) -> Option<String> {
     role.map(str::to_string)
 }
 
-/// What else a new task is set up with, as `setup` says: its files from where the terminal is.
-fn task_of(setup: &Setup) -> Result<TaskSetup> {
+/// What else a new task is set up with, as `setup` says: its files from where the terminal is,
+/// its issue as [`recorded`] reads it, with `tracker_issue_of` the project's
+/// `Core::tracker_issue_of`.
+fn task_of(
+    setup: &Setup,
+    tracker_issue_of: impl FnOnce(&str) -> swarmed_core::Result<TrackerIssue>,
+) -> Result<TaskSetup> {
+    let (issue, tracker_issue) = recorded(setup.issue.clone(), tracker_issue_of)?;
     Ok(TaskSetup {
         environment: environment_choice(setup.environment.clone(), setup.no_environment),
-        issue: setup.issue,
+        issue,
+        tracker_issue,
         pull: setup.pull,
         files: from_here(&setup.files)?,
         ..TaskSetup::default()
@@ -264,7 +269,7 @@ fn target_of(core: &Core, args: &AddArgs) -> Result<ScheduleTarget> {
     Ok(ScheduleTarget::NewTask {
         project_id,
         start,
-        task: task_of(&args.setup)?,
+        task: task_of(&args.setup, |key| core.tracker_issue_of(project, key))?,
     })
 }
 
@@ -286,7 +291,7 @@ fn task_said(task: &TaskSetup) -> String {
             .as_ref()
             .map(|branch| format!("on branch {branch}")),
         task.pull.map(|pull| format!("on pull request #{pull}")),
-        task.issue.map(|issue| format!("for issue #{issue}")),
+        issue_said(task.issue, task.tracker_issue.as_ref()).map(|said| format!("for {said}")),
         environment,
         count(task.files.len(), "file"),
         count(task.sessions.len() + task.github.len(), "mention"),
@@ -376,6 +381,7 @@ pub(crate) fn run(core: &Core, command: ScheduleCommand) -> Result<()> {
 mod tests {
     use clap::Parser;
     use jiff::civil::DateTime;
+    use swarmed_core::Tracker;
 
     use super::*;
 
@@ -583,7 +589,7 @@ mod tests {
             "--file",
             "/tmp/plan.md",
         ];
-        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        let task = task_of(&add(&words).expect("parses").setup, github).expect("reads");
         let here = std::env::current_dir().expect("a folder");
         let expected = TaskSetup {
             environment: EnvironmentChoice::Named("staging".to_string()),
@@ -594,7 +600,7 @@ mod tests {
         };
         assert_eq!(task, expected);
         let words = ["hi", "--new-task", "demo", "--at", "10:00", "--pr", "3"];
-        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        let task = task_of(&add(&words).expect("parses").setup, github).expect("reads");
         assert_eq!(task.pull, Some(3));
         let words = [
             "hi",
@@ -604,11 +610,64 @@ mod tests {
             "10:00",
             "--no-environment",
         ];
-        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        let task = task_of(&add(&words).expect("parses").setup, github).expect("reads");
         assert_eq!(task.environment, EnvironmentChoice::Own);
         let words = ["hi", "--new-task", "demo", "--at", "10:00"];
-        let task = task_of(&add(&words).expect("parses").setup).expect("reads");
+        let task = task_of(&add(&words).expect("parses").setup, github).expect("reads");
         assert!(task.is_plain());
+    }
+
+    /// A key's issue in a repository whose issues are on GitHub, as the core refuses it.
+    fn github(key: &str) -> swarmed_core::Result<TrackerIssue> {
+        Err(swarmed_core::Error::Issue(format!(
+            "this repository's issues are on GitHub: {key} is none of them"
+        )))
+    }
+
+    #[test]
+    fn a_new_task_takes_an_issue_by_number_or_by_its_trackers_key() {
+        let words = [
+            "hi",
+            "--new-task",
+            "demo",
+            "--at",
+            "10:00",
+            "--issue",
+            "#12",
+        ];
+        let setup = add(&words).expect("parses").setup;
+        let unasked =
+            |_: &str| -> swarmed_core::Result<TrackerIssue> { panic!("a number asks nothing") };
+        let task = task_of(&setup, unasked).expect("reads");
+        assert_eq!((task.issue, task.tracker_issue), (Some(12), None));
+        let words = [
+            "hi",
+            "--new-task",
+            "demo",
+            "--at",
+            "10:00",
+            "--issue",
+            "eng-7",
+        ];
+        let setup = add(&words).expect("parses").setup;
+        let linear = |key: &str| TrackerIssue::new(Tracker::Linear, key);
+        let task = task_of(&setup, linear).expect("reads");
+        let expected = TrackerIssue::new(Tracker::Linear, "ENG-7").expect("a key");
+        assert_eq!((task.issue, task.tracker_issue), (None, Some(expected)));
+        let refused = task_of(&setup, github).expect_err("on GitHub");
+        assert!(refused.to_string().contains("on GitHub"), "{refused}");
+        assert!(
+            add(&[
+                "hi",
+                "--new-task",
+                "demo",
+                "--at",
+                "10:00",
+                "--issue",
+                "eng"
+            ])
+            .is_none()
+        );
     }
 
     #[test]
@@ -659,6 +718,11 @@ mod tests {
             task_said(&task),
             "on branch export, for issue #12, in environment staging, 2 files, 2 mentions, 1 image"
         );
+        let tracker = TaskSetup {
+            tracker_issue: Some(TrackerIssue::new(Tracker::Jira, "TEAM-9").expect("a key")),
+            ..TaskSetup::default()
+        };
+        assert_eq!(task_said(&tracker), "for Jira issue TEAM-9");
         let own = TaskSetup {
             pull: Some(3),
             environment: EnvironmentChoice::Own,

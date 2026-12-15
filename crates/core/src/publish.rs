@@ -19,7 +19,7 @@ use crate::agent_setup::find_program;
 use crate::agents::CLAUDE;
 use crate::changes::untracked;
 use crate::error::Error;
-use crate::issues::{issue_for_message, with_closes};
+use crate::issues::{issue_for_message, titled, with_closes};
 use crate::pulls::Pull;
 use crate::sessions::Session;
 use crate::store::Task;
@@ -57,6 +57,16 @@ pub struct PullDraft {
 
 fn refused(why: impl Into<String>) -> Error {
     Error::Pull(why.into())
+}
+
+/// `draft` with what the task's issues need of it: the line that closes or names each in its
+/// description, and a Jira issue's key in its title (`issues/closing.rs`).
+fn for_issue(draft: &PullDraft, task: &Task) -> PullDraft {
+    let tracker = task.tracker_issue.as_ref();
+    PullDraft {
+        title: titled(&draft.title, tracker),
+        body: with_closes(&draft.body, task.issue, tracker),
+    }
 }
 
 /// A draft from the task's commits, oldest first, each as its subject and its description.
@@ -421,17 +431,16 @@ impl Core {
     }
 
     /// A title and description to start the task's pull request from: its commits. For a
-    /// task started for an issue, the description closes it (`Closes #12`).
+    /// task started for an issue, the description closes or names it (`Closes #12`,
+    /// `Fixes ENG-123`, `Jira: TEAM-12`), and a Jira issue's key is in the title
+    /// (`issues/closing.rs`).
     pub async fn task_pull_draft(&self, project: &str, name: &str) -> Result<PullDraft> {
         let (_, task) = self.repo_task(project, name)?;
         let range = format!("{}..HEAD", task.base_ref);
         let log = ["log", "--reverse", "--format=%s%x1f%b%x1e", &range];
         let log = git::git(&task.worktree_path, &log).await?;
         let draft = draft_from(&commits_in(&log), &task.name);
-        Ok(PullDraft {
-            body: with_closes(&draft.body, task.issue),
-            ..draft
-        })
+        Ok(for_issue(&draft, &task))
     }
 
     /// A title and a description for the task's pull request, written from its commits and
@@ -440,7 +449,8 @@ impl Core {
     /// conversation of its own; for a session on Claude Code, or without one, by the small
     /// model that titles sessions, on the task's account (`accounts.rs`). A repository's own
     /// pull request template is filled in. For
-    /// a task started for an issue, the writer is told so, and the description closes it.
+    /// a task started for an issue, the writer is told so, and the description closes or names
+    /// it, as [`Core::task_pull_draft`]'s does.
     pub async fn task_pull_message(
         &self,
         project: &str,
@@ -463,7 +473,7 @@ impl Core {
         let diff = git::git(worktree, &["diff", &against]).await?;
         let template = pull_template(worktree);
         let mut branch = branch_for_message(&log, &stat, &diff, template.as_deref());
-        branch.push_str(&issue_for_message(task.issue));
+        branch.push_str(&issue_for_message(task.issue, task.tracker_issue.as_ref()));
         let writer = session.map(|id| self.session(id)).transpose()?;
         let answer = if let Some(session) = writer.filter(|session| session.agent != CLAUDE) {
             self.ask_for_message(&session, PULL_INSTRUCTIONS, &branch)
@@ -478,10 +488,7 @@ impl Core {
         let draft = draft
             .ok_or_else(|| refused("no pull request text came back: is the agent signed in?"))?;
         // Kept even where the writer left it out: the task's issue closes with its merge.
-        Ok(PullDraft {
-            body: with_closes(&draft.body, task.issue),
-            ..draft
-        })
+        Ok(for_issue(&draft, &task))
     }
 
     /// Opens a pull request for the branch a task's worktree is on into the task's base, with

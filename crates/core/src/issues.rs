@@ -1,48 +1,48 @@
-//! A repository's GitHub issues, as the user's own `gh` reports them, and the issue a task is
-//! for.
+//! A repository's issues, from GitHub, a Linear team or a Jira site's project, and the issue
+//! a task is for.
 //!
-//! Swarmed holds no GitHub token: it asks `gh` in the repository and shows what that says.
-//! Without `gh`, or in a repository that is not on GitHub, a repository has no issues to list,
-//! and the list says why instead of failing, as a task without a pull request is no error
-//! (`pulls.rs`). What an issue says is anyone's to write: it is handed on as text. The command
-//! line prints it so; the window draws only the HTML GitHub allows, narrowed further, with its
-//! source a press away.
-//!
-//! Each issue listed or read says whether it is the user's own: assigned to them, or opened by
-//! them. That takes the user's login, which `gh api user` says once per run, when an issue is
-//! first asked for (`Core::github_login`, shared with the follower and the watches), never on a
-//! timer. Logins are compared whatever their case, as GitHub's are. Without a login (no `gh`,
-//! signed out, not on GitHub) no issue is the user's, and nothing fails for it.
-//!
-//! A list says how many comments each issue has, and how many issues its filter picks in all,
-//! beyond the most it holds; both are asked of GitHub in one query after the list, and when
-//! that fails the list is shown without them (`counts.rs`).
-//!
-//! A task records the number of the issue it was started for. Its pull request text then
-//! closes that issue ([`with_closes`]), so merging it closes the issue on GitHub.
+//! - **One source per repository** (`source.rs`): GitHub unless another is set, through the
+//!   user's own `gh` (`github.rs`); a Linear team (`linear.rs`) or a Jira site's project or JQL
+//!   (`jira.rs`), through their official MCP servers with Swarmed's own sign-in
+//!   (`trackers.rs`). Each module alone knows its tool's shapes and turns them into [`Issue`]
+//!   and [`IssueDetail`].
+//! - **One dispatch here**, by the repository's source: listing with a filter, reading one
+//!   whole, and reading a task's issue. A tracker's go through two calls alone,
+//!   `tracker_issues` and `tracker_issue_read`, which pick the reader.
+//! - **Never an error for a list**: without `gh`, signed out, with a filter the source cannot
+//!   pick by, or a source this Swarmed cannot read, the list is empty and says why, as a task
+//!   without a pull request is none (`pulls.rs`). When signing in to a tracker is what it takes,
+//!   the list names that tracker ([`IssueList::sign_in`]).
+//! - **An issue is named** by GitHub's number, or by a tracker's key (`ENG-123`), which is then
+//!   its identity ([`Issue::key`]); its `number` is the key's number. A number always names a
+//!   GitHub issue, read through `gh`, whatever the repository's source; a key names one of the
+//!   repository's tracker.
+//! - **What an issue says is anyone's to write**: it is handed on as text. The command line
+//!   prints it so; the window draws it only as untrusted Markdown.
+//! - **The user's own**: GitHub's issues are told by the user's login (`github.rs`). A
+//!   tracker's answers do not say who the user is: its issues are the user's only in a list of
+//!   those assigned to them or opened by them. A tracker's list counts no comments and says no
+//!   total.
+//! - **A task records the issue it was started for**: GitHub's number in `issue`, a tracker's
+//!   key in `tracker_issue`. Its pull request text then closes or names it (`closing.rs`).
 
+mod answers;
+mod closing;
 mod counts;
-
-use std::path::{Path, PathBuf};
+mod github;
+mod jira;
+mod linear;
+pub(crate) mod source;
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent_setup::find_program;
+pub(crate) use self::answers::person_name;
+pub(crate) use self::closing::{issue_for_message, titled, with_closes};
+pub use self::source::{IssueRef, IssueSource, Tracker, TrackerIssue};
 use crate::error::Error;
-use crate::merging::gh_words;
-use crate::pulls::{GhFailed, ask_gh};
-use crate::reviews::GitHubRepo;
+use crate::store::Project;
+use crate::trackers::{TrackerFailed, failed_words};
 use crate::{Core, Result};
-
-/// What `gh issue list` is asked for, and `gh issue view` for a task's issue.
-///
-/// Never `comments`, which reads what every comment says only for a list to count them: the
-/// counts are asked for alone (`counts.rs`).
-const LIST_FIELDS: &str = "number,title,state,labels,assignees,author,updatedAt,url";
-
-/// What `gh issue view` is asked for when an issue is read whole.
-const VIEW_FIELDS: &str =
-    "number,title,state,labels,assignees,author,updatedAt,url,body,comments,createdAt";
 
 /// How many issues a list holds when none is said.
 pub const ISSUES_LISTED: u32 = 50;
@@ -65,7 +65,7 @@ pub enum IssueWho {
     Mentioned,
 }
 
-/// Whether an issue is open, as GitHub says.
+/// Whether an issue is open, as its source says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueState {
@@ -93,7 +93,8 @@ pub struct IssueFilter {
     pub who: IssueWho,
     /// Open ones or closed ones.
     pub state: IssueState,
-    /// Words to look for, in GitHub's search syntax (`label:bug login`); empty for none.
+    /// Words to look for: in GitHub's search syntax (`label:bug login`) for GitHub, plain words
+    /// for a tracker; empty for none.
     pub search: String,
     /// How many at most, from 1 to [`MAX_ISSUES_LISTED`].
     pub limit: u32,
@@ -113,30 +114,34 @@ impl Default for IssueFilter {
 /// One of a repository's issues, as a list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Issue {
-    /// Its number in the repository.
+    /// Its number in the repository; for a tracker's issue, the number its key ends with.
     pub number: u64,
+    /// A tracker's key for it (`ENG-123`), which is then what names it; `None` for GitHub's.
+    #[serde(default)]
+    pub key: Option<String>,
     /// Its title.
     pub title: String,
     /// Whether it is open.
     pub state: IssueState,
-    /// Where it is on GitHub.
+    /// Where it is on GitHub, or in its tracker.
     pub url: String,
     /// The names of its labels.
     pub labels: Vec<String>,
-    /// The logins of the people it is assigned to.
+    /// The logins of the people it is assigned to; their names in a tracker.
     pub assignees: Vec<String>,
-    /// The login of whoever opened it; empty for an account that is gone.
+    /// The login of whoever opened it, or their name in a tracker; empty for an account that is
+    /// gone, or one not given.
     pub author: String,
-    /// When it last changed, as GitHub writes it (`2026-11-20T10:00:00Z`).
+    /// When it last changed, in RFC 3339 (`2026-11-20T10:00:00Z`).
     pub updated_at: String,
-    /// Whether it is assigned to the user; false while their login is not known.
+    /// Whether it is assigned to the user; false while that is not known.
     #[serde(default)]
     pub assigned_to_me: bool,
-    /// Whether the user opened it; false while their login is not known.
+    /// Whether the user opened it; false while that is not known.
     #[serde(default)]
     pub opened_by_me: bool,
     /// How many comments it has; `None` when they could not be counted, as for a task's issue,
-    /// which is read without them.
+    /// which is read without them, and for a tracker's list.
     #[serde(default)]
     pub comment_count: Option<u32>,
 }
@@ -144,11 +149,12 @@ pub struct Issue {
 /// One comment on an issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueComment {
-    /// The login of whoever wrote it; empty for an account that is gone.
+    /// The login of whoever wrote it, or their name in a tracker; empty for an account that is
+    /// gone.
     pub author: String,
     /// What it says, in Markdown; empty for one GitHub hides.
     pub body: String,
-    /// When it was written, as GitHub writes it.
+    /// When it was written, in RFC 3339.
     pub created_at: String,
     /// Why GitHub hides it (`spam`, `off-topic`, `outdated` and the like), if it does. What
     /// it says is then left out, as GitHub's own page folds it away.
@@ -161,7 +167,7 @@ pub struct IssueDetail {
     /// The issue as a list shows it.
     #[serde(flatten)]
     pub issue: Issue,
-    /// When it was opened, as GitHub writes it.
+    /// When it was opened, in RFC 3339.
     pub created_at: String,
     /// What it says, in Markdown.
     pub body: String,
@@ -175,184 +181,46 @@ pub struct IssueList {
     /// The issues, the latest changed first.
     pub issues: Vec<Issue>,
     /// Why there are none to show, when they could not be asked for: no `gh`, a repository
-    /// that is not on GitHub or has no issues, no sign-in, in `gh`'s words.
+    /// that is not on GitHub or has no issues, no sign-in, a source this Swarmed cannot read,
+    /// in `gh`'s words where it said why.
     pub unavailable: Option<String>,
     /// How many issues the filter picks in all, which may be more than the list holds; `None`
     /// when that could not be read.
     #[serde(default)]
     pub total: Option<u32>,
+    /// Where they were asked for: the repository's source. GitHub for a source this Swarmed
+    /// cannot read, whose list says so.
+    #[serde(default)]
+    pub source: IssueSource,
+    /// The tracker to sign in to, when not being signed in to it is why the list is empty.
+    #[serde(default)]
+    pub sign_in: Option<Tracker>,
 }
 
-#[derive(Debug, Deserialize)]
-struct RawLogin {
-    #[serde(default)]
-    login: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct RawLabel {
-    #[serde(default)]
-    name: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawIssue {
-    number: u64,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    state: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    labels: Vec<RawLabel>,
-    #[serde(default)]
-    assignees: Vec<RawLogin>,
-    #[serde(default)]
-    author: Option<RawLogin>,
-    #[serde(default)]
-    updated_at: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawComment {
-    #[serde(default)]
-    author: Option<RawLogin>,
-    #[serde(default)]
-    body: String,
-    #[serde(default)]
-    created_at: String,
-    #[serde(default)]
-    is_minimized: bool,
-    #[serde(default)]
-    minimized_reason: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawDetail {
-    #[serde(flatten)]
-    issue: RawIssue,
-    #[serde(default)]
-    created_at: String,
-    #[serde(default)]
-    body: String,
-    #[serde(default)]
-    comments: Vec<RawComment>,
-}
-
-fn login(raw: Option<RawLogin>) -> String {
-    raw.map_or_default(|raw| raw.login)
-}
-
-fn issue(raw: RawIssue) -> Issue {
-    Issue {
-        number: raw.number,
-        title: raw.title,
-        // GitHub has no state but these two.
-        state: if raw.state == "CLOSED" {
-            IssueState::Closed
-        } else {
-            IssueState::Open
-        },
-        url: raw.url,
-        labels: raw.labels.into_iter().map(|label| label.name).collect(),
-        assignees: raw.assignees.into_iter().map(|raw| raw.login).collect(),
-        author: login(raw.author),
-        updated_at: raw.updated_at,
-        // Told apart once the user's login is known (`mark_mine`).
-        assigned_to_me: false,
-        opened_by_me: false,
-        // Counted for a list (`count_comments`), or read whole for one issue.
-        comment_count: None,
-    }
-}
-
-/// Marks `issue` as the user's where it is, whose login is `me`: assigned to them, opened by
-/// them. GitHub's logins are the same whatever their case.
-fn mark_mine(issue: &mut Issue, me: &str) {
-    let mine = |login: &str| !login.is_empty() && login.eq_ignore_ascii_case(me);
-    issue.assigned_to_me = issue.assignees.iter().any(|login| mine(login));
-    issue.opened_by_me = mine(&issue.author);
-}
-
-fn comment(raw: RawComment) -> IssueComment {
-    let hidden = raw.is_minimized.then(|| {
-        let reason = raw.minimized_reason.to_lowercase().replace('_', " ");
-        if reason.is_empty() {
-            "hidden".to_string()
-        } else {
-            reason
+impl IssueList {
+    /// `issues`, listed; whose source the dispatch fills in.
+    fn listed(issues: Vec<Issue>) -> Self {
+        Self {
+            issues,
+            unavailable: None,
+            total: None,
+            source: IssueSource::Github,
+            sign_in: None,
         }
-    });
-    IssueComment {
-        author: login(raw.author),
-        body: if hidden.is_some() {
-            String::new()
-        } else {
-            raw.body
-        },
-        created_at: raw.created_at,
-        hidden,
+    }
+
+    /// No issues, and `why`.
+    fn none(why: String) -> Self {
+        Self {
+            unavailable: Some(why),
+            ..Self::listed(Vec::new())
+        }
     }
 }
 
-/// Reads what `gh issue list --json` printed.
-fn parse_list(json: &str) -> Result<Vec<Issue>> {
-    let raw: Vec<RawIssue> = serde_json::from_str(json)?;
-    Ok(raw.into_iter().map(issue).collect())
-}
-
-/// Reads what `gh issue view --json` printed, asked for [`LIST_FIELDS`].
-fn parse_one(json: &str) -> Result<Issue> {
-    Ok(issue(serde_json::from_str(json)?))
-}
-
-/// Reads what `gh issue view --json` printed, asked for [`VIEW_FIELDS`].
-fn parse_detail(json: &str) -> Result<IssueDetail> {
-    let raw: RawDetail = serde_json::from_str(json)?;
-    let comments: Vec<IssueComment> = raw.comments.into_iter().map(comment).collect();
-    let mut issue = issue(raw.issue);
-    issue.comment_count = u32::try_from(comments.len()).ok();
-    Ok(IssueDetail {
-        issue,
-        created_at: raw.created_at,
-        body: raw.body,
-        comments,
-    })
-}
-
-/// How many issues `gh` is asked to list for `filter`.
+/// How many issues a source is asked to list for `filter`.
 fn limit_of(filter: &IssueFilter) -> u32 {
     filter.limit.clamp(1, MAX_ISSUES_LISTED)
-}
-
-/// What `gh` is asked to list the issues `filter` picks.
-fn list_args(filter: &IssueFilter) -> Vec<String> {
-    let limit = limit_of(filter);
-    let mut args: Vec<String> = ["issue", "list", "--json", LIST_FIELDS, "--state"]
-        .map(String::from)
-        .into();
-    args.push(filter.state.name().to_string());
-    args.extend(["--limit".to_string(), limit.to_string()]);
-    let who = match filter.who {
-        IssueWho::Anyone => None,
-        IssueWho::Assigned => Some("--assignee"),
-        IssueWho::Authored => Some("--author"),
-        IssueWho::Mentioned => Some("--mention"),
-    };
-    if let Some(who) = who {
-        args.extend([who.to_string(), "@me".to_string()]);
-    }
-    let words = filter.search.trim();
-    if !words.is_empty() {
-        // In one piece, so that words starting with a dash (`-label:bug`) are never taken
-        // for an option of `gh`'s.
-        args.push(format!("--search={words}"));
-    }
-    args
 }
 
 /// Issues in the order a list shows them: the latest changed first, and of two changed at
@@ -363,338 +231,196 @@ fn ordered(mut issues: Vec<Issue>) -> Vec<Issue> {
     issues
 }
 
-/// Whether `body` closes issue `number` already: a line GitHub reads as closing it, such as
-/// `Closes #12`, `fixes #12` or `Resolved #12`.
-fn closes(body: &str, number: u64) -> bool {
-    const KEYWORDS: [&str; 9] = [
-        "close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved",
-    ];
-    let reference = format!("#{number}");
-    let words: Vec<&str> = body.split_whitespace().collect();
-    words.windows(2).any(|pair| {
-        let keyword = pair[0].trim_end_matches(':').to_lowercase();
-        let target = pair[1].trim_end_matches(['.', ',', ';', ')']);
-        KEYWORDS.contains(&keyword.as_str()) && target == reference
-    })
-}
-
-/// A pull request's description that closes `issue`, if the task is for one: as it is if it
-/// says so already, else with `Closes #<issue>` on a line of its own at its end. Merging it
-/// then closes the issue.
-pub(crate) fn with_closes(body: &str, issue: Option<u64>) -> String {
-    let Some(number) = issue.filter(|number| !closes(body, *number)) else {
-        return body.to_string();
-    };
-    let body = body.trim_end();
-    if body.is_empty() {
-        format!("Closes #{number}")
-    } else {
-        format!("{body}\n\nCloses #{number}")
-    }
-}
-
-/// What a pull request's writer is told of the issue a task is for, among what it is given
-/// of the branch; nothing for a task that is for none.
-pub(crate) fn issue_for_message(issue: Option<u64>) -> String {
-    issue.map_or_else(String::new, |number| {
-        format!("\n\nThis branch closes issue #{number}.")
-    })
-}
-
 fn refused(why: impl Into<String>) -> Error {
     Error::Issue(why.into())
 }
 
-/// Why there is no `gh` to ask.
-const NO_GH: &str = "the GitHub CLI `gh` is not installed: https://cli.github.com";
+/// Said when `tool` of `tracker` answered in a shape Swarmed cannot read.
+fn unreadable(tracker: Tracker, tool: &str) -> String {
+    format!(
+        "{}'s `{tool}` answered in a shape Swarmed cannot read",
+        tracker.said()
+    )
+}
+
+/// The list there is when `tracker` gave none: empty, saying why, and naming the tracker to
+/// sign in to when that is why.
+fn not_listed(tracker: Tracker, failed: TrackerFailed) -> IssueList {
+    let sign_in = (failed == TrackerFailed::SignedOut).then_some(tracker);
+    let why = match failed {
+        TrackerFailed::SignedOut => format!("Sign in to {} to list its issues", tracker.said()),
+        failed @ TrackerFailed::Failed(_) => failed_words(tracker, failed),
+    };
+    IssueList {
+        sign_in,
+        ..IssueList::none(why)
+    }
+}
+
+/// The refusal of a read when `tracker` gave nothing.
+fn not_read(tracker: Tracker, failed: TrackerFailed) -> Error {
+    refused(match failed {
+        TrackerFailed::SignedOut => format!(
+            "Swarmed is not signed in to {0}: sign in to {0} to read its issues",
+            tracker.said()
+        ),
+        failed @ TrackerFailed::Failed(_) => failed_words(tracker, failed),
+    })
+}
+
+/// Said for Jira issue `key` of a repository whose issues no longer come from a Jira site.
+fn no_jira_site(key: &str) -> Error {
+    refused(format!(
+        "{key} is a Jira issue, and this repository's issues are no longer read from a Jira site"
+    ))
+}
+
+/// Said for a key asked of a repository whose issues are on GitHub.
+fn on_github(key: &str) -> Error {
+    refused(format!(
+        "this repository's issues are on GitHub, named by their number: {key} is none of \
+         them; set where they come from first"
+    ))
+}
 
 impl Core {
-    /// The issues of a repository that `filter` picks, through the user's own `gh`, the latest
-    /// changed first, those that are the user's own marked so.
+    /// The issues of a repository that `filter` picks, from its source (`source.rs`), the
+    /// latest changed first, those that are the user's own marked so as far as that is known.
     ///
-    /// Not an error when they cannot be asked for: without `gh`, in a repository that is not
-    /// on GitHub or has issues turned off, or with `gh` signed out, the list is empty and
-    /// says why, in `gh`'s words. Refused for the chats, which have no repository.
+    /// Not an error when they cannot be asked for: without `gh`, in a repository that is not on
+    /// GitHub or has issues turned off, with `gh` or the tracker signed out, for a filter the
+    /// source cannot pick by, or a source this Swarmed cannot read, the list is empty and says
+    /// why. Refused for the chats, which have no repository.
     pub async fn project_issues(&self, project: &str, filter: &IssueFilter) -> Result<IssueList> {
         let project = self.project(project)?;
         let repo = project.repo()?;
-        let none = |why: String| IssueList {
-            issues: Vec::new(),
-            unavailable: Some(why),
-            total: None,
+        let source = match self.issue_source_of(&project)? {
+            Ok(source) => source,
+            Err(why) => return Ok(IssueList::none(why)),
         };
-        let Some(gh) = find_program("gh", &self.tool_dirs) else {
-            return Ok(none(NO_GH.to_string()));
+        let list = match source {
+            IssueSource::Github => self.github_issues(repo, filter).await?,
+            _ => self.tracker_issues(&source, filter).await,
         };
-        let args = list_args(filter);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        match ask_gh(&gh, repo, &args).await {
-            Ok(printed) => {
-                let mut issues = ordered(parse_list(&printed)?);
-                self.mark_own(&gh, repo, &mut issues).await;
-                let total = count_comments(&gh, repo, filter, &mut issues).await;
-                Ok(IssueList {
-                    issues,
-                    unavailable: None,
-                    total,
-                })
+        Ok(IssueList { source, ..list })
+    }
+
+    /// An issue of a repository read whole, with its comments: GitHub's by its number, through
+    /// the user's own `gh`; the repository's tracker's by its key. Refused with the reason when
+    /// it cannot be read: no `gh`, not signed in to the tracker, no such issue, whatever `gh` or
+    /// the tracker says, and a key for a repository whose issues are on GitHub or that is not
+    /// one.
+    pub async fn project_issue(&self, project: &str, issue: &IssueRef) -> Result<IssueDetail> {
+        let project = self.project(project)?;
+        let repo = project.repo()?;
+        match issue {
+            IssueRef::Number(number) => self.github_issue(repo, *number).await,
+            IssueRef::Key(key) => {
+                let source = self.issue_source_of(&project)?.map_err(refused)?;
+                let tracker = source.tracker().ok_or_else(|| on_github(key))?;
+                let issue = TrackerIssue::new(tracker, key)?;
+                self.tracker_issue_read(&source, &issue).await
             }
-            Err(GhFailed(said)) => Ok(none(gh_words(&said))),
         }
     }
 
-    /// Issue `number` of a repository read whole, with its comments, through the user's own
-    /// `gh`. Refused with the reason when it cannot be read: no `gh`, no such issue, or
-    /// whatever `gh` says.
-    pub async fn project_issue(&self, project: &str, number: u64) -> Result<IssueDetail> {
+    /// The issue `key` names among `project`'s issues: its tracker's, the key checked and
+    /// upper-cased. Refused for a repository whose issues are on GitHub, a source this Swarmed
+    /// cannot read, a key that is not one, and the chats.
+    pub fn tracker_issue_of(&self, project: &str, key: &str) -> Result<TrackerIssue> {
         let project = self.project(project)?;
-        let repo = project.repo()?;
-        let gh = self.issue_gh()?;
-        let printed = ask_issue(&gh, repo, number, VIEW_FIELDS).await?;
-        let mut detail = parse_detail(&printed)?;
-        self.mark_own(&gh, repo, std::slice::from_mut(&mut detail.issue))
-            .await;
-        Ok(detail)
+        self.tracker_issue_in(&project, key)
+    }
+
+    /// The issue `key` names among `project`'s issues, as [`Core::tracker_issue_of`] says.
+    fn tracker_issue_in(&self, project: &Project, key: &str) -> Result<TrackerIssue> {
+        let source = self.issue_source_of(project)?.map_err(refused)?;
+        let tracker = source.tracker().ok_or_else(|| on_github(key))?;
+        TrackerIssue::new(tracker, key)
+    }
+
+    /// `issue` as a task of `project` records it: its key checked, and refused unless its
+    /// tracker is the one the repository's issues come from now.
+    pub(crate) fn tracker_issue_checked(
+        &self,
+        project: &Project,
+        issue: &TrackerIssue,
+    ) -> Result<TrackerIssue> {
+        let checked = self.tracker_issue_in(project, &issue.key)?;
+        if checked.tracker != issue.tracker {
+            return Err(refused(format!(
+                "{} is named as a {} issue, and this repository's issues come from {}",
+                checked.key,
+                issue.tracker.said(),
+                checked.tracker.said()
+            )));
+        }
+        Ok(checked)
     }
 
     /// The issue a task was started for, read now: its title, and whether it is still open.
-    /// Nothing for a task that is for none; refused with the reason when it cannot be read.
+    /// Its tracker's issue when it records one, from that tracker (a Jira one from the site the
+    /// repository's source names); else its GitHub issue, through `gh`, whatever the
+    /// repository's source is now. Nothing for a task that is for none; refused with the reason
+    /// when it cannot be read.
     pub async fn task_issue(&self, project: &str, name: &str) -> Result<Option<Issue>> {
         let (project, task) = self.repo_task(project, name)?;
+        let repo = project.repo()?;
+        if let Some(issue) = &task.tracker_issue {
+            let source = self.issue_source_of(&project)?.unwrap_or_default();
+            return self.tracker_issue_one(&source, issue).await.map(Some);
+        }
         let Some(number) = task.issue else {
             return Ok(None);
         };
-        let repo = project.repo()?;
-        let gh = self.issue_gh()?;
-        let printed = ask_issue(&gh, repo, number, LIST_FIELDS).await?;
-        let mut issue = parse_one(&printed)?;
-        self.mark_own(&gh, repo, std::slice::from_mut(&mut issue))
-            .await;
-        Ok(Some(issue))
+        self.github_one(repo, number).await.map(Some)
     }
 
-    /// The user's `gh`, to read an issue with, or why there is none.
-    fn issue_gh(&self) -> Result<PathBuf> {
-        find_program("gh", &self.tool_dirs).ok_or_else(|| refused(NO_GH))
-    }
-
-    /// Marks those of `issues` that are the user's, by their login as `gh` says it in `repo`.
-    /// The login is asked for only when there is an issue to mark, and once per run; without
-    /// it (signed out, say) none is marked.
-    async fn mark_own(&self, gh: &Path, repo: &Path, issues: &mut [Issue]) {
-        if issues.is_empty() {
-            return;
-        }
-        let Some(me) = self.github_login(gh, repo).await else {
-            return;
-        };
-        for issue in issues {
-            mark_mine(issue, &me);
+    /// The issues of the tracker `source` names that `filter` picks, or none and why.
+    async fn tracker_issues(&self, source: &IssueSource, filter: &IssueFilter) -> IssueList {
+        match source {
+            IssueSource::Linear { team } => linear::list(self, team, filter).await,
+            IssueSource::Jira { site, project, jql } => {
+                let scope = jira::Scope::of(project.as_deref(), jql.as_deref());
+                jira::list(self, site, scope, filter).await
+            }
+            // Read by `github.rs`, never here.
+            IssueSource::Github => IssueList::listed(Vec::new()),
         }
     }
-}
 
-/// Counts the comments of `issues`, listed for `filter` in `repo`, in one query, and returns how
-/// many issues `filter` picks in all. A list with fewer than it asked for holds them all, and
-/// GitHub's search is asked only for a full one. Whatever cannot be read stays `None`, the
-/// list as it is.
-async fn count_comments(
-    gh: &Path,
-    repo: &Path,
-    filter: &IssueFilter,
-    issues: &mut [Issue],
-) -> Option<u32> {
-    let listed = u32::try_from(issues.len()).ok()?;
-    let full = listed >= limit_of(filter);
-    let known = (!full).then_some(listed);
-    if issues.is_empty() {
-        return known;
+    /// A tracker's issue without its comments, as [`Core::tracker_issue_read`] reads it whole.
+    async fn tracker_issue_one(&self, source: &IssueSource, issue: &TrackerIssue) -> Result<Issue> {
+        match (issue.tracker, source) {
+            (Tracker::Linear, _) => linear::one(self, &issue.key).await,
+            (Tracker::Jira, IssueSource::Jira { site, .. }) => {
+                jira::one(self, site, &issue.key).await
+            }
+            (Tracker::Jira, _) => Err(no_jira_site(&issue.key)),
+        }
     }
-    let Some(github) = issues
-        .iter()
-        .find_map(|issue| GitHubRepo::of_issue_url(&issue.url))
-    else {
-        return known;
-    };
-    let numbers: Vec<u64> = issues.iter().map(|issue| issue.number).collect();
-    let owner = format!("owner={}", github.owner);
-    let name = format!("name={}", github.name);
-    let query = format!("query={}", counts::query(&numbers, full));
-    let search = format!("search={}", counts::search(&github, filter));
-    let mut graphql = vec!["graphql", "-f", &owner, "-f", &name, "-f", &query];
-    if full {
-        graphql.extend(["-f", &search]);
-    }
-    let args = github.api_args(&graphql);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let Ok(printed) = ask_gh(gh, repo, &args).await else {
-        return known;
-    };
-    let Ok(counted) = counts::counted(&printed) else {
-        return known;
-    };
-    for issue in issues {
-        issue.comment_count = counted.comments.get(&issue.number).copied();
-    }
-    // Search's index can trail the list a little: never fewer than are listed.
-    known.or_else(|| counted.total.map(|total| total.max(listed)))
-}
 
-/// What `gh issue view` printed of issue `number` in `repo`, asked for `fields`.
-async fn ask_issue(gh: &Path, repo: &Path, number: u64, fields: &str) -> Result<String> {
-    let number = number.to_string();
-    let args = ["issue", "view", &number, "--json", fields];
-    ask_gh(gh, repo, &args)
-        .await
-        .map_err(|GhFailed(said)| refused(gh_words(&said)))
+    /// A tracker's issue read whole, with its comments: a Linear one by its key, a Jira one on
+    /// the site `source` names. Refused with the reason when it cannot be read, a Jira one too
+    /// when `source` names no Jira site.
+    async fn tracker_issue_read(
+        &self,
+        source: &IssueSource,
+        issue: &TrackerIssue,
+    ) -> Result<IssueDetail> {
+        match (issue.tracker, source) {
+            (Tracker::Linear, _) => linear::read(self, &issue.key).await,
+            (Tracker::Jira, IssueSource::Jira { site, .. }) => {
+                jira::read(self, site, &issue.key).await
+            }
+            (Tracker::Jira, _) => Err(no_jira_site(&issue.key)),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const LISTED: &str = r#"[
-        {"number": 12, "title": "Login loops", "state": "OPEN",
-         "url": "https://github.com/o/r/issues/12", "updatedAt": "2026-11-20T10:00:00Z",
-         "labels": [{"id": "L1", "name": "bug", "color": "d73a4a", "description": "x"}],
-         "assignees": [{"id": "U1", "login": "ada", "name": "Ada"}],
-         "author": {"id": "U2", "login": "bob", "name": "Bob", "is_bot": false}},
-        {"number": 9, "title": "Old", "state": "CLOSED", "url": "u9",
-         "updatedAt": "2026-11-22T08:00:00Z", "labels": [], "assignees": [], "author": null},
-        {"number": 15, "title": "Newer, same moment", "state": "OPEN", "url": "u15",
-         "updatedAt": "2026-11-20T10:00:00Z"}
-    ]"#;
-
-    #[test]
-    fn what_gh_lists_is_read_and_put_in_order() {
-        let issues = ordered(parse_list(LISTED).expect("parses"));
-        let numbers: Vec<u64> = issues.iter().map(|issue| issue.number).collect();
-        // The latest changed first; of two changed at once, the newer.
-        assert_eq!(numbers, [9, 15, 12]);
-        let login_loops = &issues[2];
-        assert_eq!(login_loops.state, IssueState::Open);
-        assert_eq!(login_loops.labels, ["bug"]);
-        assert_eq!(login_loops.assignees, ["ada"]);
-        assert_eq!(login_loops.author, "bob");
-        // An account that is gone has no login, and a field left out is empty.
-        assert_eq!(issues[0].state, IssueState::Closed);
-        assert_eq!(issues[0].author, "");
-        assert_eq!(issues[1].labels, Vec::<String>::new());
-        // Counted after, by a query of their own.
-        assert!(issues.iter().all(|issue| issue.comment_count.is_none()));
-        assert!(!LIST_FIELDS.contains("comments"));
-        assert!(parse_list("no issues match your search").is_err());
-    }
-
-    #[test]
-    fn the_users_own_issues_are_told_by_their_login_whatever_its_case() {
-        let mut issues = parse_list(LISTED).expect("parses");
-        // Not the user's until their login is known.
-        assert!(
-            issues
-                .iter()
-                .all(|issue| !issue.assigned_to_me && !issue.opened_by_me)
-        );
-        let marks = |issues: &[Issue]| -> Vec<(u64, bool, bool)> {
-            let mark = |issue: &Issue| (issue.number, issue.assigned_to_me, issue.opened_by_me);
-            issues.iter().map(mark).collect()
-        };
-        for issue in &mut issues {
-            mark_mine(issue, "ADA");
-        }
-        assert_eq!(
-            marks(&issues),
-            [(12, true, false), (9, false, false), (15, false, false)]
-        );
-        for issue in &mut issues {
-            mark_mine(issue, "Bob");
-        }
-        assert_eq!(
-            marks(&issues),
-            [(12, false, true), (9, false, false), (15, false, false)]
-        );
-        // An account that is gone is nobody's, the user's least of all.
-        mark_mine(&mut issues[1], "");
-        assert!(!issues[1].opened_by_me);
-        // Read without the marks: none is the user's.
-        let older = r#"{"number": 3, "title": "t", "state": "open", "url": "u", "labels": [],
-            "assignees": [], "author": "a", "updated_at": ""}"#;
-        let older: Issue = serde_json::from_str(older).expect("reads");
-        assert!(!older.assigned_to_me && !older.opened_by_me);
-    }
-
-    #[test]
-    fn an_issue_is_read_whole_and_a_hidden_comment_is_left_out() {
-        let printed = r#"{"number": 12, "title": "Login loops", "state": "OPEN", "url": "u",
-            "updatedAt": "2026-11-20T10:00:00Z", "createdAt": "2026-11-01T09:00:00Z",
-            "body": "Steps:\n\n1. Log in\n<script>alert(1)</script>",
-            "comments": [
-                {"author": {"login": "ada"}, "body": "Same here", "createdAt": "2026-11-02T09:00:00Z",
-                 "isMinimized": false, "minimizedReason": ""},
-                {"author": {"login": "spammer"}, "body": "Buy now", "createdAt": "2026-11-03T09:00:00Z",
-                 "isMinimized": true, "minimizedReason": "OFF_TOPIC"}
-            ]}"#;
-        let detail = parse_detail(printed).expect("parses");
-        assert_eq!(detail.issue.number, 12);
-        assert_eq!(detail.created_at, "2026-11-01T09:00:00Z");
-        // Handed on as it is written: front ends draw it as text.
-        assert!(detail.body.contains("<script>"));
-        assert_eq!(detail.comments.len(), 2);
-        // Read whole, its comments are counted as they are read, the hidden one too.
-        assert_eq!(detail.issue.comment_count, Some(2));
-        assert_eq!(detail.comments[0].body, "Same here");
-        assert_eq!(detail.comments[0].hidden, None);
-        assert_eq!(detail.comments[1].author, "spammer");
-        assert_eq!(detail.comments[1].body, "");
-        assert_eq!(detail.comments[1].hidden.as_deref(), Some("off topic"));
-    }
-
-    #[test]
-    fn the_filter_becomes_what_gh_is_asked() {
-        let plain = list_args(&IssueFilter::default());
-        assert_eq!(
-            plain,
-            [
-                "issue",
-                "list",
-                "--json",
-                LIST_FIELDS,
-                "--state",
-                "open",
-                "--limit",
-                "50"
-            ]
-        );
-        let mine = IssueFilter {
-            who: IssueWho::Assigned,
-            state: IssueState::Closed,
-            search: "  -label:wontfix login ".to_string(),
-            limit: 1000,
-        };
-        let asked = list_args(&mine);
-        assert_eq!(
-            asked[4..],
-            [
-                "--state",
-                "closed",
-                "--limit",
-                "200",
-                "--assignee",
-                "@me",
-                "--search=-label:wontfix login"
-            ]
-        );
-        let who = |who: IssueWho| {
-            let filter = IssueFilter {
-                who,
-                limit: 0,
-                ..IssueFilter::default()
-            };
-            list_args(&filter)[7..].to_vec()
-        };
-        assert_eq!(who(IssueWho::Authored), ["1", "--author", "@me"]);
-        assert_eq!(who(IssueWho::Mentioned), ["1", "--mention", "@me"]);
-    }
 
     #[test]
     fn a_filter_from_a_front_end_may_leave_things_out() {
@@ -705,26 +431,26 @@ mod tests {
     }
 
     #[test]
-    fn a_description_closes_the_tasks_issue_once() {
-        assert_eq!(with_closes("Why.", Some(12)), "Why.\n\nCloses #12");
-        assert_eq!(with_closes("", Some(12)), "Closes #12");
-        assert_eq!(with_closes("Why.\n\n", Some(12)), "Why.\n\nCloses #12");
-        // Said already, in any of GitHub's words: kept as it is.
-        for said in [
-            "Why.\n\nCloses #12",
-            "fixes #12.",
-            "Resolved: #12",
-            "This closes #12, at last",
-        ] {
-            assert_eq!(with_closes(said, Some(12)), said, "{said}");
-        }
-        // Another issue, or a number that only starts the same, is not this one.
-        assert_eq!(
-            with_closes("Closes #120", Some(12)),
-            "Closes #120\n\nCloses #12"
-        );
-        assert_eq!(with_closes("See #12", Some(12)), "See #12\n\nCloses #12");
-        // A task for no issue leaves the description alone.
-        assert_eq!(with_closes("Why.", None), "Why.");
+    fn a_list_says_its_source() {
+        let list = IssueList {
+            source: IssueSource::Linear {
+                team: "BON".to_string(),
+            },
+            ..IssueList::none("signed out".to_string())
+        };
+        let sent = serde_json::to_value(&list).expect("writes");
+        assert_eq!(sent["source"]["kind"], "linear");
+        assert_eq!(sent["unavailable"], "signed out");
+        assert_eq!(sent["sign_in"], serde_json::Value::Null);
+        let signed_out = IssueList {
+            sign_in: Some(Tracker::Jira),
+            ..IssueList::none("sign in to Jira".to_string())
+        };
+        let sent = serde_json::to_value(&signed_out).expect("writes");
+        assert_eq!(sent["sign_in"], "jira");
+        // One kept by an older Swarmed has none, and is GitHub's.
+        let older = r#"{"issues": [], "unavailable": null}"#;
+        let older: IssueList = serde_json::from_str(older).expect("reads");
+        assert_eq!(older.source, IssueSource::Github);
     }
 }

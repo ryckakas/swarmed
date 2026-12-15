@@ -865,11 +865,16 @@ describe("split view", () => {
         const takers: (() => void)[] = [
             () => useStore.getState().startNew("storefront"),
             () =>
-                useStore.getState().startFromIssue("storefront", {
-                    number: 7,
-                    title: "Broken",
-                    url: "https://github.com/acme/storefront/issues/7",
-                }),
+                useStore.getState().startFromIssue(
+                    "storefront",
+                    {
+                        number: 7,
+                        key: null,
+                        title: "Broken",
+                        url: "https://github.com/acme/storefront/issues/7",
+                    },
+                    { kind: "github" },
+                ),
             () =>
                 useStore.getState().startFromPull("storefront", {
                     number: 9,
@@ -1293,7 +1298,8 @@ describe("unsent messages", () => {
         const { editNewTaskDraft, startFromIssue, linkIssue } = useStore.getState();
         editNewTaskDraft("storefront", { text: "also on Safari" });
         const url = "https://github.com/example/storefront/issues/428";
-        startFromIssue("storefront", { number: 428, title: "Login loops", url });
+        const github = { kind: "github" } as const;
+        startFromIssue("storefront", { number: 428, key: null, title: "Login loops", url }, github);
         const state = useStore.getState();
         // The issues are put away and the new-task view of the repository is on screen.
         expect(state.issuesOf).toBeNull();
@@ -1306,7 +1312,11 @@ describe("unsent messages", () => {
         // Taken off by hand, and gone with its repository.
         linkIssue("storefront", null);
         expect(useStore.getState().newTaskIssues).toEqual({});
-        startFromIssue("bonsai-lint", { number: 88, title: "Support Rust", url });
+        startFromIssue(
+            "bonsai-lint",
+            { number: 88, key: null, title: "Support Rust", url },
+            github,
+        );
         await api.projectRemove("bonsai-lint", false);
         await useStore.getState().refresh(api);
         expect(useStore.getState().newTaskIssues).toEqual({});
