@@ -22,6 +22,11 @@ notice adds its line under Unreleased.
   the agent does next, even if you had scrolled up to read what it asked. That holds whether you
   click, press ⌘↩ or ⌘⌫, or answer from the inbox. In the app, clicking Approve plan at the
   bottom no longer stops following.
+- **Opening a tool call at the bottom keeps following.** In the app, opening a folded tool call
+  or a run of calls for the first time, at the bottom of a conversation, left the view short of
+  it, with part of the call below the view, and stopped following what the agent did next. It
+  now stays at the bottom, with the opened call in view down to its end, whether you click it or
+  open it from the keyboard.
 
 ## [0.4.31] - 2026-12-14
 

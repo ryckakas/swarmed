@@ -44,6 +44,8 @@ export interface ScrollControl {
  * request (`askLatest`). That ask, like the latest-message button, ends what the user's hand
  * did before it (`forgetMoves`): a click on Approve plan is not then a hand on the view when
  * WebKit tells of the clamp the prompt left as it went, and the view goes back to the bottom.
+ * So does a fold opened or closed in the transcript, which is a change of rows too
+ * (`watchFolds`): WebKit moves a following view up by a fold's line as its body is first drawn.
  */
 export function useScrollSpot(
     scroller: RefObject<HTMLDivElement | null>,
@@ -94,7 +96,9 @@ export function useScrollSpot(
             changed.current = performance.now();
         });
         rows.observe(list, { childList: true });
+        const folds = watchFolds(list, hand.current, changed);
         return () => {
+            folds();
             observer.disconnect();
             rows.disconnect();
             useStore.getState().keepScroll(sessionId, place, kept.current.spot);
@@ -190,6 +194,29 @@ export function latest(element: Scroller | null, kept: Kept, hand: Hand): Kept {
     }
     anchorFor(element, FOLLOWING);
     return { spot: FOLLOWING, last: put(element, element.scrollHeight) };
+}
+
+/**
+ * Watches for a fold opened or closed in the list (`toggle`, which a `<details>` such as a tool
+ * call's tells, and which reaches the list only while captured, as it does not bubble). Rows
+ * changed then (`changed`), and what the user's hand let go before ends (`forgetMoves`): the
+ * press or key that toggled it moved nothing. WebKit moves a following view up by the fold's
+ * line as its body is first drawn, and tells of that move before the size the list grew to, so
+ * that neither `changed` nor the ResizeObserver has heard of the change yet: the click that
+ * opened it, or nothing changed lately, would make the move the user's, and following would
+ * end. Says how to stop watching. Exported for its test.
+ */
+export function watchFolds(
+    list: Pick<EventTarget, "addEventListener" | "removeEventListener">,
+    hand: Hand,
+    changed: { current: number },
+) {
+    const toggled = () => {
+        changed.current = performance.now();
+        Object.assign(hand, forgetMoves(hand));
+    };
+    list.addEventListener("toggle", toggled, { capture: true });
+    return () => list.removeEventListener("toggle", toggled, { capture: true });
 }
 
 /** A listener the hook adds: on what, for which event, and what it does. */

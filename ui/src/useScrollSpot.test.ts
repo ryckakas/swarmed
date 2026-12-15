@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FOLLOWING, type Hand, type ScrollSpot, USER_MOVE_MS } from "./scrollSpot";
-import { latest } from "./useScrollSpot";
+import { latest, watchFolds } from "./useScrollSpot";
 
 /**
  * A scroller scrolled to `top`, holding `height` pixels with `view` of them in view, which keeps
@@ -54,5 +54,60 @@ describe("going to the latest message", () => {
         const hand = clicked();
         expect(latest(null, { spot: up, last: 434 }, hand)).toEqual({ spot: FOLLOWING, last: 434 });
         expect(hand.until).toBe(0);
+    });
+});
+
+describe("a fold opened or closed in the transcript", () => {
+    // The user clicked a folded tool call: the pointer let go counts as their hand until then.
+    const clicked = (): Hand => ({
+        until: performance.now() + USER_MOVE_MS,
+        held: false,
+        framed: false,
+    });
+
+    it("is a change of rows, and forgets the press that toggled it", () => {
+        // In WebKit, the move it makes is told before the size the list grew to (#755).
+        const list = new EventTarget();
+        const hand = clicked();
+        const changed = { current: Number.NEGATIVE_INFINITY };
+        const stop = watchFolds(list, hand, changed);
+        const before = performance.now();
+        list.dispatchEvent(new Event("toggle"));
+        expect(hand.until).toBe(0);
+        expect(changed.current).toBeGreaterThanOrEqual(before);
+        stop();
+    });
+
+    it("is heard while captured, as a fold's toggle does not bubble up to the list", () => {
+        // The fold is a `<details>` in a row, so its toggle reaches the list only on the way down.
+        const added: unknown[] = [];
+        const removed: unknown[] = [];
+        const list = {
+            addEventListener: (...heard: unknown[]) => added.push(heard),
+            removeEventListener: (...heard: unknown[]) => removed.push(heard),
+        };
+        watchFolds(list, clicked(), { current: 0 })();
+        expect(added).toEqual([["toggle", expect.any(Function), { capture: true }]]);
+        expect(removed).toEqual(added);
+    });
+
+    it("keeps a button held and a pointer resting on a frame", () => {
+        const list = new EventTarget();
+        const hand = { ...clicked(), held: true, framed: true };
+        const stop = watchFolds(list, hand, { current: 0 });
+        list.dispatchEvent(new Event("toggle"));
+        expect(hand).toEqual({ until: 0, held: true, framed: true });
+        stop();
+    });
+
+    it("is no longer heard once the transcript goes", () => {
+        const list = new EventTarget();
+        const hand = clicked();
+        const changed = { current: 0 };
+        watchFolds(list, hand, changed)();
+        const until = hand.until;
+        list.dispatchEvent(new Event("toggle"));
+        expect(hand.until).toBe(until);
+        expect(changed.current).toBe(0);
     });
 });
