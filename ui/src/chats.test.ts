@@ -38,6 +38,7 @@ function general(): Project {
         has_note: false,
         cloud: [],
         pinned: false,
+        muted: false,
     };
 }
 

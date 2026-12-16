@@ -415,9 +415,35 @@ import type {
 //   popover and the notice naming the account; `side` is a little behind. Asking for the
 //   figures there answers with `work`'s. New task offers an account menu for Claude Code
 //   alone, on the repository's default.
+// - Notifications: fsum is muted, its row showing a crossed bell, which unmutes it; any other
+//   repository's row offers the bell under the pointer. Settings → Sessions → Notifications
+//   lists fsum under Muted repositories, sets each kind of notice to Sound, Quiet or Off, and
+//   lists the sounds after `SOUNDS_READ`, the menu showing the one chosen meanwhile; Try sends
+//   nothing in a browser.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;
+
+/** The sounds a notice can play, as macOS has them in `/System/Library/Sounds`. */
+const NOTIFY_SOUNDS = [
+    "Basso",
+    "Blow",
+    "Bottle",
+    "Frog",
+    "Funk",
+    "Glass",
+    "Hero",
+    "Morse",
+    "Ping",
+    "Pop",
+    "Purr",
+    "Sosumi",
+    "Submarine",
+    "Tink",
+] as const;
+
+/** How long the sample takes to list the sounds, so that the menu is seen holding its room. */
+const SOUNDS_READ = 800;
 
 /**
  * Exports a sample session after `EXPORT_WRITES_IN`: a browser has nowhere to write it, so
@@ -1557,6 +1583,7 @@ function orderApi(
     | "sessionMove"
     | "cloudTaskMove"
     | "projectPin"
+    | "projectMute"
     | "taskPin"
     | "sessionPin"
 > {
@@ -1623,6 +1650,9 @@ function orderApi(
                 all,
                 pinnedAmong(all, (one) => one.name === name && !one.chats, pinned),
             );
+        },
+        projectMute: async (name, muted) => {
+            project(name).muted = muted;
         },
         taskPin: async (name, task, pinned) => {
             const { tasks } = project(name);
@@ -2296,6 +2326,7 @@ export function sampleProjects(): Project[] {
             chats: false,
             has_note: true,
             pinned: false,
+            muted: false,
             cloud: [
                 {
                     id: 1,
@@ -2334,6 +2365,7 @@ export function sampleProjects(): Project[] {
             has_note: false,
             cloud: [],
             pinned: false,
+            muted: false,
             tasks: [
                 task(4, 2, "rust-support", [
                     session(4, 4, "Sketch a Rust language spec", "errored"),
@@ -2367,6 +2399,8 @@ export function sampleProjects(): Project[] {
             has_note: false,
             cloud: [],
             pinned: false,
+            // Muted: its row shows the crossed bell, and Settings → Sessions lists it.
+            muted: true,
         },
         // The chats, with one: what is asked with no repository. Last, as the core adds them
         // when the first is made; the sidebar shows them first.
@@ -2378,6 +2412,7 @@ export function sampleProjects(): Project[] {
             has_note: false,
             cloud: [],
             pinned: false,
+            muted: false,
             tasks: [
                 chat(5, 4, "what-is-a-monad", [
                     session(6, 5, "What is a monad, in plain words?", "idle"),
@@ -5309,6 +5344,7 @@ function sampleChatNew(projects: Project[], name: string): Task {
             has_note: false,
             cloud: [],
             pinned: false,
+            muted: false,
         };
         projects.push(home);
     }
@@ -5331,6 +5367,7 @@ function sampleRepositoryAdd(projects: Project[], path: string, name: string): P
         has_note: false,
         cloud: [],
         pinned: false,
+        muted: false,
     };
     projects.push(project);
     return project;
@@ -5743,6 +5780,8 @@ export function createMockApi(): Api {
         fix_pull_requests_per_hour: 3,
         claude_artifacts: true,
         notifications: true,
+        notify: {},
+        notify_sound: "default",
         rules: "",
         status_items: ["branch", "changes", "model", "context", "cost", "duration"],
         status_command: "",
@@ -6002,6 +6041,13 @@ export function createMockApi(): Api {
             agent.pullFixes.perHour = changed.fix_pull_requests_per_hour;
         },
         branchExample: async (prefix) => sampleBranch(prefix, "fix-login"),
+        notifySounds: async () => {
+            // Read from the system's folder in the app, which takes a moment.
+            await new Promise((resolve) => setTimeout(resolve, SOUNDS_READ));
+            return [...NOTIFY_SOUNDS];
+        },
+        // A browser has no notification centre: nothing is sent.
+        notifyTry: async () => undefined,
         terminalConfig: async () => ({ ...terminalConfig }),
         terminalConfigSave: async (text) => {
             terminalConfig = JSON.parse(text) as TerminalConfig;

@@ -2,6 +2,7 @@
 // and what "Find a setting" looks through. Pure, so it can be tested.
 
 import type { Style } from "./api/types";
+import { NOTICE_KINDS } from "./components/options";
 import { type KeyHint, keyCaps } from "./hotkeys";
 import { capitalized, type Words } from "./wording";
 
@@ -174,7 +175,7 @@ function workEntries(words: Words): SettingEntry[] {
         { tab: "sessions", label: "Turn end lines", hint: "how long a turn took, cost" },
         { tab: "sessions", label: "Math", hint: "formulas, TeX, dollars" },
         { tab: "sessions", label: "Name new sessions", hint: "titles, named automatically" },
-        { tab: "sessions", label: "Notifications", hint: "tell me when it needs me, finishes" },
+        ...notificationEntries(words),
         {
             tab: "sessions",
             label: "Voice input",
@@ -220,6 +221,39 @@ function workEntries(words: Words): SettingEntry[] {
         { tab: "prompts", label: capitalized(terms.prompts), hint: "saved prompts, slash" },
         { tab: "actions", label: words.actions, hint: "buttons of your own, commands" },
         { tab: "rules", label: capitalized(terms.rules), hint: "rules for every agent" },
+    ];
+}
+
+/**
+ * Notifications, in the Sessions tab: the part itself, its switch, each kind of notice by its
+ * name, the sound and the repositories muted.
+ */
+function notificationEntries(words: Words): SettingEntry[] {
+    const { repositories } = words.terms;
+    return [
+        {
+            tab: "sessions",
+            label: "Notifications",
+            hint: "tell me when it needs me, finishes, sound, quiet, banner",
+        },
+        { tab: "sessions", label: "Send notifications", hint: "notify at all, on, off" },
+        ...NOTICE_KINDS.map(
+            ([, label, hint]): SettingEntry => ({
+                tab: "sessions",
+                label,
+                hint: `notification, sound, quiet, off: ${hint}`,
+            }),
+        ),
+        {
+            tab: "sessions",
+            label: "Notification sound",
+            hint: "notification, Glass, Submarine, none, try",
+        },
+        {
+            tab: "sessions",
+            label: `Muted ${repositories}`,
+            hint: "notification, mute, unmute, silence, bell",
+        },
     ];
 }
 

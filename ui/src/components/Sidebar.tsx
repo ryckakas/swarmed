@@ -6,7 +6,7 @@ import {
     useEffect,
     useState,
 } from "react";
-import { addProject, moveRow, newSession, pinRow, snoozeSession } from "../actions";
+import { addProject, moveRow, muteRow, newSession, pinRow, snoozeSession } from "../actions";
 import { api } from "../api";
 import type { CloudTask, Mark, Project, Session, Task } from "../api/types";
 import { sessionForBrowser } from "../browser";
@@ -16,6 +16,7 @@ import { taskTooltip } from "../environments";
 import { writtenHotkey } from "../hotkeys";
 import { inboxCount } from "../inbox";
 import { refSaid, taskIssueRef, taskIssueWords } from "../issues";
+import { muteLabel } from "../notifyLevels";
 import {
     gripTitle,
     orderAttributes,
@@ -52,6 +53,8 @@ import { capitalized, type Words, withArticle, wordsFor } from "../wording";
 import { ForgetCloudDialog } from "./ForgetCloudDialog";
 import { HighlightButton, HighlightWords } from "./Highlight";
 import {
+    BellIcon,
+    BellOffIcon,
     ClockIcon,
     CloseIcon,
     CloudIcon,
@@ -249,11 +252,17 @@ function ProjectGroup({ project }: { project: Project }) {
                             {!project.has_note && (
                                 <NoteButton project={project.name} task={null} has={false} />
                             )}
+                            {!project.muted && <MuteButton project={project.name} muted={false} />}
                         </>
                     }
                     pin={<PinButton target={target} pinned={project.pinned} name={project.name} />}
                     shown={
-                        project.has_note && <NoteButton project={project.name} task={null} has />
+                        <>
+                            {project.muted && <MuteButton project={project.name} muted />}
+                            {project.has_note && (
+                                <NoteButton project={project.name} task={null} has />
+                            )}
+                        </>
                     }
                 >
                     <h2 className="project-name">
@@ -967,6 +976,28 @@ function PinIcon() {
             />
             <path d="M5.7 10.3 2.4 13.6" />
         </>
+    );
+}
+
+/**
+ * The bell on a repository's row, which mutes its notices or lets them show again. While they
+ * show it is among what the row offers; once they are muted it stays in view as a crossed bell,
+ * among what the row shows, as a note that holds something does (`RowParts`). The chats have
+ * none: what a chat asks for always notifies as its kind is set to.
+ */
+function MuteButton({ project, muted }: { project: string; muted: boolean }) {
+    const label = muteLabel(muted, project);
+    return (
+        <button
+            type="button"
+            className="row-mute"
+            aria-pressed={muted}
+            aria-label={label}
+            title={label}
+            onClick={() => void muteRow(project, !muted)}
+        >
+            <ButtonIcon>{muted ? <BellOffIcon /> : <BellIcon />}</ButtonIcon>
+        </button>
     );
 }
 
