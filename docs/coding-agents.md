@@ -1338,10 +1338,10 @@ session's terminal, or with `background` out of sight: [Where things are](config
 line script, hiding tool calls, adding or removing a schedule or a watch, keeping or removing
 a repository's secret, setting where its repository's issues come from (a Linear team, a
 Jira project or JQL filter, or GitHub again with `remove`), or changing how each kind of notice
-notifies you, the sound, or muting its own repository it can only propose: the change is
-shown in the conversation and made when you accept it. What notifies decides what you hear of
-agents' work, so an agent that read something hostile cannot quieten the requests it is about
-to make. A source of issues chooses which of your
+notifies you, the sound, or muting its own repository (one proposal for any of them) it can only
+propose: the change is shown in the conversation and made when you accept it. What notifies
+decides what you hear of agents' work, so an agent that read something hostile cannot quieten
+the requests it is about to make; the switch that turns every notice off is out of its reach. A source of issues chooses which of your
 sign-ins Swarmed reads the repository's issues with, so the proposal shows the source it has and
 the one it would have; tasks already made keep the issue they record. A schedule it proposes
 goes into its own session unless it names another it can

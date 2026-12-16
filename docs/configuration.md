@@ -1129,7 +1129,7 @@ rules or a layout as JSON, once it is kept.
 | `guide_agent` | `claude` | the agent that writes guides to pull requests, by its id; see [A guide to a pull request](#a-guide-to-a-pull-request). Shown under Agents as Pull request guides. Agents cannot change it |
 | `guide_model` | `sonnet` | the model guides are written on, by the name `guide_agent` offers it under; empty for that agent's default model. Shown beside `guide_agent`. Agents cannot change it |
 | `branch_prefix` | empty | what a new task's branch starts with, before `/` and the task's name; empty is your login. See [A task's branch](#a-tasks-branch) |
-| `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), when a task put away was removed by itself (see [Finished tasks](#finished-tasks)), and when a schedule or a watch paused itself; `false` sends none, whatever `[notify]` says. See [Notifications](#notifications). Shown under Sessions as Send notifications. Agents can only propose a change |
+| `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), when a task put away was removed by itself (see [Finished tasks](#finished-tasks)), and when a schedule or a watch paused itself; `false` sends none, whatever `[notify]` says. See [Notifications](#notifications). Shown under Sessions as Send notifications. Agents cannot change it |
 | `notify` | none | how each kind of notice tells you, as a `[notify]` table by kind, such as `finished = "quiet"`: `sound`, `quiet` or `off`; a kind left out is `sound`. The kinds are in [Notifications](#notifications). Shown under Sessions, one row per kind. Agents can only propose a change |
 | `notify_sound` | `default` | the sound every notice told with a sound plays: `default`, the system's; `none`; or one of macOS's by name, such as `Glass` or `Submarine` (those in `/System/Library/Sounds`, which `swarmed notify --sounds` lists). One this Mac does not have plays the system's. Shown under Sessions as Notification sound, with Try. Agents can only propose a change |
 | `updates` | `automatic` | how Swarmed updates itself: `automatic` looks at launch and every few hours, downloads a new version and installs it when you quit; `when_asked` fetches nothing until About opens and installs only when you ask |
@@ -1188,7 +1188,8 @@ with `swarmed notify`, kept under `[notify]` in `settings.toml`:
 - **Off** sends none of that kind.
 
 `notifications = false` sends none at all, whatever the kinds say, as an older Swarmed on the same
-data reads it. A kind an older Swarmed does not know in `[notify]` is kept, named as a problem and
+data reads it. An agent can propose each kind's level, the sound and the mute of its own
+repository, together in one proposal, but cannot turn this switch. A kind an older Swarmed does not know in `[notify]` is kept, named as a problem and
 written back.
 
 **Muting a repository** silences all of its notices, Needs you included: its sessions, its pull
