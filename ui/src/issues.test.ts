@@ -194,6 +194,7 @@ describe("sources", () => {
 
     it("says whether Swarmed is signed in to a tracker, and as whom", () => {
         expect(signInSaid({ who: "Ada" })).toBe("Signed in as Ada");
+        expect(signInSaid({ who: "" })).toBe("Signed in");
         expect(signInSaid({ who: null })).toBe("Not signed in");
     });
 });

@@ -259,23 +259,28 @@ pub(crate) fn failed_words(tracker: Tracker, failed: TrackerFailed) -> String {
 }
 
 /// The sites in what `getAccessibleAtlassianResources` answered: an array of them, or one
-/// under `resources` or `sites`; `None` for another shape.
+/// under `resources` or `sites`, each under `data` where Atlassian wraps it; `None` for another
+/// shape. A site's id is its `id` or `cloudId`; a site without a name is named by its address.
 fn sites_of(answer: &Value) -> Option<Vec<JiraSite>> {
+    let answer = answer
+        .get("data")
+        .filter(|data| data.is_object())
+        .unwrap_or(answer);
     let list = answer
         .as_array()
         .or_else(|| answer.get("resources").and_then(Value::as_array))
         .or_else(|| answer.get("sites").and_then(Value::as_array))?;
-    let text = |site: &Value, key: &str| {
-        site.get(key)
-            .and_then(Value::as_str)
+    let text = |site: &Value, keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| site.get(key)?.as_str())
             .unwrap_or_default()
             .to_string()
     };
     let site = |site: &Value| {
-        let url = text(site, "url");
+        let url = text(site, &["url"]);
         (!url.is_empty()).then(|| JiraSite {
-            id: text(site, "id"),
-            name: text(site, "name"),
+            id: text(site, &["id", "cloudId"]),
+            name: text(site, &["name"]),
             url,
         })
     };
@@ -307,6 +312,19 @@ mod tests {
         let wrapped = json!({"resources": answer});
         assert_eq!(sites_of(&wrapped).expect("reads").len(), 1);
         assert_eq!(sites_of(&json!("no sites")), None);
+        // As Atlassian's server answers now: under `data`, by `cloudId`, without a name.
+        let now = json!({"data": {"resources": [
+            {"cloudId": "c3", "url": "https://other.atlassian.net",
+             "products": [{"id": "jira", "access": "read-write"}]}
+        ]}});
+        assert_eq!(
+            sites_of(&now).expect("reads"),
+            [JiraSite {
+                id: "c3".to_string(),
+                name: String::new(),
+                url: "https://other.atlassian.net".to_string(),
+            }]
+        );
     }
 
     #[test]

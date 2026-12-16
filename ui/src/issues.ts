@@ -565,7 +565,13 @@ export function siteChoices(sites: JiraSite[], chosen: string): [string, string]
     return kept ? listed : [[chosen, chosen], ...listed];
 }
 
-/** Whether Swarmed is signed in to a tracker, in words: "Signed in as Ada", "Not signed in". */
+/**
+ * Whether Swarmed is signed in to a tracker, in words: "Signed in as Ada", "Signed in" when the
+ * tracker gave no name (Atlassian gives none), "Not signed in".
+ */
 export function signInSaid(signIn: Pick<TrackerSignIn, "who">): string {
-    return signIn.who === null ? "Not signed in" : `Signed in as ${signIn.who}`;
+    if (signIn.who === null) {
+        return "Not signed in";
+    }
+    return signIn.who === "" ? "Signed in" : `Signed in as ${signIn.who}`;
 }

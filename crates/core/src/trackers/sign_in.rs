@@ -5,15 +5,19 @@
 //!   `127.0.0.1`, discovers the server's metadata, asks only read scopes ([`scopes`]; renewal
 //!   too, where the server offers it), registers a client named Swarmed with the listener's
 //!   address to come back to, and returns the consent page's address for the front end to
-//!   open. What waits is kept in memory, one per tracker; one left for longer than [`WAIT`] is
+//!   open. What a server offers is what its resource's metadata lists and its authorization
+//!   server's: Atlassian lists its scopes only in the first, so reading the second alone would
+//!   ask too few, and every tool but Jira's own would answer that the scope is insufficient.
+//!   What waits is kept in memory, one per tracker; one left for longer than [`WAIT`] is
 //!   dropped by the next start.
 //! - **Finish** ([`Core::tracker_sign_in_finish`]) waits, at most [`WAIT`] from the start, for
 //!   the browser to come back to the callback with the state the consent page's address sent
 //!   (`callback.rs`: anything else is "not found", and the wait goes on), trades the code for
 //!   tokens (rmcp checks that state again), keeps them in the keychain (`tokens.rs`), and
-//!   answers the tab with a plain page. It then asks the server who signed in ([`who`]: Linear `whoami`, or `get_user` for
-//!   `me`; Atlassian `atlassianUserInfo`) and keeps the name in `tracker_sign_ins`; a name it
-//!   cannot read is kept empty, the sign-in good all the same.
+//!   answers the tab with a plain page. It then asks the server who signed in ([`who`]: Linear
+//!   `whoami`, or `get_user` for `me`; Atlassian `atlassianUserInfo`) and keeps the name in
+//!   `tracker_sign_ins`; a name it cannot read is kept empty, the sign-in good all the same.
+//!   Atlassian's answer holds no name, only an account id.
 //! - **Without the macOS keychain** there is nowhere to keep a sign-in, and starting one says so.
 
 use std::fmt;
@@ -44,8 +48,14 @@ const LINEAR_SCOPES: [&str; 1] = ["read"];
 /// The scopes always asked of Atlassian: reading and searching Jira's issues.
 const ATLASSIAN_SCOPES: [&str; 2] = ["read:jira:agent-interface", "search:jira:agent-interface"];
 
-/// Atlassian's scopes asked too where its server offers them: who the user is.
+/// Atlassian's scopes asked too where its server offers them: who the user is, and which sites
+/// the sign-in reaches.
 const ATLASSIAN_IF_OFFERED: [&str; 2] = ["read:me", "read:account"];
+
+/// Asked of every tracker whose server offers it: renewal, so that the sign-in outlasts its
+/// first token. rmcp adds it only where the authorization server's metadata lists it, and
+/// Atlassian lists it only in its resource's.
+const RENEWAL: &str = "offline_access";
 
 /// A sign-in waiting for the browser.
 pub(super) struct Pending {
@@ -66,10 +76,10 @@ impl fmt::Debug for Pending {
     }
 }
 
-/// The scopes `tracker` is asked for, of those its server says it has (`supported`, when it
-/// says). Renewal (`offline_access`) is added by rmcp where offered.
-fn scopes(tracker: Tracker, supported: Option<&[String]>) -> Vec<String> {
-    let offered = |scope: &&str| supported.is_some_and(|all| all.iter().any(|one| one == scope));
+/// The scopes `tracker` is asked for: its own, then those asked where its server offers them
+/// (`supported`, as its resource and its authorization server list them), renewal last.
+fn scopes(tracker: Tracker, supported: &[String]) -> Vec<String> {
+    let offered = |scope: &&str| supported.iter().any(|one| one == scope);
     let scopes: Vec<&str> = match tracker {
         Tracker::Linear => LINEAR_SCOPES.into(),
         Tracker::Jira => ATLASSIAN_SCOPES
@@ -77,7 +87,12 @@ fn scopes(tracker: Tracker, supported: Option<&[String]>) -> Vec<String> {
             .chain(ATLASSIAN_IF_OFFERED.into_iter().filter(offered))
             .collect(),
     };
-    scopes.into_iter().map(String::from).collect()
+    let renewal = [RENEWAL].into_iter().filter(offered);
+    scopes
+        .into_iter()
+        .chain(renewal)
+        .map(String::from)
+        .collect()
 }
 
 /// A new sign-in's id: its tracker, the time and a count, unique within the process.
@@ -118,7 +133,10 @@ impl Core {
             .await
             .map_err(&failed)?;
         let resolved = manager.resolve_metadata().await.map_err(&failed)?;
-        let scopes = scopes(tracker, resolved.metadata.scopes_supported.as_deref());
+        // rmcp hands the resource's scopes (RFC 9728) back only through `select_initial_scopes`.
+        let mut supported = manager.select_initial_scopes(&[]).await;
+        supported.extend(resolved.metadata.scopes_supported.unwrap_or_default());
+        let scopes = scopes(tracker, &supported);
         let credentials =
             KeychainCredentials::new(tracker, Arc::clone(&secrets), &self.trackers.locks);
         manager.set_credential_store(credentials);
@@ -218,18 +236,22 @@ mod tests {
 
     #[test]
     fn only_read_scopes_are_asked_and_atlassians_others_where_offered() {
-        assert_eq!(scopes(Tracker::Linear, None), ["read"]);
+        assert_eq!(scopes(Tracker::Linear, &[]), ["read"]);
+        let linear = ["read", "write", "openid", "email"].map(String::from);
+        assert_eq!(scopes(Tracker::Linear, &linear), ["read"]);
+        // As Atlassian's resource lists them: renewal among them, never a write scope asked.
         let offered = ["read:me", "write:jira-work", "offline_access"].map(String::from);
         assert_eq!(
-            scopes(Tracker::Jira, Some(&offered)),
+            scopes(Tracker::Jira, &offered),
             [
                 "read:jira:agent-interface",
                 "search:jira:agent-interface",
-                "read:me"
+                "read:me",
+                "offline_access"
             ]
         );
         assert_eq!(
-            scopes(Tracker::Jira, None),
+            scopes(Tracker::Jira, &[]),
             ["read:jira:agent-interface", "search:jira:agent-interface"]
         );
     }

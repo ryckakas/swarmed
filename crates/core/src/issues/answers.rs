@@ -58,16 +58,24 @@ pub(super) fn labels_at(value: &Value, key: &str) -> Vec<String> {
     labels.iter().filter_map(person_name).collect()
 }
 
+/// How Jira writes a time: to the second (`2026-11-20T10:00:00.000+0100`), or to the minute
+/// (`2026-11-20T10:00+0100`), as its comments come.
+const JIRA_TIMES: [&str; 2] = ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M%z"];
+
 /// A time as RFC 3339 in UTC (`2026-11-20T09:00:00Z`), so that every source's times read and
-/// sort alike: from RFC 3339, or as Jira writes it (`2026-11-20T10:00:00.000+0100`); as it is
-/// when it is neither.
+/// sort alike: from RFC 3339, or as Jira writes it ([`JIRA_TIMES`]); as it is when it is
+/// neither.
 pub(super) fn when(at: Option<String>) -> String {
     let at = at.unwrap_or_default();
-    let read = at.parse::<jiff::Timestamp>().ok().or_else(|| {
-        jiff::fmt::strtime::parse("%Y-%m-%dT%H:%M:%S%.f%z", &at)
+    let jira = |format: &&str| {
+        jiff::fmt::strtime::parse(format, &at)
             .and_then(|parsed| parsed.to_timestamp())
             .ok()
-    });
+    };
+    let read = at
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .or_else(|| JIRA_TIMES.iter().find_map(jira));
     read.map_or(at, |at| at.to_string())
 }
 
@@ -118,6 +126,7 @@ mod tests {
         let at = |text: &str| when(Some(text.to_string()));
         assert_eq!(at("2026-11-20T10:00:00.000+0100"), "2026-11-20T09:00:00Z");
         assert_eq!(at("2026-11-20T10:00:00.000Z"), "2026-11-20T10:00:00Z");
+        assert_eq!(at("2026-12-15T16:29+0100"), "2026-12-15T15:29:00Z");
         assert_eq!(at("yesterday"), "yesterday");
         assert_eq!(when(None), "");
     }
