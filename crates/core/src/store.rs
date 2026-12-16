@@ -29,6 +29,9 @@ pub struct Project {
     pub chats: bool,
     /// Whether the user pinned it above the repositories that are not pinned.
     pub pinned: bool,
+    /// Whether the user muted it: none of its notices interrupts them (`muting.rs`). Its
+    /// sessions still count on the Dock and in the inbox.
+    pub muted: bool,
 }
 
 impl Project {
@@ -652,6 +655,12 @@ const MIGRATIONS: &[&str] = &[
         who     TEXT
     );
 ",
+    // A repository the user muted (`muting.rs`): none of its notices interrupts them. A column,
+    // not a key in the repository's file, which an older Swarmed would name to the user as one
+    // it does not know: it reads past the column, and notifies of the repository as before.
+    "
+    ALTER TABLE projects ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -659,7 +668,7 @@ const MIGRATIONS: &[&str] = &[
 /// ([`rebuild_with_autoincrement`]).
 const AUTOINCREMENT_IDS: &str = "-- every table's id becomes AUTOINCREMENT";
 
-const PROJECT_SELECT: &str = "SELECT id, name, repo_path, pinned FROM projects";
+const PROJECT_SELECT: &str = "SELECT id, name, repo_path, pinned, muted FROM projects";
 
 /// The order the sidebar lists repositories in: the pinned ones first, then as the user put
 /// them.
@@ -709,6 +718,7 @@ impl Store {
             repo_path: repo_path.to_path_buf(),
             chats: name == CHATS,
             pinned: false,
+            muted: false,
         })
     }
 
@@ -754,6 +764,15 @@ impl Store {
         self.conn.execute(
             "UPDATE projects SET default_environment = ?2 WHERE id = ?1",
             params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Writes whether project `id` is muted (`muting.rs`).
+    pub(crate) fn project_set_muted(&self, id: i64, muted: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET muted = ?2 WHERE id = ?1",
+            params![id, muted],
         )?;
         Ok(())
     }
@@ -967,6 +986,7 @@ fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
         name,
         repo_path: PathBuf::from(row.get::<_, String>(2)?),
         pinned: row.get(3)?,
+        muted: row.get(4)?,
     })
 }
 
@@ -1314,6 +1334,46 @@ Build it.
         // 2026-02-01 10:00 UTC.
         assert_eq!(since(7), 1_767_434_400);
         assert_eq!(since(8), 1_769_940_000);
+    }
+
+    #[test]
+    fn a_store_made_before_mutes_no_repository() {
+        let mut conn = Connection::open_in_memory().expect("opens");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("sets");
+        // Every step before the one that adds the column.
+        let adds = |sql: &&str| sql.contains("ADD COLUMN muted");
+        let before = MIGRATIONS.iter().position(adds).expect("there");
+        let plain = MIGRATIONS[..before]
+            .iter()
+            .filter(|sql| **sql != AUTOINCREMENT_IDS);
+        for sql in plain {
+            conn.execute_batch(sql).expect("migrates");
+        }
+        let version = i64::try_from(before).expect("a few migrations");
+        conn.pragma_update(None, "user_version", version)
+            .expect("sets");
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, repo_path)
+                 VALUES (1, 'demo', '/repo'), (2, 'side', '/side');",
+        )
+        .expect("test setup");
+
+        migrate(&mut conn).expect("migrates");
+        let store = Store {
+            conn,
+            written: RefCell::new(Written::default()),
+        };
+        let muted = |store: &Store| -> Vec<bool> {
+            let projects = store.projects().expect("reads");
+            projects.into_iter().map(|project| project.muted).collect()
+        };
+        // Every repository notifies as it did.
+        assert_eq!(muted(&store), [false, false]);
+        store.project_set_muted(2, true).expect("mutes");
+        assert_eq!(muted(&store), [false, true]);
+        store.project_set_muted(2, false).expect("unmutes");
+        assert_eq!(muted(&store), [false, false]);
     }
 
     #[test]

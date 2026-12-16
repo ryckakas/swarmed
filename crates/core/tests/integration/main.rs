@@ -43,6 +43,7 @@ mod memories;
 mod mentions;
 mod merging;
 mod models;
+mod notices;
 mod one_call;
 mod outside;
 mod parents;
