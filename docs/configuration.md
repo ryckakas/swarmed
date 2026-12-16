@@ -614,11 +614,12 @@ be closed.
 | | Server | Scopes asked |
 | --- | --- | --- |
 | Linear | `https://mcp.linear.app/mcp/readonly`, which offers read tools only | `read` |
-| Jira | `https://mcp.atlassian.com/v2/mcp` | `read:jira:agent-interface` and `search:jira:agent-interface`, and, where the server offers them, `read:me` and `read:account`, to learn your name |
+| Jira | `https://mcp.atlassian.com/v2/mcp` | `read:jira:agent-interface` and `search:jira:agent-interface`, and, where the server offers them, `read:me` and `read:account`, to learn who you are and which sites you reach |
 
 Nothing is written to Linear or Jira. Renewing the token (`offline_access`) is asked too where
-the server offers it. An organisation's Atlassian administrator may have to allow the client
-before anyone in it can sign in.
+the server offers it. Atlassian does not give your name, so Jira's row says only that you are
+signed in. An organisation's Atlassian administrator may have to allow the client before anyone
+in it can sign in.
 
 **What is kept, and where.** The tokens and the client registered for them are kept in the macOS
 Keychain, as `tracker.linear` and `tracker.jira`, never in Swarmed's files. They are never
