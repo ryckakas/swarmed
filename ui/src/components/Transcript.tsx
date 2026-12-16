@@ -10,7 +10,7 @@ import { TYPED_OUTSIDE, takenInSaid } from "../outside";
 import { regroupedSaid } from "../parents";
 import { type MessagePart, messageParts } from "../pastes";
 import { pullFixSaid } from "../pullFixes";
-import { failedChecks, pullChangeSaid } from "../pulls";
+import { offersSending, pullChangeSaid } from "../pulls";
 import { offersPutAway } from "../putAway";
 import { resetWhen } from "../rateLimit";
 import { commitsSaid, messageWords, rewoundSaid } from "../rewind";
@@ -24,6 +24,7 @@ import {
     continueOffer,
     type Item,
     type LimitItem,
+    latestConflict,
     latestExit,
     latestFailure,
     latestFilesRewind,
@@ -105,6 +106,7 @@ export function Transcript(props: Props) {
     );
     const lastMove = useMemo(() => latestMove(items), [items]);
     const lastFailure = useMemo(() => latestFailure(items), [items]);
+    const lastConflict = useMemo(() => latestConflict(items), [items]);
     const lastLimit = useMemo(() => latestLimit(items), [items]);
     const lastExit = useMemo(() => latestExit(items), [items]);
     const lastMerge = useMemo(() => latestMerge(items), [items]);
@@ -139,6 +141,7 @@ export function Transcript(props: Props) {
                                     lastLimit,
                                     lastExit,
                                     lastFailure,
+                                    lastConflict,
                                     lastMerge,
                                     lastFilesRewind,
                                 ].includes(item.key)}
@@ -870,7 +873,8 @@ function Moved(props: {
 
 /**
  * Says what changed on the task's pull request, in one line. The latest line that says checks
- * failed offers to put the failure into the message box, while checks of it still fail.
+ * failed offers to put what holds it back into the message box, while checks of it still fail,
+ * and the latest that says it conflicts with its base, while it still does.
  */
 function PullLine(props: {
     sessionId: number;
@@ -883,8 +887,8 @@ function PullLine(props: {
     const session = findSession(projects, sessionId);
     const home = session && findSessionHome(projects, session);
     const pull = useStore((state) => (home ? (state.pulls[home.task.id] ?? null) : null));
-    const failing = pull !== null && pull.number === item.number && failedChecks(pull).length > 0;
-    const offered = latest && item.change.kind === "checks_failed" && failing && home;
+    const offered =
+        latest && pull !== null && offersSending(item.change, item.number, pull) && home;
     // Merged, the task can be put away, while it is not and that pull request is still its.
     const finished =
         latest &&
@@ -902,6 +906,7 @@ function PullLine(props: {
                     project={home.project.name}
                     task={home.task.name}
                     sessionId={sessionId}
+                    pull={pull}
                 />
             )}
             {finished && (

@@ -168,6 +168,54 @@ export function failureSaid(failed: Check[]): string {
     return failed.length === 1 && only ? `${only.name} failed` : `${failed.length} checks failed`;
 }
 
+/**
+ * Whether `pull` is open and its branch conflicts with its base: what its card and its news line
+ * offer to send to an agent, to merge the base in.
+ */
+export function conflicting(pull: Pick<Pull, "conflicts" | "state">): boolean {
+    return pull.conflicts && pull.state === "open";
+}
+
+/**
+ * What putting what holds `pull` back into the message box puts there (`task_pull_failure`): its
+ * failed checks with the last lines of their logs, its conflict with its base, or both. As the
+ * button's title says it, and what the button says while it is read.
+ */
+export function sendingSaid(pull: Pull, words: Words): { title: string; reading: string } {
+    const failed = failedChecks(pull).length > 0;
+    const conflict = conflicting(pull);
+    const what =
+        failed && conflict
+            ? "the failed checks, the last lines of their logs and the conflict with its base"
+            : conflict
+              ? "the conflict with its base, with how to merge the base in,"
+              : "the failed checks and the last lines of their logs";
+    return {
+        title: `Puts ${what} into the message box, to read before sending to the ${words.terms.agent}`,
+        reading: failed ? "Reading the logs…" : `Reading the ${words.terms.pullRequest}…`,
+    };
+}
+
+/**
+ * Whether a news line that `change` happened to pull request `number` offers to put what holds it
+ * back into the message box, with the task's pull request now `pull`: a line that checks failed,
+ * while checks of it still fail, or that it conflicts, while it still does. Only the latest line
+ * of each kind asks (`latestFailure`, `latestConflict`).
+ */
+export function offersSending(change: PullChange, number: number, pull: Pull | null): boolean {
+    if (pull?.number !== number) {
+        return false;
+    }
+    switch (change.kind) {
+        case "checks_failed":
+            return failedChecks(pull).length > 0;
+        case "conflicts":
+            return conflicting(pull);
+        default:
+            return false;
+    }
+}
+
 /** How the bar over the checks is cut: what passed from the left, then failed, running, skipped. */
 const BAR_ORDER: Check["outcome"][] = ["passed", "failed", "running", "skipped"];
 

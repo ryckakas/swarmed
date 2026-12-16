@@ -494,8 +494,9 @@ export interface Api {
     /** The pull request of a task's branch with its checks; `null` if it has none. */
     taskPull(project: string, name: string): Promise<Pull | null>;
     /**
-     * A message about a task's failed checks, with the last lines of their logs, for the user to
-     * read and send to an agent. Refused when none failed.
+     * A message about what holds a task's pull request back, for the user to read and send to an
+     * agent: its failed checks with the last lines of their logs, and, while it is open, a
+     * conflict with its base, to merge in. Refused when none failed and it does not conflict.
      */
     taskPullFailure(project: string, name: string): Promise<string>;
     /**

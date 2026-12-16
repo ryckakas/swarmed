@@ -242,8 +242,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   commit whose message the agent writes, push, and a pull request whose title and description
   are written for you, with its checks by workflow, a build matrix as tiles.
 - **Swarmed follows the pull request.** Failed checks, a review, a conflict or a merge each show
-  as a line in the conversation and a notification, and a failure goes to the agent with one
-  press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and
+  as a line in the conversation and a notification, and a failure or a conflict with the base
+  goes to the agent with one press. Turn on Send failures and reviews, and failed checks with their logs, a conflict and
   reviews from people with write access go to the agent by itself, queued, as data from GitHub,
   a few times an hour at most; nothing is pushed or replied to. See
   [Pull requests](configuration.md#pull-requests).

@@ -7,6 +7,7 @@ import {
     type Item,
     imagesOf,
     type LimitItem,
+    latestConflict,
     latestExit,
     latestFailure,
     latestFilesRewind,
@@ -1079,6 +1080,15 @@ describe("a change of the pull request", () => {
         expect(items.map((item) => item.kind)).toEqual(["pull", "pull", "pull"]);
         expect(latestFailure(items)).toBe(2);
         expect(latestFailure(toItems([changed({ kind: "merged" })], words))).toBeNull();
+    });
+
+    it("offers sending a conflict from the latest line that says it only", () => {
+        const conflicts = changed({ kind: "conflicts" });
+        const failed = changed({ kind: "checks_failed", checks: ["Unit tests"] });
+        const items = toItems([conflicts, conflicts, failed], words);
+        expect(latestConflict(items)).toBe(1);
+        expect(latestFailure(items)).toBe(2);
+        expect(latestConflict(toItems([failed], words))).toBeNull();
     });
 
     it("offers putting the task away from the latest merge only", () => {

@@ -11,7 +11,8 @@
 //!   GitHub. A conflict asks for the base to be merged in, not rebased onto: the branch is on
 //!   GitHub already. A failed step's log keeps its end, cut so that it fits the data tag whole
 //!   ([`LOG_CHARS`]). It ends as the failure the user sends does (`failure_message`): fix it in
-//!   this worktree, say what changed, push nothing, and reply to nothing on GitHub.
+//!   this worktree, say what changed, push nothing, and reply to nothing on GitHub. What the
+//!   user sends asks for a conflict in the same words ([`conflict_told`]).
 //! - **What is recorded** is Swarmed's own line, built from counts alone ([`recorded`]), such
 //!   as `Sent by Swarmed: 2 failed checks, a conflict with its base and 3 reviews and comments
 //!   on pull request #142`, so that search, forks, handoffs and rewinds, which read what was
@@ -141,8 +142,9 @@ fn checks_told(text: &mut String, head: Option<&str>, checks: &[(Check, Option<S
     }
 }
 
-/// The section on a conflict with `pull`'s base.
-fn conflict_told(text: &mut String, pull: &Pull) {
+/// The section on a conflict with `pull`'s base, its name in a data tag: what is sent by
+/// itself and what the user sends (`following::failure_message`) both ask for it in these words.
+pub(crate) fn conflict_told(text: &mut String, pull: &Pull) {
     let base = if pull.base.is_empty() {
         "its base".to_string()
     } else {

@@ -907,9 +907,9 @@ interface State {
         pull: Pull,
     ): Promise<void>;
     /**
-     * Puts a message about a task's failed checks, with the last lines of their logs, into
-     * session `sessionId`'s message box after what is typed there, for the user to read and
-     * send. Nothing is sent.
+     * Puts a message about what holds a task's pull request back, its failed checks with the
+     * last lines of their logs and a conflict with its base, into session `sessionId`'s message
+     * box after what is typed there, for the user to read and send. Nothing is sent.
      */
     draftFailure(api: Api, project: string, task: string, sessionId: number): Promise<void>;
     /** A task's worktree was put on another branch: whatever reads its files reads again. */

@@ -1,5 +1,6 @@
-//! `swarmed task pull`: a task's pull request and its checks, once or followed, or what its
-//! failed checks reported; or sending its news to the agent by itself resumed.
+//! `swarmed task pull`: a task's pull request and its checks, once or followed, what its
+//! failed checks reported, or the message to send an agent about what holds it back; or
+//! sending its news to the agent by itself resumed.
 
 use std::time::Duration;
 
@@ -50,6 +51,10 @@ fn check_line(check: &Check) -> String {
 
 /// What `swarmed task pull` is given.
 #[derive(Debug, Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of its own on the command line"
+)]
 pub(crate) struct PullArgs {
     project: String,
     name: String,
@@ -67,6 +72,11 @@ pub(crate) struct PullArgs {
     /// hourly cap. What came while it was paused is not sent: the next look takes stock.
     #[arg(long, conflicts_with_all = ["follow", "summaries"])]
     resume: bool,
+    /// Print instead what the app's Send to this session puts into the message box, for an
+    /// agent to fix: its failed checks with the last lines of their logs, and a conflict with
+    /// its base, to merge in. Nothing is sent.
+    #[arg(long, conflicts_with_all = ["follow", "summaries", "resume"])]
+    message: bool,
 }
 
 /// Prints a task's pull request and its checks, once, or follows it.
@@ -77,6 +87,7 @@ pub(crate) async fn run(core: &Core, args: &PullArgs) -> Result<()> {
         follow,
         summaries,
         resume,
+        message,
     } = args;
     if *follow {
         self::follow(core, project, name).await
@@ -84,9 +95,20 @@ pub(crate) async fn run(core: &Core, args: &PullArgs) -> Result<()> {
         self::summaries(core, project, name).await
     } else if *resume {
         self::resume(core, project, name)
+    } else if *message {
+        self::message(core, project, name).await
     } else {
         show(core, project, name).await
     }
+}
+
+/// Prints the message to send an agent about what holds a task's pull request back, as the app
+/// puts it into the message box; nothing is sent. Logs and names in it are GitHub's, so it does
+/// not reach the terminal as written.
+async fn message(core: &Core, project: &str, name: &str) -> Result<()> {
+    let message = core.task_pull_failure(project, name).await?;
+    say(&printable(&message));
+    Ok(())
 }
 
 /// Resumes sending a task's pull request news to its agent by itself, if it paused at the cap,
@@ -307,6 +329,18 @@ mod tests {
         assert!(args.resume && !args.follow && !args.summaries);
         assert!(pull(&["demo", "one", "--resume", "--follow"]).is_none());
         assert!(pull(&["demo", "one", "--resume", "--summaries"]).is_none());
+    }
+
+    #[test]
+    fn the_message_is_asked_alone() {
+        let args = pull(&["demo", "one", "--message"]).expect("parses");
+        assert!(args.message && !args.follow && !args.summaries && !args.resume);
+        for other in ["--follow", "--summaries", "--resume"] {
+            assert!(
+                pull(&["demo", "one", "--message", other]).is_none(),
+                "{other}"
+            );
+        }
     }
 
     #[test]

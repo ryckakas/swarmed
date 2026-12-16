@@ -13,7 +13,8 @@ const HOUR = 60 * MINUTE;
 
 /**
  * The pull request of the task whose sending paused (`issue-57`, which the sample watch
- * started): its tests failed after it paused, which went unsent.
+ * started): its tests failed after it paused, and its base moved on so that it conflicts, both
+ * unsent.
  */
 export function pausedPull(): Pull {
     return {
@@ -39,11 +40,11 @@ export function pausedPull(): Pull {
                 required: null,
             },
         ],
-        conflicts: false,
+        conflicts: true,
         head: "e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4",
         base: "main",
         auto_merge: null,
-        merge_state: "blocked",
+        merge_state: "dirty",
         merged_at: null,
     };
 }
@@ -87,7 +88,8 @@ const PULL_FIX_ANSWER =
 
 /**
  * The paused task's session after the watch's prompt was answered: a pull request opened, its
- * news sent by itself and answered, then sending paused at the cap, as the core records it.
+ * news sent by itself and answered, then sending paused at the cap, as the core records it, and
+ * then its branch conflicted with its base, which went unsent.
  */
 export function pausedEvents(): AgentEvent[] {
     const { number, url } = SENT_BEFORE_PAUSE;
@@ -101,6 +103,7 @@ export function pausedEvents(): AgentEvent[] {
         { type: "text", text: PULL_FIX_ANSWER },
         { type: "turn_done", is_error: false, result: null, cost_usd: 0.03, duration_ms: 41_000 },
         { type: "pull_changed", number, url, change: { kind: "fixes_paused", per_hour: 3 } },
+        { type: "pull_changed", number, url, change: { kind: "conflicts" } },
     ];
 }
 

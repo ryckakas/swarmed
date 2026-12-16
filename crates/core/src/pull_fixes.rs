@@ -31,7 +31,8 @@
 //!   hour, sending pauses for that task, and says so once, as
 //!   [`PullChange::FixesPaused`], stored in the session news goes to, which notices word.
 //!   [`Core::task_pull_resume`] forgets what the task kept, so what came during the pause is
-//!   not replayed; the card's **Send to this session** still sends a current failure.
+//!   not replayed; the card's **Send to this session** still sends a current failure or
+//!   conflict.
 //! - **Through the queue, never into a turn,** into the session news goes to
 //!   (`session_for_news`), as a schedule's prompt goes (`schedules/sending.rs`): last in its
 //!   queue, starting an idle agent, waiting for a busy one or one another Swarmed runs. With no
@@ -68,6 +69,8 @@ use crate::{Core, PullChange};
 use remarks::{Heard, Remark};
 use state::{Before, Due, FixState, Found, Next};
 use told::Sending;
+
+pub(crate) use told::conflict_told;
 
 /// How many times in an hour news may be sent into one task unless the settings say.
 pub const FIXES_PER_HOUR: u32 = 3;
