@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Check, Project, Pull } from "./api/types";
+import type { Check, Project, Pull, PullChange } from "./api/types";
 import {
     checkNames,
     checkSaid,
     checksBar,
     checksMatching,
     checksSummary,
+    conflicting,
     countsInOrder,
     failedRule,
     failureSaid,
@@ -14,6 +15,7 @@ import {
     itemChecks,
     matrixJob,
     matrixLabels,
+    offersSending,
     pullChangeSaid,
     pullMark,
     pullState,
@@ -23,6 +25,7 @@ import {
     requiredSaid,
     requiredTag,
     reviewSaid,
+    sendingSaid,
     withMessage,
 } from "./pulls";
 import { wordsFor } from "./wording";
@@ -81,6 +84,48 @@ describe("failureSaid", () => {
     it("names the one check that failed, and counts them when more did", () => {
         expect(failureSaid([check("Unit tests", "failed")])).toBe("Unit tests failed");
         expect(failureSaid([check("a", "failed"), check("b", "failed")])).toBe("2 checks failed");
+    });
+});
+
+describe("sending what holds a pull request back", () => {
+    const words = wordsFor("plain");
+    const failing = pull([check("Test", "failed")]);
+    const conflicted = pull([check("Test", "passed")], { conflicts: true });
+    const both = pull([check("Test", "failed")], { conflicts: true });
+
+    it("counts a conflict only while the pull request is open", () => {
+        expect(conflicting(conflicted)).toBe(true);
+        expect(conflicting(failing)).toBe(false);
+        expect(conflicting({ ...conflicted, state: "closed" })).toBe(false);
+        expect(conflicting({ ...conflicted, state: "merged" })).toBe(false);
+    });
+
+    it("says what goes into the message box, and reads logs only for failed checks", () => {
+        expect(sendingSaid(failing, words)).toEqual({
+            title: "Puts the failed checks and the last lines of their logs into the message box, to read before sending to the agent",
+            reading: "Reading the logs…",
+        });
+        expect(sendingSaid(conflicted, words)).toEqual({
+            title: "Puts the conflict with its base, with how to merge the base in, into the message box, to read before sending to the agent",
+            reading: "Reading the pull request…",
+        });
+        expect(sendingSaid(both, words).title).toBe(
+            "Puts the failed checks, the last lines of their logs and the conflict with its base into the message box, to read before sending to the agent",
+        );
+    });
+
+    it("is offered on a news line while what it says still holds, for that pull request", () => {
+        const failed: PullChange = { kind: "checks_failed", checks: ["Test"] };
+        const conflicts: PullChange = { kind: "conflicts" };
+        expect(offersSending(failed, 12, failing)).toBe(true);
+        expect(offersSending(conflicts, 12, failing)).toBe(false);
+        expect(offersSending(conflicts, 12, conflicted)).toBe(true);
+        expect(offersSending(failed, 12, conflicted)).toBe(false);
+        // Another pull request on the branch now, or none: nothing to send from this line.
+        expect(offersSending(conflicts, 11, conflicted)).toBe(false);
+        expect(offersSending(conflicts, 12, null)).toBe(false);
+        expect(offersSending({ kind: "merged" }, 12, both)).toBe(false);
+        expect(offersSending(conflicts, 12, { ...conflicted, state: "closed" })).toBe(false);
     });
 });
 

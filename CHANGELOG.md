@@ -15,6 +15,16 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Send a conflict with the base to the agent, as a failure.** When a task's open pull request
+  conflicts with its base, its card in the task panel and the latest "conflicts with its base"
+  line in the conversation offer **Send to this session**: it puts a message into the message box,
+  for you to read and send, asking the agent to fetch the base and merge it in (not rebase),
+  resolve the conflicts and push nothing. With failed checks too, the one button puts both in one
+  message. This works with sending news by itself off or paused, and nothing reaches the agent
+  until you send it. `swarmed task pull <repository> <task> --message` prints the same message.
+
 ## [0.4.32] - 2026-12-15
 
 ### Added

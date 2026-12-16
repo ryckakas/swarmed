@@ -6,6 +6,7 @@ import { mergeable } from "../merging";
 import { pullFixesSaid } from "../pullFixes";
 import {
     checksSummary,
+    conflicting,
     failedChecks,
     failureSaid,
     type PullMark,
@@ -14,6 +15,7 @@ import {
     pullTone,
     pullTooltip,
     reviewSaid,
+    sendingSaid,
 } from "../pulls";
 import { putAwayBesidePull } from "../putAway";
 import { useStore } from "../store";
@@ -84,9 +86,10 @@ const PULL_MARKS: Record<PullMark, ReactNode> = {
 
 /**
  * A task's pull request in the task panel: where it stands and what the reviewers decided, its
- * title, what failed and what that reported with a way to put it into the message box of the
- * session on screen, its checks, and one row of what to do next: read its guide, merge it, put
- * the task away. Opening the panel asks for it once, and a failure it shows for what it reported.
+ * title, what holds it back (what failed and what that reported, a conflict with its base) with
+ * one way to put all of it into the message box of the session on screen, its checks, and one row
+ * of what to do next: read its guide, merge it, put the task away. Opening the panel asks for it
+ * once, and a failure it shows for what it reported.
  */
 export function PullSection({ project, task }: { project: string; task: Task }) {
     const words = useWords();
@@ -103,6 +106,7 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
     const open = (check: string | null) =>
         api.taskPullOpen(project, task.name, check).catch(report);
     const failed = failedChecks(pull);
+    const conflict = conflicting(pull);
     return (
         <section className="pull" aria-label={capitalized(words.terms.pullRequest)}>
             <PullHead pull={pull} onOpen={() => void open(null)} />
@@ -114,13 +118,19 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
             >
                 {pull.title}
             </button>
-            {failed.length > 0 && (
-                <PullFailure failed={failed} reports={reports} onLog={(name) => void open(name)}>
+            {(failed.length > 0 || conflict) && (
+                <PullFailure
+                    failed={failed}
+                    base={conflict ? pull.base : null}
+                    reports={reports}
+                    onLog={(name) => void open(name)}
+                >
                     {sessionId !== null && (
                         <SendFailure
                             project={project}
                             task={task.name}
                             sessionId={sessionId}
+                            pull={pull}
                             primary={true}
                         />
                     )}
@@ -184,9 +194,12 @@ function PullHead({ pull, onOpen }: { pull: Pull; onOpen(): void }) {
     );
 }
 
-/** What GitHub says of it beside its checks: conflicts, and that it merges itself. */
+/**
+ * What GitHub says of it beside its checks: that it merges itself, and conflicts once it is no
+ * longer open (an open one's are said above, with what holds it back).
+ */
 function PullNotes({ pull }: { pull: Pull }) {
-    const conflicts = pull.conflicts ? "Conflicts with its base. " : "";
+    const conflicts = pull.conflicts && !conflicting(pull) ? "Conflicts with its base. " : "";
     const auto =
         pull.auto_merge && pull.state === "open"
             ? "Merges itself once its requirements are met."
@@ -287,18 +300,22 @@ function PullActions({ project, task, pull, onMerge }: ActionsProps) {
 }
 
 /**
- * Puts the failed checks of a task's pull request, with the last lines of their logs, into a
- * session's message box, for the user to read and send. Nothing reaches the agent unasked.
+ * Puts what holds a task's pull request back, its failed checks with the last lines of their logs
+ * and a conflict with its base, into a session's message box, for the user to read and send.
+ * Nothing reaches the agent unasked.
  */
 export function SendFailure(props: {
     project: string;
     task: string;
     sessionId: number;
-    /** Drawn as the main step, where it is the one thing to do about what failed. */
+    /** The pull request as last read, which says what goes. */
+    pull: Pull;
+    /** Drawn as the main step, where it is the one thing to do about what holds it back. */
     primary?: boolean;
 }) {
-    const { project, task, sessionId, primary = false } = props;
+    const { project, task, sessionId, pull, primary = false } = props;
     const words = useWords();
+    const said = sendingSaid(pull, words);
     const report = useStore((state) => state.report);
     const draftFailure = useStore((state) => state.draftFailure);
     const [state, setState] = useState<"ready" | "reading" | "done">("ready");
@@ -316,7 +333,7 @@ export function SendFailure(props: {
             type="button"
             className={primary ? "button button-primary" : "button"}
             disabled={state === "reading"}
-            title={`Puts the failed checks and the last lines of their logs into the message box, to read before sending to the ${words.terms.agent}`}
+            title={said.title}
             onClick={put}
         >
             {state === "ready" && (
@@ -325,7 +342,7 @@ export function SendFailure(props: {
                 </svg>
             )}
             {state === "reading"
-                ? "Reading the logs…"
+                ? said.reading
                 : state === "done"
                   ? "In the message box"
                   : words.sendToSession}
@@ -357,50 +374,71 @@ function FailureReports({ failed, reports }: { failed: Check[]; reports: CheckRe
 }
 
 interface FailureProps {
+    /** Its failed checks, if any. */
     failed: Check[];
+    /** The name of the base it conflicts with, while it is open; `null` when it does not. */
+    base: string | null;
     /** What they reported, as far as it was asked at this commit. */
     reports: CheckReports | null;
     onLog(name: string): void;
-    /** The way to hand the failure to the session on screen, where there is one. */
+    /** The way to hand all of it to the session on screen, where there is one. */
     children: ReactNode;
 }
 
 /**
- * What failed, set apart in clay above the checks, with what it reported under it, and the two
- * things to do about it: hand it to the agent, or read the log of the first that failed.
+ * What holds it back, set apart in clay above the checks: what failed, with what it reported
+ * under it, and a conflict with its base; and the things to do about it: hand all of it to the
+ * agent at once, or read the log of the first that failed.
  */
-function PullFailure({ failed, reports, onLog, children }: FailureProps) {
+function PullFailure({ failed, base, reports, onLog, children }: FailureProps) {
     const [first] = failed;
-    if (!first) {
-        return null;
-    }
-    const more = failed.length > 1 ? failed.map((check) => check.name).join(", ") : first.workflow;
+    const more = failed.length > 1 ? failed.map((check) => check.name).join(", ") : first?.workflow;
     return (
         <div className="pull-failure">
-            <p className="pull-failure-said">
-                <svg className="pull-failure-mark" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-                </svg>
-                <span className="pull-failure-words">
-                    <strong>{failureSaid(failed)}</strong>
-                    {more && <span className="pull-failure-names">{more}</span>}
-                    {reports && <FailureReports failed={failed} reports={reports} />}
-                </span>
-            </p>
+            {first && (
+                <p className="pull-failure-said">
+                    <svg className="pull-failure-mark" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                    </svg>
+                    <span className="pull-failure-words">
+                        <strong>{failureSaid(failed)}</strong>
+                        {more && <span className="pull-failure-names">{more}</span>}
+                        {reports && <FailureReports failed={failed} reports={reports} />}
+                    </span>
+                </p>
+            )}
+            {base !== null && <ConflictSaid base={base} />}
             <div className="pull-failure-actions">
                 {children}
-                <button
-                    type="button"
-                    className="button"
-                    title={`Opens the details of ${first.name}`}
-                    onClick={() => onLog(first.name)}
-                >
-                    Log
-                    <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
-                        <OpenOutIcon />
-                    </svg>
-                </button>
+                {first && (
+                    <button
+                        type="button"
+                        className="button"
+                        title={`Opens the details of ${first.name}`}
+                        onClick={() => onLog(first.name)}
+                    >
+                        Log
+                        <svg className="button-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <OpenOutIcon />
+                        </svg>
+                    </button>
+                )}
             </div>
         </div>
+    );
+}
+
+/** That the branch conflicts with its base, named under it as GitHub does: text only. */
+function ConflictSaid({ base }: { base: string }) {
+    return (
+        <p className="pull-failure-said">
+            <svg className="pull-failure-mark" viewBox="0 0 16 16" aria-hidden="true">
+                {PULL_MARKS.merged}
+            </svg>
+            <span className="pull-failure-words">
+                <strong>Conflicts with its base</strong>
+                {base && <span className="pull-failure-names">{base}</span>}
+            </span>
+        </p>
     );
 }

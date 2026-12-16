@@ -1189,3 +1189,46 @@ async fn a_send_that_fails_is_said_once_counts_nothing_and_is_not_tried_again() 
     assert_eq!(not_sent(&core).len(), 1);
     assert_eq!(fixes_sent(&core, scene.written), []);
 }
+
+/// With sending by itself off, a conflict is the user's to send: the message read now asks for
+/// the base, named inside its data tag, to be merged in. With nothing failed and no conflict,
+/// there is nothing to send.
+#[tokio::test]
+async fn a_conflict_is_the_users_to_send_and_nothing_to_fix_is_refused() {
+    let (scene, core) = Scene::new().await;
+    let view = |conclusion, conflicting| {
+        let printed = printed_fixing(&scene.branch, conclusion, conflicting, T0);
+        scene.gh.says("view.json", &printed);
+    };
+    view("SUCCESS", true);
+    let message = core
+        .task_pull_failure("demo", "fix-login")
+        .await
+        .expect("a message");
+    assert!(
+        message.contains("<github_data field=\"pull.base\">main</github_data>"),
+        "{message}"
+    );
+    assert!(message.contains("(do not rebase"), "{message}");
+    assert!(!message.contains("These checks failed"), "{message}");
+
+    // Failed as well: one message, the checks with their log, then the conflict.
+    view("FAILURE", true);
+    let both = core
+        .task_pull_failure("demo", "fix-login")
+        .await
+        .expect("a message");
+    assert!(both.contains("- CI / Test: "), "{both}");
+    assert!(both.contains("expected 2, got 3"), "{both}");
+    assert!(both.contains("(do not rebase"), "{both}");
+
+    view("SUCCESS", false);
+    let refused = core
+        .task_pull_failure("demo", "fix-login")
+        .await
+        .expect_err("nothing to fix");
+    assert_eq!(
+        refused.to_string(),
+        "no check of #142 failed, and it does not conflict"
+    );
+}

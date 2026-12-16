@@ -1831,6 +1831,25 @@ describe("the mock's pull request news sent by itself", () => {
         });
     });
 
+    it("puts a conflict into the message box, with failed checks or alone", async () => {
+        const api = createMockApi();
+        // Paused at the cap, #96's conflict went unsent: its session says it last.
+        expect((await api.sessionEvents(15)).at(-1)).toMatchObject({
+            type: "pull_changed",
+            change: { kind: "conflicts" },
+        });
+        const both = await api.taskPullFailure("bonsai-lint", "issue-57");
+        expect(both).toContain("These checks failed on pull request #96");
+        expect(both).toContain('its base, <github_data field="pull.base">main</github_data>.');
+        expect(both).toMatch(/how you resolved the conflicts\. Do not push\.$/);
+        const alone = await api.taskPullFailure("storefront", "shop-142");
+        expect(alone).toContain("On pull request #415");
+        expect(alone).not.toContain("These checks failed");
+        await expect(api.taskPullFailure("bonsai-lint", "rule-docs")).rejects.toThrow(
+            "no check of #90 failed, and it does not conflict",
+        );
+    });
+
     it("says nothing and sends nothing with the setting off", async () => {
         vi.useFakeTimers();
         const api = createMockApi();

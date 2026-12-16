@@ -371,7 +371,12 @@ wrote), a branch that conflicts with its base, a merge and a close. Each is one 
 conversation of the task you wrote to last, and a notification while you look elsewhere.
 Your own reviews and comments are not news to you. Where checks failed, **Send to this
 session** puts their names and the last 150 lines of each failed job's log
-(`gh run view --log-failed`) into the message box, for you to read and send. Under what
+(`gh run view --log-failed`) into the message box, for you to read and send. Where an open pull
+request conflicts with its base, the card and the latest line that says so offer the same button:
+it asks the agent to fetch the base and merge it in (not rebase, as the branch is on GitHub
+already), resolve the conflicts and push nothing, with the base's name marked as data from
+GitHub. With both, one message holds both. `swarmed task pull <repository> <task> --message`
+prints that message. Under what
 failed, the task's panel says what each failed check reported, from its check run: its title or
 summary, else its first annotation at the failure level. That is read only once the panel shows
 the failure, shown as plain text, and never kept; it goes to an agent only when sent by itself,
@@ -414,8 +419,8 @@ line in the conversation and a notification. While it is on, the pull request in
 panel says that its news goes to the agent unasked and how often it went in the last hour, or,
 paused, why, with **Resume**. `swarmed task pull <repository> <task>` says when it paused, and
 `swarmed task pull <repository> <task> --resume` resumes it. What came while it was paused is
-not sent; **Send to this session** still sends a current failure. With it off, nothing more is
-asked of `gh`. Agents cannot change either setting, not even as a proposal.
+not sent; **Send to this session** still sends a current failure or conflict. With it off,
+nothing more is asked of `gh`. Agents cannot change either setting, not even as a proposal.
 
 What it asks, and how often:
 

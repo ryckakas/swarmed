@@ -1269,6 +1269,15 @@ export function latestFailure(items: Item[]): number | null {
 }
 
 /**
+ * The latest line that says the task's pull request conflicts with its base, by its key, or
+ * `null`. Only that one offers to put the conflict into the message box, while it still conflicts.
+ */
+export function latestConflict(items: Item[]): number | null {
+    const conflicts = (item: Item) => item.kind === "pull" && item.change.kind === "conflicts";
+    return items.findLast(conflicts)?.key ?? null;
+}
+
+/**
  * The latest line that says the task's pull request merged, by its key, or `null`. Only that
  * one offers to put the task away.
  */
