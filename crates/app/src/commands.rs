@@ -1,5 +1,6 @@
 //! The commands the UI can call. Each one forwards to `swarmed-core` and adds nothing, apart
-//! from the three that update the app itself, which forward to `update.rs`.
+//! from the three that update the app itself, which forward to `update.rs`, and `notify_try`,
+//! which shows the core's sample notice through `notify.rs`.
 //!
 //! Tauri runs a command that is not `async` on the thread that also serves the window. So one
 //! that reads much (a whole conversation, a search, the costs), asks git or the keychain, or
@@ -38,9 +39,9 @@ use swarmed_core::{
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
-use crate::inbox;
 use crate::update::{self, UpdateState, Updates};
 use crate::windows::{self, SessionWindows};
+use crate::{inbox, notify};
 
 /// The event a hook's output lines are emitted as while a task is created or removed.
 pub(crate) const HOOK_OUTPUT: &str = "hook-output";
@@ -659,6 +660,27 @@ pub(crate) fn session_move(core: CoreState<'_>, id: i64, by: i32) -> Command<()>
 #[tauri::command]
 pub(crate) fn project_pin(core: CoreState<'_>, project: String, pinned: bool) -> Command<()> {
     Ok(core.project_pin(&project, pinned)?)
+}
+
+/// Mutes a project, so that none of its notices interrupts the user, or with `muted` false
+/// lets it notify again.
+#[tauri::command]
+pub(crate) fn project_mute(core: CoreState<'_>, project: String, muted: bool) -> Command<()> {
+    Ok(core.project_mute(&project, muted)?)
+}
+
+/// The names of the sounds a notice can play on this system, for choosing from. It reads a
+/// folder, so off the main thread.
+#[tauri::command(async)]
+pub(crate) fn notify_sounds() -> Vec<String> {
+    swarmed_core::notify_sounds()
+}
+
+/// Shows a notice with `sound`, for the user to hear it: at once, whether or not they look at
+/// Swarmed, as the system shows it in front of it too. Off the main thread, as every notice.
+#[tauri::command(async)]
+pub(crate) fn notify_try(sound: String) {
+    notify::show(&Core::notice_try(&sound), Box::new(|_| {}));
 }
 
 /// Pins a task above its project's other open tasks that are not pinned, or unpins it.

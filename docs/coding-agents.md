@@ -1330,14 +1330,18 @@ line's pieces, the looks, which levels the usage notice says, whether turns end 
 whether the [menu bar's icon](configuration.md#settings) lists what waits and what runs (it only
 shows elsewhere what the window shows), the terminal's settings, removing an action, a prompt or
 the status line's script, and listing the
-[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach and
+[schedules](configuration.md#schedules) and [watches](configuration.md#watches) it can reach,
 where its repository's [issues come from](configuration.md#where-issues-come-from)
-(kind `issues`). Adding a rule, saving an environment, an action that runs a command (in the
+(kind `issues`), and how [notices notify you](configuration.md#notifications) and whether its
+repository is muted (kind `notifications`). Adding a rule, saving an environment, an action that runs a command (in the
 session's terminal, or with `background` out of sight: [Where things are](configuration.md#where-things-are)), a status
 line script, hiding tool calls, adding or removing a schedule or a watch, keeping or removing
-a repository's secret, or setting where its repository's issues come from (a Linear team, a
-Jira project or JQL filter, or GitHub again with `remove`) it can only propose: the change is
-shown in the conversation and made when you accept it. A source of issues chooses which of your
+a repository's secret, setting where its repository's issues come from (a Linear team, a
+Jira project or JQL filter, or GitHub again with `remove`), or changing how each kind of notice
+notifies you, the sound, or muting its own repository it can only propose: the change is
+shown in the conversation and made when you accept it. What notifies decides what you hear of
+agents' work, so an agent that read something hostile cannot quieten the requests it is about
+to make. A source of issues chooses which of your
 sign-ins Swarmed reads the repository's issues with, so the proposal shows the source it has and
 the one it would have; tasks already made keep the issue they record. A schedule it proposes
 goes into its own session unless it names another it can

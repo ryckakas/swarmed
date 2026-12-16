@@ -7,11 +7,18 @@
 //! falls back on the older way of showing them as the Terminal's, which newer systems may
 //! not show at all.
 //!
+//! A notice is shown as loud as the core says (`Notice::loudness`, `notices.rs`): nothing here
+//! decides it. With a sound, the system's default or one of its sounds by name, or none at all;
+//! quiet, at the system's passive level, which only adds it to the notification centre, with no
+//! sound and no lit screen. A development build's banners have no such level: a quiet one is
+//! shown there as any other, without a sound.
+//!
 //! To see banners, try them in the built app: `pnpm app:build` makes the bundle, signed ad
 //! hoc, which is enough; `pnpm app` does not. `open Swarmed.app --args notify-check` says
-//! what the system allows and sends one banner.
+//! what the system allows and sends one banner with the system's sound;
+//! `notify-check quiet` sends a quiet one, and `notify-check Glass` one with that sound.
 
-use swarmed_core::Notice;
+use swarmed_core::{Core, Loudness, Notice};
 
 /// What a click on a notification does: handed the session it was about.
 pub(crate) type OnOpen = Box<dyn FnOnce(i64) + Send>;
@@ -22,11 +29,11 @@ mod mac {
     use std::time::Duration;
 
     use block2::RcBlock;
-    use mac_usernotifications::{Notification, check_bundle};
+    use mac_usernotifications::{InterruptionLevel, Notification, check_bundle};
     use objc2::runtime::Bool;
     use objc2_foundation::NSError;
     use objc2_user_notifications::{UNAuthorizationOptions, UNUserNotificationCenter};
-    use swarmed_core::Notice;
+    use swarmed_core::{Loudness, Notice, Tone};
 
     use super::OnOpen;
 
@@ -87,16 +94,26 @@ mod mac {
             .requestAuthorizationWithOptions_completionHandler(wanted, &heard);
     }
 
-    /// Shows `notice` as Swarmed's own and waits to hear whether it was clicked.
-    async fn show_as_swarmed(notice: Notice, on_open: OnOpen) {
+    /// `notice` as a notification of Swarmed's own, as loud as it says.
+    pub(super) fn notification_of(notice: &Notice) -> Notification {
         let notification = Notification::new()
             .title(&notice.title)
             .message(&notice.body)
-            .default_sound()
             // The notices of one session are kept together in the notification centre.
             .thread_id(format!("session-{}", notice.session_id))
             .timeout(KEPT);
-        let sent = notification.send().await;
+        match &notice.loudness {
+            Loudness::Quiet => notification.interruption_level(InterruptionLevel::Passive),
+            Loudness::Sound(Tone::SystemDefault) => notification.default_sound(),
+            Loudness::Sound(Tone::Named(name)) => notification.sound(name.as_str()),
+            // Given no sound, it plays none.
+            Loudness::Sound(Tone::Silent) => notification,
+        }
+    }
+
+    /// Shows `notice` as Swarmed's own and waits to hear whether it was clicked.
+    async fn show_as_swarmed(notice: Notice, on_open: OnOpen) {
+        let sent = notification_of(&notice).send().await;
         super::trace(&format!("{}: sent={}", notice.title, sent.is_ok()));
         let Ok(shown) = sent else {
             return;
@@ -110,7 +127,8 @@ mod mac {
         }
     }
 
-    /// Shows `notice` as the Terminal's, since this build is nobody the system knows.
+    /// Shows `notice` as the Terminal's, since this build is nobody the system knows. That way
+    /// has no quiet level: a quiet notice is shown as any other, without a sound.
     fn show_as_terminal(notice: &Notice) {
         use mac_notification_sys::{Notification, set_application};
 
@@ -118,6 +136,11 @@ mod mac {
         set_application(DEVELOPMENT_SENDER).ok();
         let mut notification = Notification::new();
         let notification = notification.title(&notice.title).message(&notice.body);
+        let notification = match &notice.loudness {
+            Loudness::Sound(Tone::SystemDefault) => notification.default_sound(),
+            Loudness::Sound(Tone::Named(name)) => notification.sound(name),
+            Loudness::Sound(Tone::Silent) | Loudness::Quiet => notification,
+        };
         notification.asynchronous(true).send().ok();
     }
 
@@ -167,6 +190,10 @@ pub(crate) fn ask_permission() {}
 /// the app itself shows the same.
 #[cfg(target_os = "macos")]
 pub(crate) fn show(notice: &Notice, on_open: OnOpen) {
+    // The tests call the commands that show one, and show nothing on the Mac they run on.
+    if cfg!(test) {
+        return;
+    }
     mac::show(notice, on_open);
 }
 
@@ -174,10 +201,25 @@ pub(crate) fn show(notice: &Notice, on_open: OnOpen) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn show(_notice: &Notice, _on_open: OnOpen) {}
 
-/// What a check of the notifications found, in words for a terminal.
+/// The word after `notify-check` that has it send a quiet notice.
+const QUIET_WORD: &str = "quiet";
+
+/// The notice `notify-check` sends, as the word after it asks: `quiet` a quiet one, a sound's
+/// name (or `none`) one with that sound, and none one with the system's sound.
+pub(crate) fn sample(word: Option<&str>) -> Notice {
+    match word {
+        Some(word) if word.eq_ignore_ascii_case(QUIET_WORD) => Notice {
+            loudness: Loudness::Quiet,
+            ..Core::notice_try("")
+        },
+        word => Core::notice_try(word.unwrap_or_default()),
+    }
+}
+
+/// What a check of the notifications found, having sent `notice`, in words for a terminal.
 #[cfg(target_os = "macos")]
-pub(crate) async fn check() -> String {
-    use mac_usernotifications::{Notification, get_notification_settings, request_auth};
+pub(crate) async fn check(notice: &Notice) -> String {
+    use mac_usernotifications::{get_notification_settings, request_auth};
 
     if !mac::has_identity() {
         return "not a bundle: run the built Swarmed.app, not a development build".to_string();
@@ -185,22 +227,36 @@ pub(crate) async fn check() -> String {
     mac::ask_permission();
     let allowed = request_auth().await;
     let settings = get_notification_settings().await;
-    let sent = Notification::new()
-        .title("Swarmed can notify you")
-        .message("This is what a session that needs you looks like.")
-        .default_sound()
-        .send()
-        .await;
+    let sent = mac::notification_of(notice).send().await;
     format!(
-        "allowed: {allowed:?}\nsettings: {settings:?}\nsent: {:?}",
+        "allowed: {allowed:?}\nsettings: {settings:?}\nloudness: {:?}\nsent: {:?}",
+        notice.loudness,
         sent.map(|shown| shown.notification_id().to_string())
     )
 }
 
 /// Says that there is nothing to check here. A future, as on macOS, though nothing is waited for.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn check() -> std::future::Ready<String> {
+pub(crate) fn check(_notice: &Notice) -> std::future::Ready<String> {
     std::future::ready("notifications are only shown on macOS".to_string())
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use swarmed_core::{Loudness, Tone};
+
+    use super::sample;
+
+    #[test]
+    fn a_check_sends_the_system_s_sound_unless_its_word_asks_for_quiet_or_another() {
+        assert_eq!(sample(None).loudness, Loudness::Sound(Tone::SystemDefault));
+        assert_eq!(sample(Some("quiet")).loudness, Loudness::Quiet);
+        assert_eq!(sample(Some("Quiet")).loudness, Loudness::Quiet);
+        assert_eq!(sample(Some("none")).loudness, Loudness::Sound(Tone::Silent));
+        // A sound this system does not have plays its own.
+        let unheard = sample(Some("swarmed-no-such-sound")).loudness;
+        assert_eq!(unheard, Loudness::Sound(Tone::SystemDefault));
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

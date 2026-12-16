@@ -1129,7 +1129,9 @@ rules or a layout as JSON, once it is kept.
 | `guide_agent` | `claude` | the agent that writes guides to pull requests, by its id; see [A guide to a pull request](#a-guide-to-a-pull-request). Shown under Agents as Pull request guides. Agents cannot change it |
 | `guide_model` | `sonnet` | the model guides are written on, by the name `guide_agent` offers it under; empty for that agent's default model. Shown beside `guide_agent`. Agents cannot change it |
 | `branch_prefix` | empty | what a new task's branch starts with, before `/` and the task's name; empty is your login. See [A task's branch](#a-tasks-branch) |
-| `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), and when a task put away was removed by itself (see [Finished tasks](#finished-tasks)) |
+| `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), when a task put away was removed by itself (see [Finished tasks](#finished-tasks)), and when a schedule or a watch paused itself; `false` sends none, whatever `[notify]` says. See [Notifications](#notifications). Shown under Sessions as Send notifications. Agents can only propose a change |
+| `notify` | none | how each kind of notice tells you, as a `[notify]` table by kind, such as `finished = "quiet"`: `sound`, `quiet` or `off`; a kind left out is `sound`. The kinds are in [Notifications](#notifications). Shown under Sessions, one row per kind. Agents can only propose a change |
+| `notify_sound` | `default` | the sound every notice told with a sound plays: `default`, the system's; `none`; or one of macOS's by name, such as `Glass` or `Submarine` (those in `/System/Library/Sounds`, which `swarmed notify --sounds` lists). One this Mac does not have plays the system's. Shown under Sessions as Notification sound, with Try. Agents can only propose a change |
 | `updates` | `automatic` | how Swarmed updates itself: `automatic` looks at launch and every few hours, downloads a new version and installs it when you quit; `when_asked` fetches nothing until About opens and installs only when you ask |
 | `html_views` | `true` | agents may answer with HTML views |
 | `voice_input` | `true` | whether the message boxes offer voice input: a microphone button, and ⌘⇧M held to talk; see [Voice input](#voice-input). Shown as Voice input. Agents cannot change it |
@@ -1159,6 +1161,44 @@ Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept
 not in `settings.toml`.
 
 A key Swarmed does not know stays in `settings.toml` when the settings are saved, so an older Swarmed beside a newer one does not erase that one's choices. What else happens to what it cannot understand is in [What Swarmed cannot understand](#what-swarmed-cannot-understand).
+
+### Notifications
+
+While you look elsewhere than Swarmed's window, the system tells you of what happened: none shows
+while the window is in front. Each kind of notice is told as you choose in Settings → Sessions, or
+with `swarmed notify`, kept under `[notify]` in `settings.toml`:
+
+| Kind | When |
+| --- | --- |
+| `needs_you` | a session asks for a permission, a question or a plan to approve, or a helper waits in its terminal |
+| `finished` | a session's turn ended; not while it is snoozed, or while it works for another session |
+| `failed` | a session's agent stopped with an error |
+| `worktree_moved` | a session moved its task's worktree to another branch |
+| `checks_failed`, `checks_passed` | the checks of a task's pull request failed, or all passed |
+| `review` | someone approved, reviewed, asked for changes on or commented on a task's pull request |
+| `conflicts` | a task's pull request no longer merges cleanly into its base |
+| `merged_or_closed` | a task's pull request was merged or closed |
+| `removed` | a task put away was removed by itself (see [Finished tasks](#finished-tasks)) |
+| `paused` | a schedule or a watch paused itself, or a pull request's news stopped going to its agent |
+
+- **Sound** shows a banner that plays `notify_sound`, one sound for every kind: the system's
+  default, none, or one of macOS's. Settings' Try sends one notice with the sound chosen at once.
+- **Quiet** puts the notice in the notification centre with no sound and no lit screen: the
+  system's passive level.
+- **Off** sends none of that kind.
+
+`notifications = false` sends none at all, whatever the kinds say, as an older Swarmed on the same
+data reads it. A kind an older Swarmed does not know in `[notify]` is kept, named as a problem and
+written back.
+
+**Muting a repository** silences all of its notices, Needs you included: its sessions, its pull
+requests, its tasks removed by themselves and its paused schedules and watches. Mute one with the
+bell on its row in the sidebar, or `swarmed project mute REPO`; Settings lists the muted ones,
+each with Unmute. A mute is about what interrupts you, not about what waits: the repository's
+sessions still count on the Dock and in the inbox, and are marked unread as ever. The chats have
+no repository and cannot be muted. Below a repository, snoozing a session quietens it until a time.
+The mute is kept in `swarmed.db`, so an older Swarmed on the same data notifies of the repository
+as before.
 
 ### Repository secrets
 

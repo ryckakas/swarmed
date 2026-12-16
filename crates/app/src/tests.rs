@@ -654,6 +654,32 @@ fn the_ui_can_pin_projects_tasks_and_sessions() {
 }
 
 #[test]
+fn the_ui_can_mute_a_repository_and_try_how_a_notice_sounds() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let muted = || app.ok("overview", json!({}))[0]["muted"].clone();
+    assert_eq!(muted(), json!(false));
+    app.ok("project_mute", json!({ "project": "demo", "muted": true }));
+    assert_eq!(muted(), json!(true));
+    app.ok("project_mute", json!({ "project": "demo", "muted": false }));
+    assert_eq!(muted(), json!(false));
+    app.invoke(
+        "project_mute",
+        json!({ "project": "nowhere", "muted": true }),
+    )
+    .expect_err("no such project");
+
+    // The sounds of this system, if it has any: none off macOS.
+    let sounds = app.ok("notify_sounds", json!({}));
+    assert!(sounds.is_array(), "{sounds}");
+    // Shown by the system, on macOS alone and never under test.
+    assert_eq!(
+        app.ok("notify_try", json!({ "sound": "Glass" })),
+        json!(null)
+    );
+}
+
+#[test]
 fn the_ui_can_highlight_tasks_and_sessions_where_they_are() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
@@ -1814,6 +1840,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     });
     expected["menu_bar_icon"] = json!(false);
     expected["switch_account_after_limit"] = json!(false);
+    expected["notify_sound"] = json!("default");
     assert_eq!(app.ok("settings", json!({})), expected);
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
@@ -1869,6 +1896,33 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
         app.invoke("task_open_url", target),
         Err(json!("project `demo` has no `open_url` in its config"))
     );
+}
+
+#[test]
+fn the_ui_sets_how_loudly_each_kind_of_notice_tells_and_the_sound_they_play() {
+    let app = app();
+    let mut settings = app.ok("settings", json!({}));
+    // None chosen yet, and none is left out.
+    assert_eq!(settings.get("notify"), None);
+    assert_eq!(settings["notify_sound"], "default");
+    let chosen = json!({ "finished": "quiet", "checks_passed": "off", "needs_you": "sound" });
+    settings["notify"] = chosen.clone();
+    settings["notify_sound"] = json!("Glass");
+    app.ok("set_settings", json!({ "settings": settings.clone() }));
+    let read = app.ok("settings", json!({}));
+    assert_eq!(
+        (&read["notify"], &read["notify_sound"]),
+        (&chosen, &json!("Glass"))
+    );
+    // A blank sound is the system's.
+    settings["notify_sound"] = json!(" ");
+    app.ok("set_settings", json!({ "settings": settings.clone() }));
+    assert_eq!(app.ok("settings", json!({}))["notify_sound"], "default");
+    // A level there is not is refused, and nothing changes.
+    settings["notify"] = json!({ "finished": "loud" });
+    let refused = app.invoke("set_settings", json!({ "settings": settings }));
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(app.ok("settings", json!({}))["notify"], chosen);
 }
 
 #[test]
