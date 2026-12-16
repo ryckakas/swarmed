@@ -315,6 +315,11 @@ export interface Api {
      * with `pinned` false unpins it, put first among the others.
      */
     projectPin(project: string, pinned: boolean): Promise<void>;
+    /**
+     * Mutes a repository's notices, or with `muted` false lets them notify again. Its sessions
+     * still count on the Dock and in the inbox.
+     */
+    projectMute(project: string, muted: boolean): Promise<void>;
     /** Pins a task above its project's other open tasks that are not pinned, or unpins it. */
     taskPin(project: string, task: string, pinned: boolean): Promise<void>;
     /** Pins a session above its siblings that are not pinned, or unpins it. */
@@ -697,6 +702,13 @@ export interface Api {
      * login's when it is empty. Rejected with git's reason when git would not take it.
      */
     branchExample(prefix: string): Promise<string>;
+    /** The names of the sounds a notice can play on this Mac, sorted; none elsewhere. */
+    notifySounds(): Promise<string[]>;
+    /**
+     * Sends one notice now with `sound` (`default`, `none` or a sound's name), so it can be
+     * heard before it is chosen.
+     */
+    notifyTry(sound: string): Promise<void>;
     /** The installed app's version, such as `0.1.0`: the app crate's, which is the workspace's. */
     version(): Promise<string>;
     /** Where updating Swarmed stands. */

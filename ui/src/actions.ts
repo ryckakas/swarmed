@@ -152,6 +152,20 @@ export async function pinRow(target: PinTarget, pinned: boolean) {
 }
 
 /**
+ * Mutes a repository's notices, or with `muted` false lets them notify again, then reads the tree
+ * again, which says whether it is muted. Its sessions still count on the Dock and in the inbox.
+ */
+export async function muteRow(project: string, muted: boolean) {
+    const { refresh, report } = useStore.getState();
+    try {
+        await api.projectMute(project, muted);
+        await refresh(api);
+    } catch (error) {
+        report(error);
+    }
+}
+
+/**
  * Has session `id` work for session `parent`, or with `null` for nobody: the sidebar lists it
  * under that one, and both agents hear of it with their next message.
  */

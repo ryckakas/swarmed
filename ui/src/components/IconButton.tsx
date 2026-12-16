@@ -61,6 +61,26 @@ export function MutedIcon() {
     return <path d="M2.5 6h2.5l3-3v10l-3-3H2.5zM10.5 6l4 4M14.5 6l-4 4" />;
 }
 
+/** A bell, with its clapper under it: notices notify. */
+export function BellIcon() {
+    return (
+        <>
+            <path d="M8 2.25v1M4.75 10V7.25a3.25 3.25 0 0 1 6.5 0V10l1.25 1.5h-9z" />
+            <path d="M6.75 13.25a1.25 1.25 0 0 0 2.5 0" />
+        </>
+    );
+}
+
+/** The bell crossed out: notices are muted. */
+export function BellOffIcon() {
+    return (
+        <>
+            <BellIcon />
+            <path d="M2.5 2.5l11 11" />
+        </>
+    );
+}
+
 /** A window with its right-hand panel marked. */
 export function PanelIcon() {
     return (

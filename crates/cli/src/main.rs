@@ -11,6 +11,7 @@ mod issue;
 mod layout;
 mod limits;
 mod merge;
+mod notify;
 mod pr;
 mod prompt;
 mod pull;
@@ -181,6 +182,9 @@ enum Command {
     /// Print what happens in every session as it happens, whichever Swarmed does it: the app,
     /// another command or this one. Ctrl-C ends it.
     Events,
+    /// Show how each kind of notice tells you (with a sound, quietly or not at all), the sound
+    /// they play and the muted repositories, or set a kind's level or the sound.
+    Notify(notify::NotifyArgs),
     /// Print what waits for you (needs you, failed, unread) and what runs, across every
     /// repository and the chats, as the menu bar's icon lists them: each session's id, title,
     /// repository and task, and how long it has waited.
@@ -353,6 +357,11 @@ enum ProjectCommand {
     Pin { project: String },
     /// Unpin a project: it goes first among the others that are not pinned.
     Unpin { project: String },
+    /// Mute a repository: none of its notices interrupts you. Its sessions still count on the
+    /// Dock and in the inbox.
+    Mute { project: String },
+    /// Unmute a repository: its notices tell you again, as `swarmed notify` says.
+    Unmute { project: String },
 }
 
 /// What `swarmed task new` is given.
@@ -720,6 +729,7 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Find { words } => find(core, &words.join(" ")),
         Command::Events => events::run(core).await,
         Command::Inbox => inbox::run(core),
+        Command::Notify(args) => notify::run(core, args),
     }
 }
 
@@ -1421,6 +1431,14 @@ async fn project(core: &Core, command: ProjectCommand) -> Result<()> {
             core.project_pin(&project, false)?;
             projects_in_order(core)?;
         }
+        ProjectCommand::Mute { project } => {
+            core.project_mute(&project, true)?;
+            say(&format!("{project}\tmuted"));
+        }
+        ProjectCommand::Unmute { project } => {
+            core.project_mute(&project, false)?;
+            say(&format!("{project}\tnotifies"));
+        }
         ProjectCommand::Config { project } => {
             let project = core.project(&project)?;
             say(&core
@@ -1765,4 +1783,34 @@ fn task_row(task: &Task) -> String {
         task.branch,
         task.worktree_path.display()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `swarmed` with `words` after it, as read, or `None` if it is refused.
+    fn parsed(words: &[&str]) -> Option<Command> {
+        let words = ["swarmed"].iter().chain(words);
+        Cli::try_parse_from(words).ok().map(|cli| cli.command)
+    }
+
+    #[test]
+    fn a_repository_is_muted_and_unmuted_by_its_name() {
+        let project = |words: &[&str]| match parsed(words) {
+            Some(Command::Project(command)) => command,
+            other => panic!("not a project command: {other:?}"),
+        };
+        assert!(matches!(
+            project(&["project", "mute", "demo"]),
+            ProjectCommand::Mute { project } if project == "demo"
+        ));
+        assert!(matches!(
+            project(&["project", "unmute", "demo"]),
+            ProjectCommand::Unmute { project } if project == "demo"
+        ));
+        assert!(parsed(&["project", "mute"]).is_none());
+        assert!(parsed(&["project", "mute", "demo", "more"]).is_none());
+        assert!(matches!(parsed(&["notify"]), Some(Command::Notify(_))));
+    }
 }

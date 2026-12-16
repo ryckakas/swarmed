@@ -154,7 +154,12 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   With nothing typed it lists the sessions you opened last; its last row searches what was said
   for the words typed. `swarmed find` goes by the same names from the command line.
 - **Search, notifications and an inbox.** Search what was said in any session; unread answers are
-  marked, and notifications and a count on the Dock icon say when a session needs you. ⌘I lists
+  marked, and notifications and a count on the Dock icon say when a session needs you. Each kind
+  of notice (needs you, finished, failed, a pull request's checks, reviews, conflicts and more)
+  plays the one sound you chose, lands quietly in the notification centre, or stays off, and the
+  bell on a repository's row mutes all of its notices while the Dock and the inbox still count
+  its sessions; see [Notifications](configuration.md#notifications). `swarmed notify` and
+  `swarmed project mute` do the same from the command line. ⌘I lists
   everything that waits, says what each asks and for how long, allows a plain tool request
   from the list (⌘↩), and has a session whose agent stopped with an error go on. See
   [When an agent stops with an error](coding-agents.md#when-an-agent-stops-with-an-error).

@@ -71,6 +71,7 @@ mod mcp_pool;
 mod memories;
 mod mentions;
 mod merging;
+mod muting;
 mod naming;
 mod notes;
 mod notices;
@@ -205,7 +206,7 @@ pub use memories::{Memories, Memory};
 pub use mentions::{MENTIONED_SESSIONS, MENTIONED_SESSIONS_SAID, Mention, with_mentions};
 pub use merging::{MergeMethod, MergeOutcome, MergeReport, MergeRules, MergeWhen};
 pub use naming::TaskNaming;
-pub use notices::Notice;
+pub use notices::{Loudness, Notice, NoticeKind, Tone, notify_sounds};
 pub use open::open_link;
 pub use outside::{Changes, Goes, Older, OutsideSession, OutsideSessions};
 pub use overview::{ProjectOverview, TaskOverview};
@@ -240,8 +241,8 @@ pub use sessions::{
     EVENT_BUFFER, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
 };
 pub use settings::{
-    BrowserDisplay, Layout, LimitWarnings, MathShown, Palette, RoleDefault, Settings, Style, Theme,
-    ToolCalls, UpdateMode,
+    BrowserDisplay, Layout, LimitWarnings, MathShown, NotifyLevel, Palette, RoleDefault, Settings,
+    Style, Theme, ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
 pub use side::{SideAnswer, SideTurn};

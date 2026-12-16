@@ -51,7 +51,8 @@ const BROWSER_EVENT: &str = "browser-event";
 const MAIN_WINDOW: &str = "main";
 /// The event that tells the UI which session a clicked notification was about.
 const NOTICE_OPENED: &str = "notice-opened";
-/// The argument that has the app check its notifications and say what it found, with no window.
+/// The argument that has the app check its notifications and say what it found, with no window:
+/// `notify-check quiet` sends a quiet notice, `notify-check Glass` one with that sound.
 const NOTIFY_CHECK_ARG: &str = "notify-check";
 /// The scheme frames load an agent's HTML from, `swarmed-view://localhost/<id>`, and an MCP
 /// server's app, `swarmed-view://app-<id>/`.
@@ -273,7 +274,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::openrouter_models,
         commands::overview, commands::project_add, commands::project_remove,
         commands::project_move, commands::task_move, commands::session_move,
-        commands::cloud_task_move, commands::project_pin, commands::task_pin, commands::session_pin,
+        commands::cloud_task_move, commands::project_pin, commands::task_pin, commands::session_pin, commands::project_mute, commands::notify_sounds, commands::notify_try,
         commands::task_highlight, commands::session_highlight, commands::session_snooze,
         commands::branch_choices, commands::task_name_for, commands::task_new,
         commands::task_start, commands::task_setup, commands::task_setup_stop,
@@ -371,8 +372,10 @@ fn served_without_window() -> bool {
             let served = serve_tools(std::io::stdin().lock(), std::io::stdout().lock());
             served.unwrap_or_else(|e| panic!("the tool server stopped: {e}"));
         }
+        // The word after it, if any, says how loud the notice it sends is.
         Some(NOTIFY_CHECK_ARG) => {
-            let found = tauri::async_runtime::block_on(notify::check());
+            let sample = notify::sample(std::env::args().nth(2).as_deref());
+            let found = tauri::async_runtime::block_on(notify::check(&sample));
             writeln!(std::io::stdout(), "{found}").unwrap_or_default();
         }
         _ => return false,

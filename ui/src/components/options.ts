@@ -5,6 +5,8 @@ import type {
     Effort,
     LimitWarnings,
     MathShown,
+    NoticeKind,
+    NotifyLevel,
     RoleInfo,
     SlashCommand,
     Supervision,
@@ -268,6 +270,59 @@ export const LIMIT_WARNINGS: [LimitWarnings, string][] = [
     ["frequent", "Frequent"],
     ["rare", "Rare"],
     ["none", "None"],
+];
+
+/**
+ * The kinds of notice, in the order Settings lists them: each by the core's key, its name, and
+ * what it covers.
+ */
+export const NOTICE_KINDS: [kind: NoticeKind, label: string, hint: string][] = [
+    [
+        "needs_you",
+        "Needs you",
+        "A permission request, a question or a plan to approve, or a helper waiting in its terminal.",
+    ],
+    [
+        "finished",
+        "Finished",
+        "A session's turn ended. Not while it is snoozed or reports to another session.",
+    ],
+    ["failed", "Stopped with an error", "A session's agent exited with an error."],
+    [
+        "worktree_moved",
+        "Moved its worktree",
+        "A session moved its task's worktree to another branch in the middle of a turn.",
+    ],
+    ["checks_failed", "Checks failed", "A check of a task's pull request failed."],
+    ["checks_passed", "Checks passed", "Every check of a task's pull request passed."],
+    [
+        "review",
+        "Reviews and comments",
+        "Someone approved, reviewed, asked for changes on or commented on a task's pull request.",
+    ],
+    [
+        "conflicts",
+        "Conflicts with its base",
+        "A task's pull request no longer merges cleanly into its base.",
+    ],
+    ["merged_or_closed", "Merged or closed", "A task's pull request was merged or closed."],
+    [
+        "removed",
+        "Task removed by itself",
+        "A task put away was removed by the rule under Finished tasks.",
+    ],
+    [
+        "paused",
+        "Paused by itself",
+        "A schedule or a watch paused itself, or a pull request's news stopped going to its agent.",
+    ],
+];
+
+/** How loudly a kind of notice can notify. */
+export const NOTIFY_LEVELS: [NotifyLevel, string][] = [
+    ["sound", "Sound"],
+    ["quiet", "Quiet"],
+    ["off", "Off"],
 ];
 
 /** Text sizes offered, in percent of the normal size. */

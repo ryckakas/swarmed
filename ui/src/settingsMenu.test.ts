@@ -143,6 +143,22 @@ describe("findSettings", () => {
         expect(pulls.map((entry) => entry.label)).toContain("Send failures and reviews");
     });
 
+    it("finds each kind of notice, the sound and the muted repositories under Sessions", () => {
+        const [finished] = findSettings(entries, "checks passed", colony);
+        expect(finished).toMatchObject({ tab: "sessions", label: "Checks passed" });
+        const [sound] = findSettings(entries, "sound", colony);
+        expect(sound).toMatchObject({ tab: "sessions", label: "Notification sound" });
+        const [muted] = findSettings(entries, "mute", colony);
+        expect(muted).toMatchObject({
+            tab: "sessions",
+            label: `Muted ${colony.terms.repositories}`,
+        });
+        const notices = findSettings(entries, "notification", colony);
+        expect(notices.map((entry) => entry.label)).toEqual(
+            expect.arrayContaining(["Needs you", "Paused by itself", "Send notifications"]),
+        );
+    });
+
     it("says which part of Storage and activity a setting is in", () => {
         const [found] = findSettings(entries, "continue after", colony);
         expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });

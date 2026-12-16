@@ -544,6 +544,7 @@ mod tests {
             repo_path: PathBuf::new(),
             chats,
             pinned: false,
+            muted: false,
         }
     }
 

@@ -24,6 +24,16 @@ notice adds its line under Unreleased.
   resolve the conflicts and push nothing. With failed checks too, the one button puts both in one
   message. This works with sending news by itself off or paused, and nothing reaches the agent
   until you send it. `swarmed task pull <repository> <task> --message` prints the same message.
+- **Choose how each kind of notice notifies you, the sound, and mute a repository.** Settings →
+  Sessions lists each kind of notice (needs you, finished, stopped with an error, moved its
+  worktree, checks failed or passed, reviews and comments, conflicts, merged or closed, a task
+  removed by itself, paused by itself) with Sound, Quiet or Off: Quiet puts it in the
+  notification centre with no sound and no lit screen. One sound plays for every notice with a
+  sound, the system's, none or one of macOS's such as Glass, and Try lets you hear it. The bell on
+  a repository's row in the sidebar mutes all of its notices, needs you included, while the Dock
+  and the inbox still count its sessions. Nothing changes until you choose, and an agent can only
+  propose these changes. `swarmed notify` lists and sets each kind and the sound, and `swarmed
+  project mute` and `unmute` do the rest.
 
 ### Fixed
 

@@ -9,6 +9,7 @@ use crate::agent::{Effort, Supervision};
 use crate::browser::MAX_IDLE_MINUTES;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
+use crate::notices::NoticeKind;
 use crate::peers::{MAX_SPAWNED, WORKER_LIMITS};
 use crate::pull_fixes::{FIX_LIMITS, FIXES_PER_HOUR};
 use crate::put_away::MAX_DAYS;
@@ -86,8 +87,23 @@ pub struct Settings {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub role_defaults: BTreeMap<String, RoleDefault>,
     /// Whether the system shows a notification when a session needs the user, finishes or
-    /// fails while they look elsewhere.
+    /// fails while they look elsewhere. Off, none is shown, whatever `notify` says, as an older
+    /// Swarmed on the same data reads it.
     pub notifications: bool,
+    /// How each kind of notice tells the user, by the kind's key (`NoticeKind::key`): with a
+    /// sound, quietly or not at all. A kind left out is told with a sound, so nothing changes
+    /// until the user chooses.
+    ///
+    /// Read entry by entry: one that cannot be read costs only itself and is written back as it
+    /// was, and one for a kind this version does not know is kept, and not applied. A level is
+    /// kept as chosen, `sound` included, so that a value this version cannot read is never
+    /// taken for one the user cleared. Left out of what is written while there are none.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub notify: BTreeMap<String, NotifyLevel>,
+    /// The sound of a notice told with a sound: `default` (or blank) for the system's default,
+    /// `none` for no sound, or a sound's name, such as `Glass` (`notify_sounds`). One that is
+    /// not on this Mac plays the default.
+    pub notify_sound: String,
     /// Whether the message boxes offer voice input: a microphone button and a key held to talk,
     /// which put what the user says into the box as text (`dictation.rs`). Recognised on the
     /// Mac only. Not reachable through `configure`: no agent turns the microphone on.
@@ -303,6 +319,21 @@ pub enum LimitWarnings {
     None,
 }
 
+/// How one kind of notice tells the user (`notices.rs`). Whatever it is, `notifications` off
+/// tells none, and a muted repository's notices are not told (`muting.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotifyLevel {
+    /// A notification with the chosen sound (`Settings::notify_sound`).
+    #[default]
+    Sound,
+    /// A notification in the notification centre, with no sound and no lit screen: the
+    /// system's passive level.
+    Quiet,
+    /// None.
+    Off,
+}
+
 /// Where a task's browser is shown. Either way it is the same Chrome, on the task's profile,
 /// and agents' browser tools act in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -358,6 +389,15 @@ const NAMING_MODELS: &str = "naming_models";
 /// The key the side question models are kept under, a table of their own.
 const SIDE_MODELS: &str = "side_models";
 
+/// The key each kind of notice's level is kept under, a table of its own.
+const NOTIFY: &str = "notify";
+
+/// The sound `notify_sound` names when the user chose none in particular: the system's.
+pub(crate) const DEFAULT_SOUND: &str = "default";
+
+/// The sound `notify_sound` names for no sound at all.
+pub(crate) const NO_SOUND: &str = "none";
+
 /// The smallest and largest text the app can be set to, in percent.
 const TEXT_SCALE_RANGE: (u16, u16) = (80, 150);
 
@@ -382,6 +422,8 @@ impl Default for Settings {
             max_workers: MAX_SPAWNED,
             role_defaults: BTreeMap::new(),
             notifications: true,
+            notify: BTreeMap::new(),
+            notify_sound: DEFAULT_SOUND.to_string(),
             voice_input: true,
             voice_language: String::new(),
             html_views: true,
@@ -449,11 +491,12 @@ impl Settings {
     /// The settings a table read from the file holds, key by key, with what could not be
     /// understood ([`Settings::read`]).
     fn from_table(mut table: toml::Table) -> (Self, Problems) {
-        // Entry by entry: one role's, or one agent's, that cannot be read must not cost the
-        // others.
+        // Entry by entry: one role's, one agent's or one kind of notice's that cannot be read
+        // must not cost the others.
         let roles = table.remove(ROLE_DEFAULTS);
         let naming = table.remove(NAMING_MODELS);
         let side = table.remove(SIDE_MODELS);
+        let notify = table.remove(NOTIFY);
         let (mut settings, mut problems) = lenient::fields::<Self>(table);
         problems.extend(settings.workers_at_default_if_out_of_range());
         problems.extend(settings.fixes_at_default_if_out_of_range());
@@ -472,7 +515,18 @@ impl Settings {
             settings.side_models = read;
             problems.extend(said);
         }
+        if let Some(notify) = notify {
+            let (read, said) = notify_read(notify);
+            settings.notify = read;
+            problems.extend(said);
+        }
         (settings.within_limits(), problems)
+    }
+
+    /// How notices of `kind` tell the user: as chosen, or with a sound if nothing is.
+    #[must_use]
+    pub fn notify_level(&self, kind: NoticeKind) -> NotifyLevel {
+        self.notify.get(kind.key()).copied().unwrap_or_default()
     }
 
     /// Puts `max_workers` back at its default if it is out of range, and says so. Not brought
@@ -529,6 +583,11 @@ impl Settings {
         self.guide_model = self.guide_model.trim().to_string();
         models_chosen_only(&mut self.naming_models);
         models_chosen_only(&mut self.side_models);
+        // A blank sound is the system's own.
+        self.notify_sound = match self.notify_sound.trim() {
+            "" => DEFAULT_SOUND.to_string(),
+            sound => sound.to_string(),
+        };
         self
     }
 
@@ -546,9 +605,9 @@ impl Settings {
 
     /// Writes the settings. Keys this version does not know, which a newer Swarmed may have
     /// written, are written back as they were, so this one does not erase that one's choices,
-    /// and so are those inside a role's default ([`roles_written`]). A file that is not TOML is
-    /// kept beside it first: what the user wrote there is not lost to the defaults that stood in
-    /// for it.
+    /// and so are those inside a role's default ([`roles_written`]) and the levels of notices
+    /// it could not read ([`notify_written`]). A file that is not TOML is kept beside it first:
+    /// what the user wrote there is not lost to the defaults that stood in for it.
     ///
     /// Refused, with nothing written, for rules longer than [`MAX_RULES_BYTES`], for a
     /// `max_workers` out of [`WORKER_LIMITS`] and for a `fix_pull_requests_per_hour` out of
@@ -569,10 +628,11 @@ impl Settings {
         let roles = std::mem::take(&mut settings.role_defaults);
         let naming = std::mem::take(&mut settings.naming_models);
         let side = std::mem::take(&mut settings.side_models);
+        let notify = std::mem::take(&mut settings.notify);
         let mut text = toml::to_string(&settings).map_err(|e| invalid(path, &e))?;
         // Every plain value before the first table, which would take in whatever follows it:
-        // the settings' own, then the unknown ones, then the naming and side question models'
-        // and the role defaults' tables, then the unknown tables.
+        // the settings' own, then the unknown ones, then the naming and side question models',
+        // the role defaults' and the notices' tables, then the unknown tables.
         let kept = kept(path)?;
         let (tables, values): (toml::Table, toml::Table) = kept
             .unknown
@@ -585,9 +645,11 @@ impl Settings {
             parts.push(toml::Table::from_iter([(key.to_string(), models)]));
         }
         let roles = roles_written(&roles, kept.roles).map_err(|e| invalid(path, &e))?;
-        if !roles.is_empty() {
-            let roles = toml::Value::Table(roles);
-            parts.push(toml::Table::from_iter([(ROLE_DEFAULTS.to_string(), roles)]));
+        let notify = notify_written(&notify, kept.notify).map_err(|e| invalid(path, &e))?;
+        let written = [(ROLE_DEFAULTS, roles), (NOTIFY, notify)];
+        for (key, table) in written.into_iter().filter(|(_, table)| !table.is_empty()) {
+            let table = toml::Value::Table(table);
+            parts.push(toml::Table::from_iter([(key.to_string(), table)]));
         }
         parts.push(tables);
         for part in parts.iter().filter(|part| !part.is_empty()) {
@@ -669,6 +731,45 @@ fn models_read(value: toml::Value, key: &str) -> (BTreeMap<String, String>, Prob
     lenient::entries_at::<String>(table, key)
 }
 
+/// Each kind of notice's level in `value`, entry by entry, with what could not be understood,
+/// said for the user: a level that cannot be read is left out, and that kind is told with a
+/// sound, and one for a kind this version does not know is kept, and not applied.
+fn notify_read(value: toml::Value) -> (BTreeMap<String, NotifyLevel>, Problems) {
+    let toml::Value::Table(table) = value else {
+        let said =
+            format!("`{NOTIFY}` is not a table of kinds of notice, so it is at its default.");
+        return (BTreeMap::new(), vec![said]);
+    };
+    let (read, mut problems) = lenient::entries_at::<NotifyLevel>(table, NOTIFY);
+    let unknown = read.keys().filter(|kind| NoticeKind::find(kind).is_none());
+    problems.extend(unknown.map(|kind| {
+        format!(
+            "`{NOTIFY}.{kind}` is for a kind of notice this version of Swarmed does not know, \
+             perhaps one a newer version has: it is kept, and not applied."
+        )
+    }));
+    (read, problems)
+}
+
+/// The levels of notices to write, from those `chosen` and the entries the file has
+/// (`written`): a kind chosen now is written as chosen, `sound` included; one this version
+/// could not read, which a newer Swarmed may have written, is written back as it was; and one
+/// it read that is no longer chosen is left out.
+fn notify_written(
+    chosen: &BTreeMap<String, NotifyLevel>,
+    written: toml::Table,
+) -> std::result::Result<toml::Table, toml::ser::Error> {
+    let (as_read, _) = lenient::entries_at::<NotifyLevel>(written.clone(), NOTIFY);
+    let mut notify: toml::Table = written
+        .into_iter()
+        .filter(|(kind, _)| !as_read.contains_key(kind))
+        .collect();
+    for (kind, level) in chosen {
+        notify.insert(kind.clone(), toml::Value::try_from(level)?);
+    }
+    Ok(notify)
+}
+
 /// Trims each agent's model, and leaves out an agent whose model is blank: none is chosen.
 fn models_chosen_only(models: &mut BTreeMap<String, String>) {
     models.retain(|_, model| {
@@ -748,13 +849,14 @@ fn overlaid(
 }
 
 /// The keys this version of the settings file has: every field, as it is written, and the role
-/// defaults and naming models, which are not written while there are none.
+/// defaults, naming and side question models and notices' levels, which are not written while
+/// there are none.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
     let mut keys = table.map_or_else(Vec::new, |table| table.keys().cloned().collect());
     // Tables left out of what is written while they are empty, so not among the defaults'.
-    keys.extend([ROLE_DEFAULTS, NAMING_MODELS, SIDE_MODELS].map(String::from));
+    keys.extend([ROLE_DEFAULTS, NAMING_MODELS, SIDE_MODELS, NOTIFY].map(String::from));
     keys
 }
 
@@ -765,11 +867,14 @@ struct Kept {
     unknown: toml::Table,
     /// The role defaults as the file has them, entry by entry, before anything is read.
     roles: toml::Table,
+    /// The notices' levels as the file has them, entry by entry, before anything is read.
+    notify: toml::Table,
 }
 
 /// What of the file at `path` is written back: the keys this version does not know, and the
-/// role defaults as they are written there, if they are a table. A file that is not TOML is
-/// moved aside instead (`lenient::keep_if_unreadable`), before it is written over.
+/// role defaults and the notices' levels as they are written there, if they are tables. A file
+/// that is not TOML is moved aside instead (`lenient::keep_if_unreadable`), before it is
+/// written over.
 fn kept(path: &Path) -> Result<Kept> {
     lenient::keep_if_unreadable(path)?;
     let Some(text) = lenient::read_if_there(path)? else {
@@ -778,16 +883,22 @@ fn kept(path: &Path) -> Result<Kept> {
     let Ok(mut table) = text.parse::<toml::Table>() else {
         return Ok(Kept::default());
     };
-    let roles = match table.remove(ROLE_DEFAULTS) {
-        Some(toml::Value::Table(roles)) => roles,
+    let mut table_at = |key: &str| match table.remove(key) {
+        Some(toml::Value::Table(entries)) => entries,
         _ => toml::Table::new(),
     };
+    let roles = table_at(ROLE_DEFAULTS);
+    let notify = table_at(NOTIFY);
     let known = known_keys();
     let unknown = table
         .into_iter()
         .filter(|(key, _)| !known.contains(key))
         .collect();
-    Ok(Kept { unknown, roles })
+    Ok(Kept {
+        unknown,
+        roles,
+        notify,
+    })
 }
 
 fn invalid(path: &Path, error: &dyn std::fmt::Display) -> Error {
@@ -930,6 +1041,12 @@ mod tests {
                 },
             )]),
             notifications: false,
+            notify: BTreeMap::from([
+                ("finished".to_string(), NotifyLevel::Quiet),
+                ("checks_passed".to_string(), NotifyLevel::Off),
+                ("needs_you".to_string(), NotifyLevel::Sound),
+            ]),
+            notify_sound: "Glass".to_string(),
             voice_input: false,
             voice_language: "de-DE".to_string(),
             html_views: false,
@@ -1151,6 +1268,154 @@ mod tests {
         );
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`limit_warnings`"), "{problems:?}");
+    }
+
+    /// The settings file of `dir`, holding `text`.
+    fn written(dir: &tempfile::TempDir, text: &str) -> std::path::PathBuf {
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, text).expect("writes");
+        path
+    }
+
+    /// The `[notify]` table of the file at `path`, as it is written there.
+    fn notify_table(path: &Path) -> toml::Table {
+        let text = std::fs::read_to_string(path).expect("reads");
+        let mut table: toml::Table = text.parse().expect("TOML");
+        match table.remove(NOTIFY) {
+            Some(toml::Value::Table(notify)) => notify,
+            other => panic!("no [notify] table but {other:?} in {text}"),
+        }
+    }
+
+    #[test]
+    fn every_notice_is_told_with_the_systems_sound_unless_chosen_otherwise() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        // A file written before the settings existed tells every notice as Swarmed did then.
+        let path = written(&dir, "theme = \"dark\"");
+        let (settings, problems) = Settings::read(&path).expect("reads");
+        assert!(problems.is_empty(), "{problems:?}");
+        for kind in NoticeKind::ALL {
+            assert_eq!(settings.notify_level(kind), NotifyLevel::Sound, "{kind:?}");
+        }
+        assert_eq!(settings.notify_sound, DEFAULT_SOUND);
+        settings.save(&path).expect("saves");
+        let text = std::fs::read_to_string(&path).expect("reads");
+        assert!(!text.contains("[notify]"), "{text}");
+        // A blank sound is the system's.
+        let path = written(&dir, "notify_sound = \"  \"");
+        assert_eq!(
+            Settings::load(&path).expect("loads").notify_sound,
+            "default"
+        );
+    }
+
+    #[test]
+    fn a_level_that_cannot_be_read_costs_only_itself_and_outlives_a_save() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = written(&dir, "[notify]\nfinished = \"loud\"\nfailed = \"quiet\"\n");
+        let (mut settings, said) = Settings::read(&path).expect("reads");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("`notify.finished` could not be read"),
+            "{said:?}"
+        );
+        assert_eq!(
+            settings.notify_level(NoticeKind::Finished),
+            NotifyLevel::Sound
+        );
+        assert_eq!(
+            settings.notify_level(NoticeKind::Failed),
+            NotifyLevel::Quiet
+        );
+
+        // Saved with another choice, the value this version cannot read is written back.
+        settings
+            .notify
+            .insert("checks_passed".to_string(), NotifyLevel::Off);
+        settings.save(&path).expect("saves");
+        let notify = notify_table(&path);
+        let level = |kind: &str| notify.get(kind).and_then(toml::Value::as_str);
+        assert_eq!(level("finished"), Some("loud"));
+        assert_eq!(level("failed"), Some("quiet"));
+        assert_eq!(level("checks_passed"), Some("off"));
+
+        // Chosen now, it is written as chosen; one read and no longer chosen is left out.
+        settings
+            .notify
+            .insert("finished".to_string(), NotifyLevel::Quiet);
+        settings.notify.remove("failed");
+        settings.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads");
+        assert_eq!(read.notify_level(NoticeKind::Finished), NotifyLevel::Quiet);
+        assert_eq!(read.notify_level(NoticeKind::Failed), NotifyLevel::Sound);
+        assert!(!notify_table(&path).contains_key("failed"));
+    }
+
+    #[test]
+    fn a_level_for_a_kind_this_version_does_not_know_is_kept_and_written_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = written(&dir, "[notify]\nlater = \"quiet\"\nfinished = \"off\"\n");
+        let (settings, said) = Settings::read(&path).expect("reads");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("`notify.later` is for a kind of notice"),
+            "{said:?}"
+        );
+        assert!(said[0].contains("kept, and not applied"), "{said:?}");
+        assert_eq!(settings.notify.get("later"), Some(&NotifyLevel::Quiet));
+        assert_eq!(
+            settings.notify_level(NoticeKind::Finished),
+            NotifyLevel::Off
+        );
+        settings.save(&path).expect("saves");
+        let notify = notify_table(&path);
+        assert_eq!(
+            notify.get("later").and_then(toml::Value::as_str),
+            Some("quiet")
+        );
+    }
+
+    #[test]
+    fn notify_that_is_not_a_table_is_at_its_default_and_said() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = written(&dir, "notify = 3\nnotify_sound = \"Glass\"\n");
+        let (settings, said) = Settings::read(&path).expect("reads");
+        assert!(settings.notify.is_empty());
+        assert_eq!(settings.notify_sound, "Glass", "the others are read");
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("`notify` is not a table"), "{said:?}");
+    }
+
+    #[test]
+    fn the_levels_and_the_sound_survive_a_save_after_every_plain_value() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = written(&dir, "later = 7\n");
+        let chosen = Settings {
+            notify: [
+                ("needs_you", NotifyLevel::Sound),
+                ("finished", NotifyLevel::Quiet),
+                ("checks_passed", NotifyLevel::Off),
+            ]
+            .into_iter()
+            .map(|(kind, level)| (kind.to_string(), level))
+            .collect(),
+            notify_sound: " Submarine ".to_string(),
+            ..Settings::default()
+        };
+        chosen.save(&path).expect("saves");
+        let read = Settings::load(&path).expect("loads");
+        assert_eq!(read.notify, chosen.notify);
+        assert_eq!(read.notify_sound, "Submarine");
+        // A level the user chose is kept as chosen, `sound` included.
+        let notify = notify_table(&path);
+        assert_eq!(
+            notify.get("needs_you").and_then(toml::Value::as_str),
+            Some("sound")
+        );
+        // The plain value this version does not know is still a plain value.
+        let text = std::fs::read_to_string(&path).expect("reads");
+        let table: toml::Table = text.parse().expect("TOML");
+        assert_eq!(table["later"].as_integer(), Some(7), "{text}");
     }
 
     #[test]

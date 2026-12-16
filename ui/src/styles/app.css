@@ -2668,11 +2668,11 @@ code {
  * browser's own padding is taken off: it leaves less room than the icon needs, and the icon then
  * starts at the padding and sits right of its button's centre.
  */
-:is(.row-add, .row-note, .row-pin, .row-highlight, .row-snooze, .row-close) {
+:is(.row-add, .row-note, .row-mute, .row-pin, .row-highlight, .row-snooze, .row-close) {
     padding: 0;
 }
 
-:is(.row-add, .row-note, .row-pin, .row-highlight, .row-snooze, .row-close) svg {
+:is(.row-add, .row-note, .row-mute, .row-pin, .row-highlight, .row-snooze, .row-close) svg {
     width: 13px;
     height: 13px;
     fill: none;
@@ -2685,6 +2685,33 @@ code {
 .row-note[data-has="true"] {
     color: var(--pollen);
     opacity: 1;
+}
+
+/*
+ * The bell on a repository's row (`MuteButton`): among what the row offers while its notices
+ * show, so only under the pointer; once they are muted, in view as a crossed bell, in a colour
+ * of its own.
+ */
+.row-mute {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--faint);
+}
+
+.row-mute[aria-pressed="true"] {
+    color: var(--lilac);
+}
+
+.row-mute:hover,
+.row-mute:focus-visible {
+    background: var(--raised);
+    color: var(--text);
 }
 
 .row-head:hover .row-note,
@@ -9215,6 +9242,11 @@ code {
     background: var(--dusk);
 }
 
+/* Beside a setting's name and hint, it keeps its one line: the hint gives way. */
+.settings-row > .segmented {
+    flex: none;
+}
+
 .segmented-option {
     display: inline-flex;
     align-items: center;
@@ -9680,6 +9712,40 @@ code {
 /* As wide while the languages are read as after, so nothing moves when they come. */
 .voice-settings .voice-language {
     width: 24ch;
+}
+
+/* The notification sound and Try beside it (`NotificationSettings.tsx`). */
+.notify-sound {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* As wide while the sounds are read as after, so nothing moves when they come. */
+.notify-sound .notify-sound-picker {
+    width: 18ch;
+}
+
+/* The repositories muted, each with Unmute, one under another. */
+.muted-repositories {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.muted-repository {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.muted-repository-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Effort as a signal meter: bars that are filled count, the rest only mark the scale. */

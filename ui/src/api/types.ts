@@ -1602,6 +1602,29 @@ export type LimitWarnings = "frequent" | "rare" | "none";
  */
 export type MathShown = "off" | "standard" | "with_single_dollars";
 
+/**
+ * How loudly a kind of notice reaches the user: a banner with the chosen sound; quietly, into
+ * the notification centre with no sound and no lit screen; or not at all.
+ */
+export type NotifyLevel = "sound" | "quiet" | "off";
+
+/**
+ * What a notice is about, as the core tells them apart (`NoticeKind`), and the keys of
+ * `Settings.notify`.
+ */
+export type NoticeKind =
+    | "needs_you"
+    | "finished"
+    | "failed"
+    | "worktree_moved"
+    | "checks_failed"
+    | "checks_passed"
+    | "review"
+    | "conflicts"
+    | "merged_or_closed"
+    | "removed"
+    | "paused";
+
 /** The user's own preferences. */
 export interface Settings {
     /** The command that opens a folder in the user's code editor. */
@@ -1696,8 +1719,23 @@ export interface Settings {
      * environment Swarmed was started from wins over it.
      */
     claude_artifacts: boolean;
-    /** Whether the system notifies when a session needs you, finishes or fails out of sight. */
+    /**
+     * Whether the system notifies at all when something happens out of sight. Off, nothing
+     * does, whatever `notify` says, as an older Swarmed reads it.
+     */
     notifications: boolean;
+    /**
+     * How loudly each kind of notice notifies, by its key (`NoticeKind`), for the kinds the
+     * user chose; a kind left out is `sound`. Left out while there are none. A key this version
+     * does not know is kept as it is. Agents can only propose a change.
+     */
+    notify?: Record<string, NotifyLevel>;
+    /**
+     * The sound a notice with sound plays: `default` for the system's, `none` for no sound, or
+     * the name of one of the system's sounds, such as `Glass`. One not on this Mac plays the
+     * system's.
+     */
+    notify_sound: string;
     /** The built-in pieces of the status line under the message box, in order. */
     status_items: StatusItem[];
     /** A command whose first line of output replaces the built-in pieces. Empty for none. */
@@ -1808,6 +1846,11 @@ export interface Project {
     cloud: CloudTask[];
     /** Whether the user pinned it above the repositories that are not. */
     pinned: boolean;
+    /**
+     * Whether the user muted its notices: none of them shows. Its sessions still count on the
+     * Dock and in the inbox.
+     */
+    muted: boolean;
 }
 
 /**

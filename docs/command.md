@@ -54,6 +54,8 @@ swarmed task review shop fix-login octocat            # ask for a review; withou
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
 swarmed find shop 142                                 # the task with pull request #142, put away or not
 swarmed inbox                                         # what waits for you and what runs, everywhere
+swarmed notify finished quiet                         # finished turns into the notification centre, silently
+swarmed project mute side-project                     # none of its notices interrupts you
 swarmed task done shop fix-login                      # put away: agents and stack stopped, nothing deleted
 swarmed task done shop api --close-workers            # and close the sessions of other tasks that work for it
 swarmed task undone shop fix-login                    # back with the others
@@ -255,7 +257,7 @@ on the role's defaults from the settings, if it has any
 
 | Command | What it does |
 | --- | --- |
-| `project` | add, list, remove, move and pin repositories; `project config` prints the path of a project's config file |
+| `project` | add, list, remove, move and pin repositories; mute one (`mute`), so none of its notices interrupts you while the Dock and the inbox still count its sessions, and `unmute` it, each printing the repository's name with `muted` or `notifies`; `project config` prints the path of a project's config file |
 | `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`), print what to send the agent about its failures and conflicts (`task pull --message`), resume sending its news to the agent by itself (`task pull --resume`), ask for a review (`task review`) and merge it (`task merge`) |
 | `issue` | list a repository's issues with filters, or print one with its comments, from GitHub through your own `gh`, or from a Linear team or Jira project; say or set where they come from (`source`); sign Swarmed in to Linear or Jira and out again (`sign-in`, `sign-out`), and list those sign-ins (`sign-ins`): [Issues](configuration.md#issues) |
 | `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |
@@ -277,6 +279,7 @@ on the role's defaults from the settings, if it has any
 | `search` | find the sessions where something was said |
 | `find` | find a repository, task or session by its name or title, a branch its worktree was on, a pull request's number or title, or an issue's number: one line each, put-away tasks and closed sessions marked after the open ones |
 | `events` | print what happens in every session as it happens, whichever Swarmed does it, until Ctrl-C |
+| `notify` | list how each kind of notice tells you, one line each: `notifications` on or off, each kind (`needs_you`, `finished`, `failed`, …) with `sound`, `quiet` or `off`, the `sound`, and the `muted` repositories if any; set one kind (`notify finished quiet`, `needs-you` or `needs_you` alike), the sound (`--sound Glass`, `default` or `none`), or list the sounds there are (`--sounds`). See [Notifications](configuration.md#notifications) |
 | `inbox` | print what waits for you (Needs you, Failed, Unread) and what runs, across every repository and the chats, as the menu bar's icon lists them: one line each, the session's id first, then its title, repository and task, and how long it has waited, or what runs in the background; snoozed sessions are left out until they wake, unless they work |
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--account NAME\|main] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age: of `main`, your own sign-in, or of the account named, or the refreshed session's; asks nothing unless `--refresh` explicitly requests new figures through that agent's session, which runs on that account |
