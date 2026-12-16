@@ -24,7 +24,8 @@ use crate::agent::AgentEvent;
 use crate::sessions::{Session, SessionEvent, SessionStatus};
 use crate::settings::{DEFAULT_SOUND, NO_SOUND, NotifyLevel};
 use crate::snooze::snoozed_now;
-use crate::{Core, PullChange, Result, Settings};
+use crate::store::Project;
+use crate::{Core, PullChange, Result, ScheduleTarget, Settings};
 
 /// The longest a notice's detail may be, in characters: it is read at a glance.
 const MAX_DETAIL: usize = 140;
@@ -183,10 +184,10 @@ fn sounds_in(dir: &Path) -> Vec<String> {
     sounds
 }
 
-/// The tone the sound `chosen` stands for (`Settings::notify_sound`), among the sounds there are
-/// (`available`): `default` or blank the system's, `none` none, and a sound's name, in any
-/// case, that sound as it is listed. One that is not there plays the system's.
-pub(crate) fn tone_of(chosen: &str, available: &[String]) -> Tone {
+/// The tone the sound `chosen` stands for (`Settings::notify_sound`): `default` or blank the
+/// system's, `none` none, and a sound's name, in any case, that sound as `available` lists it.
+/// One that is not there plays the system's. The sounds are listed only for a name.
+pub(crate) fn tone_of(chosen: &str, available: impl FnOnce() -> Vec<String>) -> Tone {
     let chosen = chosen.trim();
     if chosen.is_empty() || chosen.eq_ignore_ascii_case(DEFAULT_SOUND) {
         return Tone::SystemDefault;
@@ -194,26 +195,32 @@ pub(crate) fn tone_of(chosen: &str, available: &[String]) -> Tone {
     if chosen.eq_ignore_ascii_case(NO_SOUND) {
         return Tone::Silent;
     }
-    let listed = available
-        .iter()
+    let listed = available()
+        .into_iter()
         .find(|name| name.eq_ignore_ascii_case(chosen));
-    listed.map_or(Tone::SystemDefault, |name| Tone::Named(name.clone()))
+    listed.map_or(Tone::SystemDefault, Tone::Named)
 }
 
-/// How loudly a notice of `kind` is told as `settings` say, if at all: not with notifications
-/// off, nor with its kind off.
-fn loudness_of(settings: &Settings, kind: NoticeKind) -> Option<Loudness> {
-    if !settings.notifications {
-        return None;
-    }
-    match settings.notify_level(kind) {
+/// The level notices of `kind` are told at as `settings` say, if they are told at all: not
+/// with notifications off, nor with their kind off.
+fn level_of(settings: &Settings, kind: NoticeKind) -> Option<NotifyLevel> {
+    let level = settings.notify_level(kind);
+    (settings.notifications && level != NotifyLevel::Off).then_some(level)
+}
+
+/// How loudly a notice told at `level` is shown, with the sound `sound` names
+/// (`Settings::notify_sound`); none at `Off`. Worked out last, once the notice is to be told.
+fn loudness_at(level: NotifyLevel, sound: &str) -> Option<Loudness> {
+    match level {
         NotifyLevel::Off => None,
         NotifyLevel::Quiet => Some(Loudness::Quiet),
-        NotifyLevel::Sound => {
-            let tone = tone_of(&settings.notify_sound, &notify_sounds());
-            Some(Loudness::Sound(tone))
-        }
+        NotifyLevel::Sound => Some(Loudness::Sound(tone_of(sound, notify_sounds))),
     }
+}
+
+/// Whether `project` is muted: never none, nor the chats' home.
+fn muted(project: Option<&Project>) -> bool {
+    project.is_some_and(|project| project.muted && !project.chats)
 }
 
 /// What happened, of which kind, and a line of detail. Nothing for events not worth an
@@ -440,62 +447,97 @@ impl Core {
         Notice {
             session_id: 0,
             kind: NoticeKind::NeedsYou,
-            loudness: Loudness::Sound(tone_of(sound, &notify_sounds())),
+            loudness: Loudness::Sound(tone_of(sound, notify_sounds)),
             title: "Swarmed can notify you".to_string(),
             body: "This is how a notice sounds.".to_string(),
         }
     }
 
     /// The notice of `event`, of no session: a task removed by itself, a schedule or a watch
-    /// that paused itself. Nothing of a session is looked up for it, and its repository is the
-    /// event's own, the schedule's or the watch's: none for a chat.
+    /// that paused itself. Nothing of a session is looked up for it, and it is told unless its
+    /// repository ([`Core::apart_project`]) is muted.
     fn notice_apart(&self, event: &AgentEvent) -> Result<Option<Notice>> {
         let kind = match event {
             AgentEvent::TaskRemoved { .. } => NoticeKind::Removed,
             _ => NoticeKind::Paused,
         };
-        let Some(loudness) = loudness_of(&self.settings()?, kind) else {
+        let settings = self.settings()?;
+        let Some(level) = level_of(&settings, kind) else {
             return Ok(None);
         };
-        let (notice, repository) = match event {
+        if muted(self.apart_project(event)?.as_ref()) {
+            return Ok(None);
+        }
+        let Some(loudness) = loudness_at(level, &settings.notify_sound) else {
+            return Ok(None);
+        };
+        Ok(self.apart_said(event, loudness))
+    }
+
+    /// What a notice of `event`, of no session, says, told as loud as `loudness`.
+    fn apart_said(&self, event: &AgentEvent, loudness: Loudness) -> Option<Notice> {
+        match event {
             AgentEvent::TaskRemoved {
                 project,
                 task,
                 days,
                 notes,
-            } => {
-                let notice = removed_notice(project, task, *days, notes, loudness);
-                (notice, Some(project.clone()))
-            }
+            } => Some(removed_notice(project, task, *days, notes, loudness)),
             AgentEvent::SchedulePaused { schedule, why, .. } => {
-                let schedule = self.schedule(*schedule).ok();
-                let place = schedule.as_ref().map(|schedule| schedule.place.as_str());
-                let notice = paused_notice("Schedule", place, why, loudness);
-                (
-                    notice,
-                    schedule.and_then(|schedule| schedule.target_parts.repository),
-                )
+                let place = self.schedule(*schedule).ok().map(|schedule| schedule.place);
+                Some(paused_notice("Schedule", place.as_deref(), why, loudness))
             }
             AgentEvent::WatchPaused { watch, why, .. } => {
                 let watch = self.watch(*watch).ok();
-                let place = watch
-                    .as_ref()
-                    .map(|watch| format!("{} in {}", watch.looks_for.said(), watch.project));
-                let notice = paused_notice("Watch", place.as_deref(), why, loudness);
-                (notice, watch.map(|watch| watch.project))
+                let place =
+                    watch.map(|watch| format!("{} in {}", watch.looks_for.said(), watch.project));
+                Some(paused_notice("Watch", place.as_deref(), why, loudness))
             }
-            _ => return Ok(None),
-        };
-        Ok((!self.repository_muted(repository.as_deref())?).then_some(notice))
+            _ => None,
+        }
     }
 
-    /// Whether the repository called `name` is muted; never for none, a chat's.
-    fn repository_muted(&self, name: Option<&str>) -> Result<bool> {
-        let Some(name) = name else {
-            return Ok(false);
+    /// The repository a notice of no session is of: the event's own for a task removed, the
+    /// one a schedule's place is in, or the one a watch looks at. None for a chat's place, or
+    /// one that is gone.
+    fn apart_project(&self, event: &AgentEvent) -> Result<Option<Project>> {
+        match event {
+            AgentEvent::TaskRemoved { project, .. } => self.store().project_by_name(project),
+            AgentEvent::SchedulePaused { schedule, .. } => match self.schedule(*schedule) {
+                Ok(schedule) => self.target_project(&schedule.target),
+                Err(_) => Ok(None),
+            },
+            AgentEvent::WatchPaused { watch, .. } => match self.watch(*watch) {
+                Ok(watch) => self.store().project_by_id(watch.project_id),
+                Err(_) => Ok(None),
+            },
+            _ => Ok(None),
+        }
+    }
+
+    /// The repository a schedule into `target` goes to, by the ids it keeps, whatever has
+    /// become of its task: a schedule paused because its task was put away or removed is still
+    /// of that repository, and of its mute. What a schedule shows of its place leaves such a
+    /// task out, as somewhere it can no longer go (`target_shown`).
+    fn target_project(&self, target: &ScheduleTarget) -> Result<Option<Project>> {
+        let task_id = match target {
+            ScheduleTarget::Session { session_id } => self
+                .session(*session_id)
+                .ok()
+                .map(|session| session.task_id),
+            ScheduleTarget::NewSession { task_id, .. } => Some(*task_id),
+            ScheduleTarget::NewTask { project_id, .. } => {
+                return self.store().project_by_id(*project_id);
+            }
         };
-        let project = self.store().project_by_name(name)?;
-        Ok(project.is_some_and(|project| project.muted && !project.chats))
+        let task = match task_id {
+            Some(id) => self.store().task_by_id(id)?,
+            None => None,
+        };
+        match task {
+            Some(task) => self.store().project_by_id(task.project_id),
+            None => Ok(None),
+        }
     }
 
     /// The notice of `event`, which happened to a session, if it is one to tell.
@@ -513,13 +555,16 @@ impl Core {
         let Some((kind, heading, detail)) = wording(event, held) else {
             return Ok(None);
         };
-        let Some(loudness) = loudness_of(&settings, kind) else {
+        let Some(level) = level_of(&settings, kind) else {
             return Ok(None);
         };
         let lives = self.lives(&session)?;
         if lives.muted {
             return Ok(None);
         }
+        let Some(loudness) = loudness_at(level, &settings.notify_sound) else {
+            return Ok(None);
+        };
         let (title, body) = session_words(&session, event, lives, heading, &detail);
         Ok(Some(Notice {
             session_id: session.id,
@@ -546,7 +591,7 @@ impl Core {
         Ok(Lives {
             task: task.map(|task| task.name),
             place,
-            muted: project.is_some_and(|project| project.muted && !project.chats),
+            muted: muted(project.as_ref()),
         })
     }
 }
@@ -754,7 +799,7 @@ mod tests {
     #[test]
     fn a_sound_is_the_systems_none_or_one_listed_by_its_name() {
         let available = ["Glass".to_string(), "Submarine".to_string()];
-        let tone = |chosen: &str| tone_of(chosen, &available);
+        let tone = |chosen: &str| tone_of(chosen, || available.to_vec());
         assert_eq!(tone("default"), Tone::SystemDefault);
         assert_eq!(tone("  "), Tone::SystemDefault);
         assert_eq!(tone("none"), Tone::Silent);
@@ -763,7 +808,12 @@ mod tests {
         assert_eq!(tone("Submarine"), Tone::Named("Submarine".to_string()));
         // One that is not on this Mac plays the system's.
         assert_eq!(tone("Bell"), Tone::SystemDefault);
-        assert_eq!(tone_of("Glass", &[]), Tone::SystemDefault);
+        assert_eq!(tone_of("Glass", Vec::new), Tone::SystemDefault);
+        // The sounds are listed only for a sound chosen by its name.
+        let unlisted = || -> Vec<String> { panic!("listed for no name") };
+        assert_eq!(tone_of("default", unlisted), Tone::SystemDefault);
+        assert_eq!(tone_of(" ", unlisted), Tone::SystemDefault);
+        assert_eq!(tone_of("NONE", unlisted), Tone::Silent);
     }
 
     #[test]
@@ -783,21 +833,22 @@ mod tests {
             ..Settings::default()
         };
         let kind = NoticeKind::Finished;
-        assert_eq!(
-            loudness_of(&settings, kind),
-            Some(Loudness::Sound(Tone::Silent))
-        );
+        let told = |settings: &Settings, kind| {
+            let level = level_of(settings, kind)?;
+            loudness_at(level, &settings.notify_sound)
+        };
+        assert_eq!(told(&settings, kind), Some(Loudness::Sound(Tone::Silent)));
         settings
             .notify
             .insert(kind.key().to_string(), NotifyLevel::Quiet);
-        assert_eq!(loudness_of(&settings, kind), Some(Loudness::Quiet));
+        assert_eq!(told(&settings, kind), Some(Loudness::Quiet));
         settings
             .notify
             .insert(kind.key().to_string(), NotifyLevel::Off);
-        assert_eq!(loudness_of(&settings, kind), None);
+        assert_eq!(level_of(&settings, kind), None);
         // Notifications off tell none, whatever a kind says.
         settings.notifications = false;
-        assert_eq!(loudness_of(&settings, NoticeKind::NeedsYou), None);
+        assert_eq!(level_of(&settings, NoticeKind::NeedsYou), None);
     }
 
     #[test]

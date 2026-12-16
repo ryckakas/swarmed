@@ -5,11 +5,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use swarmed_core::agent::{AgentEvent, Auth};
+use swarmed_core::agent::{AgentEvent, Auth, Supervision};
 use swarmed_core::{
     Attached, CHATS, Core, Error, InboxKind, Loudness, NewSchedule, NewTaskOptions, NewWatch,
     NoticeKind, NotifyLevel, PausedKind, PullChange, ScheduleRule, ScheduleTarget, SessionEvent,
-    SessionOptions, SessionStatus, Settings, Tone, WatchFor, hooks,
+    SessionOptions, SessionSetup, SessionStatus, Settings, Tone, WatchFor, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, next};
@@ -311,6 +311,62 @@ async fn a_muted_repository_tells_nothing_of_any_kind_until_it_is_unmuted() {
     assert!(!core.project("demo").expect("there").muted);
     let expected = every(&events, only(NoticeKind::Finished, Some(Loudness::Quiet)));
     assert_eq!(told(&core, &events), expected);
+}
+
+#[tokio::test]
+async fn a_schedule_whose_task_is_gone_is_still_of_its_repository_and_its_mute() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let task = core
+        .task_new("demo", "x", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let schedules = core
+        .schedule_add(&NewSchedule {
+            prompt: "Look again".to_string(),
+            rule: ScheduleRule::Once { at: in_an_hour() },
+            target: ScheduleTarget::NewSession {
+                task_id: task.id,
+                start: SessionSetup {
+                    agent: None,
+                    model: None,
+                    supervision: Supervision::Ask,
+                    effort: None,
+                    fast: false,
+                    role: None,
+                },
+            },
+            images: Vec::new(),
+        })
+        .expect("test setup");
+    let schedule = schedules.iter().map(|it| it.id).max().expect("kept");
+    // Its task archived with the schedule still there: where it goes shows as nowhere, and a
+    // run pauses it as its task removed.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE tasks SET archived_at = CURRENT_TIMESTAMP WHERE id = ?1",
+        [task.id],
+    )
+    .expect("writes");
+    let shown = core.schedule(schedule).expect("kept").target_parts;
+    assert_eq!(shown.repository, None);
+    let paused = of(
+        0,
+        None,
+        AgentEvent::SchedulePaused {
+            schedule,
+            why: "Its task was removed".to_string(),
+            kind: PausedKind::TaskRemoved,
+        },
+    );
+    let notice = core.notice_for(&paused).expect("reads");
+    assert_eq!(
+        notice.map(|notice| notice.title).as_deref(),
+        Some("Schedule paused")
+    );
+
+    core.project_mute("demo", true).expect("mutes");
+    assert_eq!(core.notice_for(&paused).expect("reads"), None);
 }
 
 #[tokio::test]

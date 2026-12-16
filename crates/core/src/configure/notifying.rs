@@ -270,8 +270,13 @@ impl Core {
     }
 
     /// Makes a change of how notices notify that the user agreed to: the levels and the sound
-    /// into the settings as they are now, and the mute.
+    /// into the settings as they are now, and the mute. Whole or not at all: a repository to
+    /// mute that was removed or renamed since it was proposed refuses the change before the
+    /// settings are written.
     pub(super) fn notify_apply(&self, change: &Notifying) -> Result<()> {
+        if let Some((project, _)) = &change.mute {
+            self.project(project)?;
+        }
         if !change.levels.is_empty() || change.sound.is_some() {
             self.set_settings(&change.applied_to(self.settings()?))?;
         }

@@ -1464,6 +1464,28 @@ async fn muting_the_sessions_repository_is_only_proposed_and_a_chat_has_none() {
 }
 
 #[tokio::test]
+async fn a_change_of_notices_whose_repository_went_since_is_made_whole_or_not_at_all() {
+    let fx = fixture();
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let both = serde_json::json!({
+        "kind": "notifications", "op": "save", "levels": { "finished": "quiet" }, "muted": true,
+    });
+    assert!(configure(&socket, session.id, both).await.0);
+    let (request, title, detail) = proposed(&mut bus).await;
+    assert_eq!(title, "Change how these notices notify you?");
+    assert!(
+        detail.starts_with("Finished: sound → quiet\ndemo: muted"),
+        "{detail}"
+    );
+    core.project_remove("demo", true, &hooks::discard)
+        .await
+        .expect("removes");
+    // The repository to mute is gone: the levels are not made without it.
+    assert!(core.config_answer(&request, true).is_err());
+    assert!(core.settings().expect("reads").notify.is_empty());
+}
+
+#[tokio::test]
 async fn what_notices_cannot_be_set_to_is_refused_before_the_user_is_asked() {
     let fx = fixture();
     let (core, session, socket, _) = notifying(&fx).await;
