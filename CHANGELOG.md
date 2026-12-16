@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.33] - 2026-12-16
+
 ### Added
 
 - **Send a conflict with the base to the agent, as a failure.** When a task's open pull request
@@ -2059,7 +2061,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.32...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.33...HEAD
+[0.4.33]: https://github.com/ryckakas/swarmed/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/ryckakas/swarmed/compare/v0.4.31...v0.4.32
 [0.4.31]: https://github.com/ryckakas/swarmed/compare/v0.4.30...v0.4.31
 [0.4.30]: https://github.com/ryckakas/swarmed/compare/v0.4.29...v0.4.30
