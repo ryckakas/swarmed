@@ -7,14 +7,17 @@
 //!   the app's appearance, the menu bar's icon among it (`menu_bar_icon`), which only shows
 //!   elsewhere what the window shows. The worst a mistake does there is undone in a moment.
 //! - **Proposed to the user**: rules, environments, actions that run a command, the status
-//!   line's script, hiding tool calls, adding or removing a schedule or a watch, and where a
-//!   repository's issues are read from (listing them is done at once). These outlive the
+//!   line's script, hiding tool calls, adding or removing a schedule or a watch, where a
+//!   repository's issues are read from, and how notices notify: each kind's level, the sound
+//!   and a repository's mute (listing any of them is done at once). These outlive the
 //!   session: a rule is given to every agent from then on, a command runs later, a schedule
 //!   starts agent work unattended later (`schedules.rs`), a watch starts it on text a stranger
 //!   wrote on GitHub (`watches.rs`), an issue source chooses which of the user's sign-ins
-//!   (`gh`, Linear, Atlassian) Swarmed reads with for the repository (`configure/issues.rs`), and
-//!   with tool calls hidden no conversation shows what its agent does. An agent that read
-//!   something hostile on a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
+//!   (`gh`, Linear, Atlassian) Swarmed reads with for the repository (`configure/issues.rs`),
+//!   with tool calls hidden no conversation shows what its agent does, and what notifies
+//!   decides what the user hears of agents' work (`configure/notifying.rs`): quietened, a
+//!   request an agent is about to make goes unheard. An agent that read something hostile on
+//!   a page or in a repository could plant any of them. So the change is only shown in the conversation, exactly
 //!   as it would be made, and made when the user accepts it there, whatever the agent's own
 //!   permissions are. A repository's secret is proposed too, though it holds a value
 //!   (`secret.rs`): the agent asks for it by name and says why, and the user types the value
@@ -84,6 +87,7 @@ use crate::{
 };
 
 mod issues;
+mod notifying;
 mod secret;
 mod watching;
 
@@ -143,6 +147,8 @@ enum Change {
         was: crate::IssueSource,
         source: crate::IssueSource,
     },
+    /// How notices notify: kinds' levels, the sound, the session's repository's mute.
+    Notify(notifying::Notifying),
 }
 
 /// How the button of an action that runs a command is said to run it.
@@ -172,6 +178,7 @@ impl Change {
             Self::WatchAdd { .. } | Self::WatchRemove { .. } => "watch",
             Self::SecretSave { .. } | Self::SecretRemove { .. } => "secret",
             Self::IssueSourceSet { .. } => "issues",
+            Self::Notify(_) => "notifications",
         }
     }
 
@@ -228,6 +235,7 @@ impl Change {
             Self::IssueSourceSet {
                 project, source, ..
             } => format!("Read the issues of {project} from {}?", source.said()),
+            Self::Notify(notifying) => notifying.title(),
         }
     }
 
@@ -264,6 +272,7 @@ impl Change {
                 "The agents of {project}'s tasks no longer get `${name}` from their next start."
             ),
             Self::IssueSourceSet { was, source, .. } => Self::issue_source_detail(was, source),
+            Self::Notify(notifying) => notifying.detail(),
         }
     }
 }
@@ -456,6 +465,7 @@ impl Core {
             Change::IssueSourceSet {
                 project, source, ..
             } => self.issue_source_set(project, source).map(drop),
+            Change::Notify(notifying) => self.notify_apply(notifying),
         }
     }
 
@@ -930,13 +940,14 @@ impl Core {
             "watch" => self.configure_watch(from, op, &asked),
             "secret" => self.configure_secret(from, op, &asked),
             "issues" => self.configure_issues(from, op, &asked),
+            "notifications" => self.configure_notifications(from, op, &asked),
             // Refused like any kind there is not, with the way an agent can still write one.
             "stylesheet" | "style" | "css" | "user_stylesheet" => Err(refused(
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
-                 terminal, environment, schedule, watch, secret, issues. \
+                 terminal, environment, schedule, watch, secret, issues, notifications. \
                  API keys, MCP servers, sign-ins, permissions, notes, voice input, how many \
                  sessions may work for one, the roles' models, efforts and modes and the user's \
                  own stylesheet cannot be changed by an agent.",

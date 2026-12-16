@@ -9,8 +9,8 @@ use swarmed_core::agent::{
 use swarmed_core::mcp::McpTransport;
 use swarmed_core::{
     CHATS, Core, Delivery, Environment, Error, FirstSession, Layout, LimitWarnings, MAX_SPAWNED,
-    MathShown, NewTaskOptions, Palette, QueuedMessage, Session, SessionEvent, SessionOptions,
-    Settings, ToolCalls, hooks,
+    MathShown, NewTaskOptions, NoticeKind, NotifyLevel, Palette, QueuedMessage, Session,
+    SessionEvent, SessionOptions, Settings, ToolCalls, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -1351,6 +1351,152 @@ async fn what_outlives_the_session_is_only_proposed_until_the_user_accepts_it() 
 
     let gone = serde_json::json!({ "kind": "rule", "op": "remove", "text": "no such rule" });
     assert!(!configure(&socket, session.id, gone).await.0);
+}
+
+/// A core with task `one` of `demo`, a session of it, the tools served and the events heard.
+async fn notifying(
+    fx: &common::Fixture,
+) -> (
+    Arc<Core>,
+    Session,
+    std::path::PathBuf,
+    Receiver<SessionEvent>,
+) {
+    let core = Arc::new(core_with_task(fx).await);
+    let bus = core.subscribe();
+    let session = new_session(&core);
+    let socket = core.serve_session_tools().expect("serves");
+    (core, session, socket, bus)
+}
+
+#[tokio::test]
+async fn notice_levels_and_the_sound_are_only_proposed_until_the_user_accepts_them() {
+    let fx = fixture();
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let list = serde_json::json!({ "kind": "notifications", "op": "list" });
+    let (ok, listed) = configure(&socket, session.id, list).await;
+    assert!(ok, "{listed}");
+    for said in [
+        "needs_you (Needs you): sound",
+        "finished (Finished): sound",
+        "Sound: default",
+        "This repository, demo, is not muted.",
+    ] {
+        assert!(listed.contains(said), "{said} in {listed}");
+    }
+
+    // Quieter notices wait for the user's yes, as they are shown it.
+    let quieter = serde_json::json!({
+        "kind": "notifications", "op": "save",
+        "levels": { "finished": "Quiet", "checks-passed": "off", "needs_you": "sound" },
+        "sound": "NONE",
+    });
+    let (ok, said) = configure(&socket, session.id, quieter.clone()).await;
+    assert!(ok, "{said}");
+    assert!(said.contains("NOT in effect"), "{said}");
+    let (declined, title, detail) = proposed(&mut bus).await;
+    assert_eq!(title, "Change how these notices notify you?");
+    // Only what changes: "Needs you" is told with a sound already.
+    assert_eq!(
+        detail,
+        "Finished: sound → quiet\nChecks passed: sound → off\nSound: the system's → none"
+    );
+    let unchanged = || {
+        let settings = core.settings().expect("reads");
+        settings.notify.is_empty() && settings.notify_sound == "default"
+    };
+    assert!(unchanged());
+    core.config_answer(&declined, false).expect("declines");
+    assert!(unchanged());
+
+    configure(&socket, session.id, quieter.clone()).await;
+    let (accepted, ..) = proposed(&mut bus).await;
+    core.config_answer(&accepted, true).expect("accepts");
+    let settings = core.settings().expect("reads");
+    let level = |kind| settings.notify_level(kind);
+    assert_eq!(level(NoticeKind::Finished), NotifyLevel::Quiet);
+    assert_eq!(level(NoticeKind::ChecksPassed), NotifyLevel::Off);
+    assert_eq!(settings.notify_sound, "none");
+    // Asked again, there is nothing left to change, and nothing is proposed.
+    let (ok, said) = configure(&socket, session.id, quieter).await;
+    assert!(ok && said.contains("already"), "{said}");
+}
+
+#[tokio::test]
+async fn muting_the_sessions_repository_is_only_proposed_and_a_chat_has_none() {
+    let fx = fixture();
+    let (core, session, socket, mut bus) = notifying(&fx).await;
+    let mute =
+        |muted: bool| serde_json::json!({ "kind": "notifications", "op": "save", "muted": muted });
+    assert!(configure(&socket, session.id, mute(true)).await.0);
+    let (muting, title, detail) = proposed(&mut bus).await;
+    assert_eq!(title, "Mute notifications of demo?");
+    assert!(detail.contains("still count on the Dock"), "{detail}");
+    assert!(!core.project("demo").expect("there").muted);
+    core.config_answer(&muting, true).expect("accepts");
+    assert!(core.project("demo").expect("there").muted);
+    let list = serde_json::json!({ "kind": "notifications", "op": "list" });
+    let (_, listed) = configure(&socket, session.id, list).await;
+    assert!(
+        listed.contains("This repository, demo, is muted."),
+        "{listed}"
+    );
+
+    assert!(configure(&socket, session.id, mute(false)).await.0);
+    let (unmuting, title, _) = proposed(&mut bus).await;
+    assert_eq!(title, "Notify of demo again?");
+    core.config_answer(&unmuting, false).expect("declines");
+    assert!(core.project("demo").expect("there").muted);
+
+    let options = NewTaskOptions {
+        free_name: true,
+        ..NewTaskOptions::default()
+    };
+    let chat = core
+        .task_new(CHATS, "a-question", options, &hooks::discard)
+        .await
+        .expect("makes a chat");
+    let asker = core
+        .session_new(CHATS, &chat.name, &SessionOptions::default())
+        .expect("creates");
+    let (ok, said) = configure(&socket, asker.id, mute(true)).await;
+    assert!(!ok && said.contains("a chat has no repository"), "{said}");
+}
+
+#[tokio::test]
+async fn what_notices_cannot_be_set_to_is_refused_before_the_user_is_asked() {
+    let fx = fixture();
+    let (core, session, socket, _) = notifying(&fx).await;
+    for (arguments, why) in [
+        (
+            serde_json::json!({ "levels": { "loud_kind": "sound" } }),
+            "no kind of notice",
+        ),
+        (
+            serde_json::json!({ "levels": { "finished": "loud" } }),
+            "sound, quiet, off",
+        ),
+        (
+            serde_json::json!({ "levels": "quiet" }),
+            "`levels` is an object",
+        ),
+        (
+            serde_json::json!({ "sound": "Not a sound here" }),
+            "no sound",
+        ),
+        (serde_json::json!({ "muted": "yes" }), "true or false"),
+        (serde_json::json!({}), "nothing to change"),
+    ] {
+        let mut call = arguments.clone();
+        call["kind"] = "notifications".into();
+        call["op"] = "save".into();
+        let (ok, said) = configure(&socket, session.id, call).await;
+        assert!(!ok && said.contains(why), "{arguments}: {said}");
+    }
+    let remove = serde_json::json!({ "kind": "notifications", "op": "remove" });
+    let (ok, said) = configure(&socket, session.id, remove).await;
+    assert!(!ok && said.contains("not removed"), "{said}");
+    assert_eq!(core.settings().expect("reads"), Settings::default());
 }
 
 #[tokio::test]
