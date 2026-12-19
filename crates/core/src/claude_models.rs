@@ -18,7 +18,9 @@
 //!   it is signed in only after that (`accounts.rs`): its first session asks instead.
 //! - **A change is told** with `ConfigChanged { kind: "models" }` on session id 0, so that front
 //!   ends read the agents again: when a list read differs from the one kept, and when an
-//!   account, and with it its list, is removed (`accounts.rs`).
+//!   account, and with it its list, is removed (`accounts.rs`). A list another Swarmed on the
+//!   same data stored or forgot, such as `swarmed agent models claude` in a terminal, is told
+//!   the same way once this one notices it (`elsewhere.rs`).
 //! - **Who reads them** ([`Core::models_offered`]), each for the account the session runs on:
 //!   the models an agent asks for a session it starts (`peers.rs`), a role's default model
 //!   (`roles.rs`), the `/model` and `/effort` questions (`commands.rs`); the role defaults

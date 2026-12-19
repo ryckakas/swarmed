@@ -19,6 +19,9 @@
 //!   as one the command line made or a run or a look of the house's, is published as
 //!   [`AgentEvent::ConfigChanged`] of kind `schedule` (`schedules.rs`) or `watch`
 //!   (`watches.rs`).
+//! - **Claude Code's models.** The lists kept per account are read again with the tree's, and
+//!   one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an account
+//!   does, is published as [`AgentEvent::ConfigChanged`] of kind `models` (`claude_models.rs`).
 //! - **Settings of a session whose agent runs here.** A model, effort or supervision another
 //!   process stored, as `swarmed session set` does, is passed on to the agent as a change made
 //!   here would be ([`Core::settings_told`]): that process can only store it.
@@ -183,10 +186,24 @@ impl Store {
         Ok(hasher.finish())
     }
 
+    /// A fingerprint of Claude Code's models kept per account (`claude_models.rs`): each
+    /// account's list and the version it was read with, not when, so that reading the same
+    /// list again changes nothing, while a list forgotten does.
+    fn claude_models_print(&self) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        let sql = "SELECT account, version, models FROM claude_models ORDER BY account";
+        self.hash_rows(sql, &mut hasher)?;
+        Ok(hasher.finish())
+    }
+
     /// Adds every row of `table` to a fingerprint, in the order of their ids.
     fn hash_table(&self, table: &str, hasher: &mut DefaultHasher) -> Result<()> {
-        let sql = format!("SELECT * FROM {table} ORDER BY id");
-        let mut statement = self.conn.prepare(&sql)?;
+        self.hash_rows(&format!("SELECT * FROM {table} ORDER BY id"), hasher)
+    }
+
+    /// Adds every row `sql` reads to a fingerprint, in its order.
+    fn hash_rows(&self, sql: &str, hasher: &mut DefaultHasher) -> Result<()> {
+        let mut statement = self.conn.prepare(sql)?;
         let columns = statement.column_count();
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
@@ -281,6 +298,8 @@ struct Seen {
     schedules: u64,
     /// The watches' rows, and what they started (`watches.rs`).
     watches: u64,
+    /// Claude Code's models kept per account (`claude_models.rs`).
+    models: u64,
 }
 
 /// What changed between two looks.
@@ -289,7 +308,8 @@ struct Changes {
     tree: bool,
     agents: bool,
     /// The kinds of configuration that changed, as [`AgentEvent::ConfigChanged`] tells them:
-    /// `file` for a file, `schedule` for the schedules, `watch` for the watches.
+    /// `file` for a file, `schedule` for the schedules, `watch` for the watches, `models` for
+    /// Claude Code's models.
     config: Vec<&'static str>,
 }
 
@@ -299,7 +319,13 @@ impl Changes {
         let files = last.files != now.files || last.stylesheet != now.stylesheet;
         let schedules = last.schedules != now.schedules;
         let watches = last.watches != now.watches;
-        let config = [("file", files), ("schedule", schedules), ("watch", watches)];
+        let models = last.models != now.models;
+        let config = [
+            ("file", files),
+            ("schedule", schedules),
+            ("watch", watches),
+            (crate::claude_models::MODELS_CHANGED, models),
+        ];
         Self {
             tree: last.tree != now.tree || last.stacks != now.stacks,
             agents: agents(&last.files) != agents(&now.files),
@@ -370,7 +396,7 @@ impl Core {
     /// order, with status and unread state, never one this core published itself;
     /// [`AgentEvent::TreeChanged`] when repositories, tasks or sessions changed or a stack was
     /// started or stopped; and [`AgentEvent::ConfigChanged`] when a configuration file changed
-    /// on disk, or the schedules or the watches did. A model, effort or supervision stored
+    /// on disk, or the schedules, the watches or Claude Code's models did. A model, effort or supervision stored
     /// elsewhere for a session whose agent runs here is passed on to that agent
     /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere are
     /// sent once that run is over.
@@ -499,10 +525,14 @@ impl Core {
         let version = self.store().data_version()?;
         let mut seen = lock(&self.elsewhere.seen);
         // The rows are read again only after another process committed.
-        let (tree, stylesheet, schedules, watches) = match seen.as_ref() {
-            Some(last) if last.version == version => {
-                (last.tree, last.stylesheet, last.schedules, last.watches)
-            }
+        let (tree, stylesheet, schedules, watches, models) = match seen.as_ref() {
+            Some(last) if last.version == version => (
+                last.tree,
+                last.stylesheet,
+                last.schedules,
+                last.watches,
+                last.models,
+            ),
             _ => {
                 // One lock for all: two in one expression would wait on each other.
                 let store = self.store();
@@ -513,6 +543,7 @@ impl Core {
                     stylesheet,
                     store.schedules_print()?,
                     store.watches_print()?,
+                    store.claude_models_print()?,
                 )
             }
         };
@@ -529,6 +560,7 @@ impl Core {
             stylesheet,
             schedules,
             watches,
+            models,
         };
         let agents = self.paths.agents_config();
         let changes = seen.as_ref().map_or_else(Changes::default, |last| {
@@ -806,6 +838,7 @@ mod tests {
             stylesheet: 3,
             schedules: 5,
             watches: 7,
+            models: 9,
         };
         let before = seen(vec![file("agents.toml", 1), file("settings.toml", 1)]);
         let settings = seen(vec![file("agents.toml", 1), file("settings.toml", 2)]);
@@ -835,6 +868,12 @@ mod tests {
         };
         let changed = Changes::between(&before, &watched, path);
         assert!(changed.config == ["watch"] && !changed.agents && !changed.tree);
+        let listed = Seen {
+            models: 10,
+            ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
+        };
+        let changed = Changes::between(&before, &listed, path);
+        assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
     }
 
     #[test]
