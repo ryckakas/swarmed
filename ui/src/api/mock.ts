@@ -6,6 +6,7 @@ import { EXPORT_ENDING } from "../exportFile";
 import { movedAmong, pinnedAmong } from "../ordering";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
+import { asksToCompact } from "../statusline";
 import { PLAN_TOOL } from "../transcript";
 import { parentHere, taskNameForPrompt, titleFrom, uniqueTaskName } from "../tree";
 import type { Api } from "./client";
@@ -26,6 +27,7 @@ import { BESIDE_ASKED, BESIDE_REVIEW, BESIDE_TITLE, besideAsked } from "./mockBe
 import { browserApi, MockBrowsers } from "./mockBrowser";
 import { builtinMcpApi } from "./mockBuiltinMcp";
 import { MOCK_COMMANDS, mockQuestions, mockSaid, mockScreen, mockScreenOnly } from "./mockCommands";
+import { mockCompact, mockFill, nearlyFullEvents, sampleContextAfterTurn } from "./mockCompact";
 import {
     CONTINUE_MESSAGE,
     MockContinuations,
@@ -197,17 +199,22 @@ import type {
 // returns an image, `app` calls an MCP tool whose server attached an app to it
 // (`mockApps.ts`), `artifact` publishes a page as a claude.ai artifact (again: the same one,
 // at its link) and `artifact read` reads another, which the header offers to open
-// (`mockArtifacts.ts`), and `browse` opens the task's browser with `show_browser` and acts in
-// its own tab there, which the pane goes to, and `live` shows a view of errors under an id with
-// `show_html`, then sends it new data alone three times, a second or so apart, which the view
-// redraws in place, keeping its sort and filter, with a line where each update came
-// (`LIVE_VIEW`), and `secret` asks for a repository's secret by name, `STRIPE_TEST_KEY`, with
-// why: its card takes the value, which Keep stores by name alone (`mockSecrets.ts`), as Settings
-// → API keys then lists it. `/btw <question>` in any session's box, or ⌘;, asks on the side
-// (`mockSide.ts`): the scripted agent answers after a second and a half with what was asked and
-// the session's last message, a question with `fail` in it is refused, and Keep as a fork makes
-// a fork that ends with the side chat. In plan mode it
-// presents a plan. Propose changes leaves its request pending until feedback stops the waiting
+// (`mockArtifacts.ts`), `browse` opens the task's browser with `show_browser` and acts in
+// its own tab there, which the pane goes to, `/compact` (or Compact now in the context card,
+// with what to keep) works about two seconds, the meter moving, then marks the compaction in
+// the transcript and reports less in use, or in a fresh session answers that there are no
+// messages to compact, `fill` compacts by itself in the middle of its turn (`mockCompact.ts`:
+// each report measures against the session's Compact at; on Auto, against 400K, one window
+// Claude Code may pick for the model and account, which can be the model's whole), and `live`
+// shows a view of errors under an id with `show_html`, then sends it new data alone three
+// times, a second or so apart, which the view redraws in place, keeping its sort and filter,
+// with a line where each update came (`LIVE_VIEW`), and `secret` asks for a repository's
+// secret by name, `STRIPE_TEST_KEY`, with why: its card takes the value, which Keep stores by
+// name alone (`mockSecrets.ts`), as Settings → API keys then lists it. `/btw <question>` in any
+// session's box, or ⌘;, asks on the side (`mockSide.ts`): the scripted agent answers after a
+// second and a half with what was asked and the session's last message, a question with `fail`
+// in it is refused, and Keep as a fork makes a fork that ends with the side chat. In plan mode
+// it presents a plan. Propose changes leaves its request pending until feedback stops the waiting
 // turn and starts a revised plan, still in plan mode. This can be repeated before approval.
 // On the sample Claude Code a plain answer, `delegate` and `slow` count the
 // turn's tokens as they go (`mockTokens.ts`); on the sample Codex and OpenCode a plain answer
@@ -215,6 +222,11 @@ import type {
 //
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
+// - bonsai-lint's "Build the rule parser" is near full, 88% of the 400K the sample takes for
+//   Auto, so its meter and status line badge are in the nearly-full colour, and Claude Code
+//   compacted it by itself once before, its line in the transcript (`mockCompact.ts`). A Claude
+//   Code session that has not reported yet, such as "Fix the redirect loop after login", holds
+//   the meter's room with an empty bar.
 // - Claude Code's models per account (`mockAgents.ts`): the main account's as Claude Code
 //   2.1.348 lists them, so the model menus show the aliases, then "Pinned versions" folded, each
 //   with its description under the pointer; Haiku 4.5 takes no effort, so choosing it hides the
@@ -691,6 +703,7 @@ function session(id: number, taskId: number, title: string, status: SessionStatu
         status_since: at,
         // Put on its task's account by `task`, where that is for its agent.
         account: null,
+        compact_window: null,
     };
 }
 
@@ -2632,6 +2645,9 @@ export function sampleEvents(sessionId: number): AgentEvent[] {
     if (sessionId === 8) {
         return reviewInBackground();
     }
+    if (sessionId === 10) {
+        return nearlyFullEvents(INIT);
+    }
     if (sessionId === 5) {
         return Array.from({ length: 2000 }, (_, index): AgentEvent => {
             const text = `Message ${index + 1}. Some **markdown**, a \`code span\` and a second sentence so the row has a realistic height.`;
@@ -3121,21 +3137,6 @@ class MockClaudeTerminal {
         }
     }
 }
-
-const SAMPLE_CONTEXT: AgentEvent = {
-    type: "context_usage",
-    used: 29_629,
-    max: 1_000_000,
-    categories: [
-        { name: "System prompt", tokens: 3338, kind: "used" },
-        { name: "System tools", tokens: 3317, kind: "used" },
-        { name: "MCP tools (deferred)", tokens: 129_532, kind: "deferred" },
-        { name: "Skills", tokens: 9904, kind: "used" },
-        { name: "Messages", tokens: 9171, kind: "used" },
-        { name: "Autocompact buffer", tokens: 33_000, kind: "buffer" },
-        { name: "Free space", tokens: 937_371, kind: "free" },
-    ],
-};
 
 /**
  * Claude Code's usage report, as it comes after each turn: every window still allowed, one of
@@ -4041,6 +4042,8 @@ class MockAgent {
             // Claude Code answers such a command itself, with no model and nothing spent.
             this.later(id, { type: "terminal_only", command: screenOnly }, "working");
             this.later(id, { ...done, cost_usd: 0, duration_ms: 0 }, "idle");
+        } else if (asksToCompact(text)) {
+            this.played(id, mockCompact(this.history(id), this.configure(id, {}).compact_window));
         } else if (text === "slow") {
             this.later(id, { type: "text", text: "Working on it…" }, "working");
             const counting = this.slowCount(id);
@@ -4105,6 +4108,7 @@ class MockAgent {
             beside: () => this.startBeside(id, done),
             crash: () => this.crash(id),
             stream: () => this.played(id, mockLongReply(`long-${this.nextId++}`, done)),
+            fill: () => this.played(id, mockFill(this.configure(id, {}).compact_window)),
             wake: () => this.played(id, mockWake(`wake-${this.nextId++}`, done)),
         };
     }
@@ -4431,8 +4435,8 @@ class MockAgent {
         }
         this.later(id, { type: "text", text: reply }, "working");
         this.later(id, this.replyEnd(id, done), "idle", 2);
-        const { model, effort, account } = this.configure(id, {});
-        this.later(id, SAMPLE_CONTEXT, null, 3);
+        const { model, effort, account, compact_window } = this.configure(id, {});
+        this.later(id, sampleContextAfterTurn(this.history(id), compact_window), null, 3);
         this.later(id, sampleLimits(accountShift(account)), null, 3);
         this.later(id, SAMPLE_EXTRA_USAGE, null, 3);
         const applied = { model: model ?? "claude-opus-5-5", effort: effort ?? "xhigh" };
@@ -5099,7 +5103,13 @@ class MockAgent {
      */
     setAgent(id: number, to: string, defaults: Settings["role_defaults"]): Session {
         const from = this.configure(id, {}).agent;
-        const session = this.configure(id, { agent: to, model: null, fast: false });
+        // Its compact window too: only Claude Code takes one.
+        const session = this.configure(id, {
+            agent: to,
+            model: null,
+            fast: false,
+            compact_window: null,
+        });
         const supervision = sampleAgentSet(session, from, defaults);
         if (supervision) {
             this.publish(id, { type: "supervision_changed", supervision }, null);
@@ -5283,11 +5293,14 @@ function sampleFork(
     if (!(home && source)) {
         throw new Error(`there is no session ${id}`);
     }
+    const on = onAgent ?? source.agent;
     const fork = {
         ...agent.newSession(home.id),
         title: `${source.title} (fork)`,
-        agent: onAgent ?? source.agent,
-        account: forkAccount(source, home, onAgent ?? source.agent),
+        agent: on,
+        account: forkAccount(source, home, on),
+        // On the same agent it compacts where its source does; on another, at that one's Auto.
+        compact_window: on === source.agent ? source.compact_window : null,
     };
     const history = agent.history(id);
     const said = history.slice(from === null ? 0 : eventOfMessage(history, from));

@@ -4,7 +4,9 @@ import { parseDiff, splitDiff } from "../diff";
 import { cutDiff, guideOutOfDate, guideSteps, stopFiles } from "../guide";
 import { takenInto } from "../outside";
 import { PLAIN_TASK } from "../schedules";
-import { PLAN_TOOL, toItems } from "../transcript";
+import { contextUsage } from "../statusline";
+import { compactedSaid, PLAN_TOOL, toItems } from "../transcript";
+import { wordsFor } from "../wording";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
@@ -30,13 +32,107 @@ const sessionOf = async (api: ReturnType<typeof createMockApi>, id: number) =>
         .flatMap((task) => task.sessions)
         .find((session) => session.id === id);
 
+describe("the mock's compactions", () => {
+    afterEach(() => vi.useRealTimers());
+
+    const settings = { model: null, supervision: "ask" as const, effort: null };
+    const lines = async (api: ReturnType<typeof createMockApi>, id: number) =>
+        toItems(await api.sessionEvents(id)).flatMap((item) =>
+            item.kind === "compacted" ? [compactedSaid(item, wordsFor("plain"))] : [],
+        );
+
+    it("has nothing to compact in a fresh session, and says so as Claude Code does", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        expect((await api.slashCommands(11)).some((command) => command.name === "compact")).toBe(
+            true,
+        );
+        await api.sessionSend(11, "/compact");
+        await vi.advanceTimersByTimeAsync(2000);
+        const events = await api.sessionEvents(11);
+        expect(events.some((event) => event.type === "compacted")).toBe(false);
+        expect(events.at(-2)).toEqual({ type: "text", text: "Error: No messages to compact" });
+        expect((await sessionOf(api, 11))?.status).toBe("idle");
+    });
+
+    it("compacts after a turn, a while at work, then reports less in use", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionSend(11, "hello");
+        await vi.advanceTimersByTimeAsync(5000);
+        const before = contextUsage(await api.sessionEvents(11));
+        expect(before).toMatchObject({ max: 400_000, compact_at: 367_000, auto_compact: true });
+        await api.sessionSend(11, "/compact keep the plan");
+        await vi.advanceTimersByTimeAsync(1000);
+        expect((await sessionOf(api, 11))?.status).toBe("working");
+        await vi.advanceTimersByTimeAsync(5000);
+        const events = await api.sessionEvents(11);
+        // As Claude Code tells it: the whole context before, its messages alone after.
+        expect(events.find((event) => event.type === "compacted")).toEqual({
+            type: "compacted",
+            auto: false,
+            before: before?.used,
+            after: 4000,
+        });
+        // Said while it ran, and never kept.
+        expect(events.some((event) => event.type === "compacting")).toBe(false);
+        // What is always loaded stays: the system prompt, its tools and the skills. The report
+        // after the turn's end says what the context came to, which the line takes.
+        expect(contextUsage(events)?.used).toBe(20_559);
+        expect(events.at(-1)?.type).toBe("context_usage");
+        expect(before?.used).toBe(30_188);
+        expect(await lines(api, 11)).toEqual(["Compacted by you: 30.2k → 20.6k"]);
+        expect((await sessionOf(api, 11))?.status).toBe("idle");
+    });
+
+    it("compacts by itself in the middle of `fill`, at the session's window", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await api.sessionConfigure(11, { ...settings, compact_window: 1_000_000 });
+        expect((await sessionOf(api, 11))?.compact_window).toBe(1_000_000);
+        await api.sessionSend(11, "fill");
+        await vi.advanceTimersByTimeAsync(6000);
+        // The line's after is the report's at the turn's end, the turn's work since included.
+        expect(await lines(api, 11)).toEqual(["Compacted by the agent: 968k → 153k"]);
+        expect(contextUsage(await api.sessionEvents(11))).toMatchObject({
+            max: 1_000_000,
+            compact_at: 967_000,
+        });
+        // The report after the turn's end leaves it idle.
+        expect((await sessionOf(api, 11))?.status).toBe("idle");
+    });
+
+    it("keeps a session's window through a fork on its agent, and not on another", async () => {
+        const api = createMockApi();
+        await api.sessionConfigure(10, { ...settings, compact_window: 200_000 });
+        expect((await api.sessionFork(10, null)).compact_window).toBe(200_000);
+        expect((await api.sessionFork(10, null, "codex")).compact_window).toBeNull();
+        expect((await api.sessionSetAgent(10, "codex")).compact_window).toBeNull();
+    });
+
+    it("has a sample near its compaction, compacted by itself once before", async () => {
+        const api = createMockApi();
+        const events = await api.sessionEvents(10);
+        expect(contextUsage(events)).toMatchObject({ used: 352_000, max: 400_000 });
+        expect(events.find((event) => event.type === "compacted")).toMatchObject({
+            after: 24_671,
+        });
+        expect(await lines(api, 10)).toEqual(["Compacted by the agent: 368k → 41.2k"]);
+    });
+});
+
 describe("the mock's revised plans", () => {
     afterEach(() => vi.useRealTimers());
 
     it("stops a pending plan, delivers feedback once ahead of the queue, and waits for approval again", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        await api.sessionConfigure(3, { supervision: "plan", model: null, effort: null });
+        await api.sessionConfigure(3, {
+            supervision: "plan",
+            model: null,
+            effort: null,
+            compact_window: null,
+        });
         await api.sessionSend(3, "add login");
         await vi.advanceTimersByTimeAsync(5000);
         await api.sessionEnqueue(3, "after approval");
@@ -80,7 +176,12 @@ describe("the mock's revised plans", () => {
     it("lets a plan be stopped only once its request is shown, so none arrives after its turn", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        await api.sessionConfigure(3, { supervision: "plan", model: null, effort: null });
+        await api.sessionConfigure(3, {
+            supervision: "plan",
+            model: null,
+            effort: null,
+            compact_window: null,
+        });
         await api.sessionSend(3, "add login");
         // Sent at once while the plan is still on its way: it waits for the request.
         await vi.advanceTimersByTimeAsync(100);

@@ -19,6 +19,7 @@ import { QUESTION_TOOL, type Question, questionsOf } from "./questions";
 import { type RateLimit, refusalNotice } from "./rateLimit";
 import { splitReasoning } from "./reasoning";
 import type { RoleChange } from "./roles";
+import { formatTokens } from "./statusline";
 import type { SwitchedFromItem, SwitchedItem, SwitchFailedItem } from "./switching";
 import { type Words, wordsFor } from "./wording";
 
@@ -194,7 +195,22 @@ export type Item =
      * session carries on a copy of it, `null` where it was moved.
      */
     | { kind: "taken-in"; key: number; agent: string; from: string | null }
+    | CompactedItem
     | RewoundItem;
+
+/**
+ * Where the conversation was compacted: by the agent as its context filled up (`auto`), or as
+ * asked; with the tokens it held before and after, where known. `after` is the first context
+ * report after it (`compactedTo`), the whole context as `before` is; the agent's own figure, of
+ * its messages alone, only where no report came.
+ */
+export interface CompactedItem {
+    kind: "compacted";
+    key: number;
+    auto: boolean;
+    before: number | null;
+    after: number | null;
+}
 
 /**
  * Where the session was taken back to before one of its messages, with what that dropped
@@ -571,6 +587,14 @@ interface Draft {
     views: Map<string, KeptView>;
     /** The style's words, for what the items say of their own. */
     words: Words;
+    /** Whether a turn is under way: a message was sent and its turn has not ended. */
+    turnOpen: boolean;
+    /**
+     * The latest compaction while its tokens after are still to be read from a context report:
+     * how many turn ends may still come before one does (`addCompacted`), and the agent's own
+     * figure, which stands if none does.
+     */
+    compactedLast: { item: CompactedItem; endsLeft: number; said: number | null } | null;
 }
 
 /**
@@ -594,6 +618,8 @@ export function toItems(events: AgentEvent[], words: Words = wordsFor("plain")):
         lastImage: null,
         views: new Map(),
         words,
+        turnOpen: false,
+        compactedLast: null,
     };
     events.forEach((event, key) => {
         add(draft, event, key);
@@ -879,12 +905,78 @@ function add(draft: Draft, event: AgentEvent, key: number) {
         case "user_message":
             draft.messages.push({ key, text: event.text });
             draft.lastImage = null;
+            draft.turnOpen = true;
             return addMessage(draft, event, key);
         case "turn_done":
             return endTurn(draft, event, key);
+        case "compacted":
+            return addCompacted(draft, event, key);
+        case "context_usage":
+            return compactedTo(draft, event.used);
         default:
             return addSingle(draft, event, key);
     }
+}
+
+/**
+ * A compaction's line. Its tokens after are the first context report's that follows, which
+ * measures the whole context as `before` does; the agent's own figure counts its messages alone
+ * and stands only where no report comes, so none is said while one is awaited. Claude Code's
+ * report comes just after the turn's end, when a message sent meanwhile may have begun the next
+ * turn already: it is waited for until that next turn ends, or the first to end where the
+ * compaction came between turns.
+ */
+function addCompacted(
+    draft: Draft,
+    event: Extract<AgentEvent, { type: "compacted" }>,
+    key: number,
+) {
+    const before = event.before ?? null;
+    const item: CompactedItem = { kind: "compacted", key, auto: event.auto, before, after: null };
+    draft.items.push(item);
+    const said = event.after ?? null;
+    draft.compactedLast = { item, endsLeft: draft.turnOpen ? 2 : 1, said };
+}
+
+/** The first context report after a compaction, which says what it came to. */
+function compactedTo(draft: Draft, used: number) {
+    if (draft.compactedLast !== null) {
+        draft.compactedLast.item.after = used;
+        draft.compactedLast = null;
+    }
+}
+
+/**
+ * A turn's end, past which a compaction's report is no longer waited for once enough end: the
+ * agent's own figure then stands, if it said one.
+ */
+function turnEnded(draft: Draft) {
+    draft.turnOpen = false;
+    const waiting = draft.compactedLast;
+    if (waiting === null) {
+        return;
+    }
+    waiting.endsLeft -= 1;
+    if (waiting.endsLeft === 0) {
+        waiting.item.after = waiting.said;
+        draft.compactedLast = null;
+    }
+}
+
+/**
+ * What a compaction's line says: who started it, the agent by itself or the user, and the
+ * tokens before and after, as far as they are known: `Compacted by you: 120k → 18k`.
+ */
+export function compactedSaid(item: CompactedItem, words: Words): string {
+    const by = `Compacted by ${item.auto ? `the ${words.terms.agent}` : "you"}`;
+    const { before, after } = item;
+    if (before !== null && after !== null) {
+        return `${by}: ${formatTokens(before)} → ${formatTokens(after)}`;
+    }
+    if (before !== null) {
+        return `${by}, from ${formatTokens(before)}`;
+    }
+    return after === null ? by : `${by}, to ${formatTokens(after)}`;
 }
 
 /**
@@ -1074,6 +1166,7 @@ function endTurn(draft: Draft, event: Extract<AgentEvent, { type: "turn_done" }>
         draft.items.push({ kind: "last-image", ...draft.lastImage });
         draft.lastImage = null;
     }
+    turnEnded(draft);
     addSingle(draft, event, key);
 }
 

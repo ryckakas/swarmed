@@ -45,14 +45,21 @@ describe("agentName", () => {
 });
 
 describe("knownAgent", () => {
-    it("knows Cursor takes an effort, a fast mode and plan mode", () => {
+    it("knows Cursor takes an effort, a fast mode and plan mode, and no compact window", () => {
         expect(knownAgent("cursor")).toEqual({
             name: "Cursor",
             icon: "other",
             effort: true,
             fast: true,
             plan: true,
+            compactWindow: false,
         });
+    });
+
+    it("gives a compact window to Claude Code alone", () => {
+        const ids = ["claude", "codex", "opencode", "antigravity", "grok", "cursor"];
+        expect(ids.filter((id) => knownAgent(id)?.compactWindow)).toEqual(["claude"]);
+        expect(knownAgent("goose")).toBeUndefined();
     });
 
     it("gives plan mode only to the agents that ask for their plan to be approved", () => {

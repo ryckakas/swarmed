@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentEvent, RemoteState } from "./api/types";
 import {
     activity,
+    compactedSaid,
     continueOffer,
     fileName,
     type Item,
@@ -1563,5 +1564,129 @@ describe("an app an MCP server attached to a call", () => {
             text: "What now?",
             contexts: [{ server: "invoices", text: "March is up" }],
         });
+    });
+});
+
+describe("a compaction", () => {
+    const said = (text: string): AgentEvent => ({ type: "user_message", text });
+    const done = (result: string | null = null): AgentEvent => ({
+        type: "turn_done",
+        is_error: false,
+        result,
+        cost_usd: null,
+    });
+    const report = (used: number): AgentEvent => ({
+        type: "context_usage",
+        used,
+        max: 400_000,
+        categories: [],
+    });
+    const words = wordsFor("plain");
+    const compactions = (items: Item[]) => items.filter((item) => item.kind === "compacted");
+
+    it("is a line where it happened, by you, its tokens after from the report after it", () => {
+        const events: AgentEvent[] = [
+            said("/compact"),
+            { type: "compacting", running: true },
+            { type: "compacting", running: false },
+            { type: "compacted", auto: false, before: 120_000 },
+            done(),
+            // Claude Code's report comes just after the turn's end.
+            report(18_000),
+        ];
+        const items = toItems(events);
+        // Saying it compacts makes no line of its own.
+        expect(items.map((item) => item.kind)).toEqual(["user", "compacted", "turn"]);
+        const [line] = compactions(items);
+        expect(line).toEqual({
+            kind: "compacted",
+            key: 3,
+            auto: false,
+            before: 120_000,
+            after: 18_000,
+        });
+        expect(line && compactedSaid(line, words)).toBe("Compacted by you: 120k → 18k");
+    });
+
+    it("is the agent's when it compacted by itself, its report's figure over its own", () => {
+        // The agent's own figure counts its messages alone; the report, the whole context.
+        const events: AgentEvent[] = [
+            said("read everything"),
+            { type: "compacted", auto: true, before: 368_412, after: 24_671 },
+            report(41_230),
+            done(),
+            report(52_000),
+        ];
+        const [line] = compactions(toItems(events));
+        expect(line).toMatchObject({ auto: true, before: 368_412, after: 41_230 });
+        expect(line && compactedSaid(line, words)).toBe("Compacted by the agent: 368k → 41.2k");
+    });
+
+    it("takes its report after a message sent before the report came", () => {
+        const events: AgentEvent[] = [
+            said("/compact"),
+            { type: "compacted", auto: false, before: 120_000, after: 9_000 },
+            done(),
+            // Queued while the agent compacted, sent as its turn ended.
+            said("and on"),
+            report(18_000),
+            done(),
+            report(25_000),
+        ];
+        const [line] = compactions(toItems(events));
+        expect(line?.after).toBe(18_000);
+        // While the report is awaited, the agent's own figure, of its messages alone, is not said.
+        const [waiting] = compactions(toItems(events.slice(0, 4)));
+        expect(waiting && compactedSaid(waiting, words)).toBe("Compacted by you, from 120k");
+    });
+
+    it("keeps the agent's own figure, or none, where no report came before the next turn ended", () => {
+        const events: AgentEvent[] = [
+            said("go"),
+            { type: "compacted", auto: true, before: 368_412, after: 24_671 },
+            done(),
+            said("and on"),
+            done(),
+            report(90_000),
+        ];
+        const [line] = compactions(toItems(events));
+        expect(line?.after).toBe(24_671);
+        const unsaid = events.map(
+            (event): AgentEvent =>
+                event.type === "compacted"
+                    ? { type: "compacted", auto: true, before: 368_412 }
+                    : event,
+        );
+        const [bare] = compactions(toItems(unsaid));
+        expect(bare?.after).toBeNull();
+        expect(bare && compactedSaid(bare, words)).toBe("Compacted by the agent, from 368k");
+    });
+
+    it("waits through the first turn's end only where it came within a turn", () => {
+        // Between turns, as a compaction told after its turn's end: the next turn's end is the last.
+        const events: AgentEvent[] = [
+            said("go"),
+            done(),
+            { type: "compacted", auto: true, before: 368_412 },
+            said("and on"),
+            done(),
+            report(90_000),
+        ];
+        expect(compactions(toItems(events))[0]?.after).toBeNull();
+    });
+
+    it("says only what it knows", () => {
+        const bare = { kind: "compacted" as const, key: 0, auto: false, before: null, after: null };
+        expect(compactedSaid(bare, words)).toBe("Compacted by you");
+        expect(compactedSaid({ ...bare, after: 18_000 }, words)).toBe("Compacted by you, to 18k");
+    });
+
+    it("makes no line where the /compact compacted nothing: the agent's reply says why", () => {
+        const events: AgentEvent[] = [
+            said("/compact"),
+            { type: "text", text: "Error: No messages to compact" },
+            done("Error: No messages to compact"),
+        ];
+        expect(toItems(events).map((item) => item.kind)).toEqual(["user", "text", "turn"]);
     });
 });

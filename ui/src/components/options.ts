@@ -53,6 +53,14 @@ export function takesFast(agentId: string): boolean {
 }
 
 /**
+ * Whether sessions on an agent can be given a size to compact at, as the table of known agents
+ * says: Claude Code alone. An agent set up by hand cannot.
+ */
+export function takesCompactWindow(agentId: string): boolean {
+    return knownAgent(agentId)?.compactWindow ?? false;
+}
+
+/**
  * Whether sessions on an agent can be put in plan mode, as the table of known agents says: only
  * an agent whose plan the core asks to have approved is. An agent set up by hand is not.
  */

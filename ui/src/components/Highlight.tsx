@@ -13,7 +13,7 @@ import {
     sameRow,
 } from "../highlights";
 import { useStore } from "../store";
-import { useDismiss } from "./UsageButton";
+import { useDismiss } from "../useDismiss";
 
 /**
  * The highlight on a task or a session: shown, in the row's colour if it has one, only while the

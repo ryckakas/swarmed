@@ -3,6 +3,8 @@ import type {
     FileChange,
     ModelList,
     Session,
+    SessionStatus,
+    SlashCommand,
     StatusItem,
     Task,
     Tokens,
@@ -140,17 +142,94 @@ export function contextPercent(usage: ContextUsage): number {
 /** From this share on the window is close to full and the badge says so by its colour. */
 export const CONTEXT_NEARLY_FULL = 80;
 
+/** How a share of the context window is coloured: `full` from `CONTEXT_NEARLY_FULL` on. */
+export type ContextTone = "calm" | "full";
+
+/** Whether a share of the context window is close to full, which the meter and badge colour. */
+export function contextTone(percent: number): ContextTone {
+    return percent >= CONTEXT_NEARLY_FULL ? "full" : "calm";
+}
+
 function context({ events }: StatusSource): StatusPart["runs"] | null {
     const usage = contextUsage(events);
     if (usage === null) {
         return null;
     }
     const percent = contextPercent(usage);
-    const tone: StatusTone = percent >= CONTEXT_NEARLY_FULL ? "removed" : "plain";
+    const tone: StatusTone = contextTone(percent) === "full" ? "removed" : "plain";
     return [
         [`${percent}%`, tone],
         [` of ${formatTokens(usage.max)}`, "plain"],
     ];
+}
+
+/**
+ * The sizes a Claude Code session can compact at, offered in its context card: Auto (`null`),
+ * the window Claude Code picks for the model and account, which can be the model's whole
+ * window, then three fixed ones. Claude Code holds a size to the model's own window, so 1M on a
+ * 200K model compacts as 200K does. Each label stays as it is: where the session compacts is
+ * the card's "Compacts near" line (`compactsSaid`).
+ */
+export const COMPACT_WINDOWS: { tokens: number | null; label: string }[] = [
+    { tokens: null, label: "Auto" },
+    { tokens: 200_000, label: "200K" },
+    { tokens: 400_000, label: "400K" },
+    { tokens: 1_000_000, label: "1M" },
+];
+
+/**
+ * Where the context is compacted, as the agent last said: near a count while it compacts by
+ * itself, or that it does not. `null` where the agent says neither, as agents other than
+ * Claude Code do.
+ */
+export function compactsSaid(usage: ContextUsage): string | null {
+    if (usage.auto_compact === false) {
+        return "Auto-compact is off";
+    }
+    return usage.compact_at === undefined
+        ? null
+        : `Compacts near ${formatTokens(usage.compact_at)}`;
+}
+
+/** The message that compacts a conversation, with what to keep where that has words. */
+export function compactText(keep: string): string {
+    const kept = keep.trim();
+    return kept === "" ? "/compact" : `/compact ${kept}`;
+}
+
+/** Whether a message asks the agent to compact its conversation (`compactText`). */
+export function asksToCompact(text: string): boolean {
+    return /^\/compact(?:\s|$)/.test(text.trimStart());
+}
+
+/** Whether an agent's commands let a session be compacted: it lists `compact`, sent on as text. */
+export function offersCompact(commands: SlashCommand[]): boolean {
+    return commands.some((command) => command.name === "compact" && command.kind === "prompt");
+}
+
+/**
+ * Whether the session's agent is compacting its conversation now: it works, and since the
+ * last compaction or turn's end either the agent said it began compacting, and has not said
+ * it is done, or the user asked for it (`/compact`). The agent's word on it is published only,
+ * so a history read again has only the message to tell by.
+ */
+export function compacting(events: AgentEvent[], status: SessionStatus): boolean {
+    if (status !== "working") {
+        return false;
+    }
+    for (let at = events.length - 1; at >= 0; at--) {
+        const event = events[at];
+        if (event === undefined || event.type === "compacted" || event.type === "turn_done") {
+            return false;
+        }
+        if (event.type === "compacting") {
+            return event.running;
+        }
+        if (event.type === "user_message") {
+            return asksToCompact(event.text);
+        }
+    }
+    return false;
 }
 
 /**

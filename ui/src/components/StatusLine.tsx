@@ -1,25 +1,17 @@
-import { type CSSProperties, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { AgentEvent, FileChange, Session, Task, UsageSide } from "../api/types";
+import type { AgentEvent, FileChange, Session, Task } from "../api/types";
 import { isChats } from "../chats";
 import { modelsFor } from "../models";
 import { statusShown } from "../panes";
 import { scrollKey } from "../scrollSpot";
-import {
-    type ContextUsage,
-    contextBreakdown,
-    contextPercent,
-    contextUsage,
-    formatTokens,
-    type StatusPart,
-    statusItemName,
-    statusParts,
-} from "../statusline";
+import { contextUsage, type StatusPart, statusItemName, statusParts } from "../statusline";
 import { useStore } from "../store";
 import { sideShown, usageShownOf } from "../usageShown";
+import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
+import { ContextCard } from "./ContextCard";
 import { useAgents, useEffortDefault } from "./options";
-import { UsageSections } from "./UsageSections";
 
 interface Props {
     project: string;
@@ -112,27 +104,27 @@ function BuiltIn({ project, task, session, events }: Props) {
         models: modelsFor(agent, session.account),
     });
     const usage = contextUsage(events);
-    // Where the context badge starts, while its overview is shown: the overview stands over it.
+    // Where the context badge starts, while its card is open: the card stands over it.
     const [detail, setDetail] = useState<number | null>(null);
-    const show = (badge: HTMLElement) => setDetail(badge.offsetLeft);
-    const hide = () => setDetail(null);
+    const toggle = (badge: HTMLElement) => setDetail(detail === null ? badge.offsetLeft : null);
+    const close = () => setDetail(null);
+    // The badge and its card: a click anywhere else, or Escape, closes the card.
+    const wrap = useRef<HTMLDivElement>(null);
+    useDismiss(wrap, detail !== null, close);
     return (
-        <>
+        <div className="status-built-in" ref={wrap}>
             <p className="status-text">
                 {parts.map((part) =>
                     part.item === "context" ? (
-                        // A button, so the keyboard reaches the overview too: it shows on
-                        // hover and on focus, and a click keeps it open until the next one.
+                        // Opened by a click, as the meter in the top bar opens the same card.
                         <button
                             key={part.item}
                             type="button"
                             className="status-part status-context"
                             aria-expanded={detail !== null}
+                            aria-haspopup="dialog"
                             aria-label={`Context window: ${part.text}`}
-                            onMouseEnter={(event) => show(event.currentTarget)}
-                            onMouseLeave={hide}
-                            onFocus={(event) => show(event.currentTarget)}
-                            onBlur={hide}
+                            onClick={(event) => toggle(event.currentTarget)}
                         >
                             <Runs part={part} />
                         </button>
@@ -150,15 +142,16 @@ function BuiltIn({ project, task, session, events }: Props) {
             </p>
             {detail !== null && usage && (
                 <ContextCard
-                    usage={usage}
-                    agent={session.agent}
-                    account={session.account}
-                    shows={shows}
+                    session={session}
                     events={events}
+                    usage={usage}
+                    place="above"
                     at={detail}
+                    usageShows={shows}
+                    onDone={close}
                 />
             )}
-        </>
+        </div>
     );
 }
 
@@ -187,64 +180,6 @@ function Runs({ part }: { part: StatusPart }) {
             {text}
         </span>
     ));
-}
-
-/**
- * What fills the context window, part by part, shown over the status line; under it the agent's
- * usage windows and what the session has spent, where the agent reports them.
- */
-function ContextCard({
-    usage,
-    agent,
-    account,
-    shows,
-    events,
-    at,
-}: {
-    usage: ContextUsage;
-    agent: string;
-    /** The session's account, whose usage windows are shown; `null` for the main one. */
-    account: string | null;
-    shows: UsageSide;
-    events: AgentEvent[];
-    at: number;
-}) {
-    const words = useWords();
-    const percent = contextPercent(usage);
-    const parts = contextBreakdown(usage);
-    // The stylesheet keeps it inside the line when the badge is near the right edge.
-    const place = { "--badge-left": `${at}px` } as CSSProperties;
-    return (
-        <div className="context-card" role="tooltip" style={place}>
-            <p className="context-title">
-                Context window
-                <span>
-                    {formatTokens(usage.used)} of {formatTokens(usage.max)} tokens, {percent}%
-                </span>
-            </p>
-            <div className="context-bar">
-                <div style={{ width: `${Math.min(percent, 100)}%` }} />
-            </div>
-            {parts.length === 0 && (
-                <p className="context-none">The {words.terms.agent} gave no breakdown.</p>
-            )}
-            <dl className="context-parts">
-                {parts.map((part) => (
-                    <div key={part.name} className={`context-part context-${part.kind}`}>
-                        <dt>{part.name}</dt>
-                        <dd>{formatTokens(part.tokens)}</dd>
-                    </div>
-                ))}
-            </dl>
-            <UsageSections
-                agent={agent}
-                account={account}
-                shows={shows}
-                events={events}
-                look="card"
-            />
-        </div>
-    );
 }
 
 function Scripted({ task, session }: Props) {

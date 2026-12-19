@@ -61,24 +61,72 @@ export interface KnownAgent {
      * then asks for its plan to be approved (`ExitPlanMode`) before it builds.
      */
     plan: boolean;
+    /**
+     * Whether its sessions can be given a size to compact at (`Session.compact_window`), which
+     * the core passes as it starts: Claude Code's `--autocompact`. Cursor's `context` is left
+     * as the model has it, since setting it changes Cursor's own default everywhere.
+     */
+    compactWindow: boolean;
 }
 
 /**
  * The agents Swarmed knows, by id: the ones the core can install (`agent_setup.rs`). Adding a
  * known agent is one row here. An agent the user set up by hand is in none: it is called by its
- * id, gets the plain ring and is offered no effort, fast mode or plan mode.
+ * id, gets the plain ring and is offered no effort, fast mode, plan mode or compact window.
  */
 const KNOWN_AGENTS: Record<string, KnownAgent> = {
-    claude: { name: "Claude Code", icon: "claude", effort: true, fast: false, plan: true },
-    codex: { name: "Codex", icon: "openai", effort: true, fast: true, plan: false },
-    opencode: { name: "OpenCode", icon: "opencode", effort: false, fast: false, plan: false },
-    antigravity: { name: "Antigravity", icon: "gemini", effort: true, fast: false, plan: false },
+    claude: {
+        name: "Claude Code",
+        icon: "claude",
+        effort: true,
+        fast: false,
+        plan: true,
+        compactWindow: true,
+    },
+    codex: {
+        name: "Codex",
+        icon: "openai",
+        effort: true,
+        fast: true,
+        plan: false,
+        compactWindow: false,
+    },
+    opencode: {
+        name: "OpenCode",
+        icon: "opencode",
+        effort: false,
+        fast: false,
+        plan: false,
+        compactWindow: false,
+    },
+    antigravity: {
+        name: "Antigravity",
+        icon: "gemini",
+        effort: true,
+        fast: false,
+        plan: false,
+        compactWindow: false,
+    },
     // The plain ring until Simple Icons has an xAI or Grok mark (its requests #14927, #13852 and
     // #13853); then that mark goes into ICONS and this row names it.
-    grok: { name: "Grok Build", icon: "other", effort: true, fast: false, plan: false },
+    grok: {
+        name: "Grok Build",
+        icon: "other",
+        effort: true,
+        fast: false,
+        plan: false,
+        compactWindow: false,
+    },
     // The plain ring, as for Grok Build. Its plan comes to the core as `cursor/create_plan`,
     // which the core asks to have approved as Claude Code's `ExitPlanMode` is.
-    cursor: { name: "Cursor", icon: "other", effort: true, fast: true, plan: true },
+    cursor: {
+        name: "Cursor",
+        icon: "other",
+        effort: true,
+        fast: true,
+        plan: true,
+        compactWindow: false,
+    },
 };
 
 /** What is known of the agent `id`; nothing, for one the user set up by hand. */

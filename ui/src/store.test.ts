@@ -137,6 +137,27 @@ describe("proposing plan changes", () => {
     });
 });
 
+describe("the Compact now line", () => {
+    beforeEach(() => useStore.setState({ compactKeeps: {} }));
+
+    it("keeps what it holds per session until sent, and forgets it with the session", async () => {
+        const api = createMockApi();
+        await useStore.getState().refresh(api);
+        for (const id of [3, 4, 5]) {
+            useStore.getState().editCompactKeep(id, `the plan of ${id}`);
+        }
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().compactKeeps[4]).toBe("the plan of 4");
+        // Sent, it empties, and nothing is kept for it.
+        useStore.getState().editCompactKeep(3, "");
+        expect(Object.keys(useStore.getState().compactKeeps)).toEqual(["4", "5"]);
+        await useStore.getState().deleteSession(api, 4);
+        expect(Object.keys(useStore.getState().compactKeeps)).toEqual(["5"]);
+        await useStore.getState().close(api, 5, false);
+        expect(useStore.getState().compactKeeps).toEqual({});
+    });
+});
+
 describe("appendEvent", () => {
     it("adds to an open transcript and ignores sessions that are not open", () => {
         const events = { 1: [text("a")] };

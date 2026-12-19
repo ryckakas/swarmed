@@ -160,7 +160,13 @@ describe("the sample's roles", () => {
         expect((await api.sessionSetRole(11, "reviewer")).supervision).toBe("auto");
         expect((await api.sessionSetRole(11, "implementer")).supervision).toBe("ask");
         await api.sessionSetRole(11, "planner");
-        const settings = { model: null, supervision: "auto" as const, effort: null, fast: false };
+        const settings = {
+            model: null,
+            supervision: "auto" as const,
+            effort: null,
+            fast: false,
+            compact_window: null,
+        };
         await api.sessionConfigure(11, settings);
         expect((await api.sessionSetRole(11, null)).supervision).toBe("auto");
     });
@@ -192,7 +198,13 @@ describe("the sample's roles", () => {
         // A planner put in Auto by hand stays so: it holds plan mode on either agent.
         await api.sessionSetAgent(11, "claude");
         expect((await api.sessionSetRole(11, "planner")).supervision).toBe("plan");
-        const auto = { model: null, supervision: "auto" as const, effort: null, fast: false };
+        const auto = {
+            model: null,
+            supervision: "auto" as const,
+            effort: null,
+            fast: false,
+            compact_window: null,
+        };
         await api.sessionConfigure(11, auto);
         expect((await api.sessionSetAgent(11, "codex")).supervision).toBe("auto");
     });

@@ -516,13 +516,13 @@ function SessionPickers({ session }: { session: Session }) {
     // Until the first message reaches an agent, which agent that is can still be chosen.
     const begun = useStore((state) => hasBegun(session, state.events[session.id]));
     const choosable = !begun && agents.length > 1;
-    const { id, model, supervision, effort, fast } = session;
+    const { id, model, supervision, effort, fast, compact_window } = session;
     // What the agent last said its effort comes to, for when none was chosen.
     const said = useStore((state) => appliedEffort(state.events[id]));
     // Before it has said, what it said the last time a session left the effort to it.
     const usual = useEffortDefault(session.agent, model);
     const applied = said ?? usual;
-    const current = { model, supervision, effort, fast };
+    const current = { model, supervision, effort, fast, compact_window };
     const models = modelsFor(agent, session.account);
     const chooseModel = (value: string) => {
         const chosen = value || null;

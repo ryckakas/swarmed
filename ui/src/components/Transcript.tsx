@@ -21,6 +21,7 @@ import { useStore } from "../store";
 import { sentBySelf, switchedFromSaid, switchedSaid, switchFailedSaid } from "../switching";
 import {
     activity,
+    compactedSaid,
     continueOffer,
     type Item,
     type LimitItem,
@@ -435,6 +436,9 @@ function ItemView(props: ItemProps) {
             );
         case "taken-in":
             return <p className="forked-line">{takenInSaid(item.agent, item.from)}</p>;
+        case "compacted":
+            // A rule above it: what came before was summed up for the agent, and stays readable.
+            return <p className="forked-line compacted-line">{compactedSaid(item, words)}</p>;
         case "regrouped":
             return <p className="aside regrouped-line">{regroupedSaid(item, sessionId, words)}</p>;
         case "role":
