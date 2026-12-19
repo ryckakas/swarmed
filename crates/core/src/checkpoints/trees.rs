@@ -7,6 +7,7 @@
 //! object and no index of the repository's is written.
 
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::changes::{self, FileChange, nul_separated};
 use crate::error::{Error, Result};
+use crate::versions::{self, TreeEntry};
 
 /// Files git does not track that are larger than this, in bytes, are left out of a checkpoint:
 /// 10 MB, as sizes are shown everywhere in Swarmed.
@@ -353,6 +355,30 @@ pub(crate) fn diff(
     ])
 }
 
+/// What tree `tree` holds at `path`, if anything: read from the store, and from the
+/// repository's objects where the store has not got them.
+pub(crate) fn entry(
+    worktree: &Path,
+    store: &Path,
+    tree: &str,
+    path: &str,
+) -> Result<Option<TreeEntry>> {
+    let git = Git::reading(worktree, store)?;
+    let listed = git.bytes(&["ls-tree", "-l", "-z", tree, "--", path])?;
+    Ok(versions::entry_in(&listed, path))
+}
+
+/// The contents of the file kept as `object`, byte for byte.
+pub(crate) fn blob(worktree: &Path, store: &Path, object: &str) -> Result<Vec<u8>> {
+    Git::reading(worktree, store)?.bytes(&["cat-file", "blob", object])
+}
+
+/// Writes the contents of the file kept as `object` straight into `file`, never holding them in
+/// memory: a file to open may be of any size.
+pub(crate) fn blob_into(worktree: &Path, store: &Path, object: &str, file: File) -> Result<()> {
+    Git::reading(worktree, store)?.write_into(&["cat-file", "blob", object], file)
+}
+
 /// Deletes the objects of `store` that none of the trees in `keep` needs and that are older
 /// than [`GRACE`]. The objects of the repository are only read.
 pub(crate) fn prune(worktree: &Path, store: &Path, keep: &[String]) -> Result<()> {
@@ -453,7 +479,7 @@ impl Scratch {
 /// changed in the moment the index was written would then be passed over.
 fn as_old_as(index: &Path, copy: &Path) -> Result<()> {
     let written = std::fs::metadata(index)?.modified()?;
-    let copy = std::fs::File::options().write(true).open(copy)?;
+    let copy = File::options().write(true).open(copy)?;
     copy.set_modified(written)?;
     Ok(())
 }
@@ -539,6 +565,37 @@ impl<'a> Git<'a> {
     fn text(&self, args: &[&str]) -> Result<String> {
         let output = run(self.command(args), None, self.deadline)?;
         succeeded(&args.join(" "), &output)
+    }
+
+    /// What git printed, byte for byte: a file's contents, which need not be text.
+    fn bytes(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let output = run(self.command(args), None, self.deadline)?;
+        if output.status.success() {
+            return Ok(output.stdout);
+        }
+        Err(failed(&args.join(" "), &output))
+    }
+
+    /// Runs git with what it prints written straight into `file`, waiting for it as [`run`]
+    /// does.
+    fn write_into(&self, args: &[&str], file: File) -> Result<()> {
+        let mut command = self.command(args);
+        command
+            .stdin(Stdio::null())
+            .stdout(file)
+            .stderr(Stdio::piped());
+        let mut child = command.spawn()?;
+        let stderr = read_on(child.stderr.take());
+        let status = wait_until(&mut child, self.deadline);
+        let output = Output {
+            status: status?,
+            stdout: vec![],
+            stderr: stderr.join().unwrap_or_default(),
+        };
+        if output.status.success() {
+            return Ok(());
+        }
+        Err(failed(&args.join(" "), &output))
     }
 
     /// The one value git printed.
@@ -655,10 +712,15 @@ fn succeeded(what: &str, output: &Output) -> Result<String> {
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
-    Err(Error::Git {
+    Err(failed(what, output))
+}
+
+/// What git said when `what` failed, as an error.
+fn failed(what: &str, output: &Output) -> Error {
+    Error::Git {
         args: what.to_string(),
         stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-    })
+    }
 }
 
 /// Runs `command`, with `input` on its standard input, and waits for it until `deadline`, when
@@ -763,7 +825,7 @@ mod tests {
         let index = git_dir.join("index");
         std::fs::write(&index, "an index").expect("test setup");
         let then = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let file = std::fs::File::options().write(true).open(&index);
+        let file = File::options().write(true).open(&index);
         file.and_then(|file| file.set_modified(then))
             .expect("test setup");
 

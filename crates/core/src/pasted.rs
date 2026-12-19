@@ -31,7 +31,8 @@ use crate::{Core, open};
 /// The largest image kept, in megabytes: a full screenshot of a large Retina screen fits.
 pub const MAX_IMAGE_MB: usize = 20;
 
-const MAX_IMAGE_BYTES: usize = MAX_IMAGE_MB * 1024 * 1024;
+/// [`MAX_IMAGE_MB`] in bytes.
+pub(crate) const MAX_IMAGE_BYTES: usize = MAX_IMAGE_MB * 1024 * 1024;
 
 /// What every pasted image's file name starts with; a number and the format's extension follow.
 const NAME_START: &str = "pasted-";
@@ -58,7 +59,7 @@ impl Format {
         }
     }
 
-    fn mime(self) -> &'static str {
+    pub(crate) fn mime(self) -> &'static str {
         match self {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
@@ -79,26 +80,35 @@ pub(crate) fn format_of(bytes: &[u8]) -> Result<Format> {
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         Ok(Format::Webp)
     } else {
-        Err(Error::ImageNotRead(named(bytes).to_string()))
+        Err(Error::ImageNotRead(
+            named(bytes).unwrap_or(UNKNOWN).to_string(),
+        ))
     }
 }
 
-/// What an image agents do not read is, for saying why it is refused: macOS puts TIFF on the
-/// clipboard beside PNG, and a photo from an iPhone is HEIC.
-fn named(bytes: &[u8]) -> &'static str {
+/// What an image agents do not read is, for saying why it is refused, or `None` for bytes that
+/// are no image anybody could name: macOS puts TIFF on the clipboard beside PNG, and a photo
+/// from an iPhone is HEIC.
+pub(crate) fn named(bytes: &[u8]) -> Option<&'static str> {
     const HEIF_BRANDS: [&[u8]; 6] = [b"heic", b"heix", b"hevc", b"heim", b"mif1", b"msf1"];
     let brand = bytes.get(8..12);
     if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
-        "a TIFF image"
+        Some("a TIFF image")
     } else if bytes.starts_with(b"BM") {
-        "a BMP image"
+        Some("a BMP image")
     } else if bytes.get(4..8) == Some(b"ftyp") && brand == Some(b"avif") {
-        "an AVIF image"
+        Some("an AVIF image")
     } else if bytes.get(4..8) == Some(b"ftyp") && brand.is_some_and(|b| HEIF_BRANDS.contains(&b)) {
-        "a HEIC image"
+        Some("a HEIC image")
     } else {
-        UNKNOWN
+        None
     }
+}
+
+/// `bytes` as a `data:` address of the type `mime`: the one kind of address the window shows
+/// an image from, since its policy loads images from nowhere else.
+pub(crate) fn data_address(mime: &str, bytes: &[u8]) -> String {
+    format!("data:{mime};base64,{}", STANDARD.encode(bytes))
 }
 
 /// A pasted image as the window hands it over, in base64, checked: its bytes and its format.
@@ -313,11 +323,7 @@ impl Core {
     pub fn session_image(&self, id: i64, path: &Path) -> Result<String> {
         let real = inside(&self.paths.attachments(id), path)?;
         let (format, bytes) = image_at(&real)?;
-        Ok(format!(
-            "data:{};base64,{}",
-            format.mime(),
-            STANDARD.encode(bytes)
-        ))
+        Ok(data_address(format.mime(), &bytes))
     }
 
     /// Opens an image kept for session `id` in the system's viewer, Preview on a Mac. Only one

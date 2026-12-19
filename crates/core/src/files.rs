@@ -1,6 +1,8 @@
 //! A task's files as they lie in its worktree: one folder at a time, for a front end to walk
 //! through, and a way to open one of them in the user's editor. Swarmed shows no file's
-//! contents itself: that is the editor's job.
+//! contents itself, that is the editor's job, but for a changed file in the Changes tab: an
+//! image compared as it was and as it is, and a page or a Markdown file previewed
+//! (`versions.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -59,7 +61,7 @@ fn listed(folder: &Path) -> Result<FileListing> {
 /// to anywhere, put there by whatever was checked out. So every link is followed first, in
 /// the worktree's own path too, which may lead through one itself, and only then is it asked
 /// whether the one lies inside the other.
-fn inside(worktree: &Path, path: &str) -> Result<PathBuf> {
+pub(crate) fn inside(worktree: &Path, path: &str) -> Result<PathBuf> {
     let outside = || Error::PathOutsideWorktree(path.to_string());
     if !path.is_empty() && !stays_inside(path) {
         return Err(outside());

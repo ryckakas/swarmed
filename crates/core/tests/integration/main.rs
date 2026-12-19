@@ -69,4 +69,5 @@ mod skills;
 mod snooze;
 mod switching;
 mod tasks;
+mod versions;
 mod watches;

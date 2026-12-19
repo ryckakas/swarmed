@@ -1756,6 +1756,55 @@ fn the_ui_can_list_a_sessions_turns_and_read_what_one_changed() {
             .is_some_and(|text| text.ends_with("+one\n")),
         "{diff}"
     );
+
+    // The file as the turn found it and left it; only an image or a PDF is ever opened.
+    let side = |side: &str| json!({ "id": id, "message": 0, "path": "notes.txt", "side": side });
+    let absent = json!({ "kind": "absent" });
+    assert_eq!(app.ok("session_turn_version", side("old")), absent);
+    let text =
+        json!({ "kind": "text", "text": "one\n", "truncated": false, "bytes": 4, "opens": false });
+    assert_eq!(app.ok("session_turn_version", side("new")), text);
+    let opened = app.invoke("session_turn_open", side("new"));
+    assert!(opened.is_err(), "{opened:?}");
+}
+
+#[test]
+fn the_ui_can_read_a_changed_file_as_it_was_and_as_it_is() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = app.ok(
+        "task_new",
+        json!({ "project": "demo", "name": "one", "branch": null }),
+    );
+    let worktree = std::path::PathBuf::from(task["worktree_path"].as_str().expect("a path"));
+    std::fs::write(worktree.join("README.md"), "demo\nmore\n").expect("writes");
+    std::fs::write(worktree.join("logo.png"), b"\x89PNG\r\n\x1a\n").expect("writes");
+    std::fs::write(worktree.join("report.pdf"), b"%PDF-1.7\n\0").expect("writes");
+    let file = |path: &str, side: &str| json!({ "project": "demo", "name": "one", "path": path, "side": side });
+    let version = |path: &str, side: &str| app.ok("task_change_version", file(path, side));
+
+    let text = |text: &str| json!({ "kind": "text", "text": text, "truncated": false, "bytes": text.len(), "opens": false });
+    assert_eq!(version("README.md", "old"), text("demo\n"));
+    assert_eq!(version("README.md", "new"), text("demo\nmore\n"));
+    assert_eq!(version("logo.png", "old"), json!({ "kind": "absent" }));
+    let address = format!("data:image/png;base64,{PNG}");
+    let image = json!({ "kind": "image", "address": address, "bytes": 8 });
+    assert_eq!(version("logo.png", "new"), image);
+    // Said with whether the system's viewer is handed it: a PDF is, and a text file is not.
+    let pdf = json!({ "kind": "other", "what": "a binary file", "bytes": 10, "opens": true });
+    assert_eq!(version("report.pdf", "new"), pdf);
+    let outside = app.invoke("task_change_version", file("../demo/README.md", "old"));
+    assert!(outside.is_err(), "{outside:?}");
+
+    // Never opened here: a path out of the worktree, a file no viewer shows, one not there.
+    for (path, side) in [
+        ("../demo/logo.png", "new"),
+        ("README.md", "new"),
+        ("logo.png", "old"),
+    ] {
+        let opened = app.invoke("task_change_open", file(path, side));
+        assert!(opened.is_err(), "{path} {side}: {opened:?}");
+    }
 }
 
 #[test]

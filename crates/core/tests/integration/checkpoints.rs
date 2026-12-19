@@ -6,8 +6,8 @@ use std::path::Path;
 
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    CHATS, ChangeKind, Core, Error, FileChange, MAX_UNTRACKED_BYTES, NewTaskOptions, RemoveOptions,
-    Session, SessionOptions, Task, hooks,
+    CHATS, ChangeKind, Core, Error, FileChange, FileVersion, MAX_UNTRACKED_BYTES, NewTaskOptions,
+    RemoveOptions, Session, SessionOptions, Task, VersionSide, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -132,6 +132,35 @@ async fn each_turn_is_kept_outside_the_repository_and_read_on_its_own() {
         core.session_turn_changes(session.id, 7).await,
         Err(Error::TurnNotKept { message: 7, .. })
     ));
+
+    // The file as each turn found and left it, read from the checkpoints alone.
+    let version = |message, side| core.session_turn_version(session.id, message, "notes.txt", side);
+    let text = |text: &str| FileVersion::Text {
+        text: text.to_string(),
+        truncated: false,
+        bytes: text.len() as u64,
+        opens: false,
+    };
+    assert_eq!(
+        version(0, VersionSide::Old).await.expect("reads"),
+        FileVersion::Absent
+    );
+    let old = version(1, VersionSide::Old).await.expect("reads");
+    assert_eq!(old, text("first\n"));
+    let new = version(1, VersionSide::New).await.expect("reads");
+    assert_eq!(new, text("second\n"));
+    assert!(matches!(
+        core.session_turn_version(session.id, 1, "../outside", VersionSide::Old)
+            .await,
+        Err(Error::PathOutsideWorktree(_))
+    ));
+    // Nothing but an image or a PDF is opened, and nothing out of the worktree.
+    for path in ["notes.txt", "../outside.png"] {
+        let opened = core.session_turn_open(session.id, 1, path, VersionSide::New);
+        assert!(opened.await.is_err(), "{path}");
+    }
+    // Reading them changed nothing of the repository's either.
+    assert_eq!(files_under(&fx.repo.join(".git")), repository);
 }
 
 #[tokio::test]

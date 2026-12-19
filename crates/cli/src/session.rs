@@ -15,8 +15,8 @@ use swarmed_core::agent::{
 use swarmed_core::{
     Attached, CLAUDE, CONTINUE_MESSAGE, Changes, CompactSent, Core, ExportFormat, ExportParts,
     Goes, MAIN_ACCOUNT, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session,
-    SessionEvent, SessionOptions, SessionSettings, SettingsReach, Task, compact_window_named,
-    nested_sessions,
+    SessionEvent, SessionOptions, SessionSettings, SettingsReach, Task, VersionSide,
+    compact_window_named, nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -25,7 +25,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::account::account_choice;
 use crate::limits::{ago, seconds_now, span};
 use crate::times::local;
-use crate::{aside, printable, say};
+use crate::{aside, printable, say, write_version};
 
 /// How long a tool call's arguments may be when shown on one line.
 const SUMMARY_CHARS: usize = 120;
@@ -97,13 +97,16 @@ pub(crate) enum SessionCommand {
     /// List the turns of a session whose checkpoints are kept, each with the files it changed:
     /// the worktree as it was before its message went, against when it ended.
     Turns { id: i64 },
-    /// Print what one turn changed as a diff: of one file, or of every file it changed.
+    /// Print what one turn changed as a diff: of one file, or of every file it changed. Or
+    /// write one file out as the turn found it or left it.
     TurnDiff {
         id: i64,
         /// The message that began the turn, counting the messages sent into the session from 0.
         message: usize,
         /// The file, relative to the worktree; without it, every file the turn changed.
         path: Option<String>,
+        #[command(flatten)]
+        version: crate::VersionFlags,
     },
     /// Start a new session from what was said in this one. Its agent is given that
     /// conversation with the first message sent to it.
@@ -859,7 +862,12 @@ pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result
         SessionCommand::Show { id } => show(core, id),
         SessionCommand::Export(args) => export(core, &args),
         SessionCommand::Turns { id } => turns(core, id).await,
-        SessionCommand::TurnDiff { id, message, path } => turn_diff(core, id, message, path).await,
+        SessionCommand::TurnDiff {
+            id,
+            message,
+            path,
+            version,
+        } => turn_diff(core, (id, message), path, version.side()).await,
         SessionCommand::Rewind(args) => crate::rewind::rewind(core, args).await,
         SessionCommand::Btw(args) => crate::side::btw(core, args).await,
         SessionCommand::PutBack { id } => crate::rewind::put_back(core, id).await,
@@ -943,8 +951,19 @@ pub(crate) fn kind_mark(kind: swarmed_core::ChangeKind) -> &'static str {
     }
 }
 
-/// Prints the diff of one turn: of `path`, or of every file the turn changed.
-async fn turn_diff(core: &Core, id: i64, message: usize, path: Option<String>) -> Result<()> {
+/// Prints the diff of one turn: of `path`, or of every file the turn changed. Or writes `path`
+/// out as the turn found it or left it, for a `side`.
+async fn turn_diff(
+    core: &Core,
+    (id, message): (i64, usize),
+    path: Option<String>,
+    side: Option<VersionSide>,
+) -> Result<()> {
+    if let (Some(path), Some(side)) = (&path, side) {
+        let version = core.session_turn_version(id, message, path, side).await?;
+        write_version(path, side, &version);
+        return Ok(());
+    }
     let paths = if let Some(path) = path {
         vec![path]
     } else {
@@ -1905,6 +1924,31 @@ mod tests {
     fn parsed(words: &[&str]) -> Option<SessionCommand> {
         let words = ["session"].iter().chain(words);
         Cli::try_parse_from(words).ok().map(|cli| cli.command)
+    }
+
+    #[test]
+    fn a_file_a_turn_changed_is_written_out_as_the_turn_found_it_or_left_it() {
+        let turn = |words: &[&str]| match parsed(words) {
+            Some(SessionCommand::TurnDiff {
+                id,
+                message,
+                path,
+                version,
+            }) => (id, message, path, version.side()),
+            other => panic!("not a turn's diff: {other:?}"),
+        };
+        let logo = Some("logo.png".to_string());
+        assert_eq!(
+            turn(&["turn-diff", "4", "1", "logo.png", "--old"]),
+            (4, 1, logo.clone(), Some(VersionSide::Old))
+        );
+        assert_eq!(
+            turn(&["turn-diff", "4", "1", "logo.png", "--new"]),
+            (4, 1, logo, Some(VersionSide::New))
+        );
+        assert_eq!(turn(&["turn-diff", "4", "1"]), (4, 1, None, None));
+        assert!(parsed(&["turn-diff", "4", "1", "--new"]).is_none());
+        assert!(parsed(&["turn-diff", "4", "1", "logo.png", "--old", "--new"]).is_none());
     }
 
     #[test]

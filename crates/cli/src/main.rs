@@ -27,7 +27,7 @@ mod terminal;
 mod times;
 mod watch;
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -46,8 +46,9 @@ use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
     AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, Found, FoundKind, Group, IssueRef, MarkColour, McpServerView, ModelInfo,
-    NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus, Task,
+    EnvironmentChoice, FileVersion, Found, FoundKind, Group, IssueRef, MarkColour, McpServerView,
+    ModelInfo, NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus, Task,
+    VersionSide,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -580,12 +581,15 @@ enum TaskCommand {
         #[arg(long)]
         draft: bool,
     },
-    /// List the files the task has changed, or print one file's diff.
+    /// List the files the task has changed, or print one file's diff, or write one version of
+    /// it out.
     Changes {
         project: String,
         name: String,
         /// Print this file's diff instead of the list.
         path: Option<String>,
+        #[command(flatten)]
+        version: VersionFlags,
     },
     /// Open the task's worktree in your editor, or its running stack in the browser.
     Open {
@@ -599,6 +603,87 @@ enum TaskCommand {
     /// endpoint answers, for tools that drive a browser. It runs on after this command ends,
     /// until it is stopped, its task is put away or removed, or the app stops it unused.
     Browser(browser::BrowserArgs),
+}
+
+/// Which version of a changed file to write out in place of its diff.
+#[derive(Debug, Args)]
+pub(crate) struct VersionFlags {
+    /// Write the file out as it was: where the task's branch started, or where the turn began.
+    /// An image is written byte for byte, to send to a file.
+    #[arg(long, requires = "path", conflicts_with = "new")]
+    old: bool,
+    /// Write the file out as it is: in the worktree now, or where the turn ended.
+    #[arg(long, requires = "path")]
+    new: bool,
+}
+
+impl VersionFlags {
+    /// The version asked for, if one is.
+    pub(crate) fn side(&self) -> Option<VersionSide> {
+        if self.old {
+            Some(VersionSide::Old)
+        } else if self.new {
+            Some(VersionSide::New)
+        } else {
+            None
+        }
+    }
+}
+
+/// Writes one version of the changed file `path` out: text as it is, an image byte for byte,
+/// for sending to a file. What is not written, a file not there, something neither text nor an
+/// image, or an image for a terminal, is said aside in one line, and so is text cut short. A
+/// closed pipe is not an error, as with [`say`].
+pub(crate) fn write_version(path: &str, side: VersionSide, version: &FileVersion) {
+    let out = |bytes: &[u8]| drop(std::io::stdout().lock().write_all(bytes));
+    match version {
+        FileVersion::Absent if side == VersionSide::Old => {
+            aside(&format!("{path} was not there: it is new"));
+        }
+        FileVersion::Absent => aside(&format!("{path} is not there: it was deleted")),
+        FileVersion::Text {
+            text, truncated, ..
+        } => {
+            out(text.as_bytes());
+            if *truncated {
+                aside("[the file is longer; the rest is not shown]");
+            }
+        }
+        FileVersion::Image { bytes, .. } if std::io::stdout().is_terminal() => aside(&format!(
+            "{path} is an image of {bytes} bytes: send it to a file, as with `> image`"
+        )),
+        FileVersion::Image { .. } => out(&version.image_bytes().unwrap_or_default()),
+        FileVersion::Other { what, bytes, .. } => {
+            aside(&format!(
+                "{path} is {what}, of {bytes} bytes: not written out"
+            ));
+        }
+    }
+}
+
+/// Lists the files a task has changed, or prints one file's diff, or writes one version of it
+/// out.
+async fn changes(
+    core: &Core,
+    (project, name): (&str, &str),
+    path: Option<String>,
+    side: Option<VersionSide>,
+) -> Result<()> {
+    match (path, side) {
+        (Some(path), Some(side)) => {
+            let version = core.task_change_version(project, name, &path, side).await?;
+            write_version(&path, side, &version);
+        }
+        (Some(path), None) => say(&core.task_diff(project, name, &path).await?.text),
+        (None, _) => {
+            for file in core.task_changes(project, name).await? {
+                let count = |n: Option<u32>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
+                let (added, removed) = (count(file.added), count(file.removed));
+                say(&format!("+{added}\t-{removed}\t{}", file.path));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Writes a line to stdout. A closed pipe (`swarmed task list | head`) is not an error worth
@@ -1795,15 +1880,9 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
         TaskCommand::Changes {
             project,
             name,
-            path: Some(path),
-        } => say(&core.task_diff(&project, &name, &path).await?.text),
-        TaskCommand::Changes { project, name, .. } => {
-            for file in core.task_changes(&project, &name).await? {
-                let count = |n: Option<u32>| n.map_or_else(|| "-".to_string(), |n| n.to_string());
-                let (added, removed) = (count(file.added), count(file.removed));
-                say(&format!("+{added}\t-{removed}\t{}", file.path));
-            }
-        }
+            path,
+            version,
+        } => changes(core, (&project, &name), path, version.side()).await?,
         TaskCommand::Open {
             project,
             name,
@@ -1895,6 +1974,32 @@ mod tests {
         assert!(parsed(&["project", "mute"]).is_none());
         assert!(parsed(&["project", "mute", "demo", "more"]).is_none());
         assert!(matches!(parsed(&["notify"]), Some(Command::Notify(_))));
+    }
+
+    #[test]
+    fn a_changed_file_is_written_out_as_it_was_or_as_it_is() {
+        let changes = |words: &[&str]| match parsed(words) {
+            Some(Command::Task(TaskCommand::Changes { path, version, .. })) => {
+                (path, version.side())
+            }
+            other => panic!("not a task's changes: {other:?}"),
+        };
+        let logo = Some("logo.png".to_string());
+        let old = changes(&["task", "changes", "demo", "one", "logo.png", "--old"]);
+        assert_eq!(old, (logo.clone(), Some(VersionSide::Old)));
+        let new = changes(&["task", "changes", "demo", "one", "--new", "logo.png"]);
+        assert_eq!(new, (logo.clone(), Some(VersionSide::New)));
+        assert_eq!(
+            changes(&["task", "changes", "demo", "one", "logo.png"]),
+            (logo, None)
+        );
+        assert_eq!(changes(&["task", "changes", "demo", "one"]), (None, None));
+        // A version is of one file, and one version at a time.
+        assert!(parsed(&["task", "changes", "demo", "one", "--old"]).is_none());
+        let both = [
+            "task", "changes", "demo", "one", "logo.png", "--old", "--new",
+        ];
+        assert!(parsed(&both).is_none());
     }
 
     #[test]
