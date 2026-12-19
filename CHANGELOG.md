@@ -17,6 +17,17 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Changed images compared, changed pages previewed.** In Changes, a changed image is shown as
+  images, its diff one press away: side by side, by swipe, with a divider you drag or move with
+  the arrow keys, or as an onion skin, with a slider for the new one's opacity. Each version's
+  size is said in pixels and bytes, and an added or deleted image is shown alone. A changed HTML
+  or Markdown file gets **Preview** beside its diff, of the file as it is now: HTML in the same
+  sandboxed frame as an agent's view, loading nothing, and Markdown drawn as GitHub issues are,
+  its images as links. An image in a format the window does not draw (TIFF, HEIC, BMP, AVIF),
+  one too large to show, and a PDF open in the system's viewer. All of it works for the whole
+  task and for one turn. `swarmed task changes <repository> <task> <path> --old` or `--new`, and
+  `swarmed session turn-diff <id> <message> <path> --old` or `--new`, write a file out as it was
+  or as it is.
 - **One task across several repositories: groups.** A group names two or more repositories you
   added, such as an API and its web app: **New group…** beside Add repository in the sidebar, or
   `swarmed group add store api web`. A task in it is a task in each repository at once, on one
