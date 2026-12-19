@@ -22,6 +22,7 @@ import {
     variantKey,
     variantLabel,
     variantNames,
+    variantOn,
 } from "../broadcast";
 import {
     BRANCH_ROOM,
@@ -44,7 +45,7 @@ import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
-import { chosenModel, effortTaken, modelChoices, modelsFor } from "../models";
+import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { iconForAgent } from "../providerIcons";
@@ -157,8 +158,16 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const accounts = useAccounts(repository?.name);
     const [pickedAccount, setPickedAccount] = useState<Record<string, string>>({});
     const account = accountSent(accounts.list ?? [], agentId, pickedAccount[home]);
-    // The models offered are those of the account the task runs on, its effort the model's.
-    const { runsOn, takes } = mindOf({ agents, agentId, model }, accounts, home, account);
+    // The models offered are those of the account the task runs on, its effort the model's. A
+    // model picked on another account that this one does not offer gives way to its default
+    // (`kept`), which is shown and sent; the pick stays, for when that account is chosen again.
+    const {
+        runsOn,
+        model: kept,
+        takes,
+    } = mindOf({ agents, agentId, model }, accounts, home, account);
+    // How each other agent's task is set up: as the first, on the account it runs on.
+    const how = { supervision, effort, role, agents, account: runsOn };
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
@@ -179,9 +188,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
         from,
         environment: environmentChoice(environments.names, environment),
         account,
-        first: { ...setupFor(agentId, model, supervision, effort, fast, takes), role },
+        first: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
         variants,
-        how: { supervision, effort, role },
+        how,
     });
 
     const send = async () => {
@@ -206,7 +215,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 branch: from,
                 environment: environmentChoice(environments.names, environment),
                 account,
-                setup: { ...setupFor(agentId, model, supervision, effort, fast, takes), role },
+                setup: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
                 prompt: expandTokens(prompt.trim()),
                 files,
                 sessions: mentionedIn(prompt),
@@ -226,7 +235,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             linkIssue(start.project, null);
             linkPull(start.project, null);
             noteCreating(home, null);
-            await startVariants(start, variants, taken, { supervision, effort, role });
+            await startVariants(start, variants, taken, how);
             forgetTokens(prompt);
         } catch (error) {
             reportStartFailed(error);
@@ -318,7 +327,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             offered={variantsOffered(branch, pull)}
                             agents={agents}
                             account={runsOn}
-                            first={{ agent: agentId, model }}
+                            first={{ agent: agentId, model: kept }}
                             variants={variants}
                             onChange={setVariants}
                         />
@@ -328,7 +337,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 agents={agents}
                                 agentId={agentId}
                                 account={runsOn}
-                                model={model}
+                                model={kept}
                                 onModel={setModel}
                                 effort={effort}
                                 onEffort={setEffort}
@@ -557,7 +566,32 @@ interface Chosen {
     first: SessionSetup;
     /** The other agents to run the same prompt on, each in a task of its own, set up as `how`. */
     variants: Variant[];
-    how: { supervision: Supervision; effort: Effort | null; role: string | null };
+    how: VariantsHow;
+}
+
+/** How each other agent's task is set up: as the first one, on the account they all run on. */
+interface VariantsHow {
+    supervision: Supervision;
+    effort: Effort | null;
+    role: string | null;
+    /** Every agent, for the models each offers on `account`. */
+    agents: AgentInfo[];
+    /** The account the tasks run on (`accountRunOn`), by name; `null` for the main account. */
+    account: string | null;
+}
+
+/**
+ * What another agent's task's session is set up with, as the first session is: its model while
+ * the account the tasks run on offers it, else its agent's default, and its effort only where
+ * that model takes it (`mindOn`), never in fast mode, and for the same role, as each does the
+ * same work.
+ */
+function variantSetup(variant: Variant, how: VariantsHow): SessionSetup {
+    const agent = how.agents.find((candidate) => candidate.id === variant.agent);
+    const mind = mindOn(agent, how.account, variant.model);
+    const { supervision, effort } = how;
+    const setup = setupFor(variant.agent, mind.model, supervision, effort, false, mind.takes);
+    return { ...setup, role: how.role };
 }
 
 /**
@@ -598,10 +632,7 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
         // Kept by the core as the schedule's own once it is saved, then named here.
         images: [],
     };
-    const others = chosen.variants.map((variant) => ({
-        ...setupFor(variant.agent, variant.model, how.supervision, how.effort),
-        role: how.role,
-    }));
+    const others = chosen.variants.map((variant) => variantSetup(variant, how));
     return {
         project: chosen.home,
         projectId: repository.id,
@@ -617,18 +648,19 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
 
 /**
  * The account a new task picked as `account` runs on (`accountRunOn`), whose models are
- * offered, and the entry of the model chosen there (`chosenModel`), whose efforts are.
+ * offered, the model chosen as it runs there (`mindOn`: its default where that account does
+ * not offer it), and that model's entry, whose efforts are offered.
  */
 function mindOf(
     chosen: { agents: AgentInfo[]; agentId: string; model: string },
     accounts: Accounts,
     home: string,
     account: AccountChoice,
-): { runsOn: string | null; takes: ModelInfo | null } {
+): { runsOn: string | null; model: string; takes: ModelInfo | null } {
     const names = accountNames(accounts.list ?? [], chosen.agentId);
     const runsOn = accountRunOn(account, defaultFor(accounts.read, home, names));
     const agent = chosen.agents.find((candidate) => candidate.id === chosen.agentId);
-    return { runsOn, takes: chosenModel(modelsFor(agent, runsOn), chosen.model || null) };
+    return { runsOn, ...mindOn(agent, runsOn, chosen.model) };
 }
 
 /** Whether a model names the new task: only one on a new branch of its own. */
@@ -841,19 +873,12 @@ interface Start {
  * sidebar as it is. One that cannot be started is reported; the others carry on. An existing
  * branch can only be checked out once, so there the variants are left out.
  */
-async function startVariants(
-    start: Start,
-    variants: Variant[],
-    taken: string[],
-    how: { supervision: Supervision; effort: Effort | null; role: string | null },
-) {
+async function startVariants(start: Start, variants: Variant[], taken: string[], how: VariantsHow) {
     // A pull request's branch, like any existing one, is checked out once.
     const also = start.branch === null && start.pull === null ? variants : [];
     const names = variantNames(start.name, also, taken);
     const started = also.map((variant, index) => {
-        const chosen = setupFor(variant.agent, variant.model, how.supervision, how.effort);
-        // Each does the same work, so each is for the same.
-        const setup = { ...chosen, role: how.role };
+        const setup = variantSetup(variant, how);
         return startTask({ ...start, name: names[index] ?? start.name, setup }, false).catch(
             reportStartFailed,
         );
@@ -942,7 +967,8 @@ function VariantChips({ offered, agents, account, variants, onChange }: Variants
     // "Also run on…" without its dots, to say what taking one off undoes.
     const also = words.alsoRunOn.replace(/…$/, "");
     return variants.map((variant) => {
-        const label = variantLabel(variant, agents, account);
+        // As it runs: on its agent's default where the account does not offer its model.
+        const label = variantLabel(variantOn(variant, agents, account), agents, account);
         return (
             <BoxChip
                 key={variantKey(variant)}

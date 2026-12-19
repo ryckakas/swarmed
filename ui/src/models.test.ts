@@ -14,8 +14,10 @@ import {
     effortTaken,
     everyModelOf,
     LATEST_MODELS,
+    mindOn,
     modelChoices,
     modelEntry,
+    modelKept,
     modelName,
     modelsFor,
     modelsUnion,
@@ -197,5 +199,38 @@ describe("effortChoicesFor and effortTaken", () => {
         expect(effortChoicesFor(haiku45, "high")).toEqual([]);
         expect(effortTaken(haiku45, "high")).toBeNull();
         expect(effortTaken(haiku45, null)).toBeNull();
+    });
+});
+
+describe("modelKept and mindOn", () => {
+    it("keep a model the account offers, by its value or the id its alias stands for", () => {
+        expect(modelKept(CLAUDE_MODELS, "claude-fable-5-1")).toBe("claude-fable-5-1");
+        expect(modelKept(WORK_MODELS, "sonnet")).toBe("sonnet");
+        expect(modelKept(CLAUDE_MODELS, "claude-opus-5-5")).toBe("claude-opus-5-5");
+        expect(modelKept(WORK_MODELS, "")).toBe("");
+    });
+
+    it("drop one the account does not offer for its default", () => {
+        // Picked on the main account, then the task is put on work, which has no Fable.
+        expect(modelKept(WORK_MODELS, "claude-fable-5-1")).toBe("");
+        expect(modelKept(WORK_MODELS, "opus")).toBe("");
+    });
+
+    it("keep any model where what the account offers is not known", () => {
+        expect(modelKept({ default: null, models: [] }, "claude-fable-5-1")).toBe(
+            "claude-fable-5-1",
+        );
+    });
+
+    it("run a session on the account's default, with its efforts, where the model is dropped", () => {
+        expect(mindOn(claude, null, "claude-haiku-4-5-20251001")).toEqual({
+            model: "claude-haiku-4-5-20251001",
+            takes: entry("claude-haiku-4-5-20251001"),
+        });
+        expect(mindOn(claude, "work", "claude-fable-5-1")).toEqual({
+            model: "",
+            takes: WORK_MODELS.default,
+        });
+        expect(mindOn(claude, "work", "haiku").takes?.name).toBe("Haiku 5.5");
     });
 });

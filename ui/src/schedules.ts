@@ -31,8 +31,9 @@
 // when it is changed, and keeps its repository. A one-off's time offers the choices snoozing a
 // session does (`oneOffChoices`), by the same hours, so that the two read alike.
 
-import { MAIN_ACCOUNT_LABEL } from "./accounts";
+import { accountRunOn, MAIN_ACCOUNT_LABEL } from "./accounts";
 import type {
+    AccountChoice,
     NewSchedule,
     PausedKind,
     Project,
@@ -591,6 +592,37 @@ export function taskChoices(projects: Project[], kept: Choice | null = null): Ch
     );
     const missing = kept !== null && !open.some(([value]) => value === kept[0]);
     return missing ? [kept, ...open] : open;
+}
+
+/** Where a schedule or a watch goes, as its form holds it, for the account it runs on. */
+export interface StartPlace {
+    where: Where;
+    sessionId: number | null;
+    taskId: number | null;
+}
+
+/**
+ * The account what a schedule or a watch sends runs on, by name (`null`: the main account),
+ * whose models its menus offer, as the core starts it (`schedules.rs`): a new task runs on the
+ * account its kept setup names (`kept`), else its repository's default (`usual`, as
+ * `defaultFor` reads it; the main account while it is not read); a new session of a task on
+ * that task's account, as any new session there does; an existing session on its own.
+ */
+export function startAccount(
+    projects: Project[],
+    place: StartPlace,
+    kept: AccountChoice | undefined,
+    usual: string | null | undefined,
+): string | null {
+    if (place.where === "new_task") {
+        return accountRunOn(kept ?? "default", usual);
+    }
+    const tasks = projects.flatMap((project) => project.tasks);
+    if (place.where === "session") {
+        const sessions = tasks.flatMap((task) => task.sessions);
+        return sessions.find((session) => session.id === place.sessionId)?.account ?? null;
+    }
+    return tasks.find((task) => task.id === place.taskId)?.account ?? null;
 }
 
 /** The repositories a one-off can start a task in. */

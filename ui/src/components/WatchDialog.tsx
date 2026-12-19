@@ -25,7 +25,7 @@ import {
 import { capitalized, type Words } from "../wording";
 import { Dialog } from "./Dialog";
 import { Picker } from "./Picker";
-import { StartPickers } from "./ScheduleDialog";
+import { StartPickers, useStartAccount } from "./ScheduleDialog";
 
 /** The form's id, so that Save, below what scrolls, can submit it. */
 const FORM_ID = "watch-form";
@@ -308,6 +308,8 @@ function WhereField({ form, onChange, ask }: FieldProps & { ask: WatchAsk }) {
     const set = (change: Partial<WatchForm>) => onChange({ ...form, ...change });
     const kept = keptWatchChoice(ask.editing, form.where);
     const idOf = (value: string) => (value === "" ? null : Number(value));
+    // A new task runs on its repository's default account.
+    const account = useStartAccount(form, form.projectId, undefined);
     return (
         <div className="schedule-field">
             <span className="settings-label">Where</span>
@@ -349,7 +351,11 @@ function WhereField({ form, onChange, ask }: FieldProps & { ask: WatchAsk }) {
                 )}
             </div>
             {form.where !== "session" && (
-                <StartPickers start={form.start} onStart={(start) => set({ start })} />
+                <StartPickers
+                    start={form.start}
+                    onStart={(start) => set({ start })}
+                    account={account}
+                />
             )}
             {form.where === "new_task" && (
                 <span className="settings-hint">

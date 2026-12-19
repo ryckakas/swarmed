@@ -9477,6 +9477,12 @@ code {
     min-width: 0;
 }
 
+/* Beside a setting's long hint it keeps the room its choice needs, as a menu does, up to the
+   chip's own widest (`.picker`), rather than giving it to the hint. */
+.settings-row > .autocomplete {
+    flex: none;
+}
+
 .autocomplete-chip {
     overflow: hidden;
     white-space: nowrap;

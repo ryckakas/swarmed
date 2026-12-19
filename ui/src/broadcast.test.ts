@@ -13,6 +13,7 @@ import {
     variantKey,
     variantLabel,
     variantNames,
+    variantOn,
 } from "./broadcast";
 import { wordsFor } from "./wording";
 
@@ -86,6 +87,24 @@ describe("variants", () => {
         expect(variantLabel({ agent: "claude", model: "opusplan" }, agents)).toBe(
             "Claude Code, opusplan",
         );
+        // As it runs on an account that does not offer it: on the agent's default.
+        const onWork = variantOn({ agent: "claude", model: "opus" }, agents, "work");
+        expect(variantLabel(onWork, agents, "work")).toBe("Claude Code");
+    });
+
+    it("runs one chosen before the task was put on another account as that account offers it", () => {
+        const opus = { agent: "claude", model: "opus" };
+        expect(variantOn(opus, agents)).toEqual(opus);
+        expect(variantOn(opus, agents, "work")).toEqual({ agent: "claude", model: "" });
+        expect(variantOn({ agent: "claude", model: "sonnet" }, agents, "work").model).toBe(
+            "sonnet",
+        );
+        // So the default it falls back to is not offered again beside it.
+        expect(variantChoices(agents, [opus], "work")).toEqual([
+            { agent: "claude", model: "sonnet" },
+            { agent: "codex", model: "" },
+            { agent: "codex", model: "gpt-6.2-sol" },
+        ]);
     });
 
     it("names the variants' tasks after the first one, without clashes", () => {

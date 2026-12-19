@@ -180,3 +180,28 @@ export function effortTaken(entry: ModelInfo | null, effort: Effort | null): Eff
     const takes = entry?.efforts ?? null;
     return effort === null || takes === null || takes.includes(effort) ? effort : null;
 }
+
+/**
+ * `model` if `list` offers it (by its value, or the id an alias stands for), or `list` holds
+ * none, so that what it offers is not known; else the empty value, its default. What a task
+ * picked on one account is sent with once another, which does not offer that model, is chosen:
+ * a menu shows it, and the task runs on, the account's default instead.
+ */
+export function modelKept(list: ModelList, model: string): string {
+    return list.models.length === 0 || modelEntry(list, model) !== null ? model : "";
+}
+
+/**
+ * What a session of `agent` on `account` runs on for the `model` chosen: that model while the
+ * account offers it (`modelKept`), else its default, with the entry whose efforts it takes
+ * (`chosenModel`).
+ */
+export function mindOn(
+    agent: AgentInfo | undefined,
+    account: string | null,
+    model: string,
+): { model: string; takes: ModelInfo | null } {
+    const list = modelsFor(agent, account);
+    const kept = modelKept(list, model);
+    return { model: kept, takes: chosenModel(list, kept || null) };
+}

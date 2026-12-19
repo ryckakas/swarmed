@@ -3,7 +3,7 @@
 
 import type { AgentInfo, FileChange } from "./api/types";
 import type { Choice } from "./autocomplete";
-import { modelName, modelsFor } from "./models";
+import { modelKept, modelName, modelsFor } from "./models";
 import { uniqueTaskName } from "./tree";
 import type { Words } from "./wording";
 
@@ -26,9 +26,23 @@ export function variantFrom(key: string): Variant {
 }
 
 /**
+ * `variant` as it runs on `account`: its model while that account offers it, else its agent's
+ * default (`modelKept`), as for one chosen before the task was put on another account.
+ */
+export function variantOn(
+    variant: Variant,
+    agents: AgentInfo[],
+    account: string | null = null,
+): Variant {
+    const agent = agents.find((candidate) => candidate.id === variant.agent);
+    return { ...variant, model: modelKept(modelsFor(agent, account), variant.model) };
+}
+
+/**
  * A variant as it is shown: "Codex, gpt-6.2-sol", the model by the name its agent gives it on
  * `account` where it has one ("Claude Code, Opus 4.8"), or the agent's name alone for its
- * default.
+ * default. A model no list names is shown as it is: New task shows its variants as they run
+ * (`variantOn`) before naming them.
  */
 export function variantLabel(
     variant: Variant,
@@ -64,14 +78,14 @@ export function variantChoiceLabel(
 /**
  * Every agent with each of its models on `account` (the task's, which each variant runs on
  * too), and with its default, to choose more variants from: without the ones chosen already
- * and the one the task runs on anyway.
+ * and the one the task runs on anyway, each as it runs on `account` (`variantOn`).
  */
 export function variantChoices(
     agents: AgentInfo[],
     taken: Variant[],
     account: string | null = null,
 ): Variant[] {
-    const used = new Set(taken.map(variantKey));
+    const used = new Set(taken.map((variant) => variantKey(variantOn(variant, agents, account))));
     return agents
         .flatMap((agent) =>
             ["", ...modelsFor(agent, account).models.map((entry) => entry.value)].map((model) => ({
