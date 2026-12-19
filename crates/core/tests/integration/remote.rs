@@ -256,6 +256,8 @@ async fn closing_a_session_turns_it_off_and_other_agents_have_none() {
         id: "other".into(),
         name: "Other".into(),
         models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,

@@ -47,6 +47,10 @@ pub enum Error {
          Code's own sign-in)"
     )]
     NoSuchAccount(String),
+    /// Claude Code's models could not be read for an account (`claude_models.rs`): why, in
+    /// words. What was read before is still offered, or the four aliases.
+    #[error("Claude Code's models could not be read: {0}")]
+    ModelsUnread(String),
     /// An account of this name is there already (`accounts.rs`).
     #[error("there is an account `{0}` already: choose another name")]
     AccountExists(String),

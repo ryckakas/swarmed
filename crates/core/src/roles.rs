@@ -636,18 +636,25 @@ impl Core {
         Ok(())
     }
 
-    /// The model and effort the user's settings give `role`'s sessions on `agent`, and the
-    /// supervision the role holds them in there ([`Defaults`]): nothing for no role, and only
-    /// the role's own supervision for a role with no defaults. A model the agent does not offer
-    /// is passed over, and the session starts as if the role had none: on the model of the
-    /// agent that started it, or the agent's own default.
-    pub(crate) fn role_defaults(&self, role: Option<&Role>, agent: &str) -> Result<Defaults> {
+    /// The model and effort the user's settings give `role`'s sessions on `agent` and
+    /// `account`, the main account for `None`, and the supervision the role holds them in there
+    /// ([`Defaults`]): nothing for no role, and only the role's own supervision for a role with
+    /// no defaults. A model the agent does not offer on that account (`models_offered`) is
+    /// passed over, and the session starts as if the role had none: on the model of the agent
+    /// that started it, or the agent's own default.
+    pub(crate) fn role_defaults(
+        &self,
+        role: Option<&Role>,
+        agent: &str,
+        account: Option<&str>,
+    ) -> Result<Defaults> {
         let Some(role) = role else {
             return Ok(Defaults::default());
         };
         let mut settings = self.settings()?;
         let chosen = settings.role_defaults.remove(role.name).unwrap_or_default();
-        let offered = |model: &String| self.agents_now().models(agent).contains(model);
+        let values = self.models_offered(agent, account).values();
+        let offered = |model: &String| values.contains(model);
         let (model, passed_over) = match chosen.model {
             Some(model) if !offered(&model) => (None, Some(model)),
             model => (model, None),

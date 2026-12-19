@@ -262,8 +262,8 @@ async fn the_model_command_asks_and_the_answer_is_set_without_a_message() {
         panic!("one question: {questions:?}");
     };
     let labels: Vec<&str> = question.options.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels[0], "Default");
-    assert!(labels.contains(&"opus"), "{labels:?}");
+    // The models by their names: until Claude Code's are read, its four aliases'.
+    assert_eq!(labels, ["Default", "Opus", "Sonnet", "Haiku", "Fable"]);
     // Asking starts no agent and is no turn.
     assert_eq!(core.running_sessions(), [0_i64; 0]);
     assert_eq!(
@@ -271,7 +271,8 @@ async fn the_model_command_asks_and_the_answer_is_set_without_a_message() {
         SessionStatus::Idle
     );
 
-    let answer = Some(answers(&[(&question.question, "opus")]));
+    // Answered by its name, it is chosen by its value.
+    let answer = Some(answers(&[(&question.question, "Opus")]));
     core.session_command_answer(session.id, &request_id, answer.clone(), Auth::Subscription)
         .expect("is set");
     let (of, what) = answered(&mut bus).await;

@@ -3,7 +3,7 @@
 
 import type { AgentInfo, FileChange } from "./api/types";
 import type { Choice } from "./autocomplete";
-import { modelLabel } from "./components/options";
+import { modelKept, modelName, modelsFor } from "./models";
 import { uniqueTaskName } from "./tree";
 import type { Words } from "./wording";
 
@@ -26,12 +26,33 @@ export function variantFrom(key: string): Variant {
 }
 
 /**
- * A variant as it is shown: "Codex, gpt-6.2-sol", the model by its label where it has one
- * ("Claude Code, Opus"), or the agent's name alone for its default.
+ * `variant` as it runs on `account`: its model while that account offers it, else its agent's
+ * default (`modelKept`), as for one chosen before the task was put on another account.
  */
-export function variantLabel(variant: Variant, agents: AgentInfo[]): string {
-    const name = agents.find((agent) => agent.id === variant.agent)?.name ?? variant.agent;
-    return variant.model ? `${name}, ${modelLabel(variant.model)}` : name;
+export function variantOn(
+    variant: Variant,
+    agents: AgentInfo[],
+    account: string | null = null,
+): Variant {
+    const agent = agents.find((candidate) => candidate.id === variant.agent);
+    return { ...variant, model: modelKept(modelsFor(agent, account), variant.model) };
+}
+
+/**
+ * A variant as it is shown: "Codex, gpt-6.2-sol", the model by the name its agent gives it on
+ * `account` where it has one ("Claude Code, Opus 4.8"), or the agent's name alone for its
+ * default. A model no list names is shown as it is: New task shows its variants as they run
+ * (`variantOn`) before naming them.
+ */
+export function variantLabel(
+    variant: Variant,
+    agents: AgentInfo[],
+    account: string | null = null,
+): string {
+    const agent = agents.find((candidate) => candidate.id === variant.agent);
+    const name = agent?.name ?? variant.agent;
+    const models = modelsFor(agent, account);
+    return variant.model ? `${name}, ${modelName(models, variant.model)}` : name;
 }
 
 /**
@@ -39,23 +60,39 @@ export function variantLabel(variant: Variant, agents: AgentInfo[]): string {
  * offer a model of the same name, so that typing either finds it; an agent's default said to
  * be its default, with the model Swarmed runs it on where Swarmed chooses one.
  */
-export function variantChoiceLabel(variant: Variant, agents: AgentInfo[], words: Words): string {
+export function variantChoiceLabel(
+    variant: Variant,
+    agents: AgentInfo[],
+    words: Words,
+    account: string | null = null,
+): string {
     if (variant.model) {
-        return variantLabel(variant, agents);
+        return variantLabel(variant, agents, account);
     }
     const agent = agents.find((candidate) => candidate.id === variant.agent);
     const own = `${agent?.name ?? variant.agent}, default ${words.terms.model}`;
-    return agent?.default_model ? `${own} (${modelLabel(agent.default_model)})` : own;
+    const chosen = agent?.default_model;
+    return chosen ? `${own} (${modelName(modelsFor(agent, account), chosen)})` : own;
 }
 
 /**
- * Every agent with each of its models, and with its default, to choose more variants from:
- * without the ones chosen already and the one the task runs on anyway.
+ * Every agent with each of its models on `account` (the task's, which each variant runs on
+ * too), and with its default, to choose more variants from: without the ones chosen already
+ * and the one the task runs on anyway, each as it runs on `account` (`variantOn`).
  */
-export function variantChoices(agents: AgentInfo[], taken: Variant[]): Variant[] {
-    const used = new Set(taken.map(variantKey));
+export function variantChoices(
+    agents: AgentInfo[],
+    taken: Variant[],
+    account: string | null = null,
+): Variant[] {
+    const used = new Set(taken.map((variant) => variantKey(variantOn(variant, agents, account))));
     return agents
-        .flatMap((agent) => ["", ...agent.models].map((model) => ({ agent: agent.id, model })))
+        .flatMap((agent) =>
+            ["", ...modelsFor(agent, account).models.map((entry) => entry.value)].map((model) => ({
+                agent: agent.id,
+                model,
+            })),
+        )
         .filter((variant) => !used.has(variantKey(variant)));
 }
 
@@ -63,10 +100,15 @@ export function variantChoices(agents: AgentInfo[], taken: Variant[]): Variant[]
  * `variantChoices` as an autocomplete's choices: each variant by its key, which `variantFrom`
  * reads back, and named as `variantChoiceLabel` names it.
  */
-export function variantChoiceList(agents: AgentInfo[], taken: Variant[], words: Words): Choice[] {
-    return variantChoices(agents, taken).map((variant) => ({
+export function variantChoiceList(
+    agents: AgentInfo[],
+    taken: Variant[],
+    words: Words,
+    account: string | null = null,
+): Choice[] {
+    return variantChoices(agents, taken, account).map((variant) => ({
         value: variantKey(variant),
-        label: variantChoiceLabel(variant, agents, words),
+        label: variantChoiceLabel(variant, agents, words, account),
     }));
 }
 

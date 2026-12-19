@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent, FileChange, Session, Task, UsageSide } from "../api/types";
 import { isChats } from "../chats";
+import { modelsFor } from "../models";
 import { statusShown } from "../panes";
 import { scrollKey } from "../scrollSpot";
 import {
@@ -15,9 +16,9 @@ import {
     statusParts,
 } from "../statusline";
 import { useStore } from "../store";
-import { sideShown } from "../usageShown";
+import { sideShown, usageShownOf } from "../usageShown";
 import { useWords } from "../useWords";
-import { useEffortDefault, useUsageShown } from "./options";
+import { useAgents, useEffortDefault } from "./options";
 import { UsageSections } from "./UsageSections";
 
 interface Props {
@@ -96,8 +97,10 @@ function BuiltIn({ project, task, session, events }: Props) {
         items.includes("tokens") ? state.turnTokens[scrollKey(session.id)]?.tokens : undefined,
     );
     const usualEffort = useEffortDefault(session.agent, session.model);
+    const agents = useAgents();
     // Read here, where it stays, so that the card is drawn the reader's way as it opens.
-    const shows = sideShown(useUsageShown(session.agent));
+    const shows = sideShown(usageShownOf(agents, session.agent));
+    const agent = agents.find((one) => one.id === session.agent);
     const parts = statusParts(items, {
         session,
         task,
@@ -106,6 +109,7 @@ function BuiltIn({ project, task, session, events }: Props) {
         running,
         runningTokens: runningTokens ?? null,
         usualEffort,
+        models: modelsFor(agent, session.account),
     });
     const usage = contextUsage(events);
     // Where the context badge starts, while its overview is shown: the overview stands over it.

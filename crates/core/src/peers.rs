@@ -237,8 +237,9 @@ pub(crate) fn asks_beside(arguments: &Value) -> bool {
 }
 
 /// The model and effort an agent asked for a session it starts, checked: a model among
-/// `models`, the ones the session's agent offers, and an effort there is. Anything else is
-/// refused with what there is to choose from, so that the agent can correct itself.
+/// `models`, the values of those the session's agent offers its account, and an effort there
+/// is. Anything else is refused with what there is to choose from, so that the agent can
+/// correct itself.
 fn asked_for(
     models: &[String],
     model: Option<&str>,
@@ -1053,7 +1054,11 @@ impl Core {
         }
         let role = self.may_start(parent, asked.role, Starting::Session)?;
         let role = role.filter(|_| !asked.interactive);
-        let (model, effort) = self.started_on(parent, role, asked.model, asked.effort)?;
+        // Its task's account, where that is for its agent, as any new session's.
+        let choice = AccountChoice::Default;
+        let account = self.account_for_session(parent.task_id, &parent.agent, &choice)?;
+        let on = (role, account.as_deref());
+        let (model, effort) = self.started_on(parent, on, asked.model, asked.effort)?;
         self.room_for_another(parent.id)?;
         let title = asked.title.map(str::trim).filter(|title| !title.is_empty());
         let options = SessionOptions {
@@ -1073,21 +1078,22 @@ impl Core {
         Ok(child)
     }
 
-    /// The model and effort of a session `starter` starts on its own agent with `role`: those
-    /// asked for, refused unless the agent offers the model and the effort is one there is
-    /// (`asked_for`); else the role's defaults from the user's settings, where the agent
-    /// offers the role's model; else `starter`'s own, as before there was a choice. Nothing
+    /// The model and effort of a session `starter` starts on its own agent with `role`, on
+    /// `account` (the main account for `None`): those asked for, refused unless the agent
+    /// offers the model on that account (`models_offered`) and the effort is one there is
+    /// (`asked_for`); else the role's defaults from the user's settings, where the agent offers
+    /// the role's model there; else `starter`'s own, as before there was a choice. Nothing
     /// caps it at `starter`'s own model, and fast mode stays `starter`'s.
     pub(crate) fn started_on(
         &self,
         starter: &Session,
-        role: Option<&Role>,
+        (role, account): (Option<&Role>, Option<&str>),
         model: Option<&str>,
         effort: Option<&str>,
     ) -> Result<(Option<String>, Option<Effort>)> {
-        let models = self.agents_now().models(&starter.agent).to_vec();
+        let models = self.models_offered(&starter.agent, account).values();
         let (model, effort) = asked_for(&models, model, effort)?;
-        let defaults = self.role_defaults(role, &starter.agent)?;
+        let defaults = self.role_defaults(role, &starter.agent, account)?;
         let model = model.or(defaults.model).or_else(|| starter.model.clone());
         Ok((model, effort.or(defaults.effort).or(starter.effort)))
     }
@@ -1099,7 +1105,10 @@ impl Core {
         let mut said = runs_on(session);
         let asked = asked.is_some_and(|model| !model.trim().is_empty());
         let role = session.role.as_deref().and_then(roles::find);
-        let passed_over = self.role_defaults(role, &session.agent)?.passed_over;
+        let account = session.account.as_deref();
+        let passed_over = self
+            .role_defaults(role, &session.agent, account)?
+            .passed_over;
         if let (Some(role), Some(model), false) = (role, passed_over, asked) {
             said = format!(
                 "{said} (the {}'s default model in the user's settings, `{model}`, is not one \

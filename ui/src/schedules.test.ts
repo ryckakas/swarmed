@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
+import { CLAUDE_MODELS, plainAgent, WORK_MODELS } from "./api/mockAgents";
 import type {
+    AgentInfo,
     PausedKind,
     RoleDefault,
     RoleInfo,
@@ -9,6 +11,7 @@ import type {
     SessionSetup,
     TaskSetup,
 } from "./api/types";
+import { modelChoices } from "./models";
 import {
     clockOf,
     dayAndTime,
@@ -44,6 +47,7 @@ import {
     scheduleOf,
     sessionChoices,
     sessionToReopen,
+    startAccount,
     taskChoices,
     taskSetupLines,
     timesSaid,
@@ -705,5 +709,56 @@ describe("Send later in New task", () => {
         expect(oneOffProblem("2026-11-28T13:00", now)).toBeNull();
         expect(oneOffProblem("2026-11-28T11:00", now)).toMatch(/has passed/);
         expect(oneOffProblem("", now)).toMatch(/Choose the date/);
+    });
+});
+
+describe("the account a schedule or a watch runs on", () => {
+    // In the sample, storefront's invoice-export (task 2, sessions 3 and 8) runs on work.
+    const projects = sampleProjects();
+    const newTask = { where: "new_task" as const, sessionId: null, taskId: null };
+    const claude: AgentInfo = {
+        ...plainAgent("claude", "Claude Code", [], null),
+        models: CLAUDE_MODELS.models,
+        model_default: CLAUDE_MODELS.default,
+        account_models: { work: WORK_MODELS },
+    };
+
+    it("is a new task's kept account, else its repository's default", () => {
+        expect(startAccount(projects, newTask, { named: "work" }, null)).toBe("work");
+        expect(startAccount(projects, newTask, "main", "work")).toBeNull();
+        expect(startAccount(projects, newTask, "default", "work")).toBe("work");
+        // One kept before there were accounts, or a new schedule, chooses none.
+        expect(startAccount(projects, newTask, undefined, "work")).toBe("work");
+        // The main account's while the default is not read.
+        expect(startAccount(projects, newTask, undefined, undefined)).toBeNull();
+    });
+
+    it("is the task's own for a new session of it, and a session's own", () => {
+        const into = (taskId: number) => ({
+            where: "new_session" as const,
+            sessionId: null,
+            taskId,
+        });
+        expect(startAccount(projects, into(2), undefined, null)).toBe("work");
+        expect(startAccount(projects, into(1), { named: "work" }, "work")).toBeNull();
+        const session = { where: "session" as const, sessionId: 8, taskId: null };
+        expect(startAccount(projects, session, undefined, null)).toBe("work");
+        expect(startAccount(projects, { ...session, sessionId: 999 }, undefined, null)).toBeNull();
+    });
+
+    it("offers the models of that account", () => {
+        const listed = (account: string | null) =>
+            modelChoices(claude, account).map((choice) => choice.label);
+        const onWork = startAccount(projects, newTask, undefined, "work");
+        expect(listed(onWork)).toEqual([
+            "Default model",
+            "Sonnet 5.5",
+            "Haiku 5.5",
+            "Sonnet 5",
+            "Haiku 4.5",
+        ]);
+        const onMain = startAccount(projects, newTask, "main", "work");
+        expect(listed(onMain)).toContain("Fable 5.1");
+        expect(listed(onWork)).not.toContain("Fable 5.1");
     });
 });

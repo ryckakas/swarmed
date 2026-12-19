@@ -206,7 +206,9 @@ into one feature's details has them moved to that module.
 - **Swarmed never handles Claude.ai credentials.** It only shapes the child's environment
   (`Auth`).
 - **Of Claude Code's `get_settings` and `get_usage` answers only the model, the effort and the
-  usage figures are read** (`agent/claude.rs`): the rest is never kept, passed on or logged.
+  usage figures are read** (`agent/claude.rs`), and of its `initialize` answer only each
+  model's value, displayName, description, resolvedModel and efforts, and `claude_code_version`
+  (`agent/claude/models.rs`): the rest is never kept, passed on or logged.
 - **Nothing asks for usage on its own**, on a timer or when a figure is looked at: only the user
   does (their choice, so that looking costs nothing; keep it so). `docs/coding-agents.md` says
   how fresh the figures are because of it (`account_usage.rs`).

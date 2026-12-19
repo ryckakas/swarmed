@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
+import { accountNames, defaultFor } from "../accounts";
 import { api } from "../api";
 import type {
+    AccountChoice,
     AgentInfo,
     Project,
     SessionSetup,
@@ -11,6 +13,7 @@ import type {
 import { variantLabel } from "../broadcast";
 import type { PastedImage } from "../images";
 import { mentionsAsWords } from "../mentions";
+import { chosenModel, modelsFor } from "../models";
 import { expandTokens, forgetTokens } from "../pastes";
 import {
     type Choice,
@@ -35,10 +38,12 @@ import {
     type ScheduleCalls,
     type ScheduleForm,
     type SetupLine,
+    type StartPlace,
     type StartsNamed,
     saveAllOrNone,
     scheduleOf,
     sessionChoices,
+    startAccount,
     taskChoices,
     taskSetupLines,
     WEEKDAYS,
@@ -52,6 +57,7 @@ import { fieldTime, snoozeHours, timeOfField } from "../snooze";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
+import { useAccounts } from "./AccountPicker";
 import { Dialog } from "./Dialog";
 import { FileChips } from "./FileChips";
 import { ModePicker } from "./ModePicker";
@@ -538,6 +544,8 @@ function WhereField({
     const set = (change: Partial<ScheduleForm>) => onChange({ ...form, ...change });
     const kept = keptChoice(ask.editing, form.where);
     const idOf = (value: string) => (value === "" ? null : Number(value));
+    // A new task runs on the account its kept setup names, else its repository's default.
+    const account = useStartAccount(form, form.projectId, form.task?.account);
     return (
         <div className="schedule-field">
             <span className="settings-label">Where</span>
@@ -581,7 +589,11 @@ function WhereField({
                 )}
             </div>
             {form.where !== "session" && (
-                <StartPickers start={form.start} onStart={(start) => set({ start })} />
+                <StartPickers
+                    start={form.start}
+                    onStart={(start) => set({ start })}
+                    account={account}
+                />
             )}
             {form.where === "new_task" && <NewTaskSetup task={form.task} />}
         </div>
@@ -643,15 +655,37 @@ function NewTaskSetup({ task }: { task: TaskSetup | null }) {
 }
 
 /**
+ * The account what a schedule or a watch sends runs on (`startAccount`), whose models
+ * `StartPickers` offers: for a new task in the repository `projectId`, the account `kept` names,
+ * else that repository's default, read as New task reads it (`useAccounts`).
+ */
+export function useStartAccount(
+    place: StartPlace,
+    projectId: number | null,
+    kept: AccountChoice | undefined,
+): string | null {
+    const projects = useStore((state) => state.projects);
+    const project =
+        place.where === "new_task" ? projects.find((one) => one.id === projectId)?.name : undefined;
+    const accounts = useAccounts(project);
+    const names = accountNames(accounts.list ?? [], CLAUDE);
+    const usual = project === undefined ? undefined : defaultFor(accounts.read, project, names);
+    return startAccount(projects, place, kept, usual);
+}
+
+/**
  * How a new session a schedule or a watch starts runs: its supervision, agent, model, effort and
- * fast mode.
+ * fast mode, the models those of the `account` it runs on (`useStartAccount`).
  */
 export function StartPickers({
     start,
     onStart,
+    account,
 }: {
     start: SessionSetup;
     onStart(start: SessionSetup): void;
+    /** The account it runs on, by name; `null` for the main account. */
+    account: string | null;
 }) {
     const agents = useAgents();
     const agentId = start.agent ?? CLAUDE;
@@ -664,12 +698,15 @@ export function StartPickers({
         effort?: typeof start.effort;
         fast?: boolean;
     }) => {
+        const agent = agents.find((one) => one.id === (change.agentId ?? agentId));
+        const takes = chosenModel(modelsFor(agent, account), change.model ?? model);
         const setup = setupFor(
             change.agentId ?? agentId,
             change.model ?? model,
             change.supervision ?? start.supervision,
             change.effort === undefined ? start.effort : change.effort,
             change.fast ?? fast,
+            takes,
         );
         onStart({ ...setup, role: start.role ?? null });
     };
@@ -683,6 +720,7 @@ export function StartPickers({
             <AgentPickers
                 agents={agents}
                 agentId={agentId}
+                account={account}
                 model={model}
                 onAgent={(value) => with_({ agentId: value, model: "" })}
                 onModel={(value) => with_({ model: value })}

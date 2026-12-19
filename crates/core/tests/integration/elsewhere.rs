@@ -1,14 +1,18 @@
 //! What another Swarmed process on the same data writes, as one core sees another's writes:
 //! two cores on one data directory, as the app and the command line are.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, Auth, BackgroundState, Effort, FakeBackend};
+use swarmed_core::agent::{
+    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, ModelsAsking, ModelsOffered, Namer,
+    Naming,
+};
 use swarmed_core::{
-    Action, Attached, BackgroundCount, Core, Error, NewSchedule, NewTaskOptions, RemoveOptions,
-    ScheduleRule, ScheduleTarget, Session, SessionEvent, SessionOptions, SessionSettings,
-    SessionStatus, Settings, SettingsReach, follow_others, hooks,
+    Action, Attached, BackgroundCount, CLAUDE, Core, Error, ModelInfo, ModelList, NewSchedule,
+    NewTaskOptions, RemoveOptions, ScheduleRule, ScheduleTarget, Session, SessionEvent,
+    SessionOptions, SessionSettings, SessionStatus, Settings, SettingsReach, follow_others, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -454,6 +458,61 @@ async fn a_schedule_added_elsewhere_has_front_ends_read_the_schedules_again() {
     .await;
     assert!(!seen.iter().any(tree_changed), "{seen:?}");
     assert_eq!(here.schedules().expect("lists").len(), 1);
+}
+
+/// A Claude Code that offers an alias and a pinned version, without being started.
+#[derive(Debug)]
+struct OneList;
+
+impl Namer for OneList {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
+        Box::pin(async { None })
+    }
+
+    fn models(&self, _account: Option<PathBuf>) -> Option<ModelsAsking> {
+        let models = ["opus", "claude-fable-5-1"].map(ModelInfo::plain).to_vec();
+        let offered = ModelsOffered {
+            list: ModelList {
+                default: None,
+                models,
+            },
+            version: Some("2.1.348".to_string()),
+        };
+        Some(Box::pin(async move { Ok(offered) }))
+    }
+}
+
+fn models_changed(event: &SessionEvent) -> bool {
+    event.session_id == 0
+        && matches!(&event.event, AgentEvent::ConfigChanged { kind } if kind == "models")
+}
+
+#[tokio::test]
+async fn claude_code_s_models_kept_or_forgotten_elsewhere_have_front_ends_read_the_agents_again() {
+    let fx = fixture();
+    let (here, mut there) = two_cores(&fx).await;
+    there.set_namer(Arc::new(OneList));
+    let dir = fx.paths.data_dir.parent().expect("has a folder");
+    there
+        .account_add("work", CLAUDE, &dir.join("claude-work"))
+        .expect("adds");
+    here.notice_others().expect("looks");
+    let mut bus = here.subscribe();
+
+    // Read there, as `swarmed agent models claude --account work` does.
+    there
+        .claude_models_refresh(Some("work"))
+        .await
+        .expect("reads");
+    let seen = noticed(&here, &mut bus, models_changed).await;
+    assert!(!seen.iter().any(tree_changed), "{seen:?}");
+    let offered = here.models_offered(CLAUDE, Some("work"));
+    let values: Vec<&str> = offered.models.iter().map(|m| m.value.as_str()).collect();
+    assert_eq!(values, ["opus", "claude-fable-5-1"]);
+
+    // Forgotten there with its account: a row deleted is heard of too.
+    there.account_remove("work").expect("removes");
+    noticed(&here, &mut bus, models_changed).await;
 }
 
 #[tokio::test]

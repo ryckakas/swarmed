@@ -27,6 +27,7 @@ mod changes;
 mod chats;
 mod check_summaries;
 mod checkpoints;
+mod claude_models;
 mod cleanup;
 mod clone;
 mod cloud;
@@ -143,7 +144,7 @@ pub use actions::Action;
 use agent::{AgentBackend, ClaudeNamer, Namer};
 pub use agent_setup::{AgentSetup, openrouter_models};
 use agents::Agents;
-pub use agents::{AgentInfo, CLAUDE};
+pub use agents::{AgentInfo, CLAUDE, ModelInfo, ModelList};
 pub use analytics::TurnStats;
 pub use attach::{ATTACHED_FILES, Attached, with_files};
 pub use background::{BackgroundCount, BackgroundOutput, BackgroundTask};
@@ -441,10 +442,15 @@ impl Core {
     }
 
     /// The agents a session can be started on, Claude Code first. An agent that is configured
-    /// but whose program is not on this machine is left out until it is installed.
+    /// but whose program is not on this machine is left out until it is installed. Claude
+    /// Code's models are those kept for each account (`claude_models.rs`).
     #[must_use]
     pub fn agents(&self) -> Vec<AgentInfo> {
-        self.agents_now().available(&self.tool_dirs)
+        let mut agents = self.agents_now().available(&self.tool_dirs);
+        if let Some(claude) = agents.iter_mut().find(|agent| agent.id == CLAUDE) {
+            self.with_claude_models(claude);
+        }
+        agents
     }
 
     /// The locations this core reads and writes.

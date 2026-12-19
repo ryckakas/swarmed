@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { draftIntoTask } from "../actions";
 import { api } from "../api";
-import type { Guide, GuideStop, PullUnderReview } from "../api/types";
+import type { Guide, GuideStop, ModelList, PullUnderReview } from "../api/types";
 import { type FileInDiff, splitPath } from "../diff";
 import {
     cutDiff,
@@ -23,6 +23,7 @@ import {
     writtenSaid,
 } from "../guide";
 import { writtenHotkey } from "../hotkeys";
+import { everyModelOf } from "../models";
 import { draftKey } from "../reviewing";
 import { useStore } from "../store";
 import { UntrustedMarkdown } from "./Markdown";
@@ -88,10 +89,13 @@ function useReadForGuide(guide: Guide | null, head: string, readAgain: () => voi
     }, [guide, head, readAgain]);
 }
 
-/** The agent's name, as the agents menu names it, or its id until the agents are read. */
-function useAgentName(id: string): string {
-    const agents = useAgents();
-    return agents.find((agent) => agent.id === id)?.name ?? id;
+/**
+ * The agent's name, as the agents menu names it, or its id until the agents are read; and the
+ * models it offers on any account, to name the writer's model by.
+ */
+function useWriter(id: string): { name: string; models: ModelList } {
+    const agent = useAgents().find((one) => one.id === id);
+    return { name: agent?.name ?? id, models: everyModelOf(agent) };
 }
 
 interface HeadProps {
@@ -155,22 +159,22 @@ function GuideHead({ project, pull, held }: HeadProps) {
 function NoGuide() {
     const agent = useStore((state) => state.settings?.guide_agent ?? "");
     const model = useStore((state) => state.settings?.guide_model ?? "");
-    const name = useAgentName(agent);
+    const { name, models } = useWriter(agent);
     return (
         <p className="guide-written">
-            No guide yet. {writerSaid({ agent, model: model || null }, name)} writes one from the
-            pull request's diff and its own text, with no tools and nothing checked out. Settings ›
-            Agents chooses who writes it.
+            No guide yet. {writerSaid({ agent, model: model || null }, name, models)} writes one
+            from the pull request's diff and its own text, with no tools and nothing checked out.
+            Settings › Agents chooses who writes it.
         </p>
     );
 }
 
 function WrittenBy({ guide }: { guide: Guide }) {
-    const name = useAgentName(guide.writer.agent);
+    const { name, models } = useWriter(guide.writer.agent);
     const now = Date.now() / 1000;
     return (
         <p className="guide-written">
-            Written by {writerSaid(guide.writer, name)} on{" "}
+            Written by {writerSaid(guide.writer, name, models)} on{" "}
             <code className="guide-oid">{shortOid(guide.head)}</code>,{" "}
             {writtenSaid(guide.written_at, now)}. An agent wrote it from the diff: read it as a way
             in, not a verdict.

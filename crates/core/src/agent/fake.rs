@@ -446,6 +446,7 @@ impl Script {
             skills: 0,
             slash_commands: vec!["context".to_string(), "review".to_string()],
             capabilities: vec![],
+            agent_version: None,
         }
     }
 

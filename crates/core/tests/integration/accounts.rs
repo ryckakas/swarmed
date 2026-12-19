@@ -84,6 +84,8 @@ fn other_agent(core: &mut Core) {
         id: "other".into(),
         name: "Other".into(),
         models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,

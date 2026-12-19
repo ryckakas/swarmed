@@ -3,41 +3,34 @@
 // can be tested.
 
 import type { AgentInfo } from "./api/types";
-import { modelLabel } from "./components/options";
+import type { Choice } from "./autocomplete";
+import { everyModelOf, listedChoices, modelName, noModelChoice } from "./models";
 
 /** The naming models as kept, by agent id. */
 export type NamingModels = Record<string, string>;
 
 /**
- * The models `agent` can name on, as `[value, label]`: its default first, which is what a
- * session that leaves the model open runs on, then every model it offers, and the one chosen
- * now where it offers that no longer, so that the menu still shows it.
+ * The models `agent` can name on, as a menu's choices (`listedChoices`): its default first,
+ * which is what a session that leaves the model open runs on, then every model it offers on any
+ * of its accounts, since naming is not tied to one, and the one chosen now where it offers that
+ * no longer, so that the menu still shows it.
  */
-export function namingModelChoices(
-    agent: AgentInfo,
-    current: string | undefined,
-): [value: string, label: string][] {
-    const models = new Set(agent.models);
-    if (current) {
-        models.add(current);
-    }
+export function namingModelChoices(agent: AgentInfo, current: string | undefined): Choice[] {
+    const list = everyModelOf(agent);
     const own = agent.default_model
-        ? `Its default (${modelLabel(agent.default_model)})`
+        ? `Its default (${modelName(list, agent.default_model)})`
         : "Its default";
-    return [["", own], ...[...models].map((model): [string, string] => [model, modelLabel(model)])];
+    return listedChoices(noModelChoice(own, list.default), list.models, current);
 }
 
 /**
- * The models `agent` can answer a side question about one of its sessions on, as
- * `[value, label]`: the session's own model first, which is what no choice means, then every
- * model it offers, and the one chosen now where it offers that no longer.
+ * The models `agent` can answer a side question about one of its sessions on, as a menu's
+ * choices: the session's own model first, which is what no choice means, then every model it
+ * offers, and the one chosen now where it offers that no longer.
  */
-export function sideModelChoices(
-    agent: AgentInfo,
-    current: string | undefined,
-): [value: string, label: string][] {
-    const [, ...models] = namingModelChoices(agent, current);
-    return [["", "The session's model"], ...models];
+export function sideModelChoices(agent: AgentInfo, current: string | undefined): Choice[] {
+    const list = everyModelOf(agent);
+    return listedChoices({ value: "", label: "The session's model" }, list.models, current);
 }
 
 /**

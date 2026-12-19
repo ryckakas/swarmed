@@ -682,6 +682,7 @@ mod tests {
             skills: 0,
             slash_commands: vec![],
             capabilities: vec![],
+            agent_version: None,
         }
     }
 

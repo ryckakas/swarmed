@@ -1,10 +1,17 @@
-// The sample's agents beyond Claude Code, Codex and OpenCode, so that a list of every agent
-// with each of its models is long enough to search ("Also run on…" on the new-task screen):
-// Cursor, set up as Settings shows it, and three set up by hand in `agents.toml`, one of them
-// with hundreds of models from OpenRouter. Some model names are offered by two agents, to tell
-// them apart by agent.
+// The sample's agents beyond Codex and OpenCode, so that a list of every agent with each of
+// its models is long enough to search ("Also run on…" on the new-task screen): Claude Code with
+// its models per account, Cursor, set up as Settings shows it, and three set up by hand in
+// `agents.toml`, one of them with hundreds of models from OpenRouter. Some model names are
+// offered by two agents, to tell them apart by agent.
+//
+// Claude Code's models (`MockClaudeModels`), as the core keeps them per account
+// (`claude_models.rs`): the main account's as Claude Code 2.1.348 lists them, its aliases and
+// then six pinned versions, Haiku 4.5 taking no effort and Opus 4.8 no extra high; `work`'s
+// shorter, as an organisation's `availableModels` would cut it; `side`'s, and any account added,
+// not read yet, so the four aliases stand in. Reading one again takes a second and a half; an
+// account not read before then lists the main account's.
 
-import type { AgentInfo } from "./types";
+import type { AgentInfo, Effort, ModelInfo, ModelList, UsageShown } from "./types";
 
 /** Cursor's models: dozens, enough for its list in the settings to start folded. */
 export const CURSOR_MODELS = [
@@ -51,17 +58,155 @@ const OPENROUTER_MODELS = MAKERS.flatMap(([maker, family]) =>
     ),
 );
 
+/** A model of an agent that names its models by their values alone, as `agents.toml` lists them. */
+export function plainModel(value: string): ModelInfo {
+    return { value, name: value, description: null, resolved: null, pinned: false, efforts: null };
+}
+
 /** An agent with no usage reader, which neither hears mid-turn nor sends to the background. */
-function plainAgent(id: string, name: string, models: string[], default_model: string | null) {
+export function plainAgent(
+    id: string,
+    name: string,
+    models: string[],
+    default_model: string | null,
+): AgentInfo {
     return {
         id,
         name,
-        models,
+        models: models.map(plainModel),
         default_model,
+        model_default: null,
+        account_models: {},
         hears_mid_turn: false,
         sends_to_background: false,
         usage: null,
-    } satisfies AgentInfo;
+    };
+}
+
+/** Every effort, for a model that takes them all. */
+const EVERY_EFFORT: Effort[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** One of Claude Code's aliases: named as the version it stands for now, `resolved`. */
+function alias(value: string, name: string, resolved: string, description: string): ModelInfo {
+    return { value, name, description, resolved, pinned: false, efforts: EVERY_EFFORT };
+}
+
+/** One of Claude Code's pinned versions, by its full id, which is what it resolves to. */
+function pinned(value: string, name: string, description: string, efforts = EVERY_EFFORT) {
+    return { value, name, description, resolved: value, pinned: true, efforts } satisfies ModelInfo;
+}
+
+const OPUS = alias(
+    "opus",
+    "Opus 5.5",
+    "claude-opus-5-5",
+    "Opus 5.5 · Most capable for complex work",
+);
+const SONNET = alias(
+    "sonnet",
+    "Sonnet 5.5",
+    "claude-sonnet-5-5",
+    "Sonnet 5.5 · Best for everyday tasks",
+);
+const HAIKU = alias(
+    "haiku",
+    "Haiku 5.5",
+    "claude-haiku-5-5",
+    "Haiku 5.5 · Fastest for quick answers",
+);
+const SONNET_5 = pinned("claude-sonnet-5", "Sonnet 5", "Sonnet 5 · The Sonnet before 5.5");
+const HAIKU_4_5 = pinned(
+    "claude-haiku-4-5-20251001",
+    "Haiku 4.5",
+    "Haiku 4.5 · Quick and cheap, thinks at one effort",
+    [],
+);
+
+/** Claude Code's `default` entry, which "Default model" runs on. */
+function defaultEntry(runsOn: ModelInfo): ModelInfo {
+    return { ...runsOn, value: "default", name: "Default (recommended)", pinned: false };
+}
+
+/** The main account's models, as Claude Code 2.1.348 lists them. */
+export const CLAUDE_MODELS: ModelList = {
+    default: defaultEntry(OPUS),
+    models: [
+        OPUS,
+        alias(
+            "fable",
+            "Fable 5.2",
+            "claude-fable-5-2",
+            "Fable 5.2 · Newest, for long agentic work",
+        ),
+        SONNET,
+        HAIKU,
+        pinned("claude-fable-5-1", "Fable 5.1", "Fable 5.1 · The Fable before 5.2"),
+        pinned("claude-fable-5", "Fable 5", "Fable 5 · The first Fable"),
+        pinned("claude-opus-5", "Opus 5", "Opus 5 · The Opus before 5.5"),
+        pinned("claude-opus-4-8", "Opus 4.8", "Opus 4.8 · Older, with no extra high effort", [
+            "low",
+            "medium",
+            "high",
+            "max",
+        ]),
+        SONNET_5,
+        HAIKU_4_5,
+    ],
+};
+
+/** `work`'s models, as an organisation's `availableModels` cuts the list: Sonnet and Haiku. */
+export const WORK_MODELS: ModelList = {
+    default: defaultEntry(SONNET),
+    models: [SONNET, HAIKU, SONNET_5, HAIKU_4_5],
+};
+
+/** What an account whose models were never read offers: the four aliases, as the core has them. */
+export const FALLBACK_MODELS: ModelList = {
+    default: null,
+    models: [
+        ["opus", "Opus"],
+        ["sonnet", "Sonnet"],
+        ["haiku", "Haiku"],
+        ["fable", "Fable"],
+    ].map(([value = "", name = ""]) => ({ ...plainModel(value), name })),
+};
+
+/** Claude Code's models per account, as the sample's core keeps them. */
+export class MockClaudeModels {
+    private readonly read = new Map<string, ModelList>([["work", WORK_MODELS]]);
+
+    /** What `account` offers (`null`: the main account): its list once read, else the aliases. */
+    of(account: string | null): ModelList {
+        return account === null ? CLAUDE_MODELS : (this.read.get(account) ?? FALLBACK_MODELS);
+    }
+
+    /**
+     * Asks Claude Code again for `account`'s models, a second and a half: those read before
+     * stay as they were, and an account not read before lists the main account's, as one
+     * signed in to the same plan would.
+     */
+    async refresh(account: string | null): Promise<ModelList> {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (account !== null && !this.read.has(account)) {
+            this.read.set(account, CLAUDE_MODELS);
+        }
+        return this.of(account);
+    }
+
+    /** Claude Code as the agents list has it, with the models of each of `accounts`. */
+    agent(accounts: string[], usage: UsageShown): AgentInfo {
+        return {
+            id: "claude",
+            name: "Claude Code",
+            models: CLAUDE_MODELS.models,
+            default_model: null,
+            model_default: CLAUDE_MODELS.default,
+            account_models: Object.fromEntries(accounts.map((name) => [name, this.of(name)])),
+            hears_mid_turn: true,
+            sends_to_background: true,
+            usage,
+        };
+    }
 }
 
 /** The sample's other agents, after Claude Code, Codex and OpenCode. */

@@ -1,37 +1,84 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_MODELS, plainAgent, WORK_MODELS } from "./api/mockAgents";
 import { MOCK_ROLES } from "./api/mockRoles";
 import type { AgentInfo } from "./api/types";
 import {
+    roleEffortChoices,
+    roleModelChoice,
     roleModelChoices,
     roleStartsInChoices,
     startsInOffered,
     withRoleDefault,
 } from "./roleDefaults";
 
-const agent = (id: string, models: string[]): AgentInfo => ({
-    id,
-    name: id,
-    models,
-    default_model: null,
-    hears_mid_turn: false,
-    sends_to_background: false,
-    usage: null,
-});
+const agent = (id: string, models: string[]): AgentInfo => plainAgent(id, id, models, null);
+
+/** Claude Code as the sample has it: the main account's models, and a shorter list on `work`. */
+const claude: AgentInfo = {
+    ...agent("claude", []),
+    models: CLAUDE_MODELS.models.slice(0, 2),
+    model_default: CLAUDE_MODELS.default,
+    account_models: { work: WORK_MODELS },
+};
+
+const values = (choices: { value: string }[]) => choices.map((choice) => choice.value);
+const efforts = (choices: [string, string][]) => choices.map(([effort]) => effort);
 
 describe("roleModelChoices", () => {
-    it("offers every agent's models once, after leaving it to the agent", () => {
-        const agents = [agent("claude", ["opus", "fable"]), agent("codex", ["gpt-5.5", "opus"])];
-        expect(roleModelChoices(agents, null)).toEqual([
-            ["", "Agent's model"],
-            ["opus", "Opus"],
-            ["fable", "Fable"],
-            ["gpt-5.5", "gpt-5.5"],
+    it("offers every agent's models on every account once, after leaving it to the agent", () => {
+        const choices = roleModelChoices([claude, agent("codex", ["gpt-5.5", "opus"])], null);
+        expect(values(choices)).toEqual([
+            "",
+            "opus",
+            "fable",
+            "sonnet",
+            "haiku",
+            "gpt-5.5",
+            "claude-sonnet-5",
+            "claude-haiku-4-5-20251001",
         ]);
+        // Named as the first agent to offer it names it, the pinned ones under their heading.
+        expect(choices[1]).toMatchObject({ label: "Opus 5.5", group: "Latest versions" });
+        expect(choices.at(-1)).toMatchObject({ label: "Haiku 4.5", group: "Pinned versions" });
+        expect(choices[0]).toEqual({ value: "", label: "Agent's model" });
     });
 
     it("keeps showing a model chosen before that no agent offers now", () => {
         const choices = roleModelChoices([agent("claude", ["opus"])], "gone-model");
-        expect(choices.map(([value]) => value)).toEqual(["", "opus", "gone-model"]);
+        expect(values(choices)).toEqual(["", "gone-model", "opus"]);
+    });
+});
+
+describe("roleEffortChoices", () => {
+    it("offers every effort on the agent's model or one not known", () => {
+        expect(roleEffortChoices([claude], undefined, undefined)).toHaveLength(6);
+        expect(roleEffortChoices([claude], "gone-model", undefined)).toHaveLength(6);
+    });
+
+    it("offers only what the model takes, and none on one that takes none", () => {
+        const opus48 = { ...claude, models: CLAUDE_MODELS.models };
+        expect(efforts(roleEffortChoices([opus48], "claude-opus-4-8", undefined))).toEqual([
+            "",
+            "low",
+            "medium",
+            "high",
+            "max",
+        ]);
+        // One chosen before that it does not take is still shown.
+        expect(roleEffortChoices([opus48], "claude-opus-4-8", "xhigh")).toHaveLength(6);
+        expect(roleEffortChoices([claude], "claude-haiku-4-5-20251001", "high")).toEqual([]);
+    });
+
+    it("leaves the effort to the agent once a model that does not take it is chosen", () => {
+        expect(roleModelChoice([claude], "claude-haiku-4-5-20251001", "high")).toEqual({
+            model: "claude-haiku-4-5-20251001",
+            effort: "",
+        });
+        expect(roleModelChoice([claude], "sonnet", "high")).toEqual({
+            model: "sonnet",
+            effort: "high",
+        });
+        expect(roleModelChoice([claude], "", "xhigh")).toEqual({ model: "", effort: "xhigh" });
     });
 });
 

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use account::{AccountCommand, account_choice};
+use account::{AccountCommand, account_choice, account_named};
 use action::ActionCommand;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -43,9 +43,9 @@ use schedule::ScheduleCommand;
 use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, Found, FoundKind, IssueRef, MarkColour, McpServerView, NewTaskOptions,
-    Paths, RemoveOptions, Settings, SetupStatus, Task,
+    AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
+    EnvironmentChoice, Found, FoundKind, IssueRef, MarkColour, McpServerView, ModelInfo,
+    NewTaskOptions, Paths, RemoveOptions, Settings, SetupStatus, Task,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -102,7 +102,8 @@ enum Command {
     Analytics,
     /// List the agents sessions can run on.
     Agents,
-    /// Set up an agent other than Claude Code: install it, or choose the models it offers.
+    /// Set up an agent: install one other than Claude Code, choose the models it offers, or
+    /// read again those Claude Code offers an account.
     #[command(subcommand)]
     Agent(AgentCommand),
     /// Manage accounts: sign-ins of Claude Code's other than your own, such as a work
@@ -238,8 +239,15 @@ enum AgentCommand {
     /// Configure an installed agent; with MODELS, offer those in its model menu.
     Configure { id: String, models: Vec<String> },
     /// Ask an agent that knows its own models, such as Codex, which ones it offers, and
-    /// offer those.
-    Models { id: String },
+    /// offer those. For `claude`, read again those Claude Code offers an account, and print
+    /// each: its value (what `--model` takes), its name, whether it is pinned or an alias, and
+    /// the efforts it takes.
+    Models {
+        id: String,
+        /// Claude Code's account to ask for, or `main`, its own sign-in, as without one.
+        #[arg(long)]
+        account: Option<String>,
+    },
     /// Make MODEL the one a session on the agent starts on when it picks none, for an agent
     /// whose default Swarmed chooses, such as Cursor: it is listed first from then on.
     Default { id: String, model: String },
@@ -1269,7 +1277,18 @@ async fn agent(core: &Core, command: AgentCommand) -> Result<()> {
     match command {
         AgentCommand::Status => core.agent_setups()?.iter().for_each(row),
         AgentCommand::Install { id } => row(&core.agent_install(&id, &hook_line).await?),
-        AgentCommand::Models { id } => row(&core.agent_models_refresh(&id).await?),
+        AgentCommand::Models { id, account } if id == CLAUDE => {
+            let account = account.as_deref().and_then(account_named);
+            core.claude_models_refresh(account)
+                .await?
+                .models
+                .iter()
+                .for_each(|model| say(&model_row(model)));
+        }
+        AgentCommand::Models {
+            account: Some(_), ..
+        } => anyhow::bail!("only Claude Code has accounts, so `--account` is for `claude` alone"),
+        AgentCommand::Models { id, .. } => row(&core.agent_models_refresh(&id).await?),
         AgentCommand::Default { id, model } => row(&core.agent_default_model(&id, &model)?),
         AgentCommand::Configure { id, models } => {
             let models = (!models.is_empty()).then_some(models);
@@ -1375,13 +1394,31 @@ async fn usage(core: &Core) -> Result<()> {
     Ok(())
 }
 
+/// One of Claude Code's models, as `agent models claude` prints it: its value, its name,
+/// whether it is pinned or an alias, and the efforts it takes (`any` where that is not known,
+/// `none` for one that takes none).
+fn model_row(model: &ModelInfo) -> String {
+    let kind = if model.pinned { "pinned" } else { "alias" };
+    let efforts = match &model.efforts {
+        None => "any".to_string(),
+        Some(levels) if levels.is_empty() => "none".to_string(),
+        Some(levels) => levels.join(", "),
+    };
+    format!("{}\t{}\t{kind}\t{efforts}", model.value, model.name)
+}
+
 fn agents(core: &Core) {
     for agent in core.agents() {
+        let values: Vec<&str> = agent
+            .models
+            .iter()
+            .map(|model| model.value.as_str())
+            .collect();
         say(&format!(
             "{}\t{}\t{}",
             agent.id,
             agent.name,
-            agent.models.join(", ")
+            values.join(", ")
         ));
     }
     say(&format!(

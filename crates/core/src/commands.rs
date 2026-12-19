@@ -11,6 +11,11 @@
 //! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
 //! questions and a refusal start no turn and record no message.
 //!
+//! The `/model` question lists the models the session's agent offers its account
+//! (`Core::models_offered`), by the names the agent gives them, each with its description; an
+//! answer is taken back to the model's value, or else as it was typed. The `/effort` question
+//! lists only the efforts the session's model takes, where that is known.
+//!
 //! A few commands are Swarmed's own on every agent, checked before the agent's table
 //! ([`OWN_COMMANDS`]): `/btw` opens a side question (`side.rs`) in the window and is never
 //! sent, whatever the agent, and whether or not the agent lists a `/btw` of its own.
@@ -21,6 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use crate::agent::{AgentCommand, AgentEvent, Asked, AskedOption, Auth, Effort, ScreenKind};
+use crate::agents::ModelList;
 use crate::error::{Error, Result};
 use crate::sessions::{Session, SessionSettings, SessionStatus, skill_called};
 use crate::{CLAUDE, Core};
@@ -402,17 +408,24 @@ fn asked(question: &str, header: &str, options: Vec<AskedOption>) -> Asked {
 const MODEL_QUESTION: &str = "Which model should this session run on?";
 const EFFORT_QUESTION: &str = "How hard should the model think in this session?";
 
-/// What a setting's command asks. `models` are the ones worth offering for the agent.
-fn questions(setting: Setting, models: &[String]) -> Vec<Asked> {
+/// What a setting's command asks. `offered` are the models the session's agent offers its
+/// account, and `model` the one the session runs on, `None` for the default, whose efforts
+/// the effort question lists.
+fn questions(setting: Setting, offered: &ModelList, model: Option<&str>) -> Vec<Asked> {
     match setting {
         Setting::Model => {
-            let named = models.iter().map(|model| option(model, ""));
+            let about = |model: &crate::ModelInfo| model.description.clone().unwrap_or_default();
+            let named = offered
+                .models
+                .iter()
+                .map(|model| option(&model.name, &about(model)));
             let own = option(DEFAULT, "The agent's own choice.");
             let options = std::iter::once(own).chain(named).collect();
             vec![asked(MODEL_QUESTION, "Model", options)]
         }
         Setting::Effort => {
-            let named = Effort::ALL.map(|level| option(level.as_str(), ""));
+            let taken = efforts_taken(offered, model).into_iter();
+            let named = taken.map(|level| option(level.as_str(), ""));
             let own = option(DEFAULT, "The model's own choice.");
             let options = std::iter::once(own).chain(named).collect();
             vec![asked(EFFORT_QUESTION, "Effort", options)]
@@ -444,6 +457,33 @@ fn config_message(answers: &BTreeMap<String, String>) -> Option<String> {
         })
         .collect();
     (!changes.is_empty()).then(|| format!("/config {}", changes.join(" ")))
+}
+
+/// The efforts model `model` takes, by what `offered` says of it, the default model's for
+/// `None`, the least first: every one where that is not known, as for a model not listed.
+fn efforts_taken(offered: &ModelList, model: Option<&str>) -> Vec<Effort> {
+    let entry = model.map_or(offered.default.as_ref(), |model| offered.find(model));
+    let Some(levels) = entry.and_then(|entry| entry.efforts.as_ref()) else {
+        return Effort::ALL.to_vec();
+    };
+    let taken = |effort: &Effort| levels.iter().any(|level| level == effort.as_str());
+    Effort::ALL.into_iter().filter(taken).collect()
+}
+
+/// The value of the model `answer` names, by its value or by the name the question listed it
+/// by; else `answer` as it was typed, for the agent to take or refuse.
+fn value_named(offered: &ModelList, answer: &str) -> String {
+    let answer = answer.trim();
+    let models = &offered.models;
+    let by_value = models.iter().find(|model| model.value == answer);
+    let by_name = || {
+        let named = |model: &&crate::ModelInfo| model.name.eq_ignore_ascii_case(answer);
+        models.iter().find(named)
+    };
+    let found = by_value.or_else(by_name);
+    found
+        .map_or(answer, |model| model.value.as_str())
+        .to_string()
 }
 
 /// The one thing `answer` names, unless it is the default: a model's name or an effort.
@@ -641,13 +681,11 @@ impl Core {
         if self.store().session_is_closed(session.id)? {
             return Err(Error::SessionClosed(session.id));
         }
-        let agents = self.agents_now().infos();
-        let agent = agents.iter().find(|agent| agent.id == session.agent);
-        let models = agent.map_or(&[][..], |agent| &agent.models[..]);
+        let offered = self.models_offered(&session.agent, session.account.as_deref());
         let asked = AgentEvent::CommandAsked {
             request_id: request_id(command),
             command: command.to_string(),
-            questions: questions(setting, models),
+            questions: questions(setting, &offered, session.model.as_deref()),
         };
         self.live.note(&self.store, session.id, asked)
     }
@@ -666,7 +704,15 @@ impl Core {
             effort: session.effort,
             fast: session.fast,
         };
-        let chosen = named(command, answer)?;
+        // A model is listed by its name, and chosen by its value.
+        let answer = match setting {
+            Setting::Model => {
+                let offered = self.models_offered(&session.agent, session.account.as_deref());
+                value_named(&offered, answer)
+            }
+            Setting::Effort | Setting::Config => answer.to_string(),
+        };
+        let chosen = named(command, &answer)?;
         let shown = chosen.clone().unwrap_or_else(|| "the default".to_string());
         let said = match setting {
             Setting::Model => {
@@ -1026,19 +1072,58 @@ mod tests {
         assert_eq!(other[0].kind, CommandKind::Prompt);
     }
 
+    /// A list as Claude Code gives one: an alias, a pinned version that takes fewer
+    /// efforts, one that takes none, and a default entry.
+    fn models_listed() -> ModelList {
+        let model = |value: &str, name: &str, efforts: Option<&[&str]>| crate::ModelInfo {
+            name: name.to_string(),
+            description: Some(format!("About {name}")),
+            efforts: efforts.map(|levels| levels.iter().map(ToString::to_string).collect()),
+            ..crate::ModelInfo::plain(value)
+        };
+        ModelList {
+            default: Some(model("default", "Default", Some(&["low", "high"]))),
+            models: vec![
+                model("fable", "Fable 5.2", None),
+                model(
+                    "claude-opus-4-6",
+                    "Opus 4.6",
+                    Some(&["low", "medium", "high", "max"]),
+                ),
+                model("claude-haiku-4-5-20251001", "Haiku 4.5", Some(&[])),
+            ],
+        }
+    }
+
+    fn labels(asked: &[Asked]) -> Vec<&str> {
+        asked[0].options.iter().map(|o| o.label.as_str()).collect()
+    }
+
     #[test]
     fn a_settings_command_asks_with_the_default_first_and_the_models_of_the_agent() {
-        let models = ["opus".to_string(), "sonnet".to_string()];
-        let asked = questions(Setting::Model, &models);
-        let labels: Vec<&str> = asked[0].options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["Default", "opus", "sonnet"]);
+        let offered = models_listed();
+        let asked = questions(Setting::Model, &offered, None);
+        assert_eq!(
+            labels(&asked),
+            ["Default", "Fable 5.2", "Opus 4.6", "Haiku 4.5"]
+        );
+        assert_eq!(asked[0].options[1].description, "About Fable 5.2");
         assert_eq!(asked[0].question, MODEL_QUESTION);
 
-        let asked = questions(Setting::Effort, &[]);
-        let labels: Vec<&str> = asked[0].options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["Default", "low", "medium", "high", "xhigh", "max"]);
+        // Only the efforts the session's model takes: all where that is not known.
+        let efforts = |model| labels(&questions(Setting::Effort, &offered, model)).len();
+        let asked = questions(Setting::Effort, &offered, Some("fable"));
+        assert_eq!(
+            labels(&asked),
+            ["Default", "low", "medium", "high", "xhigh", "max"]
+        );
+        let asked = questions(Setting::Effort, &offered, Some("claude-opus-4-6"));
+        assert_eq!(labels(&asked), ["Default", "low", "medium", "high", "max"]);
+        assert_eq!(efforts(Some("claude-haiku-4-5-20251001")), 1);
+        assert_eq!(efforts(None), 3);
+        assert_eq!(efforts(Some("opusplan")), 6);
 
-        let asked = questions(Setting::Config, &[]);
+        let asked = questions(Setting::Config, &offered, None);
         assert_eq!(asked.len(), CONFIG.len());
         assert!(asked.iter().all(|one| one.options[0].label == UNCHANGED));
         assert!(asked.iter().all(|one| !one.multi_select));
@@ -1081,6 +1166,20 @@ mod tests {
     }
 
     #[test]
+    fn a_model_is_answered_by_its_name_and_chosen_by_its_value() {
+        let offered = models_listed();
+        assert_eq!(value_named(&offered, " Opus 4.6 "), "claude-opus-4-6");
+        assert_eq!(value_named(&offered, "fable 5.2"), "fable");
+        assert_eq!(
+            value_named(&offered, "claude-haiku-4-5-20251001"),
+            "claude-haiku-4-5-20251001"
+        );
+        // One not listed is taken as it was typed.
+        assert_eq!(value_named(&offered, "opusplan"), "opusplan");
+        assert_eq!(value_named(&offered, DEFAULT), DEFAULT);
+    }
+
+    #[test]
     fn an_answer_names_one_thing_or_the_default() {
         assert_eq!(
             named("model", " opus ").expect("a model"),
@@ -1103,7 +1202,7 @@ mod tests {
         let asked = AgentEvent::CommandAsked {
             request_id: id.clone(),
             command: "model".to_string(),
-            questions: questions(Setting::Model, &[]),
+            questions: questions(Setting::Model, &ModelList::default(), None),
         };
         let answered = AgentEvent::CommandAnswered {
             request_id: id.clone(),

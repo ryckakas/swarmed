@@ -27,15 +27,15 @@ use swarmed_core::{
     Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
     FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail, IssueFilter,
     IssueList, IssueRef, IssueSource, JiraSite, KeyInput, McpServerInput, McpServerView, Memories,
-    MergeMethod, MergeReport, MergeRules, MergeWhen, MouseInput, NewSchedule, NewTaskOptions,
-    NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview, Pull, PullDraft,
-    PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions,
-    ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role,
-    Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings, SetupLog, SideAnswer,
-    SideTurn, SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskNaming,
-    TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn,
-    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, Viewport, Watch,
-    hooks,
+    MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList, MouseInput, NewSchedule,
+    NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement, Project, ProjectOverview,
+    Pull, PullDraft, PullFixes, PullListKind, PullUnderReview, QueuedMessage, ROLES, Reachable,
+    RemoveOptions, ReviewList, ReviewSent, ReviewToSend, ReviewWork, ReviewerList, RewindCheck,
+    RewindDone, Role, Schedule, SearchHit, Session, SessionOptions, SessionSettings, Settings,
+    SetupLog, SideAnswer, SideTurn, SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task,
+    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
+    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
+    Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -289,6 +289,16 @@ pub(crate) fn agent_default_model(
 #[tauri::command]
 pub(crate) async fn agent_models_refresh(core: CoreState<'_>, id: String) -> Command<AgentSetup> {
     Ok(core.agent_models_refresh(&id).await?)
+}
+
+/// Reads again which models Claude Code offers `account`, the main account for none, keeps
+/// them and returns them.
+#[tauri::command]
+pub(crate) async fn claude_models_refresh(
+    core: CoreState<'_>,
+    account: Option<String>,
+) -> Command<ModelList> {
+    Ok(core.claude_models_refresh(account.as_deref()).await?)
 }
 
 /// Every model OpenRouter offers right now, for choosing from.

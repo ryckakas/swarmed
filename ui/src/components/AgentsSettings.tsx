@@ -1,13 +1,16 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { MAIN_ACCOUNT_LABEL } from "../accounts";
 import { api } from "../api";
 import type { AgentInfo, AgentSetup, Settings } from "../api/types";
 import { guideModelFor } from "../guide";
+import { modelsFor } from "../models";
 import { namingModelChoices, sideModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
 import { AccountsSettings } from "./AccountsSettings";
+import { ModelPicker } from "./ModelPicker";
 import { CLAUDE, useAgents } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
@@ -57,6 +60,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                         setup={setup}
                         naming={
                             <>
+                                {agent && setup.id === CLAUDE && <ClaudeModels agent={agent} />}
                                 {agent && <AgentModels agent={agent} settings={settings} />}
                                 {/* Only Claude Code has accounts for now (`accounts.rs`). */}
                                 {setup.id === CLAUDE && <AccountsSettings />}
@@ -109,14 +113,14 @@ function GuideWriter({ agents, settings }: { agents: AgentInfo[]; settings: Sett
                     }
                     options={choices}
                 />
-                <Picker
+                <ModelPicker
                     label="Guide writer's model"
                     value={model}
                     onChange={(chosen) => void change(api, { guide_model: chosen })}
-                    options={
+                    choices={
                         agent
                             ? namingModelChoices(agent, model || undefined)
-                            : [["", "Its default"]]
+                            : [{ value: "", label: "Its default" }]
                     }
                 />
             </div>
@@ -138,13 +142,13 @@ function NamingModel({ agent, settings }: { agent: AgentInfo; settings: Settings
             label={`Naming ${words.terms.model}`}
             hint={`What it names a new ${words.terms.task} or session on. A smaller one is quicker and costs less.`}
         >
-            <Picker
+            <ModelPicker
                 label={`${agent.name}: naming model`}
                 value={chosen?.[agent.id] ?? ""}
                 onChange={(model) =>
                     void change(api, { naming_models: withNamingModel(chosen, agent.id, model) })
                 }
-                options={namingModelChoices(agent, chosen?.[agent.id])}
+                choices={namingModelChoices(agent, chosen?.[agent.id])}
             />
         </Row>
     );
@@ -173,16 +177,87 @@ function SideModel({ agent, settings }: { agent: AgentInfo; settings: Settings }
             label={`Side question ${words.terms.model}`}
             hint={`What a side question about a session on this ${words.terms.agent} is answered on. The session's own ${words.terms.model} understands it best; a smaller one is quicker and costs less.`}
         >
-            <Picker
+            <ModelPicker
                 label={`${agent.name}: side question model`}
                 value={chosen?.[agent.id] ?? ""}
                 onChange={(model) =>
                     void change(api, { side_models: withNamingModel(chosen, agent.id, model) })
                 }
-                options={sideModelChoices(agent, chosen?.[agent.id])}
+                choices={sideModelChoices(agent, chosen?.[agent.id])}
             />
         </Row>
     );
+}
+
+/**
+ * Claude Code's models, which it lists itself for each account, as its own `/model` does: per
+ * account, the main one first, how many it offers, and a button that asks Claude Code again (it
+ * is started briefly and sends no message, so no model is called). Each list is also read again
+ * by itself when a session finds Claude Code at a new version.
+ */
+function ClaudeModels({ agent }: { agent: AgentInfo }) {
+    const words = useWords();
+    const accounts = [null, ...Object.keys(agent.account_models)];
+    return (
+        <div className="agent-models">
+            <p className="settings-hint">
+                {capitalized(words.terms.models)} {agent.name} offers on each account, as its own
+                /model lists them. Read again by itself when {agent.name} is updated.
+            </p>
+            <ul className="account-models">
+                {accounts.map((account) => (
+                    <AccountModels key={account ?? ""} agent={agent} account={account} />
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+/**
+ * One account's line in `ClaudeModels`. Asking keeps the line as it is and the button as wide
+ * as before, its dot moving while Claude Code is asked; the menus read the list again once it
+ * is in.
+ */
+function AccountModels({ agent, account }: { agent: AgentInfo; account: string | null }) {
+    const words = useWords();
+    const report = useStore((state) => state.report);
+    const [asking, setAsking] = useState(false);
+    const count = modelsFor(agent, account).models.length;
+    const ask = () => {
+        setAsking(true);
+        api.claudeModelsRefresh(account)
+            .then(() => useStore.getState().agentsChanged())
+            .catch(report)
+            .finally(() => setAsking(false));
+    };
+    return (
+        <li className="account-models-row">
+            <span className="settings-hint">{accountModelsLine(account, count, words.terms)}</span>
+            <button
+                type="button"
+                className="button account-models-ask"
+                disabled={asking}
+                onClick={ask}
+            >
+                <span className="account-models-label" aria-hidden={asking}>
+                    Read the {words.terms.models} again
+                </span>
+                <span className="account-models-label" aria-hidden={!asking}>
+                    <span className="account-models-mark" aria-hidden="true" />
+                    Asking…
+                </span>
+            </button>
+        </li>
+    );
+}
+
+/** What Settings says of one account's models: whose they are, and how many it offers. */
+export function accountModelsLine(
+    account: string | null,
+    count: number,
+    terms: Pick<Words["terms"], "model" | "models">,
+): string {
+    return `${account ?? MAIN_ACCOUNT_LABEL}: ${count} ${count === 1 ? terms.model : terms.models}`;
 }
 
 /** Whether sessions can run on the agent as things are: it is installed and set up. */

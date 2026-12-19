@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { accountSent } from "../accounts";
+import { accountNames, accountRunOn, accountSent, defaultFor } from "../accounts";
 import { api } from "../api";
 import type {
     AccountChoice,
@@ -7,6 +7,7 @@ import type {
     BranchChoices,
     Effort,
     EnvironmentChoice,
+    ModelInfo,
     Project,
     SessionSetup,
     Supervision,
@@ -21,6 +22,7 @@ import {
     variantKey,
     variantLabel,
     variantNames,
+    variantOn,
 } from "../broadcast";
 import {
     BRANCH_ROOM,
@@ -43,6 +45,7 @@ import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
+import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { iconForAgent } from "../providerIcons";
@@ -67,11 +70,11 @@ import { GameLauncher } from "./GameLauncher";
 import { ClockIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
+import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
 import {
     CLAUDE,
-    modelChoices,
     SUPERVISION_LABELS,
     takesEffort,
     takesFast,
@@ -155,6 +158,16 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const accounts = useAccounts(repository?.name);
     const [pickedAccount, setPickedAccount] = useState<Record<string, string>>({});
     const account = accountSent(accounts.list ?? [], agentId, pickedAccount[home]);
+    // The models offered are those of the account the task runs on, its effort the model's. A
+    // model picked on another account that this one does not offer gives way to its default
+    // (`kept`), which is shown and sent; the pick stays, for when that account is chosen again.
+    const {
+        runsOn,
+        model: kept,
+        takes,
+    } = mindOf({ agents, agentId, model }, accounts, home, account);
+    // How each other agent's task is set up: as the first, on the account it runs on.
+    const how = { supervision, effort, role, agents, account: runsOn };
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
@@ -175,9 +188,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
         from,
         environment: environmentChoice(environments.names, environment),
         account,
-        first: { ...setupFor(agentId, model, supervision, effort, fast), role },
+        first: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
         variants,
-        how: { supervision, effort, role },
+        how,
     });
 
     const send = async () => {
@@ -202,7 +215,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 branch: from,
                 environment: environmentChoice(environments.names, environment),
                 account,
-                setup: { ...setupFor(agentId, model, supervision, effort, fast), role },
+                setup: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
                 prompt: expandTokens(prompt.trim()),
                 files,
                 sessions: mentionedIn(prompt),
@@ -222,7 +235,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             linkIssue(start.project, null);
             linkPull(start.project, null);
             noteCreating(home, null);
-            await startVariants(start, variants, taken, { supervision, effort, role });
+            await startVariants(start, variants, taken, how);
             forgetTokens(prompt);
         } catch (error) {
             reportStartFailed(error);
@@ -265,6 +278,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 <VariantChips
                                     offered={variantsOffered(branch, pull)}
                                     agents={agents}
+                                    account={runsOn}
                                     variants={variants}
                                     onChange={setVariants}
                                 />
@@ -312,7 +326,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         <VariantPicker
                             offered={variantsOffered(branch, pull)}
                             agents={agents}
-                            first={{ agent: agentId, model }}
+                            account={runsOn}
+                            first={{ agent: agentId, model: kept }}
                             variants={variants}
                             onChange={setVariants}
                         />
@@ -321,7 +336,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             <MindPickers
                                 agents={agents}
                                 agentId={agentId}
-                                model={model}
+                                account={runsOn}
+                                model={kept}
                                 onModel={setModel}
                                 effort={effort}
                                 onEffort={setEffort}
@@ -550,7 +566,32 @@ interface Chosen {
     first: SessionSetup;
     /** The other agents to run the same prompt on, each in a task of its own, set up as `how`. */
     variants: Variant[];
-    how: { supervision: Supervision; effort: Effort | null; role: string | null };
+    how: VariantsHow;
+}
+
+/** How each other agent's task is set up: as the first one, on the account they all run on. */
+interface VariantsHow {
+    supervision: Supervision;
+    effort: Effort | null;
+    role: string | null;
+    /** Every agent, for the models each offers on `account`. */
+    agents: AgentInfo[];
+    /** The account the tasks run on (`accountRunOn`), by name; `null` for the main account. */
+    account: string | null;
+}
+
+/**
+ * What another agent's task's session is set up with, as the first session is: its model while
+ * the account the tasks run on offers it, else its agent's default, and its effort only where
+ * that model takes it (`mindOn`), never in fast mode, and for the same role, as each does the
+ * same work.
+ */
+function variantSetup(variant: Variant, how: VariantsHow): SessionSetup {
+    const agent = how.agents.find((candidate) => candidate.id === variant.agent);
+    const mind = mindOn(agent, how.account, variant.model);
+    const { supervision, effort } = how;
+    const setup = setupFor(variant.agent, mind.model, supervision, effort, false, mind.takes);
+    return { ...setup, role: how.role };
 }
 
 /**
@@ -591,10 +632,7 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
         // Kept by the core as the schedule's own once it is saved, then named here.
         images: [],
     };
-    const others = chosen.variants.map((variant) => ({
-        ...setupFor(variant.agent, variant.model, how.supervision, how.effort),
-        role: how.role,
-    }));
+    const others = chosen.variants.map((variant) => variantSetup(variant, how));
     return {
         project: chosen.home,
         projectId: repository.id,
@@ -606,6 +644,23 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
         task,
         images: draft.images,
     };
+}
+
+/**
+ * The account a new task picked as `account` runs on (`accountRunOn`), whose models are
+ * offered, the model chosen as it runs there (`mindOn`: its default where that account does
+ * not offer it), and that model's entry, whose efforts are offered.
+ */
+function mindOf(
+    chosen: { agents: AgentInfo[]; agentId: string; model: string },
+    accounts: Accounts,
+    home: string,
+    account: AccountChoice,
+): { runsOn: string | null; model: string; takes: ModelInfo | null } {
+    const names = accountNames(accounts.list ?? [], chosen.agentId);
+    const runsOn = accountRunOn(account, defaultFor(accounts.read, home, names));
+    const agent = chosen.agents.find((candidate) => candidate.id === chosen.agentId);
+    return { runsOn, ...mindOn(agent, runsOn, chosen.model) };
 }
 
 /** Whether a model names the new task: only one on a new branch of its own. */
@@ -818,19 +873,12 @@ interface Start {
  * sidebar as it is. One that cannot be started is reported; the others carry on. An existing
  * branch can only be checked out once, so there the variants are left out.
  */
-async function startVariants(
-    start: Start,
-    variants: Variant[],
-    taken: string[],
-    how: { supervision: Supervision; effort: Effort | null; role: string | null },
-) {
+async function startVariants(start: Start, variants: Variant[], taken: string[], how: VariantsHow) {
     // A pull request's branch, like any existing one, is checked out once.
     const also = start.branch === null && start.pull === null ? variants : [];
     const names = variantNames(start.name, also, taken);
     const started = also.map((variant, index) => {
-        const chosen = setupFor(variant.agent, variant.model, how.supervision, how.effort);
-        // Each does the same work, so each is for the same.
-        const setup = { ...chosen, role: how.role };
+        const setup = variantSetup(variant, how);
         return startTask({ ...start, name: names[index] ?? start.name, setup }, false).catch(
             reportStartFailed,
         );
@@ -875,6 +923,8 @@ interface VariantsProps {
     /** Whether more agents can be added at all: only where a new branch is made, or a chat. */
     offered: boolean;
     agents: AgentInfo[];
+    /** The account the task runs on, each variant's too, whose models are offered. */
+    account: string | null;
     variants: Variant[];
     onChange(variants: Variant[]): void;
 }
@@ -889,7 +939,7 @@ interface VariantsProps {
 function VariantPicker(props: VariantsProps & { first: Variant }) {
     const words = useWords();
     const { agents, variants, onChange } = props;
-    const choices = variantChoiceList(agents, [props.first, ...variants], words);
+    const choices = variantChoiceList(agents, [props.first, ...variants], words, props.account);
     if (!props.offered || choices.length === 0) {
         return null;
     }
@@ -909,7 +959,7 @@ function VariantPicker(props: VariantsProps & { first: Variant }) {
 }
 
 /** The other agents added, over the box, each with a × to take it off again. */
-function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
+function VariantChips({ offered, agents, account, variants, onChange }: VariantsProps) {
     const words = useWords();
     if (!offered) {
         return null;
@@ -917,7 +967,8 @@ function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
     // "Also run on…" without its dots, to say what taking one off undoes.
     const also = words.alsoRunOn.replace(/…$/, "");
     return variants.map((variant) => {
-        const label = variantLabel(variant, agents);
+        // As it runs: on its agent's default where the account does not offer its model.
+        const label = variantLabel(variantOn(variant, agents, account), agents, account);
         return (
             <BoxChip
                 key={variantKey(variant)}
@@ -937,6 +988,8 @@ function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
 export interface AgentPickersProps {
     agents: AgentInfo[];
     agentId: string;
+    /** The account the session runs on, whose models are offered; `null` for the main one. */
+    account: string | null;
     model: string;
     onAgent(id: string): void;
     onModel(model: string): void;
@@ -946,20 +999,24 @@ export interface AgentPickersProps {
     onFast(fast: boolean): void;
 }
 
-/** What the session is created with. An effort only goes to an agent that takes one. */
+/**
+ * What the session is created with. An effort only goes to an agent that takes one, and only
+ * if the model chosen takes it (`takes`, from `chosenModel`; `null` where that is not known).
+ */
 export function setupFor(
     agentId: string,
     model: string,
     supervision: Supervision,
     effort: Effort | null,
     fast = false,
+    takes: ModelInfo | null = null,
 ): SessionSetup {
     const claude = agentId === CLAUDE;
     return {
         agent: claude ? null : agentId,
         model: model || null,
         supervision,
-        effort: takesEffort(agentId) ? effort : null,
+        effort: takesEffort(agentId) ? effortTaken(takes, effort) : null,
         fast: fast && takesFast(agentId),
     };
 }
@@ -991,23 +1048,34 @@ function AgentPicker(props: { agents: AgentInfo[]; agentId: string; onAgent(id: 
     );
 }
 
-/** The models of the chosen agent, and how hard it thinks where it takes that. */
+/**
+ * The models of the chosen agent on the account it runs on, and how hard it thinks where it
+ * takes that: only the efforts the model takes, none for one that takes no effort. An effort
+ * chosen that the model does not take shows as the default, which is what is sent (`setupFor`),
+ * and comes back with a model that takes it.
+ */
 function MindPickers(props: Omit<AgentPickersProps, "onAgent" | "fast" | "onFast">) {
     const words = useWords();
-    const { agents, agentId, model, onModel, effort, onEffort } = props;
+    const { agents, agentId, account, model, onModel, effort, onEffort } = props;
     const agent = agents.find((candidate) => candidate.id === agentId);
     const usual = useEffortDefault(agentId, model || null);
+    const takes = chosenModel(modelsFor(agent, account), model || null);
     return (
         <>
-            <Picker
+            <ModelPicker
                 label={capitalized(words.terms.model)}
                 value={model}
                 onChange={onModel}
-                options={modelChoices(agent, null, words)}
+                choices={modelChoices(agent, account, model || null, words)}
                 className="model-picker"
             />
             {takesEffort(agentId) && (
-                <EffortPicker value={effort} applied={usual} onChange={onEffort} />
+                <EffortPicker
+                    value={effortTaken(takes, effort)}
+                    applied={usual}
+                    model={takes}
+                    onChange={onEffort}
+                />
             )}
         </>
     );

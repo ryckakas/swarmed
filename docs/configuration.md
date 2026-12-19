@@ -738,8 +738,9 @@ request section, which opens this view at that pull request's guide.
 A guide is written only when you ask, with **Write a guide** or **Write again**, and written
 as the pull request text of a task is: by the agent and model chosen under Settings › Agents as
 Pull request guides (`guide_agent` and `guide_model`: Claude Code on `sonnet` unless you change
-them). Claude Code writes it in one call with nothing of your setup, the pull request given on
-its standard input; another agent in a short conversation of its own, held to words, which it
+them, to any model its menu lists, a pinned version such as `claude-sonnet-4-6` too). Claude
+Code writes it in one call with nothing of your setup, the pull request given on its standard
+input; another agent in a short conversation of its own, held to words, which it
 may keep in its own history. Either way it works in no worktree, and every tool it asks for is
 refused. It is given the pull request's title, its description (the first 8,000 characters,
 saying when there is more), its commits, every changed file with its line counts, and the diff,
@@ -1116,6 +1117,12 @@ the work and this machine; **Find a setting**, above them, finds one by its name
 or what it is for, and takes you to it. A choice applies at once; typed text, such as a key, the
 rules or a layout as JSON, once it is kept.
 
+A model, in `naming_models`, `side_models`, `guide_model` and `role_defaults`, is kept by its
+value, as the menus list it under its name: for Claude Code what its `--model` takes, an alias
+such as `fable` or a pinned version such as `claude-fable-5-1` (see
+[Claude Code's models](coding-agents.md#claude-codes-models)). One that is no longer offered is
+kept, and shown by its value.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `editor` | `code` | the command that opens a folder in your editor |
@@ -1127,7 +1134,7 @@ rules or a layout as JSON, once it is kept.
 | `naming_models` | none | the model each agent names on, as a table by agent id, such as `[naming_models]` with `claude = "haiku"`; an agent without an entry names on its default model, the one a session that leaves the model open runs on. Claude Code names with nothing of your setup, so its default here is the one it comes with, not a `model` from its own settings: choose that model here to name on it. Shown under Agents, in each agent's own section, as Naming model. An agent other than Claude Code names in a short conversation of its own, held to words, which it may keep in its own history. Agents cannot change it |
 | `side_models` | none | the model each agent answers side questions (`/btw`) on, as a table by agent id, such as `[side_models]` with `claude = "haiku"`; an agent without an entry answers on the session's own model, or for a session with none chosen the one its agent last said it runs on, which for Claude Code may come from its own settings. A session that has not run yet answers on the agent's default: for Claude Code the one it comes with, not a `model` from its own settings, so choose that model here to answer on it. A cheaper one costs less and may understand less; see [A side question](coding-agents.md#a-side-question-btw). Shown under Agents, in each agent's own section, as Side question model. Agents cannot change it |
 | `guide_agent` | `claude` | the agent that writes guides to pull requests, by its id; see [A guide to a pull request](#a-guide-to-a-pull-request). Shown under Agents as Pull request guides. Agents cannot change it |
-| `guide_model` | `sonnet` | the model guides are written on, by the name `guide_agent` offers it under; empty for that agent's default model. Shown beside `guide_agent`. Agents cannot change it |
+| `guide_model` | `sonnet` | the model guides are written on, by the value `guide_agent` offers it under, such as `sonnet` or `claude-sonnet-4-6`; empty for that agent's default model. Shown beside `guide_agent`. Agents cannot change it |
 | `branch_prefix` | empty | what a new task's branch starts with, before `/` and the task's name; empty is your login. See [A task's branch](#a-tasks-branch) |
 | `notifications` | `true` | notify when a session needs you, finishes, fails or moves its worktree to another branch, when a task's pull request changed (see [Pull requests](#pull-requests)), when a task put away was removed by itself (see [Finished tasks](#finished-tasks)), and when a schedule or a watch paused itself; `false` sends none, whatever `[notify]` says. See [Notifications](#notifications). Shown under Sessions as Send notifications. Agents cannot change it |
 | `notify` | none | how each kind of notice tells you, as a `[notify]` table by kind, such as `finished = "quiet"`: `sound`, `quiet` or `off`; a kind left out is `sound`. The kinds are in [Notifications](#notifications). Shown under Sessions, one row per kind. Agents can only propose a change |
@@ -1277,8 +1284,10 @@ supervision = "plan"
 ```
 
 The roles are `architect`, `planner`, `implementer` and `reviewer`; any key can be left out.
-`model` is a model by the name its agent offers it under, and saving one that no agent offers is
-refused; one an agent stopped offering since is kept, and passed over for that agent's sessions.
+`model` is a model by the value its agent offers it under, for Claude Code an alias such as
+`fable` or a pinned version such as `claude-fable-5-1`, and saving one that no account of any
+agent offers is refused; one no longer offered is kept and shown as it is, and passed over for
+the sessions of an agent or an account that does not offer it.
 `effort` is `low`, `medium`, `high`, `xhigh` or `max`. `supervision`, shown as Starts in, is the
 mode the role's sessions start in, `plan` or `auto`, whatever supervision was chosen for the
 session; see [How a role is kept to](coding-agents.md#how-a-role-is-kept-to). It applies to the

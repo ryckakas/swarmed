@@ -2649,6 +2649,22 @@ describe("schedules", () => {
         disconnect();
     });
 
+    it("leave the configuration alone when an account's models change: the agents are read", async () => {
+        const { api, counts, hear } = listening();
+        const disconnect = connect(api);
+        await settle();
+        const settings = counts.settings;
+        const agents = useStore.getState().agentsVersion;
+        hear(published(0, { type: "config_changed", kind: "models" }));
+        await settle();
+        // Every menu of models reads the agents again, and nothing else is read.
+        expect(useStore.getState().agentsVersion).toBe(agents + 1);
+        expect(counts.settings).toBe(settings);
+        expect(counts.schedules).toBe(0);
+        expect(useStore.getState().events[0]).toBeUndefined();
+        disconnect();
+    });
+
     it("take a late answer only if none asked for later was taken", async () => {
         const { api } = listening();
         const list = await api.schedules();

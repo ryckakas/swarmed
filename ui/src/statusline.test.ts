@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
+import { CLAUDE_MODELS } from "./api/mockAgents";
 import type { AgentEvent } from "./api/types";
 import {
     appliedEffort,
@@ -73,6 +74,29 @@ describe("statusParts", () => {
             "claude-opus-5-5",
             "plain",
         ]);
+    });
+
+    it("names the model as its agent names it on the session's account, else as it is", () => {
+        const init: AgentEvent = {
+            type: "init",
+            agent_session_id: "a",
+            model: "claude-fable-5-2",
+            permission_mode: "default",
+            api_key_source: "none",
+            mcp_servers: [],
+            skills: 0,
+            slash_commands: [],
+        };
+        const named = { models: CLAUDE_MODELS };
+        // A full id reported, through the alias that stands for it.
+        expect(statusParts(["model"], source({ events: [init], ...named }))[0]?.text).toBe(
+            "Fable 5.2",
+        );
+        const base = source(named);
+        const pinned = { ...base, session: { ...base.session, model: "claude-opus-4-8" } };
+        expect(statusParts(["model"], pinned)[0]?.text).toBe("Opus 4.8");
+        const gone = { ...base, session: { ...base.session, model: "opusplan" } };
+        expect(statusParts(["model"], gone)[0]?.text).toBe("opusplan");
     });
 
     it("shows a chosen effort in the model's badge, after a bar", () => {

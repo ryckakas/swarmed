@@ -124,6 +124,9 @@ Code has accounts for now.
   servers and Skills, `swarmed mcp` and `swarmed skills`, the built-in repolore's page), the
   conversations offered to take in, and the servers other agents are given of Claude Code's are
   read from `~/.claude`, your own sign-in's.
+- **Each has its own models**, those its sign-in offers, kept and read again apart from the
+  others' ([Claude Code's models](#claude-codes-models)): a session's model menu, and the models
+  an agent may start one on, are its account's.
 - **What Swarmed asks Claude Code by itself**, the titles it names sessions and tasks with,
   commit messages, pull request text, guides, side questions and Claude Code cloud sessions
   (`delegate_to_cloud`, `swarmed cloud`), runs on the account of the session or task it is for:
@@ -141,11 +144,40 @@ Code has accounts for now.
   keeps its account; the new one runs on the other.
 - **Removing one** is refused while a task or a session that is not removed runs on it, and
   while a **Send later** schedule's new task is to run on it. Repositories whose default it was
-  go back to `main`, and its directory is left as it is. A session whose account is gone is
-  refused, never run on `main`, where its conversation is not.
+  go back to `main`, and its directory is left as it is, while the models kept for it are
+  forgotten. A session whose account is gone is refused, never run on `main`, where its
+  conversation is not.
 - **Agents cannot add, remove or choose one:** an account decides whose subscription pays, and
   `configure` and `start_task` take none. An older Swarmed on the same data directory runs an
   account's session on your own sign-in, where it finds no conversation to resume.
+
+### Claude Code's models
+
+A Claude Code session can run on every model its [account](#accounts) offers, `main` too, as
+Claude Code's own `/model` lists them, with an `availableModels` in its settings followed: its
+aliases, such as `fable`, which follow the newest version of their kind, and pinned versions,
+such as `claude-fable-5-1` or `claude-opus-4-8`, which stay that version. Swarmed asks Claude
+Code for the list by starting it briefly with no message, so no model is called and nothing is
+spent, and keeps each account's apart. A list is read again by itself when a session starts on
+an account with none kept yet, or finds Claude Code at a new version; in Settings → Agents,
+under Claude Code, which says how many models each account offers, with **Read the models
+again**; and with `swarmed agent models claude`, `--account NAME` for an account's, which prints
+each model's value, name, whether it is pinned and the efforts it takes. Until a list is read,
+or when asking fails, Claude Code offers `opus`, `sonnet`, `haiku` and `fable`.
+
+A session started with `--auth api-key` or `--auth inherit` is offered its account's list all
+the same (the main account's for a session on none, or the four aliases where none was read),
+and has nothing read again by itself, since it does not run on that sign-in. So if you run
+Claude Code only that way, a list is read only from Settings or with
+`swarmed agent models claude`, which ask under the account's sign-in: for `main` your own, in
+`~/.claude`.
+
+A model menu lists the aliases first, under **Latest versions**, and folds the pinned versions
+under **Pinned versions** until you open them. Each model is shown by Claude Code's name for it,
+such as Fable 5.1, with its description under the pointer, and is stored and sent by its value,
+what Claude Code's `--model` takes. The effort menu offers only the levels the chosen model
+takes, and none for a model that takes none, such as Haiku 4.5. A model chosen earlier that its
+account no longer offers stays chosen, and is shown by its value.
 
 ### Usage limits and extra usage
 
@@ -1408,11 +1440,13 @@ do with how much the machine holds.
 ### What a session an agent starts runs on
 
 `spawn_session` and `start_task` take a `model` and an `effort` for the session they start. The
-model has to be one the agent offers, as its menu in the window lists them (for Claude Code
-`opus`, `sonnet`, `haiku` and `fable`), and the effort one of `low`, `medium`, `high`, `xhigh`
-and `max`; anything else is refused with the list, so the agent can choose again. There is no
-cap: an agent may give a helper a larger model or a higher effort than its own. Each one left
-out is the [role's default](#a-roles-model-effort-and-mode), if the role has one, else the starting
+model has to be one the agent offers the new session's account, by the value its menu in the
+window lists (for Claude Code an alias such as `fable` or a pinned version such as
+`claude-fable-5-1`, see [Claude Code's models](#claude-codes-models)), and the effort one of
+`low`, `medium`, `high`, `xhigh` and `max`; anything else is refused with the values that
+account offers, or the efforts, so the agent can choose again. There is no cap: an agent may
+give a helper a larger model or a higher effort than its own. Each one left out is the
+[role's default](#a-roles-model-effort-and-mode), if the role has one, else the starting
 session's own, as before. The new session always runs on the starting session's agent, and its
 fast mode is the starter's: neither is chosen this way. Its [account](#accounts) is its task's,
 as any new session's is, and a task `start_task` makes runs on its repository's default.
@@ -1422,10 +1456,10 @@ starts its agent on them. The answer the starting agent gets names the model and
 session runs on, which shows in its conversation, and `list_sessions` names each session's. You
 can change either in the session's header.
 
-`swarmed session set 12 --model fable --effort medium` changes a session's settings from the
-command line, as the header does, and says what became of the change. When the app runs that
-session's agent, the app passes the change on within a second: a model from the agent's next
-turn, an effort or fast mode by starting the agent again once its turn is over, as when you
+`swarmed session set 12 --model claude-fable-5-1 --effort medium` changes a session's settings
+from the command line, as the header does, and says what became of the change. When the app runs
+that session's agent, the app passes the change on within a second: a model from the agent's
+next turn, an effort or fast mode by starting the agent again once its turn is over, as when you
 change it in the header. Otherwise the agent takes it when it next starts.
 
 ### Who works for whom
@@ -1544,11 +1578,12 @@ effort chosen for the session wins over the role's: your choice in the new-task 
 `effort`. Either one the role leaves out is the agent's own default, or, for a session an agent
 starts, the starting session's.
 
-A role's model that the session's agent does not offer, such as Fable for a Codex session, is
-passed over, and the session starts as if the role had none; the agent that started it is told
-so, and the session's header shows what it runs on. Giving a session a role once it was made,
-or another role, changes neither its model nor its effort. A fork keeps its session's; a clone
-onto another agent starts on its role's.
+A role's model that the session's agent does not offer the session's account, such as Fable for
+a Codex session, or a pinned Claude Code version one account offers and another does not (see
+[Claude Code's models](#claude-codes-models)), is passed over, and the session starts as if the
+role had none; the agent that started it is told so, and the session's header shows what it
+runs on. Giving a session a role once it was made, or another role, changes neither its model
+nor its effort. A fork keeps its session's; a clone onto another agent starts on its role's.
 
 **Starts in**, for the roles that change no files, chooses whether an architect's, a planner's
 or a reviewer's sessions start in plan mode or in Auto: unless you change it, an architect and a

@@ -661,6 +661,20 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE projects ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
 ",
+    // The models Claude Code offers each account, as it listed them (`claude_models.rs`):
+    // `account` is its name, '' for the main account; `models` the list as JSON, nothing of
+    // the account in it; `version` the Claude Code that gave it, by which a newer one has it
+    // read again; `read_at` when, in seconds since 1970. An older Swarmed reads past the table
+    // and offers Claude Code's four aliases, as it did.
+    "
+    CREATE TABLE claude_models (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        account TEXT NOT NULL UNIQUE,
+        version TEXT,
+        models  TEXT NOT NULL,
+        read_at INTEGER NOT NULL
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

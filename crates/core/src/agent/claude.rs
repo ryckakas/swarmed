@@ -25,8 +25,9 @@ use tokio::sync::mpsc;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
     COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard,
-    HelperLaunch, McpServerInfo, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
-    RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision, UsageLimit,
+    HelperLaunch, McpServerInfo, ModelsAsking, NAMING_INSTRUCTIONS, Namer, Naming,
+    PULL_INSTRUCTIONS, RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision,
+    UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -36,6 +37,7 @@ use crate::returned::Taking;
 
 mod apps;
 mod artifacts;
+mod models;
 mod screens;
 mod tokens;
 // Read to take in a conversation started outside Swarmed (`outside.rs`).
@@ -76,7 +78,8 @@ const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// default; commit messages and pull requests are written on its smallest model. The call
 /// uses the stored login of the account it is made on, the CLI's own or one of `accounts.rs`,
 /// and nothing else of the user's setup: no settings, no MCP servers, no tools, and no session
-/// is saved.
+/// is saved. Asking which models the account is offered (`models.rs`) is the one call that
+/// reads its settings, which hold an organisation's `availableModels`, and calls no model.
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeNamer {
     backend: ClaudeBackend,
@@ -186,6 +189,15 @@ impl Namer for ClaudeNamer {
     fn side(&self, input: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
         let command = self.side_command(model.as_deref(), &account_auth(account));
         Box::pin(answer_to(command, input, SIDE_TIMEOUT))
+    }
+
+    /// Asks Claude Code itself, with the account's settings read (`models.rs`).
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        let program = self.backend.resolved();
+        let auth = account_auth(account);
+        Some(Box::pin(
+            async move { models::offered(&program, &auth).await },
+        ))
     }
 }
 
@@ -1552,6 +1564,7 @@ fn parse_init(message: &Value) -> AgentEvent {
             .map_or(0, Vec::len),
         slash_commands: strings(message.get("slash_commands")),
         capabilities: strings(message.get("capabilities")),
+        agent_version: kind_of(message, "claude_code_version").map(String::from),
     }
 }
 
@@ -1779,6 +1792,7 @@ mod tests {
             "mcp_servers": [{ "name": "context7", "status": "connected" }],
             "skills": ["a", "b"], "slash_commands": ["review", "context"],
             "capabilities": ["mcp_read_resource_v1", 3, "interrupt_receipt_v1"],
+            "claude_code_version": "2.1.348",
         }));
         let expected = AgentEvent::Init {
             agent_session_id: "abc".into(),
@@ -1792,6 +1806,7 @@ mod tests {
             skills: 2,
             slash_commands: vec!["review".into(), "context".into()],
             capabilities: vec!["mcp_read_resource_v1".into(), "interrupt_receipt_v1".into()],
+            agent_version: Some("2.1.348".into()),
         };
         assert_eq!(events, vec![expected]);
     }

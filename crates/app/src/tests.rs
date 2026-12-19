@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use swarmed_core::agent::FakeBackend;
+use swarmed_core::agent::{FakeBackend, ModelsAsking, ModelsOffered, Naming};
 use swarmed_core::{Core, Paths};
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
@@ -2504,6 +2504,59 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
     assert_eq!(
         app.invoke("agent_models_refresh", json!({ "id": "nope" })),
         Err(json!("agent `nope` is not configured"))
+    );
+}
+
+/// Answers only which models Claude Code offers: the same short list on every account.
+#[derive(Debug)]
+struct ModelLister;
+
+impl swarmed_core::agent::Namer for ModelLister {
+    fn name(&self, _: String, _: Option<String>, _: Option<std::path::PathBuf>) -> Naming {
+        Box::pin(async { None })
+    }
+
+    fn models(&self, _account: Option<std::path::PathBuf>) -> Option<ModelsAsking> {
+        let fable = swarmed_core::ModelInfo {
+            name: "Fable 5.1".to_string(),
+            pinned: true,
+            ..swarmed_core::ModelInfo::plain("claude-fable-5-1")
+        };
+        let list = swarmed_core::ModelList {
+            default: None,
+            models: vec![fable],
+        };
+        let offered = ModelsOffered {
+            list,
+            version: Some("2.1.348".to_string()),
+        };
+        Some(Box::pin(async move { Ok(offered) }))
+    }
+}
+
+#[test]
+fn the_ui_can_read_again_which_models_claude_code_offers_an_account() {
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_namer(Arc::new(ModelLister));
+    });
+    // Until a list is read, the four aliases.
+    let agents = app.ok("agents", json!({}));
+    assert_eq!(agents[0]["models"][0]["value"], "opus");
+    assert_eq!(agents[0]["account_models"], json!({}));
+    let list = app.ok("claude_models_refresh", json!({ "account": null }));
+    assert_eq!(list["models"][0]["value"], "claude-fable-5-1");
+    assert_eq!(list["models"][0]["name"], "Fable 5.1");
+    assert_eq!(list["models"][0]["pinned"], true);
+    assert_eq!(list["default"], json!(null));
+    let agents = app.ok("agents", json!({}));
+    assert_eq!(agents[0]["models"], list["models"]);
+    assert_eq!(agents[0]["model_default"], json!(null));
+    assert_eq!(
+        app.invoke("claude_models_refresh", json!({ "account": "nope" })),
+        Err(json!(
+            "there is no account `nope`: add it again, or choose another account (`main` is \
+             Claude Code's own sign-in)"
+        ))
     );
 }
 

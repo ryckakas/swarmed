@@ -2074,6 +2074,7 @@ mod tests {
             skills: 3,
             slash_commands: vec![],
             capabilities: vec![],
+            agent_version: None,
         };
         let done = AgentEvent::TurnDone {
             is_error: false,

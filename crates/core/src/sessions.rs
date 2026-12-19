@@ -1244,7 +1244,8 @@ impl Core {
     /// back when the role is taken off. A role there is not is refused.
     ///
     /// A model or effort `options` leave to the agent is the role's default from the user's
-    /// settings, where it has one and the agent offers its model (`role_defaults`): whoever
+    /// settings, where it has one and the agent offers its model on the session's account
+    /// (`role_defaults`): whoever
     /// makes the session, a choice of theirs wins over the role's. The supervision a role
     /// that changes no files starts in is its default there too, plan mode or Auto, and wins
     /// over the one asked for, as the role's own does.
@@ -1254,9 +1255,9 @@ impl Core {
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let role = options.role.as_deref().map(roles::known).transpose()?;
         let agent = options.agent.as_deref().unwrap_or(CLAUDE);
-        let defaults = self.role_defaults(role, agent)?;
-        let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
         let account = self.account_for_session(task_id, agent, &options.account)?;
+        let defaults = self.role_defaults(role, agent, account.as_deref())?;
+        let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
         let options = SessionOptions {
             supervision,
             model: options.model.clone().or(defaults.model),
@@ -1415,7 +1416,9 @@ impl Core {
         // Worked out before the running sessions are locked: reading settings, other agents'
         // configuration and the keychain takes a while, and nobody else's message, answer or
         // stop is to wait for that.
+        let on = (session.agent.clone(), session.account.clone());
         let (spec, repolore) = self.spec_for(session, task, &spool, auth)?;
+        let reread = self.reread_for(on, &spec.auth);
         let shared = Shared {
             store: Arc::clone(&self.store),
             live: Arc::clone(&self.live),
@@ -1425,6 +1428,7 @@ impl Core {
             backend,
             spec,
             repolore,
+            reread,
         };
         launch(shared, id, Launch::UnlessRunning)?;
         // The refresh a hook in Claude Code would start, for the built-in's index.
@@ -2719,6 +2723,9 @@ pub(crate) struct Live {
     pub(crate) readings: peers::Readings,
     /// The account's usage as any Claude Code session last heard it.
     pub(crate) usage: UsageHeard,
+    /// Which accounts' Claude Code models this process read again by itself, and is reading
+    /// (`claude_models.rs`).
+    pub(crate) claude_models: crate::claude_models::Asked,
     /// The turns whose worktree was checkpointed before they began (`checkpoints.rs`).
     pub(crate) checkpoints: checkpoints::Checkpoints,
     /// The tasks a session of which is being taken back to an earlier message now, during
@@ -2764,6 +2771,7 @@ impl Default for Live {
             apps: apps::AppCalls::default(),
             readings: peers::Readings::default(),
             usage: UsageHeard::default(),
+            claude_models: crate::claude_models::Asked::default(),
             checkpoints: checkpoints::Checkpoints::default(),
             taking_back: Mutex::default(),
             github: github_mentions::Known::default(),
@@ -3327,6 +3335,10 @@ struct Shared {
     spec: SessionSpec,
     /// Which repolore `spec` gives the agent.
     repolore: RepoloreUse,
+    /// What has the models of the session's account read again when its agent reports a new
+    /// Claude Code: only for a session on Claude Code on a subscription sign-in
+    /// (`claude_models.rs`).
+    reread: Option<crate::claude_models::Reread>,
 }
 
 impl Shared {
@@ -3691,6 +3703,8 @@ fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
     if turn_over {
         checkpoints::after_turn((store, live, &shared.paths), id);
     }
+    // A new Claude Code may offer other models: its account's are read again, by the way.
+    crate::claude_models::heard(shared.reread.as_ref(), &event, store, live);
     // A full disk must not cut the user off from a running agent: the event is published
     // even if storing it failed.
     live.note(store, id, event).ok();

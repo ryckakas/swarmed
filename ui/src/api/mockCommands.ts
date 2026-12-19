@@ -1,3 +1,4 @@
+import { CLAUDE_MODELS } from "./mockAgents";
 import type { AgentEvent, AskedQuestion, ScreenSection, SlashCommand } from "./types";
 
 // What the sample agent has for its own commands, for looking at the UI in a plain browser.
@@ -188,13 +189,15 @@ const one = (question: string, header: string, labels: string[]): AskedQuestion 
 });
 
 const QUESTIONS: Record<string, AskedQuestion[]> = {
+    // As the core asks it: the session's account's models by name, each with its description.
     model: [
-        one("Which model should this session run on?", "Model", [
-            "Default",
-            "opus",
-            "sonnet",
-            "haiku",
-        ]),
+        {
+            ...one("Which model should this session run on?", "Model", ["Default"]),
+            options: [
+                choice("Default", CLAUDE_MODELS.default?.description ?? ""),
+                ...CLAUDE_MODELS.models.map((entry) => choice(entry.name, entry.description ?? "")),
+            ],
+        },
     ],
     effort: [
         one("How hard should the model think in this session?", "Effort", [

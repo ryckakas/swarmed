@@ -528,6 +528,8 @@ async fn core_with_acp(fx: &common::Fixture) -> Core {
         id: AGENT.into(),
         name: "Scripted".into(),
         models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,

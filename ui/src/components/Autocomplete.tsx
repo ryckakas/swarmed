@@ -1,5 +1,6 @@
 import {
     type CSSProperties,
+    Fragment,
     type KeyboardEvent,
     type ReactNode,
     type RefObject,
@@ -12,17 +13,21 @@ import {
     type Box,
     boundsWithin,
     type Choice,
+    choiceRuns,
     foundCount,
+    type HintPlacement,
+    hintPlacement,
     type KeyAction,
     keyAction,
     labelParts,
-    matchingChoices,
     nothingFound,
     type Placement,
     placementFor,
     scrollShowing,
+    shownChoices,
     shownLabel,
     startingActive,
+    startsFolded,
 } from "../autocomplete";
 
 /** What the list says where it has nothing to offer: never a choice. */
@@ -68,6 +73,13 @@ export interface AutocompleteProps {
      * stays as it is: drawn dashed and quieter, as `Picker`'s `unset` is.
      */
     unset?: boolean;
+    /**
+     * The groups (`Choice`'s `group`) that start folded, each one row that opens it in its
+     * place, unless it holds the choice; typing searches them all the same.
+     */
+    folded?: string[];
+    /** A class for the chip, for what kind of choice it is, as `Picker`'s `className`. */
+    className?: string;
 }
 
 /**
@@ -80,7 +92,9 @@ export interface AutocompleteProps {
  * each choice taken is the caller's to keep, and the chip stays as it was (`VariantPicker`).
  * Its list then opens on no choice, so Enter takes none until an arrow or typing picks one.
  * Its caller may read the choices only as it opens (`onOpen`), and say meanwhile that they are
- * being read (`loading`), as the merge dialog's reviewers are.
+ * being read (`loading`), as the merge dialog's reviewers are. Choices in groups are each under
+ * their group's heading, and a group may start folded (`folded`). A choice's `hint` is laid
+ * over the list once the pointer or an arrow is on it, never taking room (`ChoiceHint`).
  */
 export function Autocomplete(props: AutocompleteProps) {
     const chip = useRef<HTMLButtonElement>(null);
@@ -97,7 +111,7 @@ export function Autocomplete(props: AutocompleteProps) {
             <button
                 ref={chip}
                 type="button"
-                className="picker autocomplete-chip"
+                className={`picker autocomplete-chip${props.className ? ` ${props.className}` : ""}`}
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 // Kept on nothing, as where it only adds, it is named by its label alone.
@@ -152,11 +166,13 @@ interface ChoiceListProps extends AutocompleteProps {
 
 /**
  * The open list: the box to type in, what matches, and what it says when that is nothing.
- * Made anew each time it opens, so it opens with nothing typed, on the choice if one has it.
+ * Made anew each time it opens, so it opens with nothing typed, on the choice if one has it,
+ * and with the groups folded that start so.
  */
 function ChoiceList(props: ChoiceListProps) {
     const { value, onChoose, onClose } = props;
-    const { query, matches, active, setActive, type } = useFinding(props.choices, value);
+    const finding = useFinding(props.choices, value, props.folded);
+    const { query, matches, active, setActive, type } = finding;
     const id = useId();
     const box = useRef<HTMLDivElement>(null);
     const search = useRef<HTMLInputElement>(null);
@@ -165,7 +181,13 @@ function ChoiceList(props: ChoiceListProps) {
     // Nothing but the list is ever scrolled: drawn before it is placed, it may reach past the
     // window, which the page would scroll to show.
     useLayoutEffect(() => search.current?.focus({ preventScroll: true }), []);
-    useInSight(list, active, query, placement);
+    useInSight(list, `${id}-${active}`, query, placement);
+    const [scrolled, setScrolled] = useState(0);
+    const hint = finding.pointed ? (matches[active]?.hint ?? null) : null;
+    const hintAt = useHintAt({ box, list, option: `${id}-${active}`, hint }, placement, scrolled);
+    // A folded group's row opens it in its place, and the arrows stay there, on its first.
+    const take = (choice: Choice, index: number) =>
+        choice.opens === undefined ? onChoose(choice) : finding.unfold(choice.opens, index);
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
         const action = event.nativeEvent.isComposing ? null : keyAction(event.key, matches, active);
@@ -174,7 +196,7 @@ function ChoiceList(props: ChoiceListProps) {
             // whatever else it closes or stops.
             event.preventDefault();
             event.stopPropagation();
-            act(action, { setActive, onChoose, onClose });
+            act(action, { setActive, onChoose: (choice) => take(choice, active), onClose });
         }
     };
 
@@ -214,20 +236,27 @@ function ChoiceList(props: ChoiceListProps) {
                 onChange={(event) => type(event.target.value)}
                 onKeyDown={onKeyDown}
             />
-            <div ref={list} id={`${id}-list`} className="autocomplete-list" role="listbox">
-                {matches.map((choice, index) => (
-                    <Option
-                        key={choice.value}
-                        id={`${id}-${index}`}
-                        choice={choice}
-                        query={query}
-                        active={index === active}
-                        chosen={choice.value === value}
-                        onPoint={() => setActive(index)}
-                        onChoose={() => onChoose(choice)}
-                    />
-                ))}
+            <div
+                ref={list}
+                id={`${id}-list`}
+                className="autocomplete-list"
+                role="listbox"
+                onScroll={() => setScrolled((count) => count + 1)}
+            >
+                <ChoiceRows
+                    id={id}
+                    matches={matches}
+                    query={query}
+                    value={value}
+                    active={active}
+                    described={hint !== null && hintAt !== null}
+                    onPoint={setActive}
+                    onTake={take}
+                />
             </div>
+            {hint !== null && hintAt !== null && (
+                <ChoiceHint key={active} id={`${id}-hint`} hint={hint} at={hintAt} />
+            )}
             <Status
                 loading={props.loading ?? false}
                 none={nothingFound(matches, query)}
@@ -241,20 +270,26 @@ function ChoiceList(props: ChoiceListProps) {
 
 /**
  * What is typed in the open list, what it finds, and which match the arrows are on: where an
- * arrow or the pointer moved them since the last key typed, else where `startingActive` puts
- * them, on what was typed and the choices as they are now, so that choices arriving while the
- * list is open move them too.
+ * arrow or the pointer moved them since the last key typed (`pointed`), else where
+ * `startingActive` puts them, on what was typed and the choices as they are now, so that
+ * choices arriving while the list is open move them too. With nothing typed, the groups still
+ * folded are each one row (`shownChoices`), which `unfold` opens.
  */
-function useFinding(choices: Choice[], value: string) {
+function useFinding(choices: Choice[], value: string, folding: string[] = []) {
     const [query, setQuery] = useState("");
     const [moved, setActive] = useState<number | null>(null);
-    const matches = matchingChoices(choices, query);
+    const [folded, setFolded] = useState(() => startsFolded(choices, folding, value));
+    const matches = shownChoices(choices, query, folded);
     const type = (typed: string) => {
         setQuery(typed);
         setActive(null);
     };
+    const unfold = (group: string, at: number) => {
+        setFolded((before) => new Set([...before].filter((one) => one !== group)));
+        setActive(at);
+    };
     const active = Math.min(moved ?? startingActive(matches, query, value), matches.length - 1);
-    return { query, matches, active, setActive, type };
+    return { query, matches, active, pointed: moved !== null, setActive, type, unfold };
 }
 
 /** Does what a key pressed in the search box does (`keyAction`). */
@@ -276,24 +311,133 @@ function act(
 }
 
 /**
- * Keeps the match the arrows are on in sight, as they move, as what is typed changes the
- * matches and once the list has its room, by scrolling the list alone.
+ * Keeps the match the arrows are on (the option of id `active`) in sight, as they move, as
+ * what is typed changes the matches and once the list has its room, by scrolling the list
+ * alone. Its offsets are the list's, whatever group it is in: the list is what places them.
  */
 function useInSight(
     list: RefObject<HTMLDivElement | null>,
-    active: number,
+    active: string,
     query: string,
     placement: Placement | null,
 ) {
     // biome-ignore lint/correctness/useExhaustiveDependencies: query and placement move the entries
     useLayoutEffect(() => {
         const shown = list.current;
-        const option = shown?.children[active];
-        if (shown && option instanceof HTMLElement) {
+        const option = document.getElementById(active);
+        if (shown && option && shown.contains(option)) {
             const view = { scroll: shown.scrollTop, height: shown.clientHeight };
             shown.scrollTop = scrollShowing(view, option.offsetTop, option.offsetHeight);
         }
     }, [active, query, placement]);
+}
+
+interface HintSource {
+    box: RefObject<HTMLDivElement | null>;
+    list: RefObject<HTMLDivElement | null>;
+    /** The id of the option the arrows are on. */
+    option: string;
+    /** What is to be said of it; `null` for nothing, or not yet. */
+    hint: string | null;
+}
+
+/**
+ * Where the hint of the option the arrows are on is laid (`hintPlacement`), measured once it
+ * is drawn, and again whenever the list scrolls (`scrolled`) or is placed; `null` with no hint
+ * or the option out of sight.
+ */
+function useHintAt(
+    { box, list, option, hint }: HintSource,
+    placement: Placement | null,
+    scrolled: number,
+): HintPlacement | null {
+    const [at, setAt] = useState<HintPlacement | null>(null);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: placement and scrolling move the option
+    useLayoutEffect(() => {
+        const popup = box.current;
+        const seen = list.current;
+        const row = document.getElementById(option);
+        if (hint === null || !popup || !seen || !row) {
+            setAt(null);
+            return;
+        }
+        // Measured from inside its border, where the hint's own offsets start.
+        const top = popup.getBoundingClientRect().top + popup.clientTop;
+        const inside = { top, bottom: top + popup.clientHeight };
+        setAt(hintPlacement(row.getBoundingClientRect(), inside, seen.getBoundingClientRect()));
+    }, [option, hint, placement, scrolled]);
+    return at;
+}
+
+/**
+ * What is said of the choice the arrows or the pointer are on: laid over the other rows, beside
+ * it, never over it, so it moves nothing; and no target of the pointer, which reaches the rows
+ * under it. It comes in after a moment, so that a pointer passing over the list leaves none.
+ */
+function ChoiceHint({ id, hint, at }: { id: string; hint: string; at: HintPlacement }) {
+    const style: CSSProperties = at.edge === "top" ? { top: at.at } : { bottom: at.at };
+    return (
+        <div id={id} className="autocomplete-hint" role="tooltip" style={style}>
+            {hint}
+        </div>
+    );
+}
+
+interface RowsProps {
+    /** What the options' ids start with. */
+    id: string;
+    matches: Choice[];
+    query: string;
+    value: string;
+    active: number;
+    /** Whether the hint of the option the arrows are on is laid over the list now. */
+    described: boolean;
+    onPoint(index: number): void;
+    onTake(choice: Choice, index: number): void;
+}
+
+/** The rows shown, each group's under its heading (`choiceRuns`), numbered as the arrows go. */
+function ChoiceRows(props: RowsProps) {
+    const { id, active } = props;
+    return choiceRuns(props.matches).map((run) => {
+        const options = run.choices.map((choice, at) => {
+            const index = run.from + at;
+            return (
+                <Option
+                    key={choice.value}
+                    id={`${id}-${index}`}
+                    choice={choice}
+                    query={props.query}
+                    active={index === active}
+                    chosen={choice.value === props.value}
+                    described={index === active && props.described}
+                    hintId={`${id}-hint`}
+                    onPoint={() => props.onPoint(index)}
+                    onChoose={() => props.onTake(choice, index)}
+                />
+            );
+        });
+        if (run.heading === null) {
+            return <Fragment key={`run-${run.from}`}>{options}</Fragment>;
+        }
+        return (
+            // biome-ignore lint/a11y/useSemanticElements: a group of a listbox's options, which a fieldset is not
+            <div key={`run-${run.from}`} role="group" aria-label={run.heading}>
+                <div className="autocomplete-heading" aria-hidden="true">
+                    {run.heading}
+                </div>
+                {options}
+            </div>
+        );
+    });
+}
+
+/** What an option shows before its label: a fold's mark, the tick on the one chosen, or none. */
+function optionMark(fold: boolean, chosen: boolean): string {
+    if (fold) {
+        return "›";
+    }
+    return chosen ? "✓" : "";
 }
 
 interface OptionProps {
@@ -302,13 +446,30 @@ interface OptionProps {
     query: string;
     active: boolean;
     chosen: boolean;
+    /** Whether its hint is laid over the list now, as `hintId`. */
+    described: boolean;
+    hintId: string;
     onPoint(): void;
     onChoose(): void;
 }
 
-/** One match: the part of its label that was typed marked, and a tick on the one chosen. */
-function Option({ id, choice, query, active, chosen, onPoint, onChoose }: OptionProps) {
+/** What a screen reader hears of an option: whole, the one chosen said to be, a fold how to open. */
+function optionSaid(choice: Choice, chosen: boolean): string {
+    if (choice.opens !== undefined) {
+        return `${choice.label}, folded: open it`;
+    }
+    return chosen ? `${choice.label}, chosen` : choice.label;
+}
+
+/**
+ * One match: the part of its label that was typed marked, and a tick on the one chosen; or the
+ * row of a folded group, marked as a fold. One with a hint has no native tooltip, which would
+ * come over it.
+ */
+function Option(props: OptionProps) {
+    const { id, choice, query, active, chosen, onPoint, onChoose } = props;
     const parts = labelParts(choice.label, query);
+    const fold = choice.opens !== undefined;
     return (
         // biome-ignore lint/a11y/useKeyWithClickEvents: the search box takes the keys, and points at the option it is on
         <div
@@ -318,17 +479,18 @@ function Option({ id, choice, query, active, chosen, onPoint, onChoose }: Option
             tabIndex={-1}
             className="autocomplete-option"
             aria-selected={active}
-            // Read whole, the part typed unmarked, and the one chosen said to be.
-            aria-label={chosen ? `${choice.label}, chosen` : choice.label}
+            aria-label={optionSaid(choice, chosen)}
+            aria-describedby={props.described ? props.hintId : undefined}
             data-chosen={chosen}
-            title={choice.label}
+            data-fold={fold || undefined}
+            title={choice.hint === undefined ? choice.label : undefined}
             // Only a pointer that moves takes the arrows' place: one the list scrolls under
             // does not.
             onMouseMove={active ? undefined : onPoint}
             onClick={onChoose}
         >
             <span className="autocomplete-tick" aria-hidden="true">
-                {chosen ? "✓" : ""}
+                {optionMark(fold, chosen)}
             </span>
             <span className="autocomplete-label">
                 {parts.before}
