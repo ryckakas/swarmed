@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.34] - 2026-12-19
+
 ### Added
 
 - **A context meter in the session's top bar, with when to compact and Compact now.** A small
@@ -2089,7 +2091,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.33...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.34...HEAD
+[0.4.34]: https://github.com/ryckakas/swarmed/compare/v0.4.33...v0.4.34
 [0.4.33]: https://github.com/ryckakas/swarmed/compare/v0.4.32...v0.4.33
 [0.4.32]: https://github.com/ryckakas/swarmed/compare/v0.4.31...v0.4.32
 [0.4.31]: https://github.com/ryckakas/swarmed/compare/v0.4.30...v0.4.31
