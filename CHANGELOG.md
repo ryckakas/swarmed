@@ -15,6 +15,17 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **Every model Claude Code offers, for each account.** The model menus now list what Claude
+  Code's own `/model` offers the session's account, not only its four aliases: the aliases first,
+  then pinned versions such as Fable 5.1 and Opus 4.8, folded under Pinned versions. Each model
+  is shown by Claude Code's name for it, with its description under the pointer, and the effort
+  menu offers only the levels the chosen model takes. The list is asked of Claude Code without
+  calling a model, kept per account, and read again by itself when Claude Code is updated, or
+  when you click **Read the models again** in Settings → Agents. Agents may start sessions on
+  any of them, and `swarmed agent models claude` prints them.
+
 ## [0.4.33] - 2026-12-16
 
 ### Added
