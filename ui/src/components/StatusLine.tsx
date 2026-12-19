@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent, FileChange, Session, Task } from "../api/types";
-import { isChats } from "../chats";
+import { repositoryNamed } from "../groups";
 import { modelsFor } from "../models";
 import { statusShown } from "../panes";
 import { scrollKey } from "../scrollSpot";
@@ -64,8 +64,9 @@ function useTick(task: Task, session: Session): string {
 function BuiltIn({ project, task, session, events }: Props) {
     const items = useStore((state) => state.settings?.status_items ?? []);
     const tick = useTick(task, session);
-    // A chat has no repository, and so no changes to count.
-    const wanted = items.includes("changes") && !isChats(project);
+    // A chat or a group has no repository, and so no changes to count.
+    const repository = useStore((state) => repositoryNamed(state.projects, project));
+    const wanted = items.includes("changes") && repository;
     const [changes, setChanges] = useState<FileChange[] | null>(null);
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new tick means read again
     useEffect(() => {

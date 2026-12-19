@@ -303,6 +303,12 @@ export interface Api {
     /** Registers the git repository containing `path`. */
     projectAdd(path: string): Promise<Project>;
     /**
+     * Adds a group called `name`: two or more of the repositories already added, by name, in
+     * the order given. A task made in it is a folder with a task of each member on one branch.
+     * Removing it is `projectRemove`, which leaves its repositories as they are.
+     */
+    groupAdd(name: string, members: string[]): Promise<Project>;
+    /**
      * Takes a repository out of Swarmed: its tasks' worktrees, its sessions and the notes on it
      * are deleted, the repository itself is not touched. Without `force` it refuses if a task
      * holds unsaved work. Resolves to what its tasks' removals passed over, as `taskRemove`.

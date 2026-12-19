@@ -62,6 +62,7 @@ import {
     stopped,
 } from "./dictation";
 import { withElementToken } from "./elements";
+import { removalTarget, throughGroupTask } from "./groups";
 import {
     type GuideHeld,
     type GuideProblem,
@@ -809,6 +810,7 @@ interface State {
     rename(api: Api, sessionId: number, title: string): Promise<void>;
     /** The repository or task the user asked to remove, until they confirm or think again. */
     removing: RemoveTarget | null;
+    /** Asks to remove `target`, or for a member task its group task (`removalTarget`). */
     askToRemove(target: RemoveTarget | null): void;
     /**
      * The removals under way, each by what names it (`removalKey`), with what the dialog said as
@@ -2725,17 +2727,19 @@ export const useStore = create<State>((set, get) => ({
         set((state) => ({ snoozedShown: toggledId(state.snoozedShown, taskId) })),
     snoozing: null,
     askToSnooze: (sessionId) => set({ snoozing: sessionId }),
+    // A member task goes with its group's task, which takes every member (`groups.ts`).
     putAway: (api, project, task, closeWorkers) =>
         putTaskAway(
             api,
-            { project, task, closeWorkers },
+            { ...throughGroupTask(get().projects, project, task), closeWorkers },
             {
                 ...get(),
                 keepInView: () => set(doneInView),
             },
         ),
     bringBack: async (api, project, task) => {
-        await api.taskUndone(project, task);
+        const place = throughGroupTask(get().projects, project, task);
+        await api.taskUndone(place.project, place.task);
         await get().refresh(api);
     },
     statusOpen: readFlag(STATUS_OPEN, true),
@@ -2824,7 +2828,10 @@ export const useStore = create<State>((set, get) => ({
             await api.sessionRename(sessionId, title);
         }),
     removing: null,
-    askToRemove: (target) => set({ removing: target }),
+    // A member task goes only with its group task, which is asked about wherever the asking
+    // starts: its row, its setup's card or a comparison.
+    askToRemove: (target) =>
+        set((state) => ({ removing: target && removalTarget(state.projects, target) })),
     removals: {},
     removalBegun: (key, said) => set((state) => ({ removals: { ...state.removals, [key]: said } })),
     removalEnded: (key) => set((state) => ({ removals: without(state.removals, [key]) })),

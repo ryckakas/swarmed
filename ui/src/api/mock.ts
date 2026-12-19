@@ -3,7 +3,7 @@ import { CHATS } from "../chats";
 import { CLAUDE } from "../claude";
 import { deepestFirst, descendantsOf, type KeptSession } from "../closing";
 import { EXPORT_ENDING } from "../exportFile";
-import { movedAmong, pinnedAmong } from "../ordering";
+import { movedAmong, pinnedAmong, projectSibling } from "../ordering";
 import { calledCommand } from "../slash";
 import { awakeSessions, snoozed, wakesSnoozed } from "../snooze";
 import { asksToCompact } from "../statusline";
@@ -37,6 +37,15 @@ import {
 import { dictationApi } from "./mockDictation";
 import { SAMPLE_BRANCHES, sampleFind } from "./mockFind";
 import { githubApi } from "./mockGithub";
+import {
+    addSampleGroup,
+    GROUP_WORD,
+    type GroupHost,
+    groupsPutAway,
+    groupsRemoval,
+    groupTaskMake,
+    sampleGroupAdd,
+} from "./mockGroups";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi } from "./mockImages";
 import { issuesApi } from "./mockIssues";
@@ -210,7 +219,12 @@ import type {
 // times, a second or so apart, which the view redraws in place, keeping its sort and filter,
 // with a line where each update came (`LIVE_VIEW`), and `secret` asks for a repository's
 // secret by name, `STRIPE_TEST_KEY`, with why: its card takes the value, which Keep stores by
-// name alone (`mockSecrets.ts`), as Settings → API keys then lists it. `/btw <question>` in any
+// name alone (`mockSecrets.ts`), as Settings → API keys then lists it. `group` adds the group
+// `shop` of storefront and fsum, with one task, `checkout`, whose member tasks are listed under
+// those repositories (`mockGroups.ts`): its fsum member holds uncommitted work, so removing it is
+// refused until forced; a member task cannot be removed, put away or brought back alone; and a
+// task started in a group sets each member up as its repository does, fsum's killed the first
+// time, which leaves the group's task failed, naming fsum. `/btw <question>` in any
 // session's box, or ⌘;, asks on the side (`mockSide.ts`): the scripted agent answers after a
 // second and a half with what was asked and the session's last message, a question with `fail`
 // in it is refused, and Keep as a fork makes a fork that ends with the side chat. In plan mode
@@ -819,6 +833,7 @@ function task(id: number, projectId: number, name: string, sessions: Session[]):
         url: sampleAddress(id),
         urls: [sampleAddress(id)],
         has_note: id === 1,
+        group_task: null,
         closed: 0,
         environment: null,
         account,
@@ -1634,7 +1649,8 @@ function orderApi(
     return {
         projectMove: async (name, by) => {
             const all = projects();
-            const among = pinnedAs(all.find((one) => one.name === name));
+            // Repositories and groups alike, never the chats' home (`project_rows_sql`).
+            const among = projectSibling(all.find((one) => one.name === name));
             replace(
                 all,
                 movedAmong(all, among, (one) => one.name === name, by),
@@ -2345,6 +2361,8 @@ export function sampleProjects(): Project[] {
             name: "storefront",
             repo_path: "/Users/you/code/storefront",
             chats: false,
+            group: false,
+            members: [],
             has_note: true,
             pinned: false,
             muted: false,
@@ -2383,6 +2401,8 @@ export function sampleProjects(): Project[] {
             name: "bonsai-lint",
             repo_path: "/Users/you/code/bonsai-lint",
             chats: false,
+            group: false,
+            members: [],
             has_note: false,
             cloud: [],
             pinned: false,
@@ -2416,6 +2436,8 @@ export function sampleProjects(): Project[] {
             name: "fsum",
             repo_path: "/Users/you/code/fsum",
             chats: false,
+            group: false,
+            members: [],
             tasks: [],
             has_note: false,
             cloud: [],
@@ -2430,6 +2452,8 @@ export function sampleProjects(): Project[] {
             name: CHATS,
             repo_path: "/Users/you/swarmed/.chats",
             chats: true,
+            group: false,
+            members: [],
             has_note: false,
             cloud: [],
             pinned: false,
@@ -3280,6 +3304,8 @@ class MockAgent {
     });
     /** The tasks' browsers, which `browse` acts in as an agent's browser tools would. */
     browsers: MockBrowsers | null = null;
+    /** What adding the sample group needs (`mockGroups.ts`), once the mock is put together. */
+    groups: GroupHost | null = null;
     /** The repositories' secrets, by name (`mockSecrets.ts`). */
     readonly secrets = new MockSecrets(() => this.projects);
     /** Claude Code's accounts and each repository's default (`mockAccounts.ts`). */
@@ -4102,6 +4128,7 @@ class MockAgent {
             browse: () => this.browse(id, done),
             live: () => this.showLive(id, done),
             secret: () => this.askSecret(id, done),
+            [GROUP_WORD]: () => this.addGroup(id, done),
             restyle: () => this.restyle(id, false, done),
             "restyle out": () => this.restyle(id, true, done),
             helper: () => this.startHelper(id, done),
@@ -4287,6 +4314,22 @@ class MockAgent {
             : `It waits for you: type its value into the card, and I'll read it as $${name}.`;
         this.later(id, { type: "text", text: after }, "working", 4);
         this.later(id, done, "idle", 4);
+    }
+
+    /**
+     * Adds the sample group `shop` of storefront and fsum, with its task and their member tasks,
+     * as the user would in the window (`group`); the tree is read again on what is said.
+     */
+    private addGroup(id: number, done: AgentEvent) {
+        const said = "Adding the group shop of storefront and fsum, with a task in it, checkout.";
+        this.later(id, { type: "text", text: said }, "working");
+        this.later(id, done, "idle");
+        setTimeout(() => {
+            if (this.groups) {
+                addSampleGroup(this.groups);
+            }
+            this.announce({ type: "tree_changed" });
+        }, PACE * 2);
     }
 
     private restyle(id: number, out: boolean, done: AgentEvent) {
@@ -5363,6 +5406,8 @@ function sampleChatNew(projects: Project[], name: string): Task {
             name: CHATS,
             repo_path: "/Users/you/swarmed/.chats",
             chats: true,
+            group: false,
+            members: [],
             tasks: [],
             has_note: false,
             cloud: [],
@@ -5386,6 +5431,8 @@ function sampleRepositoryAdd(projects: Project[], path: string, name: string): P
         name,
         repo_path: path,
         chats: false,
+        group: false,
+        members: [],
         tasks: [],
         has_note: false,
         cloud: [],
@@ -5421,6 +5468,33 @@ function movedAction(actions: Action[], name: string, by: number): Action[] {
     const rest = actions.filter((action) => action !== one);
     const to = Math.min(rest.length, Math.max(0, from + by));
     return [...rest.slice(0, to), one, ...rest.slice(to)];
+}
+
+/**
+ * What the sample's groups need of the rest of the mock (`mockGroups.ts`): tasks made as the
+ * core writes them down, on branches by the user's prefix as it is (`prefix`). A group's task
+ * and its members are made at once, so their ids count on from the time the mock was made.
+ */
+function sampleGroupHost(agent: MockAgent, prefix: () => string): GroupHost {
+    let made = Date.now() * 100;
+    return {
+        projects: () => agent.projects,
+        task: (project, name, branch, worktree) => {
+            const slot = freeSampleSlot(agent.projects);
+            made += 1;
+            return {
+                ...task(made, project.id, name, []),
+                slot,
+                url: sampleAddress(slot),
+                urls: [sampleAddress(slot)],
+                branch,
+                setup: "pending",
+                worktree_path: worktree,
+            };
+        },
+        branch: (name) => sampleBranch(prefix(), name),
+        newSession: (taskId) => agent.newSession(taskId),
+    };
 }
 
 /**
@@ -5838,11 +5912,18 @@ export function createMockApi(): Api {
         const picked = browsers.listed(id, elements);
         return messageFor(agent.projects, id, text, files, sessions, github, picked);
     };
+    const groupHost = sampleGroupHost(agent, () => settings.branch_prefix);
+    agent.groups = groupHost;
     const taskSetup = taskSetupApi(setups, {
         projects: () => agent.projects,
         make: async (projectName, name, branch, choice, accountChoice) => {
             if (projectName === CHATS) {
                 return sampleChatNew(agent.projects, name);
+            }
+            const asked = { branch, environment: choice, account: accountChoice };
+            const grouped = groupTaskMake(groupHost, projectName, name, asked);
+            if (grouped) {
+                return grouped;
             }
             // Refused before anything is made, as the core refuses an account that is gone.
             const account = agent.accounts.forTask(projectName, accountChoice);
@@ -5879,6 +5960,13 @@ export function createMockApi(): Api {
         enqueue: (id, text) => agent.enqueue(id, text),
         sendQueued: (id) => agent.sendQueued(id),
         send: (id, text) => agent.send(id, text),
+    });
+    const putAway = putAwayApi({
+        projects: () => agent.projects,
+        settings: () => settings,
+        stop: (id) => agent.stopAgent(id),
+        close: (id) => agent.close(id),
+        kept: () => agent.keptSessions(),
     });
     const schedules = new MockSchedules(scheduleHost(agent, taskSetup.taskStart));
     // An account a schedule's new task is to run on is refused removal, as the core refuses it.
@@ -5936,9 +6024,13 @@ export function createMockApi(): Api {
         sessionExport: (id, format, _parts, path) => sampleExport(tasks(), id, format, path),
         projectAdd: async (path) =>
             sampleRepositoryAdd(agent.projects, path, path.split("/").pop() ?? "repo"),
-        ...removeApi(
+        groupAdd: async (name, members) => sampleGroupAdd(agent.projects, name, members),
+        ...groupsRemoval(
             () => agent.projects,
-            (id) => setups.stop(id, "removed"),
+            removeApi(
+                () => agent.projects,
+                (id) => setups.stop(id, "removed"),
+            ),
         ),
         ...issuesApi(() => agent.projects),
         ...memoriesApi(() => agent.projects),
@@ -5968,13 +6060,9 @@ export function createMockApi(): Api {
             fork: (id, after) => sampleFork(agent, tasks(), id, null, undefined, after),
         }),
         ...browserApi(browsers, browserHost),
-        ...putAwayApi({
-            projects: () => agent.projects,
-            settings: () => settings,
-            stop: (id) => agent.stopAgent(id),
-            close: (id) => agent.close(id),
-            kept: () => agent.keptSessions(),
-        }),
+        ...putAway,
+        // A member task goes away and comes back only with its group's task (`mockGroups.ts`).
+        ...groupsPutAway(() => agent.projects, putAway),
         branchChoices: async (projectName) => {
             await new Promise((done) => setTimeout(done, BRANCHES_READ));
             return {

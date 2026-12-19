@@ -1,9 +1,11 @@
 import { CHATS } from "../chats";
+import { membersOf } from "../groups";
 import { mentionsAsWords } from "../mentions";
 import { withFiles } from "../transcript";
 import { titleFrom } from "../tree";
 import type { Api } from "./client";
 import { sessionAccount } from "./mockAccounts";
+import { groupStartRefusedIn } from "./mockGroups";
 import { firstMessageIn } from "./mockMentions";
 import { sampleStartBranch } from "./mockReviews";
 import { sampleStartsIn } from "./mockRoles";
@@ -111,6 +113,44 @@ interface Run {
     began: number;
     step: SetupStep;
     stopped: SetupStop | null;
+    /** Where each line it prints goes too: a group task's setup, for a member's. */
+    echo?: (line: string) => void;
+}
+
+/** A member task of a group's task, by its repository's name, to set up. */
+export interface MemberSetup {
+    project: string;
+    task: Task;
+}
+
+/**
+ * How a group task's setup ended, from its members': done once every one is; else failed,
+ * naming each member that did not finish well and why, one a line, as the core says it.
+ */
+export function groupEnd(ends: [string, SetupEnd][]): SetupEnd {
+    const not = ends.filter(([, end]) => end.outcome !== "done");
+    if (not.length === 0) {
+        return { outcome: "done" };
+    }
+    const reason = not
+        .map(([project, end]) => `${project}: ${end.outcome === "done" ? "" : end.reason}`)
+        .join("\n");
+    return { outcome: "failed", reason };
+}
+
+/**
+ * Why a group's task is not set up, from its members as they are now: each one not set up
+ * well, with its reason, or "not set up" for none, one a line, as the core says it
+ * (`group_follows_members`); `null` once every one is.
+ */
+export function membersNotSetUp(members: MemberSetup[]): string | null {
+    const not = members.filter((member) => member.task.setup !== "ok");
+    if (not.length === 0) {
+        return null;
+    }
+    return not
+        .map((member) => `${member.project}: ${member.task.setup_reason ?? "not set up"}`)
+        .join("\n");
 }
 
 /** The sample's setups, told as the core tells them: `setup` events with session id 0. */
@@ -130,11 +170,14 @@ export class MockSetups {
      * Sets `task` of repository `project` up, keeping its `setup`, `setup_reason` and
      * `setting_up` as the core's tree would have them. Resolves to how it ended.
      */
-    async run(project: string, task: Task): Promise<SetupEnd> {
+    async run(project: string, task: Task, echo?: (line: string) => void): Promise<SetupEnd> {
         const tries = this.tries.get(task.id) ?? 0;
         this.tries.set(task.id, tries + 1);
         const script = scriptFor(project, task.environment, tries);
         const run: Run = { began: Date.now(), step: "preparing", stopped: null };
+        if (echo) {
+            run.echo = echo;
+        }
         this.running.set(task.id, run);
         this.logs.set(task.id, "");
         task.setting_up = { state: "here", step: run.step, began: run.began, latest: null };
@@ -153,6 +196,39 @@ export class MockSetups {
         const end = await this.ending(task, run, script);
         this.running.delete(task.id);
         return end;
+    }
+
+    /**
+     * Sets group task `group` up: each member not set up yet as its repository is, side by side,
+     * each line it prints also in the group's own log after its repository's name. It ends once
+     * they all have, failed if one did, naming it. Resolves to how it ended.
+     */
+    async runGroup(group: Task, members: MemberSetup[]): Promise<SetupEnd> {
+        const run: Run = { began: Date.now(), step: "hook", stopped: null };
+        this.running.set(group.id, run);
+        this.logs.set(group.id, "");
+        group.setting_up = { state: "here", step: run.step, began: run.began, latest: null };
+        this.report(group, run, "", null);
+        const left = members.filter((member) => member.task.setup !== "ok");
+        const ends = await Promise.all(
+            left.map(async (member): Promise<[string, SetupEnd]> => {
+                const echo = (line: string) => this.say(group, run, `${member.project}: ${line}`);
+                return [member.project, await this.run(member.project, member.task, echo)];
+            }),
+        );
+        const end = groupEnd(ends);
+        const reason = end.outcome === "done" ? null : end.reason;
+        group.setting_up = null;
+        group.setup = end.outcome === "done" ? "ok" : "failed";
+        group.setup_reason = reason;
+        this.report(group, run, reason === null ? "set up\n" : `${reason}\n`, end);
+        this.running.delete(group.id);
+        return end;
+    }
+
+    /** Tells front ends to read the tree again, where no setup's own end said what changed. */
+    treeChanged() {
+        this.tell({ type: "tree_changed" });
     }
 
     /** Stops the setup of task `id`, if one runs, for `why`. */
@@ -210,6 +286,7 @@ export class MockSetups {
             task.setting_up.latest = line;
         }
         this.report(task, run, `${line}\n`, null);
+        run.echo?.(line);
     }
 
     private report(task: Task, run: Run, output: string, ended: SetupEnd | null) {
@@ -254,6 +331,66 @@ export interface SetupDeps {
     send(id: number, text: string): void;
 }
 
+/** Whether `project`, by name, is a group: its tasks are set up through their members. */
+function isGroup(projects: Project[], project: string): boolean {
+    return projects.some((one) => one.name === project && one.group);
+}
+
+/** The member tasks of group task `task`, to set up. */
+function memberSetups(projects: Project[], task: Task): MemberSetup[] {
+    return membersOf(projects, task.id).map(({ repository, task: member }) => ({
+        project: repository.name,
+        task: member,
+    }));
+}
+
+/** Runs a task's setup: a group's task's through its members, side by side. */
+function setUpRun(
+    setups: MockSetups,
+    projects: Project[],
+    project: string,
+    task: Task,
+): Promise<SetupEnd> {
+    return isGroup(projects, project)
+        ? setups.runGroup(task, memberSetups(projects, task))
+        : setups.run(project, task);
+}
+
+/**
+ * Has the setup of `member`'s group task follow its members' once `member` was set up again on
+ * its own, however that ended, as the core does (`group_follows_members`): set up well when
+ * every member is, else failed, naming each member that is not; set up well, what its sessions
+ * waited to send goes. Left alone while the group's own setup runs, which decides as it ends,
+ * and once it is gone. Nothing for a task that is no member.
+ */
+function groupFollows(
+    setups: MockSetups,
+    projects: Project[],
+    member: Task,
+    sendWaiting: (task: Task) => void,
+) {
+    const task = projects.flatMap((one) => one.tasks).find((one) => one.id === member.group_task);
+    if (!task || task.archived || setups.runs(task.id)) {
+        return;
+    }
+    const reason = membersNotSetUp(memberSetups(projects, task));
+    task.setup = reason === null ? "ok" : "failed";
+    task.setup_reason = reason;
+    // No setup of its own ran to say so.
+    setups.treeChanged();
+    if (reason === null) {
+        sendWaiting(task);
+    }
+}
+
+/** Stops a task's setup at the user's word, and a group's task's members' with it. */
+function stopWithMembers(setups: MockSetups, projects: Project[], task: Task) {
+    for (const member of memberSetups(projects, task)) {
+        setups.stop(member.task.id, "user");
+    }
+    setups.stop(task.id, "user");
+}
+
 /** The repository and task called so, if there is such a task. */
 function found(projects: Project[], project: string, name: string) {
     const home = projects.find((candidate) => candidate.name === project);
@@ -281,7 +418,9 @@ export function taskSetupApi(
     };
     /** Sets the task up and, once it finished well, sends what waited for it. */
     const setUp = async (project: string, task: Task): Promise<Task> => {
-        const end = await setups.run(project, task);
+        const end = await setUpRun(setups, deps.projects(), project, task);
+        // A member set up alone: its group's task follows its members, however it ended.
+        groupFollows(setups, deps.projects(), task, sendWaiting);
         if (end.outcome !== "done") {
             throw new Error(end.reason);
         }
@@ -295,6 +434,10 @@ export function taskSetupApi(
         },
         taskStart: async (project, name, start) => {
             // Checked before anything is made, as the core does.
+            const refused = groupStartRefusedIn(deps.projects(), project, start);
+            if (refused) {
+                throw refused;
+            }
             const said = firstMessageIn(
                 deps.projects(),
                 project,
@@ -337,7 +480,7 @@ export function taskSetupApi(
             return setUp(project, task);
         },
         taskSetupStop: async (project, name) => {
-            setups.stop(found(deps.projects(), project, name).task.id, "user");
+            stopWithMembers(setups, deps.projects(), found(deps.projects(), project, name).task);
         },
         taskStartAnyway: async (project, name) => {
             const { task } = found(deps.projects(), project, name);

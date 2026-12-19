@@ -296,7 +296,7 @@ export function issueLink(
 
 /**
  * The repository whose issues the keyboard opens: that of the session on screen, else that of
- * the new-task view, else the first one there is. The chats have none.
+ * the new-task view, else the first one there is. The chats and the groups have none.
  */
 export function issuesRepository(
     projects: Project[],
@@ -305,7 +305,7 @@ export function issuesRepository(
 ): string | null {
     const session = findSession(projects, selectedSessionId);
     const home = session && findSessionHome(projects, session);
-    const repositories = projects.filter((project) => !project.chats);
+    const repositories = projects.filter((project) => !(project.chats || project.group));
     const named = (name: string | null | undefined) =>
         repositories.find((project) => project.name === name)?.name;
     const first = repositories[0]?.name;

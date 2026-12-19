@@ -185,6 +185,7 @@ export const tauriApi: Api = {
             filters: [SAVE_FILTERS[format]],
         }),
     projectAdd: (path) => invoke<Project>("project_add", { path, name: null }),
+    groupAdd: (name, members) => invoke<Project>("group_add", { name, members }),
     projectRemove: (name, force) => invoke("project_remove", { name, force }),
     projectMove: (project, by) => invoke<void>("project_move", { project, by }),
     taskMove: (project, task, by) => invoke<void>("task_move", { project, task, by }),

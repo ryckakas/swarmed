@@ -2408,6 +2408,26 @@ describe("the removal dialog", () => {
         expect(useStore.getState().removals).toEqual({});
         expect(shown().what).toContain("and so is its branch");
     });
+
+    it("asks about a member's group task in its place, wherever the asking starts", () => {
+        const projects = sampleProjects();
+        const storefront = projects.find((one) => one.name === "storefront");
+        const member = storefront?.tasks.find((one) => one.name === target.task);
+        if (!(storefront && member)) {
+            throw new Error("the sample has its task");
+        }
+        const own = { ...member, id: 9000, name: "checkout", group_task: null };
+        const group: Project = { ...storefront, id: 900, name: "shop", group: true, tasks: [own] };
+        member.group_task = own.id;
+        useStore.setState({ projects: [...projects, group] });
+        useStore.getState().askToRemove(target);
+        expect(useStore.getState().removing).toEqual({ project: "shop", task: "checkout" });
+        const other = { project: "storefront", task: "invoice-export" };
+        useStore.getState().askToRemove(other);
+        expect(useStore.getState().removing).toBe(other);
+        useStore.getState().askToRemove(null);
+        expect(useStore.getState().removing).toBeNull();
+    });
 });
 
 describe("the menu bar", () => {

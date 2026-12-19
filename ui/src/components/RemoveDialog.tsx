@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Project, RemoveTarget, Task } from "../api/types";
+import { membersRemovedWith } from "../groups";
 import { removalKept } from "../pinned";
 import { putAwayInsteadSaid } from "../putAway";
 import { anywayHelps, refusalSaid, removalKey, removalShown } from "../removal";
@@ -9,7 +10,10 @@ import { useWords } from "../useWords";
 import { Dialog } from "./Dialog";
 import { PutAwayButton } from "./PutAway";
 
-/** Asks before a repository or a task is removed from Swarmed, and says what goes with it. */
+/**
+ * Asks before a repository, a group or a task is removed from Swarmed, and says what goes with
+ * it: a group's task names its members, which go with it.
+ */
 export function RemoveDialog() {
     const removing = useStore((state) => state.removing);
     const project = useStore((state) =>
@@ -33,13 +37,16 @@ function Question({ target, project }: { target: RemoveTarget; project: Project 
     // and says what it said as the removal began, however the tree changes until it ends.
     const key = removalKey(target);
     const removals = useStore((state) => state.removals);
+    const projects = useStore((state) => state.projects);
+    const members = membersRemovedWith(projects, target);
     const busy = key in removals;
     // What stopped the last attempt. After one over unsaved work, the button removes regardless.
     const [problem, setProblem] = useState<string | null>(null);
     const anyway = problem !== null && anywayHelps(problem);
-    const said = removalShown(target, project, words, removals);
+    const named = members.map((member) => member.repository.name);
+    const said = removalShown(target, project, words, removals, named);
     const { title, what, action } = said;
-    const kept = removalKept(project, target.task, words);
+    const kept = removalKept(projects, project, target.task, words);
     // Not offered once the removal is under way.
     const instead = busy ? null : lighterWay(target, project);
 
@@ -59,7 +66,8 @@ function Question({ target, project }: { target: RemoveTarget; project: Project 
             if (askedAgain()) {
                 askToRemove(null);
             }
-            useStore.getState().forgetTasks(removedTaskIds(target, project));
+            const gone = [...removedTaskIds(target, project), ...members.map((one) => one.task.id)];
+            useStore.getState().forgetTasks(gone);
             await refresh(api);
             if (passedOver.length > 0) {
                 report(`Removed, though not everything went as set up: ${passedOver.join("; ")}`);

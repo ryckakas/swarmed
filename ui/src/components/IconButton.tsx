@@ -175,6 +175,17 @@ export function FolderPlusIcon() {
     return <path d="M2 4.5h4l1.5 1.5H14v7.5H2zM8 8v4M6 10h4" />;
 }
 
+/** Two repositories, one before the other: a group of them. */
+export function GroupIcon() {
+    return (
+        <>
+            <path d="M6 4.2V1.8h7.5v8.6h-2.3" />
+            <path d="M2.5 4.6h8.6v9.6H2.5z" />
+            <path d="M4.8 7.4h4" />
+        </>
+    );
+}
+
 /** A cog: the settings. */
 export function SettingsIcon() {
     return (

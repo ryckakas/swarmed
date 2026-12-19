@@ -301,10 +301,13 @@ export function mayHaveEdited(event: SessionEvent["event"]): boolean {
     );
 }
 
-/** The name of the repository a session works in; `undefined` for a chat, which has none. */
+/**
+ * The name of the repository a session works in; `undefined` for a chat or a group's session,
+ * which have none.
+ */
 export function repositoryOf(projects: Project[], session: Session): string | undefined {
     const project = findSessionHome(projects, session)?.project;
-    return project && !project.chats ? project.name : undefined;
+    return project && !(project.chats || project.group) ? project.name : undefined;
 }
 
 /** The task a session belongs to, with its project. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Api } from "./api/client";
 import type { Project, Session, Task } from "./api/types";
+import { inSidebarOrder } from "./chats";
 import {
     dropGap,
     dropMove,
@@ -14,6 +15,7 @@ import {
     pinnedNow,
     pinTarget,
     pinTitle,
+    projectSibling,
     targetOf,
 } from "./ordering";
 import { parentHere } from "./tree";
@@ -82,6 +84,67 @@ describe("moving a row among its siblings", () => {
         expect(parentHere(sessions, session(3, 9))).toBeNull();
         expect(orderGroup.sessions(4, 1, false)).toBe("sessions:4:1");
         expect(orderGroup.sessions(4, null, false)).toBe("sessions:4:top");
+    });
+});
+
+describe("moving and pinning a repository or a group", () => {
+    type Kind = "repository" | "group" | "chats";
+    const place = (name: string, kind: Kind = "repository", pinned = false) =>
+        ({ name, pinned, chats: kind === "chats", group: kind === "group" }) as Project;
+    // As the sample has them: the chats' home made after the repositories, a group added last.
+    const projects = [
+        place("storefront"),
+        place("bonsai-lint"),
+        place("fsum"),
+        place(".chats", "chats"),
+        place("shop", "group"),
+    ];
+    const drawn = (list: Project[]) => inSidebarOrder(list).map((one) => one.name);
+    const named = (name: string) => (one: Project) => one.name === name;
+    const move = (list: Project[], name: string, by: number) =>
+        movedAmong(list, projectSibling(list.find(named(name))), named(name), by);
+    const pin = (list: Project[], name: string) =>
+        pinnedAmong(list, (one) => named(name)(one) && !one.chats, true);
+
+    it("moves a group among the repositories as the core counts them, past no chats' home", () => {
+        expect(drawn(move(projects, "shop", -1))).toEqual([
+            ".chats",
+            "storefront",
+            "bonsai-lint",
+            "shop",
+            "fsum",
+        ]);
+        expect(drawn(move(projects, "shop", -9))).toEqual([
+            ".chats",
+            "shop",
+            "storefront",
+            "bonsai-lint",
+            "fsum",
+        ]);
+        expect(drawn(move(projects, "storefront", 9))).toEqual([
+            ".chats",
+            "bonsai-lint",
+            "fsum",
+            "shop",
+            "storefront",
+        ]);
+        // The chats' home is no sibling, and moves nowhere.
+        expect(move(projects, ".chats", -1)).toEqual(projects);
+        expect(projectSibling(undefined)(place("fsum"))).toBe(false);
+    });
+
+    it("pins a group above the rest, where it moves among the pinned only", () => {
+        const pinned = pin(pin(projects, "shop"), "fsum");
+        expect(drawn(pinned)).toEqual([".chats", "shop", "fsum", "storefront", "bonsai-lint"]);
+        expect(drawn(move(pinned, "fsum", -1))).toEqual([
+            ".chats",
+            "fsum",
+            "shop",
+            "storefront",
+            "bonsai-lint",
+        ]);
+        expect(drawn(move(pinned, "storefront", -9))).toEqual(drawn(pinned));
+        expect(drawn(move(pinned, "shop", 9))).toEqual(drawn(move(pinned, "fsum", -1)));
     });
 });
 

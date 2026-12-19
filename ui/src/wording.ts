@@ -313,6 +313,9 @@ export interface Words {
     terms: {
         repository: string;
         repositories: string;
+        /** Repositories named together, a task made in one being a task in each. */
+        group: string;
+        groups: string;
         task: string;
         tasks: string;
         worktree: string;
@@ -534,6 +537,8 @@ const PLAIN: Words = {
     terms: {
         repository: "repository",
         repositories: "repositories",
+        group: "group",
+        groups: "groups",
         task: "task",
         tasks: "tasks",
         worktree: "worktree",
@@ -753,6 +758,9 @@ const COLONY: Words = {
     terms: {
         repository: "colony",
         repositories: "colonies",
+        // Colonies of one species that share their nests and let each other's workers pass.
+        group: "supercolony",
+        groups: "supercolonies",
         task: "brood",
         tasks: "broods",
         worktree: "cell",
@@ -886,6 +894,10 @@ const ENTRIES: Entry[] = [
     [(w) => w.overview || "Overview", "Everything Swarmed works on, in the sidebar."],
     [(w) => w.terms.repository, "A git repository you added to Swarmed."],
     [(w) => w.addRepository, "Adding a git repository to Swarmed."],
+    [
+        (w) => w.terms.group,
+        "Repositories worked on together: a task made in one is a task in each, on one branch.",
+    ],
     [(w) => w.terms.task, "A piece of work, on a branch and in a worktree of its own."],
     [(w) => w.startTask, "Starting a new task."],
     [(w) => w.chats, "Where the chats are listed: sessions with no repository."],

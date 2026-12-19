@@ -596,6 +596,94 @@ code {
     color: var(--muted);
 }
 
+/* A group's task: its members' repositories, one under another, each with its branch, where its
+   worktree is, how its setup stands and the way to its own panel. A long branch or path is cut
+   short, and read whole under the pointer. */
+.group-members-heading {
+    margin: 0 0 var(--space-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.group-member-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.group-member {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+}
+
+.group-member:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.group-member-head,
+.group-member-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.group-member-name {
+    flex: none;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.group-member-branch,
+.group-member-path,
+.group-member-setup {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.group-member-branch,
+.group-member-path {
+    color: var(--muted);
+    font-size: var(--text-xs);
+}
+
+.group-member-path {
+    margin: 0;
+}
+
+.group-member-setup {
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.group-member[data-failed="true"] .group-member-setup {
+    color: var(--clay);
+}
+
+/* A member task's panel: the group task it belongs to, and the way to it. */
+.member-of-said {
+    margin: 0;
+    color: var(--muted);
+}
+
+/* New group's name, over its field as the other dialogs' names are. */
+.group-name-field {
+    display: grid;
+    gap: 2px;
+}
+
 .pull-title {
     padding: 0;
     border: 0;

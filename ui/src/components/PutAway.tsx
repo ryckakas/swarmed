@@ -2,7 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Descendant, Task } from "../api/types";
 import { alsoCloseElsewhereSaid, workerRows } from "../closing";
-import { taskKept, workersKept } from "../pinned";
+import { groupTaskOf, memberOfSaid } from "../groups";
+import { kinKept, workersKept } from "../pinned";
 import { doneSaid, offersPutAway, putAwayDoes } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
@@ -36,15 +37,24 @@ function useOnce() {
  * Puts a task away: its agents and its stack stopped, and listed with the done ones. Nothing is
  * deleted, so it asks nothing first, unless sessions of other tasks work for its sessions: then
  * it asks whether to close those too. `onDone` is told once it went. Off while a pin keeps the
- * task (`pinned.ts`), and says so.
+ * task (`pinned.ts`), and says so. A member task is put away only with its group task, which
+ * takes every member: the button puts that one away, and says so.
  */
 export function PutAwayButton(
     props: Target & { label?: string; primary?: boolean; onDone?(): void },
 ) {
-    const { project, task, label, primary, onDone } = props;
     const words = useWords();
+    const projects = useStore((state) => state.projects);
+    const home = groupTaskOf(projects, props.task);
+    const project = home?.group.name ?? props.project;
+    const task = home?.task ?? props.task;
+    const { label, primary, onDone } = props;
     const settings = useStore((state) => state.settings);
-    const kept = taskKept(task, words);
+    // Its members' pins keep a group's task too.
+    const kept = kinKept(projects, task, words);
+    const does = home
+        ? `${memberOfSaid(home, words)}: that one is put away, with every member. ${putAwayDoes(settings)}`
+        : putAwayDoes(settings);
     const putAway = useStore((state) => state.putAway);
     const { busy, run } = useOnce();
     const [asking, setAsking] = useState<Descendant[] | null>(null);
@@ -70,7 +80,7 @@ export function PutAwayButton(
                 type="button"
                 className={primary ? "button button-primary" : "button"}
                 disabled={busy || kept !== null}
-                title={kept ?? putAwayDoes(settings)}
+                title={kept ?? does}
                 onClick={() => void press()}
             >
                 {busy ? "Putting away…" : (label ?? "Put away")}

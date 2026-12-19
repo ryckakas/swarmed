@@ -47,12 +47,12 @@ describe("taskKept", () => {
 describe("projectKept", () => {
     it("names the first task a pin keeps, passing over the removed ones", () => {
         const removed = task("gone", { pinned: true, archived: true });
-        expect(projectKept(project([removed, task("one")]), words)).toBeNull();
-        expect(projectKept(project([removed, task("two", { pinned: true })]), words)).toBe(
+        expect(projectKept([], project([removed, task("one")]), words)).toBeNull();
+        expect(projectKept([], project([removed, task("two", { pinned: true })]), words)).toBe(
             "Its task two is pinned: unpin it first",
         );
         const holding = task("three", { sessions: [session(4, true, "Review")] });
-        expect(projectKept(project([task("one"), holding]), words)).toBe(
+        expect(projectKept([], project([task("one"), holding]), words)).toBe(
             "The session “Review” of its task three is pinned: unpin it first",
         );
     });
@@ -61,12 +61,12 @@ describe("projectKept", () => {
 describe("removalKept", () => {
     it("asks of the repository, or of its listed task of that name", () => {
         const tasks = [task("one", { pinned: true }), task("two")];
-        expect(removalKept(project(tasks), null, words)).toBe(
+        expect(removalKept([], project(tasks), null, words)).toBe(
             "Its task one is pinned: unpin it first",
         );
-        expect(removalKept(project(tasks), "one", words)).toBe("Pinned: unpin it first");
-        expect(removalKept(project(tasks), "two", words)).toBeNull();
-        expect(removalKept(project(tasks), "gone", words)).toBeNull();
+        expect(removalKept([], project(tasks), "one", words)).toBe("Pinned: unpin it first");
+        expect(removalKept([], project(tasks), "two", words)).toBeNull();
+        expect(removalKept([], project(tasks), "gone", words)).toBeNull();
     });
 });
 

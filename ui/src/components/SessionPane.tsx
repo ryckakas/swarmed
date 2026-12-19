@@ -563,13 +563,17 @@ function BrowserButton({ task, running }: { task: number; running: boolean }) {
 
 /**
  * Where what the session arrived at can go on: to a cloud agent, which works on a repository,
- * or from a chat, which has none, into a task of a repository.
+ * or from a chat, which has none, into a task of a repository. A group's session has neither
+ * for now: the cloud takes one repository.
  */
 function HandOn({ session, project, task }: { session: Session; project: Project; task: Task }) {
     const words = useWords();
     const askToDelegate = useStore((state) => state.askToDelegate);
     if (project.chats) {
         return <CarryOnButton session={session} chat={task} />;
+    }
+    if (project.group) {
+        return null;
     }
     return (
         <IconButton

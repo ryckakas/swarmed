@@ -345,7 +345,7 @@ function sessionFound(session: Session, project: Project, task: Task): Found {
 }
 
 /** A task's first open session in the sidebar's order, a snoozed one only with none awake. */
-function firstOpen(task: Task, now: number): Session | undefined {
+export function firstOpen(task: Task, now: number): Session | undefined {
     const awake = nestedSessions(awakeSessions(task.sessions, now))[0]?.session;
     return awake ?? snoozedSessions(task.sessions, now)[0];
 }

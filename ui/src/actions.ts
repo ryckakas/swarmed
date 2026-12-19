@@ -1,6 +1,6 @@
 import { pressed } from "./actionbar";
 import { api } from "./api";
-import type { Action, Changes, MarkColour, OutsideSession } from "./api/types";
+import type { Action, Changes, MarkColour, OutsideSession, Task } from "./api/types";
 import { type HighlightTarget, highlightable, highlightTarget } from "./highlights";
 import type { RowInHand } from "./hotkeysNow";
 import {
@@ -13,6 +13,7 @@ import {
     targetOf,
 } from "./ordering";
 import { takenInto } from "./outside";
+import { firstOpen } from "./palette";
 import { type PlanRevision, revisionPending } from "./pending";
 import { withMessage } from "./pulls";
 import { latestSession } from "./reviewing";
@@ -422,6 +423,20 @@ export async function newSession(project: string, task: string) {
     } catch (error) {
         report(error);
     }
+}
+
+/**
+ * Opens task `task` of `project`: its first open session in the sidebar's order, or with none a
+ * new one, as going to it from the palette does.
+ */
+export async function openTask(project: string, task: Task) {
+    const { open, snoozeNow } = useStore.getState();
+    const first = firstOpen(task, snoozeNow);
+    if (first) {
+        await open(api, first.id);
+        return;
+    }
+    await newSession(project, task.name);
 }
 
 /**
