@@ -12,12 +12,13 @@ worktree of its own, with a stack: what the project's hooks set up and keep runn
 | Configuration and state | `~/Library/Application Support/swarmed`, or `SWARMED_DATA_DIR` |
 | Worktrees | `~/swarmed/<project>/<task>`, or under `SWARMED_WORKTREES_DIR` |
 | Chats' folders | `~/swarmed/.chats/<chat>`, beside the worktrees |
+| Group tasks' folders | `~/swarmed/<group>/<task>`, each holding a worktree of every repository of the group, `~/swarmed/<group>/<task>/<repository>`: see [Groups of repositories](#groups-of-repositories) |
 
 In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)) (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)) (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -250,6 +251,13 @@ and a branch's name is never read as a command. The same values are exported to 
 `SWARMED_PROJECT`, `SWARMED_TASK`, `SWARMED_USER`, `SWARMED_BRANCH`, `SWARMED_SLOT`,
 `SWARMED_WORKTREE`, `SWARMED_REPO` and `SWARMED_PORT_<NAME>`.
 
+A member task of a [group's task](#groups-of-repositories) also has every member's ports, its
+own among them, as `{{member.<repository>.port.<name>}}`: the web app's `API_URL` can be
+`http://127.0.0.1:{{member.api.port.http}}`. Each is the port that member's task has, from its
+own repository's configuration in its own environment and its own slot. They are exported as
+`SWARMED_MEMBER_<REPOSITORY>_PORT_<NAME>`, with whatever a shell could not have in a name, such
+as the `-` of `my-api`, as `_`. A task in no group has none of them.
+
 The task's agents get `env` and the same `SWARMED_*` variables, so a skill can tell that it runs
 in a task's own worktree, and `SWARMED_BROWSER`, the address of the task's browser. They also get
 the repository's [secrets](#repository-secrets), each as a variable of its name, which take the
@@ -260,7 +268,9 @@ no variable whose name starts with `ANTHROPIC_` or `CLAUDE`.
 
 Each task has a slot: the lowest number from 1 that no other task of the project holds. A task's
 port is `base + slot × port_step`, so with `web = 3000` the first task's is 3100 and the second's
-3200. Slot 0, port 3000, is left to the main checkout.
+3200. Slot 0, port 3000, is left to the main checkout. A member task of a group takes the free
+slot of its own repository, so its ports clash with none of that repository's tasks; its
+siblings' are [variables](#variables) of its own.
 
 ## Environments
 
@@ -361,6 +371,83 @@ take it again from a task set up since, in the app's Environments dialog or with
 `swarmed snapshot save <project> <task>`; forgetting it has the next task set up well kept
 instead. Settings' **Clean up** lists every repository's snapshots with their size and age, to
 forget them all at once.
+
+## Groups of repositories
+
+A group names two or more repositories already added, each once, in an order, for work that
+spans them, such as an API and its web app. It has no repository of its own, as the chats have
+none: a branch, changes, a pull request, a stack and environments are its members'. Add one with
+**New group…** in the sidebar, beside Add repository, which shows once there are two
+repositories: a name, which no repository or other group may have, and the repositories it
+names, ticked. Or from the command line:
+
+```sh
+swarmed group add store api web                       # api and web, added already, in that order
+swarmed task new store login                          # a task in each, on one branch
+```
+
+Which repositories a group names is set when it is added and does not change. A group has no
+configuration file and makes no folder until its first task: `swarmed.db` holds it, and nothing
+is written into its repositories. It is listed in the sidebar among the repositories, with its
+tasks, and in `swarmed project list` as `a group of api, web`. Groups are yours: agents cannot
+add, change or remove one through `configure`, since a group decides which repositories an agent
+works in.
+
+**A task in a group** is picked in New task as a repository is. It is a folder,
+`~/swarmed/<group>/<task>/`, holding a worktree of each repository side by side,
+`~/swarmed/<group>/<task>/<repository>/`, and its sessions work in that folder. Each worktree is
+an ordinary task of its repository, its member task, on a new branch made by that repository's
+`branch_pattern` from its own base, which by default gives every member the same branch. The
+member tasks are made all or none: a worktree that cannot be made takes the others and the folder
+with it. The name is taken in every member at once, so a task called `login` in one of them gives
+`login-2` in all. A member task is listed under its repository, marked with the group task it is
+part of, and has its own panel: its changes, commit, push and pull request work there as for any
+task, by your own git and `gh`. The group task's panel lists its repositories, each with its
+branch, worktree and setup, and opens each member's task.
+
+A group task cannot take an existing branch, a branch or commit to start from, a pull request,
+a GitHub, Linear or Jira issue, or an environment or account by name yet. Each member takes its repository's default environment
+and account; the group task's own sessions run on your main account, as a chat's do. It cannot be
+started later with **Send later…**, and no schedule or watch starts one.
+
+**Setting up.** Every member is set up side by side, each as a task of its repository is: in its
+own environment, with its snapshot, `setup`, stack and its own repository's free slot. The group
+has no hooks of its own. The group task's setup shows every member's lines, each after its
+repository's name (`web: installing`), and the group task is set up once every member is: only
+then does the first message of its sessions go. A member whose setup fails is kept, as any task
+is, and named with its reason in the group task's; the others are set up and their stacks
+started. **Run setup again**, or `swarmed task setup store login`, sets up again each member not
+set up, then sends what waits. A member set up again from its own task, with **Run setup again**
+there or `swarmed task setup api login`, counts for the group task too: once every member is set
+up, so is the group task, and its first message, waiting until then, goes. A member's hooks and `env` can use every member's ports: see
+[Variables](#variables).
+
+**Removing and putting away.** Removing a group task removes every member task as removing a
+task does, each with its checks: uncommitted changes or unpushed commits in any member, or files
+left in the group task's folder beside the worktrees, refuse the whole removal unless forced.
+Each member's worktree, then the folder, is moved aside into `~/swarmed/<group>/.removed` and
+deleted in the background, as a task's worktree is; **Clean up** lists what is left there.
+Putting a group task away, or bringing it back, does the same to every member. A pin on the
+group task, on any member task or on an open session of theirs keeps them all. A member task is
+never removed, put away or brought back on its own: its buttons offer the group task's instead,
+and `swarmed task rm` and `swarmed task done` on it are refused, naming the group task. Whatever
+brings a member back by itself, reopening one of its sessions or starting its agent or its
+stack, brings the whole group task back. The [rules that put tasks away](#finished-tasks) treat
+a group task as one, its members' sessions and setups counting as work in it; the rule for a
+merged pull request does not apply to it yet. **Clean up** lists a group task put away as one
+item, its members with it. Storage and activity lists each member's worktree with its own task,
+and the group task with what its folder holds beside them, so nothing is counted twice.
+
+**Removing a group**, with the × on its row, `swarmed group rm store` or `swarmed project rm
+store`, removes its tasks as removing a repository removes the repository's, then the group. The
+repositories it names and their own tasks stay. A repository a group names cannot be removed
+until the group is.
+
+An older Swarmed on the same data directory lists a group as a repository it cannot use. To it,
+the member tasks are the ordinary tasks they are, and it can use them.
+
+Later steps bring one panel with every member's changes and pull requests together, checkpoints
+and taking a turn back across every member, and `start_task` for a group.
 
 ## Pull requests
 
@@ -788,7 +875,8 @@ and `swarmed session turn-diff` show the same from the command line.
   work at the same time.
 - **Not counted:** a message told to the agent in the middle of its turn joins that turn, and a
   turn under way, or one whose agent went without ending it, is counted up to now. Chats have
-  no repository, and no checkpoints.
+  no repository, and no checkpoints; a [group task's](#groups-of-repositories) sessions have
+  none yet.
 
 The same checkpoints are what **Edit from here** takes a session's files back to; see
 [Taking a session back](coding-agents.md#taking-a-session-back-to-before-a-message).

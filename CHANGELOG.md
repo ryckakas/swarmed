@@ -15,6 +15,25 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Added
+
+- **One task across several repositories: groups.** A group names two or more repositories you
+  added, such as an API and its web app: **New group…** beside Add repository in the sidebar, or
+  `swarmed group add store api web`. A task in it is a task in each repository at once, on one
+  branch, their worktrees side by side in one folder, `~/swarmed/<group>/<task>/<repository>/`,
+  where the group task's sessions work. Its agent is told each repository's worktree and
+  branch, and keeps each repository's work in its own. Each repository's task is an ordinary one,
+  listed under it with its own panel for changes, commit, push and the pull request, and set up
+  side by side with the others in its own environment, with its own ports; its hooks can use any
+  member's port as `{{member.api.port.http}}`. The group task is set up once every member is,
+  and **Run setup again** sets up those that failed. Removing or putting away the group task does
+  the same to every member, with each one's checks, and a pin on any of them keeps them all;
+  removing a group leaves its repositories and their own tasks as they are. A group task cannot
+  yet start from an existing branch, a pull request or an issue, and one panel for every
+  member's changes and pull requests, checkpoints across them and `start_task` for a group come
+  later. An older Swarmed on the same data lists a group as a repository it cannot use; the
+  member tasks stay ordinary tasks it can use.
+
 ## [0.4.34] - 2026-12-19
 
 ### Added

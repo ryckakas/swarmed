@@ -94,9 +94,9 @@ into one feature's details has them moved to that module.
   (`Paths`), worktrees under `~/swarmed/<project>/<task>`. The one exception: an empty first
   commit for a repository with none (`git::ensure_first_commit`). Checkpoints write nothing there
   either (`checkpoints/trees.rs`; a test holds `.git` to the byte).
-- **Chats have no repository** (`chats.rs`). Make any git call on a project's path through
-  `Project::repo()`, never `repo_path`; what only a repository has is refused with
-  `Error::NoRepository`.
+- **Chats have no repository** (`chats.rs`), and a group has none of its own (`groups.rs`).
+  Make any git call on a project's path through `Project::repo()`, never `repo_path`; what only
+  a repository has is refused with `Error::NoRepository`.
 - **What a task keeps on disk** goes with its removal, counts in `usage.rs`, and is listed by
   `cleanup.rs` once its task is gone, as browser profiles and checkpoints are.
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches

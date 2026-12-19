@@ -27,6 +27,30 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   away for a number of days is then removed, as a forced **Remove…** does; **Clean up** in
   Settings removes every one at once. See [Finished tasks](configuration.md#finished-tasks).
 
+## Groups of repositories
+
+- **One task across several repositories.** A group names two or more repositories you added,
+  such as an API and its web app. A task in it is a task in each of them at once, on one
+  branch, their worktrees side by side in its folder, `~/swarmed/<group>/<task>/`, where the
+  group task's sessions work. Add one with **New group…** beside Add repository in the sidebar,
+  once there are two repositories, or `swarmed group add`, then pick it in New task. Which
+  repositories a group names is fixed once it is added. See
+  [Groups of repositories](configuration.md#groups-of-repositories).
+- **Each repository keeps its own task.** A member task is an ordinary task of its repository,
+  listed under it and marked as the group's, with its own panel: changes, commit, push and pull
+  request work there as for any task. Each is set up side by side in its own environment, with
+  its own snapshot, `setup`, ports and stack, and its hooks can use any member's port. The group
+  task is set up once every member is, whether a member is set up again from the group task or
+  from its own. One panel with every repository's changes and pull requests together comes in a
+  later step.
+- **One agent across them.** A group task's agent is told each repository's worktree and branch,
+  and keeps each repository's work in its own worktree. See
+  [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
+- **Removed and put away together.** Removing or putting away a group task does the same to
+  every member, with each member's checks, and a pin on any of them keeps them all. A member task
+  is never removed or put away alone. Removing a group removes its tasks; the repositories and
+  their own tasks stay.
+
 ## Agents
 
 - **Any agent, on its own login.** Claude Code runs as you set it up, with your login, settings
