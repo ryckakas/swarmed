@@ -4,10 +4,18 @@ import { CLAUDE_MODELS } from "./api/mockAgents";
 import type { AgentEvent } from "./api/types";
 import {
     appliedEffort,
+    asksToCompact,
+    COMPACT_WINDOWS,
+    type ContextUsage,
+    compacting,
+    compactsSaid,
+    compactText,
     contextBreakdown,
+    contextTone,
     contextUsage,
     formatTokens,
     movedItem,
+    offersCompact,
     type StatusSource,
     statusParts,
     tokensUsed,
@@ -174,6 +182,95 @@ describe("the context window", () => {
             "130k",
             "1M",
         ]);
+    });
+});
+
+describe("compacting the context", () => {
+    const report = (extra: Partial<ContextUsage> = {}): ContextUsage => ({
+        type: "context_usage",
+        used: 120_000,
+        max: 400_000,
+        categories: [],
+        ...extra,
+    });
+    const said = (text: string): AgentEvent => ({ type: "user_message", text });
+    const done: AgentEvent = { type: "turn_done", is_error: false, result: null, cost_usd: null };
+
+    it("is nearly full from the share the badge turns at", () => {
+        expect([0, 79, 80, 100, 130].map(contextTone)).toEqual([
+            "calm",
+            "calm",
+            "full",
+            "full",
+            "full",
+        ]);
+    });
+
+    it("offers Auto and three sizes", () => {
+        expect(COMPACT_WINDOWS.map(({ tokens, label }) => [tokens, label])).toEqual([
+            [null, "Auto"],
+            [200_000, "200K"],
+            [400_000, "400K"],
+            [1_000_000, "1M"],
+        ]);
+    });
+
+    it("says where it compacts, that it does not, or nothing where the agent does not say", () => {
+        expect(compactsSaid(report({ compact_at: 367_000, auto_compact: true }))).toBe(
+            "Compacts near 367k",
+        );
+        expect(compactsSaid(report({ auto_compact: false }))).toBe("Auto-compact is off");
+        expect(compactsSaid(report())).toBeNull();
+    });
+
+    it("is asked for with /compact, and what to keep after it", () => {
+        expect(compactText("")).toBe("/compact");
+        expect(compactText("   ")).toBe("/compact");
+        expect(compactText("  the plan and its open questions ")).toBe(
+            "/compact the plan and its open questions",
+        );
+        expect(
+            ["/compact", "/compact keep x", "  /compact", "/compact\nx"].map(asksToCompact),
+        ).toEqual([true, true, true, true]);
+        expect(["/compacting", "please /compact", "/context", ""].map(asksToCompact)).toEqual([
+            false,
+            false,
+            false,
+            false,
+        ]);
+    });
+
+    it("is offered where the agent's commands send compact on", () => {
+        const prompt = { name: "compact", kind: "prompt" as const, note: "" };
+        expect(offersCompact([{ ...prompt, name: "review" }, prompt])).toBe(true);
+        expect(offersCompact([{ ...prompt, name: "review" }])).toBe(false);
+        expect(offersCompact([{ ...prompt, kind: "terminal", note: "Not here." }])).toBe(false);
+        expect(offersCompact([])).toBe(false);
+    });
+
+    it("runs while the agent works on a /compact, or said it compacts, until it is done", () => {
+        expect(compacting([said("/compact")], "working")).toBe(true);
+        expect(compacting([said("/compact keep the plan")], "working")).toBe(true);
+        // Only while the agent works: a /compact that is over, or not begun, is not running.
+        expect(compacting([said("/compact")], "idle")).toBe(false);
+        expect(compacting([said("/compact"), { type: "compacted", auto: false }], "working")).toBe(
+            false,
+        );
+        expect(compacting([said("/compact"), done], "working")).toBe(false);
+        // A turn that compacts by itself midway, as the agent says.
+        const midway: AgentEvent[] = [
+            said("read everything"),
+            { type: "text", text: "Reading." },
+            { type: "compacting", running: true },
+        ];
+        expect(compacting(midway, "working")).toBe(true);
+        expect(compacting([...midway, { type: "compacting", running: false }], "working")).toBe(
+            false,
+        );
+        expect(compacting([said("read everything")], "working")).toBe(false);
+        // An earlier turn's compaction is over.
+        expect(compacting([said("/compact"), done, said("go on")], "working")).toBe(false);
+        expect(compacting([], "working")).toBe(false);
     });
 });
 

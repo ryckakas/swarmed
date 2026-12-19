@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Supervision } from "../api/types";
-import { supervisionChoices, takesEffort, takesFast, takesPlan, WORKER_CHOICES } from "./options";
+import {
+    planToggled,
+    supervisionChoices,
+    takesEffort,
+    takesFast,
+    takesPlan,
+    WORKER_CHOICES,
+} from "./options";
 
 describe("takesEffort, takesFast and takesPlan", () => {
     it("follow the table of known agents", () => {
@@ -16,6 +23,28 @@ describe("takesEffort, takesFast and takesPlan", () => {
         expect(takesEffort("goose")).toBe(false);
         expect(takesFast("goose")).toBe(false);
         expect(takesPlan("goose")).toBe(false);
+    });
+});
+
+describe("planToggled", () => {
+    const session = {
+        model: "opus",
+        supervision: "auto" as Supervision,
+        effort: "high" as const,
+        fast: true,
+        compact_window: 1_000_000,
+    };
+
+    it("changes only the supervision, keeping fast mode and every other setting", () => {
+        expect(planToggled(session, "auto")).toEqual({ ...session, supervision: "plan" });
+        expect(planToggled({ ...session, supervision: "plan" }, "auto")).toEqual(session);
+    });
+
+    it("leaves plan mode for the way new sessions start, or asking before commands", () => {
+        const planning = { ...session, supervision: "plan" as Supervision };
+        expect(planToggled(planning, "bypass").supervision).toBe("bypass");
+        expect(planToggled(planning, "plan").supervision).toBe("ask");
+        expect(planToggled(planning, undefined).supervision).toBe("ask");
     });
 });
 

@@ -174,6 +174,10 @@ pub struct SessionSpec {
     pub effort: Option<Effort>,
     /// Whether to ask the agent for its fast mode, if it has one.
     pub fast: bool,
+    /// How full, in tokens, the context may get before the agent compacts it by itself;
+    /// `None` leaves the agent's own choice. Only Claude Code takes it (`--autocompact`, which
+    /// saves nothing to its settings): `compacting.rs`.
+    pub compact_window: Option<u64>,
     /// Where the credentials come from.
     pub auth: Auth,
     /// The agent's own session id from an earlier run, to continue that conversation.
@@ -846,14 +850,51 @@ pub enum AgentEvent {
         /// The waiting messages, first to be sent first.
         messages: Vec<QueuedMessage>,
     },
-    /// How full the agent's context window is, reported after a turn.
+    /// How full the agent's context window is, reported after a turn and after a compaction.
     ContextUsage {
         /// Tokens in use.
         used: u64,
-        /// The size of the window.
+        /// The size of the window. Claude Code's is the window it compacts at where that is
+        /// lower than the model's own (its `auto`, or the session's compact window).
         max: u64,
         /// What the tokens are spent on, if the agent says. Empty otherwise.
         categories: Vec<ContextCategory>,
+        /// Near how many tokens the agent compacts by itself, where it says and does so
+        /// (Claude Code's `autoCompactThreshold`, while its auto-compact is on). Absent from
+        /// what was recorded before this, from agents that do not say, and while auto-compact
+        /// is off.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        compact_at: Option<u64>,
+        /// Whether the agent compacts by itself as the context fills (Claude Code's
+        /// `isAutoCompactEnabled`). Absent from what was recorded before this, and from agents
+        /// that do not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_compact: Option<bool>,
+    },
+    /// The agent compacted its conversation: what came before is summarised, and the context
+    /// holds the summary from here on (`compacting.rs`). Claude Code's `compact_boundary`.
+    /// None comes when there was nothing to summarise: Claude Code's own reply says so
+    /// (`Error: No messages to compact`), and nothing else is shown.
+    Compacted {
+        /// Whether the agent did it by itself as the context filled, rather than asked to
+        /// (`/compact`).
+        auto: bool,
+        /// The tokens in the whole context before, where the agent says.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+        /// The tokens in the conversation's messages after compacting, where the agent says:
+        /// not the whole context, which leaves out the system prompt and tools, so never to be
+        /// set against `before`. The [`AgentEvent::ContextUsage`] asked for after a compaction
+        /// gives the whole context, and front ends prefer that report.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<u64>,
+    },
+    /// The agent began compacting its conversation, or is no longer at it: Claude Code's
+    /// `status` message. Published as it comes and never stored, like
+    /// [`AgentEvent::TextDelta`]: the [`AgentEvent::Compacted`] that follows stands for it.
+    Compacting {
+        /// Whether it is compacting now.
+        running: bool,
     },
     /// Usage-limit state.
     RateLimit {

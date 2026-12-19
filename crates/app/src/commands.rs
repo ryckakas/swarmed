@@ -1779,6 +1779,11 @@ pub(crate) struct Running {
     /// Absent from a front end that knows nothing of it, which is the same as off.
     #[serde(default)]
     fast: bool,
+    /// The compact window, in tokens, `None` for Claude Code's `auto` (`compacting.rs`). Read
+    /// only by `session_configure`: a new session starts on `auto`. Absent from a front end
+    /// that knows nothing of it, which is the same as `auto`.
+    #[serde(default)]
+    compact_window: Option<u64>,
 }
 
 #[tauri::command]
@@ -2289,6 +2294,7 @@ pub(crate) fn session_configure(core: CoreState<'_>, id: i64, how: Running) -> C
         supervision: how.supervision,
         effort: how.effort,
         fast: how.fast,
+        compact_window: how.compact_window,
     };
     Ok(core.session_configure(id, &settings)?)
 }

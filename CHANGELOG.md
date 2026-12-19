@@ -17,6 +17,17 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **A context meter in the session's top bar, with when to compact and Compact now.** A small
+  bar and percentage at the end of a session's top bar show how full its context window is,
+  turning red from 80%. Clicking it, or the status line's context badge (now opened by a click,
+  not on hover), opens one card: what fills the window, near what Claude Code compacts,
+  **Compact at** to have this session compact at Auto (the window Claude Code picks for the
+  model and your account, which can be the model's whole window), 200K, 400K or 1M (passed to
+  Claude Code as it starts, so your Claude Code settings stay as they are), and **Compact
+  now**, with an optional line for what to keep. Compacting is shown as work under way, Compact now waits for a turn
+  under way to end, and every compaction, yours or Claude Code's own, leaves a line in the
+  conversation with the tokens before and after. `swarmed session compact` and
+  `swarmed session set --compact-window` do the same from a terminal.
 - **Every model Claude Code offers, for each account.** The model menus now list what Claude
   Code's own `/model` offers the session's account, not only its four aliases: the aliases first,
   then pinned versions such as Fable 5.1 and Opus 4.8, folded under Pinned versions. Each model
@@ -25,6 +36,12 @@ notice adds its line under Unreleased.
   calling a model, kept per account, and read again by itself when Claude Code is updated, or
   when you click **Read the models again** in Settings → Agents. Agents may start sessions on
   any of them, and `swarmed agent models claude` prints them.
+
+### Fixed
+
+- **Switching plan mode with ⌘⇧P keeps fast mode on.** The shortcut turned a session's fast
+  mode off as it switched plan mode on or off; now it changes only the supervision, and the
+  model, effort, fast mode and Compact at stay as they were.
 
 ## [0.4.33] - 2026-12-16
 

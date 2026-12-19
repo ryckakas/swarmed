@@ -9,6 +9,7 @@ const shown = (name: string): SlashCommand => ({ name, kind: "screen", note: "" 
 /** The commands the sample agent offers, each with what Swarmed does with it. */
 export const MOCK_COMMANDS: SlashCommand[] = [
     sent("code-review"),
+    sent("compact"),
     shown("context"),
     sent("frontend-design"),
     sent("grill-me"),

@@ -12,7 +12,7 @@ import {
 import { api } from "./api";
 import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
-import { afterPlan, takesPlan } from "./components/options";
+import { planToggled, takesPlan } from "./components/options";
 import { quoteSelected } from "./components/QuoteButton";
 import { focusSide } from "./components/SideChat";
 import { guideSteps } from "./guide";
@@ -143,9 +143,7 @@ function togglePlan() {
         return;
     }
     const { settings, configure } = useStore.getState();
-    const { id, model, effort, supervision: now } = open.session;
-    const supervision = now === "plan" ? afterPlan(settings?.default_supervision) : "plan";
-    void configure(api, id, { model, effort, supervision });
+    void configure(api, open.session.id, planToggled(open.session, settings?.default_supervision));
 }
 
 function resize(by: number | null) {

@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { accountSaid } from "../accounts";
 import { api } from "../api";
 import type { AccountUsage, AgentEvent, Session, UsageShown, UsageSide } from "../api/types";
@@ -18,6 +18,7 @@ import {
 } from "../usageAsk";
 import { coinsAbout } from "../usageShown";
 import { useAccountUsage } from "../useAccountUsage";
+import { useDismiss } from "../useDismiss";
 import { useWords } from "../useWords";
 import { CoinsIcon } from "./IconButton";
 import { ProgressBar } from "./ProgressBar";
@@ -251,33 +252,4 @@ function useAsking(
         );
     };
     return { asked, ask, before };
-}
-
-/** Closes what is open when the user presses Escape or clicks anywhere outside `inside`. */
-export function useDismiss(
-    inside: RefObject<HTMLElement | null>,
-    open: boolean,
-    setOpen: (open: boolean) => void,
-) {
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-        const onPointer = (event: PointerEvent) => {
-            if (!inside.current?.contains(event.target as Node)) {
-                setOpen(false);
-            }
-        };
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                setOpen(false);
-            }
-        };
-        document.addEventListener("pointerdown", onPointer);
-        document.addEventListener("keydown", onKey);
-        return () => {
-            document.removeEventListener("pointerdown", onPointer);
-            document.removeEventListener("keydown", onKey);
-        };
-    }, [inside, open, setOpen]);
 }

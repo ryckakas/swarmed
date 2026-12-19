@@ -27,6 +27,7 @@ use crate::builtin_mcp::RepoloreUse;
 use crate::chats;
 use crate::checkpoints;
 use crate::commands::SlashCommand;
+use crate::compacting;
 use crate::continuation;
 use crate::error::{Error, Result};
 use crate::fork;
@@ -162,6 +163,9 @@ impl SessionStatus {
             | AgentEvent::Artifact { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ContextUsage { .. }
+            // A compaction runs inside a turn, the one `/compact` began or the agent's own.
+            | AgentEvent::Compacted { .. }
+            | AgentEvent::Compacting { .. }
             | AgentEvent::TerminalShared { .. }
             | AgentEvent::TextDelta { .. }
             | AgentEvent::TurnTokens { .. }
@@ -303,6 +307,9 @@ pub struct Session {
     /// Set when it is made, and kept once it has begun: its conversation is in that account's
     /// directory, where a resume finds it.
     pub account: Option<String>,
+    /// How full, in tokens, Claude Code lets the context get before it compacts by itself
+    /// (`compacting.rs`); `None` is Claude Code's own `auto`. Only Claude Code takes it.
+    pub compact_window: Option<u64>,
 }
 
 /// What can be changed about a session after it was created.
@@ -316,6 +323,10 @@ pub struct SessionSettings {
     pub effort: Option<Effort>,
     /// Whether the agent is asked for its fast mode, where it has one.
     pub fast: bool,
+    /// How full, in tokens, Claude Code lets the context get before it compacts by itself
+    /// (`compacting.rs`); `None` is Claude Code's own `auto`. At least
+    /// [`MIN_COMPACT_WINDOW`](crate::MIN_COMPACT_WINDOW).
+    pub compact_window: Option<u64>,
 }
 
 impl SessionSettings {
@@ -326,6 +337,7 @@ impl SessionSettings {
             supervision: session.supervision,
             effort: session.effort,
             fast: session.fast,
+            compact_window: session.compact_window,
         }
     }
 }
@@ -363,6 +375,7 @@ const SESSION_SELECT: &str = "SELECT id, task_id, title, agent_session_id, model
      setup_prompt IS NOT NULL, pinned, continue_at, background_agents, \
      background_commands + background_actions, \
      highlight, spawned, role, snoozed_until, interactive, status_since, account, \
+     compact_window, \
      COALESCE((SELECT CAST(strftime('%s', e.created_at) AS INTEGER) FROM session_events AS e \
                WHERE e.session_id = sessions.id ORDER BY e.id DESC LIMIT 1), \
               CAST(strftime('%s', sessions.created_at) AS INTEGER)) FROM sessions";
@@ -430,7 +443,10 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         interactive: row.get(23)?,
         status_since: row.get(24)?,
         account: row.get(25)?,
-        active_at: row.get(26)?,
+        compact_window: row
+            .get::<_, Option<i64>>(26)?
+            .and_then(|tokens| u64::try_from(tokens).ok()),
+        active_at: row.get(27)?,
     })
 }
 
@@ -587,24 +603,28 @@ impl Store {
 
     fn session_configure(&self, id: i64, settings: &SessionSettings) -> Result<()> {
         self.conn.execute(
-            "UPDATE sessions SET model = ?2, supervision = ?3, effort = ?4, fast = ?5 \
-             WHERE id = ?1",
+            "UPDATE sessions SET model = ?2, supervision = ?3, effort = ?4, fast = ?5, \
+             compact_window = ?6 WHERE id = ?1",
             params![
                 id,
                 settings.model,
                 settings.supervision.as_str(),
                 settings.effort.map(Effort::as_str),
-                settings.fast
+                settings.fast,
+                settings
+                    .compact_window
+                    .and_then(|tokens| i64::try_from(tokens).ok())
             ],
         )?;
         Ok(())
     }
 
-    /// Puts a session on another agent. Its model and fast mode were that agent's own, so
-    /// they go back to the default.
+    /// Puts a session on another agent. Its model, fast mode and compact window were that
+    /// agent's own, so they go back to the default.
     fn session_set_agent(&self, id: i64, agent: &str) -> Result<()> {
         self.conn.execute(
-            "UPDATE sessions SET agent = ?2, model = NULL, fast = 0 WHERE id = ?1",
+            "UPDATE sessions SET agent = ?2, model = NULL, fast = 0, compact_window = NULL \
+             WHERE id = ?1",
             params![id, agent],
         )?;
         Ok(())
@@ -1495,6 +1515,7 @@ impl Core {
             supervision: session.supervision,
             effort: session.effort,
             fast: session.fast,
+            compact_window: session.compact_window,
             auth,
             resume_at: rewind::resume_at(&self.session_events(session.id)?),
             resume: session.agent_session_id,
@@ -1847,10 +1868,8 @@ impl Core {
     pub(crate) fn supervise(&self, id: i64, supervision: Supervision) -> Result<Session> {
         let session = self.session(id)?;
         let settings = SessionSettings {
-            model: session.model,
             supervision,
-            effort: session.effort,
-            fast: session.fast,
+            ..SessionSettings::of(&session)
         };
         self.configure(id, &settings)
     }
@@ -2036,14 +2055,18 @@ impl Core {
         Ok(())
     }
 
-    /// Changes a session's model, supervision and effort. A running agent is told at once: the
-    /// model applies from its next turn, the supervision from its next action. An agent takes
-    /// its effort only when it starts, so a running one is stopped once its turn is over and
-    /// continues the conversation, with the new effort, on the next message.
+    /// Changes a session's model, supervision, effort, fast mode and compact window. A running
+    /// agent is told at once: the model applies from its next turn, the supervision from its
+    /// next action. An agent takes its effort, fast mode and compact window only when it
+    /// starts, so a running one is stopped once its turn is over and continues the
+    /// conversation, with the new ones, on the next message. A compact window under
+    /// [`MIN_COMPACT_WINDOW`](crate::MIN_COMPACT_WINDOW) is refused
+    /// ([`Error::CompactWindowTooSmall`]), with nothing changed.
     ///
     /// This is the user's choice, which wins over what the session's role holds: a role taken
     /// off later leaves the supervision chosen here as it is.
     pub fn session_configure(&self, id: i64, settings: &SessionSettings) -> Result<Session> {
+        compacting::refuse_small(settings.compact_window)?;
         let before = self.session(id)?;
         if before.supervision != settings.supervision {
             self.store().session_set_supervision_before_role(id, None)?;
@@ -2067,10 +2090,11 @@ impl Core {
 
     /// Passes the settings session `id` on `agent` has stored now on to its agent if it runs
     /// here, as far as that does not know them: a model and a supervision at once, a model from
-    /// its next turn, and an effort or fast mode by starting it again once its turn is over,
-    /// since it takes those only when it starts. `status` is the session's. What it knows is
-    /// what it was started with and told since, so a change another process stored, which
-    /// only that process's row shows, counts as one too (`settings_from_elsewhere`).
+    /// its next turn, and an effort, fast mode or compact window by starting it again once its
+    /// turn is over, since it takes those only when it starts. `status` is the session's. What
+    /// it knows is what it was started with and told since, so a change another process
+    /// stored, which only that process's row shows, counts as one too
+    /// (`settings_from_elsewhere`).
     ///
     /// The row is read under the lock on the running sessions, where they are told: read
     /// before it, a change stored and told here meanwhile would be told back to what it was.
@@ -2604,6 +2628,7 @@ fn shown_only(event: &AgentEvent) -> bool {
         event,
         AgentEvent::TextDelta { .. }
             | AgentEvent::TurnTokens { .. }
+            | AgentEvent::Compacting { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ConfigChanged { .. }
             | AgentEvent::Deleted
@@ -2647,8 +2672,8 @@ pub(crate) struct Told {
 /// when it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Restart {
-    /// Its effort or fast mode changed: a message waiting as the turn ends goes to an agent
-    /// started again with the rest as it was.
+    /// Its effort, fast mode or compact window changed: a message waiting as the turn ends
+    /// goes to an agent started again with the rest as it was.
     Settings,
     /// Its variables changed (a repository's secret, `secrets.rs`): these are the ones it had
     /// when the change was accepted, which a message waiting as the turn ends goes to an agent
@@ -2931,8 +2956,8 @@ impl Live {
     /// not know yet (`tell_agent`), and keeps them as what it knows. All of it under the lock
     /// on the running sessions, the read included, so that two callers with the same change
     /// tell it once and none tells settings older than another has told. Whether it has to be
-    /// started again for them: an agent takes a new effort and fast mode only when it starts.
-    /// Nothing is told if `stored` reads none.
+    /// started again for them: an agent takes a new effort, fast mode and compact window only
+    /// when it starts. Nothing is told if `stored` reads none.
     fn tell_settings(
         &self,
         id: i64,
@@ -2947,7 +2972,9 @@ impl Live {
             return false;
         };
         tell_agent(&run.commands, &run.told, &settings, default_model);
-        let restart = run.told.effort != settings.effort || run.told.fast != settings.fast;
+        let restart = run.told.effort != settings.effort
+            || run.told.fast != settings.fast
+            || run.told.compact_window != settings.compact_window;
         run.told = settings;
         restart
     }
@@ -3417,6 +3444,7 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
         supervision: shared.spec.supervision,
         effort: shared.spec.effort,
         fast: shared.spec.fast,
+        compact_window: shared.spec.compact_window,
     };
     let run = Run {
         number,
@@ -3461,6 +3489,7 @@ fn relaunch(shared: &Shared, id: i64, env: Option<SecretEnv>) -> Result<()> {
     next.spec.supervision = session.supervision;
     next.spec.effort = session.effort;
     next.spec.fast = session.fast;
+    next.spec.compact_window = session.compact_window;
     next.spec.resume = session.agent_session_id;
     next.spec.resume_at = rewind::resume_at(&lock(&shared.store).events(id)?);
     launch(next, id, Launch::Replacing)

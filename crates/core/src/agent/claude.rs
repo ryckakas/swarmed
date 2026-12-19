@@ -341,9 +341,11 @@ fn args(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
 }
 
 /// The flags of what `spec` holds that every start of Claude Code takes, headless or with its
-/// own screen: the model and effort, the tool rules, Swarmed's guidance and the file the MCP
-/// servers are written in, `mcp_config`, last, since that flag takes every word after it
-/// that is no flag.
+/// own screen: the model and effort, the compact window, the tool rules, Swarmed's guidance and
+/// the file the MCP servers are written in, `mcp_config`, last, since that flag takes every
+/// word after it that is no flag. The compact window goes as `--autocompact`, which holds for
+/// this start alone and saves nothing to the user's settings (`compacting.rs`); none leaves
+/// Claude Code on its own `auto`.
 fn session_flags(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
     let mut flags = vec![];
     let mut flag = |name: &str, value: Option<String>| {
@@ -356,6 +358,10 @@ fn session_flags(spec: &SessionSpec, mcp_config: Option<&Path>) -> Vec<String> {
     flag(
         "--effort",
         spec.effort.map(|effort| effort.as_str().to_string()),
+    );
+    flag(
+        "--autocompact",
+        spec.compact_window.map(|tokens| tokens.to_string()),
     );
     flag("--allowedTools", joined(&spec.allowed_tools));
     flag("--disallowedTools", joined(&spec.disallowed_tools));
@@ -832,11 +838,13 @@ async fn write_commands(
 /// What to ask the CLI once it has sent `message`. When it starts, which model and effort it
 /// really runs with, since a default says neither, and what extra usage stands at. After a
 /// turn, the model and effort again, as either can have changed, and how full the context
-/// window has become. Extra usage again whenever a usage report says it pays for this turn,
-/// which is when its amount moves.
+/// window has become; after a compaction, how full it is now, which an automatic one in the
+/// middle of a turn changes long before the turn ends. Extra usage again whenever a usage
+/// report says it pays for this turn, which is when its amount moves.
 fn questions_after(message: &Value) -> Vec<Value> {
     match (kind_of(message, "type"), kind_of(message, "subtype")) {
         (Some("system"), Some("init")) => vec![settings_request(), usage_request()],
+        (Some("system"), Some("compact_boundary")) => vec![context_request()],
         (Some("result"), _) => vec![context_request(), settings_request()],
         (Some("rate_limit_event"), _) if on_extra_usage(message) => vec![usage_request()],
         _ => vec![],
@@ -1046,10 +1054,18 @@ fn parse_context(message: &Value) -> Option<AgentEvent> {
         tokens: c.get("tokens").and_then(Value::as_u64).unwrap_or(0),
         kind: str_of(c, "kind"),
     };
+    // Near what it compacts, said only while it compacts by itself at all.
+    let auto_compact = usage.get("isAutoCompactEnabled").and_then(Value::as_bool);
+    let compact_at = usage
+        .get("autoCompactThreshold")
+        .and_then(Value::as_u64)
+        .filter(|_| auto_compact == Some(true));
     Some(AgentEvent::ContextUsage {
         used: usage.get("totalTokens").and_then(Value::as_u64)?,
         max: usage.get("maxTokens").and_then(Value::as_u64)?,
         categories: categories.map_or_else(Vec::new, |c| c.iter().map(category).collect()),
+        compact_at,
+        auto_compact,
     })
 }
 
@@ -1346,8 +1362,7 @@ fn resume_point(message: &Value, point: &mut Option<String>) -> Option<AgentEven
 /// Maps one protocol message to zero or more events.
 fn parse_message(message: &Value, pending: &Pending) -> Vec<AgentEvent> {
     match kind_of(message, "type").unwrap_or_default() {
-        // Hook activity, thinking-token counters and the like are not shown yet.
-        "system" if kind_of(message, "subtype") == Some("init") => vec![parse_init(message)],
+        "system" => parse_system(message, pending),
         "assistant" => terminal_only(message).map_or_else(
             || {
                 let said = content_blocks(message).filter_map(parse_assistant_block);
@@ -1386,14 +1401,52 @@ fn parse_message(message: &Value, pending: &Pending) -> Vec<AgentEvent> {
         "prompt_suggestion" => parse_suggestion(message).into_iter().collect(),
         // The replies to our own control requests that are of use.
         "control_response" => parse_answer(message),
-        "system" if kind_of(message, "subtype") == Some("bridge_state") => {
-            parse_bridge_state(message).into_iter().collect()
-        }
-        "system" => parse_background(message, pending).into_iter().collect(),
         _ => vec![AgentEvent::Other {
             raw: message.clone(),
         }],
     }
+}
+
+/// What one of Claude Code's `system` messages says: that it started, how Remote Control
+/// stands, that it compacts or compacted the conversation, or what became of a task it runs.
+/// Hook activity, thinking-token counters and the like are not shown.
+fn parse_system(message: &Value, pending: &Pending) -> Vec<AgentEvent> {
+    let said = match kind_of(message, "subtype") {
+        Some("init") => Some(parse_init(message)),
+        Some("bridge_state") => parse_bridge_state(message),
+        Some("compact_boundary") => Some(compacted(message)),
+        Some("status") => compacting(message),
+        _ => parse_background(message, pending),
+    };
+    said.into_iter().collect()
+}
+
+/// The compaction a `compact_boundary` reports: whether Claude Code compacted by itself
+/// (`trigger` `auto`) or was asked to (`manual`), with `pre_tokens`, the whole context before,
+/// and, where it says them, `post_tokens`, the conversation's messages alone after: the two
+/// count different things, and the context figure asked for after the boundary is the one to
+/// compare.
+fn compacted(message: &Value) -> AgentEvent {
+    let metadata = message.get("compact_metadata");
+    let tokens = |key: &str| metadata.and_then(|said| said.get(key)?.as_u64());
+    AgentEvent::Compacted {
+        auto: metadata.and_then(|said| kind_of(said, "trigger")) == Some("auto"),
+        before: tokens("pre_tokens"),
+        after: tokens("post_tokens"),
+    }
+}
+
+/// Whether Claude Code compacts the conversation now, from its `status` message: `compacting`
+/// while it does, none once it is done. A status of another kind says nothing of it. A
+/// `status: null` that ends something else also gives `Compacting { running: false }`, which
+/// is harmless: it is only shown, and says nothing compacts.
+fn compacting(message: &Value) -> Option<AgentEvent> {
+    let running = match message.get("status") {
+        None | Some(Value::Null) => false,
+        Some(status) if status.as_str() == Some("compacting") => true,
+        Some(_) => return None,
+    };
+    Some(AgentEvent::Compacting { running })
 }
 
 /// A command sent to Claude Code that only opens a screen in its terminal, such as `/vim`.
@@ -2575,6 +2628,8 @@ mod tests {
                 category("Messages", 9171, "used"),
                 category("Free space", 937_371, "free"),
             ],
+            compact_at: None,
+            auto_compact: None,
         };
         assert_eq!(parse(&answer(CONTEXT_REQUEST)), vec![usage]);
         // The answer to an interrupt, or to anything else, is not shown.
@@ -2582,6 +2637,151 @@ mod tests {
         assert_eq!(
             context_request().pointer("/request/subtype"),
             Some(&json!("get_context_usage"))
+        );
+    }
+
+    #[test]
+    fn where_the_context_compacts_is_read_only_while_auto_compact_is_on() {
+        let answer = |usage: Value| {
+            json!({ "type": "control_response", "response": {
+                "subtype": "success", "request_id": CONTEXT_REQUEST, "response": usage,
+            }})
+        };
+        let read = |usage: Value| match parse(&answer(usage)).as_slice() {
+            [
+                AgentEvent::ContextUsage {
+                    max,
+                    compact_at,
+                    auto_compact,
+                    ..
+                },
+            ] => (*max, *compact_at, *auto_compact),
+            other => panic!("{other:?}"),
+        };
+        let usage = |threshold: Value, on: Value| {
+            json!({ "totalTokens": 120_000, "maxTokens": 400_000,
+                    "autoCompactThreshold": threshold, "isAutoCompactEnabled": on })
+        };
+        // On: the window it compacts at is the size, and the threshold is said beside it.
+        let on = usage(json!(367_000), json!(true));
+        assert_eq!(read(on), (400_000, Some(367_000), Some(true)));
+        // Off: a threshold it would not act on is not said.
+        let off = usage(json!(367_000), json!(false));
+        assert_eq!(read(off), (400_000, None, Some(false)));
+        // An older Claude Code says neither.
+        let older = json!({ "totalTokens": 120_000, "maxTokens": 400_000 });
+        assert_eq!(read(older), (400_000, None, None));
+        // Stored as before when neither is known.
+        let bare = AgentEvent::ContextUsage {
+            used: 1,
+            max: 2,
+            categories: vec![],
+            compact_at: None,
+            auto_compact: None,
+        };
+        let json = serde_json::to_value(&bare).expect("serialises");
+        assert_eq!(json.get("compact_at"), None);
+        assert_eq!(json.get("auto_compact"), None);
+    }
+
+    #[test]
+    fn a_compact_boundary_is_a_compaction_and_asks_how_full_the_context_is_now() {
+        let boundary = |metadata: Value| {
+            json!({ "type": "system", "subtype": "compact_boundary",
+                    "session_id": "abc", "compact_metadata": metadata })
+        };
+        let asked = |message: &Value| -> Vec<Value> {
+            questions_after(message)
+                .iter()
+                .filter_map(|question| question.pointer("/request/subtype").cloned())
+                .collect()
+        };
+        let manual = boundary(json!({ "trigger": "manual", "pre_tokens": 120_000 }));
+        assert_eq!(
+            parse(&manual),
+            vec![AgentEvent::Compacted {
+                auto: false,
+                before: Some(120_000),
+                after: None,
+            }]
+        );
+        assert_eq!(asked(&manual), vec![json!("get_context_usage")]);
+        // `before` is the whole context, `after` the messages alone, as Claude Code counts them.
+        let auto =
+            boundary(json!({ "trigger": "auto", "pre_tokens": 367_412, "post_tokens": 41_007 }));
+        assert_eq!(
+            parse(&auto),
+            vec![AgentEvent::Compacted {
+                auto: true,
+                before: Some(367_412),
+                after: Some(41_007),
+            }]
+        );
+        // One without its figures is still a compaction, by hand unless it says otherwise.
+        assert_eq!(
+            parse(&json!({ "type": "system", "subtype": "compact_boundary" })),
+            vec![AgentEvent::Compacted {
+                auto: false,
+                before: None,
+                after: None,
+            }]
+        );
+        // As stored: the figures it does not have are left out.
+        let stored = serde_json::to_value(AgentEvent::Compacted {
+            auto: false,
+            before: Some(5),
+            after: None,
+        })
+        .expect("serialises");
+        assert_eq!(
+            stored,
+            json!({ "type": "compacted", "auto": false, "before": 5 })
+        );
+    }
+
+    #[test]
+    fn compacting_is_told_from_claude_codes_status() {
+        let status =
+            |status: Value| json!({ "type": "system", "subtype": "status", "status": status });
+        assert_eq!(
+            parse(&status(json!("compacting"))),
+            vec![AgentEvent::Compacting { running: true }]
+        );
+        assert_eq!(
+            parse(&status(Value::Null)),
+            vec![AgentEvent::Compacting { running: false }]
+        );
+        // A status of another kind says nothing of compacting.
+        assert_eq!(parse(&status(json!("requesting"))), vec![]);
+        assert_eq!(
+            serde_json::to_value(AgentEvent::Compacting { running: true }).expect("serialises"),
+            json!({ "type": "compacting", "running": true })
+        );
+        // Asks nothing: the boundary that follows does.
+        assert_eq!(
+            questions_after(&status(json!("compacting"))),
+            Vec::<Value>::new()
+        );
+    }
+
+    #[test]
+    fn nothing_to_compact_ends_the_turn_with_why_and_no_compaction() {
+        // What Claude Code 2.1.348 sends for `/compact` on an empty conversation: its own reply
+        // says why, and the turn ends without a boundary.
+        const WHY: &str = "Error: No messages to compact";
+        let reply = json!({ "type": "assistant", "session_id": "abc",
+                            "message": { "content": [{ "type": "text", "text": WHY }] } });
+        assert_eq!(parse(&reply), vec![AgentEvent::Text { text: WHY.into() }]);
+        let result = json!({ "type": "result", "subtype": "success", "is_error": false,
+                             "result": WHY, "session_id": "abc" });
+        let events = parse(&result);
+        assert!(
+            matches!(
+                events.as_slice(),
+                [AgentEvent::TurnDone { is_error: false, result: Some(said), .. }]
+                    if said == WHY
+            ),
+            "{events:?}"
         );
     }
 
@@ -2645,6 +2845,29 @@ mod tests {
         );
         assert!(!args.contains("mcpServers"), "{args}");
         assert!(!args.contains("--append-system-prompt"), "{args}");
+    }
+
+    #[test]
+    fn the_compact_window_goes_as_autocompact_on_every_start_and_auto_passes_nothing() {
+        let mcp = Some(Path::new("/private/servers.json"));
+        let on = SessionSpec {
+            effort: Some(crate::agent::Effort::High),
+            compact_window: Some(1_000_000),
+            ..SessionSpec::default()
+        };
+        // A plain number of tokens, beside the effort, and before the servers' file.
+        let headless = args(&on, mcp).join(" ");
+        assert!(
+            headless.contains("--effort high --autocompact 1000000 --mcp-config"),
+            "{headless}"
+        );
+        let helper = helper_args(&on, mcp, "{}", "hi").join(" ");
+        assert!(helper.contains("--autocompact 1000000"), "{helper}");
+        // Claude Code's own `auto`: no flag at all, which leaves it to choose.
+        let auto = SessionSpec::default();
+        assert!(!args(&auto, mcp).iter().any(|arg| arg == "--autocompact"));
+        let helper = helper_args(&auto, mcp, "{}", "hi");
+        assert!(!helper.iter().any(|arg| arg == "--autocompact"));
     }
 
     #[test]

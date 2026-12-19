@@ -27,6 +27,7 @@ import { useWords } from "../useWords";
 import { capitalized, type Words } from "../wording";
 import { CarryOnButton } from "./CarryOnDialog";
 import { Composer } from "./Composer";
+import { ContextMeter } from "./ContextMeter";
 import { ExportButton } from "./ExportDialog";
 import { HelperView } from "./HelperView";
 import {
@@ -274,6 +275,8 @@ function SessionView({
                             </>
                         )}
                     </span>
+                    {/* Last, at the row's end: what comes before it stays put as it arrives. */}
+                    <ContextMeter session={session} events={events} />
                 </div>
                 <WorkingWith session={session} />
             </header>

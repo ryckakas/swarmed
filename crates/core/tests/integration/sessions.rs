@@ -1135,6 +1135,7 @@ async fn settings_can_change_while_running_and_apply_to_the_next_start() {
         supervision: Supervision::Auto,
         effort: None,
         fast: false,
+        compact_window: None,
     };
     let changed = core
         .session_configure(session.id, &settings)

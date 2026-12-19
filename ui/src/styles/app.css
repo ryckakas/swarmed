@@ -8392,12 +8392,20 @@ code {
     color: var(--clay);
 }
 
-/* What fills the context window, shown over the status line while its badge is pointed at. */
+/* The status line's pieces and the context card its badge opens: one whole to click beside. */
+.status-built-in {
+    display: contents;
+}
+
+/*
+ * What fills the context window and what can be done about it (`ContextCard.tsx`): over the
+ * status line, where its badge opens it, or under the meter in the top bar.
+ */
 .context-card {
     position: absolute;
     bottom: 100%;
     /* Over the badge it explains, but never past the right edge of the line. */
-    --card-width: min(34ch, 100% - 2 * var(--space-8));
+    --card-width: min(46ch, 100% - 2 * var(--space-8));
     left: clamp(
         var(--space-8),
         var(--badge-left, var(--space-8)),
@@ -8407,6 +8415,8 @@ code {
     );
     z-index: 4;
     width: var(--card-width);
+    /* In a short window it scrolls, rather than run past the window's edge. */
+    max-height: 75vh;
     padding: var(--space-3);
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -8415,6 +8425,7 @@ code {
     color: var(--text);
     font-family: var(--font-ui);
     font-size: var(--text-xs);
+    overflow-y: auto;
 }
 
 .context-title {
@@ -8439,7 +8450,200 @@ code {
 
 .context-bar div {
     height: 100%;
+    background: var(--context-fill, var(--moss));
+}
+
+/* Nearly full: the colour the status line's badge and the meter take too. */
+.context-bar[data-tone="full"] {
+    --context-fill: var(--clay);
+}
+
+/* Under the meter, at the right end of the top bar's chips, laid over the conversation. */
+.context-card[data-place="below"] {
+    top: calc(100% + var(--space-1));
+    right: 0;
+    bottom: auto;
+    left: auto;
+    z-index: 6;
+    width: min(46ch, 80vw);
+}
+
+.context-compacts {
+    margin-bottom: var(--space-2);
+    color: var(--muted);
+}
+
+.context-section-title {
+    margin-bottom: var(--space-1);
+    color: var(--muted);
+    font-weight: 650;
+}
+
+.context-note {
+    margin-top: var(--space-1);
+    color: var(--faint);
+}
+
+.context-compact-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/*
+ * Compact now's room, one size whatever shows in it: the field and button, a skeleton of them
+ * while the agent's commands are read, or the line that says it has none. A field's line and
+ * its padding (5px) and border (1px) above and below, as `.key-input` and `.button` have.
+ */
+.context-compact-held {
+    box-sizing: border-box;
+    height: calc(1lh + 12px);
+}
+
+/* Over the skeleton's own height, which comes later in this file. */
+.context-compact-now .skeleton.context-compact-held {
+    display: block;
+    width: 100%;
+    height: calc(1lh + 12px);
+    border-radius: 6px;
+}
+
+p.context-compact-held {
+    display: flex;
+    align-items: center;
+    margin-top: 0;
+}
+
+/* Wide enough for "Compacting…" too, so the field beside it keeps its width as it changes. */
+.context-compact-button {
+    min-width: 12ch;
+}
+
+/* A note whose room is held while it has nothing to say. */
+.context-note[data-unseen="true"] {
+    visibility: hidden;
+}
+
+/*
+ * The context meter (`ContextMeter.tsx`), last of the top bar's chips and pushed to the row's
+ * right end, so that nothing beside it moves as it arrives: a small bar and the share, which
+ * open the context card. Its room is held at its size until the first figure comes, unseen for
+ * an agent that may never report, so the row has the height it will keep.
+ */
+.context-meter-wrap {
+    position: relative;
+    flex: none;
+    display: flex;
+    margin-left: auto;
+}
+
+.context-meter-wrap[data-unseen="true"] {
+    visibility: hidden;
+}
+
+/* One line height for the button and for the room held before it, so they are one size. */
+.context-meter {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 1px var(--space-2);
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+}
+
+button.context-meter:hover {
+    color: var(--text);
+}
+
+.context-meter:focus-visible {
+    outline: 1px solid var(--focus);
+}
+
+.context-meter-track {
+    position: relative;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+/* Held at the bar's own size while the first figure is awaited. */
+.context-meter .skeleton.context-meter-track {
+    height: 4px;
+}
+
+.context-meter-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 2px;
     background: var(--moss);
+    transition: width 0.4s ease;
+}
+
+.context-meter-figure {
+    min-width: 4ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.context-meter[data-tone="full"] .context-meter-fill {
+    background: var(--clay);
+}
+
+.context-meter[data-tone="full"] .context-meter-figure {
+    color: var(--clay);
+}
+
+/* Before the first figure: an empty bar and a quiet share. */
+.context-meter[data-held] .context-meter-figure {
+    color: var(--faint);
+}
+
+/* Compacting is work under way: a light runs along the bar until it is done. */
+.context-meter[data-compacting="true"] .context-meter-fill {
+    background: var(--busy);
+}
+
+.context-meter[data-compacting="true"] .context-meter-track::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 40%;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in srgb, var(--text) 70%, transparent),
+        transparent
+    );
+    animation: context-meter-run 1.1s ease-in-out infinite;
+}
+
+@keyframes context-meter-run {
+    from {
+        transform: translateX(-100%);
+    }
+
+    to {
+        transform: translateX(250%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .context-meter[data-compacting="true"] .context-meter-track::after {
+        animation-duration: 3s;
+    }
+}
+
+/* Where the conversation was compacted: a rule, as at a fork, over a quiet line. */
+.compacted-line {
+    color: var(--muted);
+    font-size: var(--text-xs);
 }
 
 .context-part {

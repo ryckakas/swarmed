@@ -208,6 +208,14 @@ interface State {
     drafts: Record<number, Draft>;
     /** Plans the user chose to discuss, tied to their exact pending requests, in memory only. */
     planRevisions: Record<number, PlanRevision>;
+    /**
+     * What each session's Compact now line (`ContextCard`) holds and has not sent, by the
+     * session's id: what to keep when compacting. In memory only, and forgotten with the
+     * session, as its draft is.
+     */
+    compactKeeps: Record<number, string>;
+    /** Changes what session `sessionId`'s Compact now line holds; an empty one is not kept. */
+    editCompactKeep(sessionId: number, text: string): void;
     /** Opens the composer for feedback on this pending plan without changing its draft. */
     proposePlanChanges(sessionId: number, requestId: string): void;
     /** Keeps a pending plan's revision intent, or clears it on cancellation or delivery. */
@@ -1066,6 +1074,7 @@ async function readTree(api: Api, set: (change: (state: State) => Partial<State>
  */
 const NEVER_STORED = new Set<AgentEvent["type"]>([
     "text_delta",
+    "compacting",
     "queue",
     "config_changed",
     "deleted",
@@ -1353,6 +1362,11 @@ function withEntry<K extends string | number, T>(
     return value === null ? without(record, [id]) : { ...record, [id]: value };
 }
 
+/** The texts with `id`'s set to `text`; an empty one is not kept. */
+function withText(texts: Record<number, string>, id: number, text: string): Record<number, string> {
+    return withEntry(texts, id, text === "" ? null : text);
+}
+
 /** The commit drafts with task `taskId`'s set to `message`; an empty one is not kept. */
 function withCommitDraft(
     drafts: Record<number, string>,
@@ -1388,6 +1402,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         queuesHeard: without(state.queuesHeard, sessionIds),
         drafts: without(state.drafts, sessionIds),
         planRevisions: without(state.planRevisions, sessionIds),
+        compactKeeps: without(state.compactKeeps, sessionIds),
         recalls: without(state.recalls, sessionIds),
         sideChats: without(state.sideChats, sessionIds),
         appContexts: without(state.appContexts, sessionIds),
@@ -1498,6 +1513,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         // Put away, it cannot be written to; and its task can go while it is put away.
         drafts: without(state.drafts, [sessionId]),
         planRevisions: without(state.planRevisions, [sessionId]),
+        compactKeeps: without(state.compactKeeps, [sessionId]),
         recalls: without(state.recalls, [sessionId]),
         sideChats: without(state.sideChats, [sessionId]),
         appContexts: without(state.appContexts, [sessionId]),
@@ -2468,6 +2484,9 @@ export const useStore = create<State>((set, get) => ({
         set((state) => planProposed(state, sessionId, requestId)),
     setPlanRevision: (sessionId, revision) =>
         set((state) => planRevisionSet(state, sessionId, revision)),
+    compactKeeps: {},
+    editCompactKeep: (sessionId, text) =>
+        set((state) => ({ compactKeeps: withText(state.compactKeeps, sessionId, text) })),
     editDraft: (sessionId, change) =>
         set((state) => ({ drafts: withDraft(state.drafts, sessionId, change) })),
     putDraftBack: (sessionId, unsent) =>

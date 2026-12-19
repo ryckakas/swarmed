@@ -698,12 +698,8 @@ impl Core {
         command: &str,
         answer: &str,
     ) -> Result<String> {
-        let mut settings = SessionSettings {
-            model: session.model.clone(),
-            supervision: session.supervision,
-            effort: session.effort,
-            fast: session.fast,
-        };
+        // The rest, compact window included, as the session has it.
+        let mut settings = SessionSettings::of(session);
         // A model is listed by its name, and chosen by its value.
         let answer = match setting {
             Setting::Model => {

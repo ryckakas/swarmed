@@ -28,6 +28,7 @@ mod cleanup;
 mod close_workers;
 mod cloud;
 mod commands;
+mod compacting;
 mod continuation;
 mod elsewhere;
 mod export;

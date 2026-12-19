@@ -7,6 +7,8 @@ import type {
     NoticeKind,
     NotifyLevel,
     RoleInfo,
+    Session,
+    SessionSettings,
     SlashCommand,
     Supervision,
     Theme,
@@ -35,6 +37,20 @@ export function afterPlan(defaultSupervision: Supervision | undefined): Supervis
     return defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
 }
 
+/**
+ * A session's settings with plan mode toggled, as its hotkey does: into plan mode, or out of it
+ * to the way new sessions start. Every other setting stays as the session has it, since the
+ * core takes what is left out as off or the agent's default.
+ */
+export function planToggled(
+    session: Pick<Session, "model" | "supervision" | "effort" | "fast" | "compact_window">,
+    defaultSupervision: Supervision | undefined,
+): SessionSettings {
+    const { model, supervision: now, effort, fast, compact_window } = session;
+    const supervision = now === "plan" ? afterPlan(defaultSupervision) : "plan";
+    return { model, supervision, effort, fast, compact_window };
+}
+
 /** The id of the agent every installation has, for the components that import it here. */
 export { CLAUDE };
 
@@ -50,6 +66,14 @@ export function takesEffort(agentId: string): boolean {
 /** Whether an agent has a fast mode to ask for, as the table of known agents says. */
 export function takesFast(agentId: string): boolean {
     return knownAgent(agentId)?.fast ?? false;
+}
+
+/**
+ * Whether sessions on an agent can be given a size to compact at, as the table of known agents
+ * says: Claude Code alone. An agent set up by hand cannot.
+ */
+export function takesCompactWindow(agentId: string): boolean {
+    return knownAgent(agentId)?.compactWindow ?? false;
 }
 
 /**

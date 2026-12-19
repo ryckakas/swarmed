@@ -86,6 +86,13 @@ export interface Session {
      * account's directory.
      */
     account: string | null;
+    /**
+     * How full its context gets before Claude Code compacts it by itself, in tokens, passed as
+     * `--autocompact` as its agent starts; `null` is Auto, the window Claude Code picks for the
+     * model and account, which can be the model's whole window (its context reports say near
+     * what it compacts). Claude Code's alone: other agents keep `null`.
+     */
+    compact_window: number | null;
 }
 
 /**
@@ -2464,8 +2471,28 @@ export type AgentEvent =
           input: unknown;
           description: string | null;
       }
-    /** How full the agent's context window is, reported after a turn. */
-    | { type: "context_usage"; used: number; max: number; categories: ContextCategory[] }
+    /**
+     * How full the agent's context window is, reported after a turn and after a compaction.
+     * `max` is the window measured against: the lower one auto-compaction uses where one
+     * applies, so the share is how near compaction is. `compact_at` is the count Claude Code
+     * compacts at, while it compacts by itself; `auto_compact` whether it does, where it says.
+     */
+    | {
+          type: "context_usage";
+          used: number;
+          max: number;
+          categories: ContextCategory[];
+          compact_at?: number;
+          auto_compact?: boolean;
+      }
+    /**
+     * The conversation was compacted: summed up to make room. `auto` when the agent did it by
+     * itself as its context filled up, else it was asked to (`/compact`); `before` the tokens
+     * it held before and `after` those it holds now, where the agent says.
+     */
+    | { type: "compacted"; auto: boolean; before?: number; after?: number }
+    /** The agent began compacting (`running`), or is done with it; published, never stored. */
+    | { type: "compacting"; running: boolean }
     /** The session got a new title, from the user or from the model that names sessions. */
     | { type: "renamed"; title: string }
     /**
@@ -3004,6 +3031,12 @@ export interface SessionSettings {
      * the effort, it is taken when the agent starts. Left out, it is off.
      */
     fast?: boolean;
+    /**
+     * How full the context gets before Claude Code compacts it by itself, in tokens; `null`
+     * for Auto, the window Claude Code picks for the model and account. Like the effort, it is
+     * taken when the agent starts.
+     */
+    compact_window: number | null;
 }
 
 /** How hard the model thinks before it answers. */

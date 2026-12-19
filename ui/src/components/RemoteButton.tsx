@@ -2,8 +2,8 @@ import { useRef, useState } from "react";
 import { api } from "../api";
 import type { AgentEvent, Session } from "../api/types";
 import { type Remote, remoteOf, remoteSummary, remoteUrl, remoteWanted } from "../remote";
+import { useDismiss } from "../useDismiss";
 import { RemoteIcon } from "./IconButton";
-import { useDismiss } from "./UsageButton";
 
 /** What Remote Control is, said where it is turned on. */
 const ABOUT =

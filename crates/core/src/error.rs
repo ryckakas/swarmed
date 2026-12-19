@@ -535,6 +535,16 @@ pub enum Error {
     /// Only a Claude Code session can be reached from claude.ai.
     #[error("only a Claude Code session has Remote Control, and this session runs `{0}`")]
     NoRemoteControl(String),
+    /// Compacting at once needs a `compact` command of the session's agent's own
+    /// (`compacting.rs`), named here.
+    #[error("`{0}` offers no /compact: this session's conversation cannot be compacted from here")]
+    NoCompact(String),
+    /// Claude Code takes no compact window under 100K tokens (`compacting.rs`).
+    #[error("a compact window of {0} tokens is too small: Claude Code takes 100000 at least")]
+    CompactWindowTooSmall(u64),
+    /// A compact window named by a word that names none (`compacting.rs`).
+    #[error("`{0}` is not a compact window: use auto, 200k, 400k or 1m")]
+    CompactWindowName(String),
     /// A session goes on by itself only when a usage limit stopped its latest turn and has
     /// not reset yet.
     #[error(

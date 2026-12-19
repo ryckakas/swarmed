@@ -572,9 +572,9 @@ impl Core {
 
     /// Passes on to each agent this process runs the settings another process stored for its
     /// session since the agent knew them, as `swarmed session set` stores them: as a change
-    /// made here is passed on, a model from its next turn and an effort once its turn is over
-    /// ([`Core::settings_told`]). What the change records, such as a change of supervision,
-    /// that process recorded, and it reaches front ends with its other events.
+    /// made here is passed on, a model from its next turn and an effort or compact window once
+    /// its turn is over ([`Core::settings_told`]). What the change records, such as a change
+    /// of supervision, that process recorded, and it reaches front ends with its other events.
     fn settings_from_elsewhere(&self) {
         let running = self.running_sessions().into_iter();
         for session in running.filter_map(|id| self.session(id).ok()) {
