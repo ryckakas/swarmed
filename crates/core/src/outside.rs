@@ -710,12 +710,13 @@ impl Core {
 
     /// Every folder Swarmed knows, to match the folder a conversation ran in to: its
     /// repositories and the worktrees of their tasks that are not removed. The chats' folders
-    /// are not among them: a conversation run in one outside Swarmed is a new chat's.
+    /// and groups' are not among them: a conversation run in one outside Swarmed is a new
+    /// chat's.
     fn known_folders(&self) -> Result<Folders> {
         let store = self.store();
         let projects = store.projects()?;
         let mut worktrees = Vec::new();
-        for project in projects.iter().filter(|project| !project.chats) {
+        for project in projects.iter().filter(|project| project.has_repository()) {
             let tasks = store.tasks(project.id, false)?;
             worktrees.extend(tasks.into_iter().map(|task| KnownWorktree {
                 project: project.name.clone(),
@@ -725,9 +726,9 @@ impl Core {
         }
         drop(store);
         let repositories = projects.into_iter().map(|project| KnownRepository {
+            chats: !project.has_repository(),
             name: project.name,
             path: project.repo_path,
-            chats: project.chats,
         });
         Ok(Folders::new(repositories.collect(), worktrees))
     }
@@ -1090,6 +1091,7 @@ mod tests {
             highlight: None,
             fetched_head: None,
             account: None,
+            group_task: None,
         }
     }
 
@@ -1196,6 +1198,7 @@ mod tests {
                 tracker_issue: None,
                 fetched_head: None,
                 account: None,
+                group_task: None,
             })
             .expect("inserts");
         let options = SessionOptions {
@@ -1377,6 +1380,7 @@ mod tests {
                 tracker_issue: None,
                 fetched_head: None,
                 account: None,
+                group_task: None,
             })
             .expect("inserts");
         let session = store

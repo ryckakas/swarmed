@@ -10,7 +10,7 @@ use swarmed_core::{
 use tokio::sync::broadcast::Receiver;
 
 use crate::session::follow_turn;
-use crate::{aside, created, hook_line, say, setting_up};
+use crate::{aside, hook_line, made_said, say, setting_up};
 
 /// What `swarmed task new` was asked to start the task's first session with.
 pub(crate) struct Prompted {
@@ -66,7 +66,7 @@ pub(crate) async fn start(
     let (started, going) = core
         .task_start(project, name, options, first, Auth::default(), &hook_line)
         .await?;
-    say(&created(&started.task));
+    say(&made_said(core, project, &started.task)?);
     let session = started.session.id;
     say(&format!(
         "session {session}: its prompt waits for the setup"

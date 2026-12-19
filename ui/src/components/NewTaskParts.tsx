@@ -20,6 +20,7 @@ import {
     outsideAll,
     outsideCard,
     outsideCardNote,
+    type PlaceKind,
     PROMPTS_SHOWN,
     promptsShown,
 } from "../newTask";
@@ -489,11 +490,11 @@ function PickUpRow({ item }: { item: PlacedSession }) {
 }
 
 /** The keys that matter here, at the foot of the screen, as the shortcuts table has them. */
-export function NewTaskKeys({ chat }: { chat: boolean }) {
+export function NewTaskKeys({ place }: { place: PlaceKind }) {
     const words = useWords();
     return (
         <div className="new-task-keys">
-            <KeyLine hints={newTaskKeys(words, chat)} />
+            <KeyLine hints={newTaskKeys(words, place)} />
         </div>
     );
 }

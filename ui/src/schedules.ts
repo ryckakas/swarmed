@@ -339,7 +339,7 @@ export function placeFor(projects: Project[], selected: number | null): Place {
     const tasks = openTasks(projects);
     const home = tasks.find(({ task }) => task.sessions.some((one) => one.id === selected));
     const repositories = repositoriesOf(projects);
-    const repository = home && !home.project.chats ? home.project : repositories[0];
+    const repository = home && repositories.includes(home.project) ? home.project : repositories[0];
     const task = home?.task ?? tasks[0]?.task;
     const session = home ? selected : (tasks.flatMap(({ task }) => task.sessions)[0]?.id ?? null);
     const where: Where = home ? "session" : task ? "new_session" : "new_task";

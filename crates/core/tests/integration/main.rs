@@ -36,6 +36,7 @@ mod find;
 mod following;
 mod github_mentions;
 mod go_on;
+mod groups;
 mod guides;
 mod helpers;
 mod inbox;

@@ -82,6 +82,7 @@ mod tests {
                 tracker_issue: None,
                 fetched_head: None,
                 account: None,
+                group_task: None,
             })
             .expect("inserts");
         let options = SessionOptions::default();

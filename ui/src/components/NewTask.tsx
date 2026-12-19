@@ -46,7 +46,7 @@ import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
-import { withChosenPrompt } from "../newTask";
+import { type PlaceKind, placeKind, withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { iconForAgent } from "../providerIcons";
 import { removedWhileSetUp } from "../removal";
@@ -67,7 +67,7 @@ import { ComposerBox, type ComposerHandle } from "./ComposerBox";
 import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { GameLauncher } from "./GameLauncher";
-import { ClockIcon } from "./IconButton";
+import { ClockIcon, GroupIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
 import { ModelPicker } from "./ModelPicker";
@@ -131,12 +131,14 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // A task starts with a message to its agent: a screen or a setting has no session yet.
     const commands = sentOn(useSlashCommands(null));
 
-    // The sidebar's plus on a repository preselects it; otherwise the last choice, or none,
-    // for a chat.
-    const { repository, home, taken } = newTaskPlace(projects, chosen, draftProject);
+    // The sidebar's plus on a repository or a group preselects it; otherwise the last choice,
+    // or none, for a chat. A group takes none of what only a repository has: no branch to start
+    // from, environment, account or issue, and nothing is asked of it for them.
+    const { repository, group, home, taken } = newTaskPlace(projects, chosen, draftProject);
+    const place = placeKind(repository, group);
     const { creating, hookLine } = useCreating(home);
     const noteCreating = useStore((state) => state.noteCreating);
-    const says = newTaskSays(words, repository);
+    const says = newTaskSays(words, repository, group);
     // What was typed for this repository and not sent, apart from every other repository's.
     const draft = useStore((state) => state.newTaskDrafts[home] ?? NO_DRAFT);
     const { text: prompt, files, images } = draft;
@@ -288,7 +290,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         <PlacePicker
                             projects={projects}
                             home={home}
-                            chat={repository === null}
+                            kind={place}
                             onChange={(value) => {
                                 setChosen(value);
                                 setBranch(NEW_BRANCH);
@@ -344,7 +346,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             />
                             <SendLaterButton
                                 later={voiceDropped({ newTask: home }, later)}
-                                chat={repository === null}
+                                kind={place}
                             />
                         </span>
                     </ComposerBox>
@@ -362,7 +364,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                     <FromTerminal />
                     <PickUp projects={projects} />
                 </div>
-                <NewTaskKeys chat={repository === null} />
+                <NewTaskKeys place={place} />
             </div>
         </div>
     );
@@ -454,11 +456,18 @@ function usePromptChoice(prompt: string) {
     return { box, templates, choose };
 }
 
-/** Where the new task goes: a repository, or none for a chat, each with its icon. */
+/** The icon each kind of place is drawn with, as the sidebar draws it. */
+const PLACE_ICONS: Record<PlaceKind, () => ReactNode> = {
+    repository: () => <RepositoryPaths />,
+    group: () => <GroupIcon />,
+    chat: () => <ChatPaths />,
+};
+
+/** Where the new task goes: a repository, a group, or none for a chat, each with its icon. */
 function PlacePicker(props: {
     projects: Project[];
     home: string;
-    chat: boolean;
+    kind: PlaceKind;
     onChange(home: string): void;
 }) {
     const words = useWords();
@@ -467,8 +476,8 @@ function PlacePicker(props: {
             label={words.repository}
             value={props.home}
             onChange={props.onChange}
-            options={repositoryChoices(props.projects, words.noRepository)}
-            icon={props.chat ? <ChatPaths /> : <RepositoryPaths />}
+            options={repositoryChoices(props.projects, words.noRepository, words.terms.group)}
+            icon={PLACE_ICONS[props.kind]()}
             className="place-picker"
         />
     );
@@ -524,14 +533,17 @@ function startBranch(pull: PullLink | null, asked: string | null): string | null
 
 /**
  * The clock that starts the task later, at a time to choose, as ⌘⌥↩ does: off while nothing is
- * typed or a task is being made, and for a chat, which is not scheduled, saying so.
+ * typed or a task is being made, and for a chat or a group's task, which are not scheduled,
+ * saying so.
  */
-function SendLaterButton({ later, chat }: { later: (() => void) | undefined; chat: boolean }) {
+function SendLaterButton({ later, kind }: { later: (() => void) | undefined; kind: PlaceKind }) {
     const words = useWords();
-    const { task, repository } = words.terms;
-    const title = chat
-        ? `Send later…: only a new ${task} of a ${repository} can start later, not a ${words.chat}`
-        : `Send later…: start the ${task} at a time you choose (${writtenHotkey("send-later")})`;
+    const { task, repository, group } = words.terms;
+    const notFor = kind === "group" ? `a ${group}'s` : `a ${words.chat}`;
+    const title =
+        kind === "repository"
+            ? `Send later…: start the ${task} at a time you choose (${writtenHotkey("send-later")})`
+            : `Send later…: only a new ${task} of a ${repository} can start later, not ${notFor}`;
     return (
         <button
             type="button"

@@ -742,7 +742,11 @@ impl Core {
     }
 
     fn configure_environment(&self, from: i64, op: &str, asked: &Asked<'_>) -> Result<String> {
-        let project = self.project_of_session(from)?.name;
+        let project = self.project_of_session(from)?;
+        if project.group {
+            return Err(refused(GROUP_ENVIRONMENTS));
+        }
+        let project = project.name;
         let environments = self.environments(&project)?;
         if op == "list" {
             let lines: Vec<String> = environments
@@ -1050,6 +1054,11 @@ fn action_line(action: &Action) -> String {
     };
     format!("{} ({place}) {does}", action.name)
 }
+
+/// Said to a call about environments from a group's task, whose repositories each have their
+/// own: a group's would be a file nothing reads.
+const GROUP_ENVIRONMENTS: &str = "an environment belongs to one repository, and a group has \
+    none of its own: ask from a session of one of its repositories' tasks";
 
 /// An environment for an agent to read: its commands, and the names of its variables alone.
 /// What an agent has to know to write an environment that works for several tasks at once.

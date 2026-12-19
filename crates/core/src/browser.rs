@@ -1298,10 +1298,11 @@ impl Core {
         Ok(())
     }
 
-    /// The address a new Chrome of the task opens on: its stack's, if that answers.
+    /// The address a new Chrome of the task opens on: its stack's, if that answers. A chat
+    /// and a group's task have no stack of their own.
     fn start_page(&self, task: &Task) -> Option<String> {
         let project = self.store().project_by_id(task.project_id).ok()??;
-        if project.chats {
+        if !project.has_repository() {
             return None;
         }
         let config = self.config_in(&project.name, task.environment.as_deref());

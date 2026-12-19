@@ -197,6 +197,34 @@ swarmed task new shop monads                          # when it turns into work
 swarmed session fork 14 --into shop monads            # the whole conversation, in that task
 ```
 
+A group names two or more repositories already added, each once, in an order, and has no
+repository of its own. `group add <name> <repository>...` adds one; `group list` prints each, a
+line each, its name and then its repositories, tab-separated; `project list` lists it among the
+projects as `a group of api, web`. `task new <group> <task>` makes a task in each repository at
+once, on one branch, their worktrees side by side in the group task's folder, and prints the
+folder, then a line per repository with its branch, slot and worktree. `--branch`, `--from`,
+`--pr`, `--issue` (a GitHub issue's number or a Linear or Jira key alike), `--environment` and
+`--account` with a name other than `main` are refused for a group task, for now, and so is a
+commit to start at, which `task new` takes no flag for. `task setup <group> <task>` sets up
+again each member not set up; `task setup <repository> <task>` on a member sets up that member,
+and once every member is set up, the group task is too, and its waiting prompt goes. `task rm`, `task done` and
+`task undone` on the group task do the same to every member, `task rm` with each member's
+checks: uncommitted or unpushed work in any refuses the whole unless `--force`. On a member task
+alone they are refused, naming its group task. `group rm`, or `project rm` on a group, removes its tasks; the
+repositories and their own tasks stay, and a repository a group names is refused by `project rm`
+until the group is removed. See [Groups of repositories](configuration.md#groups-of-repositories).
+
+```sh
+swarmed group add store api web                       # api and web, added already
+swarmed task new store login                          # a task in each, on one branch
+# created task `login` of group `store` in /Users/you/swarmed/store/login
+#   api: branch `jd/login` (slot 2) at /Users/you/swarmed/store/login/api
+#   web: branch `jd/login` (slot 1) at /Users/you/swarmed/store/login/web
+swarmed session run store login "Show the API's new error in the login form"
+swarmed task rm store login                           # every member's task with it
+swarmed group rm store                                # its tasks go; api and web stay
+```
+
 Work begun in a terminal carries on as a session. `session outside [<project>]` lists the
 conversations started outside Swarmed that no session holds, 25 of Claude Code's to a page, the
 one changed last first: a repository's, or without one every Claude Code conversation on this
@@ -259,7 +287,8 @@ on the role's defaults from the settings, if it has any
 
 | Command | What it does |
 | --- | --- |
-| `project` | add, list, remove, move and pin repositories; mute one (`mute`), so none of its notices interrupts you while the Dock and the inbox still count its sessions, and `unmute` it, each printing the repository's name with `muted` or `notifies`; `project config` prints the path of a project's config file |
+| `project` | add, list, remove, move and pin repositories, groups listed and removed among them; mute one (`mute`), so none of its notices interrupts you while the Dock and the inbox still count its sessions, and `unmute` it, each printing the repository's name with `muted` or `notifies`; `project config` prints the path of a project's config file |
+| `group` | add a group of repositories already added (`add NAME REPOSITORY...`), list the groups with their repositories (`list`) and remove one with its tasks (`rm`, `--force` for tasks with uncommitted or unpushed work); `task new GROUP TASK` makes a task in each of its repositories: [Groups of repositories](configuration.md#groups-of-repositories) |
 | `task` | create, remove, move, pin and highlight tasks, rerun `setup`, run the `start` command, see changes, commit, push, open a pull request, follow it (`task pull --follow`), print what to send the agent about its failures and conflicts (`task pull --message`), resume sending its news to the agent by itself (`task pull --resume`), ask for a review (`task review`) and merge it (`task merge`) |
 | `issue` | list a repository's issues with filters, or print one with its comments, from GitHub through your own `gh`, or from a Linear team or Jira project; say or set where they come from (`source`); sign Swarmed in to Linear or Jira and out again (`sign-in`, `sign-out`), and list those sign-ins (`sign-ins`): [Issues](configuration.md#issues) |
 | `pr` | list a repository's pull requests and issues as `#` offers them, or the open pull requests to review; print one whole, send a review, reply to a thread and mark a file viewed, through your own `gh` |

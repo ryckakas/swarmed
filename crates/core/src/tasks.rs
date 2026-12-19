@@ -14,6 +14,7 @@ use crate::chats::CHATS;
 use crate::config::ProjectConfig;
 use crate::environments::EnvironmentChoice;
 use crate::error::{Error, Result};
+use crate::groups::GroupSetup;
 use crate::hooks::OutputSink;
 use crate::issues::TrackerIssue;
 use crate::paths::Paths;
@@ -72,6 +73,101 @@ pub(crate) struct Made {
     pub(crate) config: ProjectConfig,
     pub(crate) environment: Option<String>,
     pub(crate) task: Task,
+}
+
+/// What a new task in a repository is made from, read and fetched before its name is
+/// claimed: the first of the three steps of making one ([`Core::task_prepared`]), then the
+/// claim of its name, then its worktree and its row.
+pub(crate) struct Prepared {
+    pub(crate) project: Project,
+    environment: Option<String>,
+    account: Option<String>,
+    config: ProjectConfig,
+    tracker_issue: Option<TrackerIssue>,
+    pull: Option<PullHead>,
+    /// The ref its branch starts from, and its changes and pull request are read against.
+    base: String,
+    /// What `{{prefix}}` stands for in its branch pattern.
+    prefix: String,
+}
+
+impl Prepared {
+    /// How its name becomes its branch's.
+    pub(crate) fn pattern(&self) -> BranchPattern<'_> {
+        BranchPattern {
+            project: &self.project,
+            pattern: &self.config.branch_pattern,
+            prefix: self.prefix.clone(),
+        }
+    }
+
+    /// Its row, for the task called `name` whose worktree is at `worktree` on `checkout`.
+    pub(crate) fn row<'a>(
+        &'a self,
+        name: &'a str,
+        worktree: &'a Path,
+        checkout: &'a Checkout,
+        options: &NewTaskOptions<'_>,
+    ) -> NewTask<'a> {
+        NewTask {
+            project_id: self.project.id,
+            name,
+            branch: &checkout.branch,
+            base_ref: &self.base,
+            worktree_path: worktree,
+            slot: 0,
+            environment: self.environment.as_deref(),
+            branch_made: checkout.made,
+            issue: options.issue,
+            tracker_issue: self.tracker_issue.as_ref(),
+            fetched_head: checkout.fetched.as_deref(),
+            account: self.account.as_deref(),
+            group_task: None,
+        }
+    }
+
+    /// The task written down as `task`, with what setting it up needs.
+    pub(crate) fn made(self, task: Task) -> Made {
+        Made {
+            project: self.project,
+            config: self.config,
+            environment: self.environment,
+            task,
+        }
+    }
+}
+
+/// A task written down whose setup has begun, to be set up: a repository's, or a group's
+/// with its members (`groups.rs`).
+pub(crate) enum Begun {
+    /// A task of a repository, with its place among the running setups.
+    Task(Box<Made>, SetupRun),
+    /// A group's task and its members, each with its place.
+    Group(Box<GroupSetup>),
+}
+
+impl Begun {
+    /// The task begun: for a group, the group's own.
+    pub(crate) fn task(&self) -> &Task {
+        match self {
+            Self::Task(made, _) => &made.task,
+            Self::Group(group) => group.task(),
+        }
+    }
+
+    /// Sets it up, as [`Core::set_up_made`] does, or side by side for a group: with `send`,
+    /// what its sessions wait to send goes once it is set up.
+    pub(crate) async fn set_up(
+        self,
+        core: &Core,
+        send: Option<Auth>,
+        sink: OutputSink<'_>,
+    ) -> Result<Task> {
+        match self {
+            Self::Task(made, run) => core.set_up_made(*made, &run, send, sink).await,
+            Self::Group(group) => core.group_set_up(*group, send, sink).await,
+        }
+    }
 }
 
 /// What a new task in a project can start from.
@@ -150,7 +246,8 @@ impl Core {
     /// returned, so the worktree can be inspected and `setup` retried with [`Core::task_setup`].
     ///
     /// In [`CHATS`] it makes a chat instead: a folder of its own, with no repository, branch
-    /// or setup.
+    /// or setup. In a group it makes the group's task, a folder holding a task of each member
+    /// side by side, and sets those up side by side (`groups.rs`).
     pub async fn task_new(
         &self,
         project: &str,
@@ -162,11 +259,28 @@ impl Core {
         if project == CHATS {
             return self.chat_new(name, &options).await;
         }
-        let made = self.task_made(project, name, &options, sink).await?;
-        // From here on a removal stops the setup on purpose, rather than finding its hook among
-        // what runs in the worktree and killing it.
+        let begun = self.task_begun(project, name, &options, sink).await?;
+        begun.set_up(self, None, sink).await
+    }
+
+    /// Makes a task in a repository, or a group's task with its members, writes it down and
+    /// begins its setup: from here on a removal stops the setup on purpose, rather than
+    /// finding its hook among what runs in the worktree and killing it. Setting it up is left
+    /// to the caller.
+    pub(crate) async fn task_begun(
+        &self,
+        project: &str,
+        name: &str,
+        options: &NewTaskOptions<'_>,
+        sink: OutputSink<'_>,
+    ) -> Result<Begun> {
+        if self.project(project)?.group {
+            let group = self.group_task_begun(project, name, options, sink).await?;
+            return Ok(Begun::Group(Box::new(group)));
+        }
+        let made = self.task_made(project, name, options, sink).await?;
         let run = self.setup_begin(&made.task)?;
-        self.set_up_made(made, &run, None, sink).await
+        Ok(Begun::Task(Box::new(made), run))
     }
 
     /// Makes a task in a repository and writes it down: fetches, makes its branch and its
@@ -178,7 +292,41 @@ impl Core {
         options: &NewTaskOptions<'_>,
         sink: OutputSink<'_>,
     ) -> Result<Made> {
-        let project = self.project(project)?;
+        let prepared = self
+            .task_prepared(self.project(project)?, options, sink)
+            .await?;
+        // After the fetch, so that a branch just pushed from elsewhere counts too.
+        // Claimed until the task is written down, which then takes the name.
+        let claim = self
+            .name_for_task(&prepared.project, name, &prepared.pattern(), options)
+            .await?;
+        let name = &claim.name;
+        let worktree = self.paths.worktree(&prepared.project.name, name);
+        let checkout = self
+            .worktree_added(&prepared, name, &worktree, options, sink)
+            .await?;
+        let task = match self.insert_in_free_slot(prepared.row(name, &worktree, &checkout, options))
+        {
+            Ok(task) => task,
+            Err(e) => {
+                // Do not leave a worktree behind that Swarmed has no record of.
+                discard_added(&prepared.project, &worktree, &checkout).await;
+                return Err(e);
+            }
+        };
+        drop(claim);
+        Ok(prepared.made(task))
+    }
+
+    /// The first step of making a task in repository `project`: what it is asked for is
+    /// checked, its environment, account and configuration read, the repository fetched, and
+    /// the base its branch starts from worked out.
+    pub(crate) async fn task_prepared(
+        &self,
+        project: Project,
+        options: &NewTaskOptions<'_>,
+        sink: OutputSink<'_>,
+    ) -> Result<Prepared> {
         let environment = self.environment_chosen(&project.name, &options.environment)?;
         let account = self.account_for_task(&project, &options.account)?;
         let config = self.config_in(&project.name, environment.as_deref())?;
@@ -197,69 +345,51 @@ impl Core {
         git::ensure_first_commit(repo).await?;
         let pull = self.pull_to_check_out(&project, options.pull).await?;
         let base = task_base(repo, &config, options, pull.as_ref()).await?;
-        let pattern = BranchPattern {
-            project: &project,
-            pattern: &config.branch_pattern,
-            prefix: prefix::resolved(&self.settings()?.branch_prefix),
-        };
-        // After the fetch, so that a branch just pushed from elsewhere counts too.
-        // Claimed until the task is written down, which then takes the name.
-        let claim = self
-            .name_for_task(&project, name, &pattern, options)
-            .await?;
-        let name = &claim.name;
-        let worktree = self.paths.worktree(&project.name, name);
+        let prefix = prefix::resolved(&self.settings()?.branch_prefix);
+        Ok(Prepared {
+            project,
+            environment,
+            account,
+            config,
+            tracker_issue,
+            pull,
+            base,
+            prefix,
+        })
+    }
+
+    /// Makes the worktree of a new task called `name` at `worktree`, on the branch its options
+    /// ask for, with the folder it goes in. One that cannot be made is discarded with a branch
+    /// fetched for it, and the worktree a failing hook left: the task was never written down.
+    pub(crate) async fn worktree_added(
+        &self,
+        prepared: &Prepared,
+        name: &str,
+        worktree: &Path,
+        options: &NewTaskOptions<'_>,
+        sink: OutputSink<'_>,
+    ) -> Result<Checkout> {
         if let Some(parent) = worktree.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
+        let repo = prepared.project.repo()?;
+        let pattern = prepared.pattern();
         let wanted = Wanted {
             options,
-            pull: pull.as_ref(),
+            pull: prepared.pull.as_ref(),
             pattern: &pattern,
             name,
         };
         let checkout = checkout_for(repo, wanted, sink).await?;
         let branch = checkout.branch.as_str();
         sink(&format!("making the worktree, on {branch}"));
-        let start = options.at.unwrap_or(&base);
-        if let Err(error) = add_worktree(repo, &worktree, &checkout, start).await {
-            // A branch fetched for the task goes with it, and the worktree a failing hook
-            // left: the task was never written down.
+        let start = options.at.unwrap_or(&prepared.base);
+        if let Err(error) = add_worktree(repo, worktree, &checkout, start).await {
             let fetched = checkout.fetched.is_some().then_some(branch);
-            discard_worktree(&project, &worktree, fetched).await;
+            discard_worktree(&prepared.project, worktree, fetched).await;
             return Err(error);
         }
-
-        let new = NewTask {
-            project_id: project.id,
-            name,
-            branch,
-            base_ref: &base,
-            worktree_path: &worktree,
-            slot: 0,
-            environment: environment.as_deref(),
-            branch_made: checkout.made,
-            issue: options.issue,
-            tracker_issue: tracker_issue.as_ref(),
-            fetched_head: checkout.fetched.as_deref(),
-            account: account.as_deref(),
-        };
-        let task = match self.insert_in_free_slot(new) {
-            Ok(task) => task,
-            Err(e) => {
-                // Do not leave a worktree behind that Swarmed has no record of.
-                let created = checkout.made.then_some(branch);
-                discard_worktree(&project, &worktree, created).await;
-                return Err(e);
-            }
-        };
-        drop(claim);
-        Ok(Made {
-            project,
-            config,
-            environment,
-            task,
-        })
+        Ok(checkout)
     }
 
     /// Sets up a task just written down: puts the snapshot of its environment in place, then
@@ -318,6 +448,11 @@ impl Core {
     /// With `send`, the messages the task's sessions wait to send until it is set up go once
     /// it finishes well, their agents started with `send`: the message a task was started with
     /// ([`Core::task_start`]), and what was queued meanwhile. Without, they stay waiting.
+    ///
+    /// For a group's task, every member not set up well is set up again, side by side, and
+    /// the group's task is set up once all of them are (`groups.rs`). For a member, its
+    /// group's task follows its members once it ends, and with `send` its waiting messages go
+    /// if every member is set up well then.
     pub async fn task_setup(
         &self,
         project: &str,
@@ -325,23 +460,49 @@ impl Core {
         send: Option<Auth>,
         sink: OutputSink<'_>,
     ) -> Result<Task> {
-        let (project, task) = self.repo_task(project, name)?;
+        let (project, task) = self.set_up_task(project, name)?;
+        if project.group {
+            return self.group_setup_again(task, send, sink).await;
+        }
         let config = self.config_in(&project.name, task.environment.as_deref())?;
         // A task set up well before has been lived in since: its stack's logs and caches lie
         // beside what setup made, so it is not what new tasks should start from.
         let fresh = task.setup != SetupStatus::Ok;
-        if self.setup_runs_elsewhere(&task) {
-            return Err(Error::SetupRunning(task.name));
+        let run = self.setup_again_begun(&task)?;
+        let group_task = task.group_task;
+        let result = self
+            .run_setup(&project, &config, task, (fresh, &run), send.clone(), sink)
+            .await;
+        // A member set up alone: its group's task follows its members, however it ended.
+        let followed = group_task.map(|id| self.group_follows_members(id, send.as_ref(), sink));
+        if let Some(Err(error)) = followed {
+            sink(&format!("the group's task could not be told: {error}"));
         }
-        // What a restart took out of the queues, so that the setup holds it and sends it. Read
-        // first: the store is let go before the loop, which reads it again.
+        result
+    }
+
+    /// The active task called `name` with its project, if it is one that is set up: a
+    /// repository's or a group's. A chat has no setup ([`Error::NoRepository`]).
+    pub(crate) fn set_up_task(&self, project: &str, name: &str) -> Result<(Project, Task)> {
+        let (project, task) = self.task(project, name)?;
+        if !project.group {
+            project.repo()?;
+        }
+        Ok((project, task))
+    }
+
+    /// Begins setting `task` up again: refused while another Swarmed sets it up. What a
+    /// restart took out of its sessions' queues is held again, for the setup to send.
+    pub(crate) fn setup_again_begun(&self, task: &Task) -> Result<SetupRun> {
+        if self.setup_runs_elsewhere(task) {
+            return Err(Error::SetupRunning(task.name.clone()));
+        }
+        // Read first: the store is let go before the loop, which reads it again.
         let sessions = self.store().sessions(task.id)?;
         for session in sessions {
             self.queue_kept_again(session.id)?;
         }
-        let run = self.setup_begin(&task)?;
-        self.run_setup(&project, &config, task, (fresh, &run), send, sink)
-            .await
+        self.setup_begin(task)
     }
 
     /// Runs the task's `setup` and what follows it, then says how it ended: in its log, to
@@ -349,7 +510,7 @@ impl Core {
     /// one a snapshot can be kept of; `run` is the task's place among the running setups,
     /// through which a removal, the user or quitting stops it. With `send`, the messages its
     /// sessions wait to send go once it finishes well.
-    async fn run_setup(
+    pub(crate) async fn run_setup(
         &self,
         project: &Project,
         config: &ProjectConfig,
@@ -453,7 +614,7 @@ impl Core {
 
     /// What a setup stopped while it ran comes to. Stopped by asking, the task is not set up,
     /// and setup can be run again; a removal takes the task, and leaves it as it was.
-    fn setup_stopped(&self, task: Task, why: SetupStop) -> Result<Task> {
+    pub(crate) fn setup_stopped(&self, task: Task, why: SetupStop) -> Result<Task> {
         if why != SetupStop::Removed {
             self.store()
                 .task_set_setup_said(task.id, SetupStatus::Failed, Some(why.reason()))?;
@@ -468,7 +629,7 @@ impl Core {
     /// agents with `auth`. A message that cannot be sent is said, and stays waiting. One whose
     /// agent is in a turn is left to that turn's end, as any queue is: never sent into a busy
     /// agent.
-    fn send_waiting(&self, task: &Task, auth: &Auth, sink: OutputSink<'_>) {
+    pub(crate) fn send_waiting(&self, task: &Task, auth: &Auth, sink: OutputSink<'_>) {
         // Every session of the task, not only those held when the setup began: one made
         // meanwhile was queued into as well, and no turn of its own would send it.
         let held = self.store().session_ids(task.id);
@@ -510,7 +671,9 @@ impl Core {
     /// `teardown` that fails or hangs and a process that will not end are passed over, and
     /// returned to be said.
     ///
-    /// A chat goes with its folder, which without `force` must be empty.
+    /// A chat goes with its folder, which without `force` must be empty. A group's task goes
+    /// with every member, each as a task goes, all of them checked before any is touched
+    /// (`groups.rs`); a member task does not go on its own ([`Error::GroupMember`]).
     pub async fn task_remove(
         &self,
         project: &str,
@@ -519,25 +682,42 @@ impl Core {
         sink: OutputSink<'_>,
     ) -> Result<Vec<String>> {
         let (project, task) = self.task(project, name)?;
+        self.not_a_member(&task)?;
+        if project.group {
+            return self.group_task_remove(&project, &task, options, sink).await;
+        }
         self.task_unpinned(&project, &task)?;
         if project.chats {
             return self.chat_remove(&project, &task, options.force, sink).await;
         }
-        let repo = project.repo()?;
+        project.repo()?;
         self.none_run_elsewhere(&self.store().session_ids(task.id)?)?;
         // Nothing may still be running in a directory that is about to go: the agents are
         // waited for, and killed if they do not go by themselves.
         self.sessions_ended(task.id).await?;
-        let exists = task.worktree_path.exists();
-        let known = exists && git::worktree_known(&task.worktree_path).await;
-        if exists && !options.force {
-            ensure_removable(&task, known).await?;
-        }
-        let (config, mut notes) = self.config_for_removal(&project, &task);
-        notes.extend(self.stop_for_removal(&project, &config, &task, sink).await);
-        if exists {
+        let found = removal_checked(&task, options.force).await?;
+        self.task_taken(&project, &task, found, options.delete_branch, sink)
+            .await
+    }
+
+    /// The rest of [`Core::task_remove`] once task `task` of repository `project` may go, its
+    /// sessions ended and its worktree `found` as it is: what runs for it stopped, `teardown`
+    /// run, its worktree taken away, its record archived and everything kept of it forgotten,
+    /// then its branch deleted if `delete_branch` says to. Returns what was passed over.
+    pub(crate) async fn task_taken(
+        &self,
+        project: &Project,
+        task: &Task,
+        found: WorktreeFound,
+        delete_branch: bool,
+        sink: OutputSink<'_>,
+    ) -> Result<Vec<String>> {
+        let repo = project.repo()?;
+        let (config, mut notes) = self.config_for_removal(project, task);
+        notes.extend(self.stop_for_removal(project, &config, task, sink).await);
+        if found.exists {
             notes.extend(
-                self.remove_worktree(&project, &config, &task, known, sink)
+                self.remove_worktree(project, &config, task, found.known, sink)
                     .await?,
             );
         } else {
@@ -556,8 +736,8 @@ impl Core {
             notes.push(format!("its checkpoints could not be deleted: {error}"));
         }
         self.sessions_forgotten(task.id)?;
-        if options.delete_branch {
-            notes.extend(self.delete_branch_of(&project, repo, &task).await);
+        if delete_branch {
+            notes.extend(self.delete_branch_of(project, repo, task).await);
         }
         Ok(notes)
     }
@@ -639,44 +819,108 @@ impl Core {
         pattern: &BranchPattern<'_>,
         options: &NewTaskOptions<'_>,
     ) -> Result<NameClaim<'_>> {
-        let tasks = self.store().tasks(project.id, options.free_name)?;
+        let tasks = self.task_names(project, options.free_name)?;
         // A chat has no branch to keep free.
         let branches = match project.repo() {
             Ok(repo) => git::branch_names(repo).await?,
             Err(_) => HashSet::new(),
         };
-        // From here to the claim under one lock, with nothing awaited: tasks created at once
-        // each see the names the others chose.
-        let mut claimed = lock(&self.names_claimed);
-        let creating = claimed.iter().filter(|(id, _)| *id == project.id);
         let taken = TakenNames {
             project,
-            tasks: tasks
-                .into_iter()
-                .map(|task| task.name)
-                .chain(creating.map(|(_, name)| name.clone()))
-                .collect(),
+            tasks,
             branches,
             pattern,
             existing_branch: options.existing_branch.is_some()
                 || options.pull.is_some()
                 || project.chats,
-            paths: &self.paths,
+            folders: Some(&self.paths),
         };
-        let chosen = if options.free_name {
+        self.name_claimed(name, options.free_name, vec![taken])
+    }
+
+    /// The name a group's task and its members get, as [`Core::name_for_task`] gives a
+    /// task's, free in all of them at once: in the group `group`, among its tasks and as a
+    /// folder, and in each member `members` prepared, among its tasks and as a branch by its
+    /// own pattern. A name taken in one of them is refused for that one's reason, or with
+    /// `free_name` passed over in all. Claimed in every one of them until the claim is dropped.
+    pub(crate) async fn name_for_group_task(
+        &self,
+        group: &Project,
+        members: &[Prepared],
+        name: &str,
+        free_name: bool,
+    ) -> Result<NameClaim<'_>> {
+        let none = BranchPattern {
+            project: group,
+            pattern: "",
+            prefix: String::new(),
+        };
+        let patterns: Vec<BranchPattern<'_>> = members.iter().map(Prepared::pattern).collect();
+        // The group's task has no branch, and its members' worktrees are in its folder.
+        let mut taken = vec![TakenNames {
+            project: group,
+            tasks: self.task_names(group, free_name)?,
+            branches: HashSet::new(),
+            pattern: &none,
+            existing_branch: true,
+            folders: Some(&self.paths),
+        }];
+        for (member, pattern) in members.iter().zip(&patterns) {
+            let repo = member.project.repo()?;
+            taken.push(TakenNames {
+                project: &member.project,
+                tasks: self.task_names(&member.project, free_name)?,
+                branches: git::branch_names(repo).await?,
+                pattern,
+                existing_branch: false,
+                folders: None,
+            });
+        }
+        self.name_claimed(name, free_name, taken)
+    }
+
+    /// The names of `project`'s tasks; with `removed` those of removed ones too, since a
+    /// removed task's branch can still be there.
+    fn task_names(&self, project: &Project, removed: bool) -> Result<Vec<String>> {
+        let tasks = self.store().tasks(project.id, removed)?;
+        Ok(tasks.into_iter().map(|task| task.name).collect())
+    }
+
+    /// Claims `name`, or with `free_name` the first of it, `name-2` and so on, that is free in
+    /// every project of `taken`, in all of them at once. From reading the names claimed to
+    /// claiming under one lock, with nothing awaited: tasks created at once each see the names
+    /// the others chose. Refused for the first reason one of them gives, or, with `free_name`,
+    /// if none up to `name-99` is free, as the first project's.
+    fn name_claimed(
+        &self,
+        name: &str,
+        free_name: bool,
+        mut taken: Vec<TakenNames<'_>>,
+    ) -> Result<NameClaim<'_>> {
+        let mut claimed = lock(&self.names_claimed);
+        for side in &mut taken {
+            let creating = claimed.iter().filter(|(id, _)| *id == side.project.id);
+            side.tasks.extend(creating.map(|(_, name)| name.clone()));
+        }
+        let chosen = if free_name {
             first_free(name, &taken)?.ok_or_else(|| Error::NoFreeTaskName {
-                project: project.name.clone(),
+                project: taken
+                    .first()
+                    .map_or_default(|side| side.project.name.clone()),
                 task: name.to_string(),
             })?
-        } else if let Some(reason) = taken.reason(name)? {
+        } else if let Some(reason) = reason_in(name, &taken)? {
             return Err(reason);
         } else {
             name.to_string()
         };
-        claimed.insert((project.id, chosen.clone()));
+        let projects: Vec<i64> = taken.iter().map(|side| side.project.id).collect();
+        for project in &projects {
+            claimed.insert((*project, chosen.clone()));
+        }
         Ok(NameClaim {
             claimed: &self.names_claimed,
-            project: project.id,
+            projects,
             name: chosen,
         })
     }
@@ -716,6 +960,9 @@ impl Core {
     /// ([`Error::TaskPinned`], [`Error::SessionPinned`]), or while another Swarmed runs the agent
     /// of a session of one of its tasks ([`Error::RunsElsewhere`]).
     /// Returns what its tasks' removals passed over, as [`Core::task_remove`] does.
+    ///
+    /// A group is removed as [`Core::group_remove`] removes it. A repository a group names is
+    /// refused while the group is there ([`Error::InGroup`]): remove the group first.
     pub async fn project_remove(
         &self,
         name: &str,
@@ -723,36 +970,66 @@ impl Core {
         sink: OutputSink<'_>,
     ) -> Result<Vec<String>> {
         let project = self.project(name)?;
+        if project.group {
+            return self.group_remove(name, force, sink).await;
+        }
+        self.in_no_group(&project)?;
+        let notes = self.tasks_removed(&project, force, sink).await?;
+        self.project_forgotten(&project)?;
+        Ok(notes)
+    }
+
+    /// Forgets `project`, a repository or a group, once its tasks are removed: its secrets,
+    /// its row with its schedules and watches, and what the data directory keeps under its
+    /// name (notes, guides, snapshots, environments, actions), so that one added later under
+    /// that name inherits nothing. For [`Core::project_remove`] and [`Core::group_remove`].
+    pub(crate) fn project_forgotten(&self, project: &Project) -> Result<()> {
+        // Out of the keychain while the names are still listed; the names go with the row.
+        self.forget_project_secrets(project)?;
+        self.store().project_delete(project.id)?;
+        // Its schedules and watches went with it, by their keys.
+        self.schedules_changed();
+        self.watches_changed();
+        let name = &project.name;
+        self.forget_notes(name)?;
+        self.forget_guides(name)?;
+        self.forget_snapshots(name)?;
+        forget_file(&self.paths.project_environments(name))?;
+        forget_file(&self.paths.project_actions(name))
+    }
+
+    /// Removes every current task of `project` as [`Core::task_remove`] removes it, keeping
+    /// its branch, for [`Core::project_remove`] and [`Core::group_remove`]. Each is asked first
+    /// whether it can go, so that none is removed when one of them cannot be; without `force`
+    /// the first that holds unsaved work stops the rest. Returns what the removals passed over,
+    /// each said with its task's name.
+    pub(crate) async fn tasks_removed(
+        &self,
+        project: &Project,
+        force: bool,
+        sink: OutputSink<'_>,
+    ) -> Result<Vec<String>> {
         let options = RemoveOptions {
             force,
             delete_branch: false,
         };
         let tasks = self.store().tasks(project.id, false)?;
-        // Asked of every task first, so that none is removed when one of them cannot be.
         for task in &tasks {
-            self.task_unpinned(&project, task)?;
-            self.none_run_elsewhere(&self.store().session_ids(task.id)?)?;
+            // A group's task is asked for its members too.
+            self.task_unpinned(project, task)?;
+            self.none_run_elsewhere(&self.kin_session_ids(task.id)?)?;
         }
         let mut notes = vec![];
         for task in tasks {
-            let passed_over = self.task_remove(name, &task.name, options, sink).await?;
+            let passed_over = self
+                .task_remove(&project.name, &task.name, options, sink)
+                .await?;
             notes.extend(
                 passed_over
                     .into_iter()
                     .map(|note| format!("{}: {note}", task.name)),
             );
         }
-        // Out of the keychain while the names are still listed; the names go with the row.
-        self.forget_project_secrets(&project)?;
-        self.store().project_delete(project.id)?;
-        // Its schedules and watches went with it, by their keys.
-        self.schedules_changed();
-        self.watches_changed();
-        self.forget_notes(name)?;
-        self.forget_guides(name)?;
-        self.forget_snapshots(name)?;
-        forget_file(&self.paths.project_environments(name))?;
-        forget_file(&self.paths.project_actions(name))?;
         Ok(notes)
     }
 
@@ -782,11 +1059,17 @@ impl Core {
     /// Takes a worktree away. It is moved aside, which is instant, and deleted out of the way
     /// after: dependencies and build output can hold hundreds of thousands of files, and
     /// deleting them made a removal wait the better part of a minute. One that cannot be moved
-    /// is deleted where it is.
+    /// is deleted where it is. A member's is moved beside its group's tasks, never into its
+    /// group task's folder, which goes next ([`move_member_aside`]).
     async fn take_away_worktree(&self, project: &Project, task: &Task, known: bool) -> Result<()> {
         let repo = project.repo()?;
         let path = &task.worktree_path;
-        if let Some(aside) = move_aside(path, task.id) {
+        let moved = if task.group_task.is_some() {
+            move_member_aside(task)
+        } else {
+            move_aside(path, task.id)
+        };
+        if let Some(aside) = moved {
             // git still has the worktree where it was, which is not there any more.
             git::worktree_prune(repo).await.ok();
             delete_later(&aside);
@@ -945,23 +1228,83 @@ impl Core {
         }
     }
 
-    /// The variables a task's hooks and environment values can use.
+    /// The variables a task's hooks and environment values can use. A member of a group's
+    /// task also has every member's ports, its own among them, as
+    /// `member.<repository>.port.<name>` (`groups.rs`).
     fn task_vars(&self, project: &Project, config: &ProjectConfig, task: &Task) -> Result<Vars> {
         let mut vars = branch_vars(project, &task.name);
         vars.set("branch", task.branch.as_str());
         vars.set("slot", task.slot.to_string());
         vars.set("worktree", task.worktree_path.to_string_lossy());
         vars.set("repo", project.repo_path.to_string_lossy());
-        for (name, base) in &config.ports {
-            let port = config
-                .port_for(*base, task.slot)
-                .ok_or_else(|| Error::Config {
-                    path: self.paths.project_config(&project.name),
-                    message: format!("port `{name}` overflows for slot {}", task.slot),
-                })?;
+        for (name, port) in self.ports_of(project, config, task)? {
             vars.set(format!("port.{name}"), port.to_string());
         }
+        if let Some(group_task) = task.group_task {
+            self.members_ports(&mut vars, (config, task), group_task)?;
+        }
         Ok(vars)
+    }
+
+    /// Task `task`'s ports by name, from `config` and its slot.
+    fn ports_of(
+        &self,
+        project: &Project,
+        config: &ProjectConfig,
+        task: &Task,
+    ) -> Result<Vec<(String, u16)>> {
+        let port = |(name, base): (&String, &u16)| {
+            let port = config.port_for(*base, task.slot);
+            let port = port.ok_or_else(|| Error::Config {
+                path: self.paths.project_config(&project.name),
+                message: format!("port `{name}` overflows for slot {}", task.slot),
+            })?;
+            Ok((name.clone(), port))
+        };
+        config.ports.iter().map(port).collect()
+    }
+
+    /// Sets `member.<repository>.port.<name>` in `vars` for every member of group task
+    /// `group_task`, removed ones too, so that a teardown still has them: each from its own
+    /// configuration, in its environment, and its own slot. `own` is the member whose
+    /// variables these are, with the configuration it is set up with. A sibling whose
+    /// configuration or ports cannot be read is passed over, so that only a template naming
+    /// one of its ports fails ([`Error::UnknownVariable`]), never `own`'s hooks and stack.
+    fn members_ports(
+        &self,
+        vars: &mut Vars,
+        own: (&ProjectConfig, &Task),
+        group_task: i64,
+    ) -> Result<()> {
+        let members = self.store().tasks_of_group(group_task)?;
+        let ports = members.iter().map(|member| self.member_ports(member, own));
+        for (name, port) in ports.collect::<Result<Vec<_>>>()?.into_iter().flatten() {
+            vars.set(name, port.to_string());
+        }
+        Ok(())
+    }
+
+    /// Member task `member`'s ports, each as `member.<repository>.port.<name>`: from its own
+    /// configuration in its environment, or for `own`'s member from the configuration given
+    /// with it. None for a member whose repository is not there, nor for another member whose
+    /// configuration or ports cannot be read.
+    fn member_ports(
+        &self,
+        member: &Task,
+        (config, own): (&ProjectConfig, &Task),
+    ) -> Result<Vec<(String, u16)>> {
+        let Some(project) = self.store().project_by_id(member.project_id)? else {
+            return Ok(vec![]);
+        };
+        let ports = if member.id == own.id {
+            self.ports_of(&project, config, member)?
+        } else {
+            let read = self.config_in(&project.name, member.environment.as_deref());
+            let ports = read.and_then(|config| self.ports_of(&project, &config, member));
+            ports.unwrap_or_default()
+        };
+        let named = |(name, port)| (format!("member.{}.port.{name}", project.name), port);
+        Ok(ports.into_iter().map(named).collect())
     }
 
     /// The variables a task's agents are started with: what the task's environment sets, the
@@ -973,8 +1316,8 @@ impl Core {
             return Ok(vec![]);
         };
         // A chat has no repository, branch or environment to tell of, and is no worktree a
-        // skill could take it for.
-        if project.chats {
+        // skill could take it for; nor is a group's task, whose members have theirs.
+        if !project.has_repository() {
             return Ok(vec![]);
         }
         let config = self.config_in(&project.name, task.environment.as_deref())?;
@@ -1077,35 +1420,42 @@ impl BranchPattern<'_> {
     }
 }
 
-/// A new task's name, kept from other tasks being created until this is dropped.
+/// A new task's name, kept from other tasks being created until this is dropped: in its
+/// project, or in a group and each of its members at once.
 pub(crate) struct NameClaim<'a> {
     claimed: &'a Mutex<HashSet<(i64, String)>>,
-    project: i64,
+    projects: Vec<i64>,
     pub(crate) name: String,
 }
 
 impl Drop for NameClaim<'_> {
     fn drop(&mut self) {
-        let key = (self.project, std::mem::take(&mut self.name));
-        lock(self.claimed).remove(&key);
+        let name = std::mem::take(&mut self.name);
+        let mut claimed = lock(self.claimed);
+        for project in &self.projects {
+            claimed.remove(&(*project, name.clone()));
+        }
     }
 }
 
-/// What a new task's name must not be: a task's, the name of a folder that is there, or
-/// that of a branch, here or on a remote.
+/// What a new task's name must not be in one project: a task's, the name of a folder that is
+/// there, or that of a branch, here or on a remote.
 struct TakenNames<'a> {
     project: &'a Project,
     /// The project's tasks' names; with `free_name` those of removed tasks too, since a
-    /// removed task's branch can still be there.
+    /// removed task's branch can still be there. Those being created join them under the lock.
     tasks: Vec<String>,
     /// Every branch here and on a remote, by its short name.
     branches: HashSet<String>,
     /// What a task's name becomes as a branch.
     pattern: &'a BranchPattern<'a>,
     /// Whether the task checks out a branch that exists, rather than making one, or is a chat
-    /// and has none: either way no branch is made, and there is none to keep free.
+    /// or a group's task and has none: either way no branch is made, and there is none to keep
+    /// free.
     existing_branch: bool,
-    paths: &'a Paths,
+    /// Where its tasks' folders are, to keep free; `None` for a group's member, whose worktree
+    /// goes into its group task's folder, which the group keeps free.
+    folders: Option<&'a Paths>,
 }
 
 impl TakenNames<'_> {
@@ -1117,8 +1467,10 @@ impl TakenNames<'_> {
                 task: name.to_string(),
             }));
         }
-        let worktree = self.paths.worktree(&self.project.name, name);
-        if worktree.exists() {
+        let worktree = self
+            .folders
+            .map(|paths| paths.worktree(&self.project.name, name));
+        if let Some(worktree) = worktree.filter(|worktree| worktree.exists()) {
             return Ok(Some(Error::TaskFolderExists(worktree)));
         }
         // A branch the task is to check out is expected to exist.
@@ -1133,13 +1485,24 @@ impl TakenNames<'_> {
     }
 }
 
-/// The first of `name`, `name-2`, `name-3` and so on up to `name-99` that is not taken.
-fn first_free(name: &str, taken: &TakenNames<'_>) -> Result<Option<String>> {
+/// Why `name` cannot be a new task's in one of `taken`, the first that says so, if it cannot.
+fn reason_in(name: &str, taken: &[TakenNames<'_>]) -> Result<Option<Error>> {
+    for side in taken {
+        if let Some(reason) = side.reason(name)? {
+            return Ok(Some(reason));
+        }
+    }
+    Ok(None)
+}
+
+/// The first of `name`, `name-2`, `name-3` and so on up to `name-99` that none of `taken`
+/// has taken.
+fn first_free(name: &str, taken: &[TakenNames<'_>]) -> Result<Option<String>> {
     let candidates =
         std::iter::once(name.to_string()).chain((2..100).map(|number| format!("{name}-{number}")));
     for candidate in candidates {
         paths::validate_name(&candidate)?;
-        if taken.reason(&candidate)?.is_none() {
+        if reason_in(&candidate, taken)?.is_none() {
             return Ok(Some(candidate));
         }
     }
@@ -1228,7 +1591,7 @@ enum Way {
 }
 
 /// The branch a new task's worktree goes on.
-struct Checkout {
+pub(crate) struct Checkout {
     branch: String,
     way: Way,
     /// Whether the task made it, so that removing the task may delete it.
@@ -1355,6 +1718,13 @@ async fn delete_safe_branch(repo: &Path, task: &Task) -> Result<Option<String>> 
     }
 }
 
+/// Best-effort removal of a worktree just added at `worktree` on `checkout`, with its branch if
+/// it was made for it, for a task that is not written down after all.
+pub(crate) async fn discard_added(project: &Project, worktree: &Path, checkout: &Checkout) {
+    let created = checkout.made.then_some(checkout.branch.as_str());
+    discard_worktree(project, worktree, created).await;
+}
+
 /// Best-effort removal of a worktree, and the branch created for it, after a failed creation.
 async fn discard_worktree(project: &Project, worktree: &Path, branch: Option<&str>) {
     let Ok(repo) = project.repo() else {
@@ -1364,6 +1734,26 @@ async fn discard_worktree(project: &Project, worktree: &Path, branch: Option<&st
     if let Some(branch) = branch {
         git::branch_delete(repo, branch).await.ok();
     }
+}
+
+/// What a removal found of a task's worktree before taking anything away.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WorktreeFound {
+    /// Whether it is there.
+    exists: bool,
+    /// Whether git knows it as a worktree of the repository.
+    known: bool,
+}
+
+/// How task `task`'s worktree is found, for its removal. Without `force`, refused as
+/// [`ensure_removable`] refuses, when taking it away would lose work.
+pub(crate) async fn removal_checked(task: &Task, force: bool) -> Result<WorktreeFound> {
+    let exists = task.worktree_path.exists();
+    let known = exists && git::worktree_known(&task.worktree_path).await;
+    if exists && !force {
+        ensure_removable(task, known).await?;
+    }
+    Ok(WorktreeFound { exists, known })
 }
 
 /// Fails, as [`ensure_clean`] does, when removing the worktree would lose work, and also
@@ -1385,8 +1775,28 @@ pub(crate) const REMOVED: &str = ".removed";
 /// `None` when it cannot be moved.
 pub(crate) fn move_aside(worktree: &Path, id: i64) -> Option<PathBuf> {
     let folder = worktree.parent()?.join(REMOVED);
-    std::fs::create_dir_all(&folder).ok()?;
     let name = worktree.file_name()?.to_string_lossy();
+    move_into(worktree, &folder, &name, id)
+}
+
+/// Moves member task `task`'s worktree into its group's [`REMOVED`], beside the group's
+/// tasks' folders, under its task's name rather than its folder's, which is its repository's:
+/// moved into [`REMOVED`] beside it, it would be inside its group task's folder, which goes
+/// next. `None` when it cannot be moved.
+fn move_member_aside(task: &Task) -> Option<PathBuf> {
+    let group = task.worktree_path.parent()?.parent()?;
+    move_into(
+        &task.worktree_path,
+        &group.join(REMOVED),
+        &task.name,
+        task.id,
+    )
+}
+
+/// Moves `worktree` into `folder` as `<name>-<id>-<nanoseconds>`, the form the clean-up
+/// reads its task and when from. `None` when it cannot be moved.
+fn move_into(worktree: &Path, folder: &Path, name: &str, id: i64) -> Option<PathBuf> {
+    std::fs::create_dir_all(folder).ok()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()?
@@ -1430,4 +1840,106 @@ async fn ensure_clean(task: &Task) -> Result<()> {
         task: task.name.clone(),
         reason,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> (tempfile::TempDir, Core) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = dir.path();
+        let paths = Paths {
+            data_dir: at.join("data"),
+            worktrees_root: at.join("worktrees"),
+            claude_config: at.join("claude.json"),
+            codex_config: at.join("codex.toml"),
+            opencode_config_dir: at.join("opencode"),
+            grok_config: at.join("grok/config.toml"),
+            cursor_mcp: at.join("cursor/mcp.json"),
+            chrome_caches: None,
+        };
+        let backend = std::sync::Arc::new(crate::agent::FakeBackend::default());
+        (dir, Core::with_backend(paths, backend).expect("opens"))
+    }
+
+    fn project(id: i64, name: &str, group: bool) -> Project {
+        Project {
+            id,
+            name: name.to_string(),
+            repo_path: PathBuf::from(format!("/r/{name}")),
+            chats: false,
+            group,
+            pinned: false,
+            muted: false,
+        }
+    }
+
+    /// Nothing taken in `project` but what is being claimed: no task, branch or folder.
+    fn nothing_in<'a>(project: &'a Project, pattern: &'a BranchPattern<'a>) -> TakenNames<'a> {
+        TakenNames {
+            project,
+            tasks: vec![],
+            branches: HashSet::new(),
+            pattern,
+            existing_branch: true,
+            folders: None,
+        }
+    }
+
+    /// `name` claimed for a task of `web` alone.
+    fn plain<'a>(core: &'a Core, web: &Project, name: &str) -> Result<NameClaim<'a>> {
+        let pattern = BranchPattern {
+            project: web,
+            pattern: "",
+            prefix: String::new(),
+        };
+        core.name_claimed(name, false, vec![nothing_in(web, &pattern)])
+    }
+
+    /// `login`, or with `free_name` the first free after it, claimed for a task of group
+    /// `shop` and its member in `web`.
+    fn grouped<'a>(
+        core: &'a Core,
+        (shop, web): (&Project, &Project),
+        free_name: bool,
+    ) -> Result<NameClaim<'a>> {
+        let pattern = BranchPattern {
+            project: web,
+            pattern: "",
+            prefix: String::new(),
+        };
+        let taken = vec![nothing_in(shop, &pattern), nothing_in(web, &pattern)];
+        core.name_claimed("login", free_name, taken)
+    }
+
+    fn exists_in(refused: Option<&Error>, repository: &str, name: &str) -> bool {
+        matches!(refused, Some(Error::TaskExists { project, task })
+            if project == repository && task == name)
+    }
+
+    #[test]
+    fn a_plain_claim_and_a_group_claim_in_one_member_repository_keep_each_other_out() {
+        let (_dir, core) = core();
+        let web = project(1, "web", false);
+        let shop = project(2, "shop", true);
+
+        // A task of `web` being created as `login` keeps a group's task from that name in
+        // `web`, or has it pass over the name in the group and its members alike.
+        let claimed = plain(&core, &web, "login").expect("claims");
+        let refused = grouped(&core, (&shop, &web), false).err();
+        assert!(exists_in(refused.as_ref(), "web", "login"));
+        let group = grouped(&core, (&shop, &web), true).expect("claims another");
+        assert_eq!(group.name, "login-2");
+
+        // The group's claim holds its name in its member repository, and the plain one's
+        // name is free again once it is let go.
+        let refused = plain(&core, &web, "login-2").err();
+        assert!(exists_in(refused.as_ref(), "web", "login-2"));
+        drop(claimed);
+        let again = plain(&core, &web, "login").expect("free again");
+        drop((again, group));
+        let refused = grouped(&core, (&shop, &web), false).err();
+        assert!(refused.is_none(), "{refused:?}");
+    }
 }

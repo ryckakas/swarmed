@@ -180,9 +180,54 @@ pub enum Error {
         reason: String,
     },
     /// What only a repository has (a branch, changes, a pull request, a stack, the cloud)
-    /// was asked of a chat, which has none.
-    #[error("a chat has no repository: start a task in a repository for that")]
+    /// was asked of a chat, which has none, or of a group, which has none of its own.
+    #[error(
+        "a chat has no repository, and a group has none of its own: start a task in a \
+         repository for that"
+    )]
     NoRepository,
+    /// A repository that a group names cannot be removed while the group is there
+    /// (`groups.rs`).
+    #[error("`{project}` is in the group `{group}`: remove the group first")]
+    InGroup {
+        /// The repository that was to be removed.
+        project: String,
+        /// The group that names it, the first of them if several do.
+        group: String,
+    },
+    /// A member task goes only with its group's task (`groups.rs`): it is not removed or put
+    /// away on its own.
+    #[error("task `{task}` is part of the group's task `{group_task}`: do this to that task")]
+    GroupMember {
+        /// The member task, by name.
+        task: String,
+        /// The group's task it belongs to, as `group / task`.
+        group_task: String,
+    },
+    /// What only a group can do was asked of something else (`groups.rs`).
+    #[error("`{0}` is not a group")]
+    NotAGroup(String),
+    /// A group names at least two repositories (`groups.rs`).
+    #[error("a group names at least two repositories")]
+    GroupTooSmall,
+    /// A group names each of its repositories once (`groups.rs`).
+    #[error("`{0}` is named twice: a group names each repository once")]
+    GroupMemberTwice(String),
+    /// Only a repository can be in a group (`groups.rs`): not the chats, nor another group.
+    #[error("`{0}` is not a repository, and only a repository can be in a group")]
+    NotARepository(String),
+    /// A group's task cannot take this yet (`groups.rs`): it is said what.
+    #[error("a group's task cannot take {0} yet: start it without, or in a repository")]
+    NotForGroup(&'static str),
+    /// A group's task is not set up while the setup of one of its members failed
+    /// (`groups.rs`).
+    #[error("`{task}` is not set up, as its repositories' setups failed:\n{reasons}")]
+    MembersNotSetUp {
+        /// The group's task, by name.
+        task: String,
+        /// Each member that failed, a line each: its repository's name, then why.
+        reasons: String,
+    },
     /// A template names a variable that does not exist.
     #[error("unknown variable `{{{{{0}}}}}` in template")]
     UnknownVariable(String),

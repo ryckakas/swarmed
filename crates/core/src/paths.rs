@@ -400,6 +400,13 @@ impl Paths {
     pub fn worktree(&self, project: &str, task: &str) -> PathBuf {
         self.worktrees_root.join(project).join(task)
     }
+
+    /// The worktree of `repository`'s member task in group `group`'s task `task`: beside its
+    /// siblings' in the group task's folder.
+    #[must_use]
+    pub fn group_member(&self, group: &str, task: &str, repository: &str) -> PathBuf {
+        self.worktree(group, task).join(repository)
+    }
 }
 
 /// The platform's place for application data: `~/Library/Application Support` on macOS,

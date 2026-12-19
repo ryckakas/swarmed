@@ -109,7 +109,9 @@ impl Core {
     ///
     /// `sink` hears how making the task goes; what the setup prints arrives as
     /// [`crate::agent::AgentEvent::Setup`] and is kept in its log ([`Core::task_setup_log`]).
-    /// In [`CHATS`] it makes a chat, which has no setup, and sends the prompt at once.
+    /// In [`CHATS`] it makes a chat, which has no setup, and sends the prompt at once. In a
+    /// group it makes the group's task with its members, and the prompt goes once every member
+    /// is set up (`groups.rs`).
     ///
     /// A prompt with nothing in it, or naming a file that is not there, is refused before
     /// anything is made. Must be called from within a tokio runtime.
@@ -162,9 +164,10 @@ impl Core {
         if project == CHATS {
             return self.chat_start(name, &options, &first, &images, auth).await;
         }
-        let made = self.task_made(project, name, &options, sink).await?;
-        let run = self.setup_begin(&made.task)?;
-        let mut session = self.session_for_prompt(&made.task, &first.options, &message)?;
+        // A group's task and its members, or a task: the prompt waits for the group's task.
+        let begun = self.task_begun(project, name, &options, sink).await?;
+        let task = begun.task().clone();
+        let mut session = self.session_for_prompt(&task, &first.options, &message)?;
         // Started by that session's agent, which may close it (`peer_close`).
         if let Some(starter) = parent {
             self.store().session_set_started_by(session.id, starter)?;
@@ -172,16 +175,11 @@ impl Core {
         }
         let files = self.with_images(session.id, &first.files, &images)?;
         let message = with_files(&prompt, &files)?;
-        self.keep_for_setup(made.task.id, session.id, &message, origin)?;
-        let started = TaskStarted {
-            task: made.task.clone(),
-            session,
-        };
+        self.keep_for_setup(task.id, session.id, &message, origin)?;
+        let started = TaskStarted { task, session };
         let core = Arc::clone(self);
-        let going = tokio::spawn(async move {
-            core.set_up_made(made, &run, Some(auth), &hooks::discard)
-                .await
-        });
+        let going =
+            tokio::spawn(async move { begun.set_up(&core, Some(auth), &hooks::discard).await });
         Ok((started, SetupGoing(Going::Running(going))))
     }
 
@@ -217,7 +215,7 @@ impl Core {
     /// another Swarmed, and when nothing waits ([`Error::NothingWaitsForSetup`]). Must be
     /// called from within a tokio runtime.
     pub fn task_start_anyway(&self, project: &str, name: &str, auth: &Auth) -> Result<Vec<i64>> {
-        let (_, task) = self.repo_task(project, name)?;
+        let (_, task) = self.set_up_task(project, name)?;
         if self.setup_runs(&task) {
             return Err(Error::SetupRunning(task.name));
         }

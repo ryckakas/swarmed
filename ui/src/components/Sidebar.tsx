@@ -6,13 +6,28 @@ import {
     useEffect,
     useState,
 } from "react";
-import { addProject, moveRow, muteRow, newSession, pinRow, snoozeSession } from "../actions";
+import {
+    addProject,
+    moveRow,
+    muteRow,
+    newSession,
+    openTask,
+    pinRow,
+    snoozeSession,
+} from "../actions";
 import { api } from "../api";
 import type { CloudTask, Mark, Project, Session, Task } from "../api/types";
 import { sessionForBrowser } from "../browser";
-import { CHATS, chatsOf, repositoriesOf } from "../chats";
+import { CHATS, chatsOf, placesOf, repositoriesOf } from "../chats";
 import { cloudProvider, cloudTitle, cloudTone, cloudTooltip, isUnfinished } from "../cloud";
 import { taskTooltip } from "../environments";
+import {
+    GROUP_MEMBERS_AT_LEAST,
+    groupSaid,
+    groupTaskOf,
+    memberOfSaid,
+    removalTarget,
+} from "../groups";
 import { writtenHotkey } from "../hotkeys";
 import { inboxCount } from "../inbox";
 import { refSaid, taskIssueRef, taskIssueWords } from "../issues";
@@ -29,6 +44,7 @@ import { removalKept, sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
 import { doneSaid, doneTasks, openTasks } from "../putAway";
 import { clockTime } from "../rateLimit";
+import { removeButtonLabel } from "../removal";
 import { isSettingUp, setupShown, sidebarSays } from "../setup";
 import { awakeSessions, snoozedMark, snoozedSessions, wakeTime } from "../snooze";
 import { useStore } from "../store";
@@ -59,6 +75,7 @@ import {
     CloseIcon,
     CloudIcon,
     FolderPlusIcon,
+    GroupIcon,
     PlusIcon,
     PlusMinusIcon,
     SettingsIcon,
@@ -68,6 +85,7 @@ import {
 } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { showTaskIssue } from "./IssuePart";
+import { NewGroupDialog } from "./NewGroupDialog";
 import { ProviderMark } from "./ProviderMark";
 import { PullBadge } from "./PullRequest";
 import { RoleChip } from "./Role";
@@ -95,6 +113,8 @@ export function Sidebar() {
     const startDrag = useRowDrag(moveRow);
     const chats = chatsOf(projects);
     const repositories = repositoriesOf(projects);
+    // The groups among the repositories, in the core's order.
+    const places = placesOf(projects);
 
     return (
         <nav
@@ -155,38 +175,72 @@ export function Sidebar() {
                 <div className="sidebar-rows">
                     {chats && <ChatsGroup home={chats} />}
                     {load === "ready" && repositories.length === 0 && <NoProjects />}
-                    {repositories.map((project) => (
-                        <ProjectGroup key={project.id} project={project} />
-                    ))}
+                    {places.map((project) =>
+                        project.group ? (
+                            <GroupSection key={project.id} group={project} />
+                        ) : (
+                            <ProjectGroup key={project.id} project={project} />
+                        ),
+                    )}
                 </div>
             </div>
             {repositories.length > 0 && (
-                <div className="sidebar-bottom">
-                    <button
-                        type="button"
-                        className="quiet-button sidebar-bottom-button"
-                        title={words.addRepository}
-                        onClick={() => void addProject()}
-                    >
-                        <svg viewBox="0 0 16 16" aria-hidden="true">
-                            <FolderPlusIcon />
-                        </svg>
-                        <span>{words.addRepository}</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="quiet-button sidebar-bottom-button"
-                        title={words.settings}
-                        onClick={() => showSettings(true)}
-                    >
-                        <svg viewBox="0 0 16 16" aria-hidden="true">
-                            <SettingsIcon />
-                        </svg>
-                        <span>{words.settings}</span>
-                    </button>
-                </div>
+                <SidebarBottom
+                    repositories={repositories.length}
+                    onSettings={() => showSettings(true)}
+                />
             )}
         </nav>
+    );
+}
+
+/**
+ * The sidebar's foot: adding a repository, naming a group of those added once there are enough
+ * of them for one, and the settings.
+ */
+function SidebarBottom({ repositories, onSettings }: { repositories: number; onSettings(): void }) {
+    const words = useWords();
+    const [grouping, setGrouping] = useState(false);
+    const newGroup = `New ${words.terms.group}…`;
+    return (
+        <div className="sidebar-bottom">
+            <button
+                type="button"
+                className="quiet-button sidebar-bottom-button"
+                title={words.addRepository}
+                onClick={() => void addProject()}
+            >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <FolderPlusIcon />
+                </svg>
+                <span>{words.addRepository}</span>
+            </button>
+            {repositories >= GROUP_MEMBERS_AT_LEAST && (
+                <button
+                    type="button"
+                    className="quiet-button sidebar-bottom-button"
+                    title={`${newGroup}: ${words.terms.repositories} worked on together, a ${words.terms.task} in one being a ${words.terms.task} in each`}
+                    onClick={() => setGrouping(true)}
+                >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <GroupIcon />
+                    </svg>
+                    <span>{newGroup}</span>
+                </button>
+            )}
+            <button
+                type="button"
+                className="quiet-button sidebar-bottom-button"
+                title={words.settings}
+                onClick={onSettings}
+            >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <SettingsIcon />
+                </svg>
+                <span>{words.settings}</span>
+            </button>
+            {grouping && <NewGroupDialog onClose={() => setGrouping(false)} />}
+        </div>
     );
 }
 
@@ -315,6 +369,87 @@ function ProjectGroup({ project }: { project: Project }) {
 }
 
 /**
+ * A group of repositories, among the repositories in the core's order, drawn as one: its tasks,
+ * each a folder with a member task in each of its repositories, with what only a repository has
+ * left out. It folds, moves and pins as a repository does, and its × removes it, leaving its
+ * repositories as they are.
+ */
+function GroupSection({ group }: { group: Project }) {
+    const words = useWords();
+    const startNew = useStore((state) => state.startNew);
+    const folded = useStore((state) => state.folded.includes(group.id));
+    const toggleFolded = useStore((state) => state.toggleFolded);
+    const now = useStore((state) => state.snoozeNow);
+    const tasks = openTasks(group);
+    const done = doneTasks(group);
+    const status = folded ? projectStatus(group, now) : null;
+    const target = { kind: "project", project: group.name } as const;
+    const order = orderAttributes(target, orderGroup.projects(group.pinned));
+    const { tasks: tasksWord } = words.terms;
+    const fold = folded ? `Show this ${words.terms.group}'s ${tasksWord}` : words.hideTasks;
+    return (
+        <section className="project" {...order}>
+            <div className="row-head">
+                <RowParts
+                    offered={
+                        !group.has_note && (
+                            <NoteButton project={group.name} task={null} has={false} />
+                        )
+                    }
+                    pin={<PinButton target={target} pinned={group.pinned} name={group.name} />}
+                    shown={group.has_note && <NoteButton project={group.name} task={null} has />}
+                >
+                    <h2 className="project-name">
+                        <button
+                            type="button"
+                            className="project-toggle"
+                            data-drag-handle
+                            aria-expanded={!folded}
+                            title={`${groupSaid(group, words)}. ${fold}`}
+                            onClick={() => toggleFolded(group.id)}
+                        >
+                            <FoldChevron />
+                            <GroupRowIcon />
+                            <span className="project-title">{group.name}</span>
+                            {status && (
+                                <StatusMark
+                                    status={status}
+                                    unread={projectUnread(group, now)}
+                                    background={projectBackground(group)}
+                                />
+                            )}
+                            {folded && <span className="project-count">{tasks.length}</span>}
+                        </button>
+                    </h2>
+                </RowParts>
+                <button
+                    type="button"
+                    className="row-add"
+                    aria-label={`${words.startTask} in ${group.name}`}
+                    title={`${words.startTask}: one in each of its ${words.terms.repositories}, on one ${words.terms.branch}`}
+                    onClick={() => startNew(group.name)}
+                >
+                    <ButtonIcon>
+                        <PlusIcon />
+                    </ButtonIcon>
+                </button>
+                <RemoveButton project={group.name} task={null} />
+            </div>
+            {!folded && tasks.length === 0 && done.length === 0 && (
+                <p className="hint">{words.noTasks}</p>
+            )}
+            {!folded &&
+                tasks.map((task) => (
+                    <TaskGroup key={task.id} project={group.name} task={task} kind="group" />
+                ))}
+            {!folded && done.length > 0 && (
+                <DoneGroup project={group.name} projectId={group.id} tasks={done} kind="group" />
+            )}
+        </section>
+    );
+}
+
+/**
  * The chats, sessions with no repository, above the repositories and apart from them: each
  * chat is drawn as a task is, with what only a repository has left out. They fold like a
  * repository's tasks, and are not moved among the repositories.
@@ -368,7 +503,7 @@ function ChatsGroup({ home }: { home: Project }) {
             </div>
             {!folded &&
                 chats.map((task) => (
-                    <TaskGroup key={task.id} project={home.name} task={task} chat />
+                    <TaskGroup key={task.id} project={home.name} task={task} kind="chat" />
                 ))}
         </section>
     );
@@ -378,8 +513,8 @@ function ChatsGroup({ home }: { home: Project }) {
  * The tasks put away, folded under the repository's others until the user unfolds them. Each
  * keeps its sessions, its pull request and its note, and offers the way back and removal.
  */
-function DoneGroup(props: { project: string; projectId: number; tasks: Task[] }) {
-    const { project, projectId, tasks } = props;
+function DoneGroup(props: { project: string; projectId: number; tasks: Task[]; kind?: RowKind }) {
+    const { project, projectId, tasks, kind = "repository" } = props;
     const words = useWords();
     const shown = useStore((state) => state.doneShown.includes(projectId));
     const toggleDoneShown = useStore((state) => state.toggleDoneShown);
@@ -399,13 +534,15 @@ function DoneGroup(props: { project: string; projectId: number; tasks: Task[] })
                 {words.done(tasks.length)}
             </button>
             {shown &&
-                tasks.map((task) => <DoneTaskGroup key={task.id} project={project} task={task} />)}
+                tasks.map((task) => (
+                    <DoneTaskGroup key={task.id} project={project} task={task} kind={kind} />
+                ))}
         </div>
     );
 }
 
 /** A task put away: no order of its own, and the way back in place of a new session. */
-function DoneTaskGroup({ project, task }: { project: string; task: Task }) {
+function DoneTaskGroup({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
     const folded = useStore((state) => state.foldedTasks.includes(task.id));
     return (
         <div className="task task-done">
@@ -419,12 +556,13 @@ function DoneTaskGroup({ project, task }: { project: string; task: Task }) {
                     shown={
                         <>
                             {task.has_note && <NoteButton project={project} task={task.name} has />}
+                            <MemberBadge task={task} />
                             <IssueBadge project={project} task={task} />
                             <PullBadge project={project} task={task} />
                         </>
                     }
                 >
-                    <TaskHeading task={task} folded={folded} chat={false} />
+                    <TaskHeading task={task} folded={folded} kind={kind} />
                 </RowParts>
                 <BringBackRow project={project} task={task.name} />
                 <RemoveButton project={project} task={task.name} />
@@ -457,7 +595,21 @@ function BringBackRow({ project, task }: { project: string; task: string }) {
     );
 }
 
-function TaskGroup({ project, task, chat }: { project: string; task: Task; chat?: boolean }) {
+/**
+ * What kind of thing a row of the sidebar is in: a repository, the chats' home, or a group, whose
+ * tasks are folders with a member task in each of its repositories.
+ */
+type RowKind = "repository" | "chat" | "group";
+
+function TaskGroup({
+    project,
+    task,
+    kind = "repository",
+}: {
+    project: string;
+    task: Task;
+    kind?: RowKind;
+}) {
     const words = useStore((state) => wordsFor(state.settings?.style));
     const folded = useStore((state) => state.foldedTasks.includes(task.id));
     const target = { kind: "task", project, task: task.name } as const;
@@ -474,16 +626,18 @@ function TaskGroup({ project, task, chat }: { project: string; task: Task; chat?
                                 colour={task.highlight}
                                 name={task.name}
                             />
-                            {!chat && <CloudButton project={project} task={task.name} />}
+                            {kind === "repository" && (
+                                <CloudButton project={project} task={task.name} />
+                            )}
                             {!task.has_note && (
                                 <NoteButton project={project} task={task.name} has={false} />
                             )}
                         </>
                     }
                     pin={<PinButton target={target} pinned={task.pinned} name={task.name} />}
-                    shown={<TaskShown project={project} task={task} chat={chat === true} />}
+                    shown={<TaskShown project={project} task={task} kind={kind} />}
                 >
-                    <TaskHeading task={task} folded={folded} chat={chat === true} />
+                    <TaskHeading task={task} folded={folded} kind={kind} />
                 </RowParts>
                 <button
                     type="button"
@@ -496,7 +650,7 @@ function TaskGroup({ project, task, chat }: { project: string; task: Task; chat?
                         <PlusIcon />
                     </ButtonIcon>
                 </button>
-                <RemoveButton project={project} task={task.name} chat={chat === true} />
+                <RemoveButton project={project} task={task.name} />
             </div>
             {!folded && <TaskSessions project={project} task={task} />}
         </div>
@@ -506,16 +660,48 @@ function TaskGroup({ project, task, chat }: { project: string; task: Task; chat?
 /**
  * What a task's row shows by itself, the least lasting first: a note that holds something, which
  * a narrow sidebar leaves to the pointer beside the badges (#500), so that the badges stay put
- * when it comes; the browser's badge while it runs; then the issue and the pull request.
+ * when it comes; the browser's badge while it runs; then, on a member task, the group task it
+ * belongs to; then the issue and the pull request, which only a repository's task has.
  */
-function TaskShown({ project, task, chat }: { project: string; task: Task; chat: boolean }) {
+function TaskShown({ project, task, kind }: { project: string; task: Task; kind: RowKind }) {
+    const repository = kind === "repository";
     return (
         <>
             {task.has_note && <NoteButton project={project} task={task.name} has />}
             <BrowserBadge task={task} />
-            {!chat && <IssueBadge project={project} task={task} />}
-            {!chat && <PullBadge project={project} task={task} />}
+            <MemberBadge task={task} />
+            {repository && <IssueBadge project={project} task={task} />}
+            {repository && <PullBadge project={project} task={task} />}
         </>
+    );
+}
+
+/**
+ * On a member task, the group task it belongs to, by its group's name: pressing it opens that
+ * task, whose sessions work in the folder that holds this worktree beside its siblings'.
+ */
+function MemberBadge({ task }: { task: Task }) {
+    const words = useWords();
+    const projects = useStore((state) => state.projects);
+    const home = groupTaskOf(projects, task);
+    if (home === null) {
+        return null;
+    }
+    const label = `${memberOfSaid(home, words)}: open it`;
+    return (
+        <button
+            type="button"
+            className="issue-badge"
+            title={label}
+            aria-label={label}
+            onClick={() => void openTask(home.group.name, home.task)}
+        >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+                <GroupIcon />
+            </svg>
+            {/* Left out in a narrow sidebar, as an issue's number is: the icon stands for it. */}
+            <span className="issue-number">{home.group.name}</span>
+        </button>
     );
 }
 
@@ -525,14 +711,14 @@ function TaskShown({ project, task, chat }: { project: string; task: Task; chat:
  * them needs and whether one holds an unread answer, as a folded repository does, a snoozed one
  * counting as idle and read but for its work; and how many of them are snoozed, in its title.
  */
-function TaskHeading({ task, folded, chat }: { task: Task; folded: boolean; chat: boolean }) {
+function TaskHeading({ task, folded, kind }: { task: Task; folded: boolean; kind: RowKind }) {
     const words = useStore((state) => wordsFor(state.settings?.style));
     const toggleTaskFolded = useStore((state) => state.toggleTaskFolded);
     const now = useStore((state) => state.snoozeNow);
     const summary = folded ? foldedSummary(task, now) : null;
     const fold = folded ? words.showSessions : words.hideSessions;
     const done = doneSaid(task, Date.now() / 1000);
-    const where = chat ? `A ${words.chat}, in ${task.worktree_path}` : taskTooltip(task, words);
+    const where = taskWhere(task, kind, words);
     const asleep = summary && summary.snoozed > 0 ? `. ${words.snoozed(summary.snoozed)}` : "";
     const what = `${done === null ? where : `${where}. ${done}`}${asleep}`;
     return (
@@ -545,7 +731,7 @@ function TaskHeading({ task, folded, chat }: { task: Task; folded: boolean; chat
                 onClick={() => toggleTaskFolded(task.id)}
             >
                 <FoldChevron />
-                {chat ? <ChatIcon /> : <WorktreeIcon />}
+                <TaskIcon kind={kind} />
                 <span className="task-title">{task.name}</span>
                 <HighlightWords colour={task.highlight} />
                 <SetupFlag task={task} />
@@ -560,6 +746,25 @@ function TaskHeading({ task, folded, chat }: { task: Task; folded: boolean; chat
             </button>
         </h3>
     );
+}
+
+/** What a task's name says under the pointer of where it is: a chat's or a group's folder, a worktree. */
+function taskWhere(task: Task, kind: RowKind, words: Words): string {
+    if (kind === "chat") {
+        return `A ${words.chat}, in ${task.worktree_path}`;
+    }
+    if (kind === "group") {
+        return `A ${words.terms.group} ${words.terms.task}, in ${task.worktree_path}, with a ${words.terms.worktree} of each ${words.terms.repository}`;
+    }
+    return taskTooltip(task, words);
+}
+
+/** What a task is drawn as: a speech bubble for a chat, a group's books, a worktree's branch. */
+function TaskIcon({ kind }: { kind: RowKind }) {
+    if (kind === "chat") {
+        return <ChatIcon />;
+    }
+    return kind === "group" ? <GroupRowIcon /> : <WorktreeIcon />;
 }
 
 /** A flag on a task whose setup failed or was cut short. */
@@ -1122,6 +1327,15 @@ function ChatIcon() {
     );
 }
 
+/** A group: two repositories, one before the other. */
+function GroupRowIcon() {
+    return (
+        <svg className="row-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <GroupIcon />
+        </svg>
+    );
+}
+
 /** A worktree: a branch leaving the trunk. */
 function WorktreeIcon() {
     return (
@@ -1330,19 +1544,18 @@ function SnoozeButton({ id, name }: { id: number; name: string }) {
 }
 
 /**
- * Asks to remove a repository, a task or a chat. Nothing goes before the question is answered.
- * Off while a pin keeps it (`pinned.ts`), and its tooltip says why.
+ * Asks to remove a repository, a group, a task or a chat. Nothing goes before the question is
+ * answered. A member task is removed only with its group task, which it asks about instead.
+ * Off while a pin keeps what it would remove (`pinned.ts`), and its tooltip says why.
  */
-function RemoveButton(props: { project: string; task: string | null; chat?: boolean }) {
-    const { project, task } = props;
+function RemoveButton(props: { project: string; task: string | null }) {
     const words = useWords();
     const askToRemove = useStore((state) => state.askToRemove);
-    const kept = useStore((state) => {
-        const found = state.projects.find((one) => one.name === project);
-        return found ? removalKept(found, task, words) : null;
-    });
-    const kind = props.chat ? words.chat : words.terms.task;
-    const label = task === null ? `Remove ${project} from Swarmed` : `Remove the ${kind} ${task}`;
+    const projects = useStore((state) => state.projects);
+    const target = removalTarget(projects, { project: props.project, task: props.task });
+    const found = projects.find((one) => one.name === target.project);
+    const kept = found ? removalKept(projects, found, target.task, words) : null;
+    const label = removeButtonLabel(target, found, words);
     return (
         <button
             type="button"
@@ -1350,7 +1563,7 @@ function RemoveButton(props: { project: string; task: string | null; chat?: bool
             aria-label={kept === null ? label : `${label}. ${kept}`}
             title={kept === null ? label : `${label}. ${kept}`}
             disabled={kept !== null}
-            onClick={() => askToRemove({ project, task })}
+            onClick={() => askToRemove(target)}
         >
             <ButtonIcon>
                 <CloseIcon />

@@ -14,19 +14,27 @@ use crate::issues::{Tracker, TrackerIssue};
 use crate::marks::MarkColour;
 use crate::put_away::DoneWhy;
 
-/// A registered git repository, or the home of the chats, which has none ([`CHATS`]).
+/// A registered git repository, or one of what has none: the home of the chats ([`CHATS`]),
+/// or a group of repositories (`groups.rs`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a column of its own, apart from the others, which front ends read as it is"
+)]
 pub struct Project {
     /// The database id.
     pub id: i64,
     /// The unique name the project is addressed by.
     pub name: String,
-    /// The repository's top-level directory. For the chats, the folder their own folders are
-    /// in, which is no repository: [`Project::repo`] says so.
+    /// The repository's top-level directory. For the chats and for a group, the folder their
+    /// tasks' own folders are in, which is no repository: [`Project::repo`] says so.
     pub repo_path: PathBuf,
     /// Whether this is the home of the chats: sessions with no repository, each chat a task in
     /// a folder of its own.
     pub chats: bool,
+    /// Whether this is a group of repositories already added (`groups.rs`), which has none of
+    /// its own: its tasks are folders that hold a worktree of each member.
+    pub group: bool,
     /// Whether the user pinned it above the repositories that are not pinned.
     pub pinned: bool,
     /// Whether the user muted it: none of its notices interrupts them (`muting.rs`). Its
@@ -35,12 +43,19 @@ pub struct Project {
 }
 
 impl Project {
-    /// The repository's top-level directory, or [`Error::NoRepository`] for the chats.
+    /// The repository's top-level directory, or [`Error::NoRepository`] for the chats and for
+    /// a group.
     pub fn repo(&self) -> Result<&Path> {
-        if self.chats {
+        if !self.has_repository() {
             return Err(Error::NoRepository);
         }
         Ok(&self.repo_path)
+    }
+
+    /// Whether it is a repository: neither the chats' home nor a group.
+    #[must_use]
+    pub fn has_repository(&self) -> bool {
+        !self.chats && !self.group
     }
 }
 
@@ -127,6 +142,9 @@ pub struct Task {
     /// them, by name (`accounts.rs`); `None` for the main account. Set when it is made, never
     /// changed.
     pub account: Option<String>,
+    /// On a member task, the id of the group's task it was made for (`groups.rs`); `None` for
+    /// every other task. Set when it is made, never changed.
+    pub group_task: Option<i64>,
 }
 
 pub(crate) struct NewTask<'a> {
@@ -147,6 +165,8 @@ pub(crate) struct NewTask<'a> {
     pub(crate) fetched_head: Option<&'a str>,
     /// The account the task was made on, by name; `None` for the main account.
     pub(crate) account: Option<&'a str>,
+    /// The group's task a member task is made for; `None` for any other task.
+    pub(crate) group_task: Option<i64>,
 }
 
 /// A removed task's branch, as the task left it.
@@ -682,6 +702,23 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE sessions ADD COLUMN compact_window INTEGER;
 ",
+    // Groups of repositories (`groups.rs`): a group is a row among the projects, marked
+    // `is_group`, with no repository of its own, as the chats' home has none; its members are
+    // the repositories it names, in order, and go from it when either row goes. A member task,
+    // made in a member repository for a group's task, names that task in `group_task`. An older
+    // Swarmed reads past both columns and the table: it lists a group as a repository it cannot
+    // use, and member tasks as the ordinary tasks they are, which work in it.
+    "
+    ALTER TABLE projects ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE group_members (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        position   INTEGER NOT NULL,
+        UNIQUE (group_id, project_id)
+    );
+    ALTER TABLE tasks ADD COLUMN group_task INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -689,7 +726,7 @@ const MIGRATIONS: &[&str] = &[
 /// ([`rebuild_with_autoincrement`]).
 const AUTOINCREMENT_IDS: &str = "-- every table's id becomes AUTOINCREMENT";
 
-const PROJECT_SELECT: &str = "SELECT id, name, repo_path, pinned, muted FROM projects";
+const PROJECT_SELECT: &str = "SELECT id, name, repo_path, pinned, muted, is_group FROM projects";
 
 /// The order the sidebar lists repositories in: the pinned ones first, then as the user put
 /// them.
@@ -702,7 +739,7 @@ pub(crate) const TASK_ORDER: &str = "pinned DESC, position, created_at, id";
 const TASK_SELECT: &str = "SELECT id, project_id, name, branch, base_ref, worktree_path, slot, \
                            setup_status, archived_at IS NOT NULL, environment, setup_reason, \
                            pinned, done_at, done_why, issue, highlight, fetched_head, account, \
-                           issue_tracker, issue_key \
+                           issue_tracker, issue_key, group_task \
                            FROM tasks";
 
 #[derive(Debug)]
@@ -727,20 +764,66 @@ impl Store {
     }
 
     pub(crate) fn project_insert(&self, name: &str, repo_path: &Path) -> Result<Project> {
-        self.conn.execute(
-            // At the end of the list.
-            "INSERT INTO projects (name, repo_path, position)
-             VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM projects))",
-            params![name, repo_path.to_string_lossy()],
-        )?;
-        Ok(Project {
-            id: self.conn.last_insert_rowid(),
-            name: name.to_string(),
-            repo_path: repo_path.to_path_buf(),
-            chats: name == CHATS,
-            pinned: false,
-            muted: false,
-        })
+        project_row_insert(&self.conn, name, repo_path, false)
+    }
+
+    /// Writes a group down with its member repositories, by id and in order, all or nothing:
+    /// its row at the end of the list, as [`Store::project_insert`] puts a repository's.
+    pub(crate) fn group_insert(
+        &self,
+        name: &str,
+        folder: &Path,
+        members: &[i64],
+    ) -> Result<Project> {
+        let held = self.conn.unchecked_transaction()?;
+        let group = project_row_insert(&held, name, folder, true)?;
+        for (position, member) in (1_i64..).zip(members) {
+            held.execute(
+                "INSERT INTO group_members (group_id, project_id, position) VALUES (?1, ?2, ?3)",
+                params![group.id, member, position],
+            )?;
+        }
+        held.commit()?;
+        Ok(group)
+    }
+
+    /// The repositories group `group` names, in its order.
+    pub(crate) fn group_members(&self, group: i64) -> Result<Vec<Project>> {
+        let sql = format!(
+            "{PROJECT_SELECT} \
+             WHERE id IN (SELECT project_id FROM group_members WHERE group_id = ?1) \
+             ORDER BY (SELECT position FROM group_members \
+                       WHERE group_id = ?1 AND project_id = projects.id)"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(params![group], project_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The names of every group's repositories, each in its group's order, by the group's id.
+    pub(crate) fn group_members_all(&self) -> Result<HashMap<i64, Vec<String>>> {
+        let sql = "SELECT m.group_id, p.name FROM group_members AS m \
+                   JOIN projects AS p ON p.id = m.project_id ORDER BY m.group_id, m.position";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get(1)?)))?;
+        let mut members: HashMap<i64, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (group, name) = row?;
+            members.entry(group).or_default().push(name);
+        }
+        Ok(members)
+    }
+
+    /// The groups that name repository `project`, in the sidebar's order.
+    pub(crate) fn groups_of(&self, project: i64) -> Result<Vec<Project>> {
+        let sql = format!(
+            "{PROJECT_SELECT} \
+             WHERE id IN (SELECT group_id FROM group_members WHERE project_id = ?1) \
+             ORDER BY {PROJECT_ORDER}"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(params![project], project_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Deletes a project with its tasks, their sessions and those sessions' events.
@@ -811,8 +894,8 @@ impl Store {
             // At the end of its repository's tasks.
             "INSERT INTO tasks (project_id, name, branch, base_ref, worktree_path, slot, environment,
                                 branch_made, issue, fetched_head, account, issue_tracker, issue_key,
-                                position)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                                group_task, position)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
                      (SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE project_id = ?1))",
             params![
                 new.project_id,
@@ -827,7 +910,8 @@ impl Store {
                 new.fetched_head,
                 new.account,
                 new.tracker_issue.map(|issue| issue.tracker.name()),
-                new.tracker_issue.map(|issue| issue.key.as_str())
+                new.tracker_issue.map(|issue| issue.key.as_str()),
+                new.group_task
             ],
         )?;
         Ok(Task {
@@ -850,6 +934,7 @@ impl Store {
             highlight: None,
             fetched_head: new.fetched_head.map(String::from),
             account: new.account.map(String::from),
+            group_task: new.group_task,
         })
     }
 
@@ -931,6 +1016,41 @@ impl Store {
         Ok(taken.last().map_or(1, |(_, expected)| expected + 1))
     }
 
+    /// Writes a group's task down with its member tasks, all or none: each in the free slot of
+    /// its project, as [`Store::free_slot`] finds it, and each member naming the group's task.
+    /// Returns the group's task, then its members' in the order given.
+    pub(crate) fn group_task_insert(
+        &self,
+        mut own: NewTask<'_>,
+        members: Vec<NewTask<'_>>,
+    ) -> Result<(Task, Vec<Task>)> {
+        let held = self.conn.unchecked_transaction()?;
+        own.slot = self.free_slot(own.project_id)?;
+        let group_task = self.task_insert(&own)?;
+        let mut made = Vec::with_capacity(members.len());
+        for mut member in members {
+            member.slot = self.free_slot(member.project_id)?;
+            member.group_task = Some(group_task.id);
+            made.push(self.task_insert(&member)?);
+        }
+        held.commit()?;
+        Ok((group_task, made))
+    }
+
+    /// The member tasks made for group task `group_task`, archived ones included, in the
+    /// group's order of its repositories.
+    pub(crate) fn tasks_of_group(&self, group_task: i64) -> Result<Vec<Task>> {
+        let sql = format!(
+            "{TASK_SELECT} WHERE group_task = ?1 \
+             ORDER BY (SELECT m.position FROM group_members AS m JOIN tasks AS g \
+                       ON g.id = ?1 AND m.group_id = g.project_id \
+                       WHERE m.project_id = tasks.project_id), id"
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(params![group_task], task_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn tasks_all(&self) -> Result<Vec<Task>> {
         let sql = format!("{TASK_SELECT} ORDER BY archived_at IS NOT NULL, {TASK_ORDER}");
         let mut stmt = self.conn.prepare(&sql)?;
@@ -999,6 +1119,30 @@ impl Store {
     }
 }
 
+/// Writes a project's row down at the end of the list: a repository's, the chats' home's, or
+/// with `group` a group's.
+fn project_row_insert(
+    conn: &Connection,
+    name: &str,
+    repo_path: &Path,
+    group: bool,
+) -> Result<Project> {
+    conn.execute(
+        "INSERT INTO projects (name, repo_path, is_group, position)
+         VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(position), 0) + 1 FROM projects))",
+        params![name, repo_path.to_string_lossy(), group],
+    )?;
+    Ok(Project {
+        id: conn.last_insert_rowid(),
+        name: name.to_string(),
+        repo_path: repo_path.to_path_buf(),
+        chats: name == CHATS,
+        group,
+        pinned: false,
+        muted: false,
+    })
+}
+
 fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
     let name: String = row.get(1)?;
     Ok(Project {
@@ -1008,6 +1152,7 @@ fn project_from_row(row: &Row<'_>) -> rusqlite::Result<Project> {
         repo_path: PathBuf::from(row.get::<_, String>(2)?),
         pinned: row.get(3)?,
         muted: row.get(4)?,
+        group: row.get(5)?,
     })
 }
 
@@ -1040,6 +1185,7 @@ fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         fetched_head: row.get(16)?,
         account: row.get(17)?,
         tracker_issue: tracker_issue_of(row.get(18)?, row.get(19)?),
+        group_task: row.get(20)?,
     })
 }
 
@@ -1395,6 +1541,102 @@ Build it.
         assert_eq!(muted(&store), [false, true]);
         store.project_set_muted(2, false).expect("unmutes");
         assert_eq!(muted(&store), [false, false]);
+    }
+
+    fn store() -> Store {
+        let mut conn = Connection::open_in_memory().expect("opens");
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .expect("sets");
+        migrate(&mut conn).expect("migrates");
+        Store {
+            conn,
+            written: RefCell::new(Written::default()),
+        }
+    }
+
+    /// A task of project `project` called `name`, a member of group task `group_task` if any.
+    fn task_in(store: &Store, project: i64, name: &str, group_task: Option<i64>) -> Task {
+        let new = NewTask {
+            project_id: project,
+            name,
+            branch: name,
+            base_ref: "main",
+            worktree_path: Path::new("/w"),
+            slot: store.free_slot(project).expect("reads"),
+            environment: None,
+            branch_made: true,
+            issue: None,
+            tracker_issue: None,
+            fetched_head: None,
+            account: None,
+            group_task,
+        };
+        store.task_insert(&new).expect("inserts")
+    }
+
+    #[test]
+    fn a_group_is_kept_with_its_repositories_in_order_and_its_member_tasks() {
+        let store = store();
+        let api = store
+            .project_insert("api", Path::new("/api"))
+            .expect("adds");
+        let web = store
+            .project_insert("web", Path::new("/web"))
+            .expect("adds");
+        let group = store
+            .group_insert("shop", Path::new("/w/shop"), &[web.id, api.id])
+            .expect("adds");
+        assert!(group.group && !group.has_repository());
+        assert!(matches!(group.repo(), Err(Error::NoRepository)));
+        let read = store.project_by_name("shop").expect("reads");
+        assert_eq!(read.as_ref(), Some(&group));
+        let names = |projects: Vec<Project>| -> Vec<String> {
+            projects.into_iter().map(|project| project.name).collect()
+        };
+        // As named, not by name or id.
+        assert_eq!(
+            names(store.group_members(group.id).expect("reads")),
+            ["web", "api"]
+        );
+        let all = store.group_members_all().expect("reads");
+        assert_eq!(
+            all.get(&group.id).cloned(),
+            Some(vec!["web".into(), "api".into()])
+        );
+        assert_eq!(names(store.groups_of(api.id).expect("reads")), ["shop"]);
+
+        let shared = task_in(&store, group.id, "login", None);
+        let in_api = task_in(&store, api.id, "login", Some(shared.id));
+        let in_web = task_in(&store, web.id, "login", Some(shared.id));
+        task_in(&store, api.id, "other", None);
+        store.task_archive(in_web.id).expect("archives");
+        let members = store.tasks_of_group(shared.id).expect("reads");
+        let ids: Vec<i64> = members.iter().map(|task| task.id).collect();
+        // In the group's order, a removed one too.
+        assert_eq!(ids, [in_web.id, in_api.id]);
+        assert_eq!(members[1].group_task, Some(shared.id));
+
+        // A repository's row goes from its groups with it; the group's own takes the rest.
+        store.project_delete(web.id).expect("deletes");
+        assert_eq!(
+            names(store.group_members(group.id).expect("reads")),
+            ["api"]
+        );
+        store.project_delete(group.id).expect("deletes");
+        assert_eq!(store.groups_of(api.id).expect("reads"), []);
+        let left = store.task_by_id(in_api.id).expect("reads").expect("there");
+        assert_eq!(left.group_task, None);
+    }
+
+    #[test]
+    fn a_group_with_a_member_that_is_not_there_is_not_kept_at_all() {
+        let store = store();
+        let api = store
+            .project_insert("api", Path::new("/api"))
+            .expect("adds");
+        let refused = store.group_insert("shop", Path::new("/w/shop"), &[api.id, 99]);
+        assert!(refused.is_err());
+        assert_eq!(store.project_by_name("shop").expect("reads"), None);
     }
 
     #[test]

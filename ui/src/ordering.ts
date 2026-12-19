@@ -114,6 +114,17 @@ export function movedAmong<T>(
 }
 
 /**
+ * Whether a project is among those `moving` moves among, as the core counts them
+ * (`project_rows_sql` in `order.rs`): every repository and group, pinned as it is, and never the
+ * chats' home, which the sidebar draws apart, above them. Counting the home too, a move that
+ * passes it lands a place short.
+ */
+export function projectSibling(moving: Pick<Project, "pinned"> | undefined) {
+    return (one: Pick<Project, "chats" | "pinned">) =>
+        !one.chats && moving !== undefined && one.pinned === moving.pinned;
+}
+
+/**
  * `items` with the one `pinning` picks pinned, put last among the pinned ones, or unpinned, put
  * first among the others, as the core does. The pinned ones are first in `items` already.
  */

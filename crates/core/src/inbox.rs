@@ -543,6 +543,7 @@ mod tests {
             name: name.to_string(),
             repo_path: PathBuf::new(),
             chats,
+            group: false,
             pinned: false,
             muted: false,
         }
@@ -569,6 +570,7 @@ mod tests {
             highlight: None,
             fetched_head: None,
             account: None,
+            group_task: None,
         }
     }
 

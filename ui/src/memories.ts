@@ -12,7 +12,7 @@ export const MEMORY_INDEX = "MEMORY.md";
 
 /**
  * The repository whose memories session `sessionId` offers: its own, while its agent is Claude
- * Code, the one agent whose memories are read. A chat has no repository, and so none. The
+ * Code, the one agent whose memories are read. A chat or a group has no repository, and so none. The
  * keyboard asks it of the session on screen.
  */
 export function memoriesRepository(projects: Project[], sessionId: number | null): string | null {
@@ -21,7 +21,7 @@ export function memoriesRepository(projects: Project[], sessionId: number | null
         return null;
     }
     const home = findSessionHome(projects, session);
-    return home && !home.project.chats ? home.project.name : null;
+    return home && !(home.project.chats || home.project.group) ? home.project.name : null;
 }
 
 /**

@@ -96,7 +96,7 @@ describe("withChosenPrompt", () => {
 
 describe("newTaskKeys", () => {
     it("lists sending, starting later, a new line, search and the palette, with the table's keys", () => {
-        expect(newTaskKeys(wordsFor("colony"), false)).toEqual([
+        expect(newTaskKeys(wordsFor("colony"), "repository")).toEqual([
             { keys: ["↩"], does: "new brood" },
             { keys: ["⌘⌥↩"], does: "start later" },
             { keys: ["⇧↩"], does: "new line" },
@@ -106,10 +106,16 @@ describe("newTaskKeys", () => {
     });
 
     it("says sending starts a chat where there is no repository, which never starts later", () => {
-        const chat = newTaskKeys(wordsFor("plain"), true);
+        const chat = newTaskKeys(wordsFor("plain"), "chat");
         expect(chat[0]?.does).toBe("new chat");
         expect(chat.map((hint) => hint.does)).not.toContain("start later");
-        expect(newTaskKeys(wordsFor("plain"), false)[0]?.does).toBe("new task");
+        expect(newTaskKeys(wordsFor("plain"), "repository")[0]?.does).toBe("new task");
+    });
+
+    it("says sending starts a task in a group, which never starts later either", () => {
+        const group = newTaskKeys(wordsFor("plain"), "group");
+        expect(group[0]?.does).toBe("new task");
+        expect(group.map((hint) => hint.does)).not.toContain("start later");
     });
 });
 

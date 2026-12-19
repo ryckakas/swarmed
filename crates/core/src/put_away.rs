@@ -51,7 +51,18 @@
 //!   no work goes on in, as `works_on` counts it, and removes those the user ticks as
 //!   the setting does, without waiting for its days. Those whose removal would lose work are
 //!   listed apart and go only when ticked on their own.
+//! - **A group's task goes with its members** (`groups.rs`). Putting it away puts away every
+//!   member as a task is put away, their agents, stacks and browsers stopped, once everything
+//!   above was asked of all of them: a pin on any, a session of any another Swarmed runs, or a
+//!   setup of any under way refuses the whole. Bringing it back brings them all back, and so
+//!   does whatever brings back one member by itself (its session reopened, its agent or stack
+//!   started): a member is never put away or brought back on its own
+//!   ([`Error::GroupMember`]). The rules and the clean-up look at the group's task in its
+//!   members' place: work in any of them is work in it, the idle rule counts what any of their
+//!   sessions recorded, and the merged rule passes over it, which has no pull request of its
+//!   own yet. Its removal by the days is a group task's removal (`groups/removing.rs`).
 
+use std::collections::HashSet;
 use std::sync::Weak;
 use std::time::Duration;
 
@@ -62,7 +73,7 @@ use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
 use crate::hooks::OutputSink;
-use crate::parents::deepest_first;
+use crate::parents::{Descendant, deepest_first};
 use crate::pulls::PullState;
 use crate::sessions::{ClosedBy, Session, is_busy_status};
 use crate::settings::Settings;
@@ -295,6 +306,9 @@ impl Core {
     /// however far down ([`Core::task_descendants_elsewhere`]), are closed first, the deepest
     /// first; their tasks stay as they are. Refused, with nothing closed or stopped, while one
     /// of those is pinned, or another Swarmed runs one of those too.
+    ///
+    /// A group's task is put away with every member, each refusal above asked of all of them
+    /// first; a member task is not put away on its own ([`Error::GroupMember`]).
     pub async fn task_done(
         &self,
         project: &str,
@@ -302,7 +316,12 @@ impl Core {
         close_workers: bool,
         sink: OutputSink<'_>,
     ) -> Result<TaskDone> {
-        let (project, task) = self.repo_task(project, name)?;
+        let (project, task) = self.task(project, name)?;
+        self.not_a_member(&task)?;
+        // A chat is never put away; a group's task is, with its members.
+        if !project.group {
+            project.repo()?;
+        }
         let how = PutAway {
             why: DoneWhy::Hand,
             close_workers,
@@ -311,15 +330,25 @@ impl Core {
     }
 
     /// Brings a done task back to the others. Nothing is started: its agents start with the
-    /// next message, and its stack when asked. A task that is not done is left as it is.
+    /// next message, and its stack when asked. A task that is not done is left as it is. A
+    /// group's task comes back with its members; a member does not on its own
+    /// ([`Error::GroupMember`]).
     pub fn task_undone(&self, project: &str, name: &str) -> Result<()> {
         let (_, task) = self.task(project, name)?;
+        self.not_a_member(&task)?;
         self.bring_back(task.id)
     }
 
-    /// Brings task `id` back if it is done, and tells every front end.
+    /// Brings task `id` back if it is done, with every task that comes back with it
+    /// ([`Core::kin_ids`]): a group's task with its members, and a member with its group's
+    /// task and every sibling. Tells every front end.
     pub(crate) fn bring_back(&self, id: i64) -> Result<()> {
-        if self.store().task_bring_back(id, seconds_now())? {
+        let now = seconds_now();
+        let mut back = false;
+        for task in self.kin_ids(id)? {
+            back |= self.store().task_bring_back(task, now)?;
+        }
+        if back {
             self.live.publish_apart(AgentEvent::TreeChanged);
         }
         Ok(())
@@ -331,7 +360,8 @@ impl Core {
         self.bring_back(task)
     }
 
-    /// Puts `task` away as `how` says, as [`Core::task_done`] does.
+    /// Puts `task` away as `how` says, as [`Core::task_done`] does: a group's task with its
+    /// members, everything asked of every one of them before anything is stopped.
     async fn put_away(
         &self,
         project: &Project,
@@ -342,43 +372,108 @@ impl Core {
         if task.done_at.is_some() {
             return Ok(TaskDone::default());
         }
+        let kin = self.kin_of(project, task)?;
         let workers = if how.close_workers {
-            deepest_first(&self.descendants_elsewhere(task)?)
+            deepest_first(&self.workers_of(&kin)?)
         } else {
             Vec::new()
         };
+        // A group's task is asked for its members' pins too.
         self.task_unpinned(project, task)?;
         self.none_pinned(&workers)?;
-        let mut ids = self.store().session_ids(task.id)?;
+        let mut ids = self.kin_session_ids(task.id)?;
         ids.extend(&workers);
         self.none_run_elsewhere(&ids)?;
-        if matches!(self.setting_up(task), Some(SettingUp::Here { .. })) {
-            return Err(Error::SetupRunning(task.name.clone()));
+        let set_up_here = kin
+            .iter()
+            .find(|(_, one)| matches!(self.setting_up(one), Some(SettingUp::Here { .. })));
+        if let Some((_, one)) = set_up_here {
+            return Err(Error::SetupRunning(one.name.clone()));
         }
         let by = ClosedBy::PutAway { task: task.id };
         for worker in &workers {
             self.close_one(*worker, by)?;
         }
         let close = self.settings()?.put_away_closes_sessions;
+        for (_, one) in &kin {
+            self.sessions_put_away(one, close)?;
+        }
+        let mut notes = Vec::new();
+        for (repository, one) in &kin {
+            notes.extend(self.stopped_for_put_away(repository, one, sink).await);
+        }
+        self.kin_set_done(&kin, how.why)?;
+        Ok(TaskDone {
+            workers_closed: workers,
+            notes,
+        })
+    }
+
+    /// Stops the agents of `task`'s open sessions as it is put away, and closes those sessions
+    /// if `close` says to, each as its own task's: that is the one put away.
+    fn sessions_put_away(&self, task: &Task, close: bool) -> Result<()> {
+        let by = ClosedBy::PutAway { task: task.id };
         // Read first: the store is let go before the loop, which records in it.
         let open = self.store().sessions(task.id)?;
         for session in open {
             self.session_put_away(session.id, close.then_some(by))?;
         }
-        let (config, notes) = self.config_for_removal(project, task);
-        let mut notes = notes;
-        notes.extend(self.stop_stack(project, &config, task, sink).await);
+        Ok(())
+    }
+
+    /// The open sessions of tasks outside `kin` that work for one of its tasks' sessions,
+    /// each once, as [`Core::descendants_elsewhere`] lists them for one task.
+    pub(crate) fn workers_of(&self, kin: &[(Project, Task)]) -> Result<Vec<Descendant>> {
+        let ids: Vec<i64> = kin.iter().map(|(_, task)| task.id).collect();
+        let mut under = Vec::new();
+        for (_, task) in kin {
+            under.extend(self.descendants_elsewhere(task)?);
+        }
+        let mut seen = HashSet::new();
+        let elsewhere = |one: &Descendant| !ids.contains(&one.session.task_id);
+        Ok(under
+            .into_iter()
+            .filter(|one| elsewhere(one) && seen.insert(one.session.id))
+            .collect())
+    }
+
+    /// Stops what runs for `task` of `repository` as it is put away: its stack, if it has a
+    /// repository to have one, and its browser. Returns what went wrong, a member's after its
+    /// repository's name.
+    async fn stopped_for_put_away(
+        &self,
+        repository: &Project,
+        task: &Task,
+        sink: OutputSink<'_>,
+    ) -> Vec<String> {
+        let mut notes = Vec::new();
+        if repository.has_repository() {
+            let (config, unread) = self.config_for_removal(repository, task);
+            notes.extend(unread);
+            notes.extend(self.stop_stack(repository, &config, task, sink).await);
+        }
         notes.extend(self.stop_browser(task.id).await);
-        if self
-            .store()
-            .task_set_done(task.id, seconds_now(), how.why)?
-        {
+        if task.group_task.is_none() {
+            return notes;
+        }
+        let name = &repository.name;
+        notes
+            .into_iter()
+            .map(|note| format!("{name}: {note}"))
+            .collect()
+    }
+
+    /// Marks every task of `kin` done, for `why`, and tells every front end once.
+    fn kin_set_done(&self, kin: &[(Project, Task)], why: DoneWhy) -> Result<()> {
+        let now = seconds_now();
+        let mut done = false;
+        for (_, task) in kin {
+            done |= self.store().task_set_done(task.id, now, why)?;
+        }
+        if done {
             self.live.publish_apart(AgentEvent::TreeChanged);
         }
-        Ok(TaskDone {
-            workers_closed: workers,
-            notes,
-        })
+        Ok(())
     }
 
     /// Stops session `id`'s agent for good, as a put away task's: closed if `close` says by
@@ -399,14 +494,22 @@ impl Core {
         Ok(())
     }
 
-    /// What the rules look at in `task`.
+    /// What the rules look at in `task`. A group's task has no pull request of its own yet, and
+    /// its members' merges put nothing away: only the idle rule looks at it, counting what
+    /// its members' sessions recorded too.
     fn standing(&self, task: &Task) -> Result<Standing> {
         let merged_at = self
             .pull_kept(task.id)?
             .map(|seen| seen.pull)
             .filter(|pull| pull.state == PullState::Merged)
             .and_then(|pull| pull.merged_at.as_deref().and_then(seconds_of));
-        let (back_at, active_at) = self.store().task_activity(task.id)?;
+        let (back_at, mut active_at) = self.store().task_activity(task.id)?;
+        // Read first: the store is let go before the loop, which reads it again.
+        let members = self.store().tasks_of_group(task.id)?;
+        for member in members {
+            let (_, member_at) = self.store().task_activity(member.id)?;
+            active_at = active_at.max(member_at);
+        }
         Ok(Standing {
             merged: merged_at,
             active: active_at,
@@ -414,12 +517,27 @@ impl Core {
         })
     }
 
-    /// Whether work goes on in `task`: a session at work, waiting for the user, run by another
-    /// Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work an agent
-    /// left running or an action run in the background (`action_runs.rs`), its setup, or a
-    /// schedule that runs or a watch that looks and points at it or one of its sessions
-    /// (`schedules.rs`, `watches.rs`).
+    /// Whether work goes on in `task`, or for a group's task in it or one of its members
+    /// ([`Core::kin_ids`]).
     pub(crate) fn works_on(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
+        if self.works_on_one(task, elsewhere)? {
+            return Ok(true);
+        }
+        let members = self.members_of(task)?;
+        // The first at work, or the first error.
+        let first = members
+            .iter()
+            .map(|(_, member)| self.works_on_one(member, elsewhere))
+            .find(|works| !matches!(works, Ok(false)));
+        first.unwrap_or(Ok(false))
+    }
+
+    /// Whether work goes on in `task` alone: a session at work, waiting for the user, run by
+    /// another Swarmed (those are `elsewhere`), going on by itself at a reset or snoozed, work
+    /// an agent left running or an action run in the background (`action_runs.rs`), its
+    /// setup, or a schedule that runs or a watch that looks and points at it or one of its
+    /// sessions (`schedules.rs`, `watches.rs`).
+    fn works_on_one(&self, task: &Task, elsewhere: &[i64]) -> Result<bool> {
         let sessions = self.store().sessions(task.id)?;
         let busy = sessions.iter().any(|session| works(session, elsewhere));
         let setting_up = matches!(
@@ -585,15 +703,17 @@ impl Core {
         Ok(row.is_none_or(|task| task.archived))
     }
 
-    /// Every task in a repository that is done, or every one that is not, as `done` says, with
-    /// its repository. Chats are never put away.
+    /// Every task in a repository or a group that is done, or every one that is not, as `done`
+    /// says, with its repository or group. Chats are never put away, and a member task is put
+    /// away only with its group's task, which is listed in its place.
     pub(crate) fn repository_tasks(&self, done: bool) -> Result<Vec<(Project, Task)>> {
         let store = self.store();
         let projects = store.projects()?;
         let mut found = Vec::new();
         for project in projects.into_iter().filter(|project| !project.chats) {
             let tasks = store.tasks(project.id, false)?;
-            found.extend(done_or_not_of(&project, tasks, done));
+            let own = tasks.into_iter().filter(|task| task.group_task.is_none());
+            found.extend(done_or_not_of(&project, own.collect(), done));
         }
         Ok(found)
     }
@@ -736,6 +856,7 @@ mod tests {
             highlight: None,
             fetched_head: None,
             account: None,
+            group_task: None,
         }
     }
 

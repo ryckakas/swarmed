@@ -2,7 +2,14 @@
 // does to the text already typed, the issues and From a terminal cards under it and the keys
 // listed at its foot. Pure, so it can be tested.
 
-import type { Issue, IssueList, OutsideSession, OutsideSessions, Template } from "./api/types";
+import type {
+    Issue,
+    IssueList,
+    OutsideSession,
+    OutsideSessions,
+    Project,
+    Template,
+} from "./api/types";
 import { HOTKEYS, type HotkeyId, type KeyHint, keyCaps, LOCAL_HOTKEYS } from "./hotkeys";
 import { uncapitalized, type Words } from "./wording";
 
@@ -174,19 +181,30 @@ function tableKeys(id: HotkeyId): string | null {
     return HOTKEYS.find((hotkey) => hotkey.id === id)?.keys ?? null;
 }
 
+/** What a new task goes into: a repository, a group of them, or none, for a chat. */
+export type PlaceKind = "repository" | "group" | "chat";
+
+/** The kind of place a new task goes into, from the repository or group picked, if any. */
+export function placeKind(repository: Project | null, group: Project | null): PlaceKind {
+    if (repository) {
+        return "repository";
+    }
+    return group ? "group" : "chat";
+}
+
 /**
  * The keys the new-task screen lists at its foot, from the shortcuts table so they stay true:
  * what sends, named as the style names starting a task ("new brood") or, with no repository, a
- * chat; what starts it later, for a task in a repository only, as a chat is not scheduled; a
- * new line; search; and the palette, which goes anywhere from here.
+ * chat; what starts it later, for a task in a repository only, as neither a chat nor a group's
+ * task is scheduled; a new line; search; and the palette, which goes anywhere from here.
  */
-export function newTaskKeys(words: Words, chat: boolean): KeyHint[] {
+export function newTaskKeys(words: Words, place: PlaceKind): KeyHint[] {
     const listed: [string | null, string][] = [
         [
             localKeys("Send the message"),
-            chat ? `new ${words.chat}` : uncapitalized(words.startTask),
+            place === "chat" ? `new ${words.chat}` : uncapitalized(words.startTask),
         ],
-        [chat ? null : tableKeys("send-later"), "start later"],
+        [place === "repository" ? tableKeys("send-later") : null, "start later"],
         [localKeys("New line in the message"), "new line"],
         [tableKeys("search"), uncapitalized(words.searchPlaceholder)],
         [tableKeys("palette"), "go to or run anything"],

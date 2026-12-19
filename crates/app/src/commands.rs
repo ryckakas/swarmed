@@ -316,6 +316,17 @@ pub(crate) async fn project_add(
     Ok(core.project_add(&path, name.as_deref()).await?)
 }
 
+/// Adds a group of the repositories `members`, by name, in that order. It is removed through
+/// `project_remove`, as a repository is.
+#[tauri::command]
+pub(crate) fn group_add(
+    core: CoreState<'_>,
+    name: String,
+    members: Vec<String>,
+) -> Command<Project> {
+    Ok(core.group_add(&name, &members)?)
+}
+
 #[tauri::command]
 pub(crate) async fn project_remove<R: Runtime>(
     app: AppHandle<R>,

@@ -94,6 +94,8 @@ impl Core {
             fetched_head: None,
             // Nor a default account: its sessions run on the main one (`accounts.rs`).
             account: None,
+            // A chat is no group's member.
+            group_task: None,
         };
         let task = match self.insert_in_free_slot(new) {
             Ok(task) => task,

@@ -388,7 +388,9 @@ impl Core {
     /// The checkpoint the files of `plan` go back to, its tree and the commit it was on, if
     /// they can go back now.
     fn files_may_go_back(&self, plan: &Plan) -> Result<(String, Option<String>)> {
-        if self.is_chat(&plan.task) {
+        // A chat or a group's task keeps no checkpoints (`checkpoints.rs`): say why.
+        let project = self.store().project_by_id(plan.task.project_id)?;
+        if !project.is_some_and(|project| project.has_repository()) {
             return Err(Error::NoRepository);
         }
         let before = self.checkpoint_before(plan.session.id, plan.to)?;

@@ -7,6 +7,7 @@ import {
     removalKey,
     removalShown,
     removalWording,
+    removeButtonLabel,
     removedWhileSetUp,
 } from "./removal";
 import { wordsFor } from "./wording";
@@ -91,5 +92,79 @@ describe("what the removal dialog says", () => {
         // Another removal under way keeps nothing of this one.
         const other = { [removalKey({ project: "storefront", task: "invoice-export" })]: said };
         expect(removalShown(target, partway, words, other)).not.toEqual(said);
+    });
+});
+
+describe("removing a group and its tasks", () => {
+    const words = wordsFor("plain");
+    const shop = (): Project => {
+        const [storefront] = sampleProjects();
+        if (!storefront) {
+            throw new Error("the sample has no repositories");
+        }
+        return {
+            ...storefront,
+            name: "shop",
+            repo_path: "/Users/you/swarmed/shop",
+            group: true,
+            members: ["storefront", "fsum"],
+            tasks: storefront.tasks.slice(0, 1),
+        };
+    };
+
+    it("says the group's repositories stay, with their own tasks", () => {
+        const said = removalWording({ project: "shop", task: null }, shop(), words);
+        expect(said.title).toBe("Remove the group shop from Swarmed?");
+        expect(said.what).toContain("Its 1 task, each with its task in every one");
+        expect(said.what).toContain("The repositories themselves (storefront and fsum) stay");
+        expect(said.action).toBe("Remove group");
+    });
+
+    it("says an empty group takes only its notes", () => {
+        const empty = { ...shop(), tasks: [] };
+        const said = removalWording({ project: "shop", task: null }, empty, words);
+        expect(said.what).toContain("It has no tasks: only your notes on it are deleted.");
+        expect(said.what).not.toContain("Its 0");
+    });
+
+    it("names a group task's members, checked first and removed together", () => {
+        const target = { project: "shop", task: "fix-login-redirect" };
+        const said = removalShown(target, shop(), words, {}, ["storefront", "fsum"]);
+        expect(said.title).toBe("Remove the group task shop/fix-login-redirect?");
+        expect(said.what).toContain("in storefront and fsum, all together");
+        expect(said.what).toContain("uncommitted work in one keeps them all");
+        expect(said.what).toContain("the branch you/fix-login-redirect in each");
+        expect(said.action).toBe("Remove group task");
+        // Named for its repositories even before they are read.
+        expect(removalWording(target, shop(), words).what).toContain("in each repository");
+    });
+
+    it("calls each row's × by what it removes", () => {
+        const repository = { chats: false, group: false };
+        expect(removeButtonLabel({ project: "fsum", task: null }, repository, words)).toBe(
+            "Remove fsum from Swarmed",
+        );
+        expect(removeButtonLabel({ project: "shop", task: null }, shop(), words)).toBe(
+            "Remove shop from Swarmed",
+        );
+        expect(removeButtonLabel({ project: "shop", task: "checkout" }, shop(), words)).toBe(
+            "Remove the group task shop/checkout",
+        );
+        expect(removeButtonLabel({ project: "fsum", task: "tidy" }, repository, words)).toBe(
+            "Remove the task tidy",
+        );
+        const chats = { chats: true, group: false };
+        expect(removeButtonLabel({ project: ".chats", task: "ask" }, chats, words)).toBe(
+            "Remove the chat ask",
+        );
+    });
+
+    it("cannot go past a group that names the repository, or a member asked about alone", () => {
+        for (const problem of [
+            "`fsum` is in the group `shop`: remove the group first",
+            "task `checkout` is part of the group's task `shop / checkout`: do this to that task",
+        ]) {
+            expect(anywayHelps(problem)).toBe(false);
+        }
     });
 });

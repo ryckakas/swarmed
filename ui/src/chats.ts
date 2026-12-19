@@ -3,6 +3,7 @@
 
 import type { BranchChoices, Project } from "./api/types";
 import type { Choice } from "./autocomplete";
+import { groupNamed, groupsOf } from "./groups";
 import type { Words } from "./wording";
 
 /**
@@ -17,15 +18,26 @@ export function chatsOf(projects: Project[]): Project | undefined {
     return projects.find((project) => project.chats);
 }
 
-/** The repositories, without the chats. */
+/**
+ * The repositories, without the chats or the groups, neither of which has a repository: what
+ * whatever needs one lists (secrets, watches, schedules, actions, accounts).
+ */
 export function repositoriesOf(projects: Project[]): Project[] {
+    return projects.filter((project) => !(project.chats || project.group));
+}
+
+/** The repositories and the groups, in the core's order: every project but the chats' home. */
+export function placesOf(projects: Project[]): Project[] {
     return projects.filter((project) => !project.chats);
 }
 
-/** The projects in the order the sidebar draws them: the chats first, then the repositories. */
+/**
+ * The projects in the order the sidebar draws them: the chats first, then the repositories and
+ * the groups, in the core's order.
+ */
 export function inSidebarOrder(projects: Project[]): Project[] {
     const chats = chatsOf(projects);
-    return chats ? [chats, ...repositoriesOf(projects)] : repositoriesOf(projects);
+    return chats ? [chats, ...placesOf(projects)] : placesOf(projects);
 }
 
 /**
@@ -129,13 +141,24 @@ export function newTaskRepository(
     return found ?? null;
 }
 
-/** The repository picker's choices: no repository first, then each repository. */
-export function repositoryChoices(projects: Project[], none: string): [string, string][] {
+/**
+ * The repository picker's choices: no repository first, then each repository, then each group,
+ * said as one (`group`, the style's word for it).
+ */
+export function repositoryChoices(
+    projects: Project[],
+    none: string,
+    group = "group",
+): [string, string][] {
     const repositories = repositoriesOf(projects).map((project): [string, string] => [
         project.name,
         project.name,
     ]);
-    return [[CHATS, none], ...repositories];
+    const groups = groupsOf(projects).map((project): [string, string] => [
+        project.name,
+        `${project.name} (${group})`,
+    ]);
+    return [[CHATS, none], ...repositories, ...groups];
 }
 
 /** What a project is called where it is shown: a repository's name, or the chats' heading. */
@@ -143,35 +166,50 @@ export function placeName(project: string, words: Words): string {
     return isChats(project) ? words.chats : project;
 }
 
-/** Where a new task goes: its repository, if it has one, and the name the core is asked for. */
+/**
+ * Where a new task goes: its repository or its group, if it has either, and the name the core
+ * is asked for.
+ */
 export interface NewTaskPlace {
     repository: Project | null;
-    /** The repository's name, or `CHATS`. */
+    /** The group picked, which takes none of what only a repository has; `null` for none. */
+    group: Project | null;
+    /** The repository's or the group's name, or `CHATS`. */
     home: string;
     /** The names of the tasks already there, or of the chats. */
     taken: string[];
 }
 
-/** Where a new task goes, as `newTaskRepository` picks its repository. */
+/**
+ * Where a new task goes, as `newTaskRepository` picks its repository, or the group picked, or
+ * the one the view was opened for, such as by a group's plus.
+ */
 export function newTaskPlace(
     projects: Project[],
     picked: string | null,
     openedFor: string | null,
 ): NewTaskPlace {
     const repository = newTaskRepository(projects, picked, openedFor);
-    const there = repository ?? chatsOf(projects);
+    const group = repository ? null : (groupNamed(projects, picked ?? openedFor ?? "") ?? null);
+    const there = repository ?? group ?? chatsOf(projects);
     return {
         repository,
-        home: repository?.name ?? CHATS,
+        group,
+        home: repository?.name ?? group?.name ?? CHATS,
         taken: there?.tasks.map((task) => task.name) ?? [],
     };
 }
 
 /**
  * What the new-task view says in its box and under it, and what its Send button is called to a
- * screen reader: for a task, or for a chat.
+ * screen reader: for a task, for a task in a group, or for a chat.
  */
-export function newTaskSays(words: Words, repository: Project | null) {
+export function newTaskSays(words: Words, repository: Project | null, group?: Project | null) {
+    if (group) {
+        const { task, repositories, branch } = words.terms;
+        const hint = `Creates a ${task} for this in each of its ${repositories}, on one ${branch}.`;
+        return { placeholder: words.describeTask, hint, send: words.startTask };
+    }
     return repository
         ? { placeholder: words.describeTask, hint: words.newTaskHint, send: words.startTask }
         : { placeholder: words.describeChat, hint: words.newChatHint, send: `New ${words.chat}` };

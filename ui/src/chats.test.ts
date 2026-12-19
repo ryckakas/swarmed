@@ -34,6 +34,8 @@ function general(): Project {
         name: "general",
         repo_path: "/Users/you/code/general",
         chats: false,
+        group: false,
+        members: [],
         tasks: [],
         has_note: false,
         cloud: [],
@@ -126,7 +128,12 @@ describe("where a new task goes", () => {
 
     it("takes the names of the tasks there, or of the chats", () => {
         const chat = newTaskPlace(projects, null, null);
-        expect(chat).toEqual({ repository: null, home: CHATS, taken: ["what-is-a-monad"] });
+        expect(chat).toEqual({
+            repository: null,
+            group: null,
+            home: CHATS,
+            taken: ["what-is-a-monad"],
+        });
         // Before the first chat there are none to step past.
         expect(newTaskPlace(noChats, null, null).taken).toEqual([]);
         const task = newTaskPlace(projects, null, "storefront");

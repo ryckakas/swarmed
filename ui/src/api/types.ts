@@ -152,6 +152,11 @@ export interface Task {
     urls: string[];
     /** Whether the user keeps a note on the task. */
     has_note: boolean;
+    /**
+     * On a member task, the id of its group task: the task made in a group, whose folder holds
+     * this worktree beside its siblings'. `null` for any other task.
+     */
+    group_task: number | null;
     /** How many closed sessions the task has, which can be listed and reopened. */
     closed: number;
     /** The environment of its project the task was set up in, if any. */
@@ -1846,6 +1851,14 @@ export interface Project {
      * in a folder of its own. Its name is `CHATS`, which no repository can have.
      */
     chats: boolean;
+    /**
+     * Whether this is a group: two or more repositories already added, named together. It has no
+     * repository of its own; each of its tasks is a folder holding a member task's worktree per
+     * repository, each on the same branch.
+     */
+    group: boolean;
+    /** A group's repositories, by name, in its order; empty for anything else. */
+    members: string[];
     tasks: Task[];
     /** Whether the user keeps a note on the repository. */
     has_note: boolean;

@@ -857,7 +857,8 @@ impl Core {
         self.live_task(session.task_id).map(drop)
     }
 
-    /// Refuses a repository that is gone, and the chats', which has none.
+    /// Refuses a repository that is gone, the chats', which has none, and a group, whose
+    /// tasks a schedule does not make yet.
     fn repository_checked(&self, id: i64) -> Result<()> {
         let project = self.store().project_by_id(id)?;
         let project = project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {id}")))?;
@@ -867,6 +868,13 @@ impl Core {
                  chat's session instead"
                     .to_string(),
             ));
+        }
+        if project.group {
+            return Err(Error::ScheduleInvalid(format!(
+                "a schedule does not start a task in a group yet: send it into a session of \
+                 one of `{}`'s tasks, or into a new task in one of its repositories",
+                project.name
+            )));
         }
         Ok(())
     }

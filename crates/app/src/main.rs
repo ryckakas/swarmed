@@ -272,7 +272,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::agent_setups, commands::agent_install,
         commands::agent_configure, commands::agent_default_model, commands::agent_models_refresh,
         commands::claude_models_refresh, commands::openrouter_models,
-        commands::overview, commands::project_add, commands::project_remove,
+        commands::overview, commands::project_add, commands::group_add, commands::project_remove,
         commands::project_move, commands::task_move, commands::session_move,
         commands::cloud_task_move, commands::project_pin, commands::task_pin, commands::session_pin, commands::project_mute, commands::notify_sounds, commands::notify_try,
         commands::task_highlight, commands::session_highlight, commands::session_snooze,

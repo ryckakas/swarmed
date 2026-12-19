@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import type { Project, Task } from "../api/types";
+import { groupTaskOf, hasRepository, membersOf, sharedBranch } from "../groups";
 import { PANEL_WIDTH } from "../resize";
 import { useStore } from "../store";
 import { findSession, findSessionHome } from "../tree";
@@ -10,6 +11,7 @@ import { ActionBar } from "./ActionBar";
 import { Background, runningCount, useBackground } from "./Background";
 import { Changes } from "./Changes";
 import { Files } from "./Files";
+import { GroupMembers, MemberOf } from "./GroupParts";
 import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./IconButton";
 import { IssuePart } from "./IssuePart";
 import { editorName } from "./options";
@@ -64,14 +66,16 @@ type Tab = "files" | "changes" | "background";
 /**
  * The lower part of the panel, one tab at a time: the task's files, what the task changed, and
  * what its agents left running. The last tab says how many of those still run. A chat has no
- * repository, and so no changes: its files come first.
+ * repository, and so no changes, nor has a group's task, whose members each have theirs in
+ * their own panel: their files come first.
  */
 function Tabs({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
-    const [tab, setTab] = useState<Tab>(project.chats ? "files" : "changes");
+    const repository = hasRepository(project);
+    const [tab, setTab] = useState<Tab>(repository ? "changes" : "files");
     const { tasks, read } = useBackground(project.name, task.name);
     const running = runningCount(tasks);
-    const changes: [Tab, string][] = project.chats ? [] : [["changes", words.changes]];
+    const changes: [Tab, string][] = repository ? [["changes", words.changes]] : [];
     const tabs: [Tab, string][] = [
         ["files", words.files],
         ...changes,
@@ -146,9 +150,7 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                 </IconButton>
             </div>
             <h2>{task.name}</h2>
-            <p className="mono panel-branch" title={task.worktree_path}>
-                {project.chats ? words.noRepository : task.branch}
-            </p>
+            <PanelBranch project={project} task={task} />
             {task.urls.length > 0 && (
                 <div className="panel-actions">
                     {task.urls.map((url) => {
@@ -171,24 +173,67 @@ function TaskHead({ project, task }: { project: Project; task: Task }) {
                     })}
                 </div>
             )}
-            {!project.chats && <IssuePart project={project.name} task={task} />}
+            {hasRepository(project) && <IssuePart project={project.name} task={task} />}
             {/* Each card holds what belongs together; one with nothing in it is not drawn. */}
             <div className="panel-card">
                 <ActionBar project={project.name} />
-                {!project.chats && <StackControls project={project.name} task={task} />}
+                {hasRepository(project) && <StackControls project={project.name} task={task} />}
             </div>
-            {!project.chats && <RepositoryParts project={project} task={task} />}
+            {hasRepository(project) && <RepositoryParts project={project} task={task} />}
+            {project.group && <GroupParts project={project} task={task} />}
         </header>
     );
 }
 
 /**
- * What only a task in a repository has, in a card each: publishing its work with the way to
- * compare it, then its pull request with putting the task away.
+ * Under the task's name: its branch; for a chat, that it has no repository; for a group's task,
+ * the one branch its members were made on, else how many repositories it spans.
+ */
+function PanelBranch({ project, task }: { project: Project; task: Task }) {
+    const words = useWords();
+    const projects = useStore((state) => state.projects);
+    let said = task.branch;
+    if (project.chats) {
+        said = words.noRepository;
+    } else if (project.group) {
+        const members = membersOf(projects, task.id);
+        said = sharedBranch(members) ?? `${members.length} ${words.terms.repositories}`;
+    }
+    return (
+        <p className="mono panel-branch" title={task.worktree_path}>
+            {said}
+        </p>
+    );
+}
+
+/**
+ * What a group's task has in place of a repository's parts: its members' repositories, in a
+ * card, then putting it away, which takes every member with it.
+ */
+function GroupParts({ project, task }: { project: Project; task: Task }) {
+    return (
+        <div className="panel-card">
+            <GroupMembers task={task} />
+            <PutAwayPart project={project.name} task={task} />
+        </div>
+    );
+}
+
+/**
+ * What only a task in a repository has, in a card each: on a member task, the group task it
+ * belongs to; publishing its work with the way to compare it, then its pull request with putting
+ * the task away (its group task's, for a member).
  */
 function RepositoryParts({ project, task }: { project: Project; task: Task }) {
+    const projects = useStore((state) => state.projects);
+    const home = groupTaskOf(projects, task);
     return (
         <>
+            {home && (
+                <div className="panel-card">
+                    <MemberOf home={home} />
+                </div>
+            )}
             <div className="panel-card">
                 <Publish
                     project={project.name}
