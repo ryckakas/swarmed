@@ -930,7 +930,12 @@ impl Core {
     fn followable(&self) -> Result<Vec<(Project, Vec<Task>)>> {
         let store = self.store();
         let mut followable = Vec::new();
-        for project in store.projects()?.into_iter().filter(|p| !p.chats) {
+        // The chats and a group have no repository of their own to have pull requests.
+        for project in store
+            .projects()?
+            .into_iter()
+            .filter(Project::has_repository)
+        {
             let tasks = store.tasks(project.id, false)?;
             followable.push((project, tasks));
         }

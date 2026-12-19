@@ -51,6 +51,7 @@ mod front_matter;
 mod git;
 mod github_mentions;
 mod go_on;
+mod groups;
 mod guides;
 mod handoff;
 mod helpers;
@@ -191,6 +192,7 @@ pub use github_mentions::{
     FRESH_EVERY, GITHUB_LISTED, GitHubItem, GitHubItems, GitHubKind, GitHubState,
     MENTIONED_ON_GITHUB, with_github,
 };
+pub use groups::{Group, MemberTask};
 pub use guides::{
     Guide, GuidePlace, GuideStop, GuideWriter, LineRange, MechanicalGroup, MechanicalKind,
 };

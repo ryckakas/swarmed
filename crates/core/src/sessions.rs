@@ -33,6 +33,7 @@ use crate::error::{Error, Result};
 use crate::fork;
 use crate::git::Head;
 use crate::github_mentions;
+use crate::groups;
 use crate::marks::{Mark, MarkColour};
 use crate::mcp::{McpServer, McpTransport};
 use crate::memories;
@@ -1495,6 +1496,8 @@ impl Core {
         let team = roles::section(role, holds, reach);
         // A copy of a conversation begun outside Swarmed is told so on every start.
         let taken_in = self.store().latest_event(session.id, "taken_in")?;
+        // A group's task is a task here: no conversation is taken into its folder, which is
+        // none Swarmed matches one to (`outside.rs`), and it takes no commit to start at.
         let chat = self.is_chat(&task);
         let copied = outside::copy_guidance(taken_in.as_ref(), &task.worktree_path, chat);
         let told = Guided {
@@ -1504,7 +1507,7 @@ impl Core {
             copied: copied.as_deref(),
             claude: &claude,
         };
-        let guidance = self.guidance(&settings, &session.agent, &task, told);
+        let guidance = self.guidance(&settings, &session.agent, &task, told)?;
         let spec = SessionSpec {
             mcp_servers,
             skills: self.skills_had(&session.agent, &task.worktree_path, &claude),
@@ -1556,7 +1559,8 @@ impl Core {
             .retain(|(name, _)| secrets.iter().all(|(secret, _)| secret != name));
         env.0.extend(secrets);
         // And which session it is, so that a session it starts from its shell with the command
-        // line works for this one. A chat gets no `SWARMED_*` variables: it is no task.
+        // line works for this one. A chat gets no `SWARMED_*` variables: it is no task. A
+        // group's task is one, though it has no variables of a task's of its own.
         if !self.is_chat(task) {
             env.0
                 .push((SESSION_ENV.to_string(), session.id.to_string()));
@@ -1602,7 +1606,13 @@ impl Core {
     /// of the others works with it; about the task's browser, when the session has an address
     /// of it; about showing views, when the user has those switched on; and about interactive
     /// helpers, being one or able to start one (`helpers.rs`).
-    fn guidance(&self, settings: &Settings, agent: &str, task: &Task, told: Guided<'_>) -> String {
+    fn guidance(
+        &self,
+        settings: &Settings,
+        agent: &str,
+        task: &Task,
+        told: Guided<'_>,
+    ) -> Result<String> {
         let Guided {
             browser,
             team,
@@ -1612,11 +1622,7 @@ impl Core {
         } = told;
         let rules = settings.rules.trim();
         let rules = (!rules.is_empty()).then(|| format!("{RULES_HEADING}\n{rules}"));
-        let branch = if self.is_chat(task) {
-            chats::INSTRUCTIONS.to_string()
-        } else {
-            publish::worktree_instructions(&task.branch)
-        };
+        let branch = self.where_it_works(task)?;
         let sessions = self.tool_server.as_ref().map(|_| peers::INSTRUCTIONS);
         // Handed over through the tool server, so only worth naming when there is one.
         let skills =
@@ -1637,7 +1643,22 @@ impl Core {
             views,
         ];
         let parts: Vec<&str> = parts.into_iter().flatten().collect();
-        parts.join("\n\n")
+        Ok(parts.join("\n\n"))
+    }
+
+    /// What an agent is told of where it works: a task's branch and worktree, a chat's
+    /// folder with neither, or a group's task's folder with its members' worktrees and
+    /// branches. A group's whose members cannot be read fails the start, rather than tell
+    /// its agent of none.
+    fn where_it_works(&self, task: &Task) -> Result<String> {
+        if self.is_chat(task) {
+            return Ok(chats::INSTRUCTIONS.to_string());
+        }
+        if self.is_group_task(task) {
+            let members = self.group_task_members(task)?;
+            return Ok(groups::instructions(&members));
+        }
+        Ok(publish::worktree_instructions(&task.branch))
     }
 
     /// Swarmed's own tool server, for every agent, when a front end said where it is. It is
@@ -2430,7 +2451,7 @@ pub(crate) fn send_text(
 /// where it was, if there was one: by the user, from Swarmed or by hand, or by another session.
 /// The agent knows where it is from now on, and so does the watch for moves.
 fn moved_since(store: &Mutex<Store>, live: &Live, id: i64) -> Option<(Head, Head)> {
-    if in_chat(store, id) {
+    if without_repository(store, id) {
         return None;
     }
     let worktree = {
@@ -3304,7 +3325,7 @@ fn show_views(store: &Mutex<Store>, live: &Live, id: i64, spool: &Path) {
 /// Where worktrees were seen is kept in memory (`Live`): after a restart the first look only
 /// takes stock. Only the task's own worktree is read, so a checkout elsewhere is never a move.
 fn notice_moved(shared: &Shared, id: i64) {
-    if in_chat(&shared.store, id) {
+    if without_repository(&shared.store, id) {
         return;
     }
     let worktree = &shared.spec.cwd;
@@ -3326,14 +3347,15 @@ fn notice_moved(shared: &Shared, id: i64) {
     shared.live.note(&shared.store, id, event).ok();
 }
 
-/// Whether session `id` is a chat's. A chat has no branch to move from, even once its agent
-/// made a repository of its folder: there is no task's branch to switch back to.
-fn in_chat(store: &Mutex<Store>, id: i64) -> bool {
+/// Whether session `id` is a chat's or a group's task's, whose folder is no worktree. Neither
+/// has a branch to move from, even once its agent made a repository of its folder: there is no
+/// task's branch to switch back to. A group's members' worktrees are their own tasks'.
+fn without_repository(store: &Mutex<Store>, id: i64) -> bool {
     let store = lock(store);
     let task = store.session_by_id(id).ok().map(|session| session.task_id);
     let task = task.and_then(|task| store.task_by_id(task).ok().flatten());
     let project = task.and_then(|task| store.project_by_id(task.project_id).ok().flatten());
-    project.is_some_and(|project| project.chats)
+    project.is_some_and(|project| !project.has_repository())
 }
 
 /// Remembers `branch` among the branches of session `id`'s task, unless it is the task's own.

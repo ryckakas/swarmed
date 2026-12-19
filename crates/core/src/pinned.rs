@@ -10,7 +10,8 @@
 //! - **Nor what would take a pinned one along.** A task one of whose open sessions is pinned is
 //!   not put away or removed, a repository with such a task is not removed, and a session is not
 //!   closed with the sessions that work for it, nor a task put away with the sessions of other
-//!   tasks that work for its own, while one of those is pinned.
+//!   tasks that work for its own, while one of those is pinned. A group's task goes with its
+//!   members (`groups.rs`), so a pin on any of them, or on an open session of any, keeps all.
 //! - **Asked before anything changes.** A refusal ([`Error::SessionPinned`],
 //!   [`Error::TaskPinned`]) comes before an agent, a stack or a row is touched, so it leaves
 //!   everything as it was. Front ends offer nothing a pin refuses, and say to unpin first; the
@@ -87,7 +88,21 @@ impl Core {
 
     /// Refuses while a pin keeps `task` of `project`: [`Error::TaskPinned`] for the task's own,
     /// [`Error::SessionPinned`] for one of its open sessions'. Before it is put away or removed.
+    /// A group's task is kept by its members' pins too, each refusal naming the member.
     pub(crate) fn task_unpinned(&self, project: &Project, task: &Task) -> Result<()> {
+        self.one_unpinned(project, task)?;
+        let members = if project.group {
+            self.members_of(task)?
+        } else {
+            Vec::new()
+        };
+        members
+            .iter()
+            .try_for_each(|(repository, member)| self.one_unpinned(repository, member))
+    }
+
+    /// Refuses while `task`'s own pin, or one of its open sessions', keeps it.
+    fn one_unpinned(&self, project: &Project, task: &Task) -> Result<()> {
         if listed_pinned(task) {
             return Err(Error::TaskPinned {
                 project: project.name.clone(),
@@ -100,8 +115,23 @@ impl Core {
         }
     }
 
-    /// Whether a pin keeps `task`, for what passes over it: the rules and the clean-up.
+    /// Whether a pin keeps `task`, for what passes over it: the rules and the clean-up. A
+    /// group's task is kept by any of its members' too.
     pub(crate) fn pin_keeps(&self, task: &Task) -> Result<bool> {
+        if self.one_kept(task)? {
+            return Ok(true);
+        }
+        let members = self.members_of(task)?;
+        // The first that is kept, or the first error.
+        let first = members
+            .iter()
+            .map(|(_, member)| self.one_kept(member))
+            .find(|kept| !matches!(kept, Ok(false)));
+        first.unwrap_or(Ok(false))
+    }
+
+    /// Whether `task`'s own pin, or one of its open sessions', keeps it.
+    fn one_kept(&self, task: &Task) -> Result<bool> {
         Ok(listed_pinned(task) || self.store().pinned_of_task(task.id)?.is_some())
     }
 }

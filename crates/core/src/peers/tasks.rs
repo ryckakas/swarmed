@@ -88,9 +88,9 @@ impl Core {
     /// `may_start`'s: a role `from`'s may not start is refused, and so is a task asked for by
     /// a session with no role that another session's agent started, and one more while as
     /// many open sessions work for `from` as the settings allow (`room_for_another`). A chat
-    /// starts none, having no repository. With `beside`, front ends are asked to show its
-    /// session beside `from` once the task is made (`put_beside`). Must be called from within
-    /// a tokio runtime.
+    /// starts none, having no repository, and nor does a group's task yet. With `beside`,
+    /// front ends are asked to show its session beside `from` once the task is made
+    /// (`put_beside`). Must be called from within a tokio runtime.
     pub async fn peer_start_task(
         self: &Arc<Self>,
         from: i64,
@@ -114,6 +114,11 @@ impl Core {
         if project.chats {
             return Err(refused(
                 "a chat has no repository to start a task in; ask the user to start one",
+            ));
+        }
+        if project.group {
+            return Err(refused(
+                "a group's task does not take `start_task` yet; ask the user to start the task",
             ));
         }
         let options = NewTaskOptions {

@@ -18,6 +18,13 @@
 //! - the images pasted for schedules that are gone (`Paths::schedule_images`): removing a
 //!   schedule deletes its folder, but deleting its repository deletes the row alone.
 //!
+//! A group's task (`groups.rs`) is listed as one task put away, and its members are not listed
+//! apart: they go with it. Its folder holds their worktrees, so its size covers theirs, and
+//! what any of them would lose, or anything in the folder beside them, is what it would.
+//! What removals left of a group's tasks is in the group's own [`REMOVED`] folder; its tasks'
+//! folders, and its members' worktrees in them, are owned as any task's worktree is, also while
+//! they are being made, so a group's task removed leaves nothing called stale.
+//!
 //! Nothing of a task that is not put away, no remote branch, no branch Swarmed did not make and
 //! no repository's own checkout is ever listed. What would lose work found nowhere else is
 //! listed as at risk, and deleted only when it is named on its own. Deleting lists again
@@ -44,6 +51,7 @@ use tokio::process::Command;
 
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
+use crate::paths::Paths;
 use crate::put_away::DoneWhy;
 use crate::setups::now_millis;
 use crate::snapshots::SnapshotFolders;
@@ -409,15 +417,13 @@ impl Core {
 
     /// Every task put away in a repository that no work goes on in, as the setting that
     /// removes them counts work, each with what its removal would lose and the folders that go
-    /// with it: its worktree, its browser and its checkpoints. Chats are never put away.
+    /// with it: its worktree, its browser and its checkpoints. Chats are never put away. A
+    /// group's task is one item, its members' with it: its folder holds their worktrees, and
+    /// what any of them would lose is its.
     async fn put_away_items(&self) -> Result<Vec<Measured>> {
         let mut checking = vec![];
         for (project, task) in self.put_away_idle()? {
-            let repo = project.repo()?.to_path_buf();
-            let fate = tokio::spawn(put_away_fate(repo, task.clone()));
-            let mut folders = vec![task.worktree_path.clone(), self.paths.checkpoints(task.id)];
-            folders.extend(self.paths.browser_folders(task.id));
-            checking.push((project.name, task, folders, fate));
+            checking.push(self.put_away_checking(project, task)?);
         }
         let mut items = Vec::with_capacity(checking.len());
         for (project, task, folders, fate) in checking {
@@ -425,6 +431,25 @@ impl Core {
             items.push((put_away_item(project, task, fate), folders));
         }
         Ok(items)
+    }
+
+    /// `task` of `project`, put away, being checked for what its removal would lose, with the
+    /// folders that go with it: for a group's task, its members' too.
+    fn put_away_checking(&self, project: Project, task: Task) -> Result<Checking> {
+        let members = self.members_of(&task)?;
+        let fate = if project.group {
+            tokio::spawn(group_fate(task.worktree_path.clone(), members.clone()))
+        } else {
+            let repo = project.repo()?.to_path_buf();
+            tokio::spawn(put_away_fate(repo, task.clone()))
+        };
+        let mut folders = vec![task.worktree_path.clone()];
+        let kin = std::iter::once(task.id).chain(members.iter().map(|(_, member)| member.id));
+        for id in kin {
+            folders.push(self.paths.checkpoints(id));
+            folders.extend(self.paths.browser_folders(id));
+        }
+        Ok((project.name, task, folders, fate))
     }
 
     /// The tasks put away in a repository that no work goes on in and no pin keeps, each with
@@ -499,8 +524,8 @@ impl Core {
     async fn branch_items(&self) -> Result<Vec<Measured>> {
         let projects = self.projects()?;
         let mut items = vec![];
-        // The chats have no repository, and no branch.
-        for project in projects.iter().filter(|project| !project.chats) {
+        // The chats and a group have no repository of their own, and no branch.
+        for project in projects.iter().filter(|project| project.has_repository()) {
             items.extend(self.project_branch_items(project, &projects).await?);
         }
         Ok(items)
@@ -611,9 +636,13 @@ impl Core {
         // The names claimed are read before the tasks: a task is written down and only then
         // lets go of its name, so one being made is in at least one of the two. Read under the
         // lock, resolved after it: tasks being made wait on it.
-        let being_made: Vec<PathBuf> = lock(&self.names_claimed)
+        let claimed: Vec<(i64, String)> = lock(&self.names_claimed).iter().cloned().collect();
+        let groups = self.store().group_members_all()?;
+        let none = Vec::new();
+        let being_made: Vec<PathBuf> = claimed
             .iter()
-            .filter_map(|(project, name)| Some(self.paths.worktree(by_id.get(project)?, name)))
+            .filter_map(|(id, name)| Some((*by_id.get(id)?, name, groups.get(id).unwrap_or(&none))))
+            .flat_map(|(project, name, members)| being_made_at(&self.paths, project, name, members))
             .collect();
         let tasks = self.store().tasks_all()?;
         let current = tasks.iter().filter(|task| !task.archived);
@@ -978,6 +1007,57 @@ async fn put_away_fate(repo: PathBuf, task: Task) -> Fate {
     Fate { lost, kept }
 }
 
+/// A task put away being checked: its project's name, the task, the folders that go with it,
+/// and what its removal would lose, as it is found.
+type Checking = (String, Task, Vec<PathBuf>, tokio::task::JoinHandle<Fate>);
+
+/// What removing a group's task, put away, would lose, its folder at `folder`: what each of
+/// `members` would, as [`put_away_fate`] says it, after its repository's name, and anything in
+/// the folder beside their worktrees, which exists nowhere else. Each member's branch that
+/// would stay is said the same way.
+async fn group_fate(folder: PathBuf, members: Vec<(Project, Task)>) -> Fate {
+    let mut lost = vec![];
+    let mut kept = vec![];
+    for (project, task) in members.iter().cloned() {
+        let name = project.name.clone();
+        let fate = match project.repo() {
+            Ok(repo) => put_away_fate(repo.to_path_buf(), task).await,
+            Err(_) => Fate::unchecked(),
+        };
+        lost.extend(fate.lost.map(|lost| format!("{name}: {lost}")));
+        kept.extend(fate.kept.map(|kept| format!("{name}: {kept}")));
+    }
+    let worktrees: Vec<&Path> = members
+        .iter()
+        .map(|(_, task)| task.worktree_path.as_path())
+        .collect();
+    lost.extend(files_beside(&folder, &worktrees));
+    let joined = |said: Vec<String>| (!said.is_empty()).then(|| said.join("; "));
+    Fate {
+        lost: joined(lost),
+        kept: joined(kept),
+    }
+}
+
+/// Why deleting a group task's `folder` would lose something beside its members'
+/// `worktrees`, if it would: anything else in it, which exists nowhere else, or a folder that
+/// cannot be read to tell. One that is not there loses nothing.
+fn files_beside(folder: &Path, worktrees: &[&Path]) -> Option<String> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            return Some(format!(
+                "its folder could not be read to tell what it holds: {error}"
+            ));
+        }
+    };
+    let beside = entries
+        .flatten()
+        .any(|entry| !worktrees.contains(&entry.path().as_path()));
+    beside.then(|| "its folder holds files that exist nowhere else".to_string())
+}
+
 /// Why the removal would keep `task`'s branch: commits on it are on neither its base nor a
 /// remote. Nothing for one that is gone, or that could not be compared, which the removal
 /// says once it has looked again.
@@ -1123,6 +1203,15 @@ fn branch_item(project: &str, branch: &RemovedBranch, only_here: Result<u32>) ->
     }
 }
 
+/// Where task `name` of project `project`, being made, is: its worktree, or for a group's
+/// task, whose repositories are `members`, its folder and its members' worktrees in it.
+fn being_made_at(paths: &Paths, project: &str, name: &str, members: &[String]) -> Vec<PathBuf> {
+    let folder = paths.worktree(project, name);
+    let mut places: Vec<PathBuf> = members.iter().map(|member| folder.join(member)).collect();
+    places.push(folder);
+    places
+}
+
 /// Where a stale worktree is never looked for.
 struct Kept {
     /// Current tasks' worktrees and those of tasks being made, resolved.
@@ -1168,19 +1257,21 @@ fn stale_folders(area: &Path, keep: &Kept) -> Vec<PathBuf> {
 async fn stale_folder_items(project: &Project, folders: Vec<PathBuf>) -> Vec<Measured> {
     let mut items = Vec::with_capacity(folders.len());
     for folder in folders {
-        // A chat's folder is no worktree: what it holds is in no repository to look in.
-        let risk = if project.chats {
-            files_in(&folder)
-        } else {
+        // A chat's folder is no worktree, nor is a group task's: what it holds is in no
+        // repository to look in.
+        let risk = if project.has_repository() {
             work_in(&folder).await
+        } else {
+            files_in(&folder)
         };
         items.push(stale_folder_item(&project.name, folder, risk));
     }
     items
 }
 
-/// Why deleting a chat's folder that no chat owns would lose something, if it would: it holds
-/// anything at all, or cannot be read to tell. An agent's files there exist nowhere else.
+/// Why deleting a folder of the chats or of a group that no task owns would lose something,
+/// if it would: it holds anything at all, or cannot be read to tell. An agent's files there
+/// exist nowhere else.
 fn files_in(folder: &Path) -> Option<String> {
     match std::fs::read_dir(folder).map(|mut entries| entries.next().is_some()) {
         Ok(false) => None,

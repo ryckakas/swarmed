@@ -487,7 +487,8 @@ impl Core {
         })
     }
 
-    /// Refuses a repository that is not there, and the chats', which has none on GitHub.
+    /// Refuses a repository that is not there, the chats', which has none on GitHub, and a
+    /// group, which has none of its own there.
     fn watched_repository(&self, id: i64) -> Result<String> {
         let project = self.store().project_by_id(id)?;
         let project = project.ok_or_else(|| Error::ScheduleNowhere(format!("repository {id}")))?;
@@ -497,6 +498,13 @@ impl Core {
                  repository"
                     .to_string(),
             ));
+        }
+        if project.group {
+            return Err(Error::WatchInvalid(format!(
+                "a watch looks at one repository on GitHub, and the group `{}` is none: pick \
+                 one of its repositories",
+                project.name
+            )));
         }
         Ok(project.name)
     }

@@ -1,0 +1,1374 @@
+//! Groups of repositories: added, listed and removed, and what each refuses; a group's task
+//! made, set up and worked in, with a task of each member side by side in its folder; and a
+//! group's task removed, put away and brought back with its members, kept by their pins, and
+//! shown once by the clean-up and storage.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+
+use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
+use swarmed_core::{
+    AccountChoice, Action, Attached, CHATS, CleanupKind, Core, EnvironmentChoice, Error,
+    FirstSession, MemberTask, NewTaskOptions, PeerTask, RemoveOptions, SESSION_ENV, Session,
+    SessionOptions, Settings, SetupStatus, SetupStop, Task, hooks,
+};
+
+use crate::common::{self, core_with_project, fixture, turn};
+
+/// A second repository, `web`, beside the fixture's `demo`, added to `core`.
+async fn with_web(core: &Core, fx: &common::Fixture) -> PathBuf {
+    let web = fx.repo.with_file_name("web");
+    std::fs::create_dir(&web).expect("test setup");
+    common::git(&web, &["init", "--quiet", "-b", "main"]);
+    std::fs::write(web.join("index.html"), "web\n").expect("test setup");
+    common::git(&web, &["add", "."]);
+    common::git(&web, &["commit", "--quiet", "-m", "init"]);
+    core.project_add(&web, None).await.expect("test setup");
+    web
+}
+
+fn named(members: &[&str]) -> Vec<String> {
+    members.iter().map(ToString::to_string).collect()
+}
+
+fn shop(core: &Core) -> swarmed_core::Project {
+    let added = core.group_add("shop", &named(&["web", "demo"]));
+    added.expect("adds the group")
+}
+
+#[tokio::test]
+async fn a_group_names_repositories_and_has_none_of_its_own() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+
+    let group = shop(&core);
+    assert!(group.group && !group.chats && !group.has_repository());
+    assert_eq!(group.repo_path, fx.paths.worktrees_root.join("shop"));
+    assert!(matches!(group.repo(), Err(Error::NoRepository)));
+    // The row and its members are all of it: no folder, no configuration file.
+    assert!(!group.repo_path.exists());
+    assert!(!fx.paths.project_config("shop").exists());
+
+    // Listed among the projects, last as added, and on its own with its members in order.
+    let projects = core.projects().expect("lists");
+    let names: Vec<&str> = projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["demo", "web", "shop"]);
+    assert_eq!(core.project("shop").expect("finds"), group);
+    let groups = core.groups().expect("lists");
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].project, group);
+    assert_eq!(groups[0].members, ["web", "demo"]);
+    let json = serde_json::to_value(&groups[0]).expect("serialises");
+    assert_eq!(json["name"], "shop");
+    assert_eq!(json["group"], true);
+    assert_eq!(json["members"], serde_json::json!(["web", "demo"]));
+
+    // The sidebar's tree gives a group its members, and nothing else any.
+    let overview = core.overview().expect("reads");
+    let members = |name: &str| {
+        let project = overview.iter().find(|p| p.project.name == name);
+        project.expect("listed").members.clone()
+    };
+    assert_eq!(members("shop"), ["web", "demo"]);
+    assert!(members("demo").is_empty() && members("web").is_empty());
+
+    // What only a repository has is refused, as for the chats.
+    let refused = core.branch_choices("shop").await;
+    assert!(matches!(refused, Err(Error::NoRepository)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn a_group_takes_no_name_a_project_has() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    let members = named(&["web", "demo"]);
+
+    let taken = core.group_add("demo", &members);
+    assert!(matches!(taken, Err(Error::ProjectExists(ref name)) if name == "demo"));
+    let invalid = core.group_add(CHATS, &members);
+    assert!(matches!(invalid, Err(Error::InvalidName(_))), "{invalid:?}");
+    let reserved = core.group_add("shop.actions", &members);
+    assert!(
+        matches!(reserved, Err(Error::ReservedName(_))),
+        "{reserved:?}"
+    );
+
+    shop(&core);
+    let again = core.group_add("shop", &members);
+    assert!(matches!(again, Err(Error::ProjectExists(ref name)) if name == "shop"));
+    // Nor does a repository take a group's.
+    let repository = core.project_add(&web, Some("shop")).await;
+    assert!(matches!(repository, Err(Error::ProjectExists(ref name)) if name == "shop"));
+    assert_eq!(core.projects().expect("lists").len(), 3);
+}
+
+#[tokio::test]
+async fn a_group_names_at_least_two_repositories_each_once() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+
+    let one = core.group_add("shop", &named(&["demo"]));
+    assert!(matches!(one, Err(Error::GroupTooSmall)), "{one:?}");
+    let same = core.group_add("shop", &named(&["demo", "demo"]));
+    assert!(matches!(same, Err(Error::GroupTooSmall)), "{same:?}");
+    let none = core.group_add("shop", &[]);
+    assert!(matches!(none, Err(Error::GroupTooSmall)), "{none:?}");
+    let twice = core.group_add("shop", &named(&["demo", "web", "demo"]));
+    assert!(matches!(twice, Err(Error::GroupMemberTwice(ref name)) if name == "demo"));
+    let unknown = core.group_add("shop", &named(&["demo", "nope"]));
+    assert!(matches!(unknown, Err(Error::ProjectNotFound(ref name)) if name == "nope"));
+    // None of it was kept.
+    assert_eq!(core.groups().expect("lists"), []);
+}
+
+#[tokio::test]
+async fn only_a_repository_is_in_a_group() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+
+    // The chats, before their home is made and after.
+    let chats = named(&[CHATS, "demo"]);
+    let refused = core.group_add("shop", &chats);
+    assert!(matches!(refused, Err(Error::NotARepository(ref name)) if name == CHATS));
+    let options = NewTaskOptions::default();
+    core.task_new(CHATS, "hello", options, &hooks::discard)
+        .await
+        .expect("makes a chat");
+    let refused = core.group_add("shop", &chats);
+    assert!(matches!(refused, Err(Error::NotARepository(ref name)) if name == CHATS));
+
+    // Nor another group.
+    shop(&core);
+    let nested = core.group_add("mall", &named(&["shop", "demo"]));
+    assert!(matches!(nested, Err(Error::NotARepository(ref name)) if name == "shop"));
+    assert_eq!(core.groups().expect("lists").len(), 1);
+}
+
+#[tokio::test]
+async fn removing_a_group_leaves_its_repositories_and_their_tasks() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    let task = core
+        .task_new("demo", "kept", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    shop(&core);
+    core.set_note("shop", None, "for the launch")
+        .expect("keeps a note");
+
+    let other = core.group_remove("demo", false, &hooks::discard).await;
+    assert!(matches!(other, Err(Error::NotAGroup(ref name)) if name == "demo"));
+
+    let notes = core.project_remove("shop", false, &hooks::discard).await;
+    assert_eq!(notes.expect("removes the group"), Vec::<String>::new());
+    assert_eq!(core.groups().expect("lists"), []);
+    let names: Vec<String> = (core.projects().expect("lists").into_iter())
+        .map(|project| project.name)
+        .collect();
+    assert_eq!(names, ["demo", "web"]);
+    assert!(Path::new(&task.worktree_path).exists());
+    assert_eq!(core.tasks("demo", false).expect("lists").len(), 1);
+
+    // Its note went with it: a group added again under its name starts without one.
+    shop(&core);
+    assert_eq!(core.note("shop", None).expect("reads"), "");
+    core.group_remove("shop", true, &hooks::discard)
+        .await
+        .expect("removes the group");
+    assert_eq!(core.groups().expect("lists"), []);
+}
+
+#[tokio::test]
+async fn a_repository_a_group_names_is_kept_until_the_group_goes() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    let task = core
+        .task_new("demo", "kept", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    shop(&core);
+
+    // Even by force, and before any of its tasks is touched.
+    let refused = core.project_remove("demo", true, &hooks::discard).await;
+    let in_group = matches!(
+        refused,
+        Err(Error::InGroup { ref project, ref group }) if project == "demo" && group == "shop"
+    );
+    assert!(in_group, "{refused:?}");
+    assert!(task.worktree_path.exists());
+    assert_eq!(core.tasks("demo", false).expect("lists").len(), 1);
+
+    core.project_remove("shop", false, &hooks::discard)
+        .await
+        .expect("removes the group");
+    let options = RemoveOptions {
+        force: true,
+        delete_branch: false,
+    };
+    core.task_remove("demo", "kept", options, &hooks::discard)
+        .await
+        .expect("removes the task");
+    core.project_remove("demo", false, &hooks::discard)
+        .await
+        .expect("removes the repository");
+    assert_eq!(core.projects().expect("lists").len(), 1);
+}
+
+/// Writes `toml` as repository `name`'s configuration.
+fn configure(fx: &common::Fixture, name: &str, toml: &str) {
+    let path = fx.paths.project_config(name);
+    std::fs::create_dir_all(path.parent().expect("test setup")).expect("test setup");
+    std::fs::write(path, toml).expect("test setup");
+}
+
+/// What `git` prints in `dir` for `args`, trimmed.
+fn git_says(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("runs git");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// The local branches of the repository at `repo`.
+fn branches_of(repo: &Path) -> Vec<String> {
+    let listed = git_says(
+        repo,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    );
+    listed.lines().map(String::from).collect()
+}
+
+/// How many worktrees the repository at `repo` has, its own among them.
+fn worktrees_of(repo: &Path) -> usize {
+    let listed = git_says(repo, &["worktree", "list", "--porcelain"]);
+    listed
+        .lines()
+        .filter(|line| line.starts_with("worktree "))
+        .count()
+}
+
+/// Makes group `shop`'s task `name`, as the command line does.
+async fn group_task(core: &Core, name: &str) -> swarmed_core::Result<Task> {
+    core.task_new("shop", name, NewTaskOptions::default(), &hooks::discard)
+        .await
+}
+
+fn members_of(core: &Core, task: &Task) -> Vec<MemberTask> {
+    core.group_task_members(task).expect("lists its members")
+}
+
+fn first(prompt: &str) -> FirstSession {
+    FirstSession {
+        options: SessionOptions::default(),
+        prompt: prompt.to_string(),
+        files: vec![],
+        sessions: vec![],
+        github: vec![],
+        images: vec![],
+    }
+}
+
+fn said_by_user(events: &[AgentEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::UserMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_group_task_is_a_task_in_each_member_side_by_side_in_its_folder_on_one_branch() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    // `demo`'s first slot is taken, so each member takes its own repository's free one.
+    core.task_new("demo", "kept", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    shop(&core);
+
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let folder = fx.paths.worktrees_root.join("shop").join("login");
+    assert_eq!(task.worktree_path, folder);
+    assert_eq!((task.branch.as_str(), task.base_ref.as_str()), ("", ""));
+    assert_eq!(task.setup, SetupStatus::Ok);
+    assert_eq!((task.group_task, task.environment.as_deref()), (None, None));
+    assert_eq!(task.account, None);
+    // A folder that is no repository, with a worktree of each member in it.
+    assert!(folder.is_dir() && !folder.join(".git").exists());
+
+    let members = members_of(&core, &task);
+    let repositories: Vec<&str> = members.iter().map(|m| m.repository.as_str()).collect();
+    assert_eq!(repositories, ["web", "demo"]);
+    for member in &members {
+        let worktree = &member.task.worktree_path;
+        assert_eq!(member.task.name, "login");
+        assert_eq!(member.task.group_task, Some(task.id));
+        assert_eq!(*worktree, folder.join(&member.repository));
+        assert_eq!(member.task.setup, SetupStatus::Ok);
+        assert_eq!(
+            git_says(worktree, &["branch", "--show-current"]),
+            member.task.branch
+        );
+    }
+    // One branch, by each member's pattern, which by default gives the same.
+    assert_eq!(members[0].task.branch, members[1].task.branch);
+    assert!(members[0].task.branch.ends_with("/login"));
+    assert_eq!((members[0].task.slot, members[1].task.slot), (1, 2));
+    assert!(branches_of(&web).contains(&members[0].task.branch));
+
+    // Each is listed under its repository as any task of it is; the group lists its own.
+    let (_, in_web) = core.task("web", "login").expect("listed");
+    assert_eq!(in_web, members[0].task);
+    assert_eq!(members_of(&core, &in_web), []);
+    assert_eq!(core.tasks("shop", false).expect("lists"), [task]);
+}
+
+#[tokio::test]
+async fn a_name_taken_in_one_member_is_taken_in_all() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    let kept = core
+        .task_new("demo", "login", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    shop(&core);
+
+    // The user's own name is refused for the member's reason.
+    let refused = group_task(&core, "login").await;
+    let in_demo = matches!(
+        refused,
+        Err(Error::TaskExists { ref project, ref task }) if project == "demo" && task == "login"
+    );
+    assert!(in_demo, "{refused:?}");
+    // A branch that only one member has, too.
+    let prefix = kept
+        .branch
+        .strip_suffix("login")
+        .expect("the default pattern");
+    let pay = format!("{prefix}pay");
+    common::git(&web, &["branch", &pay]);
+    let refused = group_task(&core, "pay").await;
+    assert!(
+        matches!(refused, Err(Error::BranchExists(ref branch)) if *branch == pay),
+        "{refused:?}"
+    );
+    assert_eq!(core.tasks("shop", true).expect("lists"), []);
+
+    // A name made up for the user goes on to the first free in all of them.
+    let free = NewTaskOptions {
+        free_name: true,
+        ..NewTaskOptions::default()
+    };
+    let task = core
+        .task_new("shop", "login", free, &hooks::discard)
+        .await
+        .expect("makes the task");
+    assert_eq!(task.name, "login-2");
+    let members = members_of(&core, &task);
+    assert!(members.iter().all(|member| member.task.name == "login-2"));
+    let folder = fx.paths.worktrees_root.join("shop").join("login-2");
+    assert_eq!(members[0].task.worktree_path, folder.join("web"));
+}
+
+#[tokio::test]
+async fn what_a_group_task_cannot_take_yet_is_refused_before_anything_is_made() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    shop(&core);
+
+    let asked = [
+        (
+            NewTaskOptions {
+                existing_branch: Some("main"),
+                ..NewTaskOptions::default()
+            },
+            "an existing branch",
+        ),
+        (
+            NewTaskOptions {
+                from: Some("main"),
+                ..NewTaskOptions::default()
+            },
+            "a branch to start from",
+        ),
+        (
+            NewTaskOptions {
+                at: Some("HEAD"),
+                ..NewTaskOptions::default()
+            },
+            "a commit to start at",
+        ),
+        (
+            NewTaskOptions {
+                pull: Some(1),
+                ..NewTaskOptions::default()
+            },
+            "a pull request",
+        ),
+        (
+            NewTaskOptions {
+                issue: Some(3),
+                ..NewTaskOptions::default()
+            },
+            "a GitHub issue",
+        ),
+        (
+            NewTaskOptions {
+                environment: EnvironmentChoice::Named("ci".to_string()),
+                ..NewTaskOptions::default()
+            },
+            "an environment by name",
+        ),
+        (
+            NewTaskOptions {
+                account: AccountChoice::Named("work".to_string()),
+                ..NewTaskOptions::default()
+            },
+            "an account by name",
+        ),
+    ];
+    for (options, what) in asked {
+        let refused = core
+            .task_new("shop", "login", options, &hooks::discard)
+            .await;
+        assert!(
+            matches!(refused, Err(Error::NotForGroup(said)) if said == what),
+            "{refused:?}"
+        );
+    }
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(core.tasks(project, true).expect("lists"), []);
+    }
+    assert!(!fx.paths.worktrees_root.join("shop").exists());
+    assert_eq!(branches_of(&web), ["main"]);
+}
+
+#[tokio::test]
+async fn a_member_whose_worktree_cannot_be_made_leaves_nothing_behind() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    shop(&core);
+    // `web` comes first, and its worktree is made before `demo`'s cannot be.
+    configure(&fx, "demo", "base_branch = \"nowhere\"\n");
+
+    let refused = group_task(&core, "login").await;
+    assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(core.tasks(project, true).expect("lists"), []);
+    }
+    assert!(!fx.paths.worktrees_root.join("shop").join("login").exists());
+    assert_eq!((worktrees_of(&web), worktrees_of(&fx.repo)), (1, 1));
+    assert_eq!(branches_of(&web), ["main"]);
+    assert_eq!(branches_of(&fx.repo), ["main"]);
+
+    // Nor is the name kept from being taken once it can be made.
+    configure(&fx, "demo", "");
+    let task = group_task(&core, "login").await.expect("makes the task");
+    assert_eq!(task.name, "login");
+}
+
+/// What the last setup of `project`'s task `login` printed.
+fn setup_log(core: &Core, project: &str) -> String {
+    let log = core.task_setup_log(project, "login");
+    log.expect("reads the log").text
+}
+
+#[tokio::test]
+async fn setting_a_group_task_up_again_refused_by_one_member_begins_none() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[hooks]\nsetup = \"echo installing; exit 3\"\n");
+    configure(&fx, "demo", "[hooks]\nsetup = \"echo preparing; exit 4\"\n");
+    group_task(&core, "login")
+        .await
+        .expect_err("both members failed");
+    let logs = |core: &Core| ["shop", "web", "demo"].map(|project| setup_log(core, project));
+    let before = logs(&core);
+    assert!(before[0].contains("web: installing\n"), "{}", before[0]);
+    assert!(before[1].contains("installing"), "{}", before[1]);
+
+    // The second member's configuration cannot be read: the first, which could be set up
+    // again, is not begun either, nor is the group's task.
+    configure(&fx, "web", "");
+    configure(&fx, "demo", "this is [not toml");
+    let refused = core
+        .task_setup("shop", "login", None, &hooks::discard)
+        .await;
+    assert!(matches!(refused, Err(Error::Config { .. })), "{refused:?}");
+    assert_eq!(logs(&core), before);
+    for project in ["shop", "web", "demo"] {
+        let (_, task) = core.task(project, "login").expect("kept");
+        assert_eq!(task.setup, SetupStatus::Failed, "{project}");
+    }
+}
+
+#[tokio::test]
+async fn a_member_whose_setup_fails_keeps_the_group_task_failed_until_set_up_again() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[hooks]\nsetup = \"echo installing; exit 3\"\n");
+    configure(&fx, "demo", "[hooks]\nsetup = \"echo ready > ready.txt\"\n");
+
+    let failed = group_task(&core, "login").await;
+    let named = matches!(
+        failed,
+        Err(Error::MembersNotSetUp { ref task, ref reasons })
+            if task == "login" && reasons.starts_with("web: ")
+    );
+    assert!(named, "{failed:?}");
+    let (_, task) = core.task("shop", "login").expect("kept");
+    assert_eq!(task.setup, SetupStatus::Failed);
+    let reason = task.setup_reason.clone().expect("says why");
+    assert!(
+        reason.starts_with("web: `setup` failed: it exited with status 3"),
+        "{reason}"
+    );
+    assert!(!reason.contains("demo"), "{reason}");
+    // The member that failed is kept failed; the other is set up.
+    let (_, in_web) = core.task("web", "login").expect("kept");
+    assert_eq!(in_web.setup, SetupStatus::Failed);
+    let (_, in_demo) = core.task("demo", "login").expect("kept");
+    assert_eq!(in_demo.setup, SetupStatus::Ok);
+    let ready = in_demo.worktree_path.join("ready.txt");
+    assert!(ready.exists());
+    // The group's log says each member's lines after its repository's name.
+    let log = core.task_setup_log("shop", "login").expect("reads the log");
+    assert!(log.text.contains("web: installing\n"), "{}", log.text);
+    assert!(log.text.contains("demo: set up\n"), "{}", log.text);
+
+    // Set up again, only the member that failed runs again.
+    std::fs::remove_file(&ready).expect("test setup");
+    configure(&fx, "web", "[hooks]\nsetup = \"echo fixed\"\n");
+    let task = core
+        .task_setup("shop", "login", None, &hooks::discard)
+        .await
+        .expect("sets it up");
+    assert_eq!((task.setup, task.setup_reason), (SetupStatus::Ok, None));
+    assert!(!ready.exists());
+    let (_, in_web) = core.task("web", "login").expect("kept");
+    assert_eq!(in_web.setup, SetupStatus::Ok);
+    let (_, task) = core.task("shop", "login").expect("kept");
+    assert_eq!(task.setup, SetupStatus::Ok);
+    let log = core.task_setup_log("shop", "login").expect("reads the log");
+    assert!(log.text.contains("web: fixed\n"), "{}", log.text);
+    assert!(!log.text.contains("demo:"), "{}", log.text);
+}
+
+#[tokio::test]
+async fn a_group_task_started_sends_its_prompt_once_every_member_is_set_up() {
+    let fx = fixture();
+    let core = Arc::new(core_with_project(&fx).await);
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[hooks]\nsetup = \"exit 3\"\n");
+    let mut bus = core.subscribe();
+
+    let (started, going) = core
+        .task_start(
+            "shop",
+            "login",
+            NewTaskOptions::default(),
+            first("fix the login"),
+            Auth::default(),
+            &hooks::discard,
+        )
+        .await
+        .expect("starts");
+    let session = started.session.id;
+    assert_eq!(started.session.task_id, started.task.id);
+    assert_eq!(
+        started.task.worktree_path,
+        fx.paths.worktrees_root.join("shop").join("login")
+    );
+    let failed = going.finished().await;
+    assert!(
+        matches!(failed, Err(Error::MembersNotSetUp { .. })),
+        "{failed:?}"
+    );
+    // One member set up is not enough: the prompt still waits.
+    assert!(core.session(session).expect("reads").waits_for_setup);
+    let said = said_by_user(&core.session_events(session).expect("reads"));
+    assert_eq!(said, Vec::<String>::new());
+
+    configure(&fx, "web", "");
+    core.task_setup("shop", "login", Some(Auth::default()), &hooks::discard)
+        .await
+        .expect("sets it up");
+    let events = turn(&mut bus, session).await;
+    assert_eq!(said_by_user(&events), ["fix the login"]);
+    assert!(!core.session(session).expect("reads").waits_for_setup);
+}
+
+#[tokio::test]
+async fn a_prompt_waiting_for_a_group_task_can_be_sent_anyway() {
+    let fx = fixture();
+    let core = Arc::new(core_with_project(&fx).await);
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "demo", "[hooks]\nsetup = \"exit 3\"\n");
+    let mut bus = core.subscribe();
+
+    let (started, going) = core
+        .task_start(
+            "shop",
+            "login",
+            NewTaskOptions::default(),
+            first("look around"),
+            Auth::default(),
+            &hooks::discard,
+        )
+        .await
+        .expect("starts");
+    going.finished().await.expect_err("a member failed");
+    let session = started.session.id;
+    let sent = core.task_start_anyway("shop", "login", &Auth::default());
+    assert_eq!(sent.expect("sends it"), [session]);
+    let events = turn(&mut bus, session).await;
+    assert_eq!(said_by_user(&events), ["look around"]);
+    // Stopping a setup that is over stops nothing.
+    core.task_setup_stop("shop", "login")
+        .await
+        .expect("nothing to stop");
+}
+
+/// Waits until `path` is there, for as long as a setup may take to make it on a slow machine.
+async fn until_there(path: &Path) {
+    for _ in 0..500 {
+        if path.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{} is not there", path.display());
+}
+
+#[tokio::test]
+async fn stopping_a_group_tasks_setup_stops_its_members_and_ends_it_stopped() {
+    let fx = fixture();
+    let core = Arc::new(core_with_project(&fx).await);
+    with_web(&core, &fx).await;
+    shop(&core);
+    let waits = "[hooks]\nsetup = \"touch started; while [ ! -f go ]; do sleep 0.05; done\"\n";
+    configure(&fx, "web", waits);
+    configure(&fx, "demo", waits);
+    let (started, going) = core
+        .task_start(
+            "shop",
+            "login",
+            NewTaskOptions::default(),
+            first("fix the login"),
+            Auth::default(),
+            &hooks::discard,
+        )
+        .await
+        .expect("starts");
+    for member in members_of(&core, &started.task) {
+        until_there(&member.task.worktree_path.join("started")).await;
+    }
+
+    core.task_setup_stop("shop", "login").await.expect("stops");
+    let stopped = going.finished().await;
+    let as_stopped = matches!(
+        stopped,
+        Err(Error::SetupStopped {
+            why: SetupStop::User,
+            ..
+        })
+    );
+    assert!(as_stopped, "{stopped:?}");
+    // The group's task ends as stopped, not as failed by its members; each member too.
+    for project in ["shop", "web", "demo"] {
+        let (_, task) = core.task(project, "login").expect("kept");
+        let said = (task.setup, task.setup_reason.as_deref());
+        assert_eq!(
+            said,
+            (SetupStatus::Failed, Some("Stopped by you.")),
+            "{project}"
+        );
+    }
+    assert!(
+        core.session(started.session.id)
+            .expect("reads")
+            .waits_for_setup
+    );
+}
+
+#[tokio::test]
+async fn a_members_hooks_have_every_members_ports() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    core.task_new("demo", "kept", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("makes a task");
+    shop(&core);
+    configure(&fx, "demo", "[ports]\nhttp = 4000\n");
+    configure(
+        &fx,
+        "web",
+        "[ports]\nhttp = 5000\n\n[hooks]\nsetup = \"echo {{member.demo.port.http}} \
+         {{member.web.port.http}} $SWARMED_MEMBER_DEMO_PORT_HTTP > ports.txt\"\n",
+    );
+
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    // `web` is in its first slot, `demo` in its second: 100 apart for each slot.
+    let ports = std::fs::read_to_string(members[0].task.worktree_path.join("ports.txt"));
+    assert_eq!(ports.expect("written by setup"), "4200 5100 4200\n");
+
+    // A task of a repository is in no group, and has no such variables.
+    let plain = core
+        .task_new("web", "plain", NewTaskOptions::default(), &hooks::discard)
+        .await;
+    assert!(
+        matches!(plain, Err(Error::UnknownVariable(ref name)) if name == "member.demo.port.http"),
+        "{plain:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_member_whose_configuration_cannot_be_read_costs_its_siblings_only_its_ports() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[ports]\nhttp = 5000\n");
+    configure(&fx, "demo", "[ports]\nhttp = 4000\n");
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let in_demo = members[1].task.worktree_path.clone();
+
+    // `web`'s configuration is not TOML: `demo` is set up all the same, with its own ports.
+    configure(&fx, "web", "this is [not toml");
+    configure(
+        &fx,
+        "demo",
+        "[ports]\nhttp = 4000\n\n[hooks]\nsetup = \"echo {{port.http}} > own.txt\"\n",
+    );
+    core.task_setup("demo", "login", None, &hooks::discard)
+        .await
+        .expect("sets it up");
+    let own = std::fs::read_to_string(in_demo.join("own.txt"));
+    assert_eq!(own.expect("written by setup"), "4100\n");
+
+    // Only a template naming one of `web`'s ports fails.
+    configure(
+        &fx,
+        "demo",
+        "[ports]\nhttp = 4000\n\n[hooks]\nsetup = \"echo {{member.web.port.http}}\"\n",
+    );
+    let named = core
+        .task_setup("demo", "login", None, &hooks::discard)
+        .await;
+    assert!(
+        matches!(named, Err(Error::UnknownVariable(ref name)) if name == "member.web.port.http"),
+        "{named:?}"
+    );
+}
+
+/// The scripted agent, keeping where each start was to work, its variables and its guidance.
+#[derive(Debug, Default)]
+struct Recording {
+    agent: FakeBackend,
+    given: Mutex<Vec<SessionSpec>>,
+}
+
+impl AgentBackend for Recording {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        if let Ok(mut given) = self.given.lock() {
+            given.push(spec.clone());
+        }
+        self.agent.start(spec)
+    }
+}
+
+#[tokio::test]
+async fn a_group_session_works_in_its_folder_told_each_worktree_and_branch() {
+    let fx = fixture();
+    let backend = Arc::new(Recording::default());
+    let agent: Arc<dyn AgentBackend> = Arc::<Recording>::clone(&backend);
+    let mut core = Core::with_backend(fx.paths.clone(), agent).expect("test setup");
+    core.set_stays();
+    let core = Arc::new(core);
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let mut bus = core.subscribe();
+
+    let session = core
+        .session_new("shop", "login", &SessionOptions::default())
+        .expect("creates");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(session.id, "hello").expect("sends");
+    turn(&mut bus, session.id).await;
+    let spec = backend.given.lock().expect("not poisoned")[0].clone();
+    assert_eq!(spec.cwd, task.worktree_path);
+    let guidance = spec.append_system_prompt.unwrap_or_default();
+    assert!(
+        guidance.contains("# Your task's folder and worktrees"),
+        "{guidance}"
+    );
+    assert!(
+        !guidance.contains("# Your task's branch and worktree"),
+        "{guidance}"
+    );
+    for member in &members {
+        let listed = format!(
+            "- `{0}/`: a worktree of the repository `{0}`, on the branch `{1}`",
+            member.repository, member.task.branch
+        );
+        assert!(guidance.contains(&listed), "{guidance}");
+    }
+    // A task's session for the command line, with no variables of a task's of its own.
+    let env = &spec.env.0;
+    let id = session.id.to_string();
+    assert!(
+        env.iter()
+            .any(|(name, value)| name == SESSION_ENV && *value == id)
+    );
+    assert!(
+        !env.iter().any(|(name, _)| name == "SWARMED_TASK"),
+        "{env:?}"
+    );
+
+    let asked = PeerTask {
+        name: "more",
+        prompt: "Do more.",
+        ..PeerTask::default()
+    };
+    let refused = core.peer_start_task(session.id, asked).await;
+    assert!(
+        matches!(refused, Err(Error::Peers(ref reason)) if reason.contains("group")),
+        "{refused:?}"
+    );
+    assert_eq!(core.tasks("web", false).expect("lists").len(), 1);
+    assert_eq!(core.tasks("shop", false).expect("lists").len(), 1);
+}
+
+const ASKED: RemoveOptions = RemoveOptions {
+    force: false,
+    delete_branch: true,
+};
+
+const FORCED: RemoveOptions = RemoveOptions {
+    force: true,
+    delete_branch: true,
+};
+
+/// The names of `project`'s current tasks.
+fn task_names(core: &Core, project: &str) -> Vec<String> {
+    let tasks = core.tasks(project, false).expect("lists");
+    tasks.into_iter().map(|task| task.name).collect()
+}
+
+/// Whether `project`'s task `name` is put away.
+fn put_away(core: &Core, project: &str, name: &str) -> bool {
+    let (_, task) = core.task(project, name).expect("there");
+    task.done_at.is_some()
+}
+
+/// Whether group `shop`'s task `login` and each of its members are put away, as `expected`.
+fn all_put_away(core: &Core, expected: bool) {
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(put_away(core, project, "login"), expected, "{project}");
+    }
+}
+
+/// A new session of `project`'s task `task`, its agent running, after one turn.
+async fn running_session(core: &Core, project: &str, task: &str) -> Session {
+    let mut bus = core.subscribe();
+    let session = core
+        .session_new(project, task, &SessionOptions::default())
+        .expect("test setup");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    core.session_send(session.id, "hello").expect("sends");
+    turn(&mut bus, session.id).await;
+    session
+}
+
+/// Waits until `folder` holds `count` entries at most, as the deletions moved out of the
+/// way go on.
+async fn until_left(folder: &Path, count: usize) {
+    for _ in 0..500 {
+        let left = std::fs::read_dir(folder).map_or(0, Iterator::count);
+        if left <= count {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{} still holds more than {count}", folder.display());
+}
+
+#[tokio::test]
+async fn a_removal_with_one_members_work_uncommitted_is_refused_whole_and_forced_takes_all() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    shop(&core);
+    // A stack in a member, which a refusal leaves running, as a task's refusal does.
+    configure(&fx, "demo", "[hooks]\nstart = \"sleep 30\"\n");
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let in_demo = &members[1].task;
+    assert!(core.stack_is_running("demo", "login").expect("asks"));
+    let draft = in_demo.worktree_path.join("draft.txt");
+    std::fs::write(&draft, "draft").expect("test setup");
+
+    let refused = core.task_remove("shop", "login", ASKED, &hooks::discard);
+    let refused = refused.await;
+    let named = matches!(
+        refused,
+        Err(Error::TaskNotClean { ref task, ref reason })
+            if task == "login" && reason == "uncommitted changes, in `demo`"
+    );
+    assert!(named, "{refused:?}");
+    // Nothing was taken, and nothing stopped that a task's refusal does not stop.
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(task_names(&core, project), ["login"]);
+    }
+    assert!(task.worktree_path.is_dir());
+    assert!(members.iter().all(|m| m.task.worktree_path.is_dir()));
+    assert!(core.stack_is_running("demo", "login").expect("asks"));
+
+    // Nor is what the folder holds beside the worktrees, which exists nowhere else.
+    std::fs::remove_file(&draft).expect("test setup");
+    std::fs::write(task.worktree_path.join("notes.md"), "plan").expect("test setup");
+    let refused = core.task_remove("shop", "login", ASKED, &hooks::discard);
+    let refused = refused.await;
+    assert!(
+        matches!(refused, Err(Error::TaskNotClean { ref reason, .. }) if reason == "files in its folder"),
+        "{refused:?}"
+    );
+    // A member alone is not removed, even by force.
+    let alone = core.task_remove("web", "login", FORCED, &hooks::discard);
+    let alone = alone.await;
+    assert!(
+        matches!(
+            alone,
+            Err(Error::GroupMember { ref task, ref group_task })
+                if task == "login" && group_task == "shop / login"
+        ),
+        "{alone:?}"
+    );
+
+    // Forced, everything goes; what its own tool locked stays where the removal moved it.
+    std::fs::write(&draft, "draft").expect("test setup");
+    let locked = in_demo.worktree_path.join("pkg/mod");
+    std::fs::create_dir_all(&locked).expect("test setup");
+    std::fs::write(locked.join("module.go"), vec![b'x'; 50_000]).expect("test setup");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).expect("test setup");
+    let notes = core.task_remove("shop", "login", FORCED, &hooks::discard);
+    assert_eq!(notes.await.expect("removes"), Vec::<String>::new());
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(task_names(&core, project), Vec::<String>::new());
+    }
+    assert!(!task.worktree_path.exists());
+    assert!(!core.stack_is_running("demo", "login").unwrap_or(false));
+    // Each member's branch deleted, and its repository's record of the worktree forgotten.
+    assert_eq!(branches_of(&web), ["main"]);
+    assert_eq!(branches_of(&fx.repo), ["main"]);
+    assert_eq!((worktrees_of(&web), worktrees_of(&fx.repo)), (1, 1));
+
+    // Nothing was moved aside but beside the group's tasks, where the clean-up finds it.
+    let removed = fx.paths.worktrees_root.join("shop").join(".removed");
+    for repository in ["web", "demo"] {
+        assert!(!fx.paths.worktrees_root.join(repository).exists());
+    }
+    until_left(&removed, 1).await;
+    let listed = core.cleanup_items(CleanupKind::Removed).await;
+    let listed = listed.expect("lists");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].project, "shop");
+    assert_eq!(listed[0].task.as_deref(), Some("login"));
+    assert!(Path::new(&listed[0].name).starts_with(&removed));
+    assert!(core.usage().await.expect("measures").removed_bytes > 0);
+    // Nothing is stale.
+    let stale = core.cleanup_items(CleanupKind::Stale).await;
+    assert_eq!(stale.expect("lists"), []);
+    let cleaned = core.cleanup_clean(CleanupKind::Removed, None, None).await;
+    assert_eq!(cleaned.expect("cleans").deleted, [listed[0].key.clone()]);
+    assert_eq!(core.usage().await.expect("measures").removed_bytes, 0);
+}
+
+#[tokio::test]
+async fn a_pin_on_a_member_or_on_its_open_session_keeps_the_group_task() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let session = running_session(&core, "demo", "login").await;
+
+    core.task_pin("web", "login", true).expect("pins");
+    let pinned = |result: &swarmed_core::Result<()>| {
+        matches!(
+            result,
+            Err(Error::TaskPinned { project, task }) if project == "web" && task == "login"
+        )
+    };
+    let removed = core.task_remove("shop", "login", FORCED, &hooks::discard);
+    let removed = removed.await.map(drop);
+    assert!(pinned(&removed), "{removed:?}");
+    let put = core.task_done("shop", "login", false, &hooks::discard);
+    let put = put.await.map(drop);
+    assert!(pinned(&put), "{put:?}");
+    core.task_pin("web", "login", false).expect("unpins");
+
+    core.session_pin(session.id, true).expect("pins");
+    let refused_for_session = |result: &swarmed_core::Result<()>| matches!(result, Err(Error::SessionPinned { id, .. }) if *id == session.id);
+    let removed = core.task_remove("shop", "login", FORCED, &hooks::discard);
+    let removed = removed.await.map(drop);
+    assert!(refused_for_session(&removed), "{removed:?}");
+    let put = core.task_done("shop", "login", false, &hooks::discard);
+    let put = put.await.map(drop);
+    assert!(refused_for_session(&put), "{put:?}");
+    // Refused before anything was stopped: the member's agent still runs.
+    assert!(core.running_sessions().contains(&session.id));
+    assert!(!put_away(&core, "shop", "login") && !put_away(&core, "demo", "login"));
+    assert!(task.worktree_path.is_dir());
+
+    // Put away, the pin of its member's session still open keeps it from the clean-up.
+    core.session_pin(session.id, false).expect("unpins");
+    core.task_done("shop", "login", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    core.session_pin(session.id, true).expect("pins");
+    let listed = core.cleanup_items(CleanupKind::PutAway).await;
+    assert_eq!(listed.expect("lists"), []);
+    core.session_pin(session.id, false).expect("unpins");
+    let listed = core.cleanup_items(CleanupKind::PutAway).await;
+    assert_eq!(listed.expect("lists").len(), 1);
+}
+
+#[tokio::test]
+async fn a_group_task_is_put_away_and_brought_back_with_every_member() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[hooks]\nstart = \"sleep 30\"\n");
+    group_task(&core, "login").await.expect("makes the task");
+    let own = running_session(&core, "shop", "login").await;
+    let member = running_session(&core, "demo", "login").await;
+    assert!(core.stack_is_running("web", "login").expect("asks"));
+
+    // A member alone is neither put away nor brought back.
+    let alone = core.task_done("web", "login", false, &hooks::discard).await;
+    assert!(matches!(alone, Err(Error::GroupMember { .. })), "{alone:?}");
+    all_put_away(&core, false);
+
+    let put = core.task_done("shop", "login", false, &hooks::discard);
+    assert_eq!(put.await.expect("puts away").notes, Vec::<String>::new());
+    all_put_away(&core, true);
+    let running = core.running_sessions();
+    assert!(!running.contains(&own.id) && !running.contains(&member.id));
+    assert!(!core.stack_is_running("web", "login").expect("asks"));
+    let alone = core.task_undone("demo", "login");
+    assert!(matches!(alone, Err(Error::GroupMember { .. })), "{alone:?}");
+    all_put_away(&core, true);
+
+    core.task_undone("shop", "login").expect("brings back");
+    all_put_away(&core, false);
+
+    // Its sessions closed as it goes, reopening a member's brings them all back.
+    core.set_settings(&Settings {
+        put_away_closes_sessions: true,
+        ..Settings::default()
+    })
+    .expect("saves");
+    core.task_done("shop", "login", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    assert_eq!(core.sessions("demo", "login").expect("lists"), []);
+    assert_eq!(core.sessions("shop", "login").expect("lists"), []);
+    core.session_reopen(member.id).expect("reopens");
+    all_put_away(&core, false);
+
+    // So does starting a member's stack.
+    core.task_done("shop", "login", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    assert!(core.stack_start("web", "login").expect("starts"));
+    all_put_away(&core, false);
+    core.stack_stop("web", "login", &hooks::discard)
+        .await
+        .expect("stops");
+}
+
+#[tokio::test]
+async fn the_clean_up_and_storage_show_a_group_task_once_and_count_nothing_twice() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let big = members[0].task.worktree_path.join("build.bin");
+    std::fs::write(&big, vec![0_u8; 300_000]).expect("test setup");
+    std::fs::write(task.worktree_path.join("notes.md"), "plan").expect("test setup");
+
+    // Each listed once: the group's task without its members' worktrees.
+    let usage = core.usage().await.expect("measures");
+    let mut shown: Vec<(&str, &str)> = (usage.worktrees.iter())
+        .map(|worktree| (worktree.project.as_str(), worktree.task.as_str()))
+        .collect();
+    shown.sort_unstable();
+    assert_eq!(
+        shown,
+        [("demo", "login"), ("shop", "login"), ("web", "login")]
+    );
+    let bytes_of = |project: &str| {
+        let listed = usage.worktrees.iter().find(|w| w.project == project);
+        listed.expect("listed").bytes.expect("measured")
+    };
+    assert!(bytes_of("web") >= 300_000, "{usage:?}");
+    assert!(bytes_of("shop") < 300_000, "{usage:?}");
+
+    // Put away, it is one item, at risk for its notes and its member's file.
+    core.task_done("shop", "login", false, &hooks::discard)
+        .await
+        .expect("puts away");
+    let listed = core.cleanup_items(CleanupKind::PutAway).await;
+    let listed = listed.expect("lists");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let item = &listed[0];
+    assert_eq!(
+        (item.key.as_str(), item.project.as_str()),
+        ("shop:login", "shop")
+    );
+    assert_eq!(Path::new(&item.name), task.worktree_path);
+    assert!(item.at_risk, "{item:?}");
+    assert!(item.reason.contains("web: "), "{item:?}");
+    assert!(item.reason.contains("its folder holds files"), "{item:?}");
+    assert!(item.bytes.is_some_and(|bytes| bytes >= 300_000), "{item:?}");
+
+    // Asked for everything, it is kept; named on its own, it goes with every member.
+    let cleaned = core.cleanup_clean(CleanupKind::PutAway, None, None).await;
+    assert_eq!(cleaned.expect("cleans").deleted, Vec::<String>::new());
+    let named = [item.key.clone()];
+    let cleaned = core
+        .cleanup_clean(CleanupKind::PutAway, Some(&named), Some(&named))
+        .await
+        .expect("cleans");
+    assert_eq!(cleaned.deleted, named);
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(task_names(&core, project), Vec::<String>::new());
+    }
+    let stale = core.cleanup_items(CleanupKind::Stale).await;
+    assert_eq!(stale.expect("lists"), []);
+    let removed = core.cleanup_items(CleanupKind::Removed).await;
+    assert!(
+        removed
+            .expect("lists")
+            .iter()
+            .all(|item| item.project == "shop")
+    );
+}
+
+#[tokio::test]
+async fn the_rules_put_away_and_remove_a_group_task_with_its_members() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    core.arrive().expect("arrives");
+    with_web(&core, &fx).await;
+    shop(&core);
+    group_task(&core, "login").await.expect("makes the task");
+    running_session(&core, "demo", "login").await;
+    core.set_settings(&Settings {
+        put_away_idle: true,
+        put_away_idle_days: 3,
+        put_away_remove_days: 1,
+        ..Settings::default()
+    })
+    .expect("saves");
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    db.execute(
+        "UPDATE tasks SET created_at = datetime('now', '-4 days')",
+        [],
+    )
+    .expect("backdates");
+
+    // Its member's session spoke just now: work in a member is work in it.
+    assert_eq!(core.tasks_put_away_due().await.expect("looks"), []);
+    db.execute(
+        "UPDATE session_events SET created_at = datetime('now', '-4 days')",
+        [],
+    )
+    .expect("backdates");
+    let put = core.tasks_put_away_due().await.expect("looks");
+    let put: Vec<(&str, &str)> = put
+        .iter()
+        .map(|(p, t, _)| (p.as_str(), t.as_str()))
+        .collect();
+    assert_eq!(put, [("shop", "login")]);
+    assert!(put_away(&core, "web", "login") && put_away(&core, "demo", "login"));
+
+    db.execute(
+        "UPDATE tasks SET done_at = done_at - 2 * 86400 WHERE done_at IS NOT NULL",
+        [],
+    )
+    .expect("backdates");
+    let removed = core.tasks_removed_due().await.expect("looks");
+    let removed: Vec<(&str, &str)> = (removed.iter())
+        .map(|(p, t, _)| (p.as_str(), t.as_str()))
+        .collect();
+    assert_eq!(removed, [("shop", "login")]);
+    for project in ["shop", "web", "demo"] {
+        assert_eq!(task_names(&core, project), Vec::<String>::new());
+    }
+}
+
+#[tokio::test]
+async fn a_group_task_is_not_removed_while_a_members_session_runs_in_another_swarmed() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let in_web = core
+        .session_new("web", "login", &SessionOptions::default())
+        .expect("creates");
+    let there =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    let mut theirs = there.subscribe();
+    there
+        .session_message(in_web.id, "slow", &Attached::default(), Auth::Subscription)
+        .expect("sends");
+    // Its turn is under way there.
+    while !matches!(
+        common::next(&mut theirs).await.event,
+        AgentEvent::UserMessage { .. }
+    ) {}
+
+    // Neither the group's task nor the group goes here, even by force.
+    let removed = core
+        .task_remove("shop", "login", FORCED, &hooks::discard)
+        .await;
+    let elsewhere = |removed: &swarmed_core::Result<Vec<String>>| matches!(removed, Err(Error::RunsElsewhere(id)) if *id == in_web.id);
+    assert!(elsewhere(&removed), "{removed:?}");
+    let removed = core.project_remove("shop", true, &hooks::discard).await;
+    assert!(elsewhere(&removed), "{removed:?}");
+    assert!(task.worktree_path.exists());
+    assert!(members.iter().all(|m| m.task.worktree_path.exists()));
+    assert_eq!(core.groups().expect("lists").len(), 1);
+    there.session_stop(in_web.id);
+}
+
+#[tokio::test]
+async fn removing_a_group_removes_its_tasks_with_their_members() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let web = with_web(&core, &fx).await;
+    shop(&core);
+    let task = group_task(&core, "login").await.expect("makes the task");
+    let members = members_of(&core, &task);
+    let tests = Action {
+        name: "Tests".into(),
+        prompt: "run the tests".into(),
+        ..Action::default()
+    };
+    core.action_save(Some("shop"), &tests).expect("keeps");
+    let actions = fx.paths.project_actions("shop");
+    assert!(actions.exists());
+
+    let notes = core.project_remove("shop", false, &hooks::discard).await;
+    assert_eq!(notes.expect("removes the group"), Vec::<String>::new());
+    assert_eq!(core.groups().expect("lists"), []);
+    // Nothing kept under its name is left for a repository added under it later.
+    assert!(!actions.exists());
+    for project in ["web", "demo"] {
+        assert_eq!(task_names(&core, project), Vec::<String>::new());
+    }
+    assert!(!task.worktree_path.exists());
+    assert!(members.iter().all(|m| !m.task.worktree_path.exists()));
+    // As a repository's tasks go with it: their branches are kept.
+    assert!(branches_of(&web).contains(&members[0].task.branch));
+    assert_eq!((worktrees_of(&web), worktrees_of(&fx.repo)), (1, 1));
+}
+
+#[tokio::test]
+async fn a_members_own_setup_has_the_group_task_follow_its_members() {
+    let fx = fixture();
+    let core = Arc::new(core_with_project(&fx).await);
+    with_web(&core, &fx).await;
+    shop(&core);
+    configure(&fx, "web", "[hooks]\nsetup = \"exit 3\"\n");
+    let mut bus = core.subscribe();
+    let (started, going) = core
+        .task_start(
+            "shop",
+            "login",
+            NewTaskOptions::default(),
+            first("fix the login"),
+            Auth::default(),
+            &hooks::discard,
+        )
+        .await
+        .expect("starts");
+    let session = started.session.id;
+    going.finished().await.expect_err("a member failed");
+
+    // The member that failed, set up again on its own, sets the group's task up; without
+    // `send`, its prompt still waits.
+    configure(&fx, "web", "");
+    let in_web = core.task_setup("web", "login", None, &hooks::discard).await;
+    assert_eq!(in_web.expect("sets it up").setup, SetupStatus::Ok);
+    let (_, task) = core.task("shop", "login").expect("kept");
+    assert_eq!((task.setup, task.setup_reason), (SetupStatus::Ok, None));
+    assert!(core.session(session).expect("reads").waits_for_setup);
+    let said = said_by_user(&core.session_events(session).expect("reads"));
+    assert_eq!(said, Vec::<String>::new());
+
+    // One that fails on its own fails it, named with its reason.
+    configure(&fx, "demo", "[hooks]\nsetup = \"exit 4\"\n");
+    let in_demo = core
+        .task_setup("demo", "login", Some(Auth::default()), &hooks::discard)
+        .await;
+    assert!(in_demo.is_err());
+    let (_, task) = core.task("shop", "login").expect("kept");
+    assert_eq!(task.setup, SetupStatus::Failed);
+    let reason = task.setup_reason.expect("says why");
+    assert!(
+        reason.starts_with("demo: `setup` failed: it exited with status 4"),
+        "{reason}"
+    );
+    assert!(!reason.contains("web"), "{reason}");
+    assert!(core.session(session).expect("reads").waits_for_setup);
+
+    // Set up well with `send`, the last member sends the group's task's waiting prompt.
+    configure(&fx, "demo", "");
+    core.task_setup("demo", "login", Some(Auth::default()), &hooks::discard)
+        .await
+        .expect("sets it up");
+    let (_, task) = core.task("shop", "login").expect("kept");
+    assert_eq!(task.setup, SetupStatus::Ok);
+    let events = turn(&mut bus, session).await;
+    assert_eq!(said_by_user(&events), ["fix the login"]);
+    assert!(!core.session(session).expect("reads").waits_for_setup);
+}

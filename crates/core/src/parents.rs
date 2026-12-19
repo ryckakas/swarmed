@@ -336,10 +336,11 @@ impl Core {
     /// The open sessions of other tasks that work for a session of task `name`, its closed ones
     /// included, however far down: those that putting it away closes when asked to
     /// ([`Core::task_done`]). Each is listed once, under the first of the task's sessions it is
-    /// found under, in the order of [`Core::session_descendants`].
+    /// found under, in the order of [`Core::session_descendants`]. For a group's task, those
+    /// of its members' sessions too, which are put away with it, and none of its members'.
     pub fn task_descendants_elsewhere(&self, project: &str, name: &str) -> Result<Vec<Descendant>> {
-        let (_, task) = self.task(project, name)?;
-        self.descendants_elsewhere(&task)
+        let (project, task) = self.task(project, name)?;
+        self.workers_of(&self.kin_of(&project, &task)?)
     }
 
     /// The open sessions of other tasks that work for one of `task`'s, as

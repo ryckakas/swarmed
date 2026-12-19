@@ -23,6 +23,9 @@ pub struct ProjectOverview {
     pub has_note: bool,
     /// The tasks handed to cloud agents from the project, newest first, as last heard of.
     pub cloud: Vec<CloudTask>,
+    /// For a group, the repositories it names, by name, in its order (`groups.rs`); empty for
+    /// a repository and for the chats.
+    pub members: Vec<String>,
 }
 
 /// A task with its sessions.
@@ -61,7 +64,7 @@ impl Core {
     /// Every project with its tasks and their sessions, archived tasks included.
     pub fn overview(&self) -> Result<Vec<ProjectOverview>> {
         // The queries under one lock, so the tree is consistent.
-        let (projects, tasks, sessions, closed, mut pulls) = {
+        let (projects, tasks, sessions, closed, mut pulls, mut members) = {
             let store = self.store();
             (
                 store.projects()?,
@@ -69,6 +72,7 @@ impl Core {
                 store.sessions_all()?,
                 store.closed_counts()?,
                 store.pulls_kept()?,
+                store.group_members_all()?,
             )
         };
         let running = self.running_sessions();
@@ -112,6 +116,7 @@ impl Core {
             cloud = others;
             ProjectOverview {
                 has_note: self.has_note(&project.name, None),
+                members: members.remove(&project.id).unwrap_or_default(),
                 project,
                 tasks: own,
                 cloud: delegated,

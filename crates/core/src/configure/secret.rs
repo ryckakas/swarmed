@@ -64,6 +64,10 @@ const KEPT_FROM_CLAUDE: &str = "Claude Code is not given variables whose names s
 const IN_A_CHAT: &str = "a secret belongs to a repository, and a chat has none: ask from a \
     session of a repository's task";
 
+/// Said to a call from a group's task, whose repositories each keep their own secrets.
+const IN_A_GROUP: &str = "a secret belongs to one repository, and a group has none of its own: \
+    ask from a session of one of its repositories' tasks";
+
 /// Whether an argument carries anything: one left empty, false or null, as some agents send
 /// every argument they know of, carries nothing.
 fn carries(value: &Value) -> bool {
@@ -135,6 +139,9 @@ impl Core {
         let project = self.project_of_session(from)?;
         if project.chats {
             return Err(refused(IN_A_CHAT));
+        }
+        if project.group {
+            return Err(refused(IN_A_GROUP));
         }
         let kept = self.project_secrets(&project.name)?;
         if op == "list" {

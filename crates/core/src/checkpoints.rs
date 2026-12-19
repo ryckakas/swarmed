@@ -119,13 +119,14 @@ struct Place {
     store: PathBuf,
 }
 
-/// Session `id`'s place, or nothing for a chat's, which has no repository.
+/// Session `id`'s place, or nothing for a chat's, which has no repository, and for a group
+/// task's, which has one of each member's and no checkpoints of them yet.
 fn place(store: &Mutex<Store>, paths: &Paths, id: i64) -> Option<Place> {
     let store = lock(store);
     let session = store.session_by_id(id).ok()?;
     let task = store.task_by_id(session.task_id).ok()??;
     let project = store.project_by_id(task.project_id).ok()??;
-    (!project.chats).then(|| Place {
+    project.has_repository().then(|| Place {
         task: task.id,
         store: paths.checkpoints(task.id),
         worktree: task.worktree_path,
@@ -606,6 +607,7 @@ mod tests {
                 tracker_issue: None,
                 fetched_head: None,
                 account: None,
+                group_task: None,
             })
             .expect("inserts");
         let options = crate::SessionOptions::default();

@@ -642,26 +642,56 @@ impl Core {
             .then(|| "setup would not end, and was passed over".to_string())
     }
 
+    /// Marks the task's setup, if this process runs one, as stopped by its removal, without
+    /// waiting for it: for a group's task, whose setup has no hook and ends once its members'
+    /// do, which its removal stops first (`groups/removing.rs`). It then ends as stopped, and
+    /// writes nothing down, as a task's setup a removal stopped does.
+    pub(crate) fn setup_marked_removed(&self, task: &Task) {
+        let setup = lock(&self.setups.running).get(&task.id).cloned();
+        if let Some(setup) = setup {
+            // A group's own setup runs no hook, so there is no process to end.
+            setup.stop(SetupStop::Removed);
+        }
+    }
+
     /// Stops the task's setup, which leaves it to be set up again: its hook is asked to stop
     /// with what it started, given time, then killed, and nothing after it runs. Its sessions'
     /// messages stay waiting. Only a setup this process runs can be stopped here: one another
     /// Swarmed runs is refused ([`Error::SetupRunsElsewhere`]). Nothing is done if no setup
-    /// runs.
+    /// runs. A group's task's stops with its members' (`groups.rs`).
     pub async fn task_setup_stop(&self, project: &str, name: &str) -> Result<()> {
-        let (_, task) = self.repo_task(project, name)?;
+        let (project, task) = self.set_up_task(project, name)?;
+        if project.group {
+            return self.group_setup_stop(&task).await;
+        }
+        if let Some(setup) = self.setup_stopping(&task).await? {
+            self.setup_waited(&setup).await;
+        }
+        Ok(())
+    }
+
+    /// Stops the task's setup for the user, if this process runs one, without waiting until
+    /// it is over: its hook is asked to stop with what it started, given time, then killed.
+    /// Returns the setup, to wait for. Refused while another Swarmed alone sets the task up
+    /// ([`Error::SetupRunsElsewhere`]).
+    pub(crate) async fn setup_stopping(&self, task: &Task) -> Result<Option<Arc<Setup>>> {
         let running = lock(&self.setups.running).get(&task.id).cloned();
-        if running.is_none() && self.setup_runs_elsewhere(&task) {
-            return Err(Error::SetupRunsElsewhere(task.name));
+        if running.is_none() && self.setup_runs_elsewhere(task) {
+            return Err(Error::SetupRunsElsewhere(task.name.clone()));
         }
         let Some(setup) = running else {
-            return Ok(());
+            return Ok(None);
         };
         if let Some(group) = setup.stop(SetupStop::User) {
             crate::stacks::end_group(group).await;
         }
         self.setups.places.notify_waiters();
+        Ok(Some(setup))
+    }
+
+    /// Waits until a setup stopped is over, for no longer than a stop is given.
+    pub(crate) async fn setup_waited(&self, setup: &Setup) {
         setup.over_within(OVER_WITHIN).await;
-        Ok(())
     }
 
     /// Stops every setup this process runs, and any begun from now on: for when Swarmed
@@ -699,6 +729,10 @@ pub(crate) fn setup_end<T>(result: &Result<T>) -> SetupEnd {
 /// hook was ended from outside, which this Swarmed did not do, since its own stops end as
 /// [`Error::SetupStopped`].
 pub(crate) fn failure_said(error: &Error) -> String {
+    // A group's task's names each member that failed with its own reason (`groups.rs`).
+    if let Error::MembersNotSetUp { reasons, .. } = error {
+        return reasons.clone();
+    }
     let Error::HookFailed { status, .. } = error else {
         return format!("Setup could not run: {error}.");
     };
@@ -767,6 +801,7 @@ mod tests {
             highlight: None,
             fetched_head: None,
             account: None,
+            group_task: None,
         }
     }
 

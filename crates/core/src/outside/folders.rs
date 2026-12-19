@@ -78,7 +78,7 @@ pub(crate) struct KnownRepository {
     pub(crate) name: String,
     /// Where it is (`repo_path`).
     pub(crate) path: PathBuf,
-    /// Whether it is the chats' home, which no folder goes to.
+    /// Whether it has no repository, the chats' home or a group, which no folder goes to.
     pub(crate) chats: bool,
 }
 
@@ -240,7 +240,7 @@ impl Folders {
         at.map(|(known, _)| known)
     }
 
-    /// The repository Swarmed has at `folder`, but the chats' home.
+    /// The repository Swarmed has at `folder`, but the chats' home or a group.
     fn repository_at(&self, folder: &Both) -> Option<&KnownRepository> {
         let mut repositories = self.repositories.iter();
         let at = repositories.find(|(known, path)| !known.chats && path.is(folder));

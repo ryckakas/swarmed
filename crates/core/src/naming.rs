@@ -199,8 +199,8 @@ impl Core {
         // neither.
         let project = self.project(project).ok();
         let repo = project.as_ref().and_then(|project| project.repo().ok());
-        // A chat has no account but the main one.
-        let repository = project.as_ref().filter(|project| !project.chats);
+        // A chat has no account but the main one, nor has a group's task.
+        let repository = project.as_ref().filter(|project| project.has_repository());
         let account = repository.map(|project| self.claude_account_for_task(project, account));
         let account = account.transpose()?.flatten();
         let claude = self.paths.claude_dirs(account.as_ref());

@@ -43,7 +43,7 @@ use crate::agent::transcripts;
 use crate::error::{Error, Result};
 use crate::front_matter::front_matter;
 use crate::paths::ClaudeDirs;
-use crate::store::Store;
+use crate::store::{Project, Store};
 use crate::{Core, open};
 
 /// The index Claude Code loads into every session, listed first.
@@ -100,16 +100,17 @@ impl Store {
 }
 
 /// Keeps `folder` as where Claude Code keeps what it remembers of the repository session `id`
-/// works in, as its `/memory` screen said. Nothing is kept for a chat's session, for one
-/// whose task or repository is gone, or for one on another account than the repository's
-/// default (`accounts.rs`), and nothing is said either way: the screen is the user's alone.
+/// works in, as its `/memory` screen said. Nothing is kept for a chat's session or a group
+/// task's, which work in no repository of their own, for one whose task or repository is gone,
+/// or for one on another account than the repository's default (`accounts.rs`), and nothing is
+/// said either way: the screen is the user's alone.
 pub(crate) fn learned(store: &Store, id: i64, folder: &str) {
     let Ok(session) = store.session_by_id(id) else {
         return;
     };
     let task = store.task_by_id(session.task_id).ok().flatten();
     let project = task.and_then(|task| store.project_by_id(task.project_id).ok().flatten());
-    let Some(project) = project.filter(|project| !project.chats) else {
+    let Some(project) = project.filter(Project::has_repository) else {
         return;
     };
     let default = store.project_default_account(project.id);

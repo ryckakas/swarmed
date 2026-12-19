@@ -18,8 +18,10 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::process::Command;
 use tokio::sync::{OnceCell, Semaphore};
+use tokio::task::JoinHandle;
 
 use crate::error::Result;
+use crate::store::Task;
 use crate::tasks::REMOVED;
 use crate::{Core, lock};
 
@@ -69,7 +71,9 @@ pub struct WorktreeUsage {
     pub task: String,
     /// Where the worktree is.
     pub path: PathBuf,
-    /// Its size in bytes, or `None` if it could not be measured in time.
+    /// Its size in bytes, or `None` if it could not be measured in time. For a group's task,
+    /// what its folder holds beside its members' worktrees, which are listed with their
+    /// repositories' tasks.
     pub bytes: Option<u64>,
     /// Whether its task is put away (`put_away.rs`): the clean-up lists it, to be removed.
     pub put_away: bool,
@@ -220,6 +224,23 @@ async fn owned_folder_bytes(path: PathBuf) -> Option<u64> {
     folder_bytes(&path).await
 }
 
+/// What a group task's `folder` takes up beside its members' worktrees `members`, each of
+/// which is measured as its own task's: everything else in it, each measured in turn. `None`
+/// for a folder that is not there, or a part of it not measured in time.
+async fn bytes_beside(folder: PathBuf, members: Vec<PathBuf>) -> Option<u64> {
+    let entries = std::fs::read_dir(&folder).ok()?;
+    let beside: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| !members.contains(path))
+        .collect();
+    let mut bytes = 0;
+    for path in &beside {
+        bytes += folder_bytes(path).await?;
+    }
+    Some(bytes)
+}
+
 /// What the folders take up together, each measured in turn: one that is not there, or not
 /// measured in time, counts nothing.
 async fn total_bytes(folders: &[PathBuf]) -> u64 {
@@ -282,19 +303,20 @@ impl Core {
     }
 
     /// Every task's worktree that is not removed, with its size, largest first: all asked for
-    /// at once, and measured a few at a time (`folder_bytes`).
+    /// at once, and measured a few at a time (`folder_bytes`). A group's task is measured
+    /// without its members' worktrees in its folder, each listed with its own repository's
+    /// tasks: nothing is counted twice.
     async fn worktree_sizes(&self) -> Result<Vec<WorktreeUsage>> {
         let mut tasks = Vec::new();
         for project in self.projects()? {
             let own = self.tasks(&project.name, false)?;
             tasks.extend(own.into_iter().map(|task| (project.name.clone(), task)));
         }
-        let measure = |(project, task): (String, crate::store::Task)| {
-            let path = task.worktree_path.clone();
-            let size = tokio::spawn(owned_folder_bytes(path));
-            (project, task, size)
-        };
-        let measuring: Vec<_> = tasks.into_iter().map(measure).collect();
+        let mut measuring = Vec::with_capacity(tasks.len());
+        for (project, task) in tasks {
+            let size = self.worktree_measured(&task)?;
+            measuring.push((project, task, size));
+        }
         let mut worktrees = Vec::new();
         for (project, task, size) in measuring {
             worktrees.push(WorktreeUsage {
@@ -307,6 +329,18 @@ impl Core {
         }
         worktrees.sort_by_key(|worktree| std::cmp::Reverse(worktree.bytes));
         Ok(worktrees)
+    }
+
+    /// `task`'s worktree being measured: for a group's task, what its folder holds beside its
+    /// members' worktrees, which are measured as their own tasks'.
+    fn worktree_measured(&self, task: &Task) -> Result<JoinHandle<Option<u64>>> {
+        let path = task.worktree_path.clone();
+        let members = self.members_of(task)?;
+        if members.is_empty() {
+            return Ok(tokio::spawn(owned_folder_bytes(path)));
+        }
+        let worktrees = members.into_iter().map(|(_, member)| member.worktree_path);
+        Ok(tokio::spawn(bytes_beside(path, worktrees.collect())))
     }
 
     /// The size of what removals moved aside, in every project, and is still there. Each thing
