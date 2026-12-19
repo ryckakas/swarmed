@@ -255,6 +255,22 @@ fn continued_at_reset(app: &App, id: &Value) {
 
 /// Goes on with session `id` once its agent stopped with an error, as the inbox's and the
 /// transcript's Go on do; refused before, while it has not.
+/// Changes `session`'s settings as the header does, its compact window with them, and checks
+/// what comes back. A new session is on Claude Code's own `auto`.
+fn configured(app: &App, id: &Value, session: &Value) {
+    assert_eq!(session["compact_window"], json!(null));
+    let how = json!({
+        "model": "opus", "supervision": "ask", "effort": "high", "fast": true,
+        "compact_window": 1_000_000,
+    });
+    let changed = app.ok("session_configure", json!({ "id": id, "how": how }));
+    assert_eq!(
+        (&changed["model"], &changed["supervision"], &changed["fast"]),
+        (&json!("opus"), &json!("ask"), &json!(true))
+    );
+    assert_eq!(changed["compact_window"], 1_000_000);
+}
+
 fn went_on(app: &App, id: &Value) {
     let refused = app.invoke("session_go_on", json!({ "id": id }));
     let said = refused.expect_err("it has not stopped with an error");
@@ -996,13 +1012,7 @@ fn the_ui_can_deny_interrupt_and_remove() {
     app.ok("session_send", json!({ "id": id, "text": "slow" }));
     app.wait_for_event(id, "text");
     assert_eq!(session["effort"], "high");
-    let how = json!({ "model": "opus", "supervision": "ask", "effort": "high", "fast": true });
-    let settings = json!({ "id": id, "how": how });
-    let changed = app.ok("session_configure", settings);
-    assert_eq!(
-        (&changed["model"], &changed["supervision"], &changed["fast"]),
-        (&json!("opus"), &json!("ask"), &json!(true))
-    );
+    configured(&app, id, &session);
     app.ok("session_interrupt", json!({ "id": id }));
     let stopped = |e: &Value| e["type"] == "turn_done" && e["is_error"] == true;
     wait_for(&app, id, "the interrupted turn's end", stopped);

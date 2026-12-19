@@ -32,6 +32,7 @@ mod cleanup;
 mod clone;
 mod cloud;
 mod commands;
+mod compacting;
 mod config;
 mod configure;
 mod continuation;
@@ -167,6 +168,9 @@ pub use checkpoints::{KEPT_TURNS, MAX_UNTRACKED_BYTES, SkippedFile, Turn, TurnCh
 pub use cleanup::{Cleaned, Cleanup, CleanupItem, CleanupKind, CleanupRun, NotCleaned};
 pub use cloud::{CloudOrigin, CloudProvider, CloudTask, MAX_DELEGATED};
 pub use commands::{CommandKind, SlashCommand};
+pub use compacting::{
+    COMPACT_WINDOWS, CompactSent, MIN_COMPACT_WINDOW, compact_text, compact_window_named,
+};
 pub use config::{Hooks, ProjectConfig};
 pub use continuation::{CONTINUE_MESSAGE, follow_resets};
 pub use costs::{CostCoverage, Costs, Coverage, DayCost, TaskCost};

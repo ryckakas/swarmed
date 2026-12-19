@@ -189,10 +189,10 @@ impl Core {
     ///
     /// With `agent`, the new session runs on that agent instead: a clone of the conversation
     /// for another agent to carry on. It gets what was said, as text, and not what the first
-    /// agent did or read to say it. Model, effort and fast mode are that agent's own to start
-    /// with, since they mean something else on every agent. On the same agent it runs on the
-    /// first session's account; on another, on the one a new session there gets by default
-    /// (`accounts.rs`).
+    /// agent did or read to say it. Model, effort, fast mode and compact window are that
+    /// agent's own to start with, since they mean something else on every agent. On the same
+    /// agent it runs on the first session's account, with its compact window (`compacting.rs`);
+    /// on another, on the one a new session there gets by default (`accounts.rs`).
     pub fn session_fork(
         &self,
         id: i64,
@@ -267,7 +267,9 @@ impl Core {
                 let store = self.store();
                 let forked = store.session_insert(fork.task, &options)?;
                 store.session_set_supervision_before_role(forked.id, before)?;
-                forked
+                // Kept as the user chose it: no options an agent builds carry one.
+                store.session_set_compact_window(forked.id, source.compact_window)?;
+                store.session_by_id(forked.id)?
             }
             Some(other) => {
                 self.agents_now().backend(other)?;

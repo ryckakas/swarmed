@@ -13,9 +13,10 @@ use swarmed_core::agent::{
     ScreenSection, Supervision, Tokens,
 };
 use swarmed_core::{
-    Attached, CLAUDE, CONTINUE_MESSAGE, Changes, Core, ExportFormat, ExportParts, Goes,
-    MAIN_ACCOUNT, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session, SessionEvent,
-    SessionOptions, SessionSettings, SettingsReach, Task, nested_sessions,
+    Attached, CLAUDE, CONTINUE_MESSAGE, Changes, CompactSent, Core, ExportFormat, ExportParts,
+    Goes, MAIN_ACCOUNT, Older, OutsideSession, Project, SESSION_ENV, Scheduled, Session,
+    SessionEvent, SessionOptions, SessionSettings, SettingsReach, Task, compact_window_named,
+    nested_sessions,
 };
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -159,29 +160,23 @@ pub(crate) enum SessionCommand {
     Btw(crate::side::SideArgs),
     /// Put back the files a session's latest rewind took back, as they were before it.
     PutBack { id: i64 },
-    /// Change the model and supervision a session runs with from now on. Without `--auto`,
-    /// `--ask` or `--plan` the session stays supervised as it is. Says what became of the
-    /// change: passed on to the agent the app runs, or taken when the agent next starts.
-    Set {
+    /// Change the model, effort, fast mode, supervision and compact window a session runs with
+    /// from now on. Give the model, effort and fast mode again, or they go back to the agent's
+    /// default. Without `--auto`, `--ask` or `--plan` the session stays supervised as it is,
+    /// and without `--compact-window` it compacts where it did. Says what became of the change:
+    /// passed on to the agent the app runs, or taken when the agent next starts.
+    Set(SetArgs),
+    /// Compact a session's conversation now: Claude Code sums up what was said, and goes on
+    /// from the summary. It goes as a typed `/compact` does, and the turn is shown as `send`
+    /// shows one; while the session is busy or its task is set up, it waits in the session's
+    /// queue instead. Refused where the session's agent offers no /compact.
+    Compact {
         id: i64,
-        /// The model to run on; without it, the agent's own default.
+        /// What the summary is to keep, in words, as `/compact` takes them after it.
         #[arg(long)]
-        model: Option<String>,
-        /// How hard the model thinks; without it, the agent's own default.
-        #[arg(long, value_parser = effort)]
-        effort: Option<Effort>,
-        /// Ask the agent for its fast mode, where it has one: quicker, at a higher price.
-        #[arg(long)]
-        fast: bool,
-        /// Let Claude Code's auto mode decide which actions are safe, instead of asking.
-        #[arg(long, conflicts_with = "ask")]
-        auto: bool,
-        /// Ask before commands.
-        #[arg(long, conflicts_with = "plan")]
-        ask: bool,
-        /// Plan mode: the agent only reads, then presents a plan to approve before it acts.
-        #[arg(long, conflicts_with = "auto")]
-        plan: bool,
+        keep: Option<String>,
+        #[arg(long, value_enum, default_value_t)]
+        auth: AuthMode,
     },
     /// Put a session that has not begun on another agent, with that agent's default model.
     Agent { id: i64, agent: String },
@@ -390,6 +385,53 @@ pub(crate) struct SendArgs {
     auth: AuthMode,
 }
 
+/// What `swarmed session set` is given.
+#[derive(Debug, Args)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a flag of its own, as each is a choice of its own in the session's menus"
+)]
+pub(crate) struct SetArgs {
+    id: i64,
+    /// The model to run on; without it, the agent's own default.
+    #[arg(long)]
+    model: Option<String>,
+    /// How hard the model thinks; without it, the agent's own default.
+    #[arg(long, value_parser = effort)]
+    effort: Option<Effort>,
+    /// Ask the agent for its fast mode, where it has one: quicker, at a higher price.
+    #[arg(long)]
+    fast: bool,
+    /// Let Claude Code's auto mode decide which actions are safe, instead of asking.
+    #[arg(long, conflicts_with = "ask")]
+    auto: bool,
+    /// Ask before commands.
+    #[arg(long, conflicts_with = "plan")]
+    ask: bool,
+    /// Plan mode: the agent only reads, then presents a plan to approve before it acts.
+    #[arg(long, conflicts_with = "auto")]
+    plan: bool,
+    /// How full Claude Code lets the context get before it compacts the conversation by
+    /// itself: `auto`, its own choice, or 200k, 400k or 1m tokens, which it holds to the
+    /// model's own window. It goes to Claude Code as `--autocompact` from its next start,
+    /// between turns, and is saved to none of Claude Code's settings. Only Claude Code takes
+    /// one. Without it, as the session has it. The model, effort and fast mode are not kept
+    /// so: give them again, or they go back to the agent's default.
+    #[arg(long, value_parser = compact_window, value_name = "auto|200k|400k|1m")]
+    compact_window: Option<Window>,
+}
+
+/// A compact window as `--compact-window` reads it: `None` for Claude Code's own `auto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Window(Option<u64>);
+
+/// Reads `--compact-window`.
+fn compact_window(value: &str) -> std::result::Result<Window, String> {
+    compact_window_named(value)
+        .map(Window)
+        .map_err(|refused| refused.to_string())
+}
+
 /// What `swarmed session export` writes, and what goes into it besides what was said.
 #[derive(Debug, Args)]
 #[allow(
@@ -553,7 +595,7 @@ fn reach_said(id: i64, reach: SettingsReach) -> String {
         SettingsReach::Told => format!("told session {id}'s agent"),
         SettingsReach::PassedOn => format!(
             "passed on to session {id}'s agent, which another Swarmed runs: a new model from \
-             its next turn, a new effort once its turn is over"
+             its next turn, a new effort or compact window once its turn is over"
         ),
         SettingsReach::NextStart => {
             format!("session {id}'s agent takes it when it next starts")
@@ -821,26 +863,9 @@ pub(crate) async fn session(core: &Arc<Core>, command: SessionCommand) -> Result
         SessionCommand::Rewind(args) => crate::rewind::rewind(core, args).await,
         SessionCommand::Btw(args) => crate::side::btw(core, args).await,
         SessionCommand::PutBack { id } => crate::rewind::put_back(core, id).await,
-        SessionCommand::Set {
-            id,
-            model,
-            effort,
-            fast,
-            auto,
-            ask,
-            plan,
-        } => {
-            let chosen = (auto || ask || plan).then(|| supervision(auto, plan));
-            let supervision = chosen_or_kept(core, id, chosen)?;
-            let settings = SessionSettings {
-                model,
-                supervision,
-                effort,
-                fast,
-            };
-            core.session_configure(id, &settings)?;
-            say(&reach_said(id, core.session_settings_reach(id)?));
-            Ok(())
+        SessionCommand::Set(args) => set(core, args),
+        SessionCommand::Compact { id, keep, auth } => {
+            compact(core, id, keep.as_deref(), auth.resolve()?).await
         }
         SessionCommand::Status { id } => status_line(core, id).await,
         SessionCommand::Agent { id, agent } => {
@@ -1056,13 +1081,49 @@ fn shown(events: &[AgentEvent]) -> Vec<String> {
     events.iter().filter(first).filter_map(describe).collect()
 }
 
-/// How a session is supervised from now on: as `chosen` on the command line, or, with none
-/// of `--auto`, `--ask` and `--plan` given, as it is. A change of model or effort alone must
-/// not turn a session that decides for itself into one that asks.
-fn chosen_or_kept(core: &Core, id: i64, chosen: Option<Supervision>) -> Result<Supervision> {
-    match chosen {
-        Some(supervision) => Ok(supervision),
-        None => Ok(core.session(id)?.supervision),
+/// Changes what session `id` runs with as `swarmed session set` was told, and says what
+/// became of the change. Its supervision stays as it is unless one of `--auto`, `--ask` and
+/// `--plan` is given: a change of model or effort alone must not turn a session that decides
+/// for itself into one that asks. Its compact window, likewise, unless `--compact-window` is.
+/// The model, effort and fast mode are taken as given: one left out goes back to the
+/// agent's default.
+fn set(core: &Core, args: SetArgs) -> Result<()> {
+    let SetArgs {
+        id,
+        model,
+        effort,
+        fast,
+        auto,
+        ask,
+        plan,
+        compact_window,
+    } = args;
+    let session = core.session(id)?;
+    let chosen = (auto || ask || plan).then(|| supervision(auto, plan));
+    let settings = SessionSettings {
+        model,
+        supervision: chosen.unwrap_or(session.supervision),
+        effort,
+        fast,
+        compact_window: compact_window.map_or(session.compact_window, |Window(window)| window),
+    };
+    core.session_configure(id, &settings)?;
+    say(&reach_said(id, core.session_settings_reach(id)?));
+    Ok(())
+}
+
+/// Compacts session `id`'s conversation now, keeping what `keep` says, and shows the turn as
+/// `send` shows one; or says that it waits in the session's queue.
+async fn compact(core: &Core, id: i64, keep: Option<&str>, auth: Auth) -> Result<()> {
+    let mut bus = core.subscribe();
+    match core.session_compact(id, keep, auth)? {
+        CompactSent::Now => follow_turn(core, id, &mut bus).await,
+        CompactSent::Queued => {
+            say(&format!(
+                "queued: session {id} compacts once its turn is over, or its task is set up"
+            ));
+            Ok(())
+        }
     }
 }
 
@@ -1564,8 +1625,31 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
         AgentEvent::CommandAsked {
             command, questions, ..
         } => Some(asked(command, questions)),
-        _ => described_by_core(event),
+        _ => compaction(event).or_else(|| described_by_core(event)),
     }
+}
+
+/// The line of a compaction, or of one beginning, or `None` for any other event.
+fn compaction(event: &AgentEvent) -> Option<String> {
+    match event {
+        AgentEvent::Compacting { running: true } => {
+            Some("… compacting the conversation".to_string())
+        }
+        AgentEvent::Compacted { auto, before, .. } => Some(compacted(*auto, *before)),
+        _ => None,
+    }
+}
+
+/// The line of a compaction: whether the agent compacted by itself or was asked to, and the
+/// tokens in the whole context before, where they are known. The figure after is left out: it
+/// counts the conversation's messages alone, so set against the one before it would overstate
+/// what compacting dropped.
+fn compacted(auto: bool, before: Option<u64>) -> String {
+    let how = if auto { "by the agent" } else { "as asked" };
+    let from = before.map_or_else(String::new, |before| {
+        format!(", from {} tokens", short(before))
+    });
+    format!("— compacted {how}{from}")
 }
 
 fn permission_details(input: &Value) -> String {
@@ -2410,6 +2494,69 @@ mod tests {
                  account main"
             )
         );
+    }
+
+    #[test]
+    fn a_compact_window_is_auto_or_one_of_the_sizes_offered_and_absent_keeps_it() {
+        let window = |words: &[&str]| match parsed(&[&["set", "7"], words].concat()) {
+            Some(SessionCommand::Set(args)) => args.compact_window,
+            other => panic!("not a set: {other:?}"),
+        };
+        assert_eq!(window(&[]), None);
+        let given = |value: &str| window(&["--compact-window", value]);
+        assert_eq!(given("auto"), Some(Window(None)));
+        assert_eq!(given("200k"), Some(Window(Some(200_000))));
+        assert_eq!(given("400K"), Some(Window(Some(400_000))));
+        assert_eq!(given("1m"), Some(Window(Some(1_000_000))));
+        // Nothing else, with the sizes there are.
+        for refused in ["50k", "2m", "junk", "", "1000000", "100k"] {
+            let said = compact_window(refused).expect_err("refused");
+            assert!(said.contains("use auto, 200k, 400k or 1m"), "{said}");
+            assert!(parsed(&["set", "7", "--compact-window", refused]).is_none());
+        }
+    }
+
+    #[test]
+    fn compact_takes_what_to_keep_and_how_to_sign_in() {
+        match parsed(&["compact", "7", "--keep", "the plan"]) {
+            Some(SessionCommand::Compact { id, keep, .. }) => {
+                assert_eq!((id, keep.as_deref()), (7, Some("the plan")));
+            }
+            other => panic!("not a compact: {other:?}"),
+        }
+        match parsed(&["compact", "7"]) {
+            Some(SessionCommand::Compact { keep, .. }) => assert_eq!(keep, None),
+            other => panic!("not a compact: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_compaction_says_who_began_it_and_the_tokens_before_alone() {
+        let line = |auto, before, after| {
+            describe(&AgentEvent::Compacted {
+                auto,
+                before,
+                after,
+            })
+        };
+        // The figure after counts the messages alone, never set against the one before.
+        assert_eq!(
+            line(true, Some(367_412), Some(41_007)).as_deref(),
+            Some("— compacted by the agent, from 367k tokens")
+        );
+        assert_eq!(
+            line(false, Some(72_910), None).as_deref(),
+            Some("— compacted as asked, from 72.9k tokens")
+        );
+        assert_eq!(
+            line(false, None, Some(27_345)).as_deref(),
+            Some("— compacted as asked")
+        );
+        assert_eq!(
+            describe(&AgentEvent::Compacting { running: true }).as_deref(),
+            Some("… compacting the conversation")
+        );
+        assert_eq!(describe(&AgentEvent::Compacting { running: false }), None);
     }
 
     #[test]

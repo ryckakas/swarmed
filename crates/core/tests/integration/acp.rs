@@ -154,6 +154,8 @@ async fn a_turn_joins_the_streamed_pieces_into_one_reply() {
         used: 1,
         max: 2,
         categories: vec![],
+        compact_at: None,
+        auto_compact: None,
     };
     assert_eq!(
         untimed(&events),
@@ -720,6 +722,7 @@ async fn effort_and_fast_are_set_from_what_the_model_offers_once_it_is_on_it() {
         supervision: Supervision::Ask,
         effort: Some(Effort::Xhigh),
         fast: true,
+        compact_window: None,
     };
     let id = started_with(&core, &settings);
     let events = settings_heard(&core, &mut bus, id).await;
@@ -764,6 +767,7 @@ async fn fast_mode_cursor_kept_from_another_session_is_turned_off_unless_asked_f
         supervision: Supervision::Ask,
         effort: None,
         fast: false,
+        compact_window: None,
     };
     let id = started_with(&core, &settings);
     let events = settings_heard(&core, &mut bus, id).await;
@@ -788,6 +792,7 @@ async fn a_model_the_agent_refuses_leaves_it_on_its_own_and_messages_still_go() 
         supervision: Supervision::Ask,
         effort: None,
         fast: false,
+        compact_window: None,
     };
     let id = started_with(&core, &settings);
     let events = settings_heard(&core, &mut bus, id).await;
@@ -822,6 +827,7 @@ async fn an_agent_whose_answer_lists_no_options_keeps_the_effort_it_opened_with(
         supervision: Supervision::Ask,
         effort: Some(Effort::Max),
         fast: false,
+        compact_window: None,
     };
     let id = started_with(&core, &settings);
     let events = settings_heard(&core, &mut bus, id).await;
@@ -1902,7 +1908,9 @@ async fn a_sub_agent_the_protocol_announces_is_kept_apart_and_asks_through_its_s
     assert!(events.contains(&AgentEvent::ContextUsage {
         used: 1,
         max: 2,
-        categories: vec![]
+        categories: vec![],
+        compact_at: None,
+        auto_compact: None,
     }));
     let listed = core.task_background("demo", "one").expect("lists");
     assert_eq!(listed.len(), 1);

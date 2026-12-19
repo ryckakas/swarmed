@@ -773,6 +773,7 @@ async fn a_model_and_effort_set_elsewhere_reach_the_agent_that_runs_here() {
         supervision: session.supervision,
         effort: None,
         fast: false,
+        compact_window: None,
     };
     there.session_configure(session.id, &model).expect("stores");
     assert_eq!(
@@ -819,6 +820,7 @@ async fn a_change_no_swarmed_passes_on_is_taken_when_the_agent_next_starts() {
         supervision: session.supervision,
         effort: Some(Effort::Low),
         fast: false,
+        compact_window: None,
     };
 
     // Not running anywhere.

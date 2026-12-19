@@ -527,6 +527,7 @@ pub(crate) mod tests {
             active_at: 0,
             status_since: None,
             account: None,
+            compact_window: None,
         }
     }
 

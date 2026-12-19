@@ -515,6 +515,49 @@ Cursor tells Swarmed nothing of what a turn used, nor of your account's usage, s
 session shows no tokens and has no coins. Its `/usage` is in Cursor's own terminal app alone,
 which reads your Cursor account with Cursor's own sign-in, and Swarmed never handles that.
 
+### The context window and compacting
+
+Claude Code compacts a conversation as its context fills: it sums up what was said, and goes on
+from the summary. How full the context may get first is the session's **compact window**: Auto,
+the window Claude Code picks for the model and your account, which can be the model's whole
+window (1M with Claude Code 2.1.348, compacting at 967K) or a smaller one, or 200K, 400K or 1M
+tokens. The card says near what the session compacts: Claude Code compacts about 33K below the
+window, and holds a size to the model's own window. Choose it under **Compact at**, in the card
+the context meter in the session's top bar opens, or from the command line with
+`swarmed session set`, giving the session's model, effort and fast mode again, since any left out
+go back to the agent's default: `swarmed session set 12 --model sonnet --compact-window 1m`.
+
+- **Your Claude Code settings stay as they are.** The window goes to Claude Code as
+  `--autocompact` each time it starts, which holds for that start alone. Typing
+  `/autocompact 1m` in a session instead does what it does in Claude Code's terminal: it saves
+  the size to your Claude Code settings, for every later session on that model, terminal ones
+  too.
+- **A change applies between turns.** Claude Code takes the window only when it starts, so a
+  change stops its agent once its turn is over, and the next message carries the conversation
+  on with the new window, as a change of effort does.
+- **Every session starts on Auto.** A fork keeps its session's window, and a session put on
+  another agent goes back to Auto. No tool of Swarmed's (`configure`, `spawn_session`,
+  `start_task`) gives an agent the window, for its own session or for one it starts: a larger
+  one is more to spend.
+
+**Compact now**, in the same card, compacts at once, with an optional line of what the summary
+is to keep: it sends `/compact` with those words, as if you had typed it, and waits its turn
+while the agent is at work or the task is set up. From the command line,
+`swarmed session compact 12 --keep "the plan"`. With nothing yet to sum up, Claude Code's own
+reply says so ("Error: No messages to compact"), and nothing else is shown.
+
+Every compaction is marked in the conversation where it happened, saying whether you asked for
+it or Claude Code compacted by itself, and how many tokens the context held before;
+`swarmed session send` and `swarmed session show` print it as a line. The context figure is read
+again after it, and says how full the context is now. On a
+window lower than the model's own, Claude Code measures how full the context is against the
+window it compacts at, and says near how many tokens it compacts.
+
+Other agents keep their own ways. The meter shows wherever an agent reports how full its context
+is, and Compact now wherever the agent's own commands include `compact`. No other agent takes a
+compact window: Cursor's `context` option is left as the model has it, since setting it would
+change Cursor's own default for that model everywhere.
+
 ### What a turn costs
 
 The cost under **Settings → Storage and activity**, in its figures and in the activity charts,
@@ -1457,10 +1500,13 @@ session runs on, which shows in its conversation, and `list_sessions` names each
 can change either in the session's header.
 
 `swarmed session set 12 --model claude-fable-5-1 --effort medium` changes a session's settings
-from the command line, as the header does, and says what became of the change. When the app runs
+from the command line, as the header does, and says what became of the change. It sets the
+model, effort and fast mode as given: one left out goes back to the agent's default, while the
+supervision and compact window stay as they are unless given. When the app runs
 that session's agent, the app passes the change on within a second: a model from the agent's
-next turn, an effort or fast mode by starting the agent again once its turn is over, as when you
-change it in the header. Otherwise the agent takes it when it next starts.
+next turn, an effort, fast mode or [compact window](#the-context-window-and-compacting) by
+starting the agent again once its turn is over, as when you change it in the header. Otherwise
+the agent takes it when it next starts.
 
 ### Who works for whom
 

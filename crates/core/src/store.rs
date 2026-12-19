@@ -675,6 +675,13 @@ const MIGRATIONS: &[&str] = &[
         read_at INTEGER NOT NULL
     );
 ",
+    // A session's compact window (`compacting.rs`): how full, in tokens, Claude Code lets its
+    // context get before it compacts by itself, passed as `--autocompact` at each start. NULL
+    // is Claude Code's own `auto`, which every session made before ran on. An older Swarmed
+    // reads past the column and starts Claude Code on `auto`.
+    "
+    ALTER TABLE sessions ADD COLUMN compact_window INTEGER;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

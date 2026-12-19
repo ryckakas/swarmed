@@ -1022,6 +1022,8 @@ impl Conversation {
                 used,
                 max,
                 categories: vec![],
+                compact_at: None,
+                auto_compact: None,
             });
         }
         let cost_usd = self.spend.turn_ended();

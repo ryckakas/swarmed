@@ -311,6 +311,7 @@ fn by_hand(session: &Session, supervision: Supervision) -> SessionSettings {
         supervision,
         effort: session.effort,
         fast: session.fast,
+        compact_window: session.compact_window,
     }
 }
 
