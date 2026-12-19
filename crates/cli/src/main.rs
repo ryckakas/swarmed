@@ -6,6 +6,7 @@ mod browser;
 mod builtin;
 mod cleanup;
 mod events;
+mod group;
 mod inbox;
 mod issue;
 mod layout;
@@ -35,6 +36,7 @@ use account::{AccountCommand, account_choice, account_named};
 use action::ActionCommand;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use group::GroupCommand;
 use issue::IssueCommand;
 use layout::LayoutCommand;
 use pr::PrCommand;
@@ -44,8 +46,8 @@ use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
     AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
-    EnvironmentChoice, Found, FoundKind, IssueRef, MarkColour, McpServerView, ModelInfo,
-    NewTaskOptions, Paths, RemoveOptions, Settings, SetupStatus, Task,
+    EnvironmentChoice, Found, FoundKind, Group, IssueRef, MarkColour, McpServerView, ModelInfo,
+    NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus, Task,
 };
 use terminal::TerminalCommand;
 use watch::WatchCommand;
@@ -63,6 +65,9 @@ enum Command {
     /// Manage registered repositories.
     #[command(subcommand)]
     Project(ProjectCommand),
+    /// Manage groups: repositories already added, named together for work across them.
+    #[command(subcommand)]
+    Group(GroupCommand),
     /// Manage tasks: one worktree, one branch and one stack each.
     #[command(subcommand)]
     Task(TaskCommand),
@@ -342,10 +347,11 @@ enum ProjectCommand {
         #[arg(long)]
         name: Option<String>,
     },
-    /// List registered projects.
+    /// List registered projects: each repository with its folder, the chats and groups marked.
     List,
     /// Take a project out of Swarmed: its tasks' worktrees, its sessions' history and its notes
-    /// go; the repository and its branches stay.
+    /// go; the repository and its branches stay. A repository a group names stays until the
+    /// group is removed; a group is removed as `swarmed group rm` removes it.
     Rm {
         project: String,
         /// Also remove tasks that hold uncommitted or unpushed work.
@@ -657,15 +663,10 @@ async fn main() -> Result<ExitCode> {
     for problem in core.config_problems().unwrap_or_default() {
         aside(&problem);
     }
-    // A session run from here gets the same tools for reaching other sessions as in the app.
-    if matches!(cli.command, Command::Session(_))
-        && let Err(error) = core.serve_session_tools()
-    {
-        aside(&format!("Could not start session tools: {error}"));
-    }
     let done = match cli.command {
         // Apart from the rest: `action run` waits for what it started to end.
         Command::Action(command) => action::run(&core, command).await,
+        Command::Session(command) => sessions(&core, command).await,
         command => run(&core, command).await,
     };
     // A stack a command started lives only as long as this process: it is not left behind.
@@ -691,13 +692,14 @@ async fn main() -> Result<ExitCode> {
 async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
     match command {
         Command::Project(command) => project(core, command).await,
+        Command::Group(command) => group::run(core, command).await,
         Command::Task(command) => task(core, command).await,
-        Command::Session(command) => session::session(core, command).await,
         Command::Issue(command) => issue::run(core, command).await,
         Command::Pr(command) => pr::run(core, command).await,
-        // Answered in `main`: the tool server before anything was opened, and an action apart,
-        // since `action run` waits for what it started to end.
-        Command::ToolServer | Command::Action(_) => Ok(()),
+        // Answered in `main`: the tool server before anything was opened, an action apart,
+        // since `action run` waits for what it started to end, and a session with the tools
+        // for reaching other sessions.
+        Command::ToolServer | Command::Action(_) | Command::Session(_) => Ok(()),
         Command::Agent(command) => agent(core, command).await,
         Command::Account(command) => account::run(core, command),
         Command::Mcp(args) => mcp_command(core, args).await,
@@ -739,6 +741,15 @@ async fn run(core: &Arc<Core>, command: Command) -> Result<()> {
         Command::Inbox => inbox::run(core),
         Command::Notify(args) => notify::run(core, args),
     }
+}
+
+/// `swarmed session`: a session run from here gets the same tools for reaching other sessions
+/// as in the app.
+async fn sessions(core: &Arc<Core>, command: SessionCommand) -> Result<()> {
+    if let Err(error) = core.serve_session_tools() {
+        aside(&format!("Could not start session tools: {error}"));
+    }
+    session::session(core, command).await
 }
 
 /// Prints what the agents report their work has cost.
@@ -1188,6 +1199,30 @@ pub(crate) fn created(task: &Task) -> String {
     )
 }
 
+/// What is said of a task just made in `project`: as [`created`] says it, or for a group's task
+/// its folder, then a line for each member's task: its repository, branch, slot and worktree.
+pub(crate) fn made_said(core: &Core, project: &str, task: &Task) -> Result<String> {
+    let members = core.group_task_members(task)?;
+    if members.is_empty() {
+        return Ok(created(task));
+    }
+    let mut lines = vec![format!(
+        "created task `{}` of group `{project}` in {}",
+        task.name,
+        task.worktree_path.display()
+    )];
+    lines.extend(members.iter().map(|member| {
+        format!(
+            "  {}: branch `{}` (slot {}) at {}",
+            member.repository,
+            member.task.branch,
+            member.task.slot,
+            member.task.worktree_path.display()
+        )
+    }));
+    Ok(lines.join("\n"))
+}
+
 /// The environment a new task is asked for: the one named, the project's own setup, or else
 /// whatever the project's default is.
 fn environment_choice(named: Option<String>, own: bool) -> EnvironmentChoice {
@@ -1442,12 +1477,9 @@ async fn project(core: &Core, command: ProjectCommand) -> Result<()> {
             ));
         }
         ProjectCommand::List => {
+            let groups = core.groups()?;
             for project in core.projects()? {
-                let place = match project.repo() {
-                    Ok(repo) => repo.display().to_string(),
-                    Err(_) => "the chats, with no repository".to_string(),
-                };
-                say(&format!("{}\t{place}", project.name));
+                say(&format!("{}\t{}", project.name, place(&project, &groups)));
             }
         }
         ProjectCommand::Rm { project, force } => {
@@ -1486,6 +1518,20 @@ async fn project(core: &Core, command: ProjectCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Where `swarmed project list` says `project` is: a repository's folder, or what it is when
+/// it has none, a group with its repositories among `groups`.
+fn place(project: &Project, groups: &[Group]) -> String {
+    if let Ok(repo) = project.repo() {
+        return repo.display().to_string();
+    }
+    if !project.group {
+        return "the chats, with no repository".to_string();
+    }
+    let group = groups.iter().find(|group| group.project.id == project.id);
+    let members = group.map_or_else(String::new, |group| group.members.join(", "));
+    format!("a group of {members}")
 }
 
 /// Prints a commit message or a pull request written for a task, if that is what `command`
@@ -1674,7 +1720,7 @@ async fn new_task(core: &Arc<Core>, args: NewArgs) -> Result<()> {
     }
     let making = core.task_new(&project, &name, options, &hook_line);
     let task = setting_up(core, making).await?;
-    say(&created(&task));
+    say(&made_said(core, &project, &task)?);
     Ok(())
 }
 
@@ -1849,5 +1895,51 @@ mod tests {
         assert!(parsed(&["project", "mute"]).is_none());
         assert!(parsed(&["project", "mute", "demo", "more"]).is_none());
         assert!(matches!(parsed(&["notify"]), Some(Command::Notify(_))));
+    }
+
+    #[test]
+    fn a_group_is_added_with_its_repositories_in_order_and_removed_by_its_name() {
+        let group = |words: &[&str]| match parsed(words) {
+            Some(Command::Group(command)) => command,
+            other => panic!("not a group command: {other:?}"),
+        };
+        assert!(matches!(
+            group(&["group", "add", "shop", "api", "web"]),
+            GroupCommand::Add { name, repositories } if name == "shop" && repositories == ["api", "web"]
+        ));
+        // One repository is the core's to refuse, with its reason; none is no group at all.
+        assert!(matches!(
+            group(&["group", "add", "shop", "api"]),
+            GroupCommand::Add { repositories, .. } if repositories == ["api"]
+        ));
+        assert!(parsed(&["group", "add", "shop"]).is_none());
+        assert!(matches!(group(&["group", "list"]), GroupCommand::List));
+        assert!(matches!(
+            group(&["group", "rm", "shop", "--force"]),
+            GroupCommand::Rm { name, force: true } if name == "shop"
+        ));
+    }
+
+    #[test]
+    fn a_group_is_listed_among_the_projects_with_its_repositories() {
+        let project = |name: &str, repo_path: &str, chats: bool, group: bool| Project {
+            id: i64::from(group),
+            name: name.to_string(),
+            repo_path: PathBuf::from(repo_path),
+            chats,
+            group,
+            pinned: false,
+            muted: false,
+        };
+        let shop = project("shop", "/w/shop", false, true);
+        let groups = [Group {
+            project: shop.clone(),
+            members: vec!["api".to_string(), "web".to_string()],
+        }];
+        assert_eq!(place(&shop, &groups), "a group of api, web");
+        let api = project("api", "/code/api", false, false);
+        assert_eq!(place(&api, &groups), "/code/api");
+        let chats = project(".chats", "/w/.chats", true, false);
+        assert_eq!(place(&chats, &groups), "the chats, with no repository");
     }
 }

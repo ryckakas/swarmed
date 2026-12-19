@@ -2132,6 +2132,50 @@ fn the_ui_can_remove_a_repository_with_its_tasks() {
 }
 
 #[test]
+fn the_ui_can_add_a_group_of_repositories_and_remove_it() {
+    let app = app();
+    let web = app.repo.with_file_name("web");
+    std::fs::create_dir(&web).expect("repo dir");
+    git(&web, &["init", "--quiet", "-b", "main"]);
+    std::fs::write(web.join("index.html"), "web\n").expect("page");
+    git(&web, &["add", "."]);
+    git(&web, &["commit", "--quiet", "-m", "init"]);
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    app.ok("project_add", json!({ "path": web, "name": "web" }));
+
+    let group = app.ok(
+        "group_add",
+        json!({ "name": "shop", "members": ["web", "demo"] }),
+    );
+    assert_eq!(group["name"], "shop");
+    assert_eq!(group["group"], true);
+    let overview = app.ok("overview", json!({}));
+    let listed = overview.as_array().expect("a list");
+    let shop = listed.iter().find(|project| project["name"] == "shop");
+    assert_eq!(shop.expect("listed")["members"], json!(["web", "demo"]));
+    let demo = listed.iter().find(|project| project["name"] == "demo");
+    assert_eq!(demo.expect("listed")["members"], json!([]));
+    assert_eq!(
+        app.invoke("group_add", json!({ "name": "mall", "members": ["demo"] })),
+        Err(json!("a group names at least two repositories"))
+    );
+    assert_eq!(
+        app.invoke("project_remove", json!({ "name": "demo", "force": false })),
+        Err(json!(
+            "`demo` is in the group `shop`: remove the group first"
+        ))
+    );
+
+    // Removed as a repository is; its repositories stay.
+    app.ok("project_remove", json!({ "name": "shop", "force": false }));
+    let overview = app.ok("overview", json!({}));
+    let names: Vec<&Value> = (overview.as_array().expect("a list").iter())
+        .map(|project| &project["name"])
+        .collect();
+    assert_eq!(names, [&json!("demo"), &json!("web")]);
+}
+
+#[test]
 fn the_ui_lists_the_sessions_a_message_can_mention_and_sends_them_checked() {
     let app = app();
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
