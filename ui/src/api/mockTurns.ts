@@ -1,10 +1,12 @@
 import type { Api } from "./client";
+import { turnOpen, turnVersion } from "./mockVersions";
 import type { FileChange, FileDiff, SkippedFile, Turn } from "./types";
 
 // The sample sessions' turns, to see the Changes tab's turn picker in a browser. The first
 // session of `fix-login-redirect` has three turns: two ended, one with the second session at
 // work beside it, and the latest still under way. The second session's only turn is under
-// way. The session of `invoice-export` left out a CSV too large to keep.
+// way. The session of `invoice-export` left out a CSV too large to keep. The first session's
+// turn 1 changed the logo, whose versions are read as the task's are (`mockVersions.ts`).
 
 const MINUTE = 60_000;
 const NOW = Date.now();
@@ -131,7 +133,14 @@ function turnOf(id: number, message: number): SampleTurn {
 }
 
 /** The sample sessions' turns, as the core lists and reads them. */
-export function turnsApi(): Pick<Api, "sessionTurns" | "sessionTurnChanges" | "sessionTurnDiff"> {
+export function turnsApi(): Pick<
+    Api,
+    | "sessionTurns"
+    | "sessionTurnChanges"
+    | "sessionTurnDiff"
+    | "sessionTurnVersion"
+    | "sessionTurnOpen"
+> {
     return {
         sessionTurns: async (id) =>
             (SAMPLE_TURNS[id] ?? []).map(({ files: _files, skipped: _skipped, ...turn }) => turn),
@@ -142,6 +151,14 @@ export function turnsApi(): Pick<Api, "sessionTurns" | "sessionTurnChanges" | "s
         sessionTurnDiff: async (id, message, path): Promise<FileDiff> => {
             const file = turnOf(id, message).files.find((one) => one.path === path);
             return { text: file ? sampleDiff(file) : "", truncated: false };
+        },
+        sessionTurnVersion: async (id, message, path, side) => {
+            turnOf(id, message);
+            return turnVersion(id, message, path, side);
+        },
+        sessionTurnOpen: async (id, message, path, side) => {
+            turnOf(id, message);
+            return turnOpen(id, message, path, side);
         },
     };
 }

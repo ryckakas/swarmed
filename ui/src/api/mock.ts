@@ -112,6 +112,7 @@ import {
     sampleAccountUsage,
     standaloneShown,
 } from "./mockUsage";
+import { taskVersionsApi, VERSION_DIFFS, VERSIONED_CHANGES } from "./mockVersions";
 import {
     MockWatches,
     SAMPLE_WATCH_PROMPT,
@@ -265,6 +266,17 @@ import type {
 //   first message holds an address, a code span and two paths, one in the worktree that opens
 //   and one from home that does not. A session of it is at work, so a rewind there takes no
 //   files back (`mockRewind.ts`: a busy session is refused too).
+// - `fix-login-redirect`'s Changes (`mockVersions.ts`): `public/logo.png` changed from a striped
+//   circle 40 pixels wide to a blue tile 56 wide, compared side by side, by swipe and by onion
+//   skin, its diff one press away; `public/icons/check.svg` added, an SVG shown alone; and
+//   `public/index.html` and `README.md` changed, each with a preview beside its diff: the page
+//   links to a stylesheet, which its preview says is missing, and the README's image is a link.
+//   `docs/scan.tiff` changed, an image the window does not draw, with "Open in viewer" beside
+//   its diff; `public/favicon.png` deleted, a link shown alone as "Before", with no way to open
+//   it. Each version takes `VERSION_READS_IN` to read, so the room held meanwhile shows. Turn 1
+//   of its first session changed the logo too, compared the same way. A path with `..` is
+//   refused in the core's words, and opening refuses what the core refuses: a name that is no
+//   image's or PDF's, and a link.
 // - `rule-docs` has a pull request closed without merging, #90.
 // - Removing `invoice-export` is refused over unsaved work, and `shop-142` over a session
 //   another Swarmed runs.
@@ -2703,14 +2715,11 @@ function marked(marks: Marks): Marks {
 const PACE = 350;
 
 const SAMPLE_CHANGES: FileChange[] = [
-    { path: "public/logo.png", kind: "modified", added: null, removed: null },
+    ...VERSIONED_CHANGES,
     { path: "src/auth/login.ts", kind: "modified", added: 9, removed: 2 },
     { path: "src/auth/safe-next.ts", kind: "added", added: 6, removed: 0 },
     { path: "test/auth/old-redirect.test.ts", kind: "deleted", added: 0, removed: 41 },
 ];
-
-const SAMPLE_BINARY_DIFF =
-    "diff --git a/public/logo.png b/public/logo.png\nBinary files a/public/logo.png and b/public/logo.png differ\n";
 
 const SAMPLE_DIFF = `diff --git a/src/auth/login.ts b/src/auth/login.ts
 index 1a2b3c4..5d6e7f8 100644
@@ -2749,7 +2758,7 @@ const alsoOn = new Map([["shop-142", ["you/shop-150"]]]);
 async function sampleUnpublished(name: string, own: string): Promise<Unpublished> {
     const branch = switchedTo.get(name) ?? own;
     return {
-        changed: name === "fix-login-redirect" ? 4 : 0,
+        changed: name === "fix-login-redirect" ? SAMPLE_CHANGES.length : 0,
         unpushed: branch === own ? 0 : 2,
         pushed_before: name === "invoice-export" || name === "rust-support",
         branch,
@@ -3013,7 +3022,7 @@ async function sampleChanges(_project: string, name: string): Promise<FileChange
 }
 
 async function sampleDiff(_project: string, _name: string, path: string): Promise<FileDiff> {
-    return { text: path.endsWith(".png") ? SAMPLE_BINARY_DIFF : SAMPLE_DIFF, truncated: false };
+    return { text: VERSION_DIFFS.get(path) ?? SAMPLE_DIFF, truncated: false };
 }
 
 /** What a status line script would print: here, just its own name and the session. */
@@ -3042,10 +3051,21 @@ const GREETING = `${SWATCHES}\r\nDocs at https://example.com/docs\r\n`;
 
 /** A small worktree to walk through: each folder by its path, with folders ending in a slash. */
 const SAMPLE_TREE: Record<string, string[]> = {
-    "": [".github/", "public/", "src/", "test/", ".gitignore", "README.md", "package.json"],
+    "": [
+        ".github/",
+        "docs/",
+        "public/",
+        "src/",
+        "test/",
+        ".gitignore",
+        "README.md",
+        "package.json",
+    ],
     ".github": ["workflows/"],
     ".github/workflows": ["ci.yml", "e2e.yml"],
-    public: ["logo.png"],
+    docs: ["scan.tiff"],
+    public: ["icons/", "index.html", "logo.png"],
+    "public/icons": ["check.svg"],
     src: ["auth/", "main.ts"],
     "src/auth": ["login.ts", "safe-next.ts"],
     test: ["auth/"],
@@ -6108,6 +6128,7 @@ export function createMockApi(): Api {
         ...mergeApi(agent),
         taskChanges: sampleChanges,
         taskDiff: sampleDiff,
+        ...taskVersionsApi(),
         ...turnsApi(),
         taskOpenEditor: async () => undefined,
         taskOpenTerminal: async () => undefined,

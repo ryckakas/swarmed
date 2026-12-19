@@ -13,6 +13,7 @@ import { CONTINUE_MESSAGE } from "./mockContinuation";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
+import { VERSION_READS_IN } from "./mockVersions";
 import type {
     AccountChoice,
     BrowserEvent,
@@ -1174,6 +1175,173 @@ describe("the mock's pasted images", () => {
         expect(await api.sessionImage(3, path ?? "")).toBe(`data:image/png;base64,${PNG}`);
         await expect(api.sessionImage(4, path ?? "")).rejects.toThrow("not an image kept");
         await expect(api.sessionImagesKeep(3, ["SUkqAA=="])).rejects.toThrow("a TIFF image");
+    });
+});
+
+/** What a version's read gives once the sample has taken its time over it. */
+const settled = async <T>(read: Promise<T>): Promise<T> => {
+    await vi.advanceTimersByTimeAsync(VERSION_READS_IN);
+    return read;
+};
+
+describe("the mock's changed files, as they were and as they are", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("lists images changed, added and deleted, a changed page, README and TIFF", async () => {
+        const api = createMockApi();
+        const changes = await api.taskChanges("storefront", "fix-login-redirect");
+        expect(changes.map((change) => [change.path, change.kind])).toEqual(
+            expect.arrayContaining([
+                ["public/logo.png", "modified"],
+                ["public/icons/check.svg", "added"],
+                ["public/index.html", "modified"],
+                ["README.md", "modified"],
+                ["docs/scan.tiff", "modified"],
+                ["public/favicon.png", "deleted"],
+            ]),
+        );
+    });
+
+    it("gives each text file a diff that agrees with its counts and its versions", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const changes = await api.taskChanges("storefront", "fix-login-redirect");
+        for (const path of ["public/index.html", "README.md", "public/icons/check.svg"]) {
+            const change = changes.find((one) => one.path === path);
+            const lines = parseDiff((await api.taskDiff("storefront", "x", path)).text);
+            const count = (kind: string) => lines.filter((line) => line.kind === kind).length;
+            expect([count("added"), count("removed")]).toEqual([change?.added, change?.removed]);
+            // The file as it is, read again from its diff: the lines kept and those added.
+            const after = lines
+                .filter((line) => line.kind === "context" || line.kind === "added")
+                .map((line) => `${line.text}\n`)
+                .join("");
+            const now = await settled(api.taskChangeVersion("storefront", "x", path, "new"));
+            const written = now.kind === "image" ? atob(now.address.split(",")[1] ?? "") : now;
+            expect(now.kind === "text" ? now.text : written).toBe(after);
+        }
+        const binary = (path: string) => api.taskDiff("storefront", "x", path);
+        expect((await binary("public/logo.png")).text).toContain("Binary files");
+        expect((await binary("docs/scan.tiff")).text).toContain("Binary files");
+        const favicon = await api.taskDiff("storefront", "x", "public/favicon.png");
+        const removed = parseDiff(favicon.text).filter((line) => line.kind === "removed");
+        expect(removed.map((line) => line.text)).toEqual(["logo.png"]);
+    });
+
+    it("reads the logo's two versions as checked images of their own", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const read = (side: "old" | "new") =>
+            settled(
+                api.taskChangeVersion("storefront", "fix-login-redirect", "public/logo.png", side),
+            );
+        const [old, now] = [await read("old"), await read("new")];
+        expect(old.kind === "image" && old.address.startsWith("data:image/png;base64,")).toBe(true);
+        expect(now.kind === "image" && now.bytes > 0).toBe(true);
+        expect(old).not.toEqual(now);
+    });
+
+    it("has no old SVG, a new one as an image, and the page and README as text", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const read = (path: string, side: "old" | "new") =>
+            settled(api.taskChangeVersion("storefront", "fix-login-redirect", path, side));
+        expect(await read("public/icons/check.svg", "old")).toEqual({ kind: "absent" });
+        const icon = await read("public/icons/check.svg", "new");
+        expect(icon.kind === "image" && icon.address.startsWith("data:image/svg+xml;")).toBe(true);
+        const page = await read("public/index.html", "new");
+        expect(page.kind === "text" && page.text.includes('href="styles.css"')).toBe(true);
+        const before = await read("public/index.html", "old");
+        expect(before.kind === "text" && before.text.includes("styles.css")).toBe(false);
+        const readme = await read("README.md", "new");
+        expect(readme.kind === "text" && readme.text.startsWith("# Storefront\n")).toBe(true);
+    });
+
+    it("reads the logo of turn 1 of the first session, and refuses a turn with no checkpoints", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const turn = await settled(api.sessionTurnVersion(1, 1, "public/logo.png", "new"));
+        const task = await settled(
+            api.taskChangeVersion("storefront", "fix-login-redirect", "public/logo.png", "new"),
+        );
+        expect(turn).toEqual(task);
+        await expect(api.sessionTurnVersion(1, 9, "public/logo.png", "old")).rejects.toThrow(
+            "keeps no checkpoints",
+        );
+        await expect(api.sessionTurnOpen(1, 9, "public/logo.png", "old")).rejects.toThrow(
+            "keeps no checkpoints",
+        );
+    });
+
+    it("refuses a path out of the worktree, as the core does, reading or opening", async () => {
+        const api = createMockApi();
+        const outside = "is not a path inside the worktree";
+        await expect(
+            api.taskChangeVersion("storefront", "x", "../secrets.txt", "new"),
+        ).rejects.toThrow(outside);
+        await expect(api.sessionTurnVersion(1, 1, "public/../../x", "old")).rejects.toThrow(
+            outside,
+        );
+        await expect(api.taskChangeOpen("storefront", "x", "/etc/passwd", "old")).rejects.toThrow(
+            outside,
+        );
+        await expect(api.sessionTurnOpen(1, 1, "a/../../b", "new")).rejects.toThrow(outside);
+        await expect(
+            api.taskChangeOpen("storefront", "x", "public/logo.png", "old"),
+        ).resolves.toBeUndefined();
+        await expect(api.sessionTurnOpen(1, 1, "public/logo.png", "new")).resolves.toBeUndefined();
+    });
+});
+
+describe("the mock's changed files, opened in the system's viewer", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("says which versions the viewer opens, as the core sets `opens`", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const read = (path: string, side: "old" | "new") =>
+            settled(api.taskChangeVersion("storefront", "fix-login-redirect", path, side));
+        for (const side of ["old", "new"] as const) {
+            expect(await read("docs/scan.tiff", side)).toMatchObject({
+                kind: "other",
+                what: "a TIFF image",
+                opens: true,
+            });
+            expect(await read("README.md", side)).toMatchObject({ kind: "text", opens: false });
+            expect(await read("public/index.html", side)).toMatchObject({ opens: false });
+        }
+        // A link with an image's name is no file's contents.
+        expect(await read("public/favicon.png", "old")).toEqual({
+            kind: "other",
+            what: "a link",
+            bytes: 8,
+            opens: false,
+        });
+        expect(await read("public/favicon.png", "new")).toEqual({ kind: "absent" });
+    });
+
+    it("opens only an image's or a PDF's file, refusing the rest in the core's words", async () => {
+        const api = createMockApi();
+        const open = (path: string, side: "old" | "new") =>
+            api.taskChangeOpen("storefront", "fix-login-redirect", path, side);
+        await expect(open("docs/scan.tiff", "old")).resolves.toBeUndefined();
+        await expect(open("docs/scan.tiff", "new")).resolves.toBeUndefined();
+        const named = "only an image or a PDF is opened in the system's viewer";
+        await expect(open("README.md", "new")).rejects.toThrow(
+            `could not open README.md: ${named}`,
+        );
+        await expect(open("public/icons/check.svg", "new")).rejects.toThrow(named);
+        await expect(api.sessionTurnOpen(1, 1, "README.md", "old")).rejects.toThrow(named);
+        await expect(open("public/favicon.png", "old")).rejects.toThrow(
+            "could not open public/favicon.png: it is a link, not a file",
+        );
+        // The worktree's file is looked for there, not in a version.
+        await expect(open("public/favicon.png", "new")).rejects.toThrow(
+            /^could not open public\/favicon\.png: there is no such file$/,
+        );
+        await expect(open("public/icons/check.png", "old")).rejects.toThrow(
+            "there is no such file in that version",
+        );
     });
 });
 

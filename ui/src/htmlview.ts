@@ -16,6 +16,42 @@ export function needsNetwork(html: string): boolean {
     );
 }
 
+/** An address that loads nothing: one written in (`data:`), or a place in the page itself. */
+function inPage(address: string): boolean {
+    const trimmed = address.trim();
+    return trimmed === "" || trimmed.startsWith("#") || /^data:/i.test(trimmed);
+}
+
+/** An attribute that names a file by address, with its value however it is quoted. */
+const LINKING_ATTRIBUTE = /\b(?:src|srcset|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+/** An address in a stylesheet, quoted or not. */
+const STYLE_ADDRESS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)/gi;
+/** A stylesheet's import, by `url(…)` or a string. */
+const STYLE_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"]*)"|'([^']*)'|([^)\s;]*))/gi;
+
+/** Whether any address `pattern` finds in `html` would be loaded from somewhere. */
+function anyOut(html: string, pattern: RegExp): boolean {
+    for (const found of html.matchAll(pattern)) {
+        const address = found[1] ?? found[2] ?? found[3] ?? "";
+        if (!inPage(address)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a page links to a file beside it or anywhere else: a `src`, `srcset` or `href`, a
+ * stylesheet's `url(…)` or an `@import` that is not written in as a `data:` address or a place
+ * in the page (`#…`). A preview of a changed page loads none of them, so they are missing from
+ * it.
+ */
+export function linksOut(html: string): boolean {
+    return (
+        anyOut(html, LINKING_ATTRIBUTE) || anyOut(html, STYLE_ADDRESS) || anyOut(html, STYLE_IMPORT)
+    );
+}
+
 /** Whether `name` is Swarmed's own tool for showing HTML, however the agent prefixes it. */
 export function isShowHtmlTool(name: string): boolean {
     return /(?:^|_)show_html$/.test(name);

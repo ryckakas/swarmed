@@ -38,6 +38,7 @@ import type {
     FileChange,
     FileDiff,
     FileListing,
+    FileVersion,
     Found,
     GitHubItem,
     GitHubItems,
@@ -115,6 +116,7 @@ import type {
     Usage,
     UsageAsk,
     UsageOfAccount,
+    VersionSide,
     Viewport,
     Watch,
     WindowClosed,
@@ -658,6 +660,31 @@ export interface Api {
     sessionTurnChanges(id: number, message: number): Promise<TurnChanges>;
     /** How one file changed in one turn of a session. */
     sessionTurnDiff(id: number, message: number, path: string): Promise<FileDiff>;
+    /**
+     * A file the task changed as it was at the task's starting point (`old`) or as it is in the
+     * worktree (`new`): an image as a checked `data:` address, text cut as diffs are, anything
+     * else said in words. A path out of the worktree is refused.
+     */
+    taskChangeVersion(
+        project: string,
+        name: string,
+        path: string,
+        side: VersionSide,
+    ): Promise<FileVersion>;
+    /** Opens that version of a file the task changed in the system's viewer. */
+    taskChangeOpen(project: string, name: string, path: string, side: VersionSide): Promise<void>;
+    /**
+     * A file one turn of a session changed as it was before its message (`old`) or when the turn
+     * ended (`new`), read from the turn's checkpoints, as `taskChangeVersion` reads it.
+     */
+    sessionTurnVersion(
+        id: number,
+        message: number,
+        path: string,
+        side: VersionSide,
+    ): Promise<FileVersion>;
+    /** Opens that version of a file one turn changed in the system's viewer. */
+    sessionTurnOpen(id: number, message: number, path: string, side: VersionSide): Promise<void>;
     /**
      * What taking session `id` back to before its message number `message` would do now:
      * whether it can, with its files or without, and what would change. Changes nothing.

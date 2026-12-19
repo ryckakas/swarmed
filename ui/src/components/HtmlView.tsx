@@ -8,6 +8,7 @@ import {
     type FrameSize,
     holdsBack,
     INITIAL_FRAME,
+    linksOut,
     type MeasureMessage,
     needsNetwork,
     nextFrameSize,
@@ -197,6 +198,11 @@ interface ViewProps {
     data?: unknown;
     /** The key of the event that last set `data`; `null` while none was sent. */
     dataKey?: number | null;
+    /**
+     * Whether it is a changed page previewed in the Changes tab rather than an agent's view: it
+     * then says that what the page links to is missing, which a preview never loads.
+     */
+    preview?: boolean;
 }
 
 /**
@@ -207,7 +213,7 @@ interface ViewProps {
  * it has loaded, keeping its height until the new one says its own.
  */
 export function HtmlView(props: ViewProps) {
-    const { html, label, title = null, data = null, dataKey = null } = props;
+    const { html, label, title = null, data = null, dataKey = null, preview = false } = props;
     const words = useWords();
     const holder = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLIFrameElement>(null);
@@ -267,7 +273,7 @@ export function HtmlView(props: ViewProps) {
                     {source ? "Show the view" : "Show the source"}
                 </button>
             </div>
-            {!folded && <ViewNotes html={html} asked={asked} settle={settle} />}
+            {!folded && <ViewNotes html={html} preview={preview} asked={asked} settle={settle} />}
             {!folded && source && <ViewSource html={html} data={data} dataKey={dataKey} />}
             {/* Kept while folded or while the source shows, so a view the user has worked in is as
                 they left it. A frame keeps its place in the list from loading to being shown: one
@@ -320,12 +326,26 @@ function ViewFrame(props: {
     );
 }
 
-/** What a view asks for that it cannot have: files from the network, or a link opened. */
-function ViewNotes(props: { html: string; asked: string | null; settle: () => void }) {
-    const { html, asked, settle } = props;
+/**
+ * What a view asks for that it cannot have: files from the network, or a link opened. A
+ * preview's page loads nothing at all, not even a file beside it.
+ */
+function ViewNotes(props: {
+    html: string;
+    preview: boolean;
+    asked: string | null;
+    settle: () => void;
+}) {
+    const { html, preview, asked, settle } = props;
     return (
         <>
-            {needsNetwork(html) && (
+            {preview && (linksOut(html) || needsNetwork(html)) && (
+                <p className="html-view-note">
+                    A preview loads nothing, so what this page links to (stylesheets, scripts,
+                    images) is missing.
+                </p>
+            )}
+            {!preview && needsNetwork(html) && (
                 <p className="html-view-note">
                     This view asks for files from the network, which views cannot reach. Parts of it
                     may be missing.

@@ -8,6 +8,7 @@ import {
     htmlOf,
     INITIAL_FRAME,
     isShowHtmlTool,
+    linksOut,
     needsNetwork,
     nextFrameSize,
     requestedHeight,
@@ -141,6 +142,36 @@ describe("needsNetwork", () => {
             false,
         );
         expect(needsNetwork("<svg><path d='M0 0'/></svg><script>let x = 1;</script>")).toBe(false);
+    });
+});
+
+describe("linksOut", () => {
+    it("spots files a page links to, beside it or anywhere else", () => {
+        expect(linksOut('<link rel="stylesheet" href="styles.css">')).toBe(true);
+        expect(linksOut("<script src='app.js'></script>")).toBe(true);
+        expect(linksOut("<img src=logo.png alt=Logo>")).toBe(true);
+        expect(linksOut('<img srcset="logo@2x.png 2x">')).toBe(true);
+        expect(linksOut('<a href="https://example.com/">Home</a>')).toBe(true);
+        expect(linksOut("<style>body { background: url(paper.jpg) }</style>")).toBe(true);
+        expect(linksOut("<style>@import 'theme.css';</style>")).toBe(true);
+        expect(linksOut('<style>@import url("theme.css");</style>')).toBe(true);
+    });
+
+    it("leaves alone what is written in, and places in the page itself", () => {
+        expect(
+            linksOut(
+                '<img src="data:image/png;base64,AAAA"><a href="#top">Top</a><a href="">Here</a>',
+            ),
+        ).toBe(false);
+        expect(linksOut("<div style=\"background: url('data:image/svg+xml,<svg/>')\"></div>")).toBe(
+            false,
+        );
+        expect(linksOut("<style>@import url(data:text/css,p{});</style>")).toBe(false);
+        expect(linksOut("<svg><use href='#tick'/></svg><script>let x = 1;</script>")).toBe(false);
+    });
+
+    it("finds one out among many in", () => {
+        expect(linksOut('<a href="#a">A</a><a href="#b">B</a><img src="c.png">')).toBe(true);
     });
 });
 
