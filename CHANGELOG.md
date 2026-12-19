@@ -37,6 +37,12 @@ notice adds its line under Unreleased.
   when you click **Read the models again** in Settings → Agents. Agents may start sessions on
   any of them, and `swarmed agent models claude` prints them.
 
+### Fixed
+
+- **Switching plan mode with ⌘⇧P keeps fast mode on.** The shortcut turned a session's fast
+  mode off as it switched plan mode on or off; now it changes only the supervision, and the
+  model, effort, fast mode and Compact at stay as they were.
+
 ## [0.4.33] - 2026-12-16
 
 ### Added

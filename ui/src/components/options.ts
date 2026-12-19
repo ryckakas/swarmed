@@ -7,6 +7,8 @@ import type {
     NoticeKind,
     NotifyLevel,
     RoleInfo,
+    Session,
+    SessionSettings,
     SlashCommand,
     Supervision,
     Theme,
@@ -33,6 +35,20 @@ export const SUPERVISION_CHOICES: Supervision[] = ["ask", "auto", "plan"];
 /** What a session goes on with once its plan is approved: the way new sessions start. */
 export function afterPlan(defaultSupervision: Supervision | undefined): Supervision {
     return defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
+}
+
+/**
+ * A session's settings with plan mode toggled, as its hotkey does: into plan mode, or out of it
+ * to the way new sessions start. Every other setting stays as the session has it, since the
+ * core takes what is left out as off or the agent's default.
+ */
+export function planToggled(
+    session: Pick<Session, "model" | "supervision" | "effort" | "fast" | "compact_window">,
+    defaultSupervision: Supervision | undefined,
+): SessionSettings {
+    const { model, supervision: now, effort, fast, compact_window } = session;
+    const supervision = now === "plan" ? afterPlan(defaultSupervision) : "plan";
+    return { model, supervision, effort, fast, compact_window };
 }
 
 /** The id of the agent every installation has, for the components that import it here. */
