@@ -12,12 +12,13 @@ import type {
     LineRange,
     MechanicalGroup,
     MechanicalKind,
+    ModelList,
     PullUnderReview,
 } from "./api/types";
 import { CLAUDE } from "./claude";
 import { age } from "./cleanup";
-import { modelLabel } from "./components/options";
 import type { FileInDiff } from "./diff";
+import { modelName } from "./models";
 import { quoted } from "./reviewing";
 
 /** One step of a guide, as the tab shows them one at a time. */
@@ -117,9 +118,12 @@ export function shortOid(oid: string): string {
     return oid.slice(0, 7);
 }
 
-/** Who wrote a guide, in words: the agent's name, and its model where one was chosen. */
-export function writerSaid(writer: GuideWriter, agentName: string): string {
-    return writer.model ? `${agentName} on ${modelLabel(writer.model)}` : agentName;
+/**
+ * Who wrote a guide, in words: the agent's name, and its model where one was chosen, by the
+ * name the agent gives it in `models` (else as it is).
+ */
+export function writerSaid(writer: GuideWriter, agentName: string, models: ModelList): string {
+    return writer.model ? `${agentName} on ${modelName(models, writer.model)}` : agentName;
 }
 
 /**

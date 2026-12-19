@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSetup } from "../api/types";
 import { wordsFor } from "../wording";
-import { foldedAtFirst, modelsSummary, ownModelsLine, pickedModelsLine } from "./AgentsSettings";
+import {
+    accountModelsLine,
+    foldedAtFirst,
+    modelsSummary,
+    ownModelsLine,
+    pickedModelsLine,
+} from "./AgentsSettings";
 
 const cursor: AgentSetup = {
     id: "cursor",
@@ -66,5 +72,15 @@ describe("foldedAtFirst", () => {
         expect(foldedAtFirst(9)).toBe(true);
         expect(foldedAtFirst(8)).toBe(false);
         expect(foldedAtFirst(3)).toBe(false);
+    });
+});
+
+describe("accountModelsLine", () => {
+    const { terms } = wordsFor("plain");
+
+    it("says whose models they are, the main account by its name, and how many", () => {
+        expect(accountModelsLine(null, 10, terms)).toBe("Main account: 10 models");
+        expect(accountModelsLine("work", 4, terms)).toBe("work: 4 models");
+        expect(accountModelsLine("side", 1, terms)).toBe("side: 1 model");
     });
 });

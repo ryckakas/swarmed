@@ -8,6 +8,7 @@ import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
+import { chosenModel, effortTaken, modelChoices, modelsFor } from "../models";
 import { expandTokens, forgetTokens, quoteTokenFor, tokensAgain } from "../pastes";
 import { promptPlaced } from "../promptBox";
 import { withQuote } from "../quotes";
@@ -28,10 +29,10 @@ import { EffortPicker } from "./EffortPicker";
 import { FastToggle } from "./FastToggle";
 import { ClockIcon } from "./IconButton";
 import { MessageQueue } from "./MessageQueue";
+import { ModelPicker } from "./ModelPicker";
 import { ModePicker, TerminalIcon } from "./ModePicker";
 import {
     CLAUDE,
-    modelChoices,
     takesEffort,
     takesFast,
     useAgents,
@@ -501,7 +502,11 @@ function hasBegun(session: Session, events: AgentEvent[] | undefined): boolean {
     return started || Boolean(said);
 }
 
-/** The session's supervision, model and effort, changeable at any time, also while the agent works. */
+/**
+ * The session's supervision, model and effort, changeable at any time, also while the agent
+ * works. Its models are those its account offers; its efforts those its model takes, and a
+ * change of model to one that does not take the effort chosen leaves it to the agent.
+ */
 function SessionPickers({ session }: { session: Session }) {
     const words = useWords();
     const configure = useStore((state) => state.configure);
@@ -518,6 +523,12 @@ function SessionPickers({ session }: { session: Session }) {
     const usual = useEffortDefault(session.agent, model);
     const applied = said ?? usual;
     const current = { model, supervision, effort, fast };
+    const models = modelsFor(agent, session.account);
+    const chooseModel = (value: string) => {
+        const chosen = value || null;
+        const kept = effortTaken(chosenModel(models, chosen), effort);
+        void configure(api, id, { ...current, model: chosen, effort: kept });
+    };
     return (
         <>
             <ModePicker
@@ -536,11 +547,11 @@ function SessionPickers({ session }: { session: Session }) {
             {!choosable && session.agent !== CLAUDE && (
                 <span className="option-label">{agent?.name ?? session.agent}</span>
             )}
-            <Picker
+            <ModelPicker
                 label={capitalized(words.terms.model)}
                 value={model ?? ""}
-                onChange={(value) => void configure(api, id, { ...current, model: value || null })}
-                options={modelChoices(agent, model, words)}
+                onChange={chooseModel}
+                choices={modelChoices(agent, session.account, model, words)}
                 className="model-picker"
             />
             {/* Changing it restarts the agent between turns. */}
@@ -548,6 +559,7 @@ function SessionPickers({ session }: { session: Session }) {
                 <EffortPicker
                     value={effort}
                     applied={applied}
+                    model={chosenModel(models, model)}
                     onChange={(value) => void configure(api, id, { ...current, effort: value })}
                 />
             )}

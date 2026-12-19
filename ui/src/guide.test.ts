@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_MODELS } from "./api/mockAgents";
 import type { Guide, GuideStop } from "./api/types";
 import { parseDiff, splitDiff } from "./diff";
 import {
@@ -165,10 +166,15 @@ describe("what the tab says of a guide", () => {
     });
 
     it("names who wrote it", () => {
-        expect(writerSaid({ agent: "claude", model: "sonnet" }, "Claude Code")).toBe(
-            "Claude Code on Sonnet",
+        expect(writerSaid({ agent: "claude", model: "sonnet" }, "Claude Code", CLAUDE_MODELS)).toBe(
+            "Claude Code on Sonnet 5.5",
         );
-        expect(writerSaid({ agent: "codex", model: null }, "Codex")).toBe("Codex");
+        expect(writerSaid({ agent: "codex", model: null }, "Codex", CLAUDE_MODELS)).toBe("Codex");
+        // A model the list does not hold, as it is.
+        const none = { default: null, models: [] };
+        expect(writerSaid({ agent: "codex", model: "gpt-mini" }, "Codex", none)).toBe(
+            "Codex on gpt-mini",
+        );
     });
 
     it("reads when it was written, as the store writes times, in UTC", () => {

@@ -3,15 +3,19 @@ import { ON_GITHUB, reviewerChoices } from "./askReview";
 import {
     boundsWithin,
     type Choice,
+    choiceRuns,
     foundCount,
+    hintPlacement,
     keyAction,
     labelParts,
     matchingChoices,
     nothingFound,
     placementFor,
     scrollShowing,
+    shownChoices,
     shownLabel,
     startingActive,
+    startsFolded,
 } from "./autocomplete";
 import { branchChoiceList } from "./chats";
 
@@ -273,5 +277,101 @@ describe("scrollShowing", () => {
     it("scrolls just far enough to show one above or below", () => {
         expect(scrollShowing(view, 40, 24)).toBe(40);
         expect(scrollShowing(view, 300, 24)).toBe(124);
+    });
+});
+
+/** Choices in two groups, as a menu of models has them: none first, in no group. */
+const GROUPED: Choice[] = [
+    { value: "", label: "Default model", hint: "Opus 5.5 · Most capable" },
+    { value: "opus", label: "Opus 5.5", group: "Latest versions" },
+    { value: "fable", label: "Fable 5.2", group: "Latest versions" },
+    { value: "claude-fable-5-1", label: "Fable 5.1", group: "Pinned versions", hint: "Older" },
+    { value: "claude-opus-4-8", label: "Opus 4.8", group: "Pinned versions" },
+];
+
+const PINNED = new Set(["Pinned versions"]);
+
+describe("startsFolded", () => {
+    it("folds the groups asked for, but the one that holds the choice", () => {
+        expect(startsFolded(GROUPED, ["Pinned versions"], "opus")).toEqual(PINNED);
+        expect(startsFolded(GROUPED, ["Pinned versions"], "claude-opus-4-8")).toEqual(new Set());
+        expect(startsFolded(GROUPED, [], "opus")).toEqual(new Set());
+    });
+});
+
+describe("shownChoices", () => {
+    it("shows a folded group as one row in its place, saying how many it holds", () => {
+        const shown = shownChoices(GROUPED, "", PINNED);
+        expect(values(shown).slice(0, 3)).toEqual(["", "opus", "fable"]);
+        expect(shown).toHaveLength(4);
+        expect(shown[3]).toMatchObject({
+            label: "Pinned versions (2)",
+            group: "Pinned versions",
+            opens: "Pinned versions",
+        });
+        // Its value is no choice's, so Enter on it never chooses one.
+        expect(GROUPED.some((choice) => choice.value === shown[3]?.value)).toBe(false);
+    });
+
+    it("shows every choice of a group once it is open", () => {
+        expect(shownChoices(GROUPED, "", new Set())).toEqual(GROUPED);
+    });
+
+    it("searches every group, folded or not, by what is typed", () => {
+        expect(values(shownChoices(GROUPED, "fable", PINNED))).toEqual([
+            "fable",
+            "claude-fable-5-1",
+        ]);
+        expect(values(shownChoices(GROUPED, "4.8", PINNED))).toEqual(["claude-opus-4-8"]);
+    });
+});
+
+describe("choiceRuns", () => {
+    it("puts each group under its heading, and what is in none under no heading", () => {
+        const runs = choiceRuns(GROUPED);
+        expect(runs.map((run) => [run.heading, run.from, values(run.choices)])).toEqual([
+            [null, 0, [""]],
+            ["Latest versions", 1, ["opus", "fable"]],
+            ["Pinned versions", 3, ["claude-fable-5-1", "claude-opus-4-8"]],
+        ]);
+    });
+
+    it("gives a folded group's row no heading: it names its group itself", () => {
+        const runs = choiceRuns(shownChoices(GROUPED, "", PINNED));
+        expect(runs.map((run) => run.heading)).toEqual([null, "Latest versions", null]);
+        expect(runs[2]?.from).toBe(3);
+    });
+
+    it("heads what a search found in a group too", () => {
+        const runs = choiceRuns(shownChoices(GROUPED, "fable", PINNED));
+        expect(runs.map((run) => run.heading)).toEqual(["Latest versions", "Pinned versions"]);
+    });
+
+    it("has no headings for choices in no group", () => {
+        expect(choiceRuns(ZONES).map((run) => run.heading)).toEqual([null]);
+    });
+});
+
+describe("hintPlacement", () => {
+    const box = { top: 100, bottom: 400 };
+    const seen = { top: 130, bottom: 390 };
+
+    it("lays the hint under a row in the upper half of the list, from the list's top", () => {
+        expect(hintPlacement({ top: 150, bottom: 174 }, box, seen)).toEqual({
+            edge: "top",
+            at: 74,
+        });
+    });
+
+    it("lays it over a row in the lower half, from the list's bottom, never on the row", () => {
+        expect(hintPlacement({ top: 320, bottom: 344 }, box, seen)).toEqual({
+            edge: "bottom",
+            at: 80,
+        });
+    });
+
+    it("lays none for a row scrolled out of sight", () => {
+        expect(hintPlacement({ top: 100, bottom: 124 }, box, seen)).toBeNull();
+        expect(hintPlacement({ top: 395, bottom: 419 }, box, seen)).toBeNull();
     });
 });

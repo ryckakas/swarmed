@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AgentInfo, Supervision } from "../api/types";
-import {
-    modelChoices,
-    supervisionChoices,
-    takesEffort,
-    takesFast,
-    takesPlan,
-    WORKER_CHOICES,
-} from "./options";
+import type { Supervision } from "../api/types";
+import { supervisionChoices, takesEffort, takesFast, takesPlan, WORKER_CHOICES } from "./options";
 
 describe("takesEffort, takesFast and takesPlan", () => {
     it("follow the table of known agents", () => {
@@ -46,31 +39,6 @@ describe("supervisionChoices", () => {
     it("keeps the session's own choice, even one not offered", () => {
         expect(offered("codex", "plan")).toEqual(["ask", "auto", "plan"]);
         expect(offered("cursor", "bypass")).toEqual(["ask", "auto", "plan", "bypass"]);
-    });
-});
-
-const opencode: AgentInfo = {
-    id: "opencode",
-    name: "OpenCode",
-    models: ["openrouter/openai/gpt-6.2-sol", "openrouter/x-ai/grok-4.7"],
-    default_model: "openrouter/openai/gpt-6.2-sol",
-    hears_mid_turn: false,
-    sends_to_background: false,
-    usage: null,
-};
-
-describe("modelChoices", () => {
-    it("names the model a session left on the default runs on, where Swarmed chooses it", () => {
-        expect(modelChoices(opencode)[0]).toEqual([
-            "",
-            "Default model (openrouter/openai/gpt-6.2-sol)",
-        ]);
-    });
-
-    it("leaves the default unnamed where the agent chooses it", () => {
-        const codex: AgentInfo = { ...opencode, id: "codex", default_model: null };
-        expect(modelChoices(codex)[0]).toEqual(["", "Default model"]);
-        expect(modelChoices(undefined)).toEqual([["", "Default model"]]);
     });
 });
 

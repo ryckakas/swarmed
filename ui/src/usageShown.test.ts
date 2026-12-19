@@ -16,6 +16,8 @@ function agent(id: string, usage: UsageShown | null): AgentInfo {
         name: id,
         models: [],
         default_model: null,
+        model_default: null,
+        account_models: {},
         hears_mid_turn: false,
         sends_to_background: false,
         usage,

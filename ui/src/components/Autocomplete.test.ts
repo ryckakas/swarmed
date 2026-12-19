@@ -53,6 +53,26 @@ describe("Autocomplete", () => {
         expect(drawn("s")).toContain('type="button"');
     });
 
+    it("draws its chip with its caller's class, and a choice in a group as any other", () => {
+        const grouped = renderToStaticMarkup(
+            createElement(Autocomplete, {
+                label: "Model",
+                value: "claude-fable-5-1",
+                onChange: () => {},
+                choices: [
+                    { value: "", label: "Default model", hint: "What Claude Code chooses" },
+                    { value: "claude-fable-5-1", label: "Fable 5.1", group: "Pinned versions" },
+                ],
+                folded: ["Pinned versions"],
+                className: "model-picker",
+            }),
+        );
+        expect(grouped).toContain('class="picker autocomplete-chip model-picker"');
+        expect(grouped).toContain('aria-label="Model: Fable 5.1"');
+        expect(grouped).toContain(">Fable 5.1</button>");
+        expect(drawn("m")).toContain('class="picker autocomplete-chip"');
+    });
+
     it("only adds when kept on nothing: named by its label, with its own face, drawn unset", () => {
         const adding = renderToStaticMarkup(
             createElement(Autocomplete, {

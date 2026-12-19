@@ -1,4 +1,13 @@
-import type { AgentEvent, FileChange, Session, StatusItem, Task, Tokens } from "./api/types";
+import type {
+    AgentEvent,
+    FileChange,
+    ModelList,
+    Session,
+    StatusItem,
+    Task,
+    Tokens,
+} from "./api/types";
+import { modelName } from "./models";
 import { formatDuration, timeWorked } from "./turns";
 import { capitalized, type Words } from "./wording";
 
@@ -46,6 +55,11 @@ export interface StatusSource {
     runningTokens?: Tokens | null;
     /** What the agent's default effort last came to, for before this session's agent says. */
     usualEffort?: string | null;
+    /**
+     * The models the session's agent offers on its account, to name its model by
+     * (`modelName`); without them, or for one they do not hold, the model is shown as it is.
+     */
+    models?: ModelList;
 }
 
 /** How a run of text in the status line is coloured: by what it says, not by its piece. */
@@ -70,15 +84,19 @@ export function appliedEffort(events: AgentEvent[] | undefined): string | null {
     return applied(events ?? [])?.effort ?? null;
 }
 
-/** The model the agent last said it runs on, else the one the session was set to. */
-function model({ session, events }: StatusSource): string | null {
+/**
+ * The model the agent last said it runs on, else the one the session was set to, by the name
+ * its agent gives it: a full id it reports is named through the alias that stands for it.
+ */
+function model({ session, events, models }: StatusSource): string | null {
     const init = events.findLast((event) => event.type === "init");
     const reported = applied(events)?.model ?? (init?.type === "init" ? init.model : null);
-    return reported || session.model;
+    const value = reported || session.model;
+    return value && models ? modelName(models, value) : value;
 }
 
 /**
- * The model, then the effort it thinks with: `opus | high`. The effort is the one chosen for
+ * The model, then the effort it thinks with: `Opus 5.5 | high`. The effort is the one chosen for
  * the session, else the one the agent reports its default comes to, else what that default
  * came to the last time. An agent that says nothing of effort shows its model alone, and a
  * session whose model is not known yet its effort alone.

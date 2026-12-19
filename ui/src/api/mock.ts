@@ -19,7 +19,7 @@ import {
     shiftedUsage,
 } from "./mockAccounts";
 import { MockActionRuns, placeOf } from "./mockActionRuns";
-import { CURSOR_MODELS, MORE_AGENTS } from "./mockAgents";
+import { CURSOR_MODELS, MORE_AGENTS, MockClaudeModels, plainAgent } from "./mockAgents";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
 import { BESIDE_ASKED, BESIDE_REVIEW, BESIDE_TITLE, besideAsked } from "./mockBeside";
@@ -215,6 +215,14 @@ import type {
 //
 // What the sample data holds, to check the UI against:
 // - "A very long conversation" has 2,000 messages, for checking scroll speed.
+// - Claude Code's models per account (`mockAgents.ts`): the main account's as Claude Code
+//   2.1.348 lists them, so the model menus show the aliases, then "Pinned versions" folded, each
+//   with its description under the pointer; Haiku 4.5 takes no effort, so choosing it hides the
+//   effort menu, and Opus 4.8 has no extra high. `work`'s list is shorter, so `invoice-export`'s
+//   sessions, and a new task on `work` (storefront's default), list fewer; `side`'s is not read
+//   yet and offers the four aliases. Settings › Agents › Claude Code says how many each account
+//   offers, and "Read the models again" asks for a second and a half, after which `side` lists
+//   the main account's.
 // - bonsai-lint's "Plan the rule engine" is answered with a table (`ENGINE_PLAN`), after
 //   publishing it as a claude.ai artifact, which its header offers to open.
 // - What a model thought: a thought between two of "Fix the redirect loop after login"'s tool
@@ -3275,6 +3283,8 @@ class MockAgent {
     readonly secrets = new MockSecrets(() => this.projects);
     /** Claude Code's accounts and each repository's default (`mockAccounts.ts`). */
     readonly accounts = new MockAccounts(() => this.projects);
+    /** Claude Code's models, per account (`mockAgents.ts`). */
+    readonly claudeModels = new MockClaudeModels();
     /** The background actions' runs (`mockActionRuns.ts`). */
     readonly actionRuns = new MockActionRuns({
         shown: (id, event) => this.showBackground(id, event),
@@ -5888,35 +5898,20 @@ export function createMockApi(): Api {
         effortDefault: sampleEffortDefault,
         ...setupApi(hookListeners),
         agents: async () => [
-            {
-                id: "claude",
-                name: "Claude Code",
-                models: ["opus", "sonnet", "haiku", "fable"],
-                default_model: null,
-                hears_mid_turn: true,
-                sends_to_background: true,
-                usage: CLAUDE_SHOWN,
-            },
-            {
-                id: "codex",
-                name: "Codex",
-                models: [],
-                default_model: null,
-                hears_mid_turn: false,
-                sends_to_background: false,
-                usage: standaloneShown("codex", "Codex"),
-            },
-            {
-                id: "opencode",
-                name: "OpenCode",
-                models: ["openrouter/openai/gpt-5.6", "openrouter/google/gemini-3-pro"],
-                default_model: "openrouter/openai/gpt-5.6",
-                hears_mid_turn: false,
-                sends_to_background: false,
-                usage: null,
-            },
+            agent.claudeModels.agent(
+                agent.accounts.list().map((account) => account.name),
+                CLAUDE_SHOWN,
+            ),
+            { ...plainAgent("codex", "Codex", [], null), usage: standaloneShown("codex", "Codex") },
+            plainAgent(
+                "opencode",
+                "OpenCode",
+                ["openrouter/openai/gpt-5.6", "openrouter/google/gemini-3-pro"],
+                "openrouter/openai/gpt-5.6",
+            ),
             ...MORE_AGENTS,
         ],
+        claudeModelsRefresh: (account) => agent.claudeModels.refresh(account),
         // A browser gives no paths, so the sample hands out two that look real.
         pickFiles: async () => [
             "/Users/you/Desktop/login-error.png",

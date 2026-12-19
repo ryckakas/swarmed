@@ -59,6 +59,7 @@ import type {
     MergeReport,
     MergeRules,
     MergeWhen,
+    ModelList,
     MouseInput,
     NewSchedule,
     NewWatch,
@@ -279,6 +280,11 @@ export interface Api {
     agentConfigure(id: string, models: string[] | null): Promise<AgentSetup>;
     /** Asks an agent that knows its own models which ones it offers, and offers those. */
     agentModelsRefresh(id: string): Promise<AgentSetup>;
+    /**
+     * Asks Claude Code again which models `account` offers (`null`: the main account), and keeps
+     * them: no message is sent, so no model is called. Refused, it keeps the list it had.
+     */
+    claudeModelsRefresh(account: string | null): Promise<ModelList>;
     /** Makes `model` what a session on the agent that picks none runs on, listing it first. */
     agentDefaultModel(id: string, model: string): Promise<AgentSetup>;
     /** Every model OpenRouter offers right now, named as agents take them. */

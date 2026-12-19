@@ -569,6 +569,65 @@ describe("the mock's pull requests and issues", () => {
     });
 });
 
+describe("the mock's Claude Code models", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("lists each account's own: the main one's in full, work's shorter, side's unread", async () => {
+        const api = createMockApi();
+        const claude = (await api.agents()).find((agent) => agent.id === "claude");
+        const values = (models: { value: string }[] | undefined) =>
+            (models ?? []).map((model) => model.value);
+        expect(values(claude?.models)).toEqual([
+            "opus",
+            "fable",
+            "sonnet",
+            "haiku",
+            "claude-fable-5-1",
+            "claude-fable-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-sonnet-5",
+            "claude-haiku-4-5-20251001",
+        ]);
+        expect(claude?.model_default?.value).toBe("default");
+        expect(Object.keys(claude?.account_models ?? {})).toEqual(["side", "work"]);
+        expect(values(claude?.account_models.work?.models)).toEqual([
+            "sonnet",
+            "haiku",
+            "claude-sonnet-5",
+            "claude-haiku-4-5-20251001",
+        ]);
+        expect(claude?.account_models.side?.models.map((model) => model.name)).toEqual([
+            "Opus",
+            "Sonnet",
+            "Haiku",
+            "Fable",
+        ]);
+        // Haiku 4.5 takes no effort; Opus 4.8 no extra high.
+        const haiku = claude?.models.find((model) => model.value === "claude-haiku-4-5-20251001");
+        expect(haiku?.efforts).toEqual([]);
+        const opus = claude?.models.find((model) => model.value === "claude-opus-4-8");
+        expect(opus?.efforts).not.toContain("xhigh");
+    });
+
+    it("reads an account's again, after which one not read before lists the main one's", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const asked = api.claudeModelsRefresh("side");
+        await vi.advanceTimersByTimeAsync(1500);
+        const read = await asked;
+        expect(read.models.map((model) => model.name)).toContain("Fable 5.1");
+        const claude = (await api.agents()).find((agent) => agent.id === "claude");
+        expect(claude?.account_models.side).toEqual(read);
+        // One read before stays as it was.
+        const work = api.claudeModelsRefresh("work");
+        await vi.advanceTimersByTimeAsync(1500);
+        expect((await work).models).toHaveLength(4);
+    });
+});
+
 describe("the mock's agent setup", () => {
     it("installs an agent, then lets its models be chosen", async () => {
         const api = createMockApi();

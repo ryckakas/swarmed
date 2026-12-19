@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { accountSent } from "../accounts";
+import { accountNames, accountRunOn, accountSent, defaultFor } from "../accounts";
 import { api } from "../api";
 import type {
     AccountChoice,
@@ -7,6 +7,7 @@ import type {
     BranchChoices,
     Effort,
     EnvironmentChoice,
+    ModelInfo,
     Project,
     SessionSetup,
     Supervision,
@@ -43,6 +44,7 @@ import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
 import { mentionedIn, mentionsAsWords } from "../mentions";
+import { chosenModel, effortTaken, modelChoices, modelsFor } from "../models";
 import { withChosenPrompt } from "../newTask";
 import { expandTokens, forgetTokens } from "../pastes";
 import { iconForAgent } from "../providerIcons";
@@ -67,11 +69,11 @@ import { GameLauncher } from "./GameLauncher";
 import { ClockIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
+import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
 import {
     CLAUDE,
-    modelChoices,
     SUPERVISION_LABELS,
     takesEffort,
     takesFast,
@@ -155,6 +157,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const accounts = useAccounts(repository?.name);
     const [pickedAccount, setPickedAccount] = useState<Record<string, string>>({});
     const account = accountSent(accounts.list ?? [], agentId, pickedAccount[home]);
+    // The models offered are those of the account the task runs on, its effort the model's.
+    const { runsOn, takes } = mindOf({ agents, agentId, model }, accounts, home, account);
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
@@ -175,7 +179,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
         from,
         environment: environmentChoice(environments.names, environment),
         account,
-        first: { ...setupFor(agentId, model, supervision, effort, fast), role },
+        first: { ...setupFor(agentId, model, supervision, effort, fast, takes), role },
         variants,
         how: { supervision, effort, role },
     });
@@ -202,7 +206,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                 branch: from,
                 environment: environmentChoice(environments.names, environment),
                 account,
-                setup: { ...setupFor(agentId, model, supervision, effort, fast), role },
+                setup: { ...setupFor(agentId, model, supervision, effort, fast, takes), role },
                 prompt: expandTokens(prompt.trim()),
                 files,
                 sessions: mentionedIn(prompt),
@@ -265,6 +269,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                                 <VariantChips
                                     offered={variantsOffered(branch, pull)}
                                     agents={agents}
+                                    account={runsOn}
                                     variants={variants}
                                     onChange={setVariants}
                                 />
@@ -312,6 +317,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         <VariantPicker
                             offered={variantsOffered(branch, pull)}
                             agents={agents}
+                            account={runsOn}
                             first={{ agent: agentId, model }}
                             variants={variants}
                             onChange={setVariants}
@@ -321,6 +327,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                             <MindPickers
                                 agents={agents}
                                 agentId={agentId}
+                                account={runsOn}
                                 model={model}
                                 onModel={setModel}
                                 effort={effort}
@@ -608,6 +615,22 @@ function newTaskAsk(chosen: Chosen, repository: Project): NewTaskAsk {
     };
 }
 
+/**
+ * The account a new task picked as `account` runs on (`accountRunOn`), whose models are
+ * offered, and the entry of the model chosen there (`chosenModel`), whose efforts are.
+ */
+function mindOf(
+    chosen: { agents: AgentInfo[]; agentId: string; model: string },
+    accounts: Accounts,
+    home: string,
+    account: AccountChoice,
+): { runsOn: string | null; takes: ModelInfo | null } {
+    const names = accountNames(accounts.list ?? [], chosen.agentId);
+    const runsOn = accountRunOn(account, defaultFor(accounts.read, home, names));
+    const agent = chosen.agents.find((candidate) => candidate.id === chosen.agentId);
+    return { runsOn, takes: chosenModel(modelsFor(agent, runsOn), chosen.model || null) };
+}
+
 /** Whether a model names the new task: only one on a new branch of its own. */
 function modelNames(from: string | null, pull: PullLink | null): boolean {
     return from === null && pull === null;
@@ -875,6 +898,8 @@ interface VariantsProps {
     /** Whether more agents can be added at all: only where a new branch is made, or a chat. */
     offered: boolean;
     agents: AgentInfo[];
+    /** The account the task runs on, each variant's too, whose models are offered. */
+    account: string | null;
     variants: Variant[];
     onChange(variants: Variant[]): void;
 }
@@ -889,7 +914,7 @@ interface VariantsProps {
 function VariantPicker(props: VariantsProps & { first: Variant }) {
     const words = useWords();
     const { agents, variants, onChange } = props;
-    const choices = variantChoiceList(agents, [props.first, ...variants], words);
+    const choices = variantChoiceList(agents, [props.first, ...variants], words, props.account);
     if (!props.offered || choices.length === 0) {
         return null;
     }
@@ -909,7 +934,7 @@ function VariantPicker(props: VariantsProps & { first: Variant }) {
 }
 
 /** The other agents added, over the box, each with a × to take it off again. */
-function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
+function VariantChips({ offered, agents, account, variants, onChange }: VariantsProps) {
     const words = useWords();
     if (!offered) {
         return null;
@@ -917,7 +942,7 @@ function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
     // "Also run on…" without its dots, to say what taking one off undoes.
     const also = words.alsoRunOn.replace(/…$/, "");
     return variants.map((variant) => {
-        const label = variantLabel(variant, agents);
+        const label = variantLabel(variant, agents, account);
         return (
             <BoxChip
                 key={variantKey(variant)}
@@ -937,6 +962,8 @@ function VariantChips({ offered, agents, variants, onChange }: VariantsProps) {
 export interface AgentPickersProps {
     agents: AgentInfo[];
     agentId: string;
+    /** The account the session runs on, whose models are offered; `null` for the main one. */
+    account: string | null;
     model: string;
     onAgent(id: string): void;
     onModel(model: string): void;
@@ -946,20 +973,24 @@ export interface AgentPickersProps {
     onFast(fast: boolean): void;
 }
 
-/** What the session is created with. An effort only goes to an agent that takes one. */
+/**
+ * What the session is created with. An effort only goes to an agent that takes one, and only
+ * if the model chosen takes it (`takes`, from `chosenModel`; `null` where that is not known).
+ */
 export function setupFor(
     agentId: string,
     model: string,
     supervision: Supervision,
     effort: Effort | null,
     fast = false,
+    takes: ModelInfo | null = null,
 ): SessionSetup {
     const claude = agentId === CLAUDE;
     return {
         agent: claude ? null : agentId,
         model: model || null,
         supervision,
-        effort: takesEffort(agentId) ? effort : null,
+        effort: takesEffort(agentId) ? effortTaken(takes, effort) : null,
         fast: fast && takesFast(agentId),
     };
 }
@@ -991,23 +1022,34 @@ function AgentPicker(props: { agents: AgentInfo[]; agentId: string; onAgent(id: 
     );
 }
 
-/** The models of the chosen agent, and how hard it thinks where it takes that. */
+/**
+ * The models of the chosen agent on the account it runs on, and how hard it thinks where it
+ * takes that: only the efforts the model takes, none for one that takes no effort. An effort
+ * chosen that the model does not take shows as the default, which is what is sent (`setupFor`),
+ * and comes back with a model that takes it.
+ */
 function MindPickers(props: Omit<AgentPickersProps, "onAgent" | "fast" | "onFast">) {
     const words = useWords();
-    const { agents, agentId, model, onModel, effort, onEffort } = props;
+    const { agents, agentId, account, model, onModel, effort, onEffort } = props;
     const agent = agents.find((candidate) => candidate.id === agentId);
     const usual = useEffortDefault(agentId, model || null);
+    const takes = chosenModel(modelsFor(agent, account), model || null);
     return (
         <>
-            <Picker
+            <ModelPicker
                 label={capitalized(words.terms.model)}
                 value={model}
                 onChange={onModel}
-                options={modelChoices(agent, null, words)}
+                choices={modelChoices(agent, account, model || null, words)}
                 className="model-picker"
             />
             {takesEffort(agentId) && (
-                <EffortPicker value={effort} applied={usual} onChange={onEffort} />
+                <EffortPicker
+                    value={effortTaken(takes, effort)}
+                    applied={usual}
+                    model={takes}
+                    onChange={onEffort}
+                />
             )}
         </>
     );

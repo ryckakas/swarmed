@@ -2,29 +2,68 @@
 // starts them in, as the settings choose them: the menus' choices and what a change keeps. Pure,
 // so it can be tested; the core checks what is saved.
 
-import type { AgentInfo, Effort, RoleDefault, RoleInfo, Supervision } from "./api/types";
-import { modelLabel, SUPERVISION_LABELS } from "./components/options";
+import type { AgentInfo, Effort, ModelInfo, RoleDefault, RoleInfo, Supervision } from "./api/types";
+import type { Choice } from "./autocomplete";
+import { SUPERVISION_LABELS } from "./components/options";
+import {
+    EFFORT_CHOICES,
+    effortChoicesFor,
+    effortTaken,
+    everyModelOf,
+    listedChoices,
+    modelEntry,
+    modelsUnion,
+} from "./models";
 
 /** The role defaults as kept, by role. */
 export type RoleDefaults = Record<string, RoleDefault>;
 
 /**
- * The models a role's sessions can be given, as `[value, label]`: none first, which leaves it to
- * the agent, then every model an agent offers, each once, and the one chosen now where no agent
- * offers it any longer, so that the menu still shows it.
+ * The models a role's sessions can be given, as a menu's choices (`listedChoices`): none first,
+ * which leaves it to the agent, then every model an agent offers on any account, each once by
+ * its value, named as the first agent to offer it names it, and the one chosen now where no
+ * agent offers it any longer, so that the menu still shows it.
  */
 export function roleModelChoices(
     agents: AgentInfo[],
     current: string | null | undefined,
-): [value: string, label: string][] {
-    const models = new Set(agents.flatMap((agent) => agent.models));
-    if (current) {
-        models.add(current);
+): Choice[] {
+    const every = modelsUnion(agents.map(everyModelOf));
+    return listedChoices({ value: "", label: "Agent's model" }, every.models, current);
+}
+
+/**
+ * The efforts a role's sessions can be given on `model` (none: the agent's), as menu options:
+ * those the model takes where an agent says (`effortChoicesFor`), with `current` kept; none for
+ * a model that takes no effort; every one where the model is the agent's or not known.
+ */
+export function roleEffortChoices(
+    agents: AgentInfo[],
+    model: string | null | undefined,
+    current: Effort | null | undefined,
+): [value: Effort | "", label: string][] {
+    if (!model) {
+        return EFFORT_CHOICES;
     }
-    return [
-        ["", "Agent's model"],
-        ...[...models].map((model): [string, string] => [model, modelLabel(model)]),
-    ];
+    return effortChoicesFor(roleModel(agents, model), current ?? null);
+}
+
+/** The entry of `model` among every agent's models on any account; `null` for none. */
+function roleModel(agents: AgentInfo[], model: string): ModelInfo | null {
+    return modelEntry(modelsUnion(agents.map(everyModelOf)), model);
+}
+
+/**
+ * What choosing `model` for a role changes: the model, and the effort chosen, `effort`, which
+ * is left to the agent where the model does not take it.
+ */
+export function roleModelChoice(
+    agents: AgentInfo[],
+    model: string,
+    effort: Effort | null | undefined,
+): RoleChoice {
+    const entry = model ? roleModel(agents, model) : null;
+    return { model, effort: effortTaken(entry, effort ?? null) ?? "" };
 }
 
 /**

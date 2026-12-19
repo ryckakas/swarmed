@@ -1,13 +1,15 @@
 import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { api } from "../api";
+import type { ModelList } from "../api/types";
 import { writtenHotkey } from "../hotkeys";
+import { everyModelOf, modelName } from "../models";
 import { agentName } from "../providerIcons";
 import { type SideChat as Chat, type SideAnswered, sideKeepable, sideLoses } from "../side";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { CloseIcon, IconButton } from "./IconButton";
 import { Markdown } from "./Markdown";
-import { modelLabel } from "./options";
+import { useAgents } from "./options";
 import { QuoteButton } from "./QuoteButton";
 import { Spawning } from "./Spawning";
 
@@ -38,6 +40,8 @@ export function SideChat({ sessionId }: { sessionId: number }) {
     const agent = useStore((state) => findSession(state.projects, sessionId)?.agent);
     const frame = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
+    // Read once here for every turn: each names its model as its agent names it.
+    const agents = useAgents();
     useNewestInView(scroller, chat);
     if (!(chat && agent)) {
         return null;
@@ -61,6 +65,7 @@ export function SideChat({ sessionId }: { sessionId: number }) {
                                 sessionId={sessionId}
                                 turn={turn}
                                 at={at}
+                                models={everyModelOf(agents.find((one) => one.id === turn.agent))}
                             />
                         ))}
                         <Pending chat={chat} agent={agent} />
@@ -132,10 +137,16 @@ function SideHead({ sessionId, chat }: { sessionId: number; chat: Chat }) {
  * A question asked on the side and its answer, which can be quoted from, in part or whole, and
  * under it, quietly, who answered: the agent, and the model it answered on.
  */
-function AnsweredTurn(props: { sessionId: number; turn: SideAnswered; at: number }) {
-    const { sessionId, turn, at } = props;
+function AnsweredTurn(props: {
+    sessionId: number;
+    turn: SideAnswered;
+    at: number;
+    /** What its agent offers, to name its model by, else shown as it is. */
+    models: ModelList;
+}) {
+    const { sessionId, turn, at, models } = props;
     const quoteReply = useStore((state) => state.quoteReply);
-    const model = turn.model === null ? "its default model" : modelLabel(turn.model);
+    const model = turn.model === null ? "its default model" : modelName(models, turn.model);
     return (
         <li className="side-chat-turn">
             <p className="side-chat-question">{turn.question}</p>

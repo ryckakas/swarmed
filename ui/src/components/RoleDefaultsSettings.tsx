@@ -2,6 +2,8 @@ import { api } from "../api";
 import type { Effort, Settings, Supervision } from "../api/types";
 import {
     type RoleChoice,
+    roleEffortChoices,
+    roleModelChoice,
     roleModelChoices,
     roleStartsInChoices,
     startsInOffered,
@@ -10,7 +12,8 @@ import {
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
-import { EFFORT_CHOICES, useAgents, useRoles } from "./options";
+import { ModelPicker } from "./ModelPicker";
+import { useAgents, useRoles } from "./options";
 import { Picker } from "./Picker";
 import { Row } from "./SettingsRow";
 
@@ -21,7 +24,9 @@ const STARTS_IN = "Starts in";
  * The model and effort each role's sessions start on, whoever starts them: the user, or an agent
  * with `spawn_session` or `start_task`, and the mode a role that changes no files starts them in
  * (Starts in), offered only on a role that holds one. A model or effort chosen for the session
- * wins; the mode is the role's whatever the session asked for. Agents cannot change these.
+ * wins; the mode is the role's whatever the session asked for. Agents cannot change these. The
+ * models are every agent's on every account; the efforts those the model chosen takes, none
+ * for a model that takes no effort.
  */
 export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
@@ -46,23 +51,28 @@ export function RoleDefaultsSettings({ settings }: { settings: Settings }) {
             {roles.map((role) => {
                 const chosen = defaults?.[role.name];
                 const name = words.role(role.name);
+                const efforts = roleEffortChoices(agents, chosen?.model, chosen?.effort);
                 return (
                     <Row key={role.name} label={name} hint={capitalized(role.description)}>
                         <span className="role-default">
-                            <Picker
+                            <ModelPicker
                                 label={`${name}: model`}
                                 value={chosen?.model ?? ""}
-                                onChange={(model) => keep(role.name, { model })}
-                                options={roleModelChoices(agents, chosen?.model)}
-                            />
-                            <Picker
-                                label={`${name}: effort`}
-                                value={chosen?.effort ?? ""}
-                                onChange={(effort) =>
-                                    keep(role.name, { effort: effort as Effort | "" })
+                                onChange={(model) =>
+                                    keep(role.name, roleModelChoice(agents, model, chosen?.effort))
                                 }
-                                options={EFFORT_CHOICES}
+                                choices={roleModelChoices(agents, chosen?.model)}
                             />
+                            {efforts.length > 0 && (
+                                <Picker
+                                    label={`${name}: effort`}
+                                    value={chosen?.effort ?? ""}
+                                    onChange={(effort) =>
+                                        keep(role.name, { effort: effort as Effort | "" })
+                                    }
+                                    options={efforts}
+                                />
+                            )}
                             {startsInOffered(role) && (
                                 <Picker
                                     label={`${name}: ${STARTS_IN}`}

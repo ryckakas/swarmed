@@ -15,6 +15,7 @@ import { placeName } from "../chats";
 import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { statusPartsSaid } from "../inBackground";
+import { modelName, modelsFor } from "../models";
 import { type Arrangement, arrangementOf, paneLayout } from "../panes";
 import { sessionKept } from "../pinned";
 import { agentName, iconForAgent } from "../providerIcons";
@@ -647,10 +648,15 @@ function ArtifactsButton({ events }: { events: AgentEvent[] }) {
     );
 }
 
-/** What a session that has not said anything yet will work with. */
+/**
+ * What a session that has not said anything yet will work with: its model by the name its agent
+ * gives it on the session's account, or as it is where that has none.
+ */
 function Facts({ session, task }: { session: Session; task: Task }) {
     const words = useWords();
     const swarm = useStore((state) => isSwarm(state.settings?.style));
+    const agent = useAgents().find((one) => one.id === session.agent);
+    const models = modelsFor(agent, session.account);
     return (
         <div className="facts-wrap">
             {swarm && (
@@ -667,7 +673,9 @@ function Facts({ session, task }: { session: Session; task: Task }) {
                 <dt>Supervision</dt>
                 <dd>{SUPERVISION[session.supervision]}</dd>
                 <dt>{capitalized(words.terms.model)}</dt>
-                <dd>{session.model ?? "Claude Code's default"}</dd>
+                <dd>
+                    {session.model ? modelName(models, session.model) : "Claude Code's default"}
+                </dd>
             </dl>
         </div>
     );

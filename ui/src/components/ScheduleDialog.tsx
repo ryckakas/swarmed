@@ -11,6 +11,7 @@ import type {
 import { variantLabel } from "../broadcast";
 import type { PastedImage } from "../images";
 import { mentionsAsWords } from "../mentions";
+import { chosenModel, modelsFor } from "../models";
 import { expandTokens, forgetTokens } from "../pastes";
 import {
     type Choice,
@@ -664,12 +665,16 @@ export function StartPickers({
         effort?: typeof start.effort;
         fast?: boolean;
     }) => {
+        const agent = agents.find((one) => one.id === (change.agentId ?? agentId));
+        // Which account it runs on is not settled here: the main account's models stand in.
+        const takes = chosenModel(modelsFor(agent, null), change.model ?? model);
         const setup = setupFor(
             change.agentId ?? agentId,
             change.model ?? model,
             change.supervision ?? start.supervision,
             change.effort === undefined ? start.effort : change.effort,
             change.fast ?? fast,
+            takes,
         );
         onStart({ ...setup, role: start.role ?? null });
     };
@@ -683,6 +688,7 @@ export function StartPickers({
             <AgentPickers
                 agents={agents}
                 agentId={agentId}
+                account={null}
                 model={model}
                 onAgent={(value) => with_({ agentId: value, model: "" })}
                 onModel={(value) => with_({ model: value })}

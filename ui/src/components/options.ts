@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type {
     AgentInfo,
-    Effort,
     LimitWarnings,
     MathShown,
     NoticeKind,
@@ -18,7 +17,6 @@ import { CLAUDE } from "../claude";
 import { knownAgent } from "../providerIcons";
 import { useStore } from "../store";
 import { usageShownOf } from "../usageShown";
-import { type Words, wordsFor } from "../wording";
 
 // The choices a session is started with, and how they are named in the UI.
 
@@ -36,15 +34,6 @@ export const SUPERVISION_CHOICES: Supervision[] = ["ask", "auto", "plan"];
 export function afterPlan(defaultSupervision: Supervision | undefined): Supervision {
     return defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
 }
-
-/** Model names Claude Code accepts, by label. The empty name is its own default. */
-export const MODEL_LABELS: Record<string, string> = {
-    "": "Default model",
-    opus: "Opus",
-    sonnet: "Sonnet",
-    haiku: "Haiku",
-    fable: "Fable",
-};
 
 /** The id of the agent every installation has, for the components that import it here. */
 export { CLAUDE };
@@ -69,38 +58,6 @@ export function takesFast(agentId: string): boolean {
  */
 export function takesPlan(agentId: string): boolean {
     return knownAgent(agentId)?.plan ?? false;
-}
-
-/** A model name as shown: Claude Code's short names get labels, other names are shown as they are. */
-export function modelLabel(model: string | null): string {
-    return MODEL_LABELS[model ?? ""] ?? model ?? "";
-}
-
-/**
- * The default model as a menu option names: the model itself where Swarmed chooses it, since
- * a session left on it runs on that one; else whatever the agent runs on by itself.
- */
-function defaultModelLabel(agent: AgentInfo | undefined, words: Words): string {
-    const name = `Default ${words.terms.model}`;
-    const chosen = agent?.default_model;
-    return chosen ? `${name} (${modelLabel(chosen)})` : name;
-}
-
-/** The agent's default, then the models it offers, as menu options, in the style's words. */
-export function modelChoices(
-    agent: AgentInfo | undefined,
-    current?: string | null,
-    words: Words = wordsFor("plain"),
-) {
-    const models = new Set(agent?.models ?? []);
-    // A session may run on a model the list does not know; it still has to be shown as chosen.
-    if (current) {
-        models.add(current);
-    }
-    return [
-        ["", defaultModelLabel(agent, words)],
-        ...[...models].map((model): [string, string] => [model, modelLabel(model)]),
-    ] satisfies [string, string][];
 }
 
 /**
@@ -349,13 +306,3 @@ export const WORKER_CHOICES: [string, string][] = Array.from(
         return [String(count), label];
     },
 );
-
-/** The efforts a model can be asked for, as menu options. The empty one is the agent's default. */
-export const EFFORT_CHOICES: [value: Effort | "", label: string][] = [
-    ["", "Default effort"],
-    ["low", "Low effort"],
-    ["medium", "Medium effort"],
-    ["high", "High effort"],
-    ["xhigh", "Extra high effort"],
-    ["max", "Maximum effort"],
-];

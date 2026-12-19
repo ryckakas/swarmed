@@ -5,6 +5,9 @@
 //
 // What is typed only finds: a choice is made by pressing Enter on it or clicking it, never by
 // typing, moving through the list or closing it, so a search never changes what was chosen.
+//
+// Choices may come in groups, each under its heading, and a group may start folded: one row
+// that stands for it, which opens it in its place. Typing searches every group, folded or not.
 
 import { stepActive } from "./slash";
 
@@ -14,6 +17,15 @@ export interface Choice {
     label: string;
     /** Offered whatever is typed, where the caller put it: a way out, such as "none" or "new". */
     always?: boolean;
+    /** The group it is in: its heading stands above the first of the group shown. */
+    group?: string;
+    /** More about it, laid over the list while it is the one the pointer or arrows are on. */
+    hint?: string;
+    /**
+     * Only on the row that stands for a folded group (`shownChoices`): the group it opens.
+     * Never a choice: taking it opens the group.
+     */
+    opens?: string;
 }
 
 /** What is typed, as it is compared: without the spaces around it, in any case. */
@@ -33,6 +45,80 @@ export function matchingChoices(choices: Choice[], query: string): Choice[] {
     return choices.filter(
         (choice) => choice.always || choice.label.toLocaleLowerCase().includes(sought),
     );
+}
+
+/** What the row that stands for a folded group holds as its value: no choice's value. */
+function foldValue(group: string): string {
+    return `\u0000${group}`;
+}
+
+/**
+ * Which of `folding`, the groups that start folded, do: all but the one that holds `value`,
+ * so that the list opens on the choice, shown.
+ */
+export function startsFolded(choices: Choice[], folding: string[], value: string): Set<string> {
+    const holding = choices.find((choice) => choice.value === value)?.group;
+    return new Set(folding.filter((group) => group !== holding));
+}
+
+/**
+ * The rows the open list shows for `query`: what matches it (`matchingChoices`), searching
+ * every group; with nothing typed, every choice, but each group in `folded` as one row that
+ * opens it, in the place of its first choice, saying how many it holds.
+ */
+export function shownChoices(
+    choices: Choice[],
+    query: string,
+    folded: ReadonlySet<string>,
+): Choice[] {
+    if (wanted(query) !== "" || folded.size === 0) {
+        return matchingChoices(choices, query);
+    }
+    const counts = new Map<string, number>();
+    for (const { group } of choices) {
+        if (group !== undefined) {
+            counts.set(group, (counts.get(group) ?? 0) + 1);
+        }
+    }
+    const placed = new Set<string>();
+    return choices.flatMap((choice): Choice[] => {
+        const { group } = choice;
+        if (group === undefined || !folded.has(group)) {
+            return [choice];
+        }
+        if (placed.has(group)) {
+            return [];
+        }
+        placed.add(group);
+        const label = `${group} (${counts.get(group) ?? 0})`;
+        return [{ value: foldValue(group), label, group, opens: group }];
+    });
+}
+
+/** A run of the rows shown that are in one group, from the row `from` on. */
+export interface ChoiceRun {
+    /** The heading drawn above it; `null` for rows in no group, or one folded into its row. */
+    heading: string | null;
+    from: number;
+    choices: Choice[];
+}
+
+/**
+ * `shown` (`shownChoices`) cut where the group changes, each run under its group's heading.
+ * A folded group's row names its group itself, and has none.
+ */
+export function choiceRuns(shown: Choice[]): ChoiceRun[] {
+    const runs: ChoiceRun[] = [];
+    shown.forEach((choice, index) => {
+        const last = runs.at(-1);
+        if (last && last.choices[0]?.group === choice.group && !choice.opens) {
+            last.choices.push(choice);
+            return;
+        }
+        const heading = choice.group === undefined || choice.opens ? null : choice.group;
+        runs.push({ heading, from: index, choices: [choice] });
+    });
+    return runs;
 }
 
 /** How many of `matches` were found by what is typed, leaving out those always offered. */
@@ -134,6 +220,32 @@ export function scrollShowing(
         return top;
     }
     return Math.max(view.scroll, top + height - view.height);
+}
+
+/**
+ * Where a hint is laid in its box: its top edge `at` pixels below the box's top, or its bottom
+ * edge `at` pixels above the box's bottom.
+ */
+export type HintPlacement = { edge: "top" | "bottom"; at: number };
+
+/**
+ * Where the hint of the row `row` (a box on screen) is laid in the open list `box`, the list
+ * itself showing what lies inside `seen`: under the row where it is in the upper half of the
+ * box, else over it, so that it never covers the row it is about, nor reaches far past the box.
+ * Laid over the other rows, it moves nothing. `null` while the row is scrolled out of sight.
+ */
+export function hintPlacement(
+    row: Pick<Box, "top" | "bottom">,
+    box: Pick<Box, "top" | "bottom">,
+    seen: Pick<Box, "top" | "bottom">,
+): HintPlacement | null {
+    if (row.bottom <= seen.top || row.top >= seen.bottom) {
+        return null;
+    }
+    const middle = (row.top + row.bottom) / 2;
+    return middle < (box.top + box.bottom) / 2
+        ? { edge: "top", at: row.bottom - box.top }
+        : { edge: "bottom", at: box.bottom - row.top };
 }
 
 /** Where the open list goes, by the chip it opens from. */

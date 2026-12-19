@@ -48,6 +48,7 @@ import type {
     Memories,
     MergeReport,
     MergeRules,
+    ModelList,
     OutsideSessions,
     PickedElement,
     Project,
@@ -163,6 +164,7 @@ export const tauriApi: Api = {
     agentInstall: (id) => invoke<AgentSetup>("agent_install", { id }),
     agentConfigure: (id, models) => invoke<AgentSetup>("agent_configure", { id, models }),
     agentModelsRefresh: (id) => invoke<AgentSetup>("agent_models_refresh", { id }),
+    claudeModelsRefresh: (account) => invoke<ModelList>("claude_models_refresh", { account }),
     agentDefaultModel: (id, model) => invoke<AgentSetup>("agent_default_model", { id, model }),
     openrouterModels: () => invoke<string[]>("openrouter_models"),
     pickFiles: async () => {

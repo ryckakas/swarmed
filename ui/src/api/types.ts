@@ -2430,6 +2430,8 @@ export type AgentEvent =
           slash_commands: string[];
           /** What the agent says it can do beyond the basics; absent from older records. */
           capabilities?: string[];
+          /** The agent's own version, where it says (Claude Code's); absent from older records. */
+          agent_version?: string;
       }
     | { type: "text"; text: string }
     /** A piece of a reply still being written; the whole reply follows as `text`. */
@@ -2484,7 +2486,8 @@ export type AgentEvent =
      * Swarmed's configuration was changed, from a session or, with session id 0 and the kind
      * `file`, in one of its files on disk: what was read of it is out of date. With session id 0
      * and the kind `schedule`, the schedules changed or one ran, here or in another Swarmed; with
-     * `watch`, the watches changed or one looked.
+     * `watch`, the watches changed or one looked; with `models`, an account's list of Claude
+     * Code's models was read again and changed.
      */
     | { type: "config_changed"; kind: string }
     /** The session got a mark, or lost the one it had when `colour` is `null`. */
@@ -2902,17 +2905,50 @@ export interface BranchChoices {
     existing: string[];
 }
 
+/**
+ * A model an agent offers (`ModelInfo` in `agents.rs`): Claude Code's as its `/model` picker
+ * lists them for the account, another agent's by name alone.
+ */
+export interface ModelInfo {
+    /** What is stored and sent: what `--model` takes, an alias or a full id. */
+    value: string;
+    /** What is shown: Claude Code's `displayName` ("Fable 5.1"); the value for other agents. */
+    name: string;
+    /** One line on what it is for, shown as its tooltip in a menu. */
+    description: string | null;
+    /** The full id an alias stands for now (`claude-fable-5-2`): names a model an agent reports. */
+    resolved: string | null;
+    /** Whether it is a version of its own rather than an alias that follows the newest. */
+    pinned: boolean;
+    /** The efforts it takes: `null` where that is not known, so all are offered; empty for none. */
+    efforts: Effort[] | null;
+}
+
+/** The models one account offers: Claude Code's `default` entry apart, then the rest in order. */
+export interface ModelList {
+    /** Claude Code's `default` entry: what "Default model" runs on, its tooltip and efforts. */
+    default: ModelInfo | null;
+    models: ModelInfo[];
+}
+
 /** An agent sessions can run on. */
 export interface AgentInfo {
     id: string;
     name: string;
-    /** Model names worth offering for it. */
-    models: string[];
+    /** The models worth offering for it: Claude Code's are those of the main account. */
+    models: ModelInfo[];
     /**
      * What a session that leaves the model open runs on, where Swarmed decides that rather than
      * the agent: the first of `models`, for an agent picked from OpenRouter. `null` otherwise.
      */
     default_model: string | null;
+    /** Claude Code's `default` entry for the main account; `null` for any other agent. */
+    model_default: ModelInfo | null;
+    /**
+     * Claude Code's models for each named account, read or the four aliases until they are;
+     * empty for any other agent. An account not in it offers the main account's.
+     */
+    account_models: Record<string, ModelList>;
     /**
      * Whether a message written while it works can be taken into the turn under way, at its
      * next step, without stopping it: Claude Code's way.

@@ -137,6 +137,21 @@ export function accountSaid(account: string | null): string {
 }
 
 /**
+ * The account a new task sent with `choice` runs on, by name (`null`: the main account), for
+ * the models it offers: the one named, the main account, or for the repository's default
+ * `usual` (`defaultFor`) that one, the main account's while it is not known.
+ */
+export function accountRunOn(
+    choice: AccountChoice,
+    usual: string | null | undefined,
+): string | null {
+    if (choice === "main") {
+        return null;
+    }
+    return choice === "default" ? (usual ?? null) : choice.named;
+}
+
+/**
  * What a new task is created with for the account picked, when its first session runs on
  * `agent`: the pick where the menu is offered, else the repository's default, which a pick made
  * for another agent before the menu went away does not override.
