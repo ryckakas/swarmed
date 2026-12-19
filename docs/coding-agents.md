@@ -159,12 +159,18 @@ aliases, such as `fable`, which follow the newest version of their kind, and pin
 such as `claude-fable-5-1` or `claude-opus-4-8`, which stay that version. Swarmed asks Claude
 Code for the list by starting it briefly with no message, so no model is called and nothing is
 spent, and keeps each account's apart. A list is read again by itself when a session starts on
-an account with none kept yet, or finds Claude Code at a new version (not for a run with
-`--auth api-key` or `--auth inherit`); in Settings → Agents, under Claude Code, which says how
-many models each account offers, with **Read the models again**; and with
-`swarmed agent models claude`, `--account NAME` for an account's, which prints each model's
-value, name, whether it is pinned and the efforts it takes. Until a list is read, or when asking
-fails, Claude Code offers `opus`, `sonnet`, `haiku` and `fable`.
+an account with none kept yet, or finds Claude Code at a new version; in Settings → Agents,
+under Claude Code, which says how many models each account offers, with **Read the models
+again**; and with `swarmed agent models claude`, `--account NAME` for an account's, which prints
+each model's value, name, whether it is pinned and the efforts it takes. Until a list is read,
+or when asking fails, Claude Code offers `opus`, `sonnet`, `haiku` and `fable`.
+
+A session started with `--auth api-key` or `--auth inherit` is offered its account's list all
+the same (the main account's for a session on none, or the four aliases where none was read),
+and has nothing read again by itself, since it does not run on that sign-in. So if you run
+Claude Code only that way, a list is read only from Settings or with
+`swarmed agent models claude`, which ask under the account's sign-in: for `main` your own, in
+`~/.claude`.
 
 A model menu lists the aliases first, under **Latest versions**, and folds the pinned versions
 under **Pinned versions** until you open them. Each model is shown by Claude Code's name for it,
