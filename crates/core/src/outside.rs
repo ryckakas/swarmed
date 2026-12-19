@@ -1219,6 +1219,7 @@ mod tests {
             skills: 0,
             slash_commands: vec![],
             capabilities: vec![],
+            agent_version: None,
         };
         // A conversation `/clear` or a rewind left behind, then the one it runs on now.
         store
@@ -1393,6 +1394,7 @@ mod tests {
             skills: 0,
             slash_commands: vec![],
             capabilities: vec![],
+            agent_version: None,
         };
         store.record(session, &init, None, None).expect("records");
         store

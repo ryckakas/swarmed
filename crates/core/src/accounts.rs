@@ -67,8 +67,12 @@
 //!   ([`Error::AccountInUse`]): their conversations are in its directory. So is it while a
 //!   schedule's new task is to run on it (`schedules.rs`), which would fail at its run.
 //!   Repository defaults that name it are cleared, as removing an environment clears them, and
-//!   its figures as last heard are forgotten, so that an account added again under its name
-//!   starts from what its own sessions report. The directory is left as it is.
+//!   its figures as last heard and the models Claude Code offered it (`claude_models.rs`) are
+//!   forgotten, so that an account added again under its name starts from what its own
+//!   sessions report. The directory is left as it is.
+//! - **Each has its own models** (`claude_models.rs`): what Claude Code's `/model` picker
+//!   offers it, read from Claude Code when a session on it reports a new version, or when the
+//!   user asks; never when it is added, before it is signed in.
 //! - **Several Swarmeds on one data directory**: adding and removing each check and write in
 //!   one transaction that holds the database's write lock, so that two at once cannot both pass
 //!   the checks; a name another took meanwhile is refused as taken ([`Error::AccountExists`]).
@@ -256,6 +260,11 @@ impl Store {
             "UPDATE projects SET account = NULL WHERE account = ?1",
             params![name],
         )?;
+        // Its models go with it: one added again under its name reads its own.
+        held.execute(
+            "DELETE FROM claude_models WHERE account = ?1",
+            params![name],
+        )?;
         held.commit()?;
         Ok(())
     }
@@ -349,6 +358,9 @@ impl Core {
         self.store().account_delete(name)?;
         // An account added again under this name starts from its own sessions' reports.
         self.live.usage.forget_account(name);
+        // Its list of models went with it (`claude_models.rs`).
+        self.live
+            .publish_apart(crate::claude_models::models_changed());
         Ok(())
     }
 

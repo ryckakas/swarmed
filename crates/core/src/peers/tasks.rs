@@ -98,12 +98,15 @@ impl Core {
     ) -> Result<TaskStarted> {
         let asking = self.session(from)?;
         let role = self.may_start(&asking, asked.role, Starting::Task)?;
-        let (model, effort) = self.started_on(&asking, role, asked.model, asked.effort)?;
+        let own = self.task_of(&asking)?;
+        // The repository's default account pays, as below: the model is checked against it.
+        let account = self.store().project_default_account(own.project_id)?;
+        let on = (role, account.as_deref());
+        let (model, effort) = self.started_on(&asking, on, asked.model, asked.effort)?;
         self.room_for_another(from)?;
         if asked.prompt.trim().is_empty() {
             return Err(Error::EmptyMessage);
         }
-        let own = self.task_of(&asking)?;
         let project = self
             .store()
             .project_by_id(own.project_id)?

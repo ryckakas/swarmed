@@ -380,6 +380,8 @@ async fn on_the_scripted_agent(fx: &common::Fixture, backend: AcpBackend) -> (Co
         id: AGENT.into(),
         name: "Scripted".into(),
         models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,

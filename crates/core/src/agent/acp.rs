@@ -625,6 +625,7 @@ impl Conversation {
             skills: self.spec.skills,
             slash_commands: vec![],
             capabilities: vec![],
+            agent_version: None,
         });
     }
 

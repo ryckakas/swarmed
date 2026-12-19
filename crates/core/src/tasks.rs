@@ -902,7 +902,8 @@ impl Core {
 
     /// Refuses the role defaults of `settings` that differ from those `kept` has if they name
     /// a role there is not, a supervision the role cannot be set to start in (one other than
-    /// plan mode or Auto, or any for a role that changes files), or a model no agent offers.
+    /// plan mode or Auto, or any for a role that changes files), or a model no agent offers on
+    /// any account (`every_model_offered`).
     ///
     /// A supervision is checked only where it differs from the one kept for that role: one
     /// written by hand that the role cannot start in is said and not applied
@@ -929,7 +930,7 @@ impl Core {
         if let Some(refused) = refused {
             return Err(refused);
         }
-        let offered = self.agents_now().every_model();
+        let offered = self.every_model_offered();
         let not_offered = new.into_iter().find_map(|(role, chosen)| {
             let model = chosen.model.filter(|model| !offered.contains(model))?;
             Some((role, model))

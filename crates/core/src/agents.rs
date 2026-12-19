@@ -1,4 +1,9 @@
 //! The agents sessions can run on: Claude Code, plus any ACP agent the user has configured.
+//!
+//! Each agent offers models ([`ModelInfo`]): an ACP agent those `agents.toml` lists for it, by
+//! their names alone; Claude Code those its account's `/model` picker offers, read from Claude
+//! Code itself and kept per account (`claude_models.rs`), which this module knows nothing of:
+//! here it has only the four aliases offered until a list is had ([`claude_fallback`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +24,102 @@ pub const CLAUDE: &str = "claude";
 /// The id OpenCode is set up under.
 const OPENCODE: &str = "opencode";
 
+/// One model an agent offers, as a menu lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelInfo {
+    /// What Swarmed stores and sends for it: what Claude Code's `--model` and `set_model` take,
+    /// or an ACP agent's own name for it.
+    pub value: String,
+    /// What it is shown as: Claude Code's `displayName`, such as `Fable 5.1`; the value for an
+    /// ACP agent's.
+    pub name: String,
+    /// What it is for, in a few words: a menu's tooltip.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The model it runs on: for an alias, such as `fable`, the version it stands for now
+    /// (`claude-fable-5-2`), by which a model a session reports is named.
+    #[serde(default)]
+    pub resolved: Option<String>,
+    /// Whether it is a version of its own, such as `claude-fable-5-1`, rather than an alias
+    /// that follows the newest one.
+    #[serde(default)]
+    pub pinned: bool,
+    /// The efforts it takes, by name, the least first: `None` where that is not known, and
+    /// every effort is offered; empty for one that takes none.
+    #[serde(default)]
+    pub efforts: Option<Vec<String>>,
+}
+
+impl ModelInfo {
+    /// A model known by its value alone, shown as it is: an ACP agent's.
+    #[must_use]
+    pub fn plain(value: &str) -> Self {
+        Self {
+            value: value.to_string(),
+            name: value.to_string(),
+            description: None,
+            resolved: None,
+            pinned: false,
+            efforts: None,
+        }
+    }
+}
+
+impl From<&str> for ModelInfo {
+    fn from(value: &str) -> Self {
+        Self::plain(value)
+    }
+}
+
+/// The models an agent offers an account, as its menu lists them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelList {
+    /// What a session that leaves the model open runs on, as the agent describes it: Claude
+    /// Code's `default` entry, which is Swarmed's "Default model" and no model to choose.
+    #[serde(default)]
+    pub default: Option<ModelInfo>,
+    /// The models to choose from: Claude Code's aliases first, then its pinned versions.
+    #[serde(default)]
+    pub models: Vec<ModelInfo>,
+}
+
+impl ModelList {
+    /// The values of its models, in order: what may be chosen.
+    pub(crate) fn values(&self) -> Vec<String> {
+        self.models
+            .iter()
+            .map(|model| model.value.clone())
+            .collect()
+    }
+
+    /// The model whose value is `value`, else the one that runs on it (`resolved`).
+    pub(crate) fn find(&self, value: &str) -> Option<&ModelInfo> {
+        let by_value = self.models.iter().find(|model| model.value == value);
+        let resolved = |model: &&ModelInfo| model.resolved.as_deref() == Some(value);
+        by_value.or_else(|| self.models.iter().find(resolved))
+    }
+}
+
+/// What Claude Code is offered with until a list was read from it, or when asking failed:
+/// its four aliases, each for the newest version of its kind.
+#[must_use]
+pub(crate) fn claude_fallback() -> ModelList {
+    let aliases = [
+        ("opus", "Opus"),
+        ("sonnet", "Sonnet"),
+        ("haiku", "Haiku"),
+        ("fable", "Fable"),
+    ];
+    let model = |(value, name): (&str, &str)| ModelInfo {
+        name: name.to_string(),
+        ..ModelInfo::plain(value)
+    };
+    ModelList {
+        default: None,
+        models: aliases.map(model).to_vec(),
+    }
+}
+
 /// An agent as a front end shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AgentInfo {
@@ -26,8 +127,16 @@ pub struct AgentInfo {
     pub id: String,
     /// The name to show.
     pub name: String,
-    /// Model names worth offering. A session may also name one that is not listed.
-    pub models: Vec<String>,
+    /// The models worth offering; for Claude Code, those of the main account. A session may
+    /// also name one that is not listed.
+    pub models: Vec<ModelInfo>,
+    /// What a session that leaves the model open runs on, as the agent describes it: Claude
+    /// Code's `default` entry for the main account, for "Default model"'s tooltip and
+    /// efforts. `None` where the agent says nothing of it.
+    pub model_default: Option<ModelInfo>,
+    /// Every named account's models, read or the four aliases until they are: Claude Code's
+    /// alone (`claude_models.rs`), empty for any other agent.
+    pub account_models: BTreeMap<String, ModelList>,
     /// What a session that leaves the model open runs on, where Swarmed decides that and not
     /// the agent: the first of `models`, for an agent whose own default is not one to go by
     /// and whose own configuration names none.
@@ -137,13 +246,12 @@ fn is_installed(program: &Path, dirs: &[PathBuf]) -> bool {
 }
 
 fn claude_info() -> AgentInfo {
-    let models = ["opus", "sonnet", "haiku", "fable"]
-        .map(String::from)
-        .to_vec();
     AgentInfo {
         id: CLAUDE.to_string(),
         name: "Claude Code".to_string(),
-        models,
+        models: claude_fallback().models,
+        model_default: None,
+        account_models: BTreeMap::new(),
         default_model: None,
         hears_mid_turn: true,
         sends_to_background: true,
@@ -200,7 +308,13 @@ impl Agents {
         let info = AgentInfo {
             id: id.clone(),
             name,
-            models: entry.models.clone(),
+            models: entry
+                .models
+                .iter()
+                .map(|model| model.as_str().into())
+                .collect(),
+            model_default: None,
+            account_models: BTreeMap::new(),
             default_model: default_model.clone(),
             // The protocol has no way to add to a turn under way, nor to let a call return
             // while its work goes on.
@@ -296,15 +410,10 @@ impl Agents {
     }
 
     /// The models agent `id` offers, as its menu lists them: none for an agent there is not.
-    pub(crate) fn models(&self, id: &str) -> &[String] {
+    /// Claude Code's are its account's, which only the core knows (`Core::models_offered`):
+    /// what is here for it is only the four aliases.
+    pub(crate) fn models(&self, id: &str) -> &[ModelInfo] {
         self.0.get(id).map_or(&[], |agent| &agent.info.models)
-    }
-
-    /// Every model some agent offers, each once, in the order the agents list them.
-    pub(crate) fn every_model(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        let models = self.infos().into_iter().flat_map(|info| info.models);
-        models.filter(|model| seen.insert(model.clone())).collect()
     }
 
     pub(crate) fn backend(&self, id: &str) -> Result<Arc<dyn AgentBackend>> {

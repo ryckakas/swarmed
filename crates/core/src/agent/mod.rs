@@ -26,6 +26,7 @@ pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub(crate) use self::claude::{apply_auth, inherited};
 pub use self::fake::FakeBackend;
+use crate::agents::ModelList;
 use crate::error::Result;
 use crate::mcp::McpServer;
 use crate::queue::QueuedMessage;
@@ -459,6 +460,11 @@ pub enum AgentEvent {
         /// recorded before this, and from agents that say nothing of the kind.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         capabilities: Vec<String>,
+        /// The agent's version, where it says it: Claude Code's `claude_code_version`, by which
+        /// its account's models are read again when it changes (`claude_models.rs`). Absent
+        /// from what was recorded before this, and from agents that do not say it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_version: Option<String>,
     },
     /// A piece of the agent's reply.
     Text {
@@ -584,7 +590,8 @@ pub enum AgentEvent {
         /// of its files changed on disk, by another Swarmed process or by hand, which is
         /// published with session id 0. A change of the schedules (`schedules.rs`) or the
         /// watches (`watches.rs`), here, by a run or a look or in another Swarmed, is published
-        /// with session id 0 too.
+        /// with session id 0 too, and so is `models`, a change of the models Claude Code offers
+        /// an account (`claude_models.rs`).
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was
@@ -1435,6 +1442,21 @@ pub(crate) const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
 /// What a [`Namer`] returns: a title, or `None` if it could not think of one in time.
 pub type Naming = Pin<Box<dyn Future<Output = Option<String>> + Send>>;
 
+/// What Claude Code said it offers an account ([`Namer::models`]), and which Claude Code said
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelsOffered {
+    /// The models, as its `/model` picker lists them for the account.
+    pub list: ModelList,
+    /// The version of Claude Code that said so, if it could be had.
+    pub version: Option<String>,
+}
+
+/// What [`Namer::models`] returns: the models offered, or why they could not be read, in words
+/// for the user.
+pub type ModelsAsking =
+    Pin<Box<dyn Future<Output = std::result::Result<ModelsOffered, String>> + Send>>;
+
 /// What [`AgentBackend::listed`] returns: the conversations found, or why they could not be
 /// listed, in words.
 pub type Listing = Pin<Box<dyn Future<Output = std::result::Result<Vec<Listed>, String>> + Send>>;
@@ -1511,6 +1533,15 @@ pub trait Namer: fmt::Debug + Send + Sync {
     fn side(&self, input: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
         drop((input, model, account));
         Box::pin(async { None })
+    }
+
+    /// The models Claude Code offers the account whose configuration directory is `account`,
+    /// Claude Code's own sign-in for `None`, as its `/model` picker lists them, read from
+    /// Claude Code itself without calling a model (`agent/claude/models.rs`). `None` from a
+    /// namer that cannot ask.
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        drop(account);
+        None
     }
 }
 

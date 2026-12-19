@@ -1053,6 +1053,8 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> (Arc<Core>, Pat
         id: AGENT.into(),
         name: "Scripted".into(),
         models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
         default_model: None,
         hears_mid_turn: false,
         sends_to_background: false,

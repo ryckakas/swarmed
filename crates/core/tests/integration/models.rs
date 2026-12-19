@@ -1,18 +1,26 @@
 //! What a session runs on: the model and effort an agent chooses for a session it starts, and
 //! a role's defaults from the user's settings, the supervision it starts in included, whoever
-//! starts the session. Against the scripted agent.
+//! starts the session; and the models Claude Code offers each account, which those are checked
+//! against. Against the scripted agent.
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
+use swarmed_core::agent::{
+    AgentBackend, AgentEvent, AgentHandle, Auth, Effort, FakeBackend, ModelsAsking, ModelsOffered,
+    Namer, Naming, SessionSpec, Supervision,
+};
 use swarmed_core::{
-    Attached, Core, Error, NewTaskOptions, PeerSpawn, RoleDefault, Session, SessionOptions, hooks,
+    AccountChoice, Attached, CLAUDE, Core, Error, ModelInfo, ModelList, NewTaskOptions, PeerSpawn,
+    RoleDefault, Session, SessionOptions, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::common::{self, core_with_project, fixture, turn};
 
@@ -498,4 +506,446 @@ async fn a_task_an_agent_starts_runs_on_what_it_chose_from_its_first_turn() {
     turn(&mut bus, first.id).await;
     let answer = runs_on(&core, first.id).await;
     assert!(answer.starts_with("model haiku, effort low"), "{answer}");
+}
+
+/// One of Claude Code's models, by its value and name.
+fn model(value: &str, name: &str, pinned: bool) -> ModelInfo {
+    ModelInfo {
+        name: name.to_string(),
+        pinned,
+        ..ModelInfo::plain(value)
+    }
+}
+
+/// What Claude Code lists: two aliases, then a pinned version, `claude-fable-5-1` on the main
+/// account and `claude-opus-4-8` on any other.
+fn listed(on_account: bool) -> ModelList {
+    let pinned = if on_account {
+        model("claude-opus-4-8", "Opus 4.8", true)
+    } else {
+        model("claude-fable-5-1", "Fable 5.1", true)
+    };
+    let models = vec![
+        model("opus", "Opus 5.5", false),
+        model("fable", "Fable 5.2", false),
+        pinned,
+    ];
+    ModelList {
+        default: Some(model("default", "Default (recommended)", false)),
+        models,
+    }
+}
+
+/// Answers which models Claude Code offers, as [`listed`] says, as the Claude Code version
+/// `version` holds, unless it is `failing`; and keeps on which account each was asked: a
+/// configuration directory, or `None` for Claude Code's own sign-in.
+#[derive(Debug, Clone, Default)]
+struct Lister {
+    asked: Arc<Mutex<Vec<Option<PathBuf>>>>,
+    version: Arc<Mutex<String>>,
+    failing: Arc<AtomicBool>,
+}
+
+impl Lister {
+    fn asked(&self) -> Vec<Option<PathBuf>> {
+        self.asked.lock().expect("not poisoned").clone()
+    }
+
+    /// The accounts it was asked on, once it has been asked `count` times.
+    async fn asked_by(&self, count: usize) -> Vec<Option<PathBuf>> {
+        until(|| self.asked().len() >= count).await;
+        self.asked()
+    }
+}
+
+impl Namer for Lister {
+    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
+        Box::pin(async { None })
+    }
+
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        let list = listed(account.is_some());
+        self.asked.lock().expect("not poisoned").push(account);
+        let version = self.version.lock().expect("not poisoned").clone();
+        let answer = if self.failing.load(Ordering::SeqCst) {
+            Err("it did not answer in time".to_string())
+        } else {
+            Ok(ModelsOffered {
+                list,
+                version: Some(version),
+            })
+        };
+        Some(Box::pin(async move { answer }))
+    }
+}
+
+/// Waits until `done`, for a few seconds at most.
+async fn until(done: impl Fn() -> bool) {
+    let mut waited = 0;
+    while !done() && waited < 300 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        waited += 1;
+    }
+}
+
+/// The values of `list`'s models.
+fn values(list: &ModelList) -> Vec<&str> {
+    list.models
+        .iter()
+        .map(|model| model.value.as_str())
+        .collect()
+}
+
+/// Where account `name` keeps its sign-in.
+fn dir_of(fx: &common::Fixture, name: &str) -> PathBuf {
+    let root = fx.paths.data_dir.parent().expect("has a folder");
+    root.join(format!("claude-{name}"))
+}
+
+/// A core with the repository, the account `work`, task `one` on the main account and task
+/// `w` on `work`, whose Claude Code is asked by `lister`, in a process that stays.
+async fn core_with_accounts(fx: &common::Fixture, lister: &Lister) -> Core {
+    let mut core = core_with_project(fx).await;
+    core.set_stays();
+    core.set_namer(Arc::new(lister.clone()));
+    core.account_add("work", CLAUDE, &dir_of(fx, "work"))
+        .expect("adds");
+    for (name, account) in [("one", AccountChoice::Main), ("w", AccountChoice::Default)] {
+        let account = match account {
+            AccountChoice::Default => AccountChoice::Named("work".to_string()),
+            other => other,
+        };
+        let options = NewTaskOptions {
+            account,
+            ..NewTaskOptions::default()
+        };
+        core.task_new("demo", name, options, &hooks::discard)
+            .await
+            .expect("test setup");
+    }
+    core
+}
+
+#[tokio::test]
+async fn claude_code_offers_its_four_aliases_until_a_list_is_read_and_when_asking_fails() {
+    let fx = fixture();
+    let mut core = core_with_project(&fx).await;
+    let aliases = ["opus", "sonnet", "haiku", "fable"];
+    assert_eq!(values(&core.models_offered(CLAUDE, None)), aliases);
+    // Nothing here can ask: it says so, and the aliases stay.
+    let refused = core.claude_models_refresh(None).await;
+    assert!(
+        matches!(&refused, Err(Error::ModelsUnread(why)) if why.contains("nothing here")),
+        "{refused:?}"
+    );
+
+    let lister = Lister::default();
+    *lister.version.lock().expect("not poisoned") = "2.1.348".to_string();
+    core.set_namer(Arc::new(lister.clone()));
+    let read = core.claude_models_refresh(None).await.expect("reads");
+    assert_eq!(values(&read), ["opus", "fable", "claude-fable-5-1"]);
+    let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+    let claude = claude.expect("listed");
+    assert_eq!(claude.models, read.models);
+    assert_eq!(claude.model_default, read.default);
+
+    // Asking again fails: what was read before stays, and the refusal says why.
+    lister.failing.store(true, Ordering::SeqCst);
+    let failed = core.claude_models_refresh(None).await;
+    let Err(Error::ModelsUnread(why)) = &failed else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(why, "it did not answer in time");
+    assert_eq!(core.models_offered(CLAUDE, None), read);
+    // An account that is not there is refused before anything is asked.
+    let missing = core.claude_models_refresh(Some("nope")).await;
+    assert!(
+        matches!(missing, Err(Error::NoSuchAccount(_))),
+        "{missing:?}"
+    );
+    assert_eq!(lister.asked(), [None, None]);
+}
+
+#[tokio::test]
+async fn each_account_s_models_are_what_its_sessions_may_be_started_on() {
+    let fx = fixture();
+    let lister = Lister::default();
+    let core = core_with_accounts(&fx, &lister).await;
+    core.claude_models_refresh(None).await.expect("reads");
+    core.claude_models_refresh(Some("work"))
+        .await
+        .expect("reads");
+    assert_eq!(lister.asked(), [None, Some(dir_of(&fx, "work"))]);
+    // Every named account's list goes with the agent, for the menus.
+    let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+    let work = &claude.expect("listed").account_models["work"];
+    assert_eq!(values(work), ["opus", "fable", "claude-opus-4-8"]);
+
+    let core = Arc::new(core);
+    let socket = core.serve_session_tools().expect("serves");
+    let on_main = starter_on(&core, "opus", Effort::High);
+    let options = SessionOptions {
+        model: Some("opus".to_string()),
+        ..SessionOptions::default()
+    };
+    let on_work = core.session_new("demo", "w", &options).expect("creates");
+    assert_eq!(on_work.account.as_deref(), Some("work"));
+
+    // A pinned version the main account offers, beside a session on it.
+    let asked = json!({ "prompt": "Review it.", "model": "claude-fable-5-1" });
+    let (ok, said) = call(&socket, on_main.id, "spawn_session", asked.clone()).await;
+    assert!(ok, "{said}");
+    assert!(said.contains("on `claude-fable-5-1`"), "{said}");
+    // Not on the account that does not offer it, which is told what it offers.
+    let (ok, said) = call(&socket, on_work.id, "spawn_session", asked).await;
+    assert!(!ok, "{said}");
+    assert!(
+        said.contains("`claude-fable-5-1` is not a model your agent offers"),
+        "{said}"
+    );
+    assert!(said.contains("opus, fable, claude-opus-4-8"), "{said}");
+    let asked = json!({ "prompt": "Review it.", "model": "claude-opus-4-8" });
+    let (ok, said) = call(&socket, on_work.id, "spawn_session", asked).await;
+    assert!(ok, "{said}");
+
+    // A task is checked against the repository's default account, which pays for it.
+    core.account_set_default("demo", Some("work"))
+        .expect("sets");
+    let task = json!({ "name": "elsewhere", "prompt": "Do it.", "model": "claude-fable-5-1" });
+    let (ok, said) = call(&socket, on_main.id, "start_task", task).await;
+    assert!(!ok, "{said}");
+    assert!(said.contains("opus, fable, claude-opus-4-8"), "{said}");
+    assert!(core.task("demo", "elsewhere").is_err());
+}
+
+#[tokio::test]
+async fn a_role_s_default_model_is_passed_over_on_an_account_that_does_not_offer_it() {
+    let fx = fixture();
+    let lister = Lister::default();
+    let core = core_with_accounts(&fx, &lister).await;
+    core.claude_models_refresh(None).await.expect("reads");
+    core.claude_models_refresh(Some("work"))
+        .await
+        .expect("reads");
+    // Saved, since an account offers it.
+    defaults_kept(
+        &core,
+        reviewer_on(Some("claude-fable-5-1"), Some(Effort::Low)),
+    );
+    let on_main = user_session_with(&core, "reviewer", None);
+    assert_eq!(on_main.model.as_deref(), Some("claude-fable-5-1"));
+    let options = SessionOptions {
+        role: Some("reviewer".to_string()),
+        ..SessionOptions::default()
+    };
+    let on_work = core.session_new("demo", "w", &options).expect("creates");
+    assert_eq!((on_work.model, on_work.effort), (None, Some(Effort::Low)));
+
+    // One no account offers is refused, with what they offer.
+    let mut settings = core.settings().expect("reads");
+    settings.role_defaults = reviewer_on(Some("claude-fable-4"), None);
+    let refused = core.set_settings(&settings);
+    let Err(Error::RoleModelNotOffered { offered, .. }) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert!(
+        offered.starts_with("opus, fable, claude-fable-5-1, claude-opus-4-8"),
+        "{offered}"
+    );
+}
+
+/// The scripted agent, saying it is the Claude Code version `version` held as it started.
+#[derive(Debug, Default)]
+struct Versioned {
+    agent: FakeBackend,
+    version: Arc<Mutex<String>>,
+}
+
+impl AgentBackend for Versioned {
+    fn start(&self, spec: SessionSpec) -> swarmed_core::Result<AgentHandle> {
+        let mut handle = self.agent.start(spec)?;
+        let (events, passed) = tokio::sync::mpsc::unbounded_channel();
+        let agent = std::mem::replace(&mut handle.events, passed);
+        let version = self.version.lock();
+        let version = version
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let passing = tokio::spawn(with_version(agent, events, version));
+        handle.tasks.push(passing.abort_handle());
+        Ok(handle)
+    }
+}
+
+/// Passes `agent`'s events on to `events`, its start as Claude Code `version`'s.
+async fn with_version(
+    mut agent: UnboundedReceiver<AgentEvent>,
+    events: UnboundedSender<AgentEvent>,
+    version: String,
+) {
+    while let Some(mut event) = agent.recv().await {
+        if let AgentEvent::Init { agent_version, .. } = &mut event {
+            *agent_version = Some(version.clone());
+        }
+        if events.send(event).is_err() {
+            return;
+        }
+    }
+}
+
+/// A turn of a new session in task `task`, on the account `choice` comes to, signed in as
+/// `auth`, its Claude Code `version`, which its agent says as `said` holds it.
+async fn turn_on(
+    core: &Core,
+    (task, choice): (&str, AccountChoice),
+    auth: Auth,
+    (said, version): (&Mutex<String>, &str),
+) {
+    *said.lock().expect("not poisoned") = version.to_string();
+    let options = SessionOptions {
+        account: choice,
+        ..SessionOptions::default()
+    };
+    let session = core.session_new("demo", task, &options).expect("creates");
+    let mut bus = core.subscribe();
+    core.session_message(session.id, "hello", &Attached::default(), auth)
+        .expect("sends");
+    turn(&mut bus, session.id).await;
+}
+
+#[tokio::test]
+async fn a_new_claude_code_has_its_account_s_models_read_again_once() {
+    let fx = fixture();
+    let version: Arc<Mutex<String>> = Arc::default();
+    let backend = Versioned {
+        version: Arc::clone(&version),
+        ..Versioned::default()
+    };
+    let mut core = Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens");
+    core.project_add(&fx.repo, None).await.expect("test setup");
+    let lister = Lister {
+        version: Arc::clone(&version),
+        ..Lister::default()
+    };
+    core.set_namer(Arc::new(lister.clone()));
+    core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
+        .expect("adds");
+    for name in ["one", "w"] {
+        core.task_new("demo", name, NewTaskOptions::default(), &hooks::discard)
+            .await
+            .expect("test setup");
+    }
+    let mut heard = core.subscribe();
+    let main = ("one", AccountChoice::Main);
+
+    // No list was read yet: the first session's start asks for one, on its account.
+    turn_on(
+        &core,
+        main.clone(),
+        Auth::Subscription,
+        (&version, "2.1.348"),
+    )
+    .await;
+    assert_eq!(lister.asked_by(1).await, [None]);
+    let read = listed(false);
+    until(|| core.models_offered(CLAUDE, None) == read).await;
+    assert_eq!(core.models_offered(CLAUDE, None), read);
+    // Front ends are told, on no session's stream.
+    let mut told = false;
+    while let Ok(event) = heard.try_recv() {
+        let changed =
+            matches!(&event.event, AgentEvent::ConfigChanged { kind } if kind == "models");
+        told |= changed && event.session_id == 0;
+    }
+    assert!(told, "the change is told");
+
+    // The same Claude Code asks nothing again, nor does one on an API key, whatever it is.
+    turn_on(
+        &core,
+        main.clone(),
+        Auth::Subscription,
+        (&version, "2.1.348"),
+    )
+    .await;
+    let key = Auth::ApiKey("sk-test".to_string()); // gitleaks:allow
+    turn_on(&core, main.clone(), key, (&version, "2.1.349")).await;
+    // A newer one asks again, once; an account with no list asks on its own directory.
+    turn_on(
+        &core,
+        main.clone(),
+        Auth::Subscription,
+        (&version, "2.1.349"),
+    )
+    .await;
+    let work = ("w", AccountChoice::Named("work".to_string()));
+    turn_on(&core, work, Auth::Subscription, (&version, "2.1.349")).await;
+    let asked = lister.asked_by(3).await;
+    assert_eq!(asked, [None, None, Some(dir_of(&fx, "work"))]);
+
+    // Asking that fails is not tried again for that version until the next launch.
+    lister.failing.store(true, Ordering::SeqCst);
+    turn_on(
+        &core,
+        main.clone(),
+        Auth::Subscription,
+        (&version, "2.1.350"),
+    )
+    .await;
+    assert_eq!(lister.asked_by(4).await.len(), 4);
+    turn_on(&core, main, Auth::Subscription, (&version, "2.1.350")).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(lister.asked().len(), 4);
+    assert_eq!(core.models_offered(CLAUDE, None), read);
+}
+
+#[tokio::test]
+async fn removing_an_account_forgets_its_models_and_only_models_are_kept() {
+    let fx = fixture();
+    let lister = Lister::default();
+    *lister.version.lock().expect("not poisoned") = "2.1.348".to_string();
+    let mut core = core_with_project(&fx).await;
+    core.set_namer(Arc::new(lister.clone()));
+    core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
+        .expect("adds");
+    core.claude_models_refresh(None).await.expect("reads");
+    core.claude_models_refresh(Some("work"))
+        .await
+        .expect("reads");
+
+    // What is kept is the list and the version: nothing of the account.
+    let db = rusqlite::Connection::open(fx.paths.db_file()).expect("opens");
+    let (models, version): (String, String) = db
+        .query_row(
+            "SELECT models, version FROM claude_models WHERE account = ''",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("kept");
+    assert_eq!(version, "2.1.348");
+    let models: Value = serde_json::from_str(&models).expect("JSON");
+    let keys = |value: &Value| -> Vec<String> {
+        let object = value.as_object().expect("an object");
+        object.keys().cloned().collect()
+    };
+    assert_eq!(keys(&models), ["default", "models"]);
+    let fields = [
+        "description",
+        "efforts",
+        "name",
+        "pinned",
+        "resolved",
+        "value",
+    ];
+    assert_eq!(keys(&models["models"][0]), fields);
+
+    core.account_remove("work").expect("removes");
+    let left: i64 = db
+        .query_row("SELECT COUNT(*) FROM claude_models", [], |row| row.get(0))
+        .expect("counts");
+    assert_eq!(left, 1);
+    // Added again under its name, it starts from the four aliases.
+    core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
+        .expect("adds");
+    let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+    let work = &claude.expect("listed").account_models["work"];
+    assert_eq!(values(work), ["opus", "sonnet", "haiku", "fable"]);
 }

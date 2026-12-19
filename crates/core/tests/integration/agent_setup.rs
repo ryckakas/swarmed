@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{AgentSetup, Core, Error};
+use swarmed_core::{AgentSetup, Core, Error, ModelInfo};
 
 use crate::common::{self, fixture};
 
@@ -97,7 +97,12 @@ sleep 5"#;
     assert_eq!(setup.models, ["gpt-a", "gpt-b"]);
     assert_eq!(setup.model_source, "agent");
     let codex = core.agents().into_iter().find(|agent| agent.id == "codex");
-    assert_eq!(codex.expect("offered").models, ["gpt-a", "gpt-b"]);
+    // Offered by their names alone.
+    let offered = codex.expect("offered").models;
+    assert_eq!(
+        offered,
+        [ModelInfo::plain("gpt-a"), ModelInfo::plain("gpt-b")]
+    );
     // What kept Claude Code's MCP servers from it is no longer written.
     let written = std::fs::read_to_string(fx.paths.agents_config()).expect("written");
     assert!(!written.contains("mcp_servers"), "{written}");
@@ -385,7 +390,9 @@ fn the_models_offered_are_the_users_to_choose() {
         .agents()
         .into_iter()
         .find(|agent| agent.id == "opencode");
-    assert_eq!(opencode.expect("listed").models, chosen);
+    let listed = opencode.expect("listed").models;
+    let values: Vec<String> = listed.into_iter().map(|model| model.value).collect();
+    assert_eq!(values, chosen);
     // Configuring again without naming models leaves the choice alone.
     let again = core.agent_configure("opencode", None).expect("configures");
     assert_eq!(again.models, chosen);
