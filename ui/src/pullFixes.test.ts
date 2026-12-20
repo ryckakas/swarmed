@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
+import { addSampleGroup, type GroupHost } from "./api/mockGroups";
 import { pullFixRecorded } from "./api/mockPullFixes";
-import type { PullFix, PullFixes, SessionEvent } from "./api/types";
-import { pullFixesSaid, pullFixSaid, pullNewsHeard, pullNewsTask, timesSaid } from "./pullFixes";
+import type { Project, PullFix, PullFixes, Session, SessionEvent } from "./api/types";
+import { membersOf } from "./groups";
+import { pullFixesSaid, pullFixSaid, pullNewsHeard, pullNewsTasks, timesSaid } from "./pullFixes";
 import { wordsFor } from "./wording";
 
 const fix = (counts: Partial<PullFix> = {}): PullFix => ({
@@ -105,7 +107,7 @@ describe("pullFixesSaid", () => {
     });
 });
 
-describe("pullNewsTask", () => {
+describe("pullNewsTasks", () => {
     const projects = sampleProjects();
     const published = (session_id: number, event: SessionEvent["event"]): SessionEvent => ({
         session_id,
@@ -116,53 +118,116 @@ describe("pullNewsTask", () => {
     const url = "https://github.com/example/storefront/pull/412";
 
     it("finds the task of a reading, of a change in its session, and of its news sent", () => {
-        expect(
-            pullNewsTask(projects, published(0, { type: "pull_read", task_id: 4, pull: null })),
-        ).toBe(4);
+        const tasks = (event: SessionEvent) => pullNewsTasks(projects, {}, event);
+        expect(tasks(published(0, { type: "pull_read", task_id: 4, pull: null }))).toEqual([4]);
         const paused = { kind: "fixes_paused" as const, per_hour: 3 };
         const changed = published(2, { type: "pull_changed", number: 412, url, change: paused });
-        expect(pullNewsTask(projects, changed)).toBe(1);
+        expect(tasks(changed)).toEqual([1]);
         const notSent = { kind: "fix_not_sent" as const, why: "session 1 runs in another Swarmed" };
         const failed = published(1, { type: "pull_changed", number: 412, url, change: notSent });
-        expect(pullNewsTask(projects, failed)).toBe(1);
+        expect(tasks(failed)).toEqual([1]);
         const news = fix({ number: 412, url, checks: 1 });
         const sent = published(1, {
             type: "user_message",
             text: "Sent by Swarmed",
             pull_fix: news,
         });
-        expect(pullNewsTask(projects, sent)).toBe(1);
+        expect(tasks(sent)).toEqual([1]);
         const queued = published(1, {
             type: "queue",
             messages: [{ id: 3, text: "Sent by Swarmed", pull_fix: news }],
         });
-        expect(pullNewsTask(projects, queued)).toBe(1);
+        expect(tasks(queued)).toEqual([1]);
     });
 
     it("finds none for anything else, or a session no task holds", () => {
-        expect(pullNewsTask(projects, published(1, { type: "user_message", text: "hi" }))).toBe(
-            null,
+        const tasks = (event: SessionEvent) => pullNewsTasks(projects, {}, event);
+        expect(tasks(published(1, { type: "user_message", text: "hi" }))).toEqual([]);
+        expect(tasks(published(1, { type: "queue", messages: [{ id: 3, text: "x" }] }))).toEqual(
+            [],
         );
-        expect(
-            pullNewsTask(
-                projects,
-                published(1, { type: "queue", messages: [{ id: 3, text: "x" }] }),
-            ),
-        ).toBe(null);
         const merged = { kind: "merged" as const };
         expect(
-            pullNewsTask(
-                projects,
-                published(999, { type: "pull_changed", number: 1, url, change: merged }),
-            ),
-        ).toBe(null);
+            tasks(published(999, { type: "pull_changed", number: 1, url, change: merged })),
+        ).toEqual([]);
     });
 
     it("counts news for its task, and keeps the same record for anything else", () => {
         const heard = { 1: 2 };
         const read = published(0, { type: "pull_read", task_id: 1, pull: null });
-        expect(pullNewsHeard(heard, projects, read)).toEqual({ 1: 3 });
+        expect(pullNewsHeard(heard, projects, {}, read)).toEqual({ 1: 3 });
         const other = published(1, { type: "text", text: "hi" });
-        expect(pullNewsHeard(heard, projects, other)).toBe(heard);
+        expect(pullNewsHeard(heard, projects, {}, other)).toBe(heard);
+    });
+
+    /** The sample projects with the sample group `shop`, its task's session and its members. */
+    function withGroupSession() {
+        const projects: Project[] = sampleProjects();
+        const base = projects[0]?.tasks[0];
+        if (!base) {
+            throw new Error("the sample has a task");
+        }
+        let id = 5000;
+        const host: GroupHost = {
+            projects: () => projects,
+            task: (project, name, branch, worktree) => {
+                id += 1;
+                const made = { ...structuredClone(base), id, project_id: project.id, name, branch };
+                return { ...made, worktree_path: worktree, sessions: [], pull: null };
+            },
+            branch: (name) => `you/${name}`,
+            newSession: (task_id) =>
+                ({ ...structuredClone(base.sessions[0]), id: 900, task_id }) as Session,
+        };
+        addSampleGroup(host);
+        const task = projects.find((one) => one.group)?.tasks[0];
+        const [storefront, fsum] = task ? membersOf(projects, task.id) : [];
+        if (!(task && fsum && storefront)) {
+            throw new Error("the sample group has a task with two members");
+        }
+        return { projects, task, fsum: fsum.task, storefront: storefront.task };
+    }
+
+    it("counts a group task's session's news for the member whose pull request it names", () => {
+        const { projects, task, fsum, storefront } = withGroupSession();
+        const pulls = { [storefront.id]: storefront.pull, [fsum.id]: null };
+        const at = storefront.pull?.url ?? "";
+        const paused = { kind: "fixes_paused" as const, per_hour: 3 };
+        const changed = published(900, {
+            type: "pull_changed",
+            number: 421,
+            url: at,
+            change: paused,
+        });
+        expect(pullNewsTasks(projects, pulls, changed)).toEqual([storefront.id]);
+        const news = fix({ number: 421, url: at, checks: 1 });
+        const sent = published(900, { type: "user_message", text: "Sent", pull_fix: news });
+        expect(pullNewsTasks(projects, pulls, sent)).toEqual([storefront.id]);
+        const queued = published(900, {
+            type: "queue",
+            messages: [{ id: 3, text: "Sent", pull_fix: news }],
+        });
+        expect(pullNewsHeard({ [task.id]: 4 }, projects, pulls, queued)).toEqual({
+            [task.id]: 4,
+            [storefront.id]: 1,
+        });
+    });
+
+    it("counts a group task's session's news for every member when none's pull request is named", () => {
+        const { projects, fsum, storefront } = withGroupSession();
+        const elsewhere = "https://github.com/example/fsum/pull/18";
+        const merged = { kind: "merged" as const };
+        const changed = published(900, {
+            type: "pull_changed",
+            number: 18,
+            url: elsewhere,
+            change: merged,
+        });
+        // Nothing read yet: the news is of no member's kept pull request.
+        expect(pullNewsTasks(projects, {}, changed)).toEqual([storefront.id, fsum.id]);
+        expect(pullNewsHeard({ [fsum.id]: 2 }, projects, {}, changed)).toEqual({
+            [fsum.id]: 3,
+            [storefront.id]: 1,
+        });
     });
 });

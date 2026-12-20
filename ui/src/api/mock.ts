@@ -2953,9 +2953,10 @@ function sampleChecksFailed(pull: Pull, failed: Check[]): string[] {
 /**
  * What the core puts into the message box for what holds a task's pull request back, as
  * `failure_message` words it: its failed checks with a sample log, then a conflict with its base
- * while it is open. Refused when neither.
+ * while it is open, to fix in `place`, the worktree the agent it is meant for reaches it in.
+ * Refused when neither.
  */
-function sampleFailure(pull: Pull): string {
+function sampleFailure(pull: Pull, place = "this worktree"): string {
     const failed = pull.checks.filter((check) => check.outcome === "failed");
     const conflicts = pull.conflicts && pull.state === "open";
     if (failed.length === 0 && !conflicts) {
@@ -2967,10 +2968,10 @@ function sampleFailure(pull: Pull): string {
             : [`On pull request #${pull.number} (${pull.url}):`];
     const ending =
         failed.length === 0
-            ? "Merge it in this worktree, and tell me what you changed and how you resolved the conflicts."
+            ? `Merge it in ${place}, and tell me what you changed and how you resolved the conflicts.`
             : conflicts
-              ? "Find out why the checks fail, fix the cause and merge the base in this worktree, and tell me what you changed and how you resolved the conflicts."
-              : "Find out why they fail, fix the cause in this worktree, and tell me what you changed.";
+              ? `Find out why the checks fail, fix the cause and merge the base in ${place}, and tell me what you changed and how you resolved the conflicts.`
+              : `Find out why they fail, fix the cause in ${place}, and tell me what you changed.`;
     return [
         ...(conflicts ? [SAMPLE_DATA_NOTE, ""] : []),
         ...checks,
@@ -3348,11 +3349,16 @@ class MockAgent {
      * in any repository: a group's members share their task's name.
      */
     pullOf(name: string, project?: string): Pull | null {
+        return this.taskNamed(name, project)?.pull ?? null;
+    }
+
+    /** The task called `name`, of `project` if one is named. */
+    private taskNamed(name: string, project?: string): Task | undefined {
         const tasks =
             project === undefined
                 ? this.tasks()
                 : (this.projects.find((one) => one.name === project)?.tasks ?? []);
-        return tasks.find((task) => task.name === name)?.pull ?? null;
+        return tasks.find((task) => task.name === name);
     }
 
     /** The pull request a sample task opens: the one the sample data has open already. */
@@ -3364,13 +3370,26 @@ class MockAgent {
         return pull;
     }
 
-    /** What the core puts into the message box for a task's failed checks. */
-    pullFailure(name: string, project?: string): string {
-        const pull = this.pullOf(name, project);
-        if (pull === null) {
+    /**
+     * What the core puts into the message box for a task's failed checks, for the agent of
+     * `session`: a member's, fixed in its own worktree from one of its own sessions, and from
+     * the group task's in the member's repository's folder, named.
+     */
+    pullFailure(name: string, project?: string, session: number | null = null): string {
+        const task = this.taskNamed(name, project);
+        const pull = task?.pull ?? null;
+        if (!task || pull === null) {
             throw new Error(`\`${name}\` has no pull request`);
         }
-        return sampleFailure(pull);
+        const own = session === null || task.sessions.some((one) => one.id === session);
+        const repository = this.projects.find((one) => one.id === task.project_id)?.name;
+        if (own || task.group_task === null || repository === undefined) {
+            return sampleFailure(pull);
+        }
+        return sampleFailure(
+            pull,
+            `the \`${repository}\` repository's worktree, \`${repository}/\``,
+        );
     }
 
     /** What a task's failed checks reported, read a moment after it is asked, as from GitHub. */
@@ -6158,7 +6177,8 @@ export function createMockApi(): Api {
             switchedTo.set(name, branch);
         },
         taskPull: async (project, name) => agent.pullOf(name, project),
-        taskPullFailure: async (project, name) => agent.pullFailure(name, project),
+        taskPullFailure: async (project, name, session) =>
+            agent.pullFailure(name, project, session),
         taskPullCheckSummaries: (project, name) => agent.pullCheckSummaries(name, project),
         taskPullOpen: async () => undefined,
         taskPullFixes: async (_project, name) => agent.pullFixes.stands(name, secondsNow()),

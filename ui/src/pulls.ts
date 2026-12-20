@@ -208,7 +208,7 @@ export function sendingSaid(pull: Pull, words: Words): { title: string; reading:
  * Whether a news line that `change` happened to pull request `number` offers to put what holds it
  * back into the message box, with the task's pull request now `pull`: a line that checks failed,
  * while checks of it still fail, or that it conflicts, while it still does. Only the latest line
- * of each kind asks (`latestFailure`, `latestConflict`).
+ * of each kind about each pull request asks (`latestFailures`, `latestConflicts`).
  */
 export function offersSending(change: PullChange, number: number, pull: Pull | null): boolean {
     if (pull?.number !== number) {

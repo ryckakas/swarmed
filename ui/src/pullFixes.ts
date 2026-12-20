@@ -8,9 +8,10 @@
 // the agent only, and is never shown, kept or searched here. Past the cap, sending pauses for
 // the task until the user resumes it on the pull request's card. The card asks how sending
 // stands once it shows, and again when a reading of the pull request or a change of it is
-// heard for the task (`pullNewsTask`), and after Resume: never on a timer.
+// heard for the task (`pullNewsTasks`), and after Resume: never on a timer.
 
 import type { AgentEvent, Project, PullFix, PullFixes, SessionEvent } from "./api/types";
+import { membersOf, type PullsByTask } from "./groups";
 import { taskIdOf } from "./tree";
 import { type Words, wordsFor } from "./wording";
 
@@ -95,40 +96,72 @@ export function pullFixesSaid(
     return `${goes} Sent ${timesSaid(fixes.sent_last_hour)} in the last hour, last ${agoSaid(fixes.last_sent_at, now)}.`;
 }
 
-/** Whether `event` is news Swarmed sent by itself: recorded, or put in a session's queue. */
-function sentByItself(event: AgentEvent): boolean {
-    if (event.type === "user_message") {
-        return event.pull_fix !== undefined;
+/**
+ * The addresses of the pull requests `event` is news of, if it is any: a change of one recorded
+ * in a session, or news Swarmed sent by itself, recorded or put in a session's queue.
+ */
+function newsAddresses(event: AgentEvent): string[] {
+    if (event.type === "pull_changed") {
+        return [event.url];
     }
-    return event.type === "queue" && event.messages.some((message) => message.pull_fix);
+    if (event.type === "user_message") {
+        return event.pull_fix ? [event.pull_fix.url] : [];
+    }
+    if (event.type === "queue") {
+        return event.messages.flatMap((message) =>
+            message.pull_fix ? [message.pull_fix.url] : [],
+        );
+    }
+    return [];
 }
 
 /**
- * The task whose pull request news `published` is, for its card to ask again how sending by
- * itself stands: a reading of its pull request, a change of it recorded in one of its sessions
- * (a pause, or news not delivered, among them), or its news sent into one of them, which
- * counts. `null` for anything else.
+ * The tasks whose pull request news `published` is, for their cards to ask again how sending by
+ * itself stands: a reading of a task's pull request, a change of it recorded in one of its
+ * sessions (a pause, or news not delivered, among them), or its news sent into one of them,
+ * which counts. A group task's session holds its members' news: it is counted for the member
+ * whose pull request, as last read, is at the address the news names, or for every member when
+ * none is. None for anything else.
  */
-export function pullNewsTask(projects: Project[], published: SessionEvent): number | null {
+export function pullNewsTasks(
+    projects: Project[],
+    pulls: PullsByTask,
+    published: SessionEvent,
+): number[] {
     const { event } = published;
     if (event.type === "pull_read") {
-        return event.task_id;
+        return [event.task_id];
     }
-    if (event.type === "pull_changed" || sentByItself(event)) {
-        return taskIdOf(projects, published.session_id) ?? null;
+    const addresses = newsAddresses(event);
+    const home = addresses.length > 0 ? taskIdOf(projects, published.session_id) : undefined;
+    if (home === undefined) {
+        return [];
     }
-    return null;
+    const members = membersOf(projects, home);
+    if (members.length === 0) {
+        return [home];
+    }
+    const named = members.filter(({ task }) => addresses.includes(pulls[task.id]?.url ?? ""));
+    return (named.length > 0 ? named : members).map(({ task }) => task.id);
 }
 
 /**
- * `heard` with one more for the task whose pull request news `published` is, which its card
+ * `heard` with one more for each task whose pull request news `published` is, which its card
  * follows to ask again; the same record for anything else, so nothing draws again.
  */
 export function pullNewsHeard(
     heard: Record<number, number>,
     projects: Project[],
+    pulls: PullsByTask,
     published: SessionEvent,
 ): Record<number, number> {
-    const task = pullNewsTask(projects, published);
-    return task === null ? heard : { ...heard, [task]: (heard[task] ?? 0) + 1 };
+    const tasks = pullNewsTasks(projects, pulls, published);
+    if (tasks.length === 0) {
+        return heard;
+    }
+    const counted = { ...heard };
+    for (const task of tasks) {
+        counted[task] = (counted[task] ?? 0) + 1;
+    }
+    return counted;
 }

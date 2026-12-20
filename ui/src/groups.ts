@@ -317,6 +317,14 @@ export function linkFailuresSaid(links: SiblingLink[], words: Words): string | n
 }
 
 /**
+ * What is said once a new pull request opened, but linking it from its siblings' was refused as
+ * a whole, with the core's words.
+ */
+export function linkRefusedSaid(why: string, words: Words): string {
+    return `The ${words.terms.pullRequest} is open, but it could not be linked from its siblings: ${why}`;
+}
+
+/**
  * The member of group task `taskId` whose pull request, as last read, is at `url`: the one a line
  * of the group task's session about that pull request is of. `null` if none is.
  */
@@ -340,8 +348,18 @@ export interface PullNewsOf {
 }
 
 /**
+ * The repository a pull request's address names: `storefront` of
+ * `https://github.com/example/storefront/pull/421`. `null` for an address of no such shape.
+ */
+export function repositoryOfPull(url: string): string | null {
+    return /^https?:\/\/[^/]+\/[^/]+\/([^/]+)\/pull\/\d+/.exec(url)?.[1] ?? null;
+}
+
+/**
  * Whose pull request the line about the one at `url` in a session of task `home` is of: in a
  * group task's session, the member's whose pull request is at that address; else the task's own.
+ * In a group task's session, news of a pull request no member keeps is still named by the
+ * repository its address names, as the core's notice names it.
  */
 export function pullNewsOf(
     projects: Project[],
@@ -349,12 +367,14 @@ export function pullNewsOf(
     home: { project: Project; task: Task },
     url: string,
 ): PullNewsOf {
-    const member = home.project.group ? memberWithPull(projects, pulls, home.task.id, url) : null;
+    const { group } = home.project;
+    const member = group ? memberWithPull(projects, pulls, home.task.id, url) : null;
     if (member) {
         const { repository, task } = member;
         const pull = pulls[task.id] ?? null;
         return { project: repository.name, task, repository: repository.name, pull };
     }
     const { project, task } = home;
-    return { project: project.name, task, repository: null, pull: pulls[task.id] ?? null };
+    const repository = group ? repositoryOfPull(url) : null;
+    return { project: project.name, task, repository, pull: pulls[task.id] ?? null };
 }

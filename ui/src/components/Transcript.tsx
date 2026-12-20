@@ -26,9 +26,9 @@ import {
     continueOffer,
     type Item,
     type LimitItem,
-    latestConflict,
+    latestConflicts,
     latestExit,
-    latestFailure,
+    latestFailures,
     latestFilesRewind,
     latestLimit,
     latestMerge,
@@ -107,8 +107,9 @@ export function Transcript(props: Props) {
         [events, words, turnEnds, toolCalls],
     );
     const lastMove = useMemo(() => latestMove(items), [items]);
-    const lastFailure = useMemo(() => latestFailure(items), [items]);
-    const lastConflict = useMemo(() => latestConflict(items), [items]);
+    // Of each pull request: a group task's session has news of each member's.
+    const lastFailures = useMemo(() => latestFailures(items), [items]);
+    const lastConflicts = useMemo(() => latestConflicts(items), [items]);
     const lastLimit = useMemo(() => latestLimit(items), [items]);
     const lastExit = useMemo(() => latestExit(items), [items]);
     const lastMerge = useMemo(() => latestMerge(items), [items]);
@@ -142,8 +143,8 @@ export function Transcript(props: Props) {
                                     lastMove,
                                     lastLimit,
                                     lastExit,
-                                    lastFailure,
-                                    lastConflict,
+                                    ...lastFailures,
+                                    ...lastConflicts,
                                     lastMerge,
                                     lastFilesRewind,
                                 ].includes(item.key)}
@@ -877,9 +878,10 @@ function Moved(props: {
 }
 
 /**
- * Says what changed on the task's pull request, in one line. The latest line that says checks
- * failed offers to put what holds it back into the message box, while checks of it still fail,
- * and the latest that says it conflicts with its base, while it still does.
+ * Says what changed on the task's pull request, in one line. The latest line about a pull
+ * request that says checks failed offers to put what holds it back into the message box, while
+ * checks of it still fail, and the latest that says it conflicts with its base, while it still
+ * does.
  */
 function PullLine(props: {
     sessionId: number;

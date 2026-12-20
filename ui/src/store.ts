@@ -927,7 +927,9 @@ interface State {
     /**
      * Puts a message about what holds a task's pull request back, its failed checks with the
      * last lines of their logs and a conflict with its base, into session `sessionId`'s message
-     * box after what is typed there, for the user to read and send. Nothing is sent.
+     * box after what is typed there, for the user to read and send. It is written for that
+     * session's agent: from a group task's session, it names the member's worktree. Nothing is
+     * sent.
      */
     draftFailure(api: Api, project: string, task: string, sessionId: number): Promise<void>;
     /** A task's worktree was put on another branch: whatever reads its files reads again. */
@@ -2926,7 +2928,7 @@ export const useStore = create<State>((set, get) => ({
     readCheckReports: (api, project, task, taskId, pull) =>
         readCheckReports(api, project, task, taskId, pull),
     draftFailure: async (api, project, task, sessionId) => {
-        const message = await api.taskPullFailure(project, task);
+        const message = await api.taskPullFailure(project, task, sessionId);
         set((state) => {
             const typed = state.drafts[sessionId]?.text ?? "";
             const text = withMessage(typed, message);
@@ -3310,12 +3312,12 @@ async function cleanUpFollowed(api: Api, ask: CleanupAsk) {
 }
 
 /**
- * Counts `published` for the task whose pull request news it is (`pullFixes.ts`), if it is any:
- * its card asks again how sending by itself stands. Nothing changes for anything else.
+ * Counts `published` for each task whose pull request news it is (`pullFixes.ts`), if it is
+ * any: its card asks again how sending by itself stands. Nothing changes for anything else.
  */
 function heardPullNews(published: SessionEvent) {
-    const { pullNews, projects } = useStore.getState();
-    const counted = pullNewsHeard(pullNews, projects, published);
+    const { pullNews, projects, pulls } = useStore.getState();
+    const counted = pullNewsHeard(pullNews, projects, pulls, published);
     if (counted !== pullNews) {
         useStore.setState({ pullNews: counted });
     }

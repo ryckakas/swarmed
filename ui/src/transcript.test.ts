@@ -8,9 +8,9 @@ import {
     type Item,
     imagesOf,
     type LimitItem,
-    latestConflict,
+    latestConflicts,
     latestExit,
-    latestFailure,
+    latestFailures,
     latestFilesRewind,
     latestLimit,
     latestMerge,
@@ -1066,11 +1066,15 @@ describe("a worktree that moved to another branch", () => {
 
 describe("a change of the pull request", () => {
     const words = wordsFor("plain");
-    const changed = (change: Extract<AgentEvent, { type: "pull_changed" }>["change"]) =>
+    const changed = (
+        change: Extract<AgentEvent, { type: "pull_changed" }>["change"],
+        repository = "r",
+        number = 412,
+    ) =>
         ({
             type: "pull_changed",
-            number: 412,
-            url: "https://github.com/o/r/pull/412",
+            number,
+            url: `https://github.com/o/${repository}/pull/${number}`,
             change,
         }) as AgentEvent;
 
@@ -1079,17 +1083,32 @@ describe("a change of the pull request", () => {
         const events = [failed, changed({ kind: "commented", by: ["alice"] }), failed];
         const items = toItems(events, words);
         expect(items.map((item) => item.kind)).toEqual(["pull", "pull", "pull"]);
-        expect(latestFailure(items)).toBe(2);
-        expect(latestFailure(toItems([changed({ kind: "merged" })], words))).toBeNull();
+        expect(latestFailures(items)).toEqual([2]);
+        expect(latestFailures(toItems([changed({ kind: "merged" })], words))).toEqual([]);
     });
 
     it("offers sending a conflict from the latest line that says it only", () => {
         const conflicts = changed({ kind: "conflicts" });
         const failed = changed({ kind: "checks_failed", checks: ["Unit tests"] });
         const items = toItems([conflicts, conflicts, failed], words);
-        expect(latestConflict(items)).toBe(1);
-        expect(latestFailure(items)).toBe(2);
-        expect(latestConflict(toItems([failed], words))).toBeNull();
+        expect(latestConflicts(items)).toEqual([1]);
+        expect(latestFailures(items)).toEqual([2]);
+        expect(latestConflicts(toItems([failed], words))).toEqual([]);
+    });
+
+    it("offers sending from the latest line of each pull request, in a group task's session", () => {
+        const checks = ["Unit tests"];
+        const apiFailed = changed({ kind: "checks_failed", checks }, "api", 12);
+        const webFailed = changed({ kind: "checks_failed", checks }, "web", 7);
+        const apiConflicts = changed({ kind: "conflicts" }, "api", 12);
+        const webConflicts = changed({ kind: "conflicts" }, "web", 7);
+        const items = toItems(
+            [apiFailed, webFailed, apiConflicts, webFailed, webConflicts, apiConflicts],
+            words,
+        );
+        // api's failure keeps its offer after web's line; web's earlier one gives way to its later.
+        expect(latestFailures(items).toSorted()).toEqual([0, 3]);
+        expect(latestConflicts(items).toSorted()).toEqual([4, 5]);
     });
 
     it("offers putting the task away from the latest merge only", () => {

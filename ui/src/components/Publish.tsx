@@ -1,13 +1,16 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { PullDraft, Task, Unpublished } from "../api/types";
-import { linkFailuresSaid, linkSiblingsSaid, openSiblingPulls } from "../groups";
+import { problemOf } from "../branchPrefix";
+import { linkFailuresSaid, linkRefusedSaid, linkSiblingsSaid, openSiblingPulls } from "../groups";
 import {
     type BranchNotice,
     branchesSaid,
     branchNotice,
     nextStep,
+    type UnpublishedReading,
     unpublishedSummary,
+    unreadableSaid,
 } from "../publish";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -21,27 +24,31 @@ interface Props {
     aside?: ReactNode;
 }
 
-/** What has not left the task's worktree, read again whenever its files may have changed. */
-function useUnpublished(project: string, task: Task, version: number): Unpublished | null {
-    const [state, setState] = useState<Unpublished | null>(null);
+/**
+ * What has not left the task's worktree, read again whenever its files may have changed. What
+ * was read last stands while it is read again; a worktree that cannot be read is said so.
+ */
+function useUnpublished(project: string, task: Task, version: number): UnpublishedReading {
+    const [reading, setReading] = useState<UnpublishedReading>({ kind: "unread" });
     // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is what asks again
     useEffect(() => {
         let current = true;
         api.taskUnpublished(project, task.name).then(
-            (read) => current && setState(read),
-            // A worktree that cannot be read has nothing to publish from here.
-            () => current && setState(null),
+            (state) => current && setReading({ kind: "read", state }),
+            (error: unknown) =>
+                current && setReading({ kind: "unreadable", why: problemOf(error) }),
         );
         return () => {
             current = false;
         };
     }, [project, task.name, version]);
-    return state;
+    return reading;
 }
 
 /**
  * Opens a task's pull request, then, if asked, links it from each open pull request of its
  * siblings in a group; a sibling it could not be linked from is reported, with `gh`'s words.
+ * Linking that fails reports only itself: the pull request is open, and is read again.
  */
 async function openPull(
     opening: { project: string; task: string; draft: PullDraft; asDraft: boolean; link: boolean },
@@ -50,11 +57,15 @@ async function openPull(
 ) {
     const { project, task, draft, asDraft, link } = opening;
     await api.taskPullCreate(project, task, draft, asDraft);
-    if (link) {
-        const failed = linkFailuresSaid(await api.taskPullLinkSiblings(project, task), words);
-        if (failed !== null) {
-            report(failed);
-        }
+    if (!link) {
+        return;
+    }
+    const failed = await api.taskPullLinkSiblings(project, task).then(
+        (links) => linkFailuresSaid(links, words),
+        (error: unknown) => linkRefusedSaid(problemOf(error), words),
+    );
+    if (failed !== null) {
+        report(failed);
     }
 }
 
@@ -70,15 +81,16 @@ export function Publish({ project, task, aside }: Props) {
     const loadPull = useStore((state) => state.loadPull);
     const report = useStore((state) => state.report);
     const moved = useStore((state) => state.worktreeMoved);
-    // The session on screen is one of this task's: its agent is the one to write for it.
+    // The session on screen writes the message: one of this task's, or, in a member's card, the
+    // group task's, whose agent works in every member's worktree.
     const sessionId = useStore((state) => state.selectedSessionId);
     const [done, setDone] = useState(0);
     const [busy, setBusy] = useState(false);
-    const state = useUnpublished(project, task, edits + done);
-    if (!state) {
-        // Unread, or a worktree that cannot be read: what stands beside it stays.
-        return aside ? <div className="publish-head">{aside}</div> : <PublishReading />;
+    const reading = useUnpublished(project, task, edits + done);
+    if (reading.kind !== "read") {
+        return <PublishPending reading={reading} aside={aside} />;
     }
+    const { state } = reading;
     const notice = branchNotice(state, task.branch);
     const step = nextStep(state, hasPull);
     /** Runs one step, then reads again what is left. */
@@ -149,8 +161,27 @@ export function Publish({ project, task, aside }: Props) {
     );
 }
 
-/** The line that says what is left to publish, as a bar where it will stand while it is read. */
-function PublishReading() {
+/**
+ * What stands for the line that says what is left to publish before there is one to say: what
+ * stands beside it, if anything does; else a bar where it will stand while it is first read, or
+ * one plain line once the worktree could not be read.
+ */
+function PublishPending(props: {
+    reading: Exclude<UnpublishedReading, { kind: "read" }>;
+    aside: ReactNode;
+}) {
+    const { reading, aside } = props;
+    const words = useWords();
+    if (aside) {
+        return <div className="publish-head">{aside}</div>;
+    }
+    if (reading.kind === "unreadable") {
+        return (
+            <section className="publish" aria-label="Publish">
+                <p className="publish-summary">{unreadableSaid(reading.why, words)}</p>
+            </section>
+        );
+    }
     return (
         <section className="publish" aria-label="Publish" aria-busy={true}>
             <p className="publish-summary">

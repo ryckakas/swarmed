@@ -522,11 +522,13 @@ export interface Api {
      */
     taskPullLinkSiblings(project: string, name: string): Promise<SiblingLink[]>;
     /**
-     * A message about what holds a task's pull request back, for the user to read and send to an
-     * agent: its failed checks with the last lines of their logs, and, while it is open, a
-     * conflict with its base, to merge in. Refused when none failed and it does not conflict.
+     * A message about what holds a task's pull request back, for the user to read and send to the
+     * agent of `session`: its failed checks with the last lines of their logs, and, while it is
+     * open, a conflict with its base, to merge in, in the worktree that agent reaches it in (a
+     * member's, named, from a group task's session). Refused when none failed and it does not
+     * conflict.
      */
-    taskPullFailure(project: string, name: string): Promise<string>;
+    taskPullFailure(project: string, name: string, session: number | null): Promise<string>;
     /**
      * The failed checks of a task's pull request as last read, each with what it reported where
      * that could be read (`summary`), through the user's own `gh`. Asked when the window shows a

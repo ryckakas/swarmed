@@ -16,6 +16,7 @@ import {
     groupTaskOf,
     hasRepository,
     linkFailuresSaid,
+    linkRefusedSaid,
     linkSiblingsSaid,
     type MemberTask,
     memberOfSaid,
@@ -32,6 +33,7 @@ import {
     pullNewsOf,
     removalTarget,
     repositoryNamed,
+    repositoryOfPull,
     sharedBranch,
     throughGroupTask,
 } from "./groups";
@@ -330,6 +332,12 @@ describe("a group's pull requests", () => {
         );
     });
 
+    it("say a link refused as a whole, with the core's words", () => {
+        expect(linkRefusedSaid("gh is not signed in", words)).toBe(
+            "The pull request is open, but it could not be linked from its siblings: gh is not signed in",
+        );
+    });
+
     it("tell whose a line of the group task's session is of, by the pull request's address", () => {
         const { projects, group, task } = withGroup();
         const [fsum, storefront] = twoMembers(projects, task);
@@ -343,14 +351,26 @@ describe("a group's pull requests", () => {
             repository: "storefront",
             pull: open,
         });
-        // Of no member, it is the group task's own, which has none.
+        // Of no member's kept one, it is the group task's own, which has none, named by the
+        // repository in its address.
         const elsewhere = pullAt("fsum", 18).url;
         expect(pullNewsOf(projects, pulls, { project: group, task }, elsewhere)).toEqual({
             project: "shop",
             task,
-            repository: null,
+            repository: "fsum",
             pull: null,
         });
+        const odd = "https://example.com/pulls/18";
+        expect(pullNewsOf(projects, pulls, { project: group, task }, odd).repository).toBeNull();
+    });
+
+    it("read the repository a pull request's address names", () => {
+        expect(repositoryOfPull("https://github.com/example/storefront/pull/421")).toBe(
+            "storefront",
+        );
+        expect(repositoryOfPull("https://github.example.com/team/api/pull/12/files")).toBe("api");
+        expect(repositoryOfPull("https://github.com/example/storefront/issues/421")).toBeNull();
+        expect(repositoryOfPull("not an address")).toBeNull();
     });
 
     it("leave a repository's task's line its own", () => {

@@ -1352,27 +1352,42 @@ function rewindsIn(items: Item[]): RewoundItem[] {
 }
 
 /**
- * The latest line that says checks of the task's pull request failed, by its key, or `null`.
- * Only that one offers to send the failure to the agent: an earlier one's checks may have run
- * again since.
+ * The key of the latest line of `kind` about each pull request among `items`, told apart by its
+ * address: a group task's session holds its members' news, and one member's line never takes
+ * the offer from another's.
  */
-export function latestFailure(items: Item[]): number | null {
-    const failed = (item: Item) => item.kind === "pull" && item.change.kind === "checks_failed";
-    return items.findLast(failed)?.key ?? null;
+function latestOfEachPull(items: Item[], kind: PullChange["kind"]): number[] {
+    const latest = new Map<string, number>();
+    for (const item of items) {
+        if (item.kind === "pull" && item.change.kind === kind) {
+            latest.set(item.url, item.key);
+        }
+    }
+    return [...latest.values()];
 }
 
 /**
- * The latest line that says the task's pull request conflicts with its base, by its key, or
- * `null`. Only that one offers to put the conflict into the message box, while it still conflicts.
+ * The latest line that says checks of a pull request failed, by its key, for each pull request
+ * the session has news of. Only those offer to send the failure to the agent: an earlier one's
+ * checks may have run again since.
  */
-export function latestConflict(items: Item[]): number | null {
-    const conflicts = (item: Item) => item.kind === "pull" && item.change.kind === "conflicts";
-    return items.findLast(conflicts)?.key ?? null;
+export function latestFailures(items: Item[]): number[] {
+    return latestOfEachPull(items, "checks_failed");
 }
 
 /**
- * The latest line that says the task's pull request merged, by its key, or `null`. Only that
- * one offers to put the task away.
+ * The latest line that says a pull request conflicts with its base, by its key, for each pull
+ * request the session has news of. Only those offer to put the conflict into the message box,
+ * while it still conflicts.
+ */
+export function latestConflicts(items: Item[]): number[] {
+    return latestOfEachPull(items, "conflicts");
+}
+
+/**
+ * The latest line that says a pull request merged, by its key, or `null`, whichever pull request
+ * it is of. Only that one offers to put the task away: a group task's session has news of each
+ * member's, and the task is put away once, from the line of the last to merge.
  */
 export function latestMerge(items: Item[]): number | null {
     const merged = (item: Item) => item.kind === "pull" && item.change.kind === "merged";

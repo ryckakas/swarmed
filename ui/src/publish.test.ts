@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { branchesSaid, branchNotice, nextStep, unpublishedSummary } from "./publish";
+import {
+    branchesSaid,
+    branchNotice,
+    nextStep,
+    unpublishedSummary,
+    unreadableSaid,
+} from "./publish";
 import { wordsFor } from "./wording";
 
 const OWN = "you/fix-login";
@@ -80,5 +86,15 @@ describe("unpublishedSummary", () => {
         expect(unpublishedSummary(state(0, 0, true), colony)).toBe(
             "Everything is sealed and released",
         );
+    });
+});
+
+describe("unreadableSaid", () => {
+    it("says the worktree could not be read, with the core's words, in the style's", () => {
+        const why = "`checkout` has no worktree at /tmp/gone";
+        expect(unreadableSaid(why)).toBe(
+            "What is left to publish in this worktree could not be read: `checkout` has no worktree at /tmp/gone",
+        );
+        expect(unreadableSaid(why, wordsFor("colony"))).toContain("in this cell could not");
     });
 });

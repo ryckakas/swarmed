@@ -270,7 +270,8 @@ export const tauriApi: Api = {
     taskPull: (project, name) => invoke<Pull | null>("task_pull", { project, name }),
     taskPullLinkSiblings: (project, name) =>
         invoke<SiblingLink[]>("task_pull_link_siblings", { project, name }),
-    taskPullFailure: (project, name) => invoke<string>("task_pull_failure", { project, name }),
+    taskPullFailure: (project, name, session) =>
+        invoke<string>("task_pull_failure", { project, name, session }),
     taskPullCheckSummaries: (project, name) =>
         invoke<Check[]>("task_pull_check_summaries", { project, name }),
     taskPullOpen: (project, name, check) =>

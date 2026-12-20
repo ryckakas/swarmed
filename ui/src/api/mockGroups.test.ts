@@ -366,7 +366,14 @@ describe("the mock's groups", () => {
                 change: { kind: "checks_failed", checks: ["Unit tests"] },
             },
         ]);
-        expect(await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK)).toContain("Unit tests");
+        // Meant for the group task's session, it names the member's worktree; for its own, this one.
+        const forGroup = await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK, session.id);
+        expect(forGroup).toContain("Unit tests");
+        expect(forGroup).toContain(
+            "fix the cause in the `storefront` repository's worktree, `storefront/`, and tell me",
+        );
+        const forOwn = await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK, null);
+        expect(forOwn).toContain("fix the cause in this worktree, and tell me");
     });
 });
 
