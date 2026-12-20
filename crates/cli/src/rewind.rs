@@ -1,5 +1,6 @@
 //! `swarmed session rewind` and `swarmed session put-back`: a session taken back to before one
-//! of its messages, its files too if asked, and those files put back.
+//! of its messages, its files too if asked, and those files put back. A group's task's session
+//! takes back every member's files, each listed after its member's folder.
 
 use anyhow::Result;
 use clap::Args;
@@ -30,8 +31,14 @@ pub(crate) async fn rewind(core: &Core, args: RewindArgs) -> Result<()> {
         files,
         check,
     } = args;
+    // A group's task's session takes back every member's files, each on its own branch.
+    let branches = if core.session_in_group(id)? {
+        "on their branches"
+    } else {
+        "on the branch"
+    };
     if check {
-        print_check(&core.session_rewind_check(id, message).await?);
+        print_check(&core.session_rewind_check(id, message).await?, branches);
         return Ok(());
     }
     let done = core.session_rewind(id, message, files).await?;
@@ -49,14 +56,14 @@ pub(crate) async fn rewind(core: &Core, args: RewindArgs) -> Result<()> {
     }
     if let Some(commits) = done.commits_since.filter(|commits| *commits > 0) {
         say(&format!(
-            "{commits} commit(s) made since stay on the branch: only the files went back"
+            "{commits} commit(s) made since stay {branches}: only the files went back"
         ));
     }
     Ok(())
 }
 
-/// Prints what a rewind would do now.
-fn print_check(check: &RewindCheck) {
+/// Prints what a rewind would do now, the commits made since staying `branches`.
+fn print_check(check: &RewindCheck, branches: &str) {
     if let Some(reason) = &check.refused {
         say(&format!("refused: {reason}"));
         return;
@@ -79,7 +86,7 @@ fn print_check(check: &RewindCheck) {
     }
     if let Some(commits) = check.commits_since.filter(|commits| *commits > 0) {
         say(&format!(
-            "{commits} commit(s) made since would stay on the branch"
+            "{commits} commit(s) made since would stay {branches}"
         ));
     }
 }

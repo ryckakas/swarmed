@@ -576,7 +576,8 @@ impl Core {
     }
 
     /// A file turn `message` of session `id` changed, as it was where the turn began or as it
-    /// is where it ended, read from the task's checkpoints and never the repository.
+    /// is where it ended, read from the task's checkpoints and never the repository. For a
+    /// group's task's session, `path` is after its member's folder, as its changes list it.
     ///
     /// A turn with no end is read up to the worktree as it is now. What comes back is as
     /// [`Core::task_change_version`] gives it.
@@ -588,11 +589,8 @@ impl Core {
         side: VersionSide,
     ) -> Result<FileVersion> {
         inside_or_refused(path)?;
-        let path = path.to_string();
-        self.turn_tree_read(id, message, side, move |worktree, store, tree| {
-            tree_version(worktree, store, tree, &path)
-        })
-        .await
+        self.turn_tree_read((id, message), path, side, tree_version)
+            .await
     }
 
     /// Opens a file turn `message` of session `id` changed in the system's viewer, as it was
@@ -618,11 +616,8 @@ impl Core {
         side: VersionSide,
     ) -> Result<PathBuf> {
         viewed_name(path)?;
-        let path = path.to_string();
-        self.turn_tree_read(id, message, side, move |worktree, store, tree| {
-            tree_copy(worktree, store, tree, &path)
-        })
-        .await
+        self.turn_tree_read((id, message), path, side, tree_copy)
+            .await
     }
 }
 

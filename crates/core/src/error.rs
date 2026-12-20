@@ -216,6 +216,14 @@ pub enum Error {
     /// Only a repository can be in a group (`groups.rs`): not the chats, nor another group.
     #[error("`{0}` is not a repository, and only a repository can be in a group")]
     NotARepository(String),
+    /// What one member of a group's task refused, said with its repository (`groups.rs`).
+    #[error("in `{repository}`: {error}")]
+    InMember {
+        /// The member's repository, by name.
+        repository: String,
+        /// What it refused.
+        error: Box<Error>,
+    },
     /// A group's task cannot take this yet (`groups.rs`): it is said what.
     #[error("a group's task cannot take {0} yet: start it without, or in a repository")]
     NotForGroup(&'static str),

@@ -719,6 +719,28 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE tasks ADD COLUMN group_task INTEGER REFERENCES tasks(id) ON DELETE SET NULL;
 ",
+    // Checkpoints of a group's task's sessions (`checkpoints.rs`): a turn keeps its row in
+    // `checkpoints`, its words, time and side, with an empty tree, and the longest a member
+    // took; each member's tree is a row here, kept in a store of the group's task's own for
+    // that member. A rewind of a group's session keeps one row per member, naming it in
+    // `task_id`; a task's own keep NULL there. `checkpoints` is not rebuilt, since an older
+    // Swarmed writes to it: it reads past this table and the column, lists a group's session's
+    // turns but cannot open them, and refuses to take back or put back its files, which costs
+    // only itself.
+    "
+    CREATE TABLE checkpoint_members (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        message    INTEGER NOT NULL,
+        side       TEXT NOT NULL,
+        task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        tree       TEXT NOT NULL,
+        skipped    TEXT NOT NULL DEFAULT '[]',
+        head       TEXT,
+        UNIQUE (session_id, message, side, task_id)
+    );
+    ALTER TABLE rewinds ADD COLUMN task_id INTEGER REFERENCES tasks(id);
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every

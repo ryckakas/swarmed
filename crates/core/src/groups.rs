@@ -54,7 +54,14 @@
 //! request and checks, each by that repository's own git and `gh` as its own task's are, and
 //! following the branch its worktree is on. A member's pull request links its siblings' in its
 //! description, and its news reaches the group's task's sessions, naming its repository
-//! (`pulls.rs`). Checkpoints, rewinds and `start_task` do not take a group yet.
+//! (`pulls.rs`). `start_task` does not take a group yet.
+//!
+//! A group's task's session takes a checkpoint of every member at once, each in a store of the
+//! group's task's own for that member, and lists a turn's files after each member's folder
+//! (`checkpoints.rs`). A rewind takes every member back or none, naming the repository that
+//! refuses (`rewind.rs`). Who wrote a member's lines counts the group's task's sessions' turns
+//! too (`checkpoints/authors.rs`). What refuses in one member is said with its repository
+//! ([`in_repository`]).
 //!
 //! [`Paths::group_member`]: crate::Paths::group_member
 //! [`REMOVED`]: crate::tasks::REMOVED
@@ -230,6 +237,14 @@ impl Core {
         })
     }
 
+    /// Whether session `id` is a group's task's: its turns, rewinds and put-backs go through
+    /// every member, each file after its member's folder.
+    pub fn session_in_group(&self, id: i64) -> Result<bool> {
+        let session = self.session(id)?;
+        let task = self.store().task_by_id(session.task_id)?;
+        Ok(task.is_some_and(|task| self.is_group_task(&task)))
+    }
+
     /// Whether `task` is a group's task.
     pub(crate) fn is_group_task(&self, task: &Task) -> bool {
         let project = self.store().project_by_id(task.project_id);
@@ -275,6 +290,18 @@ impl Core {
             return Err(Error::NotARepository(project.name));
         }
         Ok(project.id)
+    }
+}
+
+/// `error`, which one member of a group's task refused, said with its repository: a refusal to
+/// take files back stays one, its reason after the repository's name.
+pub(crate) fn in_repository(repository: &str, error: Error) -> Error {
+    match error {
+        Error::Rewind(reason) => Error::Rewind(format!("in `{repository}`: {reason}")),
+        error => Error::InMember {
+            repository: repository.to_string(),
+            error: Box::new(error),
+        },
     }
 }
 

@@ -1,8 +1,9 @@
 //! Groups of repositories: added, listed and removed, and what each refuses; a group's task
 //! made, set up and worked in, with a task of each member side by side in its folder; a
 //! group's task removed, put away and brought back with its members, kept by their pins, and
-//! shown once by the clean-up and storage; and its members' pull requests linking each other,
-//! with their news reaching the group's task's sessions.
+//! shown once by the clean-up and storage; its members' pull requests linking each other,
+//! with their news reaching the group's task's sessions; and its sessions' checkpoints,
+//! rewinds and line authors across every member.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,13 +12,15 @@ use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
 use swarmed_core::{
-    AccountChoice, Action, Attached, CHATS, CleanupKind, Core, EnvironmentChoice, Error,
-    FirstSession, LinkOutcome, MemberTask, NewTaskOptions, PeerTask, PullChange, RemoveOptions,
-    SESSION_ENV, Session, SessionEvent, SessionOptions, Settings, SetupStatus, SetupStop,
-    SiblingLink, Task, hooks,
+    AccountChoice, Action, Attached, AuthorRun, CHATS, ChangeKind, CleanupKind, Core,
+    EnvironmentChoice, Error, FileChange, FileVersion, FirstSession, LineAuthor, LinkOutcome,
+    MemberTask, NewTaskOptions, PeerTask, PullChange, RemoveOptions, SESSION_ENV, Session,
+    SessionEvent, SessionOptions, Settings, SetupStatus, SetupStop, SiblingLink, Task, TurnRef,
+    VersionSide, hooks,
 };
+use tokio::sync::broadcast::Receiver;
 
-use crate::common::{self, core_with_project, fixture, turn};
+use crate::common::{self, core_with_project, fixture, next, turn};
 
 /// A second repository, `web`, beside the fixture's `demo`, added to `core`.
 async fn with_web(core: &Core, fx: &common::Fixture) -> PathBuf {
@@ -1264,7 +1267,7 @@ async fn a_group_task_is_not_removed_while_a_members_session_runs_in_another_swa
         .expect("sends");
     // Its turn is under way there.
     while !matches!(
-        common::next(&mut theirs).await.event,
+        next(&mut theirs).await.event,
         AgentEvent::UserMessage { .. }
     ) {}
 
@@ -1751,7 +1754,7 @@ fn told_in(events: &[AgentEvent]) -> Option<String> {
 }
 
 /// What the agent of session `id` was told in the next turns, once one tells it news.
-async fn told_next(bus: &mut tokio::sync::broadcast::Receiver<SessionEvent>, id: i64) -> String {
+async fn told_next(bus: &mut Receiver<SessionEvent>, id: i64) -> String {
     for _ in 0..3 {
         if let Some(told) = told_in(&turn(bus, id).await) {
             return told;
@@ -1843,4 +1846,404 @@ async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository()
     );
     assert!(told.contains("fix it in this worktree, and say"), "{told}");
     assert!(!told.contains("repository's"), "{told}");
+}
+
+/// Group `shop`'s task `login`, of `web` and `demo` in that order, with its members and a
+/// session of it, its agent started.
+async fn group_session(core: &Core, fx: &common::Fixture) -> (Task, Vec<MemberTask>, Session) {
+    with_web(core, fx).await;
+    shop(core);
+    let task = group_task(core, "login").await.expect("makes the task");
+    let members = members_of(core, &task);
+    let session = core
+        .session_new("shop", "login", &SessionOptions::default())
+        .expect("creates");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    (task, members, session)
+}
+
+/// Sends `text` to session `id` and waits for its turn to end.
+async fn say(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64, text: &str) {
+    core.session_start(id, Auth::Subscription).expect("starts");
+    core.session_send(id, text).expect("sends");
+    turn(bus, id).await;
+}
+
+/// Sends `slow` to session `id`, whose turn then stays open, once its agent has begun it.
+async fn at_work(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    core.session_send(id, "slow").expect("sends");
+    loop {
+        let published = next(bus).await;
+        let talking = matches!(published.event, AgentEvent::Text { .. });
+        if published.session_id == id && talking {
+            return;
+        }
+    }
+}
+
+/// Stops session `id`'s turn and waits for its end.
+async fn stopped(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    core.session_interrupt(id).expect("stops");
+    turn(bus, id).await;
+}
+
+fn read(dir: &Path, path: &str) -> Option<String> {
+    std::fs::read_to_string(dir.join(path)).ok()
+}
+
+fn paths_of(files: &[FileChange]) -> Vec<(&str, ChangeKind)> {
+    files
+        .iter()
+        .map(|file| (file.path.as_str(), file.kind))
+        .collect()
+}
+
+fn refused_for<T: std::fmt::Debug>(result: swarmed_core::Result<T>, words: &str) {
+    match result {
+        Err(Error::Rewind(reason)) => assert!(reason.contains(words), "{reason}"),
+        other => panic!("not refused for {words}: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_group_sessions_turn_keeps_a_tree_of_each_member_and_lists_its_files_by_folder() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (task, members, session) = group_session(&core, &fx).await;
+    let (web, demo) = (&members[0].task, &members[1].task);
+    let id = session.id;
+
+    say(&core, &mut bus, id, "write: web/notes.txt = first").await;
+    say(&core, &mut bus, id, "write: demo/notes.txt = second").await;
+
+    // Each member's trees in a store of the group's task's own, none in the member's.
+    for member in [web, demo] {
+        let store = fx.paths.group_checkpoints(task.id, member.id);
+        assert!(store.join("objects").is_dir(), "{}", store.display());
+        assert!(!fx.paths.checkpoints(member.id).exists());
+    }
+    let turns = core.session_turns(id).expect("lists");
+    let listed: Vec<(usize, bool)> = turns.iter().map(|t| (t.message, t.ended)).collect();
+    assert_eq!(listed, [(0, true), (1, true)]);
+    let first = core.session_turn_changes(id, 0).await.expect("reads");
+    assert_eq!(
+        paths_of(&first.files),
+        [("web/notes.txt", ChangeKind::Added)]
+    );
+    let second = core.session_turn_changes(id, 1).await.expect("reads");
+    assert_eq!(
+        paths_of(&second.files),
+        [("demo/notes.txt", ChangeKind::Added)]
+    );
+
+    // A turn that changes both, under way and then ended, by folder in one sorted list.
+    at_work(&core, &mut bus, id).await;
+    std::fs::write(web.worktree_path.join("a.txt"), "a\n").expect("writes");
+    std::fs::write(demo.worktree_path.join("b.txt"), "b\n").expect("writes");
+    let so_far = core.session_turn_changes(id, 2).await.expect("reads");
+    assert!(!so_far.ended);
+    let both = [
+        ("demo/b.txt", ChangeKind::Added),
+        ("web/a.txt", ChangeKind::Added),
+    ];
+    assert_eq!(paths_of(&so_far.files), both);
+    stopped(&core, &mut bus, id).await;
+    let ended = core.session_turn_changes(id, 2).await.expect("reads");
+    assert!(ended.ended && ended.skipped.is_empty());
+    assert_eq!(paths_of(&ended.files), both);
+}
+
+#[tokio::test]
+async fn a_group_turns_diff_and_versions_are_read_from_the_member_its_path_names() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, _, session) = group_session(&core, &fx).await;
+    let id = session.id;
+    say(&core, &mut bus, id, "write: web/notes.txt = first").await;
+    say(&core, &mut bus, id, "write: web/notes.txt = second").await;
+    say(&core, &mut bus, id, "write: demo/notes.txt = other").await;
+
+    let diff = core.session_turn_diff(id, 1, "web/notes.txt").await;
+    let diff = diff.expect("reads").text;
+    assert!(diff.contains("-first\n+second\n"), "{diff}");
+    assert!(diff.contains("+++ b/web/notes.txt"), "{diff}");
+    let text = |text: &str| FileVersion::Text {
+        text: text.to_string(),
+        truncated: false,
+        bytes: text.len() as u64,
+        opens: false,
+    };
+    let version = |message, path, side| core.session_turn_version(id, message, path, side);
+    let old = version(1, "web/notes.txt", VersionSide::Old).await;
+    assert_eq!(old.expect("reads"), text("first\n"));
+    let new = version(1, "web/notes.txt", VersionSide::New).await;
+    assert_eq!(new.expect("reads"), text("second\n"));
+    let before = version(2, "demo/notes.txt", VersionSide::Old).await;
+    assert_eq!(before.expect("reads"), FileVersion::Absent);
+    let after = version(2, "demo/notes.txt", VersionSide::New).await;
+    assert_eq!(after.expect("reads"), text("other\n"));
+
+    // A path under no member's folder is outside, however it is read.
+    for path in ["notes.txt", "api/notes.txt", "web", "../web/notes.txt"] {
+        let diff = core.session_turn_diff(id, 1, path).await;
+        assert!(
+            matches!(diff, Err(Error::PathOutsideWorktree(_))),
+            "{path}: {diff:?}"
+        );
+        let version = version(1, path, VersionSide::Old).await;
+        assert!(
+            matches!(version, Err(Error::PathOutsideWorktree(_))),
+            "{path}: {version:?}"
+        );
+    }
+    // Only an image or a PDF is opened, in a member as anywhere.
+    let opened = core.session_turn_open(id, 1, "web/notes.txt", VersionSide::New);
+    assert!(opened.await.is_err());
+}
+
+#[tokio::test]
+async fn a_member_whose_checkpoint_cannot_be_taken_keeps_none_of_the_turn() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (task, members, session) = group_session(&core, &fx).await;
+    let id = session.id;
+    // Where `demo`'s store would be, a file: no checkpoint of it can be taken.
+    let blocked = fx.paths.group_checkpoints(task.id, members[1].task.id);
+    std::fs::create_dir_all(fx.paths.checkpoints(task.id)).expect("test setup");
+    std::fs::write(&blocked, "in the way").expect("test setup");
+
+    say(&core, &mut bus, id, "write: web/notes.txt = first").await;
+    assert_eq!(core.session_turns(id).expect("lists"), vec![]);
+    assert!(matches!(
+        core.session_turn_changes(id, 0).await,
+        Err(Error::TurnNotKept { message: 0, .. })
+    ));
+
+    std::fs::remove_file(&blocked).expect("test setup");
+    say(&core, &mut bus, id, "write: web/notes.txt = second").await;
+    let turns = core.session_turns(id).expect("lists");
+    assert_eq!(turns.iter().map(|t| t.message).collect::<Vec<_>>(), [1]);
+    let changes = core.session_turn_changes(id, 1).await.expect("reads");
+    assert_eq!(
+        paths_of(&changes.files),
+        [("web/notes.txt", ChangeKind::Modified)]
+    );
+}
+
+#[tokio::test]
+async fn rewinding_a_group_session_takes_every_member_back_and_puts_them_back() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, members, session) = group_session(&core, &fx).await;
+    let (web, demo) = (
+        &members[0].task.worktree_path,
+        &members[1].task.worktree_path,
+    );
+    let id = session.id;
+    say(&core, &mut bus, id, "write: web/notes.txt = first").await;
+    say(&core, &mut bus, id, "write: demo/notes.txt = first").await;
+    common::git(web, &["add", "notes.txt"]);
+    common::git(web, &["commit", "--quiet", "-m", "notes"]);
+    say(&core, &mut bus, id, "write: web/notes.txt = second").await;
+    say(&core, &mut bus, id, "write: demo/other.txt = new").await;
+    assert!(core.session_in_group(id).expect("reads"));
+
+    let check = core.session_rewind_check(id, 1).await.expect("checks");
+    assert_eq!((check.refused, check.files_refused), (None, None));
+    assert_eq!(
+        paths_of(&check.files),
+        [
+            ("demo/notes.txt", ChangeKind::Deleted),
+            ("demo/other.txt", ChangeKind::Deleted),
+            ("web/notes.txt", ChangeKind::Modified),
+        ]
+    );
+    // One commit since, in `web`; none in `demo`.
+    assert_eq!(check.commits_since, Some(1));
+
+    let done = core.session_rewind(id, 1, true).await.expect("rewinds");
+    assert!(done.files);
+    assert_eq!(done.commits_since, Some(1));
+    assert_eq!(read(web, "notes.txt").as_deref(), Some("first\n"));
+    assert_eq!(read(demo, "notes.txt"), None);
+    assert_eq!(read(demo, "other.txt"), None);
+
+    core.session_files_put_back(id).await.expect("puts back");
+    assert_eq!(read(web, "notes.txt").as_deref(), Some("second\n"));
+    assert_eq!(read(demo, "notes.txt").as_deref(), Some("first\n"));
+    assert_eq!(read(demo, "other.txt").as_deref(), Some("new\n"));
+    let events = core.session_events(id).expect("reads");
+    assert!(matches!(
+        events.last(),
+        Some(AgentEvent::FilesPutBack { to: 1 })
+    ));
+    refused_for(core.session_files_put_back(id).await, "no files");
+}
+
+#[tokio::test]
+async fn a_group_rewind_refused_in_one_member_takes_none_back() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, members, session) = group_session(&core, &fx).await;
+    let (web, demo) = (
+        &members[0].task.worktree_path,
+        &members[1].task.worktree_path,
+    );
+    let id = session.id;
+    say(&core, &mut bus, id, "write: web/notes.txt = first").await;
+    say(&core, &mut bus, id, "write: web/notes.txt = second").await;
+    say(&core, &mut bus, id, "write: demo/notes.txt = later").await;
+    let untouched = || {
+        assert_eq!(read(web, "notes.txt").as_deref(), Some("second\n"));
+        assert_eq!(read(demo, "notes.txt").as_deref(), Some("later\n"));
+    };
+
+    // A rebase under way in `demo`, the second member: `web` is not written either.
+    let state = PathBuf::from(git_says(
+        demo,
+        &["rev-parse", "--path-format=absolute", "--git-dir"],
+    ))
+    .join("rebase-merge");
+    std::fs::create_dir_all(&state).expect("test setup");
+    let check = core.session_rewind_check(id, 1).await.expect("checks");
+    let refused = check.files_refused.expect("refused");
+    assert!(
+        refused.starts_with("in `demo`: a rebase is under way"),
+        "{refused}"
+    );
+    let rebase = core.session_rewind(id, 1, true).await;
+    refused_for(rebase, "in `demo`: a rebase is under way");
+    untouched();
+    std::fs::remove_dir_all(&state).expect("test setup");
+
+    // `demo`'s own session at work.
+    let own = core
+        .session_new("demo", "login", &SessionOptions::default())
+        .expect("creates");
+    core.session_start(own.id, Auth::Subscription)
+        .expect("starts");
+    at_work(&core, &mut bus, own.id).await;
+    let check = core.session_rewind_check(id, 1).await.expect("checks");
+    let refused = check.files_refused.expect("refused");
+    assert!(refused.starts_with("in `demo`: "), "{refused}");
+    assert!(refused.contains("is at work in this worktree"), "{refused}");
+    refused_for(core.session_rewind(id, 1, true).await, "in `demo`: ");
+    untouched();
+    stopped(&core, &mut bus, own.id).await;
+
+    core.session_rewind(id, 1, true).await.expect("rewinds");
+    assert_eq!(read(web, "notes.txt").as_deref(), Some("first\n"));
+    assert_eq!(read(demo, "notes.txt"), None);
+}
+
+#[tokio::test]
+async fn a_members_own_rewind_is_refused_while_a_group_tasks_session_works() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, members, group) = group_session(&core, &fx).await;
+    let web = &members[0].task.worktree_path;
+    let own = core
+        .session_new("web", "login", &SessionOptions::default())
+        .expect("creates");
+    say(&core, &mut bus, own.id, "write: notes.txt = mine").await;
+    say(&core, &mut bus, own.id, "write: notes.txt = mine again").await;
+
+    // The group's task's session writes into this worktree too.
+    at_work(&core, &mut bus, group.id).await;
+    let check = core.session_rewind_check(own.id, 1).await.expect("checks");
+    let refused = check.files_refused.expect("refused");
+    assert!(refused.contains("is at work in this worktree"), "{refused}");
+    refused_for(core.session_rewind(own.id, 1, true).await, "at work");
+    assert_eq!(read(web, "notes.txt").as_deref(), Some("mine again\n"));
+    // Once the group's task's session is idle again, the files go back.
+    stopped(&core, &mut bus, group.id).await;
+
+    core.session_rewind(own.id, 1, true).await.expect("rewinds");
+    assert_eq!(read(web, "notes.txt").as_deref(), Some("mine\n"));
+    assert!(!core.session_in_group(own.id).expect("reads"));
+}
+
+#[tokio::test]
+async fn a_members_line_authors_name_the_group_sessions_turns() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (_, _, group) = group_session(&core, &fx).await;
+    let own = core
+        .session_new("web", "login", &SessionOptions::default())
+        .expect("creates");
+    say(&core, &mut bus, group.id, "write: web/notes.txt = g1").await;
+    say(&core, &mut bus, own.id, "write: notes.txt = g1\nm1").await;
+    say(
+        &core,
+        &mut bus,
+        group.id,
+        "write: web/notes.txt = g1\nm1\ng2",
+    )
+    .await;
+
+    let authors = core
+        .task_line_authors("web", "login", "notes.txt")
+        .await
+        .expect("reads");
+    let by = |session: i64, message: usize| LineAuthor::Turns {
+        turns: vec![TurnRef { session, message }],
+    };
+    let run = |line: u32, by: LineAuthor| AuthorRun {
+        from: line,
+        to: line,
+        by,
+    };
+    assert_eq!(
+        authors.runs,
+        [
+            run(1, by(group.id, 0)),
+            run(2, by(own.id, 0)),
+            run(3, by(group.id, 1)),
+        ]
+    );
+    // The group's task's session by its id, placed among the member's sessions, oldest first.
+    let named: Vec<(i64, usize, usize)> = authors
+        .turns
+        .iter()
+        .map(|turn| (turn.session, turn.place, turn.message))
+        .collect();
+    assert_eq!(named, [(group.id, 0, 0), (own.id, 1, 0), (group.id, 0, 1)]);
+    assert_eq!(authors.turns[0].words, "write: web/notes.txt = g1");
+    // Each session's turns name the other's at work beside them when they overlap: here none.
+    let turns = core.session_turns(own.id).expect("lists");
+    assert!(turns.iter().all(|turn| turn.beside.is_empty()));
+}
+
+#[tokio::test]
+async fn removing_a_group_task_deletes_its_checkpoints() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let mut bus = core.subscribe();
+    let (task, members, session) = group_session(&core, &fx).await;
+    say(&core, &mut bus, session.id, "write: web/notes.txt = first").await;
+    let own = core
+        .session_new("demo", "login", &SessionOptions::default())
+        .expect("creates");
+    say(&core, &mut bus, own.id, "write: notes.txt = mine").await;
+    let demo = &members[1].task;
+    assert!(fx.paths.group_checkpoints(task.id, demo.id).exists());
+    assert!(fx.paths.checkpoints(demo.id).exists());
+
+    core.task_remove("shop", "login", FORCED, &hooks::discard)
+        .await
+        .expect("removes");
+    assert!(!fx.paths.checkpoints(task.id).exists());
+    for member in &members {
+        assert!(!fx.paths.checkpoints(member.task.id).exists());
+    }
+    let stale = core.cleanup_items(CleanupKind::Checkpoints).await;
+    assert_eq!(stale.expect("lists"), []);
 }
