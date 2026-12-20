@@ -10565,6 +10565,50 @@ button.context-meter:hover {
     visibility: hidden;
 }
 
+/*
+ * The note under New task's box about a link beside it (`LinkNotice`), laid out as voice input's
+ * is: its words, then its buttons. A link's text that waits is held to a few lines that scroll,
+ * so the note keeps one size while shown however long the text is.
+ */
+.link-notice {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding: 0 var(--space-3);
+    color: var(--muted);
+    font-size: var(--text-sm);
+}
+
+.link-notice-words {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.link-notice-words p {
+    margin: 0;
+}
+
+.link-notice-text {
+    max-height: calc(4lh + 2 * var(--space-1));
+    overflow-y: auto;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.link-notice-buttons {
+    display: flex;
+    flex: none;
+    gap: var(--space-1);
+}
+
 /* What a run of voice input could not do, and how to allow it, under the box it was for. */
 .voice-notice {
     display: flex;

@@ -14,6 +14,7 @@ import type {
     Guide,
     Issue,
     IssueSource,
+    LinkOpened,
     NoteTarget,
     Project,
     Pull,
@@ -75,6 +76,16 @@ import {
 import { foldsShowing, type HighlightTarget } from "./highlights";
 import { type IssueLink, type IssuesTarget, issueLink, withIssuePrompt } from "./issues";
 import { forgetImages } from "./keptImages";
+import {
+    type LinkAsk,
+    type LinkedDraft,
+    type LinkTake,
+    linkArrived,
+    linkHome,
+    linkStep,
+    linkTaken,
+    type NewLink,
+} from "./links";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
 import type { OutsideScope } from "./outside";
 import {
@@ -332,6 +343,20 @@ interface State {
         issue: Pick<Issue, "number" | "key" | "title" | "url">,
         source: IssueSource,
     ): void;
+    /**
+     * The `swarmed://` links held beside the new-task box, by the box's name as
+     * `newTaskDrafts` keeps it: placed in an empty box, or waiting beside what was typed
+     * (`links.ts`). In memory only, and gone once that box's task is sent.
+     */
+    newTaskLinked: Record<string, LinkedDraft>;
+    /** The box the last link filled and which link that was, for New task to follow. */
+    linkLanded: { home: string; at: number } | null;
+    /** Replaces what was typed in box `home` with the link beside it, adds it below, or dismisses it. */
+    takeLink(home: string, how: LinkTake): void;
+    /** A link to a place asked about before anything changes (`LinkDialog`); `null` for none. */
+    linkAsk: LinkAsk | null;
+    /** Asks about a link to a place, or withdraws the question with `null`. */
+    askAboutLink(ask: LinkAsk | null): void;
     /**
      * The repository whose pull requests the centre shows, in place of a session: while set,
      * no session is selected. In memory only.
@@ -1623,6 +1648,7 @@ function readAgain(state: State, projects: Project[]): Partial<State> {
         load: "ready",
         pulls: pullsOf(projects),
         newTaskDrafts: listedOnly(state.newTaskDrafts, projects),
+        newTaskLinked: listedOnly(state.newTaskLinked, projects),
         newTaskIssues: listedOnly(state.newTaskIssues, projects),
         actionsOf: listedOnly(state.actionsOf, projects),
         newTaskPulls: listedOnly(state.newTaskPulls, projects),
@@ -1820,6 +1846,41 @@ async function writeGuideOf(api: Api, project: string, number: number) {
     } catch (error) {
         done({ problem: { reading: false, said: problemOf(error) } });
     }
+}
+
+/**
+ * What a `new` link changes: New task opens on its box, which takes the link's text if it held
+ * nothing, and otherwise keeps what was typed with the link waiting beside it (`linkArrived`).
+ * Nothing is sent, and nothing is made.
+ */
+function linkFilled(state: State, link: NewLink, ignored: string[]): Partial<State> {
+    const home = linkHome(link);
+    const at = (state.linkLanded?.at ?? 0) + 1;
+    const typed = (state.newTaskDrafts[home] ?? NO_DRAFT).text;
+    const { agent, model } = link;
+    const { text, linked } = linkArrived(typed, { text: link.text, agent, model, ignored, at });
+    return {
+        newTaskDrafts: withDraft(state.newTaskDrafts, home, { text }),
+        newTaskLinked: withEntry(state.newTaskLinked, home, linked),
+        linkLanded: { home, at },
+        ...NOTHING_ON_SCREEN,
+        reviewing: null,
+        draftProject: home,
+    };
+}
+
+/** What taking the link beside box `home` changes (`linkTaken`); nothing with none there. */
+function linkTakenIn(state: State, home: string, how: LinkTake): Partial<State> {
+    const linked = state.newTaskLinked[home];
+    if (linked === undefined) {
+        return {};
+    }
+    const typed = (state.newTaskDrafts[home] ?? NO_DRAFT).text;
+    const taken = linkTaken(typed, linked, how);
+    return {
+        newTaskDrafts: withDraft(state.newTaskDrafts, home, { text: taken.text }),
+        newTaskLinked: withEntry(state.newTaskLinked, home, taken.linked),
+    };
 }
 
 /** What putting a message into a new chat's box changes: the new-task view, for a chat. */
@@ -2599,6 +2660,11 @@ export const useStore = create<State>((set, get) => ({
                 draftProject: project,
             };
         }),
+    newTaskLinked: {},
+    linkLanded: null,
+    takeLink: (home, how) => set((state) => linkTakenIn(state, home, how)),
+    linkAsk: null,
+    askAboutLink: (ask) => set({ linkAsk: ask }),
     issuesOf: null,
     showIssues: (target) => set({ issuesOf: target }),
     memoriesOf: null,
@@ -3580,6 +3646,50 @@ function openNoticed(api: Api, sessionId: number) {
 }
 
 /**
+ * Opens what the `swarmed://` links handed to the app name, the oldest first, in the main
+ * window alone: the tree is read again first, as a link may name what this window has not
+ * heard of yet. A link only opens and fills: one refused is said, a place asked about waits in
+ * a dialog, and a draft waits in New task's box for the user to read and send (`links.ts`).
+ */
+export async function drainLinks(api: Api) {
+    await reporting(async () => {
+        const waiting = await api.linksWaiting();
+        if (waiting.length === 0) {
+            return;
+        }
+        await useStore.getState().refresh(api);
+        for (const opened of waiting) {
+            linkOpened(api, opened);
+        }
+    });
+}
+
+/** Opens what one link names, or says why it opens nothing. */
+function linkOpened(api: Api, opened: LinkOpened) {
+    const { target, refused } = opened;
+    const { report, projects, open, startNew } = useStore.getState();
+    if (refused !== null) {
+        report(`Could not open the link: ${refused}`);
+        return;
+    }
+    if (target === null) {
+        return;
+    }
+    if (target.kind === "new_task") {
+        useStore.setState((state) => linkFilled(state, target, opened.ignored));
+        return;
+    }
+    const step = linkStep(target, projects, Date.now());
+    if (step.kind === "ask") {
+        useStore.setState({ linkAsk: step.ask });
+    } else if (step.step.kind === "open") {
+        open(api, step.step.sessionId).catch(report);
+    } else {
+        startNew(step.step.project);
+    }
+}
+
+/**
  * After dropped events nothing on screen can be trusted: the transcripts are forgotten, and
  * what shows is read again, the history of every pane among it.
  */
@@ -3622,7 +3732,8 @@ function readIfSeen(api: Api) {
 
 /**
  * Loads the tree and keeps it in step with the sessions, in the main window: it also hears the
- * menu bar and the sessions' own windows going. Returns what stops that again.
+ * menu bar, the links handed to the app and the sessions' own windows going. Returns what stops
+ * that again.
  */
 export function connect(api: Api): () => void {
     const stop = connected(api);
@@ -3636,7 +3747,10 @@ export function connect(api: Api): () => void {
     const subscriptions = [
         api.onMenu(menuChosen),
         api.onSessionWindowClosed((closed) => void windowWent(api, closed)),
+        api.onLinkWaiting(() => void drainLinks(api)),
     ];
+    // A link that started the app, or came while the window loaded, waits for it.
+    void drainLinks(api);
     const unwatch = useStore.subscribe((state, before) => {
         if (state.projects !== before.projects && state.load === "ready") {
             windowsOfGone(api, state);

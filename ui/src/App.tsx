@@ -12,6 +12,7 @@ import { CompareDialog } from "./components/CompareDialog";
 import { EnvironmentsDialog } from "./components/EnvironmentsDialog";
 import { InboxDialog } from "./components/InboxDialog";
 import { IssuesDialog } from "./components/IssuesDialog";
+import { LinkDialog } from "./components/LinkDialog";
 import { MemoriesDialog } from "./components/MemoriesDialog";
 import { NoteDialog } from "./components/NoteDialog";
 import { OutsideSessionsDialog } from "./components/OutsideSessionsDialog";
@@ -90,6 +91,7 @@ export function App() {
                 }
             />
             <CloseSessionDialog />
+            <LinkDialog />
             <RewindDialog />
             <InboxDialog />
             <CompareDialog />

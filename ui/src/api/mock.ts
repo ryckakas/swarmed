@@ -62,6 +62,7 @@ import {
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
 import { MOCK_ATTACHMENTS, mockImagesApi, pasteSamplePicture } from "./mockImages";
 import { issuesApi } from "./mockIssues";
+import { LINK_WORDS, MockLinks, type SampleLink } from "./mockLinks";
 import { memoriesApi } from "./mockMemories";
 import { mentionsApi, messageFor } from "./mockMentions";
 import { mergeApi } from "./mockMerging";
@@ -215,7 +216,16 @@ import type {
 // terminal (`mockHelpers.ts`), `beside` starts a session with `beside` set, which the window
 // shows in a pane after the caller's without taking the focus (`mockBeside.ts`), `crash` has
 // the agent exit with an error, which Go on carries
-// on from, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
+// on from, `link new`, `link typed`, `link closed`, `link put away`, `link no session` and
+// `link refused` each hand the app a `swarmed://` link a moment after the turn ends, as if it
+// were clicked outside Swarmed (`mockLinks.ts`): `link new` fills storefront's New task with a
+// draft that names a session, which makes no mention, choosing OpenCode and one of its models
+// and leaving out `mode`; `link typed` is another draft for that box, with a model Claude Code
+// does not offer, so onto what the box holds (type there first, or send `link new` before it)
+// it waits beside it, to replace, add below or dismiss; `link closed` asks to reopen the
+// sample's closed session in `dark-mode`, `link put away` asks before opening `dark-mode`, put
+// away, and `link no session` before making a session in `shop-142`; `link refused` names a
+// repository the sample lacks, which is said, `switch <branch>` moves the worktree to a new branch, `elsewhere: <title>` renames
 // the session as another Swarmed would, saying only `tree_changed`, `restyle` writes the
 // user's stylesheet on disk as an agent could (`restyle out` leaves it out as ⌥ at the start
 // would; `mockStylesheet.ts`), `screenshot` checks a page in a browser, whose last call
@@ -3344,6 +3354,8 @@ class MockAgent {
     readonly accounts = new MockAccounts(() => this.projects);
     /** Claude Code's models, per account (`mockAgents.ts`). */
     readonly claudeModels = new MockClaudeModels();
+    /** The `swarmed://` links handed to the app and not taken yet (`mockLinks.ts`). */
+    readonly links = new MockLinks();
     /** The background actions' runs (`mockActionRuns.ts`). */
     readonly actionRuns = new MockActionRuns({
         shown: (id, event) => this.showBackground(id, event),
@@ -4211,7 +4223,27 @@ class MockAgent {
             stream: () => this.played(id, mockLongReply(`long-${this.nextId++}`, done)),
             fill: () => this.played(id, mockFill(this.configure(id, {}).compact_window)),
             wake: () => this.played(id, mockWake(`wake-${this.nextId++}`, done)),
+            ...Object.fromEntries(
+                Object.entries(LINK_WORDS).map(([word, link]) => [
+                    word,
+                    () => this.handLink(id, link, done),
+                ]),
+            ),
         };
+    }
+
+    /**
+     * Hands the app a `swarmed://` link a moment after the turn ends, as if it were clicked
+     * outside Swarmed (`mockLinks.ts`): the agent only says which.
+     */
+    private handLink(id: number, link: SampleLink, done: AgentEvent) {
+        this.later(
+            id,
+            { type: "text", text: `Clicking \`${link.url}\` outside Swarmed.` },
+            "working",
+        );
+        this.later(id, done, "idle");
+        setTimeout(() => this.links.hand(link), PACE * 3);
     }
 
     /**
@@ -6458,6 +6490,7 @@ export function createMockApi(): Api {
             return () => agent.listeners.delete(listener);
         },
         onNoticeOpened: async () => () => undefined,
+        ...agent.links.api(),
         onEventsLagged: async () => () => undefined,
         // A browser has no menu bar.
         onMenu: async () => () => undefined,

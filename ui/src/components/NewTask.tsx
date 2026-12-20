@@ -44,6 +44,7 @@ import {
 import { githubOf } from "../githubMentions";
 import { writtenHotkey } from "../hotkeys";
 import { type IssueLink, linkedIssue, linkRef, refSaid, trackerWords } from "../issues";
+import { linkedMind, type NotChosen } from "../links";
 import { mentionedIn, mentionsAsWords } from "../mentions";
 import { chosenModel, effortTaken, mindOn, modelChoices, modelsFor } from "../models";
 import { type PlaceKind, placeKind, withChosenPrompt } from "../newTask";
@@ -70,6 +71,7 @@ import { GameLauncher } from "./GameLauncher";
 import { ClockIcon, GroupIcon } from "./IconButton";
 import { Incubating } from "./Incubating";
 import { IssuePaths } from "./IssueLabels";
+import { LinkNotice } from "./LinkNotice";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import { FromTerminal, NewTaskKeys, PickUp, PromptChips, RepositoryIssues } from "./NewTaskParts";
@@ -104,11 +106,15 @@ export function NewTask({ projects }: { projects: Project[] }) {
     // The view stays when it is opened again, for another repository or for none: what was
     // picked for the last one must not stand in the way of this one, nor its branch be sent.
     const [openedFor, setOpenedFor] = useState(draftProject);
-    if (openedFor !== draftProject) {
-        setOpenedFor(draftProject);
+    const unpick = () => {
         setChosen(null);
         setBranch(NEW_BRANCH);
+    };
+    if (openedFor !== draftProject) {
+        setOpenedFor(draftProject);
+        unpick();
     }
+    useLinkFollowed(chosen, unpick);
     // The menu starts on the default from the settings and keeps what the user picks.
     const defaultSupervision = useStore((state) => state.settings?.default_supervision);
     const [pickedSupervision, setSupervision] = useState<Supervision | null>(null);
@@ -170,6 +176,10 @@ export function NewTask({ projects }: { projects: Project[] }) {
     } = mindOf({ agents, agentId, model }, accounts, home, account);
     // How each other agent's task is set up: as the first, on the account it runs on.
     const how = { supervision, effort, role, agents, account: runsOn };
+    const notChosen = useLinkedMind(
+        { home, agents, agentId, account: runsOn },
+        { agent: setAgentId, model: setModel },
+    );
 
     // A removed task's name too, since its branch may still be there. The core has the last
     // word: it steps past branches here and on a remote, and the task it makes says its name.
@@ -234,6 +244,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
             // It is a task now, with the prompt waiting in its session; one that could not be
             // made leaves the prompt here to try again.
             editNewTaskDraft(start.project, NO_DRAFT);
+            useStore.getState().takeLink(start.project, "dismiss");
             linkIssue(start.project, null);
             linkPull(start.project, null);
             noteCreating(home, null);
@@ -353,6 +364,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         </span>
                     </ComposerBox>
                     <VoiceNotice target={{ newTask: home }} />
+                    <LinkNotice home={home} typed={prompt} notChosen={notChosen} />
                     <AgentNotice agentId={agentId} />
                     <ForkNote pull={pull} />
                     <p className="new-task-note" aria-live="polite">
@@ -456,6 +468,62 @@ function usePromptChoice(prompt: string) {
         }
     }, [waiting]);
     return { box, templates, choose };
+}
+
+/**
+ * Follows the links that open New task (`linkLanded`): one that filled another box than the one
+ * picked takes the pick away (`unpick`), so that the box it filled is the one shown. A pick of
+ * that same box stays, with its branch.
+ */
+function useLinkFollowed(chosen: string | null, unpick: () => void) {
+    const landed = useStore((state) => state.linkLanded);
+    const [seen, setSeen] = useState(landed?.at ?? 0);
+    if (landed !== null && landed.at !== seen) {
+        setSeen(landed.at);
+        if (chosen !== null && chosen !== landed.home) {
+            unpick();
+        }
+    }
+}
+
+/** What New task has chosen when a link placed in its box asks for an agent and a model. */
+interface MindNow {
+    home: string;
+    /** Every agent, as read: none while they are first read. */
+    agents: AgentInfo[];
+    agentId: string;
+    /** The account the task runs on (`accountRunOn`); `null` for the main one. */
+    account: string | null;
+}
+
+/** How New task chooses an agent and a model. */
+interface MindPick {
+    agent(id: string): void;
+    model(value: string): void;
+}
+
+/**
+ * Chooses the agent and model a link placed in box `home` asks for (`linkedMind`), through
+ * `pick`, once the agents are read, and once for each link while New task is shown: a pick
+ * made after it stays. A new agent starts on its default model unless the link names one. A
+ * link that waits beside what was typed chooses nothing until it is taken. Returns what the
+ * link placed there asked for that is not chosen, for its note.
+ */
+function useLinkedMind(now: MindNow, pick: MindPick): NotChosen[] {
+    const linked = useStore((state) => state.newTaskLinked[now.home] ?? null);
+    const [chosenFor, setChosenFor] = useState<Record<number, NotChosen[]>>({});
+    if (linked?.placed && now.agents.length > 0 && chosenFor[linked.at] === undefined) {
+        const mind = linkedMind(linked, now.agents, now.agentId, now.account);
+        setChosenFor({ ...chosenFor, [linked.at]: mind.notChosen });
+        if (mind.agent !== null) {
+            pick.agent(mind.agent);
+            pick.model("");
+        }
+        if (mind.model !== null) {
+            pick.model(mind.model);
+        }
+    }
+    return linked?.placed ? (chosenFor[linked.at] ?? []) : [];
 }
 
 /** The icon each kind of place is drawn with, as the sidebar draws it. */

@@ -47,6 +47,7 @@ import type {
     IssueSource,
     JiraSite,
     LineAuthors,
+    LinkOpened,
     McpServerView,
     Memories,
     MergeReport,
@@ -533,6 +534,9 @@ export const tauriApi: Api = {
     onSessionEvent: (listener) =>
         listen<SessionEvent>("session-event", (event) => listener(event.payload)),
     onNoticeOpened: (listener) => listenHere<number>("notice-opened", listener),
+    linksWaiting: () => invoke<LinkOpened[]>("links_waiting"),
+    // Sent to the main window alone, which opens what a link names.
+    onLinkWaiting: (listener) => listenHere<null>("link-waiting", () => listener()),
     dictationAvailable: () => invoke<boolean>("dictation_available"),
     dictationLanguages: () => invoke<string[]>("dictation_languages"),
     dictationStart: () => invoke("dictation_start"),
@@ -556,8 +560,8 @@ export const tauriApi: Api = {
 
 /**
  * Listens for an event the app sends to this window alone (`emit_to`): a notice clicked for a
- * session it shows, the menu, a session window's coming and going, what voice input started here
- * heard. The global `listen` would hear what is sent to every other window too, as it listens to
+ * session it shows, the menu, a link waiting, a session window's coming and going, what voice
+ * input started here heard. The global `listen` would hear what is sent to every other window too, as it listens to
  * any target.
  */
 function listenHere<T>(event: string, listener: (payload: T) => void) {
