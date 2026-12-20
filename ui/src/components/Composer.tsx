@@ -230,6 +230,8 @@ export function Composer({ session }: { session: Session }) {
                         onFiles={(value) => editDraft(id, { files: value })}
                         images={images}
                         onImages={(value) => editDraft(id, { images: value })}
+                        drawing={draft.drawing}
+                        onDrawing={(value) => editDraft(id, { drawing: value })}
                         sessionId={id}
                         onSend={() => send()}
                         onSendNow={() => send(true)}

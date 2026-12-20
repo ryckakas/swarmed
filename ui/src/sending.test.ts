@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SessionStatus } from "./api/types";
+import { opened } from "./drawing";
 import {
     type Draft,
     delivered,
     filesWith,
+    isEmpty,
     NO_DRAFT,
     NOTHING_ATTACHED,
     putBack,
@@ -179,5 +181,13 @@ describe("filesWith", () => {
         expect(withDraft(none, 1, pasted)).toEqual({ 1: pasted });
         expect(putBack(NO_DRAFT, pasted)).toBe(pasted);
         expect(putBack(pasted, { ...NO_DRAFT, text: "older" })).toBe(pasted);
+    });
+
+    it("keeps a draft with only an open drawing, and forgets it once the drawing is closed", () => {
+        const drawing = opened({ pasted: 1 }, { format: "png", data: image.data });
+        const drafts = withDraft<number>({}, 1, { drawing });
+        expect(drafts[1]?.drawing).toBe(drawing);
+        expect(isEmpty({ ...NO_DRAFT, drawing })).toBe(false);
+        expect(withDraft(drafts, 1, { drawing: undefined })).toEqual({});
     });
 });

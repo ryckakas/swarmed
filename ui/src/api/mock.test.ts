@@ -10,6 +10,7 @@ import { wordsFor } from "../wording";
 import { createMockApi, suggestedTitle } from "./mock";
 import { ACTION_RUN_WAIT } from "./mockActionRuns";
 import { CONTINUE_MESSAGE } from "./mockContinuation";
+import { FILE_READS_IN } from "./mockFiles";
 import { WRITES_IN } from "./mockReviews";
 import { MOCK_SCREENSHOT } from "./mockScreenshot";
 import { SECRET_IN_A_CHAT } from "./mockSecrets";
@@ -1188,6 +1189,7 @@ describe("the mock's terminal", () => {
 
 describe("the mock's pasted images", () => {
     const PNG = "iVBORw0KGgo=";
+    afterEach(() => vi.useRealTimers());
 
     it("keeps them as the session's own, attaches them by path and shows them again", async () => {
         const api = createMockApi();
@@ -1197,6 +1199,34 @@ describe("the mock's pasted images", () => {
         expect(await api.sessionImage(3, path ?? "")).toBe(`data:image/png;base64,${PNG}`);
         await expect(api.sessionImage(4, path ?? "")).rejects.toThrow("not an image kept");
         await expect(api.sessionImagesKeep(3, ["SUkqAA=="])).rejects.toThrow("a TIFF image");
+    });
+
+    it("reads an image of the session's worktree to draw on, and nothing else", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const projects = await api.overview();
+        const home = projects
+            .flatMap((project) => project.tasks)
+            .find((task) => task.name === "fix-login-redirect");
+        const id = home?.sessions[0]?.id ?? 0;
+        const worktree = home?.worktree_path ?? "";
+        // What a read gives once the sample has taken its time over it, or why it was refused.
+        const read = async (path: string) => {
+            const done = api.sessionWorktreeImage(id, path).then(
+                (address) => address.slice(0, 22),
+                (error: unknown) => String(error),
+            );
+            await vi.advanceTimersByTimeAsync(FILE_READS_IN);
+            return done;
+        };
+        expect(await read(`${worktree}/public/logo.png`)).toBe("data:image/png;base64,");
+        // The + button hands it out, so the sample has a file to draw on.
+        expect(await api.pickFiles()).toContain(`${worktree}/public/logo.png`);
+        expect(await read("/Users/you/Desktop/login-error.png")).toContain(
+            "not a path inside the worktree",
+        );
+        expect(await read(`${worktree}/public/icons/check.svg`)).toContain("agents read only");
+        expect(await read(`${worktree}/README.md`)).toContain("agents read only");
     });
 });
 

@@ -1,6 +1,8 @@
 // The keyboard shortcuts: what they are, how a key press is matched to one, and how they are
 // written for people. Pure, so it can be tested; what each one does lives in `useHotkeys`.
 
+import { COLOURS, type Colour, type Tool } from "./drawing";
+
 export type HotkeyId =
     | "new-task"
     | "new-session"
@@ -285,6 +287,78 @@ export function listedHotkeys(): ListedHotkey[] {
     return others.toSpliced(first, 0, nine);
 }
 
+/** What a key does while drawing on an image: choose a tool or a colour, or undo. */
+export type DrawingAct = { tool: Tool } | { colour: Colour } | "undo";
+
+/** A key of drawing on an image, what it does, and how the shortcuts list says it. */
+interface DrawingKey {
+    keys: string;
+    act: DrawingAct;
+    label: string;
+}
+
+const NAMES: Record<Tool | Colour, string> = {
+    arrow: "Arrow",
+    box: "Box",
+    blackout: "Black out",
+    pen: "Pen",
+    text: "Text",
+    clay: "Clay",
+    pollen: "Pollen",
+    moss: "Moss",
+    sky: "Sky",
+    lilac: "Lilac",
+};
+
+/** A tool or a colour of drawing on an image by its name, as its button says it. */
+export function drawingName(what: Tool | Colour): string {
+    return NAMES[what];
+}
+
+/**
+ * The keys of drawing on an image (`DrawDialog.tsx`), handled in its dialog: a letter for each
+ * tool, 1 to 5 for the colours, and ⌘Z for Undo, which is the system's and so in no other table.
+ */
+export const DRAWING_KEYS: DrawingKey[] = [
+    ...(["arrow", "box", "blackout", "pen", "text"] as const).map((tool) => ({
+        keys: { arrow: "a", box: "b", blackout: "x", pen: "p", text: "t" }[tool],
+        act: { tool },
+        label: `${NAMES[tool]}, while drawing on an image`,
+    })),
+    ...COLOURS.map((colour, at) => ({
+        keys: `${at + 1}`,
+        act: { colour },
+        label: `Draw in ${NAMES[colour].toLowerCase()}, while drawing on an image`,
+    })),
+    { keys: "cmd+z", act: "undo", label: "Undo the last shape, while drawing on an image" },
+];
+
+function drawingKeysListed(): { keys: string; label: string }[] {
+    return DRAWING_KEYS.map(({ keys, label }) => ({ keys, label }));
+}
+
+/**
+ * What a key press does while drawing on an image, if anything: with exactly the modifiers the
+ * key is written with, and nothing at all while a text field has the keyboard, where the key
+ * types, and ⌘Z undoes typing.
+ */
+export function drawingKey(press: KeyPress, typing: boolean): DrawingAct | null {
+    if (typing) {
+        return null;
+    }
+    const pressed = written(press);
+    return DRAWING_KEYS.find((key) => key.keys === pressed)?.act ?? null;
+}
+
+/** The keys of drawing on an image, on one line under it. */
+export function drawingHints(): KeyHint[] {
+    return [
+        { keys: ["A", "B", "X", "P", "T"], does: "a tool" },
+        { keys: ["1…5"], does: "a colour" },
+        { keys: [keyCaps("cmd+z").join("")], does: "Undo" },
+    ];
+}
+
 /** Shortcuts that are handled where they happen, listed so the map is complete. */
 export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     { keys: "enter", label: "Send the message" },
@@ -317,6 +391,7 @@ export const LOCAL_HOTKEYS: { keys: string; label: string }[] = [
     { keys: "home", label: "First choice in a row of choices" },
     { keys: "end", label: "Last choice in a row of choices" },
     { keys: "escape", label: "Close a menu you search by typing, keeping what was chosen" },
+    ...drawingKeysListed(),
 ];
 
 /**

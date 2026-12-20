@@ -262,6 +262,8 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         onFiles={(added) => editNewTaskDraft(home, { files: added })}
                         images={images}
                         onImages={(added) => editNewTaskDraft(home, { images: added })}
+                        drawing={draft.drawing}
+                        onDrawing={(drawing) => editNewTaskDraft(home, { drawing })}
                         onSend={() => void send()}
                         onSendLater={later}
                         canSend={canSend}

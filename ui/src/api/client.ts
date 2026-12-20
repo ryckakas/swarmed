@@ -922,6 +922,12 @@ export interface Api {
     sessionImage(id: number, path: string): Promise<string>;
     /** Opens an image pasted into the session in the system's viewer. */
     sessionImageOpen(id: number, path: string): Promise<void>;
+    /**
+     * An image in the worktree of the session's task, at its absolute `path`, as a `data:`
+     * address to draw on before it goes with a message. Rejects, saying why, a path out of the
+     * worktree (links followed) and anything but a PNG, JPEG, GIF or WebP image small enough.
+     */
+    sessionWorktreeImage(id: number, path: string): Promise<string>;
     /** The folder that holds every session's pasted images, a folder named by its id each. */
     attachmentsRoot(): Promise<string>;
     /**
