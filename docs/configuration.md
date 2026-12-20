@@ -1235,6 +1235,7 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
   and Chrome DevTools MCP, or a script that connects to `SWARMED_BROWSER`. Each tab says which
   session last acted in it, and the pane goes to the tab an agent works in. See
   [The task's browser and your browser tools](coding-agents.md#the-tasks-browser-and-your-browser-tools).
+  Which sites they may open is yours to choose: [Sites agents may open](#sites-agents-may-open).
 - **Stopped** when its task is put away or removed, when Swarmed quits, and after it sat
   unused for `browser_idle_minutes`; the power button in the pane, or `swarmed task browser
   --stop`, stops it at once. A browser the command line started runs on after the command
@@ -1249,6 +1250,69 @@ be browsing, until it sits unused (below) or the power button in the pane stops 
 - **Pick** points the agent at an element of the page: Chrome's inspect mode outlines what is
   under the pointer, and a click puts the element into the message box with its picture. See
   [Pointing at an element of the page](coding-agents.md#pointing-at-an-element-of-the-page).
+
+### Sites agents may open
+
+Agents' browser tools open any site until you turn on **Ask before agents open a new site**
+(Settings → Sessions → Browser, `browser_sites = "ask"`). Then a site on no list waits for you.
+
+- **What waits.** Only a top-level navigation, in a tab this Swarmed's agents acted in or
+  opened, `show_browser`'s among them, or in one a page of such a tab opened, such as a popup.
+  A frame loads with its page. After Swarmed starts again, a tab counts as an agent's once its
+  tools act in it again. A tab only you used is never held, and in the pane a navigation
+  within three seconds of your own click, key, text or address goes on, and lets the tab stay
+  on that site as Allow once does. Chrome in a window of its own (`browser_display = "window"`)
+  tells Swarmed nothing of what you do there, so a navigation you make in an agent's tab waits
+  like the agent's.
+- **The card** appears in the conversation of the session that last acted in the tab, with the
+  site, the address without its query, and whether the site is on your local network; the
+  session needs you until it is answered. **Allow once** lets the navigation go on and the tab
+  stay on that site until it goes to another, and keeps nothing. **For this task** allows the
+  site in the task's list, and **Always** in the repository's or in everywhere's. **Refuse**
+  fails the navigation and keeps nothing either, so the next visit asks again: to refuse a site
+  for good, add it to a list as refused. An answer that puts the site on a list lets go on every
+  other navigation this Swarmed holds that the lists now allow. A page that redirects is judged
+  again at each hop, so it may ask once for each site it passes through. Once answered, or not,
+  the card says in a line what came of it.
+- **The lists** are everywhere's, each repository's and each task's, kept in `swarmed.db`, not
+  in `settings.toml`. Allowed and refused sites, under the switch, lists them, removes a site,
+  and adds one, allowed or refused, everywhere or in a repository; `swarmed sites` does the
+  same, and in a task too. A card's answer keeps the host it names, `www.example.com` alone;
+  `*.example.com` covers `example.com` and every name under it. Scheme, path and port count for
+  nothing. A name in another script is written as Chrome sends it, in punycode (`xn--…`). The
+  task's list wins over its repository's, the repository's over everywhere's, and within one
+  list a refusal wins over an allowance. A task's list goes when the task is removed, a
+  repository's with the repository.
+- **Always allowed:** the task's own addresses, this machine (`localhost`, `*.localhost`,
+  `127.0.0.0/8`, `::1`, `0.0.0.0` and `[::]`) and the host of its `open_url`, and addresses
+  that are not `http` or `https`, such as `about:blank` and `data:`.
+- **Your local network**, private and link-local addresses, names of one label and names under
+  `.local`, `.lan`, `.internal` and `.home.arpa`, is asked about like any site, or opens without
+  asking with `browser_local_network = "allow"` (Sites on your local network, beside the
+  switch). A list that names such a site decides first.
+- **Five minutes.** A navigation waits up to five minutes, and the agent's tools on that tab
+  wait with it. A refusal, yours or a list's, and a question not answered in time reach the
+  agent as `net::ERR_BLOCKED_BY_CLIENT`. A list's refusal shows no card.
+- **Service workers are off** in agents' tabs while asking is on, since Chrome never holds a
+  navigation one answers; your own tabs keep theirs. A tab's first navigation can come before
+  Swarmed has attached to it, so one a service worker answers there goes on.
+- **Two Swarmeds** on one data directory each hold the tabs of the sessions they run, and a card
+  is answered in the Swarmed that runs its session. A session the command line runs has nobody
+  to ask, so there a site on no list is refused at once, and its conversation says why.
+- **Quitting** refuses what waits, and its cards say the site is no longer asked about. A
+  Swarmed that crashed lets its navigations through, since Chrome lets a held request go when
+  its connection ends.
+- **Not a sandbox.** It guards the task's browser, what is signed in to there and the pages
+  read through it, against an agent that wanders off or is led off by a page, not against one
+  set on getting around it. An agent's shell reaches any site; its own tools can answer a
+  navigation themselves, through CDP's `Fetch`; a tab its tools only read and ran scripts in is
+  not counted as an agent's tab; and the settings file and the database are files it can write.
+  Hosts are judged by name and never looked up, so a name that leads to your local network
+  counts as any other site. `swarmed sites` refuses to change the lists in a session's shell,
+  where `SWARMED_SESSION` is set; a chat's agent gets no `SWARMED_SESSION`, so in a chat's
+  shell it is not refused.
+- **`configure` cannot reach** the setting, the local network's choice or the lists, not even
+  as a proposal.
 
 ## Settings
 
@@ -1297,6 +1361,8 @@ kept, and shown by its value.
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |
 | `browser_idle_minutes` | `30` | how long a task's browser may sit unused before it is stopped, up to 1440; 0 to leave it running. One in a window of its own is never stopped for this |
 | `browser_display` | `pane` | where a task's browser is shown: `pane`, drawn beside the conversation, or `window`, a Chrome window of its own. See [The task's browser](#the-tasks-browser) |
+| `browser_sites` | `open` | whether agents' browser tools open any site (`open`) or a site on no list waits for your answer in their conversation (`ask`); see [Sites agents may open](#sites-agents-may-open). Shown under Sessions as Ask before agents open a new site. Agents cannot change it, nor the lists of sites |
+| `browser_local_network` | `ask` | with `browser_sites = "ask"`, whether a site on your local network is asked about like any other (`ask`) or opens without asking (`allow`); see [Sites agents may open](#sites-agents-may-open). Shown under Sessions as Sites on your local network. Agents cannot change it |
 | `continue_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on by itself when the limit resets, for every refused turn, without being asked each time: it is sent "Continue where you stopped." then. Without it, the limit's line in the conversation offers it each time |
 | `switch_account_after_limit` | `false` | whether a Claude Code session a usage limit stopped goes on at once on another of your [accounts](coding-agents.md#accounts), the first by name, `main` among them, not known to be at a limit: a new session appears beside it in the sidebar, is handed the conversation and sent "Continue where you stopped.", the first is left as it is, and the rest of the work is paid by that account's subscription. A session that worked for another hands its place on to the new one. With `continue_after_limit` on too, this comes first, and the first session still goes on at its reset if the new one's first turn fails; with no account free, the session waits for its reset. Shown under Storage and activity as Switch account after a limit. Agents cannot change it. See [When a limit stops a session](coding-agents.md#when-a-limit-stops-a-session) |
 | `limit_warnings` | `frequent` | which levels of the account's usage the notice at the top of the window says, in Claude Code sessions: `frequent`, every level (50%, 75% and 90% of a window used, a limit reached with extra usage paying, a limit that stops requests); `rare`, from 90% used; `none`, only requests stopped. Dismissed, the notice stays away until a higher level, until its window resets, or until a window first reported since, such as one model's weekly limit, reaches a level. The conversation says only a turn a limit stopped, and the usage coins show the same whatever it is |

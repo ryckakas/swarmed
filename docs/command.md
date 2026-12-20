@@ -58,6 +58,9 @@ swarmed task pull shop fix-login --resume             # its news to the agent by
 swarmed task merge shop fix-login --squash            # or --auto, to merge once checks pass
 swarmed task review shop fix-login octocat            # ask for a review; without a login, who can be asked
 swarmed task browser shop fix-login                   # the task's own Chrome: where its DevTools endpoint answers
+swarmed sites                                         # the sites agents may open in a task's browser, and those refused
+swarmed sites allow '*.stripe.com' --repository shop  # without asking, in shop's tasks (and --task: in one)
+swarmed sites refuse example.com                      # everywhere; `sites remove 3` takes one off by its id
 swarmed find shop 142                                 # the task with pull request #142, put away or not
 swarmed inbox                                         # what waits for you and what runs, everywhere
 swarmed notify finished quiet                         # finished turns into the notification centre, silently
@@ -153,6 +156,18 @@ DevTools endpoint answers (`http://127.0.0.1:<port>` and the browser's WebSocket
 where its downloads go. It runs on after the command ends, until `--stop`, the task is put away
 or removed, or the app stops it unused; see
 [The task's browser](configuration.md#the-tasks-browser).
+
+`sites` lists the sites agents may open in a task's browser and those they may not, one line
+each: its id, `allowed` or `refused`, the host, and where it counts, `everywhere`,
+`repository NAME` or `task REPOSITORY/TASK`. `sites allow HOST` and `sites refuse HOST` keep
+one everywhere, in a repository with `--repository`, or in one of its tasks with `--task` too;
+a host kept there already is allowed or refused from then on. `sites remove ID` takes one off.
+A host is `example.com` alone, or `*.example.com` with every name under it, without scheme,
+path or port; a name in another script is written in punycode (`xn--…`). The lists count only
+while Settings asks before agents open a new site, which it says when it keeps one meanwhile.
+Only you change them: in a session's shell, where `SWARMED_SESSION` is set, `allow`, `refuse`
+and `remove` are refused, and listing still works. See
+[Sites agents may open](configuration.md#sites-agents-may-open).
 
 `task done` puts a finished task away: its agents and its stack are stopped and `task list`
 says `done`; its sessions are closed too if `put_away_closes_sessions` is set. Starting one of
@@ -336,6 +351,7 @@ on the role's defaults from the settings, if it has any
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--account NAME\|main] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age: of `main`, your own sign-in, or of the account named, or the refreshed session's; asks nothing unless `--refresh` explicitly requests new figures through that agent's session, which runs on that account |
 | `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, and the images pasted for schedules that are gone |
+| `sites` | list the sites agents may open in a task's browser and those they may not; allow, refuse or remove one, everywhere, in a repository or in a task, except from a session's shell: [Sites agents may open](configuration.md#sites-agents-may-open) |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it
