@@ -5,9 +5,11 @@ import type {
     AuthorTurn,
     FileChange,
     FileDiff,
+    FileVersion,
     LineAuthors,
     SkippedFile,
     Turn,
+    VersionSide,
 } from "./types";
 
 // The sample sessions' turns, to see the Changes tab's turn picker in a browser. The first
@@ -18,13 +20,35 @@ import type {
 // Who wrote the lines of `fix-login-redirect`'s sample diff (`SAMPLE_DIFF` in `mock.ts`) is
 // read after `AUTHORS_READ_IN`: two lines by the first session's first turn, three by the
 // second session, one while both were at work, one outside any turn, and the rest earlier.
+// The rest of the mock can keep turns of its own (`MoreTurns`): the `group` sample's session's
+// (`mockGroups.ts`), whose files are named by their paths in the group task's folder.
 
 const MINUTE = 60_000;
 const NOW = Date.now();
 
-interface SampleTurn extends Turn {
+/** A sample turn, with what it changed. */
+export interface SampleTurn extends Turn {
     files: FileChange[];
     skipped: SkippedFile[];
+    /** The diffs of some of its files, by path; any other's is built from its counts. */
+    diffs?: Record<string, string>;
+    /** The text of some of its files before its message and when it ended, by path. */
+    texts?: Record<string, Record<VersionSide, string>>;
+}
+
+/** Turns the rest of the mock keeps beside the sample's own, and who wrote what in them. */
+export interface MoreTurns {
+    /** The turns of session `id`, if the rest of the mock keeps them. */
+    turns(id: number): SampleTurn[] | null;
+    /** Who wrote the lines task `name` of `project` adds to `path`, if the rest says. */
+    authors(project: string, name: string, path: string): LineAuthors | null;
+}
+
+const NO_MORE: MoreTurns = { turns: () => null, authors: () => null };
+
+/** The turns of session `id`: those the rest of the mock keeps, else the sample's own. */
+function turnsOf(id: number, more: MoreTurns): SampleTurn[] {
+    return more.turns(id) ?? SAMPLE_TURNS[id] ?? [];
 }
 
 const SAMPLE_TURNS: Record<number, SampleTurn[]> = {
@@ -142,8 +166,17 @@ const SAMPLE_RUNS: AuthorRun[] = [
  * `fix-login-redirect`, after `AUTHORS_READ_IN`. Anything else is said to be older than the
  * checkpoints kept, which leaves it unmarked.
  */
-async function sampleLineAuthors(name: string, path: string): Promise<LineAuthors> {
+async function sampleLineAuthors(
+    project: string,
+    name: string,
+    path: string,
+    more: MoreTurns,
+): Promise<LineAuthors> {
     await new Promise((resolve) => setTimeout(resolve, AUTHORS_READ_IN));
+    const kept = more.authors(project, name, path);
+    if (kept) {
+        return kept;
+    }
     if (name !== "fix-login-redirect" || VERSION_DIFFS.has(path)) {
         return { turns: [], runs: [] };
     }
@@ -174,10 +207,15 @@ const SOME_FILES: FileChange[] = [
 
 /**
  * What taking a sample session's files back to before its message `message` would change: what
- * its turns from that one on changed, each file once, the other way round.
+ * its turns from that one on changed, each file once, as the earliest of them found it, the
+ * other way round.
  */
-export function sampleTurnFiles(id: number, message: number): FileChange[] {
-    const turns = SAMPLE_TURNS[id]?.filter((turn) => turn.message >= message) ?? [];
+export function sampleTurnFiles(
+    id: number,
+    message: number,
+    more: MoreTurns = NO_MORE,
+): FileChange[] {
+    const turns = turnsOf(id, more).filter((turn) => turn.message >= message);
     // A turn sent in the browser has no sample of its own.
     if (turns.length === 0) {
         return SOME_FILES;
@@ -187,22 +225,42 @@ export function sampleTurnFiles(id: number, message: number): FileChange[] {
             file.kind === "added" ? "deleted" : file.kind === "deleted" ? "added" : file.kind;
         return { ...file, kind, added: file.removed, removed: file.added };
     };
+    // The earliest turn's comes last, so it is the one kept.
     const byPath = new Map(
-        turns.flatMap((turn) => turn.files).map((file) => [file.path, back(file)]),
+        turns
+            .flatMap((turn) => turn.files)
+            .toReversed()
+            .map((file) => [file.path, back(file)]),
     );
     return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function turnOf(id: number, message: number): SampleTurn {
-    const turn = SAMPLE_TURNS[id]?.find((one) => one.message === message);
+function turnOf(id: number, message: number, more: MoreTurns): SampleTurn {
+    const turn = turnsOf(id, more).find((one) => one.message === message);
     if (!turn) {
         throw new Error(`session ${id} keeps no checkpoints of the turn of its message ${message}`);
     }
     return turn;
 }
 
-/** The sample sessions' turns, as the core lists and reads them, and who wrote what. */
-export function turnsApi(): Pick<
+/** One side of a file of a turn that keeps its text, as the core reads it; else `null`. */
+function keptText(turn: SampleTurn, path: string, side: VersionSide): FileVersion | null {
+    const sides = turn.texts?.[path];
+    if (!sides) {
+        return null;
+    }
+    const text = sides[side];
+    const bytes = new TextEncoder().encode(text).length;
+    return { kind: "text", text, truncated: false, bytes, opens: false };
+}
+
+/**
+ * The sample sessions' turns, as the core lists and reads them, and who wrote what; with those
+ * the rest of the mock keeps (`more`).
+ */
+export function turnsApi(
+    more: MoreTurns = NO_MORE,
+): Pick<
     Api,
     | "sessionTurns"
     | "sessionTurnChanges"
@@ -212,23 +270,28 @@ export function turnsApi(): Pick<
     | "taskLineAuthors"
 > {
     return {
-        taskLineAuthors: (_project, name, path) => sampleLineAuthors(name, path),
+        taskLineAuthors: (project, name, path) => sampleLineAuthors(project, name, path, more),
         sessionTurns: async (id) =>
-            (SAMPLE_TURNS[id] ?? []).map(({ files: _files, skipped: _skipped, ...turn }) => turn),
+            turnsOf(id, more).map(
+                ({ files: _files, skipped: _skipped, diffs: _diffs, texts: _texts, ...turn }) =>
+                    turn,
+            ),
         sessionTurnChanges: async (id, message) => {
-            const turn = turnOf(id, message);
+            const turn = turnOf(id, message, more);
             return { files: turn.files, skipped: turn.skipped, ended: turn.ended };
         },
         sessionTurnDiff: async (id, message, path): Promise<FileDiff> => {
-            const file = turnOf(id, message).files.find((one) => one.path === path);
-            return { text: file ? sampleDiff(file) : "", truncated: false };
+            const turn = turnOf(id, message, more);
+            const file = turn.files.find((one) => one.path === path);
+            const text = turn.diffs?.[path] ?? (file ? sampleDiff(file) : "");
+            return { text, truncated: false };
         },
         sessionTurnVersion: async (id, message, path, side) => {
-            turnOf(id, message);
-            return turnVersion(id, message, path, side);
+            const kept = keptText(turnOf(id, message, more), path, side);
+            return kept ?? turnVersion(id, message, path, side);
         },
         sessionTurnOpen: async (id, message, path, side) => {
-            turnOf(id, message);
+            turnOf(id, message, more);
             return turnOpen(id, message, path, side);
         },
     };
