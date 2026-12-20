@@ -6,12 +6,15 @@
 //! host alone or `*.example.com` for it and every name under it, with no scheme, path or port.
 //! The lists count only while Settings asks before agents open a new site
 //! (`browser_sites = "ask"`); keeping one meanwhile says so.
+//!
+//! Only the user changes the lists: a change is refused in a session's shell, where
+//! `SWARMED_SESSION` is set and an agent could make it. Listing still works there.
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
-use swarmed_core::{BrowserSite, BrowserSites, Core};
+use swarmed_core::{BrowserSite, BrowserSites, Core, SESSION_ENV};
 
 use crate::say;
 
@@ -145,7 +148,23 @@ fn keep(core: &Core, site: &SiteArgs, allowed: bool) -> Result<()> {
     Ok(())
 }
 
+/// Refuses a change of the lists made in the shell of session `calling`, if it runs in one:
+/// an agent could make it there, and only the user chooses which sites agents may open.
+fn changed_by_user(calling: Option<&str>) -> Result<()> {
+    let Some(calling) = calling.map(str::trim).filter(|calling| !calling.is_empty()) else {
+        return Ok(());
+    };
+    bail!(
+        "only the user changes which sites agents may open, and this runs in session \
+         {calling}'s shell ({SESSION_ENV} is set): change them in Settings, or in a terminal of \
+         your own"
+    )
+}
+
 pub(crate) fn run(core: &Core, args: SitesArgs) -> Result<()> {
+    if args.command.is_some() {
+        changed_by_user(std::env::var(SESSION_ENV).ok().as_deref())?;
+    }
     match args.command {
         None => list(core),
         Some(SitesCommand::Allow(site)) => keep(core, &site, true),
@@ -215,6 +234,23 @@ mod tests {
         assert!(parsed(&["allow", "docs.rs", "--task", "fix"]).is_err());
         assert!(parsed(&["allow"]).is_err());
         assert!(parsed(&["remove", "seven"]).is_err());
+    }
+
+    #[test]
+    fn a_change_is_refused_in_a_sessions_shell() {
+        assert!(changed_by_user(None).is_ok());
+        assert!(changed_by_user(Some(" ")).is_ok());
+        let said = changed_by_user(Some("42"))
+            .expect_err("a session's shell")
+            .to_string();
+        assert!(
+            said.starts_with("only the user changes which sites"),
+            "{said}"
+        );
+        assert!(
+            said.contains("session 42's shell (SWARMED_SESSION is set)"),
+            "{said}"
+        );
     }
 
     #[test]

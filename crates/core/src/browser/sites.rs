@@ -29,8 +29,9 @@
 //!   list that cannot be read matches nothing. An `http` or `https` address whose host cannot
 //!   be read is refused: no list could ever name it.
 //! - **Hosts as written.** A host kept on a list is in lower case, with an IP address in its
-//!   shortest form (an IPv6 one in brackets, as an address has it); a name in another script is
-//!   kept as typed, which Chrome's addresses, in punycode, do not match.
+//!   shortest form (an IPv6 one in brackets, as an address has it). A name in another script
+//!   is refused, with a word to write it as Chrome sends it, in punycode (`xn--`): Chrome's
+//!   addresses would never match it, and Swarmed converts nothing.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -260,9 +261,8 @@ fn on_the_lists(sites: &[BrowserSite], project: i64, task: i64, host: &str) -> O
 }
 
 /// `typed` as the lists keep a host, or why it cannot be one: in lower case, trimmed, `*.`
-/// at its start at most once, with no scheme, path, port, spaces or empty labels. An IP
-/// address is kept in its shortest form, an IPv6 one in brackets; a name in another script as
-/// typed.
+/// at its start at most once, with no scheme, path, port, spaces, empty labels or letters
+/// beyond ASCII. An IP address is kept in its shortest form, an IPv6 one in brackets.
 fn host_kept(typed: &str) -> std::result::Result<String, String> {
     let host = typed.trim().to_lowercase();
     if host.is_empty() {
@@ -311,8 +311,15 @@ fn ip_kept(host: &str) -> Option<String> {
 }
 
 /// Refuses a host's name, without its `*.`, that is no name: one with a port, a `*` left in
-/// it, an empty label, or a character no name has.
+/// it, an empty label, or a character no name has. A name in another script is refused too:
+/// Chrome sends it in punycode, which it would never match.
 fn name_checked(typed: &str, name: &str) -> std::result::Result<(), String> {
+    if !name.is_ascii() {
+        return Err(format!(
+            "`{typed}` has letters Chrome sends otherwise: write the site as Chrome sends it, \
+             in punycode, such as xn--bcher-kva.example for bücher.example"
+        ));
+    }
     if name.contains(':') {
         return Err(format!(
             "`{typed}` has a port: write its site alone, such as example.com, which counts \
@@ -330,7 +337,7 @@ fn name_checked(typed: &str, name: &str) -> std::result::Result<(), String> {
             "`{typed}` has an empty part between its dots: write it as example.com"
         ));
     }
-    let named = |letter: char| letter.is_alphanumeric() || matches!(letter, '-' | '_' | '.');
+    let named = |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_' | '.');
     if let Some(letter) = name.chars().find(|letter| !named(*letter)) {
         return Err(format!(
             "`{typed}` holds `{letter}`, which no site's name has"
@@ -597,7 +604,7 @@ mod tests {
             kept("my_host-1.example"),
             Ok("my_host-1.example".to_string())
         );
-        assert_eq!(kept("bücher.de"), Ok("bücher.de".to_string()));
+        assert_eq!(kept("XN--Bcher-kva.de"), Ok("xn--bcher-kva.de".to_string()));
         assert_eq!(kept("192.168.1.5"), Ok("192.168.1.5".to_string()));
         assert_eq!(kept("[FE80:0::1]"), Ok("[fe80::1]".to_string()));
         assert_eq!(kept("2001:db8:0:0::1"), Ok("[2001:db8::1]".to_string()));
@@ -615,6 +622,8 @@ mod tests {
             ("example.com.", "empty part"),
             ("*.", "empty part"),
             ("user@example.com", "holds `@`"),
+            ("bücher.de", "in punycode, such as xn--"),
+            ("*.例え.jp", "in punycode"),
         ];
         for (typed, why) in refused {
             let said = kept(typed).expect_err(typed);
