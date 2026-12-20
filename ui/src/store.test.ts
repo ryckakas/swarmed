@@ -1308,6 +1308,27 @@ describe("unsent messages", () => {
         expect(useStore.getState().workersShown).toEqual([]);
     });
 
+    it("keep the turn each session's Changes tab shows, and forget it with the session", async () => {
+        const api = createMockApi();
+        useStore.setState({ turnShown: {} });
+        await useStore.getState().refresh(api);
+        const { showTurn } = useStore.getState();
+        showTurn(4, 2);
+        showTurn(5, 0);
+        showTurn(7, 1);
+        expect(useStore.getState().turnShown).toEqual({ 4: 2, 5: 0, 7: 1 });
+        // The whole task again: nothing is kept for it.
+        showTurn(7, null);
+        expect(useStore.getState().turnShown).toEqual({ 4: 2, 5: 0 });
+        // Kept while another session is opened, so a turn gone to shows once it is there.
+        await useStore.getState().open(api, 3);
+        expect(useStore.getState().turnShown).toEqual({ 4: 2, 5: 0 });
+        await useStore.getState().deleteSession(api, 4);
+        expect(useStore.getState().turnShown).toEqual({ 5: 0 });
+        await useStore.getState().close(api, 5, false);
+        expect(useStore.getState().turnShown).toEqual({});
+    });
+
     it("keep where each transcript was left, and go with the session, sub-agents' too", async () => {
         const api = createMockApi();
         await useStore.getState().refresh(api);

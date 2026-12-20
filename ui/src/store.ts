@@ -426,6 +426,15 @@ interface State {
     /** Shows a file of task `taskId` in its Files tab; `null` shows the list again. */
     showFile(taskId: number, path: string | null): void;
     /**
+     * The turn the Changes tab shows of each session, by the session's id: the number of the
+     * message that began it. None for a session whose task's whole changes are shown. Kept here
+     * so that going to a turn of another task's session (a line's author) shows it once the
+     * panel moves there. In memory only, and forgotten with the session, as its draft is.
+     */
+    turnShown: Record<number, number>;
+    /** Shows the turn of `sessionId` begun by message `message`; `null` shows the whole task. */
+    showTurn(sessionId: number, message: number | null): void;
+    /**
      * The sub-agents each session's agent has started and not yet seen done, as far as this
      * window has heard; which are at work is `working` in `subagents.ts`.
      */
@@ -1431,6 +1440,7 @@ function forgotten(state: State, sessionIds: number[], taskIds: number[]): Parti
         latestAsked: withoutPlaces(state.latestAsked, sessionIds),
         openMessages: withoutPlaces(state.openMessages, sessionIds),
         workersShown: withoutIds(state.workersShown, sessionIds),
+        turnShown: without(state.turnShown, sessionIds),
         actionsStarting: without(state.actionsStarting, sessionIds),
         recentSessions: withoutIds(state.recentSessions, sessionIds),
         promptWaiting: promptKept(state.promptWaiting, sessionIds),
@@ -1543,6 +1553,7 @@ function closed(state: State, sessionId: number): Partial<State> {
         latestAsked: withoutPlaces(state.latestAsked, [sessionId]),
         openMessages: withoutPlaces(state.openMessages, [sessionId]),
         workersShown: withoutIds(state.workersShown, [sessionId]),
+        turnShown: without(state.turnShown, [sessionId]),
         actionsStarting: without(state.actionsStarting, [sessionId]),
         terminalsOpen: withoutIds(state.terminalsOpen, [sessionId]),
         // Closed, it leaves the palette's first list; the palette still finds it by its title.
@@ -2627,6 +2638,9 @@ export const useStore = create<State>((set, get) => ({
     fileShown: {},
     showFile: (taskId, path) =>
         set((state) => ({ fileShown: withEntry(state.fileShown, taskId, path) })),
+    turnShown: {},
+    showTurn: (sessionId, message) =>
+        set((state) => ({ turnShown: withEntry(state.turnShown, sessionId, message) })),
     turnBegan: {},
     turnTokens: {},
     backgroundHeard: 0,

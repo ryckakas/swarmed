@@ -1,5 +1,6 @@
 // The Changes tab's choice between the whole task and one turn of the session on screen, and
-// what it says about a turn. Pure, so it can be tested.
+// what it says about a turn. The store keeps the turn shown of each session (`turnShown`).
+// Pure, so it can be tested.
 
 import type { SkippedFile, Turn } from "./api/types";
 import { formatBytes } from "./usage";
@@ -14,19 +15,15 @@ export interface TurnChoice {
 export const WHOLE = "whole";
 
 /**
- * The turn shown: the one chosen, while it is a turn of the session on screen that is still
- * kept. Anything else, a choice in another session or one of a turn no longer kept, is the
- * whole task.
+ * The turn shown of the session on screen: the one begun by message `message`, as the store
+ * keeps it for that session, while it is still kept. Nothing chosen, or a turn no longer kept,
+ * is the whole task.
  */
-export function chosenTurn(
-    choice: TurnChoice | null,
-    session: number | null,
-    turns: Turn[],
-): Turn | null {
-    if (choice === null || choice.session !== session) {
+export function shownTurn(message: number | undefined, turns: Turn[]): Turn | null {
+    if (message === undefined) {
         return null;
     }
-    return turns.find((turn) => turn.message === choice.message) ?? null;
+    return turns.find((turn) => turn.message === message) ?? null;
 }
 
 /** What the picker offers: the whole task first, then the turns, the latest first. */
@@ -44,13 +41,10 @@ export function turnLabel(turn: Turn): string {
     return `${turn.message + 1}. ${words}`;
 }
 
-/** The choice the picker's `value` stands for, in `session`. */
-export function choiceOf(value: string, session: number | null): TurnChoice | null {
+/** The message of the turn the picker's `value` stands for; `null` for the whole task. */
+export function messageOf(value: string): number | null {
     const message = Number(value);
-    if (value === WHOLE || session === null || !Number.isInteger(message)) {
-        return null;
-    }
-    return { session, message };
+    return value === WHOLE || value === "" || !Number.isInteger(message) ? null : message;
 }
 
 /**

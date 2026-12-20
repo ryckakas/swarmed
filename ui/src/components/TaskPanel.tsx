@@ -110,7 +110,7 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
             {tab === "files" && <Files project={project} task={task} />}
             {tab === "changes" &&
                 (project.group ? (
-                    <GroupChanges task={task} />
+                    <GroupChanges project={project} task={task} />
                 ) : (
                     <Changes project={project} task={task} />
                 ))}

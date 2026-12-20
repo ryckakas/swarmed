@@ -13,12 +13,13 @@ import type {
 } from "../api/types";
 import { splitPath } from "../diff";
 import { openable, opensInEditor } from "../files";
+import { filesByRepository, type MemberTask } from "../groups";
 import { type AuthorMarks, authorMarks } from "../lineAuthors";
 import type { ReviewComment } from "../review";
 import { useStore } from "../store";
 import {
-    choiceOf,
-    chosenTurn,
+    messageOf,
+    shownTurn,
     type TurnChoice,
     turnNotes,
     turnOptions,
@@ -47,58 +48,103 @@ import { Switch } from "./Switch";
 interface Props {
     project: Project;
     task: Task;
+    /**
+     * Whether the turns of the session on screen are offered. Not for a member's changes in a
+     * group task's panel, whose own picker offers its session's turns above them.
+     */
+    turns?: boolean;
 }
 
 /**
  * The files a task has changed, each opening into its diff, or those one turn of the session on
  * screen changed: the worktree before its message went, against when it ended. Read-only.
  */
-export function Changes({ project, task }: Props) {
-    // Goes up when one of the task's agents finishes a tool call, which is when files change.
-    const edits = useStore((state) => state.edits[task.id] ?? 0);
+export function Changes({ project, task, turns: offered = true }: Props) {
+    const words = useWords();
+    // Goes up when one of the task's agents finishes a tool call, which is when files change: a
+    // member's files change by its group task's agents too.
+    const edits = useStore(
+        (state) =>
+            (state.edits[task.id] ?? 0) +
+            (task.group_task === null ? 0 : (state.edits[task.group_task] ?? 0)),
+    );
     const sessionId = useStore((state) => state.selectedSessionId);
     const [manual, setManual] = useState(0);
     const version = edits + manual;
-    const turns = useTurns(sessionId, version);
-    const [choice, setChoice] = useState<TurnChoice | null>(null);
-    const turn = chosenTurn(choice, sessionId, turns);
-    const source: Source =
-        turn && sessionId !== null
-            ? { kind: "turn", session: sessionId, message: turn.message }
-            : { kind: "task", project: project.name, task: task.name };
+    const turns = useTurns(offered ? sessionId : null, version);
+    const turn = useTurnShown(sessionId, turns);
+    return (
+        <section className="changes" aria-label={words.changes}>
+            {sessionId !== null && turns.length > 0 && (
+                <TurnPicker sessionId={sessionId} turns={turns} turn={turn} />
+            )}
+            <ChangesShown
+                project={project}
+                task={task}
+                turn={turn && sessionId !== null ? { session: sessionId, turn } : null}
+                version={version}
+                onRefresh={() => setManual((count) => count + 1)}
+            />
+        </section>
+    );
+}
+
+/** The turn of a session whose changes are shown in place of the whole task's. */
+export interface TurnShown {
+    session: number;
+    turn: Turn;
+}
+
+interface ShownProps {
+    /** The task whose changes, or whose session's turn's, are shown. */
+    project: Project;
+    task: Task;
+    /** The turn shown; `null` for the whole task's changes. */
+    turn: TurnShown | null;
+    /** Goes up whenever the files may have changed, which reads them again. */
+    version: number;
+    onRefresh(): void;
+    /**
+     * A group task's members, by whose repositories a turn of its session lists its files, each
+     * path in the group task's folder (`filesByRepository`); none for any other task.
+     */
+    members?: MemberTask[];
+}
+
+/**
+ * The changes of a task or of one turn of its session: their totals and what can be done to all
+ * of them, the review's comments, what is said of the turn, and the files, each opening into its
+ * diff. A group session's turn lists its files under a heading per repository.
+ */
+export function ChangesShown({ project, task, turn, version, onRefresh, members }: ShownProps) {
+    const source: Source = turn
+        ? { kind: "turn", session: turn.session, message: turn.turn.message }
+        : { kind: "task", project: project.name, task: task.name };
     const read = useChanges(source, version);
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
     const changes = typeof read === "object" && read !== null ? read.files : read;
-    const toggle = (path: string) => setOpen((current) => toggled(current, path));
     const report = useStore((state) => state.report);
-    const openFile = (path: string) =>
-        void api.taskOpenFile(project.name, task.name, path).catch(report);
     const words = useWords();
     const linesBy = useStore((state) => state.settings?.line_authors ?? false);
-    const target: Target = {
-        source,
-        taskId: task.id,
-        version,
-        authors: linesBy && source.kind === "task",
-        onGoToTurn: useGoToTurn(sessionId, setChoice),
+    const sessionId = useStore((state) => state.selectedSessionId);
+    const rows: Rows = {
+        open,
+        toggle: (path) => setOpen((current) => toggled(current, path)),
+        openFile: (path) => void api.taskOpenFile(project.name, task.name, path).catch(report),
+        target: {
+            source,
+            taskId: task.id,
+            version,
+            authors: linesBy && source.kind === "task",
+            onGoToTurn: useGoToTurn(sessionId),
+        },
     };
-
     return (
-        <section className="changes" aria-label={words.changes}>
-            {turns.length > 0 && (
-                <div className="changes-pick">
-                    <Picker
-                        label="Show the changes of"
-                        value={turn ? String(turn.message) : WHOLE}
-                        onChange={(value) => setChoice(choiceOf(value, sessionId))}
-                        options={turnOptions(turns, words.terms.task)}
-                    />
-                </div>
-            )}
+        <>
             <Head
                 changes={changes}
                 onOpen={(paths) => setOpen(new Set(paths))}
-                onRefresh={() => setManual((count) => count + 1)}
+                onRefresh={onRefresh}
                 whole={source.kind === "task"}
             />
             <ReviewBar taskId={task.id} />
@@ -106,7 +152,7 @@ export function Changes({ project, task }: Props) {
             <div className="changes-scroll changes-diffs">
                 <div className="changes-wide">
                     {turn && typeof read === "object" && read !== null && (
-                        <TurnNotes turn={turn} skipped={read.skipped} ended={read.ended} />
+                        <TurnNotes turn={turn.turn} skipped={read.skipped} ended={read.ended} />
                     )}
                     {changes === null && <p className="changes-note">{words.readingChanges}</p>}
                     {typeof changes === "string" && (
@@ -117,38 +163,101 @@ export function Changes({ project, task }: Props) {
                             {turn ? "This turn changed no files." : words.noChanges(task.base_ref)}
                         </p>
                     )}
-                    {Array.isArray(changes) &&
-                        changes.map((change) => (
-                            <FileRow
-                                key={change.path}
-                                change={change}
-                                open={open.has(change.path)}
-                                onToggle={() => toggle(change.path)}
-                                onOpenFile={() => openFile(change.path)}
-                                target={target}
-                            />
-                        ))}
+                    {Array.isArray(changes) && (
+                        <FileList
+                            changes={changes}
+                            members={turn ? members : undefined}
+                            rows={rows}
+                        />
+                    )}
                 </div>
             </div>
-        </section>
+        </>
     );
+}
+
+/** What each file's row needs: which are open, and what opening one does. */
+interface Rows {
+    open: ReadonlySet<string>;
+    toggle(path: string): void;
+    openFile(path: string): void;
+    target: Target;
+}
+
+/**
+ * The files changed, a row each: one list, or with `members` a list under each repository's
+ * name, each path without its folder; those under no member's folder last, as they are.
+ */
+function FileList(props: { changes: FileChange[]; members: MemberTask[] | undefined; rows: Rows }) {
+    const { changes, members, rows } = props;
+    const words = useWords();
+    const row = (change: FileChange, shown?: string) => (
+        <FileRow
+            key={change.path}
+            change={change}
+            shown={shown}
+            open={rows.open.has(change.path)}
+            onToggle={() => rows.toggle(change.path)}
+            onOpenFile={() => rows.openFile(change.path)}
+            target={rows.target}
+        />
+    );
+    if (!members) {
+        return <>{changes.map((change) => row(change))}</>;
+    }
+    return (
+        <>
+            {filesByRepository(changes, members).map(({ repository, files }) => (
+                <section key={repository ?? ""} className="changes-repository">
+                    <h4 className="changes-repository-name">
+                        {repository ?? `Outside every ${words.terms.repository}`}
+                    </h4>
+                    {files.map(({ file, shown }) => row(file, shown))}
+                </section>
+            ))}
+        </>
+    );
+}
+
+/** The choice between the whole task's changes and one turn's of the session on screen. */
+export function TurnPicker(props: { sessionId: number; turns: Turn[]; turn: Turn | null }) {
+    const { sessionId, turns, turn } = props;
+    const words = useWords();
+    const showTurn = useStore((state) => state.showTurn);
+    return (
+        <div className="changes-pick">
+            <Picker
+                label="Show the changes of"
+                value={turn ? String(turn.message) : WHOLE}
+                onChange={(value) => showTurn(sessionId, messageOf(value))}
+                options={turnOptions(turns, words.terms.task)}
+            />
+        </div>
+    );
+}
+
+/** The turn shown of session `sessionId`, as the store keeps it, while it is one of `turns`. */
+export function useTurnShown(sessionId: number | null, turns: Turn[]): Turn | null {
+    const message = useStore((state) =>
+        sessionId === null ? undefined : state.turnShown[sessionId],
+    );
+    return shownTurn(message, turns);
 }
 
 /**
  * Shows one turn's changes, of the session on screen or of another, which is opened first: the
- * choice waits for its turns to be read, then shows them.
+ * store keeps the turn for its session, which shows it once its turns are read, wherever the
+ * panel then is (a group task's session's, from a member's line).
  */
-function useGoToTurn(
-    sessionId: number | null,
-    setChoice: (choice: TurnChoice) => void,
-): (turn: TurnChoice) => void {
+function useGoToTurn(sessionId: number | null): (turn: TurnChoice) => void {
     const openSession = useStore((state) => state.open);
+    const showTurn = useStore((state) => state.showTurn);
     const report = useStore((state) => state.report);
     return (turn) => {
+        showTurn(turn.session, turn.message);
         if (turn.session !== sessionId) {
             openSession(api, turn.session).catch(report);
         }
-        setChoice(turn);
     };
 }
 
@@ -291,7 +400,7 @@ async function readChanges(source: Source): Promise<Read> {
 }
 
 /** The turns of the session on screen whose checkpoints are kept; none while reading. */
-function useTurns(sessionId: number | null, version: number): Turn[] {
+export function useTurns(sessionId: number | null, version: number): Turn[] {
     const [turns, setTurns] = useState<Turn[]>([]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: a new version means read again
     useEffect(() => {
@@ -351,6 +460,8 @@ interface Target {
 
 interface FileRowProps {
     change: FileChange;
+    /** Its path as shown, if not as read: a group session's turn's, without its folder. */
+    shown?: string | undefined;
     open: boolean;
     onToggle(): void;
     /** Opens the file in the user's editor; not offered for a deleted one. */
@@ -360,8 +471,8 @@ interface FileRowProps {
 
 const KIND_MARK = { added: "A", modified: "M", deleted: "D" } as const;
 
-function FileRow({ change, open, onToggle, onOpenFile, target }: FileRowProps) {
-    const { folder, name } = splitPath(change.path);
+function FileRow({ change, shown, open, onToggle, onOpenFile, target }: FileRowProps) {
+    const { folder, name } = splitPath(shown ?? change.path);
     // Kept while the row is folded, as the tab keeps which rows are open.
     const [chosen, setChosen] = useState<CompareMode | null>(null);
     return (

@@ -5,7 +5,9 @@
 // the group task's id. Member tasks are listed under their own repositories, and the core
 // refuses to remove, put away or bring back one alone: that goes through its group task. A group
 // task's panel shows each member's changes, commits and pull request, a card each, and its
-// session hears of the members' pull requests, naming the repository. Pure, so it can be tested.
+// session hears of the members' pull requests, naming the repository. A turn of a group task's
+// session changes files in every member: the core names each by its path in the group task's
+// folder, which the window lists by repository (`filesByRepository`). Pure, so it can be tested.
 
 import type { Project, Pull, RemoveTarget, SiblingLink, Task } from "./api/types";
 import { setupState } from "./setup";
@@ -88,6 +90,83 @@ export function membersRemovedWith(projects: Project[], target: RemoveTarget): M
 export interface GroupTask {
     group: Project;
     task: Task;
+}
+
+/**
+ * The group task session `sessionId` works in, if it is one of a group task's open sessions:
+ * whose turns and rewinds take every member at once. `null` for any other session.
+ */
+export function groupTaskOfSession(projects: Project[], sessionId: number): GroupTask | null {
+    for (const group of groupsOf(projects)) {
+        const task = group.tasks.find((one) =>
+            one.sessions.some((session) => session.id === sessionId),
+        );
+        if (task) {
+            return { group, task };
+        }
+    }
+    return null;
+}
+
+/**
+ * The folder a member's worktree has in its group task's folder: the last part of its path, the
+ * repository's name, as the core names it (`folder_of`). A group session's turn names each file
+ * by its path in the group task's folder, which starts with it: `storefront/src/x.ts`.
+ */
+export function memberFolder(task: Pick<Task, "worktree_path">): string {
+    return (
+        task.worktree_path
+            .split("/")
+            .filter((part) => part !== "")
+            .at(-1) ?? ""
+    );
+}
+
+/** A file of a group session's turn, under its repository's heading. */
+export interface RepositoryFile<T> {
+    /** The file as the core gave it, its path in the group task's folder, which reads it. */
+    file: T;
+    /** Its path as shown: without its repository's folder, or whole under no member's. */
+    shown: string;
+}
+
+/** The files of a group session's turn in one repository. */
+export interface RepositoryFiles<T> {
+    /** The member's repository; `null` for the files under no member's folder. */
+    repository: string | null;
+    files: RepositoryFile<T>[];
+}
+
+/**
+ * The files of a group session's turn, each named by its path in the group task's folder
+ * (`storefront/src/x.ts`), split by repository: one list per member with a file, in the group's
+ * order (`members`, as `membersOf` gives them), each shown without its folder, then any under no
+ * member's folder, shown whole, in a last list of their own.
+ */
+export function filesByRepository<T extends { path: string }>(
+    files: T[],
+    members: MemberTask[],
+): RepositoryFiles<T>[] {
+    const lists: (RepositoryFiles<T> & { repository: string; folder: string })[] = members.map(
+        (member) => ({
+            repository: member.repository.name,
+            folder: `${memberFolder(member.task)}/`,
+            files: [],
+        }),
+    );
+    const elsewhere: RepositoryFile<T>[] = [];
+    for (const file of files) {
+        const list = lists.find(({ folder }) => folder !== "/" && file.path.startsWith(folder));
+        if (list) {
+            list.files.push({ file, shown: file.path.slice(list.folder.length) });
+        } else {
+            elsewhere.push({ file, shown: file.path });
+        }
+    }
+    const kept = lists.flatMap(({ repository, files: listed }) =>
+        listed.length > 0 ? [{ repository, files: listed }] : [],
+    );
+    return elsewhere.length > 0 ? [...kept, { repository: null, files: elsewhere }] : kept;
 }
 
 /** The group task member task `task` belongs to; `null` for a task that is no member. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Turn } from "./api/types";
-import { choiceOf, chosenTurn, turnLabel, turnNotes, turnOptions, WHOLE } from "./turnChanges";
+import { messageOf, shownTurn, turnLabel, turnNotes, turnOptions, WHOLE } from "./turnChanges";
 
 const turn = (message: number, extra: Partial<Turn> = {}): Turn => ({
     message,
@@ -11,18 +11,17 @@ const turn = (message: number, extra: Partial<Turn> = {}): Turn => ({
     ...extra,
 });
 
-describe("chosenTurn", () => {
+describe("shownTurn", () => {
     const turns = [turn(0), turn(2)];
 
-    it("is the turn chosen while it is one of the session on screen that is kept", () => {
-        expect(chosenTurn({ session: 7, message: 2 }, 7, turns)).toEqual(turn(2));
+    it("is the turn the store keeps for the session on screen while it is still kept", () => {
+        expect(shownTurn(2, turns)).toEqual(turn(2));
     });
 
-    it("is the whole task for nothing chosen, another session, or a turn no longer kept", () => {
-        expect(chosenTurn(null, 7, turns)).toBeNull();
-        expect(chosenTurn({ session: 8, message: 2 }, 7, turns)).toBeNull();
-        expect(chosenTurn({ session: 7, message: 1 }, 7, turns)).toBeNull();
-        expect(chosenTurn({ session: 7, message: 0 }, null, turns)).toBeNull();
+    it("is the whole task for nothing chosen, or a turn no longer kept", () => {
+        expect(shownTurn(undefined, turns)).toBeNull();
+        expect(shownTurn(1, turns)).toBeNull();
+        expect(shownTurn(0, [])).toBeNull();
     });
 });
 
@@ -41,11 +40,12 @@ describe("turnOptions", () => {
     });
 });
 
-describe("choiceOf", () => {
-    it("reads the picker's value as a turn of the session on screen", () => {
-        expect(choiceOf("2", 7)).toEqual({ session: 7, message: 2 });
-        expect(choiceOf(WHOLE, 7)).toBeNull();
-        expect(choiceOf("2", null)).toBeNull();
+describe("messageOf", () => {
+    it("reads the picker's value as the message that began a turn, or the whole task", () => {
+        expect(messageOf("2")).toBe(2);
+        expect(messageOf("0")).toBe(0);
+        expect(messageOf(WHOLE)).toBeNull();
+        expect(messageOf("")).toBeNull();
     });
 });
 
