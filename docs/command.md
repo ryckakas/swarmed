@@ -221,7 +221,10 @@ checks under its repository's name; its other flags are a member's, asked in its
 `task pr <repository> <task>` on a member drafts a description that links its siblings' pull
 requests, then, once it is open, adds its link to each sibling's open pull request and prints how
 each went (`linked from web#7`, `web#7 links it already`, or why not); `--no-link-siblings`
-leaves the siblings' descriptions as they are. See
+leaves the siblings' descriptions as they are. `task pull --message` on a member asks for the fix
+in its repository's worktree by name. News of a member's pull request in a group task's session
+names its repository in `session show`, `swarmed events` and a followed turn, as its notification
+does: `pull request api#12: merged`. See
 [Groups of repositories](configuration.md#groups-of-repositories).
 
 ```sh

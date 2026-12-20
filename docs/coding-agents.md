@@ -1386,8 +1386,10 @@ login api#12`. With [Send failures and reviews](#pull-request-news-sent-by-itsel
 session's agent gets the news by itself, as news of the `api` repository's pull request, and is
 asked to fix it in the `api` repository's worktree, `api/`; a member task's own session is asked
 to fix it in this worktree, as any task's is. What **Send to this session** puts in the message
-box for a member's failure asks for the fix in that repository's worktree, by its folder, wherever
-you send it.
+box for a member's failure says the same for the session you send it to: that repository's
+worktree by its folder in a session of the group task, this worktree in the member task's own.
+`swarmed task pull --message`, which is for no session in particular, names that repository's
+worktree without a folder.
 
 `start_task` from a group task's session is refused, saying to ask you. Its agent gets
 `SWARMED_SESSION`, but none of a task's variables such as `SWARMED_TASK` or `SWARMED_WORKTREE`:
