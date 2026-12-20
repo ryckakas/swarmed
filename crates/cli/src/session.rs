@@ -1037,7 +1037,8 @@ fn reopened(core: &Core, id: i64) -> Result<()> {
 /// snoozed, if it is.
 fn show(core: &Core, id: i64) -> Result<()> {
     core.session_mark_read(id)?;
-    for line in shown(&core.session_events(id)?) {
+    let events = core.session_events(id)?;
+    for line in shown(&events, |event| described_in(core, id, event)) {
         say(&line);
     }
     let session = core.session(id)?;
@@ -1089,7 +1090,7 @@ fn continues(at: i64, now: i64) -> String {
 
 /// The lines a session's history is shown as. Claude Code says what it loaded at the start of
 /// every turn, and only the first is shown, as in the window.
-fn shown(events: &[AgentEvent]) -> Vec<String> {
+fn shown(events: &[AgentEvent], line: impl Fn(&AgentEvent) -> Option<String>) -> Vec<String> {
     let mut started = false;
     let first = |event: &&AgentEvent| {
         let init = matches!(event, AgentEvent::Init { .. });
@@ -1097,7 +1098,7 @@ fn shown(events: &[AgentEvent]) -> Vec<String> {
         started |= init;
         !again
     };
-    events.iter().filter(first).filter_map(describe).collect()
+    events.iter().filter(first).filter_map(line).collect()
 }
 
 /// Changes what session `id` runs with as `swarmed session set` was told, and says what
@@ -1346,7 +1347,7 @@ pub(crate) async fn follow_turn(
     while let Some(event) = next_or_interrupt(core, bus, id, &mut typed).await? {
         let own = first && matches!(event, AgentEvent::UserMessage { .. });
         first = false;
-        if let Some(line) = describe(&event).filter(|_| !own) {
+        if let Some(line) = described_in(core, id, &event).filter(|_| !own) {
             say(&line);
         }
         if let AgentEvent::PermissionRequest { request_id, .. } = &event {
@@ -1424,7 +1425,7 @@ async fn remote_control(core: &Core, id: i64, off: bool, auth: AuthMode) -> Resu
             AgentEvent::PermissionRequest { tool_name, .. } => {
                 say(&format!("? {tool_name} waits for an answer on claude.ai"));
             }
-            _ => describe(&event).into_iter().for_each(|line| say(&line)),
+            _ => (described_in(core, id, &event).into_iter()).for_each(|line| say(&line)),
         }
         if let Some(ended) = remote_ending(&event) {
             return ended;
@@ -1540,6 +1541,23 @@ fn first_line(text: &str) -> String {
     } else {
         first.to_string()
     }
+}
+
+/// The line `event` of session `id` is shown as, as [`describe`] says it, but for news of a
+/// member's pull request in a group task's session, which names its repository as the news's
+/// notice does: `pull request api#12: merged`.
+pub(crate) fn described_in(core: &Core, id: i64, event: &AgentEvent) -> Option<String> {
+    let AgentEvent::PullChanged {
+        number,
+        url,
+        change,
+    } = event
+    else {
+        return describe(event);
+    };
+    // A repository that cannot be told now leaves the line as any session's.
+    let repository = core.pull_repository_in(id, url).ok().flatten();
+    Some(crate::pull::changed(repository.as_deref(), *number, change))
 }
 
 /// The line an event is shown as, or `None` for events not worth a line.
@@ -1751,7 +1769,7 @@ fn described_by_core(event: &AgentEvent) -> Option<String> {
             "/{command} only works in Claude Code's own terminal"
         )),
         AgentEvent::PullChanged { number, change, .. } => {
-            Some(crate::pull::changed(*number, change))
+            Some(crate::pull::changed(None, *number, change))
         }
         AgentEvent::Rewound { to, files, .. } => Some(crate::rewind::rewound(*to, *files)),
         AgentEvent::FilesPutBack { .. } => Some("— the files were put back".to_string()),
@@ -2211,13 +2229,16 @@ mod tests {
             duration_ms: None,
             tokens: None,
         };
-        let lines = shown(&[
-            init("opus"),
-            done.clone(),
-            init("opus"),
-            done.clone(),
-            init("sonnet"),
-        ]);
+        let lines = shown(
+            &[
+                init("opus"),
+                done.clone(),
+                init("opus"),
+                done.clone(),
+                init("sonnet"),
+            ],
+            describe,
+        );
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert!(lines[0].contains("opus"), "{lines:?}");
         assert!(

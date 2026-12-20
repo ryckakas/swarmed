@@ -118,10 +118,11 @@ async fn show_members(core: &Core, project: &str, name: &str) -> Result<()> {
 }
 
 /// Prints the message to send an agent about what holds a task's pull request back, as the app
-/// puts it into the message box; nothing is sent. Logs and names in it are GitHub's, so it does
-/// not reach the terminal as written.
+/// puts it into the message box; nothing is sent. It is for no session in particular, so a
+/// member of a group task's asks for the fix in its repository's worktree by name alone. Logs
+/// and names in it are GitHub's, so it does not reach the terminal as written.
 async fn message(core: &Core, project: &str, name: &str) -> Result<()> {
-    let message = core.task_pull_failure(project, name).await?;
+    let message = core.task_pull_failure(project, name, None).await?;
     say(&printable(&message));
     Ok(())
 }
@@ -286,7 +287,7 @@ impl Followed {
                 url,
                 change,
             } if self.ours(core, published.session_id, url) => {
-                say(&printable(&changed(*number, change)));
+                say(&printable(&changed(None, *number, change)));
             }
             _ => {}
         }
@@ -326,8 +327,9 @@ fn standing(pull: &Pull) -> String {
 }
 
 /// What changed on pull request `number`, in one line: `pull request #142: checks failed:
-/// Test`. Who, never what they wrote.
-pub(crate) fn changed(number: u64, change: &PullChange) -> String {
+/// Test`, or with the repository it is of, for news in a group task's session, `pull request
+/// api#142: merged`. Who, never what they wrote.
+pub(crate) fn changed(repository: Option<&str>, number: u64, change: &PullChange) -> String {
     let what = match change {
         PullChange::ChecksFailed { checks } => format!("checks failed: {}", checks.join(", ")),
         PullChange::ChecksPassed => "all checks passed".to_string(),
@@ -348,7 +350,8 @@ pub(crate) fn changed(number: u64, change: &PullChange) -> String {
             format!("could not send its news to the agent: {why}")
         }
     };
-    format!("pull request #{number}: {what}")
+    let repository = repository.unwrap_or_default();
+    format!("pull request {repository}#{number}: {what}")
 }
 
 #[cfg(test)]
@@ -393,31 +396,39 @@ mod tests {
     fn a_change_is_one_line_that_names_who_and_which() {
         let checks = vec!["Test".to_string(), "Lint".to_string()];
         assert_eq!(
-            changed(142, &PullChange::ChecksFailed { checks }),
+            changed(None, 142, &PullChange::ChecksFailed { checks }),
             "pull request #142: checks failed: Test, Lint"
         );
         let by = vec!["alice".to_string()];
         assert_eq!(
-            changed(7, &PullChange::Commented { by }),
+            changed(None, 7, &PullChange::Commented { by }),
             "pull request #7: comment from alice"
         );
-        assert_eq!(changed(7, &PullChange::Merged), "pull request #7: merged");
+        assert_eq!(
+            changed(None, 7, &PullChange::Merged),
+            "pull request #7: merged"
+        );
+        // In a group task's session, a member's names its repository, as its notice does.
+        assert_eq!(
+            changed(Some("api"), 7, &PullChange::Merged),
+            "pull request api#7: merged"
+        );
     }
 
     #[test]
     fn sending_by_itself_pausing_resuming_and_failing_is_one_line_each() {
         assert_eq!(
-            changed(142, &PullChange::FixesPaused { per_hour: 3 }),
+            changed(None, 142, &PullChange::FixesPaused { per_hour: 3 }),
             "pull request #142: its news went to the agent unasked 3 times in an hour: paused \
              until resumed (`swarmed task pull --resume`)"
         );
         assert_eq!(
-            changed(142, &PullChange::FixesResumed),
+            changed(None, 142, &PullChange::FixesResumed),
             "pull request #142: its news goes to the agent unasked again"
         );
         let why = "session 12 is closed".to_string();
         assert_eq!(
-            changed(142, &PullChange::FixNotSent { why }),
+            changed(None, 142, &PullChange::FixNotSent { why }),
             "pull request #142: could not send its news to the agent: session 12 is closed"
         );
     }

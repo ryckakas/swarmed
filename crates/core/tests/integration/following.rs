@@ -246,7 +246,7 @@ async fn says_a_failure(scene: &Scene, core: &Core, failed: &PullChange) {
     let view = scene.printed("OPEN", "FAILURE", "2026-11-24T10:00:00Z");
     scene.gh.says("view.json", &view);
     let message = core
-        .task_pull_failure("demo", "fix-login")
+        .task_pull_failure("demo", "fix-login", None)
         .await
         .expect("a message");
     assert!(message.contains("- CI / Test: https://github.com/o/r/actions/runs/1/job/2"));
@@ -1202,7 +1202,7 @@ async fn a_conflict_is_the_users_to_send_and_nothing_to_fix_is_refused() {
     };
     view("SUCCESS", true);
     let message = core
-        .task_pull_failure("demo", "fix-login")
+        .task_pull_failure("demo", "fix-login", None)
         .await
         .expect("a message");
     assert!(
@@ -1215,7 +1215,7 @@ async fn a_conflict_is_the_users_to_send_and_nothing_to_fix_is_refused() {
     // Failed as well: one message, the checks with their log, then the conflict.
     view("FAILURE", true);
     let both = core
-        .task_pull_failure("demo", "fix-login")
+        .task_pull_failure("demo", "fix-login", None)
         .await
         .expect("a message");
     assert!(both.contains("- CI / Test: "), "{both}");
@@ -1224,7 +1224,7 @@ async fn a_conflict_is_the_users_to_send_and_nothing_to_fix_is_refused() {
 
     view("SUCCESS", false);
     let refused = core
-        .task_pull_failure("demo", "fix-login")
+        .task_pull_failure("demo", "fix-login", None)
         .await
         .expect_err("nothing to fix");
     assert_eq!(

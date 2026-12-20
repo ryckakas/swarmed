@@ -9,7 +9,7 @@ use swarmed_core::{Core, SessionEvent};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::say;
-use crate::session::describe;
+use crate::session::described_in;
 
 /// How often what other Swarmed processes wrote is looked for, as the app does.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -22,7 +22,7 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
     loop {
         tokio::select! {
             published = bus.recv() => match published {
-                Ok(published) => line_of(&published).into_iter().for_each(|line| say(&line)),
+                Ok(published) => heard(core, &published),
                 Err(RecvError::Lagged(missed)) => say(&format!("({missed} events missed)")),
                 Err(RecvError::Closed) => return Ok(()),
             },
@@ -33,12 +33,24 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
     }
 }
 
+/// Prints the line of an event heard, if it has one.
+fn heard(core: &Core, published: &SessionEvent) {
+    let said = |event: &AgentEvent| described_in(core, published.session_id, event);
+    if let Some(line) = line_of(published, said) {
+        say(&line);
+    }
+}
+
 /// The line an event is printed as: its session, or `-` for one that belongs to none, then
 /// what happened, and the session's status if the event changed it. Nothing for the pieces of
 /// a reply, whose whole follows, nor for the tokens a turn has used so far, a sub-agent's
 /// too, whose totals the turn's end says, nor for how full the context is as each request
-/// goes out, which the report after the turn says.
-fn line_of(published: &SessionEvent) -> Option<String> {
+/// goes out, which the report after the turn says. What happened is said by `said`, as
+/// `session::described_in` says it, else by the event's kind.
+fn line_of(
+    published: &SessionEvent,
+    said: impl Fn(&AgentEvent) -> Option<String>,
+) -> Option<String> {
     let said = match &published.event {
         AgentEvent::TextDelta { .. }
         | AgentEvent::TurnTokens { .. }
@@ -51,7 +63,7 @@ fn line_of(published: &SessionEvent) -> Option<String> {
             Some(colour) => format!("marked {}: {label}", colour.as_str()),
             None => "mark taken off".to_string(),
         },
-        event => describe(event).unwrap_or_else(|| kind_of(event)),
+        event => said(event).unwrap_or_else(|| kind_of(event)),
     };
     let session = match published.session_id {
         0 => "-".to_string(),
@@ -76,6 +88,7 @@ mod tests {
     use swarmed_core::agent::{TokenPhase, Tokens};
 
     use super::*;
+    use crate::session::describe;
 
     fn published(session_id: i64, event: AgentEvent) -> SessionEvent {
         SessionEvent {
@@ -96,18 +109,21 @@ mod tests {
             title: "Fix the login".to_string(),
         };
         assert_eq!(
-            line_of(&published(4, renamed)).as_deref(),
+            line_of(&published(4, renamed), describe).as_deref(),
             Some("4\trenamed: Fix the login")
         );
         let mut closed = published(4, AgentEvent::Closed);
         closed.status = Some(SessionStatus::Idle);
-        assert_eq!(line_of(&closed).as_deref(), Some("4\tclosed [idle]"));
+        assert_eq!(
+            line_of(&closed, describe).as_deref(),
+            Some("4\tclosed [idle]")
+        );
         let tree = published(0, AgentEvent::TreeChanged);
-        assert_eq!(line_of(&tree).as_deref(), Some("-\ttree changed"));
+        assert_eq!(line_of(&tree, describe).as_deref(), Some("-\ttree changed"));
         let piece = AgentEvent::TextDelta {
             text: "a".to_string(),
         };
-        assert_eq!(line_of(&published(4, piece)), None);
+        assert_eq!(line_of(&published(4, piece), describe), None);
         let so_far = AgentEvent::TurnTokens {
             tokens: Tokens {
                 input: 1_200,
@@ -115,13 +131,13 @@ mod tests {
             },
             phase: TokenPhase::Response,
         };
-        assert_eq!(line_of(&published(4, so_far.clone())), None);
+        assert_eq!(line_of(&published(4, so_far.clone()), describe), None);
         let sub = AgentEvent::Sub {
             parent: "toolu_agent".to_string(),
             event: Box::new(so_far),
         };
-        assert_eq!(line_of(&published(4, sub)), None);
+        assert_eq!(line_of(&published(4, sub), describe), None);
         let context = AgentEvent::ContextNow { used: 53_203 };
-        assert_eq!(line_of(&published(4, context)), None);
+        assert_eq!(line_of(&published(4, context), describe), None);
     }
 }

@@ -903,12 +903,18 @@ impl Core {
     /// A message for the user to send to an agent about what holds a task's pull request back:
     /// its failed checks, each with its address, and for a GitHub Actions job the last lines
     /// its failed steps printed (`gh run view --log-failed`), marked as output to read; and,
-    /// while it is open, a conflict with its base, to merge in (`failure_message`). For a member
-    /// of a group's task, it asks for the fix in that repository's worktree, by its folder in
-    /// the group's task's folder (`groups/pulls.rs`). Nothing is sent: the user reads it first.
-    /// Refused when the task has no pull request, or none of its checks failed and it does not
-    /// conflict.
-    pub async fn task_pull_failure(&self, project: &str, name: &str) -> Result<String> {
+    /// while it is open, a conflict with its base, to merge in (`failure_message`). It asks for
+    /// the fix where `session`, which it is for, works: for a member of a group's task, this
+    /// worktree in the member's own session, that repository's worktree by its folder in a
+    /// session of the group's task, and by its repository alone with none (`groups/pulls.rs`).
+    /// Nothing is sent: the user reads it first. Refused when the task has no pull request, or
+    /// none of its checks failed and it does not conflict.
+    pub async fn task_pull_failure(
+        &self,
+        project: &str,
+        name: &str,
+        session: Option<i64>,
+    ) -> Result<String> {
         let (_, task) = self.repo_task(project, name)?;
         let pull = self.task_pull(project, name).await?;
         let pull = pull.ok_or_else(|| Error::Pull(format!("`{name}` has no pull request")))?;
@@ -929,7 +935,7 @@ impl Core {
             };
             logs.push((check, log));
         }
-        Ok(failure_message(&pull, &logs, &self.fix_in(&task, None)?))
+        Ok(failure_message(&pull, &logs, &self.fix_in(&task, session)?))
     }
 
     /// Asks for the repository of session `id`'s task to be listed soon: its agent may have
@@ -1558,7 +1564,7 @@ mod tests {
     fn a_members_failure_asks_for_the_fix_in_the_worktree_of_its_repository() {
         let member = FixIn::Member {
             repository: "api".to_string(),
-            folder: "api".to_string(),
+            folder: Some("api".to_string()),
         };
         let test = check("Test", CheckOutcome::Failed);
         let mut conflicting = pull(PullState::Open, vec![test.clone()]);

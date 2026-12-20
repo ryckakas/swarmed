@@ -23,15 +23,20 @@
 //!   wrote it's: it is read only to add the line, never kept, logged or handed to an agent. An
 //!   edit that fails is that sibling's [`LinkOutcome::Failed`], with `gh`'s words, never the
 //!   call's error: the pull request is open by then. A merged or closed sibling is not edited.
+//!   Linking reads a description and then writes it whole, as GitHub has no way to add a line
+//!   alone: two members' pull requests opened at the same moment, each linked from a third's,
+//!   can lose one of the two lines there, the last to write winning.
 //! - **News reaches the group's task's sessions** (`Store::session_for_news`): a member's pull
 //!   request news goes to the session the user wrote to last among the member task's and its
 //!   group's task's open sessions, else the latest of them; so do the news its setting sends to
 //!   the agent by itself (`pull_fixes.rs`). A session of the group's task ending a turn wakes
 //!   each member's repository for the follower (`wake_pulls_of`), as a task's wakes its own.
 //! - **Told which worktree** ([`FixIn`]): what is sent about a member's failure, by the user or
-//!   by itself, asks for the fix in that repository's worktree by its folder, `api/`, which is
-//!   where a session of the group's task finds it; a member's own session is told this
-//!   worktree, as any task's.
+//!   by itself, to a session of the group's task asks for the fix in that repository's worktree
+//!   by its folder, `api/`, which is where that session finds it; a member's own session is
+//!   told this worktree, as any task's. Where it is not known which session it goes to, or it
+//!   goes to another task's, it names the repository's worktree without a folder, which is true
+//!   from anywhere.
 //! - **Notices name the repository** (`notices.rs`): news in a group's task's session is said
 //!   as `login api#12`, the repository being the member whose kept pull request it is
 //!   ([`Core::news_repository`]), else the one its address names.
@@ -94,31 +99,41 @@ fn holds(body: &str, url: &str) -> bool {
     })
 }
 
+/// Where the block of siblings ([`SIBLINGS`]) in `body` ends: the byte after its last line,
+/// and whether that line has a line end. `None` when `body` has no block.
+fn block_end(body: &str) -> Option<(usize, bool)> {
+    let lines: Vec<&str> = body.split_inclusive('\n').collect();
+    let head = lines.iter().position(|said| said.trim() == SIBLINGS)?;
+    let listed = lines[head + 1..].iter();
+    let block = &lines[..=head + listed.take_while(|said| said.starts_with("- ")).count()];
+    let end = block.iter().map(|said| said.len()).sum();
+    Some((end, block.last().is_some_and(|said| said.ends_with('\n'))))
+}
+
 /// `body` linking `url` too: a `- <url>` line added to the end of its block of siblings
 /// ([`SIBLINGS`]), or the block added at its end with that one line. `None` when it holds
-/// `url` already. Its line ends are kept as they are, as GitHub's own editor writes them.
+/// `url` already. What it had is kept as it was, every line end and a last one too; a line
+/// added ends as its lines do, `\r\n` as GitHub's own editor writes them, else `\n`.
 pub(crate) fn linked_body(body: &str, url: &str) -> Option<String> {
     if holds(body, url) {
         return None;
     }
     let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
     let line = format!("- {url}");
-    let lines: Vec<&str> = body.lines().collect();
-    let Some(head) = lines.iter().position(|said| said.trim() == SIBLINGS) else {
-        let body = body.trim_end();
-        let gap = if body.is_empty() {
-            String::new()
-        } else {
-            eol.repeat(2)
-        };
-        return Some(format!("{body}{gap}{SIBLINGS}{eol}{line}"));
+    let Some((end, ended)) = block_end(body) else {
+        let kept = body.trim_end();
+        let gap = if kept.is_empty() { "" } else { &eol.repeat(2) };
+        let last = if body.ends_with('\n') { eol } else { "" };
+        return Some(format!("{kept}{gap}{SIBLINGS}{eol}{line}{last}"));
     };
-    let listed = lines[head + 1..].iter();
-    let end = head + 1 + listed.take_while(|said| said.starts_with("- ")).count();
-    let mut joined: Vec<&str> = lines[..end].to_vec();
-    joined.push(&line);
-    joined.extend(&lines[end..]);
-    Some(joined.join(eol))
+    let added = if ended {
+        format!("{line}{eol}")
+    } else {
+        format!("{eol}{line}")
+    };
+    let mut linked = body.to_string();
+    linked.insert_str(end, &added);
+    Some(linked)
 }
 
 /// `body` linking each of `urls` that it does not hold yet, in their order, in one block of
@@ -173,24 +188,27 @@ async fn link_from(
 pub(crate) enum FixIn {
     /// The worktree its session works in: an ordinary task's, or a member's own session's.
     Here,
-    /// A member's worktree, in the folder of its group's task, where that task's sessions work.
+    /// A member's worktree, named by its repository.
     Member {
         /// The member's repository, by name.
         repository: String,
-        /// Its worktree's folder in the group's task's folder.
-        folder: String,
+        /// Its worktree's folder in the group's task's folder, said to a session of the group's
+        /// task, which works there; none where the session is not known to be one.
+        folder: Option<String>,
     },
 }
 
 impl FixIn {
-    /// Where to fix it, as a message says it: `this worktree`, or "the `api` repository's
-    /// worktree, `api/`".
+    /// Where to fix it, as a message says it: `this worktree`, "the `api` repository's
+    /// worktree, `api/`", or without a folder "the `api` repository's worktree".
     pub(crate) fn worktree(&self) -> String {
         match self {
             Self::Here => "this worktree".to_string(),
-            Self::Member { repository, folder } => {
-                format!("the `{repository}` repository's worktree, `{folder}/`")
-            }
+            Self::Member {
+                repository,
+                folder: Some(folder),
+            } => format!("the `{repository}` repository's worktree, `{folder}/`"),
+            Self::Member { repository, .. } => format!("the `{repository}` repository's worktree"),
         }
     }
 
@@ -288,20 +306,22 @@ impl Core {
         Some(link_said(repository.name, &pull, went))
     }
 
-    /// Where the agent of `session`, if any, is asked to fix what holds `task`'s pull request
-    /// back: a member's repository's worktree by its folder, unless `session` is the member's
-    /// own, which works in it; this worktree for any other task.
+    /// Where the agent of `session` is asked to fix what holds `task`'s pull request back:
+    /// this worktree for a task of no group's, and for a member in its own session; in a
+    /// session of its group's task, the member's repository's worktree by its folder there;
+    /// with no session, or another task's, that worktree by its repository alone.
     pub(crate) fn fix_in(&self, task: &Task, session: Option<i64>) -> Result<FixIn> {
-        if task.group_task.is_none() {
+        let Some(group) = task.group_task else {
             return Ok(FixIn::Here);
-        }
-        let own = session.is_some_and(|id| self.session(id).is_ok_and(|s| s.task_id == task.id));
-        if own {
+        };
+        // A session that cannot be read now is not known to work anywhere.
+        let works = session.and_then(|id| self.session(id).ok().map(|s| s.task_id));
+        if works == Some(task.id) {
             return Ok(FixIn::Here);
         }
         let project = self.store().project_by_id(task.project_id)?;
         let repository = project.map_or_default(|project| project.name);
-        let folder = super::folder_of(task, &repository);
+        let folder = (works == Some(group)).then(|| super::folder_of(task, &repository));
         Ok(FixIn::Member { repository, folder })
     }
 
@@ -366,6 +386,30 @@ mod tests {
     }
 
     #[test]
+    fn a_descriptions_last_line_end_and_every_other_stay_as_they_were() {
+        assert_eq!(
+            linked_body("Fixes the login.\n", API),
+            Some(format!("Fixes the login.\n\n{SIBLINGS}\n- {API}\n"))
+        );
+        assert_eq!(
+            linked_body("Why.\r\n", API),
+            Some(format!("Why.\r\n\r\n{SIBLINGS}\r\n- {API}\r\n"))
+        );
+        assert_eq!(
+            linked_body(&format!("{SIBLINGS}\n- {API}\n"), WEB),
+            Some(format!("{SIBLINGS}\n- {API}\n- {WEB}\n"))
+        );
+        // Line ends of two kinds stay each as it was; the line added ends as GitHub's editor's.
+        let mixed = format!("Why.\n{SIBLINGS}\r\n- {API}\r\nThanks.\n");
+        assert_eq!(
+            linked_body(&mixed, WEB),
+            Some(format!(
+                "Why.\n{SIBLINGS}\r\n- {API}\r\n- {WEB}\r\nThanks.\n"
+            ))
+        );
+    }
+
+    #[test]
     fn an_address_is_linked_only_whole() {
         let one = "https://github.com/o/api/pull/1";
         // `…/pull/12` holds `…/pull/1` as text, but does not link it.
@@ -381,7 +425,7 @@ mod tests {
         let urls = [API.to_string(), WEB.to_string()];
         assert_eq!(
             with_siblings("- feat: one\n- fix: two\n", &urls),
-            format!("- feat: one\n- fix: two\n\n{SIBLINGS}\n- {API}\n- {WEB}")
+            format!("- feat: one\n- fix: two\n\n{SIBLINGS}\n- {API}\n- {WEB}\n")
         );
         // One the description names already is not linked again; none to link, no block.
         let named = format!("Goes with {WEB}.");
@@ -397,10 +441,17 @@ mod tests {
     fn the_place_to_fix_names_a_members_repository_and_folder() {
         let member = FixIn::Member {
             repository: "api".to_string(),
-            folder: "api".to_string(),
+            folder: Some("api".to_string()),
         };
         assert_eq!(member.worktree(), "the `api` repository's worktree, `api/`");
         assert_eq!(member.whose(), "the `api` repository's");
+        // Where the session is not known to be the group's task's, the folder is left out.
+        let anywhere = FixIn::Member {
+            repository: "api".to_string(),
+            folder: None,
+        };
+        assert_eq!(anywhere.worktree(), "the `api` repository's worktree");
+        assert_eq!(anywhere.whose(), "the `api` repository's");
         assert_eq!(FixIn::Here.worktree(), "this worktree");
         assert_eq!(FixIn::Here.whose(), "this task's");
     }

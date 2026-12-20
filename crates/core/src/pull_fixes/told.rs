@@ -399,7 +399,7 @@ mod tests {
     fn a_members_news_names_its_repository_and_where_to_fix_it() {
         let member = FixIn::Member {
             repository: "api".to_string(),
-            folder: "api".to_string(),
+            folder: Some("api".to_string()),
         };
         let sending = Sending {
             checks: vec![(check("Test", None, None), None)],

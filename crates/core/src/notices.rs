@@ -378,7 +378,9 @@ struct Lives {
     task: Option<String>,
     /// "repository / task", or a chat's name alone; empty if neither is there.
     place: String,
-    /// Whether its repository is muted (`muting.rs`). Never for a chat.
+    /// Whether its repository is muted (`muting.rs`). Never for a chat. The session's home
+    /// decides: in a group's task's session, news of a member's pull request is told unless the
+    /// group is muted, whether or not the member's repository is.
     muted: bool,
     /// For news of a pull request in a group's task's session, the repository it is of
     /// (`groups/pulls.rs`); none in any other session, where it is the task's own.
@@ -589,6 +591,14 @@ impl Core {
             title,
             body,
         }))
+    }
+
+    /// The repository news of pull request `url` in session `id` names, as its notice does: in
+    /// a group's task's session, the member's whose pull request it is; none in any other,
+    /// whose news is of its own task's pull request.
+    pub fn pull_repository_in(&self, id: i64, url: &str) -> Result<Option<String>> {
+        let session = self.session(id)?;
+        self.pull_repository_of(&session, url)
     }
 
     /// The repository pull request `url` is of, for news of it in `session`: one of its group's

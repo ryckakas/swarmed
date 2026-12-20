@@ -1702,6 +1702,11 @@ async fn a_members_pull_request_news_goes_to_the_session_written_to_last_of_it_a
     };
     let notice = core.notice_for(&event).expect("asks").expect("a notice");
     assert_eq!(notice.title, "Checks failed: login demo#3");
+    // A front end that prints the session's events names it the same way.
+    let named = core.pull_repository_in(group, &pull_url("demo", 3));
+    assert_eq!(named.expect("reads").as_deref(), Some("demo"));
+    let unnamed = core.pull_repository_in(own, &pull_url("demo", 3));
+    assert_eq!(unnamed.expect("reads"), None);
 
     // The member's own, written to since, takes it.
     written_to(&core, own).await;
@@ -1800,18 +1805,42 @@ async fn a_members_failure_sent_by_itself_names_the_worktree_of_its_repository()
     );
     assert!(!told.contains("this worktree"), "{told}");
 
-    // What the user sends from the window says the same.
+    // What the user sends from the window says the same where it is sent: by its folder to
+    // the group's task's session, this worktree to the member's own, and without a session
+    // the repository's worktree alone, which is true from either.
     let printed = printed_pull(("demo", 3), &branch, "OPEN", "FAILURE");
     gh.says("demo", "view.json", &printed);
-    let message = core
-        .task_pull_failure("demo", "login")
-        .await
-        .expect("a message");
+    let own = core
+        .session_new("demo", "login", &SessionOptions::default())
+        .expect("new")
+        .id;
+    let ending = |worktree: &str| {
+        format!("fix the cause in {worktree}, and tell me what you changed. Do not push.")
+    };
+    for (session, worktree) in [
+        (Some(group), "the `demo` repository's worktree, `demo/`"),
+        (Some(own), "this worktree"),
+        (None, "the `demo` repository's worktree"),
+    ] {
+        let message = core.task_pull_failure("demo", "login", session).await;
+        let message = message.expect("a message");
+        assert!(message.ends_with(&ending(worktree)), "{message}");
+    }
+
+    // The member's own session, written to last, gets the next failure, on a new head, by
+    // itself, and is asked to fix it where it works.
+    written_to(&core, own).await;
+    let pushed = printed.replace("\"abc\"", "\"def\"");
+    gh.says("demo", "list.json", &format!("[{pushed}]"));
+    drop(core);
+    let core = core_asking(&fx, &gh, true);
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    let told = told_next(&mut bus, own).await;
     assert!(
-        message.ends_with(
-            "fix the cause in the `demo` repository's worktree, `demo/`, and tell me what you \
-             changed. Do not push."
-        ),
-        "{message}"
+        told.contains("news of this task's pull request, #3"),
+        "{told}"
     );
+    assert!(told.contains("fix it in this worktree, and say"), "{told}");
+    assert!(!told.contains("repository's"), "{told}");
 }

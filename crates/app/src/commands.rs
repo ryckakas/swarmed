@@ -1287,14 +1287,15 @@ pub(crate) async fn task_pull(
 }
 
 /// A message about a task's failed checks, with the tail of their logs, for the user to read
-/// and send to an agent.
+/// and send to an agent: to `session`, which says where the fix is asked for.
 #[tauri::command]
 pub(crate) async fn task_pull_failure(
     core: CoreState<'_>,
     project: String,
     name: String,
+    session: Option<i64>,
 ) -> Command<String> {
-    Ok(core.task_pull_failure(&project, &name).await?)
+    Ok(core.task_pull_failure(&project, &name, session).await?)
 }
 
 /// The failed checks of a task's pull request, each with what it reported where that could be
