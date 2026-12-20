@@ -1,6 +1,7 @@
 //! `swarmed task pull`: a task's pull request and its checks, once or followed, what its
 //! failed checks reported, or the message to send an agent about what holds it back; or
-//! sending its news to the agent by itself resumed.
+//! sending its news to the agent by itself resumed. For a group's task, each member's pull
+//! request, under its repository's name.
 
 use std::time::Duration;
 
@@ -49,7 +50,8 @@ fn check_line(check: &Check) -> String {
     format!("{:?}\t{}{required}", check.outcome, check.name)
 }
 
-/// What `swarmed task pull` is given.
+/// What `swarmed task pull` is given. Of a group's task, only its members' pull requests are
+/// shown: what the flags ask is asked of a member, in its repository.
 #[derive(Debug, Args)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -97,9 +99,22 @@ pub(crate) async fn run(core: &Core, args: &PullArgs) -> Result<()> {
         self::resume(core, project, name)
     } else if *message {
         self::message(core, project, name).await
+    } else if core.project(project)?.group {
+        show_members(core, project, name).await
     } else {
         show(core, project, name).await
     }
+}
+
+/// Prints each member's pull request of a group's task, under its repository's name, as
+/// [`show`] prints a task's.
+async fn show_members(core: &Core, project: &str, name: &str) -> Result<()> {
+    let (_, task) = core.task(project, name)?;
+    for member in core.group_task_members(&task)? {
+        say(&format!("{}:", member.repository));
+        show(core, &member.repository, &member.task.name).await?;
+    }
+    Ok(())
 }
 
 /// Prints the message to send an agent about what holds a task's pull request back, as the app
@@ -206,13 +221,18 @@ async fn follow(core: &Core, project: &str, name: &str) -> Result<()> {
         Some(pull) => print(pull),
         None => say("no pull request: the worktree is on no branch"),
     }
+    let mut followed = Followed {
+        task: task.id,
+        group_task: task.group_task,
+        url: first.as_ref().map(|pull| pull.url.clone()),
+    };
     let mut next = Instant::now() + pull_wait(first.as_ref(), 0);
     let mut failures = 0;
     let mut looks = tokio::time::interval(LOOK_EVERY);
     loop {
         tokio::select! {
             published = bus.recv() => match published {
-                Ok(published) => heard(core, task.id, &published),
+                Ok(published) => followed.heard(core, &published),
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return Ok(()),
             },
@@ -240,20 +260,46 @@ async fn follow(core: &Core, project: &str, name: &str) -> Result<()> {
     }
 }
 
-/// Prints what an event says of task `task`'s pull request, if it says anything of it.
-fn heard(core: &Core, task: i64, published: &SessionEvent) {
-    match &published.event {
-        AgentEvent::PullRead {
-            task_id,
-            pull: Some(pull),
-        } if *task_id == task => say(&standing(pull)),
-        AgentEvent::PullChanged { number, change, .. } => {
-            let ours = core.session(published.session_id);
-            if ours.is_ok_and(|session| session.task_id == task) {
+/// The task whose pull request is followed, and what tells its news from others'.
+struct Followed {
+    /// The task's id.
+    task: i64,
+    /// Its group's task, for a member: its news may be recorded in that task's sessions.
+    group_task: Option<i64>,
+    /// Its pull request's address, as last read.
+    url: Option<String>,
+}
+
+impl Followed {
+    /// Prints what an event says of the task's pull request, if it says anything of it.
+    fn heard(&mut self, core: &Core, published: &SessionEvent) {
+        match &published.event {
+            AgentEvent::PullRead {
+                task_id,
+                pull: Some(pull),
+            } if *task_id == self.task => {
+                self.url = Some(pull.url.clone());
+                say(&standing(pull));
+            }
+            AgentEvent::PullChanged {
+                number,
+                url,
+                change,
+            } if self.ours(core, published.session_id, url) => {
                 say(&printable(&changed(*number, change)));
             }
+            _ => {}
         }
-        _ => {}
+    }
+
+    /// Whether news of pull request `url` recorded in session `id` is of the task's: recorded
+    /// in one of its sessions, or for a member in one of its group's task's, of its address.
+    fn ours(&self, core: &Core, id: i64, url: &str) -> bool {
+        let Ok(session) = core.session(id) else {
+            return false;
+        };
+        session.task_id == self.task
+            || (Some(session.task_id) == self.group_task && self.url.as_deref() == Some(url))
     }
 }
 
