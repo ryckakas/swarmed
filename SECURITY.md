@@ -123,11 +123,12 @@ advisory is published with credit to you, unless you'd rather not be named.
   with text, and nothing more. It never sends, starts an agent, makes a task, adds or clones a
   repository, runs an action or a hook, answers a request or changes a setting, and it picks no
   supervision or anything else that decides what an agent may do or spend: such parameters,
-  `mode` among them, are named and ignored. Its text is a draft for you to read, plain, without
-  control characters or those that turn the direction text is drawn in, and refused past a
-  length; it mentions and attaches nothing, and never takes the place of what you typed. A
-  closed session or a task put away stays as it is until you reopen it or bring it back. Only
-  the system hands the app a link: one in a conversation is never opened.
+  `mode` among them, are named and ignored. Its text is a draft for you to read, plain: without
+  control or invisible characters, such as zero-width characters and tags that could spell out
+  an instruction you would not see, or those that turn the direction text is drawn in, and
+  refused past a length. It mentions and attaches nothing, and never takes the place of what you
+  typed. A closed session or a task put away stays as it is until you reopen it or bring it
+  back. Only the system hands the app a link: one in a conversation is never opened.
 - **A value in a hook is one word.** A branch or task name cannot run as a command.
 - **A notification never carries the input of a Claude Code tool.** It names the tool with the
   agent's own summary, or gives the first line of a finished answer. Other agents name their tool

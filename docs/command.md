@@ -365,7 +365,8 @@ key and a repository's secret alike.
 
 A `swarmed://` link opens the app on a repository, a task or a session, or fills New task with
 text for whoever opens it to read and send. A link never sends, starts or changes anything by
-itself, and picks no supervision.
+itself, and picks no supervision. What the window does with one, and Copy link, are in
+[Links into Swarmed](features.md#links-into-swarmed).
 
 | Link | Opens |
 | --- | --- |
@@ -376,17 +377,19 @@ itself, and picks no supervision.
 | `swarmed://new?q=TEXT` | a new chat, TEXT filled in |
 
 A `new` link may add `agent=ID` and `model=MODEL` to preselect them. Any other parameter, `mode`
-among them, is named and ignored, and so is an agent that is not one here. The text is plain:
-control characters other than line ends and tabs are dropped, and text over 20,000 characters is
-refused. A task put away or a session closed opens as such, for you to bring it back or reopen
-it.
+among them, is named and ignored, and so is an agent that is not one here, or an agent or model
+that is not a plain name, such as one that starts with `-`. The text is plain: control and
+invisible characters other than line ends and tabs are dropped, such as zero-width characters
+and tags, and text over 20,000 characters is refused. A task put away or a session closed opens
+as such, for you to bring it back or reopen it.
 
 `swarmed link URL` says what the link opens here now, then the parameters it ignores, and fails
 with the reason if it opens nothing. The link's text is printed after `  | `, without what would
 make the terminal do something. `link session ID`, `link open REPOSITORY [TASK]`, `link new
 REPOSITORY TEXT` and `link chat TEXT`, with `--agent` and `--model` on the last two, print the
-link, encoded. A link that would open nothing here now is still printed, with the reason on
-stderr, since it may be meant for another machine.
+link, encoded, as the app reads it back; an `--agent` or `--model` it would ignore is refused. A
+link that would open nothing here now is still printed, with the reason on stderr, since it may
+be meant for another machine.
 
 ```sh
 swarmed link session 12                               # swarmed://session/12

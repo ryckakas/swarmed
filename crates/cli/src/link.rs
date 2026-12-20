@@ -8,12 +8,14 @@
 //! used, and fails with why if it opens nothing. Its text is anyone's, so it is printed without
 //! the characters that would make the terminal do something. `swarmed link session ID`, `open
 //! REPOSITORY [TASK]`, `new REPOSITORY TEXT` and `chat TEXT` print a link, encoded, as the app
-//! reads it back. One that would open nothing here now is printed all the same, since it may be
-//! meant for another Swarmed, with why on stderr; one that could never be opened is refused.
+//! reads it back, its text without what a reader could not see. One that would open nothing
+//! here now is printed all the same, since it may be meant for another Swarmed, with why on
+//! stderr. One that could never be opened is refused, and so is an `--agent` or `--model` the
+//! app would leave out, such as one that starts with `-`.
 
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
-use swarmed_core::{CHATS, Core, Link, LinkOpened, LinkTarget, parse_link};
+use swarmed_core::{CHATS, Core, Link, LinkOpened, LinkTarget, ParsedLink, parse_link};
 
 use crate::{aside, printable, say};
 
@@ -179,11 +181,7 @@ fn write(core: &Core, command: LinkCommand) -> Result<()> {
         } => new_task(Some(project), text, picks),
         LinkCommand::Chat { text, picks } => new_task(None, text, picks),
     };
-    // Read back as the app reads it: what it would refuse or leave out is not written.
-    let parsed = parse_link(&link.url())?;
-    if let Some(name) = parsed.ignored.first() {
-        bail!("--{name} takes a plain name: letters, digits and `._:/@-[]`, at most 100 of them");
-    }
+    let parsed = written(&link)?;
     say(&parsed.link.url());
     match core.link_resolve(&parsed.link) {
         Err(why) => aside(&format!("It opens nothing here now: {why}.")),
@@ -193,6 +191,20 @@ fn write(core: &Core, command: LinkCommand) -> Result<()> {
         Ok(_) => {}
     }
     Ok(())
+}
+
+/// What `--agent` and `--model` take, as a refusal says it.
+const PLAIN_NAME: &str = "letters, digits and `._:/@-[]`, at most 100, the first no `-`";
+
+/// `link` as the app reads it back, its text without what the reader of the link could not
+/// see. Refused if the app would refuse it, or would leave out its agent or model: what it
+/// would not use is not written.
+fn written(link: &Link) -> Result<ParsedLink> {
+    let parsed = parse_link(&link.url())?;
+    if let Some(name) = parsed.ignored.first() {
+        bail!("--{name} takes a plain name: {PLAIN_NAME}");
+    }
+    Ok(parsed)
 }
 
 fn new_task(project: Option<String>, text: String, picks: Picks) -> Link {
@@ -290,6 +302,41 @@ mod tests {
             parsed(&["chat", "hi", "--mode", "bypass"]).is_none(),
             "nor supervision"
         );
+    }
+
+    fn picked(agent: Option<&str>, model: Option<&str>) -> Link {
+        Link::NewTask {
+            project: Some("shop".to_string()),
+            text: "hi\u{200B}\u{E0041}".to_string(),
+            agent: agent.map(String::from),
+            model: model.map(String::from),
+        }
+    }
+
+    #[test]
+    fn a_link_is_written_as_the_app_reads_it_or_not_at_all() {
+        let link = written(&picked(Some("codex"), Some("o3"))).expect("written");
+        assert_eq!(
+            link.link.url(),
+            "swarmed://new/shop?q=hi&agent=codex&model=o3",
+            "what the reader could not see is not written"
+        );
+        // A value that starts with `-` reaches clap only joined to its option, and is refused
+        // all the same: a program could take it for an option of its own.
+        match command(&["new", "shop", "hi", "--model=-x"]) {
+            LinkCommand::New { picks, .. } => assert_eq!(picks.model.as_deref(), Some("-x")),
+            other => panic!("not new: {other:?}"),
+        }
+        for (agent, model, refused) in [
+            (None, Some("-x"), "--model"),
+            (None, Some("--dangerously-skip-permissions"), "--model"),
+            (Some("-codex"), None, "--agent"),
+            (Some("co dex"), None, "--agent"),
+        ] {
+            let why = written(&picked(agent, model)).expect_err("refused");
+            assert!(why.to_string().starts_with(refused), "{why}");
+        }
+        assert!(written(&Link::Session { id: 0 }).is_err());
     }
 
     #[test]
