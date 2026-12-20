@@ -1065,14 +1065,11 @@ describe("the mock's agent", () => {
         vi.useFakeTimers();
         const api = createMockApi();
         expect(contextUsage(await api.sessionEvents(11))).toBeNull();
-        const heard: SessionEvent["event"][] = [];
-        await api.onSessionEvent((published) => {
-            if (published.session_id === 11) {
-                heard.push(published.event);
-            }
-        });
+        const published: SessionEvent[] = [];
+        await api.onSessionEvent((one) => published.push(one));
         await api.sessionSend(11, "hello");
         await vi.advanceTimersByTimeAsync(5000);
+        const heard = published.filter((one) => one.session_id === 11).map((one) => one.event);
         const ended = heard.findIndex((event) => event.type === "turn_done");
         const during = heard.slice(0, ended);
         const start = contextUsage(during.filter((event) => event.type === "context_usage"));
