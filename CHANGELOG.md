@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.36] - 2026-12-20
+
 ### Changed
 
 - **Building the `swarmed` command on Linux needs Zig 0.17.** Each terminal's screen is now kept
@@ -2185,7 +2187,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.35...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.36...HEAD
+[0.4.36]: https://github.com/ryckakas/swarmed/compare/v0.4.35...v0.4.36
 [0.4.35]: https://github.com/ryckakas/swarmed/compare/v0.4.34...v0.4.35
 [0.4.34]: https://github.com/ryckakas/swarmed/compare/v0.4.33...v0.4.34
 [0.4.33]: https://github.com/ryckakas/swarmed/compare/v0.4.32...v0.4.33
