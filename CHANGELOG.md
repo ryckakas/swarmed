@@ -22,6 +22,12 @@ notice adds its line under Unreleased.
   colours, and a black box, with Undo. Attach puts the drawn version in place of a pasted image,
   so a black box hides part of it from the agent, or beside an attached file, whose original
   stays attached. Draw on it again opens what you drew, to change it before it goes.
+- **Ask before agents open a new site.** Turn it on in Settings → Sessions → Browser, and an
+  agent's browser tools open a site on no list in the task's browser only once you allow it, in
+  a card in its conversation: once, for the task, for the repository or everywhere, or refuse
+  it. The task's own addresses always open, your local network can be asked about or allowed,
+  and Settings and `swarmed sites` keep the lists of sites allowed and refused. It guards the
+  task's browser, not the agent's commands, which still reach any site.
 
 ## [0.4.36] - 2026-12-20
 

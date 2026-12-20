@@ -57,7 +57,7 @@ use crate::cloud::{CloudOrigin, CloudProvider};
 use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
-use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus};
+use crate::sessions::{ClosedBy, Session, SessionOptions, SessionStatus, is_busy_status};
 use crate::store::Project;
 use crate::toolserver::{DELEGATE_TO_CLOUD, HELPER_HOOK, SHOW_BROWSER, SPAWN_SESSION, START_TASK};
 use crate::{Core, Task, parents, rewind, roles};
@@ -901,8 +901,10 @@ impl Core {
         }
         let message = left_by(&sender, text);
         // Recorded as from `from`, never as the user's: it does not wake a snoozed session
-        // (`snooze.rs`). It is never one of the agent's commands, starting as it does.
-        if is_busy(&receiver) {
+        // (`snooze.rs`). It is never one of the agent's commands, starting as it does. A site
+        // question open after the turn holds it back no more than any message.
+        let status = self.live.status_beneath_sites(to, receiver.status);
+        if is_busy_status(status) {
             self.enqueue_from(to, &message, Some(from))?;
             return Ok(Delivery::Queued);
         }

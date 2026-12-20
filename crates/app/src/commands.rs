@@ -22,21 +22,21 @@ use swarmed_core::agent::{AgentEvent, Auth, Effort, Supervision};
 use swarmed_core::{
     Account, AccountChoice, Action, ActionRun, AgentInfo, AgentSetup, ApiKeyInfo, AppCsp, AppShown,
     Attached, BackgroundOutput, BackgroundTask, BranchChoices, BrowserGo, BrowserSetup,
-    BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind, CleanupRun,
-    CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout, Descendant,
-    Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff, FileListing,
-    FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue, IssueDetail,
-    IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors, McpServerInput,
-    McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen, ModelList,
-    MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions, PickedElement,
-    Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind, PullUnderReview,
-    QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent, ReviewToSend,
-    ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit, Session,
-    SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer, SideTurn,
-    SignInStart, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile, TaskNaming,
-    TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue, TrackerSignIn,
-    Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide,
-    Viewport, Watch, hooks,
+    BrowserSite, BrowserState, BuiltinMcpView, Changes, Check, Cleaned, Cleanup, CleanupKind,
+    CleanupRun, CloudOrigin, CloudProvider, CloudTask, ConsoleLine, Core, Costs, CustomLayout,
+    Descendant, Environment, EnvironmentChoice, ExportFormat, ExportParts, FileChange, FileDiff,
+    FileListing, FileVersion, FirstSession, Found, GitHubItem, GitHubItems, Guide, Issue,
+    IssueDetail, IssueFilter, IssueList, IssueRef, IssueSource, JiraSite, KeyInput, LineAuthors,
+    McpServerInput, McpServerView, Memories, MergeMethod, MergeReport, MergeRules, MergeWhen,
+    ModelList, MouseInput, NewSchedule, NewTaskOptions, NewWatch, Older, OutsideSessions,
+    PickedElement, Project, ProjectOverview, Pull, PullDraft, PullFixes, PullListKind,
+    PullUnderReview, QueuedMessage, ROLES, Reachable, RemoveOptions, ReviewList, ReviewSent,
+    ReviewToSend, ReviewWork, ReviewerList, RewindCheck, RewindDone, Role, Schedule, SearchHit,
+    Session, SessionOptions, SessionSettings, Settings, SetupLog, SiblingLink, SideAnswer,
+    SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot, Stylesheet, Task, TaskFile,
+    TaskNaming, TaskStarted, Template, TerminalConfig, TerminalOpened, Tracker, TrackerIssue,
+    TrackerSignIn, Turn, TurnChanges, TurnStats, Unpublished, Usage, UsageAsk, UsageOfAccount,
+    VersionSide, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -2779,6 +2779,43 @@ pub(crate) async fn browser_tab_new(
     url: Option<String>,
 ) -> Command<String> {
     Ok(core.browser_tab_new(task_id, url.as_deref()).await?)
+}
+
+/// The sites agents may open in a task's browser, and those they may not.
+#[tauri::command(async)]
+pub(crate) fn browser_sites(core: CoreState<'_>) -> Command<Vec<BrowserSite>> {
+    Ok(core.browser_sites()?)
+}
+
+/// Keeps a site allowed or refused: everywhere, in a repository or in a task.
+#[tauri::command(async)]
+pub(crate) fn browser_site_add(
+    core: CoreState<'_>,
+    host: String,
+    allowed: bool,
+    project_id: Option<i64>,
+    task_id: Option<i64>,
+) -> Command<BrowserSite> {
+    Ok(core.browser_site_add(&host, allowed, project_id, task_id)?)
+}
+
+/// Takes a site off the lists.
+#[tauri::command(async)]
+pub(crate) fn browser_site_remove(core: CoreState<'_>, id: i64) -> Command<()> {
+    Ok(core.browser_site_remove(id)?)
+}
+
+/// Answers a session's question about a site its navigation waits on.
+#[tauri::command]
+pub(crate) async fn browser_site_answer(
+    core: CoreState<'_>,
+    session_id: i64,
+    request_id: String,
+    choice: SiteChoice,
+) -> Command<()> {
+    Ok(core
+        .browser_site_answer(session_id, &request_id, choice)
+        .await?)
 }
 
 /// Closes a tab.

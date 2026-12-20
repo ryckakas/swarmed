@@ -2,6 +2,7 @@
 // and what "Find a setting" looks through. Pure, so it can be tested.
 
 import type { Style } from "./api/types";
+import { askSitesLabel, LOCAL_NETWORK_LABEL, SITE_LISTS_LABEL } from "./browserSites";
 import { NOTICE_KINDS } from "./components/options";
 import { type KeyHint, keyCaps } from "./hotkeys";
 import { capitalized, type Words } from "./wording";
@@ -200,6 +201,21 @@ function workEntries(words: Words): SettingEntry[] {
             hint: `${terms.pullRequest}, failed checks, conflicts, comments, fix by itself`,
         },
         { tab: "sessions", label: "Browser", hint: "Chrome, program, pane, window" },
+        {
+            tab: "sessions",
+            label: askSitesLabel(words),
+            hint: "browser, sites, allow, refuse, ask first, allowlist, navigation, service workers",
+        },
+        {
+            tab: "sessions",
+            label: LOCAL_NETWORK_LABEL,
+            hint: "browser, sites, LAN, router, 192.168, ask, allow",
+        },
+        {
+            tab: "sessions",
+            label: SITE_LISTS_LABEL,
+            hint: "browser, sites, hosts, allowlist, blocklist, remove, add",
+        },
         { tab: "agents", label: capitalized(terms.agents), hint: "Claude Code, Codex, install" },
         {
             tab: "agents",

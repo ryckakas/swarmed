@@ -21,6 +21,7 @@ mod agent_setup;
 mod apps;
 mod beside;
 mod browser;
+mod browser_sites;
 mod builtin_mcp;
 mod chats;
 mod checkpoints;

@@ -267,6 +267,25 @@ describe("waitingOn", () => {
         });
     });
 
+    it("says a site waits to be opened until it is answered, never offering Allow", () => {
+        const asked: AgentEvent = {
+            type: "site_asked",
+            request_id: "w",
+            host: "docs.example.com",
+            url: "https://docs.example.com/guide",
+            tab: "T1",
+            local: false,
+        };
+        expect(waitingOn(asking, [asked])).toEqual({
+            ask: "Asks to open a new site",
+            detail: "docs.example.com",
+            allow: null,
+            count: 1,
+        });
+        const answered: AgentEvent = { type: "site_answered", request_id: "w", answer: "gone" };
+        expect(waitingOn(asking, [asked, answered])).toBeNull();
+    });
+
     it("says an agent asks for a secret until it is kept or declined, never offering Allow", () => {
         const asked: AgentEvent = {
             type: "config_proposed",

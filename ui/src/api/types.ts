@@ -1891,6 +1891,16 @@ export interface Settings {
     /** Where a task's browser is shown: drawn in the pane, or as a Chrome window of its own. */
     browser_display: BrowserDisplay;
     /**
+     * Whether an agent's top-level navigation to a site on no list is held in the task's
+     * browser and asked about (`ask`), or goes through (`open`, the default).
+     */
+    browser_sites: BrowserSites;
+    /**
+     * Whether a site on the local network, other than the task's own addresses, is asked about
+     * like any other (`ask`, the default) or allowed without asking (`allow`).
+     */
+    browser_local_network: BrowserLocalNetwork;
+    /**
      * Whether the message box offers voice input: its microphone button and the key held to
      * talk. On unless turned off. Agents cannot change it.
      */
@@ -1925,6 +1935,46 @@ export type DictationEvent =
  * agents' browser tools act in it.
  */
 export type BrowserDisplay = "pane" | "window";
+
+/** Whether agents' navigations to a new site go through (`open`) or wait for the user (`ask`). */
+export type BrowserSites = "open" | "ask";
+
+/** Whether a site on the local network is asked about or allowed without asking. */
+export type BrowserLocalNetwork = "ask" | "allow";
+
+/**
+ * A site on a list, by host (`*.example.com` for its subdomains too), allowed or refused. With
+ * both ids `null` it holds everywhere; with `project_id` alone, in that repository's tasks;
+ * with `task_id`, in that task alone.
+ */
+export interface BrowserSite {
+    id: number;
+    host: string;
+    allowed: boolean;
+    project_id: number | null;
+    task_id: number | null;
+}
+
+/** How the user answers a site an agent's navigation waits on. */
+export type SiteChoice = "once" | "task" | "repository" | "everywhere" | "refuse";
+
+/**
+ * What came of a site an agent's navigation waited on: allowed once, for the task, the
+ * repository or everywhere; refused; not answered in time; gone, the navigation went before it
+ * was answered (its tab closed, the browser stopped, a newer navigation took its place, Swarmed
+ * quit, or Chrome no longer knows the request); nobody to ask, in a session the command line
+ * runs; or the setting turned off.
+ */
+export type SiteAnswer =
+    | "once"
+    | "task"
+    | "repository"
+    | "everywhere"
+    | "refused"
+    | "not_answered"
+    | "gone"
+    | "nobody_to_ask"
+    | "setting_off";
 
 /**
  * How Swarmed gets its new versions: by itself, at launch and every few hours, installed as it
@@ -2633,11 +2683,27 @@ export type AgentEvent =
     /** The user answered a proposed change. */
     | { type: "config_answered"; request_id: string; accepted: boolean }
     /**
+     * A navigation of the agent's in the task's browser waits on a site on no list, in tab
+     * `tab`, until the user answers. `url` is its scheme, host and path alone; `local` when the
+     * host is on the local network.
+     */
+    | {
+          type: "site_asked";
+          request_id: string;
+          host: string;
+          url: string;
+          tab: string;
+          local: boolean;
+      }
+    /** What came of a site asked about, by the user or without them. */
+    | { type: "site_answered"; request_id: string; answer: SiteAnswer }
+    /**
      * Swarmed's configuration was changed, from a session or, with session id 0 and the kind
      * `file`, in one of its files on disk: what was read of it is out of date. With session id 0
      * and the kind `schedule`, the schedules changed or one ran, here or in another Swarmed; with
      * `watch`, the watches changed or one looked; with `models`, an account's list of Claude
-     * Code's models was read again and changed.
+     * Code's models was read again and changed; with `browser_sites`, the lists of sites allowed
+     * and refused in the tasks' browsers changed.
      */
     | { type: "config_changed"; kind: string }
     /** The session got a mark, or lost the one it had when `colour` is `null`. */

@@ -752,6 +752,13 @@ pub enum Error {
     /// The task's browser does not run, or runs where this Swarmed is not connected to it.
     #[error("the browser of `{0}` is not running: open it first")]
     BrowserNotRunning(String),
+    /// A site for the browser's lists cannot be kept as written; says why, and what to write
+    /// instead (`browser/sites.rs`).
+    #[error("{0}")]
+    SiteInvalid(String),
+    /// No site on the browser's lists has this id (`browser/sites.rs`).
+    #[error("site {0} not found: list the sites to see which there are")]
+    SiteNotFound(i64),
     /// A stored or outgoing event could not be converted to or from JSON.
     #[error(transparent)]
     Json(#[from] serde_json::Error),

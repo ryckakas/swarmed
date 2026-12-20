@@ -19,6 +19,7 @@ import type {
     BranchChoices,
     BrowserEvent,
     BrowserSetup,
+    BrowserSite,
     BrowserState,
     BuiltinMcpView,
     Check,
@@ -495,6 +496,12 @@ export const tauriApi: Api = {
     sessionElements: (id, numbers) => invoke<PickedElement[]>("session_elements", { id, numbers }),
     onBrowserEvent: (listener) =>
         listen<BrowserEvent>("browser-event", (event) => listener(event.payload)),
+    browserSites: () => invoke<BrowserSite[]>("browser_sites"),
+    browserSiteAdd: (host, allowed, projectId, taskId) =>
+        invoke<BrowserSite>("browser_site_add", { host, allowed, projectId, taskId }),
+    browserSiteRemove: (id) => invoke("browser_site_remove", { id }),
+    browserSiteAnswer: (sessionId, requestId, choice) =>
+        invoke("browser_site_answer", { sessionId, requestId, choice }),
     claudeTerminalOpen: (id, command, cols, rows) =>
         invoke<TerminalOpened>("claude_terminal_open", { id, command, cols, rows }),
     claudeTerminalWrite: (id, data) => invoke("claude_terminal_write", { id, data }),

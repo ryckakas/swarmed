@@ -1089,6 +1089,13 @@ in. Swarmed adds no browser server you did not set up, and no browser tool of it
   when a session's tools go to work in another tab than the one shown, the pane goes there. A
   tab you went to yourself is left shown while the tools go on in the same one. Screenshots
   they take show in the conversation as any tool's images do.
+- **A site you have not allowed waits**, while Settings asks before agents open a new site
+  ([Sites agents may open](configuration.md#sites-agents-may-open)). The agent's navigation to
+  it stays pending, and its tools on that tab with it, until you answer the card in its
+  conversation, for up to five minutes. `net::ERR_BLOCKED_BY_CLIENT` means you or a list
+  refused it, or nobody answered in time. Every agent is told so in its guidance, which is read
+  as its agent starts: a session already running is told from its agent's next start, while
+  turning the setting on or off holds or lets go its navigations at once.
 
 Which servers are pointed:
 

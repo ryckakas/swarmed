@@ -159,6 +159,20 @@ describe("findSettings", () => {
         );
     });
 
+    it("finds asking before agents open a new site, the local network and the lists", () => {
+        const [asking] = findSettings(entries, "allowlist", colony);
+        expect(asking).toMatchObject({
+            tab: "sessions",
+            label: `Ask before ${colony.terms.agents} open a new site`,
+        });
+        const [workers] = findSettings(entries, "service worker", colony);
+        expect(workers).toEqual(asking);
+        const [local] = findSettings(entries, "local network", colony);
+        expect(local).toMatchObject({ tab: "sessions", label: "Sites on your local network" });
+        const [lists] = findSettings(entries, "allowed and refused", colony);
+        expect(lists).toMatchObject({ tab: "sessions", label: "Allowed and refused sites" });
+    });
+
     it("says which part of Storage and activity a setting is in", () => {
         const [found] = findSettings(entries, "continue after", colony);
         expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });

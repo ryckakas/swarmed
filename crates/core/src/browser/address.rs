@@ -9,6 +9,9 @@
 //! (`webSocketDebuggerUrl` in `/json/version`) from the `Host` the tool sent, so they lead
 //! back here. On the way, a WebSocket's short messages are read (`watch.rs`) for the tab the
 //! session's tools act in, which the pane follows and names. Nothing read is kept or logged.
+//! Each message is read before it is passed on: a tab the tools ask for (`Target.createTarget`,
+//! or `/json/new`) is then known to be theirs before Chrome tells of it, and a tab they attach
+//! to before they act in it, so that its navigations are held as theirs (`hold.rs`).
 //!
 //! A request a web page made is refused before anything starts: one with an `Origin`, or that
 //! a browser says came from a site (`Sec-Fetch-Site`), or that names a host other than this
@@ -126,18 +129,28 @@ async fn pass_on(home: Weak<Core>, mut client: TcpStream, task: i64, session: i6
         return;
     };
     chrome.set_nodelay(true).ok();
+    let watch = page_of(&head).map_or_else(Watch::default, |page| Watch::of_page(&page));
+    let ends = Ends {
+        browser,
+        browsers,
+        session,
+        watch: Mutex::new(watch),
+    };
+    let upgrade = is_upgrade(&head);
+    let mut early = Unframer::default();
+    if upgrade {
+        for message in early.push(&rest) {
+            ends.read(Way::Sent, &message);
+        }
+    } else if opens_tab(&head) {
+        ends.browser.opens(session);
+    }
     let sent = chrome.write_all(&passed_on(&head)).await;
     if sent.is_err() || chrome.write_all(&rest).await.is_err() {
         return;
     }
-    if is_upgrade(&head) {
-        let ends = Ends {
-            browser,
-            browsers,
-            session,
-            watch: Mutex::default(),
-        };
-        relay(client, chrome, &rest, &ends).await;
+    if upgrade {
+        relay(client, chrome, early, &ends).await;
     } else {
         tokio::io::copy_bidirectional(&mut client, &mut chrome)
             .await
@@ -188,6 +201,22 @@ pub(crate) fn refused(head: &[u8]) -> Option<&'static str> {
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
     let here = ["127.0.0.1", "localhost"].contains(&name);
     (!here).then_some("the task's browser answers only for 127.0.0.1")
+}
+
+/// The page a request asks for the WebSocket of (`/devtools/page/<id>`), if it does.
+fn page_of(head: &[u8]) -> Option<String> {
+    let head = String::from_utf8_lossy(head);
+    let path = head.split(' ').nth(1)?;
+    let page = path.strip_prefix("/devtools/page/")?;
+    let page = page.split(['?', '#']).next().unwrap_or_default();
+    (!page.is_empty()).then(|| page.to_string())
+}
+
+/// Whether a request asks Chrome for a new tab (`/json/new`).
+fn opens_tab(head: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(head);
+    let path = head.split(' ').nth(1).unwrap_or_default();
+    path == "/json/new" || path.starts_with("/json/new?")
 }
 
 /// Whether a request asks to speak WebSocket.
@@ -250,10 +279,14 @@ impl Ends {
         }
     }
 
-    /// The tab a message the tool sent acts in. The tool sending anything is a use.
+    /// The tab a message the tool sent acts in. The tool sending anything is a use. A tab it
+    /// asks for is its session's once Chrome tells of it.
     fn sent(&self, message: &[u8]) -> Option<String> {
         self.browser.touch();
         let message: Value = serde_json::from_slice(message).ok()?;
+        if message["method"] == "Target.createTarget" {
+            self.browser.opens(self.session);
+        }
         lock(&self.watch).sent(&message)
     }
 
@@ -267,14 +300,11 @@ impl Ends {
     }
 }
 
-/// Passes a WebSocket connection on both ways until either side ends it.
-async fn relay(client: TcpStream, chrome: TcpStream, early: &[u8], ends: &Ends) {
+/// Passes a WebSocket connection on both ways until either side ends it. `sent` has read what
+/// the tool sent with its request.
+async fn relay(client: TcpStream, chrome: TcpStream, sent: Unframer, ends: &Ends) {
     let (from_client, to_client) = client.into_split();
     let (from_chrome, to_chrome) = chrome.into_split();
-    let mut sent = Unframer::default();
-    for message in sent.push(early) {
-        ends.read(Way::Sent, &message);
-    }
     tokio::join!(
         carry(from_client, to_chrome, sent, Way::Sent, ends),
         carry(
@@ -287,7 +317,8 @@ async fn relay(client: TcpStream, chrome: TcpStream, early: &[u8], ends: &Ends) 
     );
 }
 
-/// Passes what one side says on to the other, reading the messages on the way, until it ends.
+/// Passes what one side says on to the other, reading the messages on the way, each before it
+/// is passed on, until it ends.
 async fn carry(
     mut from: OwnedReadHalf,
     mut to: OwnedWriteHalf,
@@ -301,11 +332,11 @@ async fn carry(
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
-        if to.write_all(&chunk[..read]).await.is_err() {
-            break;
-        }
         for message in unframer.push(&chunk[..read]) {
             ends.read(way, &message);
+        }
+        if to.write_all(&chunk[..read]).await.is_err() {
+            break;
         }
     }
     to.shutdown().await.ok();
@@ -367,5 +398,30 @@ mod tests {
             "GET /json/version HTTP/1.1",
             "Host: 127.0.0.1:1"
         ])));
+    }
+
+    #[test]
+    fn a_pages_own_websocket_names_its_page() {
+        let page = |line: &str| page_of(&head(&[line, "Upgrade: websocket"]));
+        assert_eq!(
+            page("GET /devtools/page/E5802EA9 HTTP/1.1"),
+            Some("E5802EA9".into())
+        );
+        assert_eq!(
+            page("GET /devtools/page/E5802EA9?x=1 HTTP/1.1"),
+            Some("E5802EA9".into())
+        );
+        assert_eq!(page("GET /devtools/browser/abc HTTP/1.1"), None);
+        assert_eq!(page("GET /devtools/page/ HTTP/1.1"), None);
+    }
+
+    #[test]
+    fn a_new_tab_asked_for_over_http_is_told_apart() {
+        assert!(opens_tab(&head(&[
+            "PUT /json/new?https://a.test/ HTTP/1.1"
+        ])));
+        assert!(opens_tab(&head(&["PUT /json/new HTTP/1.1"])));
+        assert!(!opens_tab(&head(&["GET /json/newer HTTP/1.1"])));
+        assert!(!opens_tab(&head(&["GET /json/version HTTP/1.1"])));
     }
 }

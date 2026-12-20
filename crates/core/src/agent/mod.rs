@@ -586,6 +586,32 @@ pub enum AgentEvent {
         /// Whether the change was made.
         accepted: bool,
     },
+    /// The task's browser holds a navigation the session's tools made, to a site on no list,
+    /// until the user answers (`browser/sites.rs`): Swarmed's own card, recorded by the core,
+    /// never by a backend. The session waits while it is open, even after its turn has ended.
+    /// Never handed to an agent, a fork, a handoff or search.
+    SiteAsked {
+        /// What [`AgentEvent::SiteAnswered`] refers to.
+        request_id: String,
+        /// The site, as the lists name it: the address's host, in lower case.
+        host: String,
+        /// The address, its scheme, host and path only: never its query or fragment, which
+        /// may hold a token.
+        url: String,
+        /// The tab that navigates, by its target id.
+        tab: String,
+        /// Whether the site is on the local network, which has a setting of its own
+        /// (`browser_local_network`).
+        local: bool,
+    },
+    /// What became of an [`AgentEvent::SiteAsked`]: the user's answer, or why there was none.
+    /// Recorded by the core; never handed to an agent, a fork, a handoff or search.
+    SiteAnswered {
+        /// The [`AgentEvent::SiteAsked`] this answers.
+        request_id: String,
+        /// The answer.
+        answer: SiteAnswer,
+    },
     /// Swarmed's configuration was changed, so front ends read it again. Published and never
     /// stored.
     ConfigChanged {
@@ -594,8 +620,9 @@ pub enum AgentEvent {
         /// of its files changed on disk, by another Swarmed process or by hand, which is
         /// published with session id 0. A change of the schedules (`schedules.rs`) or the
         /// watches (`watches.rs`), here, by a run or a look or in another Swarmed, is published
-        /// with session id 0 too, and so is `models`, a change of the models Claude Code offers
-        /// an account (`claude_models.rs`).
+        /// with session id 0 too, and so are `models`, a change of the models Claude Code offers
+        /// an account (`claude_models.rs`), and `browser_sites`, a change of the sites agents
+        /// may open in a task's browser (`browser/sites.rs`).
         kind: String,
     },
     /// A schedule paused by itself, since it could not send where it goes: its session was
@@ -1399,6 +1426,33 @@ pub enum BackgroundState {
     Failed,
     /// Stopped: by the user, by the agent, or because the agent itself ended.
     Stopped,
+}
+
+/// What became of a navigation the task's browser held to ask about its site
+/// ([`AgentEvent::SiteAnswered`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteAnswer {
+    /// Allowed this time only.
+    Once,
+    /// Allowed for the rest of the task, on its list.
+    Task,
+    /// Allowed in the task's repository from now on, on its list.
+    Repository,
+    /// Allowed everywhere from now on, on the list of every repository's.
+    Everywhere,
+    /// Refused by the user.
+    Refused,
+    /// Nobody answered in time, and the navigation failed.
+    NotAnswered,
+    /// The navigation went before an answer: a newer one in the tab, the tab closed, the
+    /// browser stopped, or the Swarmed that held it quit.
+    Gone,
+    /// The Swarmed that runs the session has no window to ask the user in, as when the
+    /// command line runs it, so the navigation failed at once.
+    NobodyToAsk,
+    /// The setting was turned off while it waited, and the navigation went on.
+    SettingOff,
 }
 
 /// A running session. Dropping `commands` asks it to end; aborting `tasks` ends it for certain.

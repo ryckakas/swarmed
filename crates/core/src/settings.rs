@@ -196,6 +196,14 @@ pub struct Settings {
     pub browser_idle_minutes: u32,
     /// Where a task's browser is shown: drawn in the pane, or as a Chrome window of its own.
     pub browser_display: BrowserDisplay,
+    /// Whether agents open any site in a task's browser, or are held at a site on no list
+    /// until the user answers (`browser/sites.rs`). Not reachable through `configure`, not
+    /// even as a proposal: an agent must not widen where it may go.
+    pub browser_sites: BrowserSites,
+    /// Whether a site on the local network that is on no list is asked about, as any other
+    /// is, or allowed, while `browser_sites` asks. Not reachable through `configure`, not even
+    /// as a proposal, as `browser_sites`.
+    pub browser_local_network: LocalNetwork,
     /// The hour, 0 to 23, a snooze until tomorrow morning or next Monday wakes a session at
     /// (`snooze.rs`). Not reachable through `configure`.
     pub snooze_morning_hour: u8,
@@ -352,6 +360,33 @@ pub enum BrowserDisplay {
     Window,
 }
 
+/// Where agents may go in a task's browser (`browser/sites.rs`). The task's own addresses,
+/// `localhost` and its stack's, are always open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserSites {
+    /// Anywhere: no navigation is held, and the lists are kept but not used.
+    #[default]
+    Open,
+    /// A site on no list is held until the user answers in the session's conversation: the
+    /// first visit waits for them, a page that redirects may ask more than once, and the
+    /// agent's work waits until they answer. A site refused on a list fails at once.
+    Ask,
+}
+
+/// What a site on the local network that is on no list does while `browser_sites` asks: a
+/// private or link-local address, a name under `.local`, `.lan`, `.internal` or `.home.arpa`,
+/// or a name of one label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalNetwork {
+    /// It is asked about as any other site is, in a card that says it is on the local network.
+    #[default]
+    Ask,
+    /// It opens without asking, unless a list refuses it.
+    Allow,
+}
+
 /// How Swarmed gets its new versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -457,6 +492,8 @@ impl Default for Settings {
             browser_program: String::new(),
             browser_idle_minutes: 30,
             browser_display: BrowserDisplay::Pane,
+            browser_sites: BrowserSites::Open,
+            browser_local_network: LocalNetwork::Ask,
             snooze_morning_hour: 9,
             snooze_evening_hour: 18,
         }
@@ -1081,6 +1118,8 @@ mod tests {
             browser_program: "/Applications/Chromium.app/Contents/MacOS/Chromium".to_string(),
             browser_idle_minutes: 90,
             browser_display: BrowserDisplay::Window,
+            browser_sites: BrowserSites::Ask,
+            browser_local_network: LocalNetwork::Allow,
             snooze_morning_hour: 7,
             snooze_evening_hour: 20,
         };
@@ -1531,6 +1570,38 @@ mod tests {
         std::fs::write(&path, "browser_display = \"tab\"\n").expect("writes");
         let display = Settings::load(&path).expect("loads").browser_display;
         assert_eq!(display, BrowserDisplay::Pane);
+    }
+
+    #[test]
+    fn agents_go_anywhere_until_asked_to_ask_and_a_value_unknown_costs_only_its_key() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let sites = |settings: &Settings| (settings.browser_sites, settings.browser_local_network);
+        // A file written before the settings existed.
+        std::fs::write(&path, "theme = \"dark\"").expect("writes");
+        let loaded = Settings::load(&path).expect("loads");
+        assert_eq!(sites(&loaded), (BrowserSites::Open, LocalNetwork::Ask));
+        let written = "browser_sites = \"ask\"\nbrowser_local_network = \"allow\"\n";
+        std::fs::write(&path, written).expect("writes");
+        let loaded = Settings::load(&path).expect("loads");
+        assert_eq!(sites(&loaded), (BrowserSites::Ask, LocalNetwork::Allow));
+        // A value a newer Swarmed knows leaves only its own key at its default, and is named.
+        let written = "browser_sites = \"refuse\"\nbrowser_local_network = \"allow\"\n\
+                       theme = \"dark\"\n";
+        std::fs::write(&path, written).expect("writes");
+        let (loaded, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(sites(&loaded), (BrowserSites::Open, LocalNetwork::Allow));
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert!(problems.iter().any(|said| said.contains("browser_sites")));
+        let written = "browser_sites = \"ask\"\nbrowser_local_network = 3\n";
+        std::fs::write(&path, written).expect("writes");
+        let (loaded, problems) = Settings::read(&path).expect("reads");
+        assert_eq!(sites(&loaded), (BrowserSites::Ask, LocalNetwork::Ask));
+        assert!(
+            problems
+                .iter()
+                .any(|said| said.contains("browser_local_network"))
+        );
     }
 
     #[test]

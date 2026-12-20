@@ -144,14 +144,15 @@ export interface WaitingOn {
     detail: string | null;
     /**
      * The request Allow answers, where the latest is a plain tool request: never a question,
-     * a plan, a proposed change or a command's choices, which only their own card answers.
+     * a plan, a proposed change, a command's choices or a site, which only their own card
+     * answers.
      */
     allow: string | null;
     /** How many requests wait in all, the latest among them. */
     count: number;
 }
 
-type Open = Extract<Item, { kind: "permission" | "proposal" | "asked" }>;
+type Open = Extract<Item, { kind: "permission" | "proposal" | "asked" | "site" }>;
 
 /** Whether an item is a request still waiting for the user. */
 function isOpen(item: Item): item is Open {
@@ -162,6 +163,8 @@ function isOpen(item: Item): item is Open {
             return item.accepted === null;
         case "asked":
             return item.said === null;
+        case "site":
+            return item.answer === null;
         default:
             return false;
     }
@@ -176,6 +179,9 @@ function asked(item: Open): Omit<WaitingOn, "count"> {
     }
     if (item.kind === "asked") {
         return { ask: `Choices of /${item.command}`, detail: null, allow: null };
+    }
+    if (item.kind === "site") {
+        return { ask: "Asks to open a new site", detail: item.host, allow: null };
     }
     const questions = questionsOf(item.toolName, item.input);
     if (questions) {

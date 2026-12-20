@@ -151,6 +151,7 @@ pub use agents::{AgentInfo, CLAUDE, ModelInfo, ModelList};
 pub use analytics::TurnStats;
 pub use attach::{ATTACHED_FILES, Attached, with_files};
 pub use background::{BackgroundCount, BackgroundOutput, BackgroundTask};
+pub use browser::sites::{BrowserSite, SiteChoice};
 pub use browser::{
     BrowserEvent, BrowserGo, BrowserSetup, BrowserState, BrowserTab, ConsoleLevel, ConsoleLine,
     ELEMENTS_PICKED, ElementBox, ElementStyle, FRAMES_A_SECOND, KeyInput, KeyKind, MAX_HTML_CHARS,
@@ -252,8 +253,8 @@ pub use sessions::{
     EVENT_BUFFER, Session, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
 };
 pub use settings::{
-    BrowserDisplay, Layout, LimitWarnings, MathShown, NotifyLevel, Palette, RoleDefault, Settings,
-    Style, Theme, ToolCalls, UpdateMode,
+    BrowserDisplay, BrowserSites, Layout, LimitWarnings, LocalNetwork, MathShown, NotifyLevel,
+    Palette, RoleDefault, Settings, Style, Theme, ToolCalls, UpdateMode,
 };
 pub use setups::{SettingUp, SetupEnd, SetupLog, SetupProgress, SetupStep, SetupStop};
 pub use side::{SideAnswer, SideTurn};

@@ -69,6 +69,7 @@ import { PutAwayButton } from "./PutAway";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { QuoteButton } from "./QuoteButton";
 import { SaidText } from "./SaidText";
+import { SiteAsked } from "./SiteAsked";
 import { Spawning, Swarming } from "./Spawning";
 import { TaskNoticeCard } from "./TaskNotice";
 import { Thought } from "./Thought";
@@ -344,6 +345,8 @@ function ItemView(props: ItemProps) {
                     accepted={item.accepted}
                 />
             );
+        case "site":
+            return <SiteAsked sessionId={sessionId} item={item} />;
         case "denied":
             if (item.toolName === PLAN_TOOL) {
                 return <p className="asked">You sent the plan back for changes.</p>;

@@ -744,11 +744,12 @@ impl Core {
 
     /// Archives task `id`'s record and has every front end read the tree again: its sessions
     /// are in no list from then on, the menu bar's among them (`inbox.rs`). Told at once, since
-    /// what follows a removal may fail.
+    /// what follows a removal may fail. The sites kept for the task go with it here, for a
+    /// task, a chat and a group's task alike: an archived row keeps them by their key.
     pub(crate) fn task_archived(&self, id: i64) -> Result<()> {
         self.store().task_archive(id)?;
         self.live.publish_apart(AgentEvent::TreeChanged);
-        Ok(())
+        self.browser_sites_forgotten(id)
     }
 
     /// Deletes a removed task's local branch, if it is still there and nothing needs it; the
@@ -980,16 +981,18 @@ impl Core {
     }
 
     /// Forgets `project`, a repository or a group, once its tasks are removed: its secrets,
-    /// its row with its schedules and watches, and what the data directory keeps under its
-    /// name (notes, guides, snapshots, environments, actions), so that one added later under
-    /// that name inherits nothing. For [`Core::project_remove`] and [`Core::group_remove`].
+    /// its row with its schedules, watches and browser sites, and what the data directory
+    /// keeps under its name (notes, guides, snapshots, environments, actions), so that one
+    /// added later under that name inherits nothing. For [`Core::project_remove`] and
+    /// [`Core::group_remove`].
     pub(crate) fn project_forgotten(&self, project: &Project) -> Result<()> {
         // Out of the keychain while the names are still listed; the names go with the row.
         self.forget_project_secrets(project)?;
         self.store().project_delete(project.id)?;
-        // Its schedules and watches went with it, by their keys.
+        // Its schedules, watches and browser sites went with it, by their keys.
         self.schedules_changed();
         self.watches_changed();
+        self.browser_sites_changed();
         let name = &project.name;
         self.forget_notes(name)?;
         self.forget_guides(name)?;
@@ -1174,6 +1177,7 @@ impl Core {
         }
         self.role_defaults_check(settings, &kept)?;
         settings.save(&self.paths.settings())?;
+        self.browsers_hold_follow();
         // Turned off, sending pull request news by itself forgets what tasks kept at once, so
         // that turned on again it takes stock, whether a round of the follower came between
         // or not (`pull_fixes.rs`).
