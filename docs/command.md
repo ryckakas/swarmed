@@ -216,7 +216,13 @@ and once every member is set up, the group task is too, and its waiting prompt g
 checks: uncommitted or unpushed work in any refuses the whole unless `--force`. On a member task
 alone they are refused, naming its group task. `group rm`, or `project rm` on a group, removes its tasks; the
 repositories and their own tasks stay, and a repository a group names is refused by `project rm`
-until the group is removed. See [Groups of repositories](configuration.md#groups-of-repositories).
+until the group is removed. `task pull <group> <task>` prints each member's pull request and its
+checks under its repository's name; its other flags are a member's, asked in its repository.
+`task pr <repository> <task>` on a member drafts a description that links its siblings' pull
+requests, then, once it is open, adds its link to each sibling's open pull request and prints how
+each went (`linked from web#7`, `web#7 links it already`, or why not); `--no-link-siblings`
+leaves the siblings' descriptions as they are. See
+[Groups of repositories](configuration.md#groups-of-repositories).
 
 ```sh
 swarmed group add store api web                       # api and web, added already
@@ -225,6 +231,8 @@ swarmed task new store login                          # a task in each, on one b
 #   api: branch `jd/login` (slot 2) at /Users/you/swarmed/store/login/api
 #   web: branch `jd/login` (slot 1) at /Users/you/swarmed/store/login/web
 swarmed session run store login "Show the API's new error in the login form"
+swarmed task pr api login                             # links web's pull request, and web's links it
+swarmed task pull store login                         # each member's pull request, under its name
 swarmed task rm store login                           # every member's task with it
 swarmed group rm store                                # its tasks go; api and web stay
 ```

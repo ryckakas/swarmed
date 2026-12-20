@@ -41,11 +41,22 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   request work there as for any task. Each is set up side by side in its own environment, with
   its own snapshot, `setup`, ports and stack, and its hooks can use any member's port. The group
   task is set up once every member is, whether a member is set up again from the group task or
-  from its own. One panel with every repository's changes and pull requests together comes in a
-  later step.
+  from its own.
+- **One panel for all of them.** A group task's panel has a section for each repository: its
+  branch, worktree and setup, then its commit, push and pull request with its checks, each by
+  that repository's own git and `gh`, as its own task's panel has them. Its Changes tab picks a
+  repository by name and shows that one's changes as its own task's tab does. The group task's
+  row in the sidebar shows each repository's pull request with its badge.
+- **Pull requests that link each other.** A member's pull request description is drafted ending
+  with a link to each pull request its siblings have, open or merged, under `Part of one change
+  across repositories, with:`. Opening one also adds its link to each sibling's open pull
+  request, unless you untick the box that offers it (`--no-link-siblings` from the command line).
 - **One agent across them.** A group task's agent is told each repository's worktree and branch,
-  and keeps each repository's work in its own worktree. See
-  [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
+  and keeps each repository's work in its own worktree. News of each repository's pull request
+  (failed checks, a review, a merge) goes to the session you wrote to last among the member
+  task's and the group task's, naming its repository (`login api#12`); with Send failures and
+  reviews on, the agent there gets them by itself, told which repository's worktree to fix them
+  in. See [A group task's sessions](coding-agents.md#a-group-tasks-sessions).
 - **Removed and put away together.** Removing or putting away a group task does the same to
   every member, with each member's checks, and a pin on any of them keeps them all. A member task
   is never removed or put away alone. Removing a group removes its tasks; the repositories and

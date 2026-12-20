@@ -728,8 +728,10 @@ approves or asks for changes, and the file and line of a comment on a line. Ever
 gave (check names, what a check reported, logs, the base branch, logins, file paths, what a
 review or comment says) is inside a `<github_data field="…">` tag it can neither close nor seem
 to open again; numbers, the head commit and GitHub's addresses are plain. It ends by asking the
-agent to find out what it takes, fix it in this worktree and say what it changed, or why a
-review or comment needs no change, and not to push or reply on GitHub. Swarmed pushes nothing
+agent to find out what it takes, fix it in this worktree (for a member of a group task, in a
+session of the group task, that repository's worktree: see
+[A group task's sessions](#a-group-tasks-sessions)) and say what it changed, or why a review or
+comment needs no change, and not to push or reply on GitHub. Swarmed pushes nothing
 and replies to nothing either: pushing stays your step, so a fix sets off no new failure by
 itself.
 
@@ -1369,18 +1371,31 @@ of its branch and worktree, a group task's agent is told:
 - to switch no worktree to another branch and make no other branch, worktree or clone, in the
   same words a task's agent is told, which hold even when a skill says otherwise;
 - to read another branch or a pull request where it is, in the worktree of its repository;
-- that Swarmed shows each repository's changes, commits and pull request in its own task, listed
-  under that repository;
+- that the group task's panel shows each repository's changes, commits, pull request and
+  checks, a section for each, and that repository's own task, listed under it, does too;
+- when it opens a pull request in one of these repositories, to link the others' pull requests
+  in its description;
+- that news of their pull requests may come to it in this session, each naming its repository;
 - that `start_task` does not take a group yet, so to ask you to start a task when something needs
   a branch of its own.
+
+A member's pull request news (failed checks, a conflict, a review or comment, a merge) is
+recorded in the session you wrote to last among the member task's and the group task's open
+sessions, else the latest of them, and its notification names the repository: `Checks failed:
+login api#12`. With [Send failures and reviews](#pull-request-news-sent-by-itself) on, that
+session's agent gets the news by itself, as news of the `api` repository's pull request, and is
+asked to fix it in the `api` repository's worktree, `api/`; a member task's own session is asked
+to fix it in this worktree, as any task's is. What **Send to this session** puts in the message
+box for a member's failure asks for the fix in that repository's worktree, by its folder, wherever
+you send it.
 
 `start_task` from a group task's session is refused, saying to ask you. Its agent gets
 `SWARMED_SESSION`, but none of a task's variables such as `SWARMED_TASK` or `SWARMED_WORKTREE`:
 the group task has no repository, branch or worktree of its own, and each member's are its own
 task's. So a skill that skips its worktree step only when `SWARMED_TASK` is set does not skip it
-here. A group task's sessions keep no checkpoints yet: the Changes tab is each member task's, and
-taking a session back takes back the conversation alone. Checkpoints and taking a turn back
-across every member, and `start_task` taking a group, come in later steps.
+here. A group task's sessions keep no checkpoints yet: taking a session back takes back the
+conversation alone. Checkpoints and taking a turn back across every member, and `start_task`
+taking a group, come in the next step.
 
 ## What Swarmed gives every agent
 
