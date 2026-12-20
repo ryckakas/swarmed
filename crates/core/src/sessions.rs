@@ -221,7 +221,9 @@ impl SessionStatus {
 /// end close it. A site question is the task's browser's, held until the user answers it, and
 /// only its [`AgentEvent::SiteAnswered`] closes it. While one is open the session waits, even
 /// after its turn has ended, unless it failed; once the last one closes, it is what it would
-/// have been without them.
+/// have been without them. It waits on the user apart from the turn, and holds back no
+/// message: whether the agent is busy is asked beneath it ([`Live::agent_busy`]), and what was
+/// queued meanwhile goes once the last one closes ([`sites_settled`]).
 #[derive(Debug, Default)]
 pub(crate) struct Open {
     requests: HashSet<String>,
@@ -283,6 +285,16 @@ impl Open {
     /// Whether permission request `request_id` waits for a decision.
     fn requests(&self, request_id: &str) -> bool {
         self.requests.contains(request_id)
+    }
+
+    /// Whether a site question is open.
+    fn sites_open(&self) -> bool {
+        !self.sites.is_empty()
+    }
+
+    /// The status the session would have without its site questions, while one is open.
+    fn beneath_sites(&self) -> Option<SessionStatus> {
+        self.beneath.filter(|_| self.sites_open())
     }
 
     /// Whether nothing is open, so that nothing need be kept.
@@ -2047,10 +2059,8 @@ impl Core {
         }
         // The user is back: the session goes on when they say, not when a limit resets.
         continuation::cancel(&self.store, &self.live, id)?;
-        let busy = || {
-            self.session(id)
-                .is_ok_and(|session| is_busy_status(session.status))
-        };
+        // A site question open after the turn is no turn under way ([`Live::agent_busy`]).
+        let busy = || self.live.agent_busy(&self.store, id);
         // Whether the turn is under way is asked before it is stopped, and under the lock its
         // end is dealt with under, so the end finds the session marked however soon it comes.
         let mut pressing = self.live.queues.pressing();
@@ -2679,6 +2689,9 @@ struct Run {
     /// Which repolore its agent was started with: one other than the built-in keeps the old
     /// server running (`builtin_mcp.rs`).
     repolore: RepoloreUse,
+    /// Tells the task following the run that the session's last site question closed
+    /// ([`sites_settled`]).
+    sites_settled: mpsc::UnboundedSender<()>,
 }
 
 /// The running sessions' agents, by session.
@@ -3177,21 +3190,51 @@ impl Live {
         open.get(&id).is_some_and(|open| open.requests(request_id))
     }
 
-    /// The session's status after `event`, once what it waits on reflects it ([`Open`]).
-    /// `row` is the status its row has before `event`, for a site question asked.
+    /// The session's status after `event`, once what it waits on reflects it ([`Open`]), and
+    /// whether `event` closed its last site question. `row` is the status its row has before
+    /// `event`, for a site question asked.
     fn status_after(
         &self,
         id: i64,
         event: &AgentEvent,
         row: Option<SessionStatus>,
-    ) -> Option<SessionStatus> {
+    ) -> (Option<SessionStatus>, bool) {
         let mut open = lock(&self.open_requests);
         let waits = open.entry(id).or_default();
+        let asked = waits.sites_open();
         let status = waits.after(event, || row.unwrap_or(SessionStatus::Idle));
+        let settled = asked && !waits.sites_open();
         if waits.none() {
             open.remove(&id);
         }
-        status
+        (status, settled)
+    }
+
+    /// The status session `id`'s agent has as far as its turn goes: `row`, the status its row
+    /// has, or while a site question is open the one beneath it ([`Open`]). A site question
+    /// waits on the user apart from the turn, and alone holds back no message.
+    pub(crate) fn status_beneath_sites(&self, id: i64, row: SessionStatus) -> SessionStatus {
+        let open = lock(&self.open_requests);
+        open.get(&id).and_then(Open::beneath_sites).unwrap_or(row)
+    }
+
+    /// Whether session `id`'s agent is at work, or waits on the user within its turn, so that a
+    /// message waits for that turn's end: as its row says, but for an open site question
+    /// ([`Live::status_beneath_sites`]). The row is read first: the store is never held with
+    /// the lock on what is open.
+    pub(crate) fn agent_busy(&self, store: &Mutex<Store>, id: i64) -> bool {
+        let row = lock(store).session_by_id(id).map(|session| session.status);
+        row.is_ok_and(|row| is_busy_status(self.status_beneath_sites(id, row)))
+    }
+
+    /// Tells the run of session `id`'s agent, if it runs here, that its last site question
+    /// closed, so that what the question held back goes ([`sites_settled`]). Only the process
+    /// that runs the agent has the run.
+    fn tell_sites_settled(&self, id: i64) {
+        if let Some(run) = self.commands().get(&id) {
+            // An error only means the run is on its way out, and its queue with it.
+            run.sites_settled.send(()).ok();
+        }
     }
 
     /// Tells every front end of something that belongs to no session, under session id 0.
@@ -3231,7 +3274,7 @@ impl Live {
             .then(|| lock(store).session_by_id(session_id).ok())
             .flatten()
             .map(|session| session.status);
-        let status = self.status_after(session_id, &event, row);
+        let (status, settled) = self.status_after(session_id, &event, row);
         self.follow_background(session_id, &event);
         self.readings.follow(session_id, &event);
         let unread = self.unread_after(session_id, &event);
@@ -3258,6 +3301,10 @@ impl Live {
             })
             .ok();
         self.publish_usage(usage);
+        // Once the row says it: the run reads it to see whether a turn is under way.
+        if settled {
+            self.tell_sites_settled(session_id);
+        }
         stored.map(|_| ())
     }
 
@@ -3374,13 +3421,15 @@ impl Live {
     }
 
     /// Stops the session's agent so it starts again with what it has now, for `why`: at once
-    /// if it is between turns, else when its turn is over. Does nothing if it is not running.
+    /// if it is between turns, else when its turn is over. An open site question alone does
+    /// not count as a turn ([`Live::status_beneath_sites`]). Does nothing if it is not running.
     fn restart_when_idle(&self, id: i64, status: SessionStatus, why: Restart) {
+        let status = self.status_beneath_sites(id, status);
         let mut commands = self.commands();
         if !commands.contains_key(&id) {
             return;
         }
-        if matches!(status, SessionStatus::Working | SessionStatus::Waiting) {
+        if is_busy_status(status) {
             let mut restarts = lock(&self.restarts);
             let restart = match restarts.remove(&id) {
                 Some(earlier) => earlier.then(why),
@@ -3573,12 +3622,14 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
         fast: shared.spec.fast,
         compact_window: shared.spec.compact_window,
     };
+    let (sites_settled, settled) = mpsc::unbounded_channel();
     let run = Run {
         number,
         commands: handle.commands,
         _stop: stop,
         told,
         repolore: shared.repolore,
+        sites_settled,
     };
     running.insert(id, run);
     drop(running);
@@ -3592,6 +3643,7 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
         stopped,
         kill_at: None,
         ending,
+        settled,
         _gone: gone,
     };
     drop(tokio::spawn(record_and_publish(
@@ -3630,21 +3682,33 @@ struct Reaper {
     /// When the agent is killed, once it was stopped.
     kill_at: Option<tokio::time::Instant>,
     ending: Ending,
+    /// Hears that the session's last site question closed ([`Run::sites_settled`]).
+    settled: mpsc::UnboundedReceiver<()>,
     /// Dropped with this, which tells whoever waits for the run's end that it has come.
     _gone: watch::Sender<()>,
 }
 
+/// What the task following a run hears.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "handed on once per event and never kept: boxing would allocate for every event"
+)]
+enum Heard {
+    /// An event of the run's agent.
+    Event(AgentEvent),
+    /// The session's last site question closed.
+    SitesSettled,
+}
+
 impl Reaper {
-    /// The run's next event, or `None` when its agent has gone or was killed.
-    async fn next(
-        &mut self,
-        events: &mut mpsc::UnboundedReceiver<AgentEvent>,
-    ) -> Option<AgentEvent> {
+    /// What the run hears next, or `None` when its agent has gone or was killed.
+    async fn next(&mut self, events: &mut mpsc::UnboundedReceiver<AgentEvent>) -> Option<Heard> {
         loop {
             let kill_at = self.kill_at;
             let deadline = kill_at.unwrap_or_else(tokio::time::Instant::now);
             tokio::select! {
-                event = events.recv() => return event,
+                event = events.recv() => return event.map(Heard::Event),
+                Some(()) = self.settled.recv() => return Some(Heard::SitesSettled),
                 _ = &mut self.stopped, if kill_at.is_none() => {
                     self.kill_at = Some(tokio::time::Instant::now() + GRACE);
                 }
@@ -3668,9 +3732,16 @@ async fn record_and_publish(
     mut reaper: Reaper,
 ) {
     let mut exited = false;
-    while let Some(event) = reaper.next(&mut events).await {
-        exited |= matches!(event, AgentEvent::Exited { .. });
-        take(&shared, (id, run), &reaper.ending, event);
+    while let Some(heard) = reaper.next(&mut events).await {
+        if let Heard::Event(event) = heard {
+            exited |= matches!(event, AgentEvent::Exited { .. });
+            take(&shared, (id, run), &reaper.ending, event);
+        } else if matches!(
+            shared.live.standing(id, run, &reaper.ending),
+            Standing::Current
+        ) {
+            sites_settled(&shared, id);
+        }
     }
     if !exited {
         // Killed, or gone without a word: that it has ended is said for it.
@@ -3895,16 +3966,15 @@ fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
 /// What follows the end of a turn. The first waiting message goes if the turn ended well or
 /// the user stopped it ([`Core::session_interrupt`], [`Core::session_send_now`]), unless a
 /// message went to the agent since; an agent whose settings changed during the turn is
-/// started again first, or once the turn of a message that went since has ended.
+/// started again first, or once the turn of a message that went since has ended. A site
+/// question still open holds back neither ([`Live::agent_busy`]).
 fn end_turn(shared: &Shared, id: i64, finished: bool) {
     let (store, live) = (&shared.store, &shared.live);
     // Held until the message has gone: one sent from the queue at once right as the turn
     // ended is then either sent here or already with the agent, never both.
     let mut pressing = live.queues.pressing();
     let pressed = pressing.remove(&id);
-    let busy = lock(store)
-        .session_by_id(id)
-        .is_ok_and(|session| is_busy_status(session.status));
+    let busy = live.agent_busy(store, id);
     let sends = (finished || pressed) && !busy;
     // Restarting now would end the turn of a message that went since.
     let restarts = (!busy).then(|| lock(&live.restarts).remove(&id)).flatten();
@@ -3914,6 +3984,25 @@ fn end_turn(shared: &Shared, id: i64, finished: bool) {
     if sends {
         queue::send_next_by_itself(&shared.outbox(), id).ok();
     }
+}
+
+/// What follows the last site question of a session closing, in the process that runs its
+/// agent, however it closed: what the question alone held back goes, as at a turn's end. A
+/// message the user queued while the session showed it waiting on them is sent, and an agent
+/// whose settings changed meanwhile is started again first. Not while a turn is under way,
+/// whose own end sees to both.
+fn sites_settled(shared: &Shared, id: i64) {
+    let live = &shared.live;
+    // Held as at a turn's end: what is sent from the queue goes once.
+    let _pressing = live.queues.pressing();
+    if live.agent_busy(&shared.store, id) {
+        return;
+    }
+    let restarts = lock(&live.restarts).remove(&id);
+    if let Some(why) = restarts {
+        restart(shared, id, true, why);
+    }
+    queue::send_next_by_itself(&shared.outbox(), id).ok();
 }
 
 /// Stops the agent of a session whose settings or variables changed during the turn that is
@@ -4046,6 +4135,7 @@ mod tests {
             _stop: stop,
             told: SessionSettings::default(),
             repolore: RepoloreUse::None,
+            sites_settled: mpsc::unbounded_channel().0,
         };
         live.commands().insert(7, run);
         let told = |sent: &str, typed: &str, from_session: Option<i64>| Told {
@@ -4195,11 +4285,46 @@ mod tests {
             answered("b"),
         ]
         .iter()
-        .map(|event| live.status_after(1, event, None))
+        .map(|event| live.status_after(1, event, None).0)
         .collect();
         let (waiting, working) = (Some(SessionStatus::Waiting), Some(SessionStatus::Working));
         assert_eq!(statuses, [waiting, waiting, waiting, waiting, working]);
         assert!(!live.is_open(1, "b"));
+    }
+
+    #[test]
+    fn a_site_question_alone_never_makes_the_agent_busy_and_its_last_answer_is_told() {
+        use SessionStatus::{Idle, Waiting, Working};
+        let live = Live::default();
+        let busy = |row| is_busy_status(live.status_beneath_sites(1, row));
+        // Asked during a turn: the turn is what is busy.
+        let asked = live.status_after(1, &site_asked("s"), Some(Working));
+        assert_eq!(asked, (Some(Waiting), false));
+        assert!(busy(Waiting));
+        // The turn over, the row still waits on the user; the agent does not.
+        assert_eq!(
+            live.status_after(1, &turn_done(), None),
+            (Some(Waiting), false)
+        );
+        assert!(!busy(Waiting));
+        assert_eq!(
+            live.status_after(1, &site_asked("t"), None),
+            (Some(Waiting), false)
+        );
+        assert_eq!(
+            live.status_after(1, &site_answered("s"), None),
+            (Some(Waiting), false)
+        );
+        // Only the last one closing says so, and one that was not open says nothing.
+        let last = live.status_after(1, &site_answered("t"), None);
+        assert_eq!(last, (Some(Idle), true));
+        assert_eq!(
+            live.status_after(1, &site_answered("t"), None),
+            (None, false)
+        );
+        // With none open, the row says it.
+        assert!(busy(Waiting));
+        assert!(!busy(Idle));
     }
 
     /// The statuses a session whose row says `row` goes through as `events` happen, and
@@ -4208,7 +4333,7 @@ mod tests {
         let live = Live::default();
         let statuses = events
             .iter()
-            .map(|event| live.status_after(1, event, Some(row)))
+            .map(|event| live.status_after(1, event, Some(row)).0)
             .collect();
         (statuses, lock(&live.open_requests).is_empty())
     }

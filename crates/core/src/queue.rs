@@ -49,7 +49,7 @@ use crate::agent::{AgentCommand, AgentEvent, Auth};
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
-use crate::sessions::{Live, Origin, Told, is_busy_status, send_text, skill_called};
+use crate::sessions::{Live, Origin, Told, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
 use crate::{Core, PullFix, Scheduled, Watched, lock};
@@ -751,10 +751,7 @@ fn send_owed(outbox: &Outbox, session: i64) -> Result<()> {
     if queues.first_held(session) || !queues.settle(session) {
         return Ok(());
     }
-    let busy = lock(&outbox.store)
-        .session_by_id(session)
-        .is_ok_and(|session| is_busy_status(session.status));
-    if busy {
+    if outbox.live.agent_busy(&outbox.store, session) {
         return Ok(());
     }
     send_next_by_itself(outbox, session)
@@ -1044,7 +1041,8 @@ impl Core {
 
     /// Sends the session's first waiting message now: if a turn is under way, it is stopped and
     /// the message goes when it has ended (marked in `pressing`, held from before the message
-    /// was put first); else at once. `running` is whether the agent ran before this.
+    /// was put first); else at once, a site question open after the turn or not
+    /// ([`Live::agent_busy`]). `running` is whether the agent ran before this.
     fn send_first_now(
         &self,
         id: i64,
@@ -1052,9 +1050,7 @@ impl Core {
         mut pressing: MutexGuard<'_, HashSet<i64>>,
     ) -> Result<()> {
         publish(&self.store, &self.live, id)?;
-        let busy = self
-            .session(id)
-            .is_ok_and(|session| is_busy_status(session.status));
+        let busy = self.live.agent_busy(&self.store, id);
         if running && busy {
             self.live.command(id, AgentCommand::Interrupt)?;
             pressing.insert(id);
@@ -1078,10 +1074,7 @@ impl Core {
         }
         // Held throughout: no turn's end sends from the queue meanwhile.
         let _pressing = self.live.queues.pressing();
-        let busy = self.live.is_running(id)
-            && self
-                .session(id)
-                .is_ok_and(|session| is_busy_status(session.status));
+        let busy = self.live.is_running(id) && self.live.agent_busy(&self.store, id);
         if !busy {
             return self.send_between_turns(id, message);
         }
@@ -1144,6 +1137,9 @@ impl Core {
         self.session_send_queued(id)
     }
 }
+
+#[cfg(test)]
+mod sites_tests;
 
 #[cfg(test)]
 mod tests {

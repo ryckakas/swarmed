@@ -832,6 +832,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_site_question_another_process_asked_is_followed_over_the_row_the_look_finds() {
+        use SessionStatus::{Idle, Waiting, Working};
+        let elsewhere = Elsewhere::default();
+        let after = |event: &AgentEvent, row| elsewhere.after(7, event, row).0;
+        let asked = |id: &str| AgentEvent::SiteAsked {
+            request_id: id.into(),
+            host: "example.com".into(),
+            url: "https://example.com/".into(),
+            tab: "T1".into(),
+            local: false,
+        };
+        let answered = |id: &str| AgentEvent::SiteAnswered {
+            request_id: id.into(),
+            answer: crate::agent::SiteAnswer::Once,
+        };
+        let text = AgentEvent::Text { text: "on".into() };
+        let turn_done = AgentEvent::TurnDone {
+            is_error: false,
+            result: None,
+            cost_usd: None,
+            duration_ms: None,
+            tokens: None,
+        };
+        // The row as the look finds it waits already: the other process recorded the question.
+        assert_eq!(after(&asked("s"), Some(Waiting)), Some(Waiting));
+        // Its turn goes on and ends meanwhile, still waiting on the user.
+        assert_eq!(after(&text, None), Some(Waiting));
+        assert_eq!(after(&turn_done, None), Some(Waiting));
+        // Answered, the session is what its turn left it.
+        assert_eq!(after(&answered("s"), None), Some(Idle));
+        assert!(lock(&elsewhere.open).is_empty());
+        // Answered before its turn ended, it waits by the row's word until the turn says more.
+        assert_eq!(after(&asked("t"), Some(Waiting)), Some(Waiting));
+        assert_eq!(after(&answered("t"), None), Some(Waiting));
+        assert_eq!(after(&text, None), Some(Working));
+        assert!(lock(&elsewhere.open).is_empty());
+    }
+
+    #[test]
     fn only_configuration_files_are_watched() {
         let dir = tempfile::tempdir().expect("test setup");
         let projects = dir.path().join("projects");
