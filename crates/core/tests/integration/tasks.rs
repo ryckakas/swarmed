@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
-    Action, ChangeKind, Core, Environment, EnvironmentChoice, Error, NewTaskOptions, ProjectConfig,
-    RemoveOptions, SessionOptions, Settings, SetupStatus, SetupStop, StackState, Template, hooks,
+    Action, ChangeKind, Core, Environment, EnvironmentChoice, Error, FileVersion, NewTaskOptions,
+    ProjectConfig, RemoveOptions, SessionOptions, Settings, SetupStatus, SetupStop, StackState,
+    Template, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, git, write_config};
@@ -1302,6 +1303,39 @@ async fn a_folder_that_is_a_link_out_of_the_worktree_is_not_walked_into() {
     ));
     assert!(matches!(
         core.task_open_file("demo", "one", "elsewhere/secret.txt"),
+        Err(Error::PathOutsideWorktree(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_file_is_read_with_whether_git_ignores_it_and_never_through_a_link_out() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let task = core
+        .task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("creates");
+    let worktree = &task.worktree_path;
+    std::fs::write(worktree.join(".gitignore"), ".env\n").expect("test setup");
+    std::fs::write(worktree.join(".env"), "NAME=value\n").expect("test setup");
+    let outside = fx.repo.parent().expect("test setup").join("outside");
+    std::fs::create_dir(&outside).expect("test setup");
+    std::fs::write(outside.join("secret.txt"), "x").expect("test setup");
+    std::os::unix::fs::symlink(&outside, worktree.join("elsewhere")).expect("links");
+
+    let readme = core.task_file("demo", "one", "README.md").await;
+    let readme = readme.expect("reads");
+    let text = FileVersion::Text {
+        text: "demo\n".to_string(),
+        truncated: false,
+        bytes: 5,
+        opens: false,
+    };
+    assert_eq!((readme.version, readme.ignored), (text, false));
+    let env = core.task_file("demo", "one", ".env").await.expect("reads");
+    assert!(env.ignored, "{env:?}");
+    assert!(matches!(
+        core.task_file("demo", "one", "elsewhere/secret.txt").await,
         Err(Error::PathOutsideWorktree(_))
     ));
 }

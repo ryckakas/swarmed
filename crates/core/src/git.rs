@@ -148,6 +148,28 @@ pub(crate) async fn repository_of(folder: &Path) -> Result<Option<Repository>> {
     Ok(Some(Repository { top, main, bare }))
 }
 
+/// Whether git ignores the file or folder `name` of the folder `dir`, as the repository `dir` is
+/// in sees it: by its `.gitignore` files, its `info/exclude` and the user's own excludes. A
+/// file git tracks is not ignored, and nothing is in a folder in no repository.
+///
+/// `check-ignore` takes no `--literal-pathspecs`, and matches a `*` or `?` in a name as the
+/// character it is anyway. The name is asked as `./<name>`, so that one that starts with `:` is
+/// not read as pathspec magic.
+pub(crate) async fn check_ignore(dir: &Path, name: &str) -> Result<bool> {
+    let named = format!("./{name}");
+    let args = ["check-ignore", "--quiet", "--", named.as_str()];
+    let mut asked = command(dir, &args);
+    // In English, so that git's words for "in none" are known whatever language it speaks.
+    asked.env("LC_ALL", "C").stdin(Stdio::null());
+    let output = asked.output().await?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ if String::from_utf8_lossy(&output.stderr).contains(IN_NONE) => Ok(false),
+        _ => Err(failed(&args, &output.stderr)),
+    }
+}
+
 /// What `git worktree list --porcelain -z` prints in the repository at `repo`, byte for byte,
 /// under the repository's lock as [`on_worktrees`] takes it.
 async fn worktrees_listed(repo: &Path) -> Result<Vec<u8>> {
@@ -887,6 +909,66 @@ mod tests {
 
         let refused = git_bytes(dir.path(), &["no-such-command"], None).await;
         assert!(matches!(refused, Err(Error::Git { .. })), "{refused:?}");
+    }
+
+    /// Those of `names` that git ignores in the folder `dir`, as [`check_ignore`] says.
+    async fn ignored_of<'a>(dir: &Path, names: &[&'a str]) -> Vec<&'a str> {
+        let mut said = Vec::new();
+        for name in names {
+            said.push((*name, check_ignore(dir, name).await.expect("asks")));
+        }
+        said.into_iter()
+            .filter_map(|(name, ignored)| ignored.then_some(name))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn whether_a_file_is_ignored_is_asked_by_its_name_as_it_is() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let repo = dir.path();
+        run(repo, &["init", "--quiet", "--initial-branch", "main"]);
+        let ignore = ".env\na\\*b\n:secret\nbuild/\nkept.log\n";
+        std::fs::write(repo.join(".gitignore"), ignore).expect("test setup");
+        std::fs::create_dir_all(repo.join("build/out")).expect("test setup");
+        let files = [
+            ".env",
+            "a*b",
+            "acb",
+            ":secret",
+            "kept.log",
+            "build/out/a.txt",
+        ];
+        let written = files.map(|file| std::fs::write(repo.join(file), "x"));
+        assert!(written.iter().all(std::io::Result::is_ok), "{written:?}");
+        run(repo, &["add", ".gitignore"]);
+        run(repo, &["add", "--force", "kept.log"]);
+
+        // A name's `*` is the character it is, and its `:` no pathspec magic. Not ignored: a
+        // file git tracks, one nothing names, and a name that as a pattern would match some.
+        let asked = [
+            ".env",
+            "a*b",
+            ":secret",
+            "build",
+            "kept.log",
+            "acb",
+            "README.md",
+            "*",
+        ];
+        let ignored = ignored_of(repo, &asked).await;
+        assert_eq!(ignored, [".env", "a*b", ":secret", "build"]);
+        // Asked in its own folder, of a file in a folder git ignores.
+        assert_eq!(
+            ignored_of(&repo.join("build/out"), &["a.txt"]).await,
+            ["a.txt"]
+        );
+        // A folder in no repository has nothing ignored.
+        let none = tempfile::tempdir().expect("test setup");
+        let in_none = ignored_of(none.path(), &[".env"]).await;
+        assert_eq!(in_none, Vec::<&str>::new());
+        // What git cannot answer is an error: a folder that is not there.
+        let gone = check_ignore(&repo.join("gone"), "x").await;
+        assert!(matches!(gone, Err(Error::Git { .. })), "{gone:?}");
     }
 
     #[tokio::test]

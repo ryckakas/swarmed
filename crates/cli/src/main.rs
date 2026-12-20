@@ -596,6 +596,14 @@ enum TaskCommand {
         #[arg(long, requires = "path", conflicts_with_all = ["old", "new"])]
         who: bool,
     },
+    /// Print one file of the task's worktree: text, cut as a diff is when long; an image byte
+    /// for byte, to send to a file; anything else said by what it is.
+    File {
+        project: String,
+        name: String,
+        /// The file, relative to the worktree.
+        path: String,
+    },
     /// Open the task's worktree in your editor, or its running stack in the browser.
     Open {
         project: String,
@@ -1894,6 +1902,14 @@ async fn task(core: &Arc<Core>, command: TaskCommand) -> Result<()> {
             version,
             who,
         } => changes(core, (&project, &name), path, (version.side(), who)).await?,
+        TaskCommand::File {
+            project,
+            name,
+            path,
+        } => {
+            let file = core.task_file(&project, &name, &path).await?;
+            write_version(&path, VersionSide::New, &file.version);
+        }
         TaskCommand::Open {
             project,
             name,
@@ -2011,6 +2027,24 @@ mod tests {
             "task", "changes", "demo", "one", "logo.png", "--old", "--new",
         ];
         assert!(parsed(&both).is_none());
+    }
+
+    #[test]
+    fn one_file_of_a_worktree_is_printed_by_its_path() {
+        let file = |words: &[&str]| match parsed(words) {
+            Some(Command::Task(TaskCommand::File {
+                project,
+                name,
+                path,
+            })) => (project, name, path),
+            other => panic!("not a task's file: {other:?}"),
+        };
+        let (project, name, path) = file(&["task", "file", "demo", "one", "src/main.rs"]);
+        let said = (project.as_str(), name.as_str(), path.as_str());
+        assert_eq!(said, ("demo", "one", "src/main.rs"));
+        // One file, always named.
+        assert!(parsed(&["task", "file", "demo", "one"]).is_none());
+        assert!(parsed(&["task", "file", "demo", "one", "a.rs", "b.rs"]).is_none());
     }
 
     #[test]
