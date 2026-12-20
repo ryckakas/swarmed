@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHATS, inSidebarOrder } from "../chats";
-import { membersOf } from "../groups";
+import { filesByRepository, membersOf } from "../groups";
 import { createMockApi } from "./mock";
 import {
     GROUP_WORD,
@@ -374,6 +374,127 @@ describe("the mock's groups", () => {
         );
         const forOwn = await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK, null);
         expect(forOwn).toContain("fix the cause in this worktree, and tell me");
+    });
+});
+
+describe("the sample group task's session's turns", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** The sample group's task, its session and its members, once the word added them. */
+    async function groupSession(api: MockApi) {
+        const projects = await addGroup(api);
+        const task = named(projects, SAMPLE_GROUP)?.tasks.find(
+            (one) => one.name === SAMPLE_GROUP_TASK,
+        );
+        const session = task?.sessions[0];
+        if (!(task && session)) {
+            throw new Error("the group task has a session");
+        }
+        return { session, members: membersOf(projects, task.id) };
+    }
+
+    it("lists two turns: one in storefront and fsum, one in fsum alone", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { session, members } = await groupSession(api);
+        const said = (await api.sessionEvents(session.id)).filter(
+            (event) => event.type === "user_message",
+        );
+        expect(said).toHaveLength(2);
+        const turns = await api.sessionTurns(session.id);
+        expect(turns.map((turn) => [turn.message, turn.ended])).toEqual([
+            [0, true],
+            [1, true],
+        ]);
+        const byRepository = async (message: number) =>
+            filesByRepository(
+                (await api.sessionTurnChanges(session.id, message)).files,
+                members,
+            ).map(({ repository, files }) => [repository, files.map((one) => one.shown)]);
+        // The core sorts them by path; listed by repository, storefront comes first.
+        expect(await byRepository(0)).toEqual([
+            ["storefront", ["src/checkout/pay.ts"]],
+            ["fsum", ["src/lib.rs", "src/receipt.rs"]],
+        ]);
+        expect(await byRepository(1)).toEqual([["fsum", ["README.md", "src/receipt.rs"]]]);
+    });
+
+    it("reads a turn's diffs and versions by their paths in the group task's folder", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { session } = await groupSession(api);
+        const diff = await api.sessionTurnDiff(session.id, 1, "fsum/src/receipt.rs");
+        expect(diff.text).toContain("+/// The checksum of a receipt's lines, one after another.");
+        const paid = await api.sessionTurnDiff(session.id, 0, "storefront/src/checkout/pay.ts");
+        expect(paid.text).toContain('+import { receipt } from "fsum";');
+        const readme = await api.sessionTurnVersion(session.id, 1, "fsum/README.md", "new");
+        expect(readme.kind === "text" && readme.text).toContain("fsum::receipt(lines)");
+        const before = await api.sessionTurnVersion(session.id, 1, "fsum/README.md", "old");
+        expect(before.kind === "text" && before.text).not.toContain("fsum::receipt(lines)");
+    });
+
+    it("takes both members' files back, each one's commit counted, then puts them back", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { session, members } = await groupSession(api);
+        const check = await api.sessionRewindCheck(session.id, 0);
+        expect(check).toMatchObject({ refused: null, files_refused: null, commits_since: 2 });
+        const going = filesByRepository(check.files, members).map(({ repository, files }) => [
+            repository,
+            files.map(({ file, shown }) => `${shown} ${file.kind}`),
+        ]);
+        expect(going).toEqual([
+            ["storefront", ["src/checkout/pay.ts deleted"]],
+            ["fsum", ["README.md modified", "src/lib.rs modified", "src/receipt.rs deleted"]],
+        ]);
+        const done = await api.sessionRewind(session.id, 0, true);
+        expect(done).toMatchObject({ to: 0, files: true, commits_since: 2 });
+        await api.sessionFilesPutBack(session.id);
+        const told = (await api.sessionEvents(session.id)).flatMap((event) =>
+            event.type === "rewound" || event.type === "files_put_back" ? [event.type] : [],
+        );
+        expect(told).toEqual(["rewound", "files_put_back"]);
+        await expect(api.sessionFilesPutBack(session.id)).rejects.toThrow("no files");
+    });
+
+    it("refuses the files while a member's own session works in its worktree", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { session } = await groupSession(api);
+        const own = await api.sessionNew("fsum", SAMPLE_GROUP_TASK, {
+            agent: null,
+            model: null,
+            supervision: "auto",
+            effort: null,
+        });
+        await api.sessionSend(own.id, "slow");
+        const check = await api.sessionRewindCheck(session.id, 1);
+        expect(check.refused).toBeNull();
+        expect(check.files_refused).toContain("is at work in this worktree");
+        expect(check.files).toEqual([]);
+    });
+
+    it("names its turns as the authors of the lines its members' diffs add", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const { session } = await groupSession(api);
+        const read = (project: string, path: string) => {
+            const authors = api.taskLineAuthors(project, SAMPLE_GROUP_TASK, path);
+            return vi.advanceTimersByTimeAsync(1000).then(() => authors);
+        };
+        const receipt = await read("fsum", "src/receipt.rs");
+        expect(receipt.turns.map((turn) => [turn.session, turn.message, turn.title])).toEqual([
+            [session.id, 0, session.title],
+            [session.id, 1, session.title],
+        ]);
+        const by = (line: number) =>
+            receipt.runs.find((run) => run.from <= line && line <= run.to)?.by;
+        expect(by(1)).toEqual({ kind: "turns", turns: [{ session: session.id, message: 0 }] });
+        expect(by(5)).toEqual({ kind: "turns", turns: [{ session: session.id, message: 1 }] });
+        const paid = await read("storefront", "src/checkout/pay.ts");
+        expect(paid.runs).toHaveLength(1);
+        // Storefront's total was changed before any turn kept: nothing is marked.
+        expect(await read("storefront", "src/checkout/total.ts")).toEqual({ turns: [], runs: [] });
     });
 });
 

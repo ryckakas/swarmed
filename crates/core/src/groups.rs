@@ -35,7 +35,8 @@
 //! group's task is no chat: its sessions run in its folder, are told its members' worktrees
 //! and branches in place of a task's ([`instructions`]), and are a task's sessions for the
 //! variables they get. It has no repository, branch or configuration of its own, so it has no
-//! variables of a task's, and `start_task` is refused from it until it learns to take a group.
+//! variables of a task's. `start_task` from it starts a task in the same group, each member's
+//! branch started from its own branch named `from` if asked (`peers/tasks.rs`, `making.rs`).
 //! A member's own setup, run again alone, has the group's task's follow its members' once it
 //! ends (`setting_up.rs`).
 //!
@@ -54,7 +55,14 @@
 //! request and checks, each by that repository's own git and `gh` as its own task's are, and
 //! following the branch its worktree is on. A member's pull request links its siblings' in its
 //! description, and its news reaches the group's task's sessions, naming its repository
-//! (`pulls.rs`). Checkpoints, rewinds and `start_task` do not take a group yet.
+//! (`pulls.rs`).
+//!
+//! A group's task's session takes a checkpoint of every member at once, each in a store of the
+//! group's task's own for that member, and lists a turn's files after each member's folder
+//! (`checkpoints.rs`). A rewind takes every member back or none, naming the repository that
+//! refuses (`rewind.rs`). Who wrote a member's lines counts the group's task's sessions' turns
+//! too (`checkpoints/authors.rs`). What refuses in one member is said with its repository
+//! ([`in_repository`]).
 //!
 //! [`Paths::group_member`]: crate::Paths::group_member
 //! [`REMOVED`]: crate::tasks::REMOVED
@@ -190,6 +198,27 @@ impl Core {
             .collect())
     }
 
+    /// The tasks whose sessions could write into `task`'s worktree or worktrees, each with its
+    /// repository if it is a member of `task`, a group's task: `task` itself, the group's task
+    /// of a member, and a group's task's members. Unlike [`Core::kin_ids`], a member's siblings
+    /// are none of them: they write only into worktrees of their own.
+    pub(crate) fn writers_of(&self, task: &Task) -> Result<Vec<(Task, Option<String>)>> {
+        let mut writers = vec![(task.clone(), None)];
+        let group = task.group_task.map(|group| self.store().task_by_id(group));
+        if let Some(head) = group.transpose()?.flatten().filter(|head| !head.archived) {
+            writers.push((head, None));
+        }
+        if self.is_group_task(task) {
+            let members = self.members_of(task)?;
+            writers.extend(
+                members
+                    .into_iter()
+                    .map(|(project, member)| (member, Some(project.name))),
+            );
+        }
+        Ok(writers)
+    }
+
     /// `task` of `project` with every task that goes, is put away and comes back with it: a
     /// group's task first, then each member not removed, with its repository; any other task
     /// alone.
@@ -228,6 +257,14 @@ impl Core {
             task: task.name.clone(),
             group_task: format!("{group} / {}", head.name),
         })
+    }
+
+    /// Whether session `id` is a group's task's: its turns, rewinds and put-backs go through
+    /// every member, each file after its member's folder.
+    pub fn session_in_group(&self, id: i64) -> Result<bool> {
+        let session = self.session(id)?;
+        let task = self.store().task_by_id(session.task_id)?;
+        Ok(task.is_some_and(|task| self.is_group_task(&task)))
     }
 
     /// Whether `task` is a group's task.
@@ -275,6 +312,20 @@ impl Core {
             return Err(Error::NotARepository(project.name));
         }
         Ok(project.id)
+    }
+}
+
+/// `error`, which one member of a group's task refused, said with its repository: a refusal to
+/// take files back stays one, its reason after the repository's name. The repository comes
+/// first, as the place the reason is about, which is said as `this worktree`; a removal's
+/// refusal puts it last instead (`removing::in_member`), after what would be lost.
+pub(crate) fn in_repository(repository: &str, error: Error) -> Error {
+    match error {
+        Error::Rewind(reason) => Error::Rewind(format!("in `{repository}`: {reason}")),
+        error => Error::InMember {
+            repository: repository.to_string(),
+            error: Box::new(error),
+        },
     }
 }
 
@@ -333,9 +384,10 @@ checks, a section for each, and that repository's own task, listed under it, doe
 open a pull request in one of these repositories, link the others' pull requests in its \
 description. News of their pull requests may come to you here, each naming its repository.
 
-Swarmed's `start_task` tool does not take a group yet: when something needs a branch of its own \
-(a separate change, a fix to another pull request, a fresh start from the base), ask the user to \
-start a task for it.",
+When something needs a branch of its own (a separate change, the next pull request of a \
+stack, a fresh start from the base), Swarmed's `start_task` tool starts a new task in this \
+group: a worktree of each repository, on one new branch. With `from`, each repository's new \
+branch starts from its own branch of that name.",
         listed.join("\n")
     )
 }
@@ -384,10 +436,11 @@ mod tests {
         assert!(told.contains(listed), "{told}");
         assert!(told.contains("not a git repository"), "{told}");
         assert!(told.contains("`git worktree add`"), "{told}");
-        assert!(
-            told.contains("`start_task` tool does not take a group"),
-            "{told}"
-        );
+        let start_task = "Swarmed's `start_task` tool starts a new task in this group: a \
+                          worktree of each repository, on one new branch. With `from`, each \
+                          repository's new branch starts from its own branch of that name.";
+        assert!(told.contains(start_task), "{told}");
+        assert!(!told.contains("does not take a group"), "{told}");
         // Its panel shows each repository, and it links and hears of their pull requests.
         let panel = "This task's panel in Swarmed shows each repository's changes, commits, \
                      pull request and checks, a section for each";

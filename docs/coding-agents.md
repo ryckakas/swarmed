@@ -897,8 +897,18 @@ another Swarmed, or has something it left running. Taking the files back is refu
 any session of the task is at work or run elsewhere, anything its agents left running still
 runs, its setup runs, or a rebase, merge, cherry-pick or revert is under way in the worktree; and
 for a message no checkpoint was taken before (older than the latest 50 turns, sent before
-checkpoints existed, copied into a fork, in a chat, or in a group task's session). The
-conversation alone can still go back.
+checkpoints existed, copied into a fork, or in a chat). The conversation alone can still go
+back.
+
+**In a [group task's](#a-group-tasks-sessions) session**, the files go back in every repository's
+worktree together, each from its own checkpoint, or in none. Whatever refuses it in one
+repository (one of its sessions at work, a rebase under way, a file in the way) refuses the
+whole, naming that repository, and nothing is changed in any; if git cannot write in one
+part-way through, every worktree already taken back is put as it was. Every file is named after
+its repository's folder (`api/src/login.rs`), the line counts the commits made since on all
+their branches together, and **Put the files back** restores every worktree. Taking a member
+task's own session back with its files is refused likewise while a session of its group task is
+at work, since both write in the same worktree.
 
 Swarmed uses its own checkpoints for every agent, not Claude Code's file checkpointing, which
 does not undo what shell commands changed. From the command line:
@@ -1376,8 +1386,9 @@ of its branch and worktree, a group task's agent is told:
 - when it opens a pull request in one of these repositories, to link the others' pull requests
   in its description;
 - that news of their pull requests may come to it in this session, each naming its repository;
-- that `start_task` does not take a group yet, so to ask you to start a task when something needs
-  a branch of its own.
+- that when something needs a branch of its own, `start_task` starts a new task in this group:
+  a worktree of each repository, on one new branch, and with `from`, each repository's new
+  branch starts from its own branch of that name.
 
 A member's pull request news (failed checks, a conflict, a review or comment, a merge) is
 recorded in the session you wrote to last among the member task's and the group task's open
@@ -1391,13 +1402,23 @@ worktree by its folder in a session of the group task, this worktree in the memb
 `swarmed task pull --message`, which is for no session in particular, names that repository's
 worktree without a folder.
 
-`start_task` from a group task's session is refused, saying to ask you. Its agent gets
-`SWARMED_SESSION`, but none of a task's variables such as `SWARMED_TASK` or `SWARMED_WORKTREE`:
-the group task has no repository, branch or worktree of its own, and each member's are its own
-task's. So a skill that skips its worktree step only when `SWARMED_TASK` is set does not skip it
-here. A group task's sessions keep no checkpoints yet: taking a session back takes back the
-conversation alone. Checkpoints and taking a turn back across every member, and `start_task`
-taking a group, come in the next step.
+`start_task` from a group task's session starts a new task in the same group, as New task does
+with the group picked: a folder of its own with a worktree of each repository, on one new
+branch. With `from`, each repository's new branch starts from that repository's own branch of
+that name; a repository that has none refuses the whole, naming it, before anything is made.
+`branch` is refused for a group. The answer names the new folder and each repository's worktree
+and branch. Its agent gets `SWARMED_SESSION`, but none of a task's variables such as
+`SWARMED_TASK` or `SWARMED_WORKTREE`: the group task has no repository, branch or worktree of its
+own, and each member's are its own task's. So a skill that skips its worktree step only when
+`SWARMED_TASK` is set does not skip it here.
+
+A group task's sessions keep a checkpoint of every repository's worktree before each message and
+when each turn ends, all taken at once: if one cannot be taken, the turn keeps none. One turn's
+changes list the files of every repository, each after its repository's folder
+(`api/src/login.rs`), and **Edit from here** takes the files back in every repository together,
+or in none: see [Taking a session back](#taking-a-session-back-to-before-a-message). **Who wrote
+it** in a member task's diff names the turns of the group task's sessions beside those of the
+member task's own: see [What a turn changed](configuration.md#what-a-turn-changed).
 
 ## What Swarmed gives every agent
 
@@ -1411,7 +1432,7 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `send_message` | write to another session it can read, or to a chat, so that one a chat wrote to can answer it; queued if it is busy. A closed session gets no message, unless the agent asks to reopen it (`reopen`): only one it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, whoever closed it, you too, and only while [Workers per session](#how-many-may-work-for-one) leaves room, since it works for that one again. Its agent goes on with its conversation as it was and the message in it, and a task that was put away comes back with it, its stack not started |
 | `spawn_session` | start a session in the same task, which works for the one that started it, up to six open unless you change that (see [How many may work for one](#how-many-may-work-for-one)), with a role its own role may start (see [Roles](#roles)), on the model and effort it asks for (`model`, `effort`; see [What a session an agent starts runs on](#what-a-session-an-agent-starts-runs-on)). A session another one started starts none itself unless its role starts sessions. With `interactive`, a Claude Code session starts an [interactive helper](#interactive-helpers-tools-claude-code-has-only-on-its-own-screen) instead, for a tool Claude Code has only on its own screen. With `beside`, the new session shows beside the starter's on your screen, when that one is on screen and there is room, without taking the keyboard |
 | `close_session` | close an idle session it started, with `spawn_session`, `start_task` or `swarmed session run` from its shell, that still works for it, which makes room for another. Only the session closes: a task, its worktree, branch and pull request stay, and the agent can reopen it with `send_message` when work for it comes back, such as a fix round on the pull request it opened. Refused for a session you started, even one you set to work for it, for one you pinned, and while that session's task is being set up or its first prompt still waits for the setup |
-| `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. With `beside`, it shows beside the starter's on your screen, as with `spawn_session`. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn. So is a [group task's](#a-group-tasks-sessions) session, for now: its agent asks you instead |
+| `start_task` | start a new task in the same repository for work that needs a branch of its own, as New task does: on a new branch, on an existing one such as a pull request's (`branch`), or on a new one stacked on another (`from`). From a [group task's](#a-group-tasks-sessions) session, a new task in the same group, a worktree of each repository, with `from` naming each repository's own branch to start from and `branch` refused. Its session gets the prompt once the task is set up, works for the session that started it and reports back to it, and has a role, a model and an effort as a spawned one does. With `beside`, it shows beside the starter's on your screen, as with `spawn_session`. Refused while as many open sessions work for the one that asks as [Workers per session](#how-many-may-work-for-one) allows, six unless you change it. A session run with `swarmed session` is refused: the command ends with its turn |
 | `delegate_to_cloud` | hand work to a Codex cloud agent or a Claude Code cloud session, which runs on the session's [account](#accounts) |
 | `use_skill` | read a skill Swarmed offers |
 | `set_mark` | put a colour and a few words on its own session in the sidebar |

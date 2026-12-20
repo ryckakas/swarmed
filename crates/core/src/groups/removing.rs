@@ -16,8 +16,8 @@
 //! the record archived and what is kept of it forgotten, and its branch deleted if asked. Then
 //! the group's task goes as a chat does: its setup, which ends once its members' have, and its
 //! browser stopped, what still runs in its folder ended, the folder taken away, the record
-//! archived and what is kept of it forgotten. What any of them passed over is returned, a
-//! member's after its repository's name.
+//! archived and what is kept of it forgotten, its checkpoints of every member too. What any of
+//! them passed over is returned, a member's after its repository's name.
 //!
 //! Nothing is moved aside inside the group's task's folder, which goes last: each member's
 //! worktree, and then the folder, go into the group's own [`REMOVED`] folder beside its tasks'
@@ -100,6 +100,10 @@ impl Core {
         notes.extend(self.browser_forget(task.id).await);
         self.forget_note(&group.name, &task.name)?;
         self.forget_setup_files(task.id);
+        // Its checkpoints of every member's worktree, as a task's go (`tasks.rs`).
+        if let Err(error) = self.forget_checkpoints(task.id) {
+            notes.push(format!("its checkpoints could not be deleted: {error}"));
+        }
         self.sessions_forgotten(task.id)?;
         Ok(notes)
     }
@@ -129,7 +133,10 @@ async fn members_checked(
 }
 
 /// `error`, refusing to remove a member, as the refusal of group task `task`'s removal: what
-/// would be lost, in the member of repository `repository`.
+/// would be lost, in the member of repository `repository`. The repository comes after the
+/// reason, since the reason says what is lost and the repository where; a refusal to take files
+/// back puts it first instead ([`super::in_repository`]), as the place every reason there is
+/// about.
 fn in_member(error: Error, task: &Task, repository: &str) -> Error {
     match error {
         Error::TaskNotClean { reason, .. } => Error::TaskNotClean {

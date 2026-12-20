@@ -2,8 +2,10 @@
 //! when sessions were at work at once, the time between turns, or earlier than the checkpoints
 //! kept.
 //!
-//! Nothing more is recorded for it: the walk reads the task's checkpoints. Every checkpoint of
-//! every session of the task, and the worktree now after them, are points in time order, an
+//! Nothing more is recorded for it: the walk reads the task's checkpoints, and for a member of
+//! a group's task, the checkpoints that task's sessions took of the member's worktree too, which
+//! wrote into it as well. Every checkpoint of every such session, and the worktree now after
+//! them, are points in time order, an
 //! `after` before a `before` taken in the same millisecond. The change from one point to the
 //! next is a step, and it belongs to every turn at work across it: a turn covers the steps from
 //! its `before` to its end ([`spans`]), a turn with no end the steps up to now while its session
@@ -25,13 +27,17 @@
 //! another session was at work.
 //!
 //! The lines are read from [`Core::task_diff`]'s own text, so that they are the lines the diff
-//! shows. The file as it is now is hashed into the task's checkpoint store, as a checkpoint
-//! taken now would hold it, without taking the rest of the worktree ([`trees::Reading`]):
+//! shows. Reading them opens the task's own checkpoint store, made then if it is not there yet
+//! (a member task none of whose own sessions took a checkpoint has none), and hashes the file
+//! as it is now into it, as a checkpoint taken now would hold it, without taking the rest of
+//! the worktree ([`trees::Reading`]), which reads a group's task's store of the member as well:
 //! Changes reads every open diff again as an agent works, and nothing else is written, least of
-//! all into the repository.
+//! all into the repository. A session's
+//! place, which picks its colour, counts the member's sessions and its group's task's together,
+//! oldest first.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -53,10 +59,12 @@ pub struct LineAuthors {
 /// A turn that wrote lines of a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AuthorTurn {
-    /// The session it was in.
+    /// The session it was in: one of the task's, or for a member of a group's task, perhaps
+    /// one of that task's.
     pub session: i64,
-    /// The session's place among all the task's sessions, oldest first, from 0: what a front
-    /// end picks its colour by, so that one session has one colour in every file.
+    /// The session's place among all the task's sessions, and its group's task's for a
+    /// member, oldest first, from 0: what a front end picks its colour by, so that one session
+    /// has one colour in every file.
     pub place: usize,
     /// The session's title now.
     pub title: String,
@@ -119,17 +127,25 @@ impl Core {
         let (_, found) = self.repo_task(project, task)?;
         let diff = self.task_diff(project, task, path).await?;
         let lines = added_lines(&diff.text);
-        let by_session = self.store().checkpoints_of_task(found.id)?;
+        let mut by_session = self.store().checkpoints_of_task(found.id)?;
+        // A member's worktree is written by its group's task's sessions too.
+        if let Some(group) = found.group_task {
+            by_session.extend(self.store().member_checkpoints(group, found.id)?);
+        }
         let walk = Walk::of(&by_session, |id| self.at_work(id));
         let authors = if lines.is_empty() || walk.points.is_empty() {
             vec![LineAuthor::Earlier; lines.len()]
         } else {
             let (worktree, store) = (found.worktree_path, self.paths.checkpoints(found.id));
+            let group = found.group_task;
+            let also = group.map(|group| self.paths.group_checkpoints(group, found.id));
             let (path, lines) = (path.to_string(), lines.clone());
-            blocking(move || walk.authors(&worktree, &store, &path, &lines)).await?
+            let stores = (store, also);
+            blocking(move || walk.authors(&worktree, &stores, &path, &lines)).await?
         };
         let runs = runs(&lines, authors);
-        let turns = self.turns_named(found.id, &runs, &by_session)?;
+        let writers = [Some(found.id), found.group_task];
+        let turns = self.turns_named(&writers, &runs, &by_session)?;
         Ok(LineAuthors { turns, runs })
     }
 
@@ -139,11 +155,12 @@ impl Core {
         session.is_ok_and(|session| is_busy_status(session.status))
     }
 
-    /// The turns `runs` name, described from the task's sessions and `by_session`, their
+    /// The turns `runs` name, described from the sessions of `tasks`, which wrote into the
+    /// worktree (its own task's and a member's group's task's), and `by_session`, their
     /// checkpoints.
     fn turns_named(
         &self,
-        task: i64,
+        tasks: &[Option<i64>],
         runs: &[AuthorRun],
         by_session: &BTreeMap<i64, Vec<Checkpoint>>,
     ) -> Result<Vec<AuthorTurn>> {
@@ -152,7 +169,12 @@ impl Core {
             return Ok(vec![]);
         }
         let store = self.store();
-        let places = store.session_ids(task)?;
+        let mut places = vec![];
+        for task in tasks.iter().flatten() {
+            places.extend(store.session_ids(*task)?);
+        }
+        // Oldest first, whichever task each is of.
+        places.sort_unstable();
         let title = |id| store.session_by_id(id).map(|session| session.title);
         Ok(described(&named, by_session, &places, |id| {
             title(id).unwrap_or_default()
@@ -186,15 +208,16 @@ impl Walk {
     }
 
     /// Who wrote each of `lines`, numbers of lines in the worktree's file at `path` now, read
-    /// from `store`, the task's checkpoints, into which that file as it is now is hashed.
+    /// from `stores`: the task's checkpoints, into which that file as it is now is hashed, and,
+    /// for a member of a group's task, the store of that task's checkpoints of it.
     fn authors(
         &self,
         worktree: &Path,
-        store: &Path,
+        (store, also): &(PathBuf, Option<PathBuf>),
         path: &str,
         lines: &[u32],
     ) -> Result<Vec<LineAuthor>> {
-        let reading = trees::Reading::begin(worktree, store)?;
+        let reading = trees::Reading::begin(worktree, store, also.as_deref())?;
         let trusted = self.points.get(self.first..).unwrap_or_default();
         let trees: Vec<&str> = trusted.iter().map(|point| point.tree.as_str()).collect();
         let mut files = reading.files_at(&trees, path)?;

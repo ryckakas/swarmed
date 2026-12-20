@@ -206,10 +206,12 @@ repository of its own. `group add <name> <repository>...` adds one; `group list`
 line each, its name and then its repositories, tab-separated; `project list` lists it among the
 projects as `a group of api, web`. `task new <group> <task>` makes a task in each repository at
 once, on one branch, their worktrees side by side in the group task's folder, and prints the
-folder, then a line per repository with its branch, slot and worktree. `--branch`, `--from`,
-`--pr`, `--issue` (a GitHub issue's number or a Linear or Jira key alike), `--environment` and
-`--account` with a name other than `main` are refused for a group task, for now, and so is a
-commit to start at, which `task new` takes no flag for. `task setup <group> <task>` sets up
+folder, then a line per repository with its branch, slot and worktree. `--from <branch>` starts
+each repository's new branch from its own branch of that name, and is refused, naming the
+repository, before anything is made when one has none. `--branch`, `--pr`, `--issue` (a GitHub
+issue's number or a Linear or Jira key alike), `--environment` and `--account` with a name other
+than `main` are refused for a group task, for now, and so is a commit to start at, which
+`task new` takes no flag for. `task setup <group> <task>` sets up
 again each member not set up; `task setup <repository> <task>` on a member sets up that member,
 and once every member is set up, the group task is too, and its waiting prompt goes. `task rm`, `task done` and
 `task undone` on the group task do the same to every member, `task rm` with each member's
@@ -224,7 +226,10 @@ each went (`linked from web#7`, `web#7 links it already`, or why not); `--no-lin
 leaves the siblings' descriptions as they are. `task pull --message` on a member asks for the fix
 in its repository's worktree by name. News of a member's pull request in a group task's session
 names its repository in `session show`, `swarmed events` and a followed turn, as its notification
-does: `pull request api#12: merged`. See
+does: `pull request api#12: merged`. A group task's session's `session turns` and `turn-diff`
+name each file after its repository's folder (`api/src/login.rs`), and `turn-diff` takes such a
+path; `session rewind --files` takes every repository's worktree back together, or none, naming
+the one that refuses. See
 [Groups of repositories](configuration.md#groups-of-repositories).
 
 ```sh
@@ -233,6 +238,7 @@ swarmed task new store login                          # a task in each, on one b
 # created task `login` of group `store` in /Users/you/swarmed/store/login
 #   api: branch `jd/login` (slot 2) at /Users/you/swarmed/store/login/api
 #   web: branch `jd/login` (slot 1) at /Users/you/swarmed/store/login/web
+swarmed task new store login-2 --from jd/login        # each stacked on its own jd/login
 swarmed session run store login "Show the API's new error in the login form"
 swarmed task pr api login                             # links web's pull request, and web's links it
 swarmed task pull store login                         # each member's pull request, under its name

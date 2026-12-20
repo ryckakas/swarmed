@@ -11,22 +11,32 @@
 //! cannot be done safely: while any agent could write to the worktree, or a rebase or a merge
 //! is under way in it, it is refused. Commits stay on the branch. Claude Code's own
 //! `rewind_files` is never used: the files go back the same way whatever the agent.
+//!
+//! A group's task's session takes every member's worktree back, all or none: each is checked
+//! before any is written, and if git gives up in one, those written before it are written back
+//! as they were (`restore_all`). What refuses in a member names its repository. A rewind keeps
+//! a row for each member, naming it, and a put-back puts every one back. Who could write into a
+//! worktree (`Core::writers_of`): a member's is written by its own sessions and its group's
+//! task's, a group's task's by all of them. So a member task's own rewind with its files is
+//! refused while a session of its group's task is at work, as while one of its own is. While
+//! any session of a group's task or its members is being taken back, no message goes to a
+//! session of any of them (`take_back` holds every task that goes with its own).
 
 use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde::Serialize;
 
 use crate::agent::AgentEvent;
 use crate::changes::FileChange;
-use crate::checkpoints::{self, Left, Stopped};
+use crate::checkpoints::{self, Before, Left, Place, Restoring, Stopped};
 use crate::error::{Error, Result};
 use crate::sessions::{Live, Session, is_busy_status};
 use crate::store::Store;
 use crate::store::Task;
-use crate::{CLAUDE, Core, lock};
+use crate::{CLAUDE, Core, groups, lock};
 
 /// The places in `events` of the parts that rewinds dropped: from the message each took the
 /// session back to before, up to the rewind itself.
@@ -150,10 +160,12 @@ pub struct RewindCheck {
     /// it starts a new conversation and is told what was said up to there.
     pub resumes: bool,
     /// What taking the files back would change, from how they are now to how they were before
-    /// the message. Empty when they cannot be taken back, or nothing differs.
+    /// the message: for a group's task's session, in every member, each path after its
+    /// member's folder. Empty when they cannot be taken back, or nothing differs.
     pub files: Vec<FileChange>,
-    /// How many commits were made on the worktree's branch since the message was sent: they
-    /// stay there. `None` when that is not known.
+    /// How many commits were made on the worktree's branch since the message was sent, on
+    /// every member's for a group's task's session: they stay there. `None` when that is not
+    /// known.
     pub commits_since: Option<usize>,
 }
 
@@ -166,7 +178,8 @@ pub struct RewindDone {
     pub files: bool,
     /// Whether the agent resumes its own record of the conversation there.
     pub resumes: bool,
-    /// How many commits made since the message stay on the branch, if that is known.
+    /// How many commits made since the message stay on the branch, or on the members'
+    /// branches, if that is known.
     pub commits_since: Option<usize>,
 }
 
@@ -179,17 +192,20 @@ struct Plan {
     resume_at: Option<String>,
 }
 
-/// While a session of a task is taken back: no message goes to an agent of that task, since
-/// one could write into the worktree as its files go back, or start the agent that is being
-/// taken back.
+/// While a session of a task is taken back: no message goes to an agent of that task or of any
+/// task that goes with it, since one could write into a worktree as its files go back, or start
+/// the agent that is being taken back.
 pub(crate) struct TakingBack<'a> {
     live: &'a Live,
-    task: i64,
+    tasks: Vec<i64>,
 }
 
 impl Drop for TakingBack<'_> {
     fn drop(&mut self) {
-        lock(&self.live.taking_back).remove(&self.task);
+        let mut taking = lock(&self.live.taking_back);
+        for task in &self.tasks {
+            taking.remove(task);
+        }
     }
 }
 
@@ -247,18 +263,10 @@ impl Core {
                 });
             }
         };
-        let (worktree, store) = (
-            plan.task.worktree_path.clone(),
-            self.paths.checkpoints(plan.task.id),
-        );
-        let (tree, head) = before;
-        let looked = tokio::task::spawn_blocking(move || {
-            let files = checkpoints::changed_since(&worktree, &store, &tree);
-            let commits = head.and_then(|head| checkpoints::commits_since(&worktree, &head));
-            (files, commits)
-        })
-        .await
-        .map_err(|error| Error::Io(std::io::Error::other(error)))?;
+        let looked =
+            tokio::task::spawn_blocking(move || (going_back(&before), commits_since(&before)))
+                .await
+                .map_err(|error| Error::Io(std::io::Error::other(error)))?;
         let (files, commits_since) = looked;
         let (files, files_refused) = match files {
             Ok(files) => (files, None),
@@ -276,13 +284,16 @@ impl Core {
     /// Takes session `id` back to before its message number `to`, counting from 0 every message
     /// sent into it: that message and what followed no longer count, and its agent goes on from
     /// there with the next message, which the user writes. With `files`, the worktree's files
-    /// go back to the checkpoint taken before the message too, once the worktree as it is now
-    /// has been kept, so that [`Core::session_files_put_back`] can put them back.
+    /// go back to the checkpoint taken before the message too, every member's for a group's
+    /// task's session, once each worktree as it is now has been kept, so that
+    /// [`Core::session_files_put_back`] can put them back.
     ///
     /// Refused, with the reason, while the session is at work, closed, or run by another
     /// Swarmed, or its agent left something running; and with `files`, also while any session
-    /// of the task is at work or run elsewhere, anything its agents left runs, its setup runs,
-    /// a rebase or a merge is under way, or there is no checkpoint before that message.
+    /// that could write into a worktree is at work or run elsewhere (its task's, and those of
+    /// a group's task and its members), anything their agents left runs, a setup runs, a
+    /// rebase or a merge is under way in any worktree, or there is no checkpoint before that
+    /// message of every one.
     pub async fn session_rewind(&self, id: i64, to: usize, files: bool) -> Result<RewindDone> {
         let plan = self.rewind_plan(id, to)?;
         let _held = self.take_back(plan.task.id)?;
@@ -315,32 +326,48 @@ impl Core {
         })
     }
 
-    /// Puts session `id`'s files back as they were before its latest rewind took them back.
-    /// Refused if nothing it took back can be put back, if the files changed since, and for
-    /// what refuses taking files back at all: an agent of the task at work or run elsewhere,
-    /// something left running, the setup, a rebase or a merge.
+    /// Puts session `id`'s files back as they were before its latest rewind took them back,
+    /// every member's for a group's task's session, all or none. Refused if nothing it took
+    /// back can be put back, if the files of any worktree changed since, and for what refuses
+    /// taking files back at all: an agent that could write into a worktree at work or run
+    /// elsewhere, something left running, a setup, a rebase or a merge.
     pub async fn session_files_put_back(&self, id: i64) -> Result<()> {
         let session = self.session(id)?;
         let task = self.task_of(&session)?;
         let _held = self.take_back(task.id)?;
-        let kept = self.store().rewind_latest(id)?.ok_or_else(|| {
-            Error::Rewind("no files this session took back can be put back".to_string())
-        })?;
+        let nothing =
+            || Error::Rewind("no files this session took back can be put back".to_string());
+        let (message, rows) = self.store().rewind_latest(id)?.ok_or_else(nothing)?;
         self.task_quiet(&task)?;
-        let (worktree, store) = (task.worktree_path.clone(), self.paths.checkpoints(task.id));
-        let (was, restored) = (kept.was.clone(), kept.restored.clone());
+        let places = self.checkpoint_places(&task)?.ok_or_else(nothing)?;
+        let places = rows
+            .iter()
+            .map(|row| {
+                places
+                    .each
+                    .iter()
+                    .find(|place| place.member() == row.task)
+                    .cloned()
+            })
+            .collect::<Option<Vec<Place>>>()
+            .ok_or_else(nothing)?;
+        let (going, kept) = (places.clone(), rows.clone());
         let put_back = tokio::task::spawn_blocking(move || {
-            checkpoints::restore(&worktree, &store, &was, Some(&restored))
+            let worktrees: Vec<Restoring<'_>> = going
+                .iter()
+                .zip(&kept)
+                .map(|(place, row)| restoring(place, &row.was, Some(&row.restored)))
+                .collect();
+            checkpoints::restore_all(&worktrees)
         })
         .await
         .map_err(|error| Error::Io(std::io::Error::other(error)))?;
         if let Err(stopped) = put_back {
             // Left part-way: what was kept is still what to put back, from where they are now.
-            let kept = (kept.message, kept.was.as_str());
-            return Err(self.stopped(id, kept, stopped));
+            return Err(self.stopped(id, message, (&places, &rows), stopped));
         }
         self.store().rewind_forget(id)?;
-        let event = AgentEvent::FilesPutBack { to: kept.message };
+        let event = AgentEvent::FilesPutBack { to: message };
         self.live.note(&self.store, id, event)
     }
 
@@ -385,12 +412,12 @@ impl Core {
         })
     }
 
-    /// The checkpoint the files of `plan` go back to, its tree and the commit it was on, if
-    /// they can go back now.
-    fn files_may_go_back(&self, plan: &Plan) -> Result<(String, Option<String>)> {
-        // A chat or a group's task keeps no checkpoints (`checkpoints.rs`): say why.
+    /// The checkpoints the files of `plan` go back to, a tree and the commit it was on for
+    /// each worktree, if they can go back now.
+    fn files_may_go_back(&self, plan: &Plan) -> Result<Vec<Before>> {
+        // A chat keeps no checkpoints (`checkpoints.rs`): say why.
         let project = self.store().project_by_id(plan.task.project_id)?;
-        if !project.is_some_and(|project| project.has_repository()) {
+        if !project.is_some_and(|project| project.has_repository() || project.group) {
             return Err(Error::NoRepository);
         }
         let before = self.checkpoint_before(plan.session.id, plan.to)?;
@@ -402,9 +429,24 @@ impl Core {
         Ok(before)
     }
 
-    /// Refuses, with the reason, while anything could write into `task`'s worktree: a session
-    /// of it at work or run by another Swarmed, something its agents left running, its setup.
+    /// Refuses, with the reason, while anything could write into `task`'s worktree, or into
+    /// any of a group's task's: a session at work or run by another Swarmed, something an agent
+    /// left running, a setup. A member's worktree is written by its own sessions and its group's
+    /// task's; a group's task's members by all of them. What refuses in a member names its
+    /// repository.
     fn task_quiet(&self, task: &Task) -> Result<()> {
+        for (writer, repository) in self.writers_of(task)? {
+            let named = |error| match &repository {
+                Some(repository) => groups::in_repository(repository, error),
+                None => error,
+            };
+            self.one_quiet(&writer).map_err(named)?;
+        }
+        Ok(())
+    }
+
+    /// Refuses while anything of `task` itself could write into its worktree.
+    fn one_quiet(&self, task: &Task) -> Result<()> {
         let sessions = self.store().sessions(task.id)?;
         if let Some(busy) = sessions.iter().find(|s| is_busy_status(s.status)) {
             return Err(Error::Rewind(format!(
@@ -433,48 +475,72 @@ impl Core {
         Ok(())
     }
 
-    /// Takes the files of `plan` back to the checkpoint `before`, after keeping the worktree as
-    /// it is, and says how many commits made since stay on the branch.
-    async fn files_back(
-        &self,
-        plan: &Plan,
-        (tree, head): (String, Option<String>),
-    ) -> Result<Option<usize>> {
-        let worktree = plan.task.worktree_path.clone();
-        let store = self.paths.checkpoints(plan.task.id);
-        let to = tree.clone();
-        let at = worktree.clone();
-        let restored =
-            tokio::task::spawn_blocking(move || checkpoints::restore(&at, &store, &to, None))
-                .await
-                .map_err(|error| Error::Io(std::io::Error::other(error)))?;
-        let session = plan.session.id;
-        let was = match restored {
-            Ok(was) => was,
-            Err(stopped) => {
-                let was = stopped.left.as_ref().map(|left| left.was.clone());
-                let kept = (plan.to, was.as_deref().unwrap_or_default());
-                return Err(self.stopped(session, kept, stopped));
-            }
-        };
-        self.store()
-            .rewind_keep(session, plan.to, &was.tree, &tree)?;
-        let commits = tokio::task::spawn_blocking(move || {
-            head.and_then(|head| checkpoints::commits_since(&worktree, &head))
+    /// Takes the files of `plan` back to the checkpoints `before`, after keeping each worktree
+    /// as it is, and says how many commits made since stay on the branches.
+    async fn files_back(&self, plan: &Plan, before: Vec<Before>) -> Result<Option<usize>> {
+        let places: Vec<Place> = before.iter().map(|one| one.place.clone()).collect();
+        let going = before.clone();
+        let restored = tokio::task::spawn_blocking(move || {
+            let worktrees: Vec<Restoring<'_>> = going
+                .iter()
+                .map(|one| restoring(&one.place, &one.part.tree, None))
+                .collect();
+            checkpoints::restore_all(&worktrees)
         })
         .await
         .map_err(|error| Error::Io(std::io::Error::other(error)))?;
+        let session = plan.session.id;
+        let wases = match restored {
+            Ok(wases) => wases,
+            Err(stopped) => return Err(self.stopped(session, plan.to, (&places, &[]), stopped)),
+        };
+        let rows: Vec<Kept> = before
+            .iter()
+            .zip(wases)
+            .map(|(one, was)| Kept {
+                task: one.place.member(),
+                was: was.tree,
+                restored: one.part.tree.clone(),
+            })
+            .collect();
+        self.store().rewind_keep(session, plan.to, &rows)?;
+        let commits = tokio::task::spawn_blocking(move || commits_since(&before))
+            .await
+            .map_err(|error| Error::Io(std::io::Error::other(error)))?;
         Ok(commits)
     }
 
-    /// Why the files of session `id` were not taken to another tree, after keeping what git
-    /// left part-way: the worktree as it was for message `message`, tree `was`, can then still
-    /// be put back from where the files are now.
-    fn stopped(&self, id: i64, (message, was): (usize, &str), stopped: Stopped) -> Error {
-        let Some(Left { now, .. }) = stopped.left else {
+    /// Why the files of session `id` were not taken to other trees, after keeping what git
+    /// left part-way so that it can still be put back from where the files are now: `rows`, what
+    /// a put-back was putting back, each left worktree's row then naming where it is; for a
+    /// rewind, none, and a row of each left worktree putting it back as it was. `places` are
+    /// the worktrees in the order they were taken.
+    fn stopped(
+        &self,
+        id: i64,
+        message: usize,
+        (places, rows): (&[Place], &[Kept]),
+        stopped: Stopped,
+    ) -> Error {
+        if stopped.left.is_empty() {
             return stopped.why;
-        };
-        if let Err(error) = self.store().rewind_keep(id, message, was, &now) {
+        }
+        let mut kept = rows.to_vec();
+        let left = stopped.left.into_iter().filter_map(|left| {
+            let task = places.get(left.member)?.member();
+            Some((task, left))
+        });
+        for (task, Left { was, now, .. }) in left {
+            match kept.iter_mut().find(|row| row.task == task) {
+                Some(row) => row.restored = now,
+                None => kept.push(Kept {
+                    task,
+                    was,
+                    restored: now,
+                }),
+            }
+        }
+        if let Err(error) = self.store().rewind_keep(id, message, &kept) {
             return error;
         }
         Error::Rewind(format!(
@@ -484,20 +550,68 @@ impl Core {
         ))
     }
 
-    /// Holds off every message to an agent of task `task` until the hold is dropped. Refused
-    /// while another session of it is being taken back.
+    /// Holds off every message to an agent of task `task`, and of every task that goes with it
+    /// (a group's task and its members), until the hold is dropped. Refused while a session of
+    /// any of them is being taken back.
     fn take_back(&self, task: i64) -> Result<TakingBack<'_>> {
-        if !lock(&self.live.taking_back).insert(task) {
+        let tasks = self.kin_ids(task)?;
+        let mut taking = lock(&self.live.taking_back);
+        if tasks.iter().any(|task| taking.contains(task)) {
             return Err(Error::Rewind(
                 "another session of this task is being taken back: try again in a moment"
                     .to_string(),
             ));
         }
+        taking.extend(tasks.iter().copied());
+        drop(taking);
         Ok(TakingBack {
             live: &self.live,
-            task,
+            tasks,
         })
     }
+}
+
+/// `place`'s worktree, going to tree `to`, with `only_from` if it has to be at that tree now.
+fn restoring<'a>(place: &'a Place, to: &'a str, only_from: Option<&'a str>) -> Restoring<'a> {
+    Restoring {
+        folder: place.folder.as_deref(),
+        worktree: &place.worktree,
+        store: &place.store,
+        to,
+        only_from,
+    }
+}
+
+/// What taking the files back to `before` would change, in every worktree, each path after its
+/// member's folder for a group's task's session. What refuses in a member names its repository.
+fn going_back(before: &[Before]) -> Result<Vec<FileChange>> {
+    let mut files = vec![];
+    for one in before {
+        let place = &one.place;
+        let changed = checkpoints::changed_since(&place.worktree, &place.store, &one.part.tree);
+        let changed = match (&place.folder, changed) {
+            (Some(folder), Err(error)) => return Err(groups::in_repository(folder, error)),
+            (_, changed) => changed?,
+        };
+        let folder = place.folder.as_deref();
+        files.extend(
+            changed
+                .into_iter()
+                .map(|file| checkpoints::in_folder(folder, file)),
+        );
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// How many commits were made on the branches of `before`'s worktrees since: their sum, or
+/// `None` if that is not known of any.
+fn commits_since(before: &[Before]) -> Option<usize> {
+    let since = |one: &Before| {
+        let head = one.part.head.as_deref()?;
+        checkpoints::commits_since(&one.place.worktree, head)
+    };
+    before.iter().map(since).sum()
 }
 
 /// A check for a rewind refused as a whole, with the reason.
@@ -520,50 +634,63 @@ fn named(session: &Session) -> String {
     }
 }
 
-/// A rewind of a session's files that can still be put back.
+/// One worktree of a rewind of a session's files that can still be put back.
+#[derive(Debug, Clone)]
 struct Kept {
-    message: usize,
+    /// The member task it is, for a group's task's session; `None` for a task's own worktree.
+    task: Option<i64>,
     was: String,
     restored: String,
 }
 
 impl Store {
-    /// Keeps the worktree as it was before session `id`'s files were taken back to `restored`
-    /// for its message `message`, in place of any rewind of its files kept before: only the
-    /// latest can be put back.
-    fn rewind_keep(&self, id: i64, message: usize, was: &str, restored: &str) -> Result<()> {
-        self.rewind_forget(id)?;
-        self.conn.execute(
-            "INSERT INTO rewinds (session_id, message, was, restored, at_ms) \
-             VALUES (?1, ?2, ?3, ?4, CAST(strftime('%s', 'now') AS INTEGER) * 1000)",
-            params![
-                id,
-                i64::try_from(message).unwrap_or(i64::MAX),
-                was,
-                restored
-            ],
-        )?;
+    /// Keeps each worktree as it was before session `id`'s files were taken back for its
+    /// message `message`, a row of `rows` each, in place of any rewind of its files kept
+    /// before: only the latest can be put back.
+    fn rewind_keep(&self, id: i64, message: usize, rows: &[Kept]) -> Result<()> {
+        let held = self.conn.unchecked_transaction()?;
+        held.execute("DELETE FROM rewinds WHERE session_id = ?1", params![id])?;
+        for row in rows {
+            held.execute(
+                "INSERT INTO rewinds (session_id, message, was, restored, task_id, at_ms) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, CAST(strftime('%s', 'now') AS INTEGER) * 1000)",
+                params![
+                    id,
+                    i64::try_from(message).unwrap_or(i64::MAX),
+                    row.was,
+                    row.restored,
+                    row.task,
+                ],
+            )?;
+        }
+        held.commit()?;
         Ok(())
     }
 
-    /// The latest rewind of session `id`'s files, if it can still be put back.
-    fn rewind_latest(&self, id: i64) -> Result<Option<Kept>> {
-        let kept = self
-            .conn
-            .query_row(
-                "SELECT message, was, restored FROM rewinds WHERE session_id = ?1 \
-                 ORDER BY id DESC LIMIT 1",
-                params![id],
-                |row| {
-                    Ok(Kept {
-                        message: usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
-                        was: row.get(1)?,
-                        restored: row.get(2)?,
-                    })
-                },
-            )
-            .optional()?;
-        Ok(kept)
+    /// The latest rewind of session `id`'s files, if it can still be put back: its message,
+    /// and a row for each worktree.
+    fn rewind_latest(&self, id: i64) -> Result<Option<(usize, Vec<Kept>)>> {
+        let mut statement = self.conn.prepare(
+            "SELECT message, was, restored, task_id FROM rewinds WHERE session_id = ?1 \
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![id], |row| {
+            let message = usize::try_from(row.get::<_, i64>(0)?).unwrap_or(0);
+            let kept = Kept {
+                was: row.get(1)?,
+                restored: row.get(2)?,
+                task: row.get(3)?,
+            };
+            Ok((message, kept))
+        })?;
+        let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let Some(message) = rows.last().map(|(message, _)| *message) else {
+            return Ok(None);
+        };
+        Ok(Some((
+            message,
+            rows.into_iter().map(|(_, kept)| kept).collect(),
+        )))
     }
 
     /// Forgets what session `id`'s rewinds could put back.
@@ -619,6 +746,62 @@ mod tests {
             files: false,
             resume_at: resume_at.map(String::from),
             commits_since: None,
+        }
+    }
+
+    #[test]
+    fn no_message_goes_to_any_of_a_groups_tasks_while_one_of_their_sessions_is_taken_back() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = Store::open(&dir.path().join("swarmed.db")).expect("opens");
+        let project = store.project_insert("p", dir.path()).expect("inserts");
+        let task = |(name, slot): (&str, u32), group_task: Option<i64>| {
+            let new = crate::store::NewTask {
+                project_id: project.id,
+                name,
+                branch: name,
+                base_ref: "main",
+                worktree_path: dir.path(),
+                slot,
+                environment: None,
+                branch_made: true,
+                issue: None,
+                tracker_issue: None,
+                fetched_head: None,
+                account: None,
+                group_task,
+            };
+            store.task_insert(&new).expect("inserts")
+        };
+        let group = task(("login", 1), None);
+        let web = task(("web", 2), Some(group.id));
+        let api = task(("api", 3), Some(group.id));
+        let alone = task(("alone", 4), None);
+        let options = crate::SessionOptions::default();
+        let session = |task: &Task| store.session_insert(task.id, &options).expect("inserts").id;
+        let (in_group, in_web, in_api, in_alone) = (
+            session(&group),
+            session(&web),
+            session(&api),
+            session(&alone),
+        );
+        let store = Mutex::new(store);
+        let live = Live::default();
+
+        // What a rewind of the group's task's session holds, as `take_back` holds it: the
+        // group's task and every member (`Core::kin_ids`).
+        let tasks = vec![group.id, web.id, api.id];
+        lock(&live.taking_back).extend(tasks.iter().copied());
+        let held = TakingBack { live: &live, tasks };
+        for id in [in_group, in_web, in_api] {
+            let refused = live.not_taking_back(&store, id).map(drop);
+            assert!(matches!(refused, Err(Error::Rewind(_))), "{refused:?}");
+        }
+        // A task of no group goes on.
+        drop(live.not_taking_back(&store, in_alone).expect("not held"));
+        // Done, every one of them goes on.
+        drop(held);
+        for id in [in_group, in_web, in_api] {
+            drop(live.not_taking_back(&store, id).expect("let go"));
         }
     }
 

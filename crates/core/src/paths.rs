@@ -358,6 +358,15 @@ impl Paths {
         self.checkpoints_root().join(task.to_string())
     }
 
+    /// The store of the checkpoints group task `group_task`'s sessions take of member task
+    /// `member_task`'s worktree: one of the group's task's own, inside its folder of
+    /// [`Paths::checkpoints`], so that it goes with that task. Never the member's own store,
+    /// which a Swarmed that knows nothing of these checkpoints would prune.
+    #[must_use]
+    pub fn group_checkpoints(&self, group_task: i64, member_task: i64) -> PathBuf {
+        self.checkpoints(group_task).join(member_task.to_string())
+    }
+
     /// The folder that holds every task's browser, one each.
     #[must_use]
     pub fn browsers_root(&self) -> PathBuf {

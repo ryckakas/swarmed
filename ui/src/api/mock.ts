@@ -56,6 +56,7 @@ import {
     MemberPublishing,
     membersPublishing,
     sampleGroupAdd,
+    sampleGroupTurns,
     sampleMemberCheckFailed,
 } from "./mockGroups";
 import { HELPER_ASKED, HELPER_TITLE, MockHelperTerminals, sampleHelperEvents } from "./mockHelpers";
@@ -239,7 +240,10 @@ import type {
 // time, which leaves the group's task failed, naming fsum. Its panel has a card for each
 // member: storefront's branch is pushed with a pull request open, #421, whose running check
 // fails 20 seconds after the group is added, said in the group task's session; fsum's has no
-// pull request, and opening one links it from #421. `/btw <question>` in any
+// pull request, and opening one links it from #421. The group task's session has two turns, one
+// in storefront and fsum, one in fsum alone, whose files its Changes tab lists by repository and
+// its rewind takes back, files too, in both; who wrote fsum's and storefront's lines names them,
+// and going to one opens the group task's session at that turn. `/btw <question>` in any
 // session's box, or ⌘;, asks on the side (`mockSide.ts`): the scripted agent answers after a
 // second and a half with what was asked and the session's last message, a question with `fail`
 // in it is refused, and Keep as a fork makes a fork that ends with the side chat. In plan mode
@@ -5564,6 +5568,7 @@ function sampleGroupHost(agent: MockAgent, prefix: () => string): GroupHost {
         },
         branch: (name) => sampleBranch(prefix(), name),
         newSession: (taskId) => agent.newSession(taskId),
+        record: (id, events) => agent.events.set(id, events),
     };
 }
 
@@ -5986,6 +5991,8 @@ export function createMockApi(): Api {
     const groupHost = sampleGroupHost(agent, () => settings.branch_prefix);
     agent.groups = groupHost;
     const memberPublishing = new MemberPublishing(() => agent.projects);
+    // The group task's session's turns, beside the sample's own (`mockGroups.ts`).
+    const groupTurns = sampleGroupTurns(() => agent.projects);
     const taskSetup = taskSetupApi(setups, {
         projects: () => agent.projects,
         make: async (projectName, name, branch, choice, accountChoice) => {
@@ -6124,6 +6131,7 @@ export function createMockApi(): Api {
             history: (id) => agent.history(id),
             publish: (id, event) => agent.publish(id, event, null),
             stop: (id) => agent.stopAgent(id),
+            turns: groupTurns,
         }),
         ...sideApi({
             projects: () => agent.projects,
@@ -6185,7 +6193,7 @@ export function createMockApi(): Api {
         taskPullResume: async (_project, name) => agent.pullResume(name),
         ...mergeApi(agent),
         ...taskVersionsApi(),
-        ...turnsApi(),
+        ...turnsApi(groupTurns),
         taskOpenEditor: async () => undefined,
         taskOpenTerminal: async () => undefined,
         taskFiles: async (_project, _name, dir) => sampleFiles(dir),

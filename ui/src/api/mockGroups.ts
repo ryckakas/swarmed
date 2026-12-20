@@ -8,15 +8,23 @@
 // session. Each member commits, pushes and opens its pull request in its own repository
 // (`MemberPublishing`); a draft links its siblings' pull requests, and opening one links it from
 // theirs, as the core does (`groups/pulls.rs`). A member task cannot be removed, put away or
-// brought back alone, as the core refuses it.
+// brought back alone, as the core refuses it. The group task's session has two turns
+// (`GROUP_TURNS`): one changed files in storefront and fsum, one in fsum alone, each file named by
+// its path in the group task's folder (`fsum/src/lib.rs`), as the core names them; its rewind
+// takes back both members' files (`mockRewind.ts`), and who wrote fsum's and storefront's lines
+// names its turns (`sampleGroupTurns`).
 
 import { type MemberTask, membersOf } from "../groups";
 import type { Api } from "./client";
+import type { MoreTurns, SampleTurn } from "./mockTurns";
 import type {
     AccountChoice,
+    AgentEvent,
+    AuthorRun,
     EnvironmentChoice,
     FileChange,
     FileDiff,
+    LineAuthors,
     Project,
     Pull,
     PullChange,
@@ -54,6 +62,8 @@ export interface GroupHost {
     branch(name: string): string;
     /** A new session in task `taskId`, which nothing has been said to. */
     newSession(taskId: number): Session;
+    /** Keeps what session `id` has said so far, as its conversation; left out, nothing is. */
+    record?(id: number, events: AgentEvent[]): void;
 }
 
 /** Where the core keeps a group's tasks: under the worktrees, as the chats' home. */
@@ -177,9 +187,10 @@ export function addSampleGroup(host: GroupHost) {
         pulled.task.pull = memberPull();
     }
     const first = host.newSession(task.id);
-    first.title = "Take payment in the storefront through fsum's checksums";
+    first.title = GROUP_SESSION_TITLE;
     first.agent_session_id = `mock-${first.id}`;
     task.sessions.push(first);
+    host.record?.(first.id, groupConversation());
 }
 
 /** What the core says of a task that is part of a group's task, by name. */
@@ -863,5 +874,215 @@ export function membersPublishing(
                 (): FileDiff => ({ text: MEMBER_DIFFS[path] ?? "", truncated: false }),
                 () => inner.taskDiff(project, name, path),
             ),
+    };
+}
+
+/** The title of the sample group task's session. */
+const GROUP_SESSION_TITLE = "Take payment in the storefront through fsum's checksums";
+
+const MINUTE = 60_000;
+const NOW = Date.now();
+
+/** What fsum's receipt said of its checksum before the second turn of the group's session. */
+const RECEIPT_FIRST = `diff --git a/src/receipt.rs b/src/receipt.rs
+new file mode 100644
+index 0000000..4c5d6e7
+--- /dev/null
++++ b/src/receipt.rs
+@@ -0,0 +1,8 @@
++//! A receipt's checksum, as the storefront's checkout takes it.
++
++use crate::digest;
++
++/// The checksum of a receipt's lines.
++pub fn receipt(lines: &[&str]) -> String {
++    digest(lines.join("\\n").as_bytes())
++}
+`;
+
+/** The second turn of the group's session, saying how fsum's receipt reads its lines. */
+const RECEIPT_SECOND = `diff --git a/src/receipt.rs b/src/receipt.rs
+index 4c5d6e7..9f8e7d6 100644
+--- a/src/receipt.rs
++++ b/src/receipt.rs
+@@ -4,3 +4,3 @@ use crate::digest;
+ 
+-/// The checksum of a receipt's lines.
++/// The checksum of a receipt's lines, one after another.
+ pub fn receipt(lines: &[&str]) -> String {
+`;
+
+/** fsum's README, before the second turn of the group's session and after it. */
+const README_BEFORE = `# fsum
+
+Checksums of files and folders, the same on every machine.
+
+## Use
+
+\`fsum::digest(bytes)\` gives the checksum of any bytes.
+`;
+
+const README_AFTER = `${README_BEFORE}
+\`fsum::receipt(lines)\` gives a receipt's checksum: of its lines, one after another, so that
+the storefront's checkout and fsum take it alike.
+`;
+
+const README_DIFF = `diff --git a/README.md b/README.md
+index 1a2b3c4..5d6e7f8 100644
+--- a/README.md
++++ b/README.md
+@@ -5,3 +5,6 @@ Checksums of files and folders, the same on every machine.
+ ## Use
+ 
+ \`fsum::digest(bytes)\` gives the checksum of any bytes.
++
++\`fsum::receipt(lines)\` gives a receipt's checksum: of its lines, one after another, so that
++the storefront's checkout and fsum take it alike.
+`;
+
+/**
+ * The sample group task's session's turns: the first changed files in storefront and fsum, the
+ * second in fsum alone. Each file is named by its path in the group task's folder, which starts
+ * with its member's folder, sorted by path, as the core lists them.
+ */
+export const GROUP_TURNS: SampleTurn[] = [
+    {
+        message: 0,
+        words: "Take payment at checkout, and have fsum take the receipt's checksum",
+        at_ms: NOW - 50 * MINUTE,
+        ended: true,
+        beside: [],
+        files: [
+            { path: "fsum/src/lib.rs", kind: "modified", added: 1, removed: 0 },
+            { path: "fsum/src/receipt.rs", kind: "added", added: 8, removed: 0 },
+            { path: "storefront/src/checkout/pay.ts", kind: "added", added: 8, removed: 0 },
+        ],
+        skipped: [],
+        diffs: {
+            "fsum/src/lib.rs": MEMBER_DIFFS["src/lib.rs"] ?? "",
+            "fsum/src/receipt.rs": RECEIPT_FIRST,
+            "storefront/src/checkout/pay.ts": MEMBER_DIFFS["src/checkout/pay.ts"] ?? "",
+        },
+    },
+    {
+        message: 1,
+        words: "Say in fsum how a receipt's lines are read",
+        at_ms: NOW - 20 * MINUTE,
+        ended: true,
+        beside: [],
+        files: [
+            { path: "fsum/README.md", kind: "modified", added: 3, removed: 0 },
+            { path: "fsum/src/receipt.rs", kind: "modified", added: 1, removed: 1 },
+        ],
+        skipped: [],
+        diffs: { "fsum/README.md": README_DIFF, "fsum/src/receipt.rs": RECEIPT_SECOND },
+        texts: { "fsum/README.md": { old: README_BEFORE, new: README_AFTER } },
+    },
+];
+
+/** A tool call of the group's session and what came of it. */
+function toolCall(id: string, name: string, path: string, said: string): AgentEvent[] {
+    return [
+        { type: "tool_use", id, name, input: { file_path: path } },
+        { type: "tool_result", tool_use_id: id, content: said, is_error: false },
+    ];
+}
+
+/** What the sample group task's session has said: its two turns, ended. */
+function groupConversation(): AgentEvent[] {
+    const [first, second] = GROUP_TURNS;
+    const done = (duration_ms: number): AgentEvent => ({
+        type: "turn_done",
+        is_error: false,
+        result: null,
+        cost_usd: 0.05,
+        duration_ms,
+    });
+    return [
+        { type: "user_message", text: first?.words ?? "" },
+        {
+            type: "text",
+            text: "I'll add the payment step in storefront, and the receipt's checksum in fsum.",
+        },
+        ...toolCall("g1", "Write", "storefront/src/checkout/pay.ts", "Wrote 8 lines"),
+        ...toolCall("g2", "Write", "fsum/src/receipt.rs", "Wrote 8 lines"),
+        ...toolCall("g3", "Edit", "fsum/src/lib.rs", "Applied 1 edit"),
+        { type: "text", text: "Checkout takes payment, and fsum takes the receipt's checksum." },
+        done(12_400),
+        { type: "user_message", text: second?.words ?? "" },
+        ...toolCall("g4", "Edit", "fsum/src/receipt.rs", "Applied 1 edit"),
+        ...toolCall("g5", "Edit", "fsum/README.md", "Applied 1 edit"),
+        { type: "text", text: "fsum's README and its doc comment say how the lines are read." },
+        done(6_800),
+    ];
+}
+
+/**
+ * Who wrote the lines of each sample member's diff, by repository and path (`MEMBER_DIFFS`):
+ * fsum's receipt by both turns of the group's session, the rest of what it changed by the first;
+ * storefront's payment step by the first, its total earlier than any.
+ */
+const GROUP_RUNS: Record<string, AuthorRun[]> = {
+    "fsum/src/receipt.rs": [
+        { from: 1, to: 4, by: { kind: "turns", turns: [{ session: 0, message: 0 }] } },
+        { from: 5, to: 5, by: { kind: "turns", turns: [{ session: 0, message: 1 }] } },
+        { from: 6, to: 8, by: { kind: "turns", turns: [{ session: 0, message: 0 }] } },
+    ],
+    "fsum/src/lib.rs": [
+        { from: 2, to: 2, by: { kind: "turns", turns: [{ session: 0, message: 0 }] } },
+    ],
+    "storefront/src/checkout/pay.ts": [
+        { from: 1, to: 8, by: { kind: "turns", turns: [{ session: 0, message: 0 }] } },
+    ],
+};
+
+/** `runs` with the turns they name of the group's session, whose id is only known once added. */
+function runsOf(runs: AuthorRun[], session: number): AuthorRun[] {
+    return runs.map((run) =>
+        run.by.kind === "turns"
+            ? {
+                  ...run,
+                  by: { kind: "turns", turns: run.by.turns.map((turn) => ({ ...turn, session })) },
+              }
+            : run,
+    );
+}
+
+/** The sample group task's session, once the group is added. */
+function sampleGroupSession(projects: Project[]): { session: Session; home: Task } | null {
+    const group = projects.find((one) => one.name === SAMPLE_GROUP && one.group);
+    const home = group?.tasks.find((one) => one.name === SAMPLE_GROUP_TASK && !one.archived);
+    const session = home?.sessions[0];
+    return home && session ? { session, home } : null;
+}
+
+/**
+ * The turns of the sample group task's session (`GROUP_TURNS`), and who wrote the lines its
+ * members' diffs add: the core's walk takes the group's session's turns of each member too.
+ */
+export function sampleGroupTurns(projects: () => Project[]): MoreTurns {
+    return {
+        turns: (id) => (sampleGroupSession(projects())?.session.id === id ? GROUP_TURNS : null),
+        authors: (project, name, path): LineAuthors | null => {
+            const found = sampleGroupSession(projects());
+            const member = found
+                ? membersOf(projects(), found.home.id).find(
+                      ({ repository, task }) => repository.name === project && task.name === name,
+                  )
+                : undefined;
+            const runs = GROUP_RUNS[`${project}/${path}`];
+            if (!(found && member && runs)) {
+                return null;
+            }
+            const { id, title } = found.session;
+            const turns = GROUP_TURNS.map(({ message, words }) => ({
+                session: id,
+                place: 0,
+                title,
+                message,
+                words,
+            }));
+            return { turns, runs: runsOf(runs, id) };
+        },
     };
 }

@@ -10,15 +10,18 @@ import {
     repositoryChoices,
 } from "./chats";
 import {
+    filesByRepository,
     groupAddProblem,
     groupSaid,
     groupsOf,
     groupTaskOf,
+    groupTaskOfSession,
     hasRepository,
     linkFailuresSaid,
     linkRefusedSaid,
     linkSiblingsSaid,
     type MemberTask,
+    memberFolder,
     memberOfSaid,
     memberPulls,
     memberRows,
@@ -27,6 +30,7 @@ import {
     membersRemovedWith,
     memberTicked,
     memberWithPull,
+    namedByRepository,
     namesSaid,
     openSiblingPulls,
     pullNamed,
@@ -270,6 +274,88 @@ function twoMembers(projects: Project[], task: Task): [MemberTask, MemberTask] {
     }
     return [fsum, storefront];
 }
+
+describe("a group session's turn", () => {
+    it("is told by its session, which works in the group task's folder", () => {
+        const { projects, group, task } = withGroup();
+        const own = projects[0]?.tasks[0]?.sessions[0];
+        if (!own) {
+            throw new Error("the sample has a session");
+        }
+        task.sessions = [{ ...own, id: 77, task_id: task.id }];
+        expect(groupTaskOfSession(projects, 77)).toEqual({ group, task });
+        // A repository's session is none of a group's.
+        expect(groupTaskOfSession(projects, own.id)).toBeNull();
+        expect(groupTaskOfSession(projects, 404)).toBeNull();
+    });
+
+    it("names each member's files under the folder its worktree has in the group task's", () => {
+        expect(memberFolder({ worktree_path: "/Users/you/swarmed/shop/checkout/fsum" })).toBe(
+            "fsum",
+        );
+        expect(memberFolder({ worktree_path: "/Users/you/swarmed/shop/checkout/api/" })).toBe(
+            "api",
+        );
+    });
+
+    it("lists its files by repository, in the group's order, each without its folder", () => {
+        const { projects, task } = withGroup();
+        const members = membersOf(projects, task.id);
+        const file = (path: string) => ({ path, kind: "modified" as const });
+        // Sorted by path, as the core gives them: storefront's after fsum's.
+        const files = [
+            file("fsum/src/lib.rs"),
+            file("fsum/src/receipt.rs"),
+            file("gone/notes.md"),
+            file("storefront/src/checkout/pay.ts"),
+        ];
+        const lists = filesByRepository(files, members);
+        const shown = lists.map(({ repository, files: listed }) => [
+            repository,
+            listed.map((one) => one.shown),
+        ]);
+        expect(shown).toEqual([
+            ["fsum", ["src/lib.rs", "src/receipt.rs"]],
+            ["storefront", ["src/checkout/pay.ts"]],
+            // Under no member's folder: last, as it is.
+            [null, ["gone/notes.md"]],
+        ]);
+        // Each keeps its path in the folder, which reads it.
+        expect(lists[0]?.files[0]?.file).toBe(files[0]);
+    });
+
+    it("names the first repositories' files first, and counts the rest after every list", () => {
+        const { projects, task } = withGroup();
+        // Storefront comes first in this order but sorts after fsum by path, which has many files.
+        const members = membersOf(projects, task.id).toReversed();
+        const files = [
+            ...Array.from({ length: 30 }, (_, at) => ({ path: `fsum/src/${at}.rs` })),
+            ...Array.from({ length: 5 }, (_, at) => ({ path: `storefront/src/${at}.ts` })),
+        ];
+        const { lists, more } = namedByRepository(files, members, 8);
+        expect(lists.map(({ repository, files: named }) => [repository, named.length])).toEqual([
+            ["storefront", 5],
+            ["fsum", 3],
+        ]);
+        expect(more).toBe(27);
+        // Within the limit, every file is named and none is counted.
+        const few = namedByRepository(files.slice(27), members, 8);
+        expect(few.lists.map(({ files: named }) => named.length)).toEqual([5, 3]);
+        expect(few.more).toBe(0);
+        expect(namedByRepository([], members, 8)).toEqual({ lists: [], more: 0 });
+    });
+
+    it("leaves out a repository it changed nothing in, and a folder named alike", () => {
+        const { projects, task } = withGroup();
+        const members = membersOf(projects, task.id);
+        const lists = filesByRepository(
+            [{ path: "fsumx/a.rs" }, { path: "storefront/b.ts" }],
+            members,
+        );
+        expect(lists.map(({ repository }) => repository)).toEqual(["storefront", null]);
+        expect(filesByRepository([], members)).toEqual([]);
+    });
+});
 
 describe("a group's pull requests", () => {
     it("are each member's, in the group's order, none where one has none", () => {

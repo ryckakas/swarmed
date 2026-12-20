@@ -3,6 +3,7 @@ import type { AgentEvent } from "./api/types";
 import { expandTokens } from "./pastes";
 import {
     commitsSaid,
+    commitsStaySaid,
     draftOf,
     droppedRanges,
     filesSaid,
@@ -18,8 +19,10 @@ import {
     turnsCounted,
     turnsGoing,
     withEdited,
+    worktreesSaid,
 } from "./rewind";
 import { NO_DRAFT } from "./sending";
+import { wordsFor } from "./wording";
 
 const user = (text: string): AgentEvent => ({ type: "user_message", text });
 const rewound = (to: number): AgentEvent => ({ type: "rewound", to });
@@ -76,10 +79,56 @@ describe("taking a session back", () => {
             "1 commit made since stays on the branch: only the files went back.",
         );
         expect(commitsSaid(3)).toContain("3 commits made since stay");
-        const colony = { commit: "seal", commits: "seals", branch: "strain" };
+        const colony = {
+            commit: "seal",
+            commits: "seals",
+            branch: "strain",
+            branches: "strains",
+            repository: "colony",
+        };
         expect(commitsSaid(2, colony)).toBe(
             "2 seals made since stay on the strain: only the files went back.",
         );
+    });
+
+    it("says a group task's commits stay each on its own repository's branch", () => {
+        const plain = {
+            commit: "commit",
+            commits: "commits",
+            branch: "branch",
+            branches: "branches",
+            repository: "repository",
+        };
+        expect(commitsSaid(2, plain, true)).toBe(
+            "2 commits made since stay on their branches: only the files went back.",
+        );
+        expect(commitsSaid(1, plain, true)).toBe(
+            "1 commit made since stays on its repository's branch: only the files went back.",
+        );
+        expect(commitsSaid(0, plain, true)).toBeNull();
+        expect(commitsStaySaid(plain, false)).toBe(
+            "Any commit stays on the branch: only the files go back.",
+        );
+        expect(commitsStaySaid(plain, true)).toBe(
+            "Any commit stays on its repository's branch: only the files go back.",
+        );
+    });
+
+    it("names the worktree the files go back in, or each repository's for a group task", () => {
+        const plain = wordsFor("plain").terms;
+        expect(worktreesSaid(plain, false)).toEqual({
+            goesBack: "the worktree",
+            outside: "the worktree",
+        });
+        expect(worktreesSaid(plain, true)).toEqual({
+            goesBack: "each repository's worktree",
+            outside: "the repositories' worktrees",
+        });
+        const colony = wordsFor("colony").terms;
+        expect(worktreesSaid(colony, true)).toEqual({
+            goesBack: "each colony's cell",
+            outside: "the colonies' cells",
+        });
     });
 });
 

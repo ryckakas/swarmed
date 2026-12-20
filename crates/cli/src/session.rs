@@ -103,7 +103,8 @@ pub(crate) enum SessionCommand {
         id: i64,
         /// The message that began the turn, counting the messages sent into the session from 0.
         message: usize,
-        /// The file, relative to the worktree; without it, every file the turn changed.
+        /// The file, relative to the worktree, or for a group's task's session after its
+        /// repository's folder (`web/src/app.ts`); without it, every file the turn changed.
         path: Option<String>,
         #[command(flatten)]
         version: crate::VersionFlags,
@@ -909,7 +910,8 @@ async fn status_line(core: &Core, id: i64) -> Result<()> {
 }
 
 /// Prints each kept turn of a session, oldest first: its message's number and first words,
-/// whether its end was recorded, who else was at work meanwhile, and the files it changed.
+/// whether its end was recorded, who else was at work meanwhile, and the files it changed,
+/// each after its repository's folder for a group's task's session.
 async fn turns(core: &Core, id: i64) -> Result<()> {
     for turn in core.session_turns(id)? {
         let open = if turn.ended {
@@ -1965,6 +1967,12 @@ mod tests {
             (4, 1, logo, Some(VersionSide::New))
         );
         assert_eq!(turn(&["turn-diff", "4", "1"]), (4, 1, None, None));
+        // A group's task's session names a file after its repository's folder.
+        let in_member = Some("web/src/app.ts".to_string());
+        assert_eq!(
+            turn(&["turn-diff", "4", "1", "web/src/app.ts", "--old"]),
+            (4, 1, in_member, Some(VersionSide::Old))
+        );
         assert!(parsed(&["turn-diff", "4", "1", "--new"]).is_none());
         assert!(parsed(&["turn-diff", "4", "1", "logo.png", "--old", "--new"]).is_none());
     }

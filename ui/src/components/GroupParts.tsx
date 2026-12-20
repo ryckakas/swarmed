@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { openTask } from "../actions";
-import type { Task } from "../api/types";
+import type { Project, Task } from "../api/types";
 import {
     type GroupTask,
     type MemberRow,
@@ -11,7 +11,7 @@ import {
 } from "../groups";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { Changes } from "./Changes";
+import { Changes, ChangesShown, TurnPicker, useTurnShown, useTurns } from "./Changes";
 import { Publish } from "./Publish";
 import { PullSection } from "./PullRequest";
 import { Segmented } from "./Segmented";
@@ -85,30 +85,83 @@ function OpenMember({ member }: { member: MemberTask }) {
 }
 
 /**
- * A group task's Changes tab: a row of its repositories' names, the first chosen to begin with,
- * and under it the chosen member's changes, exactly as its own task's Changes tab shows them.
+ * A group task's Changes tab. Above, the turns of its session on screen, as a task's Changes tab
+ * offers them. With the whole task chosen, a row of its repositories' names, the first chosen to
+ * begin with, and under it the chosen member's changes, exactly as its own task's Changes tab
+ * shows them. With a turn chosen, the files it changed in every member, under a heading per
+ * repository, each read by its path in the group task's folder.
  */
-export function GroupChanges({ task }: { task: Task }) {
+export function GroupChanges({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
     const projects = useStore((state) => state.projects);
     const members = membersOf(projects, task.id);
+    const selected = useStore((state) => state.selectedSessionId);
+    const sessionId = task.sessions.some((one) => one.id === selected) ? selected : null;
+    // Goes up when one of its sessions' agents finishes a tool call, which is when files change.
+    const edits = useStore((state) => state.edits[task.id] ?? 0);
+    const [manual, setManual] = useState(0);
+    const version = edits + manual;
+    const turns = useTurns(sessionId, version);
+    const turn = useTurnShown(sessionId, turns);
+    // Kept here, so a turn looked at and left finds the same repository chosen.
     const [chosen, setChosen] = useState<string | null>(null);
+    return (
+        <div className="group-changes">
+            {sessionId !== null && turns.length > 0 && (
+                <TurnPicker sessionId={sessionId} turns={turns} turn={turn} />
+            )}
+            {turn && sessionId !== null ? (
+                <section className="changes" aria-label={words.changes}>
+                    <ChangesShown
+                        project={project}
+                        task={task}
+                        turn={{ session: sessionId, turn }}
+                        version={version}
+                        onRefresh={() => setManual((count) => count + 1)}
+                        members={members}
+                    />
+                </section>
+            ) : (
+                <MemberChanges members={members} chosen={chosen} onChoose={setChosen} />
+            )}
+        </div>
+    );
+}
+
+/**
+ * The whole group task's changes, one member's at a time: a row of its repositories' names, the
+ * first chosen to begin with, and under it the chosen member's changes, as its own task's
+ * Changes tab shows them, without the turns its group's picker offers above.
+ */
+function MemberChanges(props: {
+    members: MemberTask[];
+    /** The repository chosen; `null` for the first. */
+    chosen: string | null;
+    onChoose(repository: string): void;
+}) {
+    const { members, chosen, onChoose } = props;
+    const words = useWords();
     const member = members.find(({ repository }) => repository.name === chosen) ?? members[0];
     if (!member) {
         return null;
     }
     return (
-        <div className="group-changes">
+        <>
             <div className="group-changes-pick">
                 <Segmented
                     label={`Whose changes to show: which ${words.terms.repository}`}
                     value={member.repository.name}
-                    onChange={setChosen}
+                    onChange={onChoose}
                     options={members.map(({ repository }) => [repository.name, repository.name])}
                 />
             </div>
-            <Changes key={member.task.id} project={member.repository} task={member.task} />
-        </div>
+            <Changes
+                key={member.task.id}
+                project={member.repository}
+                task={member.task}
+                turns={false}
+            />
+        </>
     );
 }
 

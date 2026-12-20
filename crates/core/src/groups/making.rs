@@ -10,8 +10,11 @@
 //! that cannot be made, or rows that cannot be written, leave nothing: every worktree made goes
 //! with its branch, the folder goes, and no row is written.
 //!
-//! What a group's task cannot take yet is refused before anything is made
-//! ([`Error::NotForGroup`]): an existing branch, a branch or commit to start from, a pull
+//! A branch to start from (`from`) is each member's own branch of that name: each member's new
+//! branch starts from it, so a stack across repositories goes on as one, and a member that has
+//! none refuses the whole, as anything else that cannot be prepared does, naming its
+//! repository ([`Error::InMember`]). What a group's task cannot take yet is refused before
+//! anything is made ([`Error::NotForGroup`]): an existing branch, a commit to start at, a pull
 //! request, an issue, or an environment or account by name. Each member takes its
 //! repository's default environment and account, or the choice of none, which means the same
 //! in every one; the group's task has neither, and its sessions run on the main account, as a
@@ -69,7 +72,8 @@ impl Core {
         for repository in repositories {
             let label = repository.name.clone();
             let said = |line: &str| sink(&format!("{label}: {line}"));
-            members.push(self.task_prepared(repository, options, &said).await?);
+            let prepared = self.task_prepared(repository, options, &said).await;
+            members.push(prepared.map_err(|error| super::in_repository(&label, error))?);
         }
         // After every fetch, so that a branch just pushed from elsewhere counts too.
         let claim = self
@@ -174,7 +178,6 @@ async fn discard_all(members: &[Prepared], added: &[Added], folder: &Path) {
 pub(crate) fn refuse_for_group(options: &NewTaskOptions<'_>) -> Result<()> {
     let asked = [
         (options.existing_branch.is_some(), "an existing branch"),
-        (options.from.is_some(), "a branch to start from"),
         (options.at.is_some(), "a commit to start at"),
         (options.pull.is_some(), "a pull request"),
         (options.issue.is_some(), "a GitHub issue"),

@@ -388,7 +388,8 @@ struct NewArgs {
     #[arg(long)]
     branch: Option<String>,
     /// Start the new branch from this branch instead of the base, which it then is for
-    /// the task: for work stacked on another branch's.
+    /// the task: for work stacked on another branch's. For a group, each repository's new
+    /// branch starts from its own branch of this name.
     #[arg(long, conflicts_with = "branch")]
     from: Option<String>,
     /// Set the task up in this environment of the project; see `swarmed environment`.
@@ -2049,6 +2050,21 @@ mod tests {
         assert!(parsed(&["project", "mute"]).is_none());
         assert!(parsed(&["project", "mute", "demo", "more"]).is_none());
         assert!(matches!(parsed(&["notify"]), Some(Command::Notify(_))));
+    }
+
+    #[test]
+    fn a_task_starts_from_a_branch_in_a_repository_or_a_group_alike() {
+        let new = |words: &[&str]| match parsed(words) {
+            Some(Command::Task(TaskCommand::New(args))) => (args.project, args.name, args.from),
+            other => panic!("not a new task: {other:?}"),
+        };
+        let (group, name, from) = new(&["task", "new", "shop", "next", "--from", "stack"]);
+        assert_eq!((group.as_str(), name.as_str()), ("shop", "next"));
+        assert_eq!(from.as_deref(), Some("stack"));
+        let both = [
+            "task", "new", "shop", "next", "--from", "stack", "--branch", "b",
+        ];
+        assert!(parsed(&both).is_none());
     }
 
     #[test]

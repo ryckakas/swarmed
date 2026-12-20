@@ -1,10 +1,13 @@
 // Taking a sample session back to before one of its messages, as the core does (`rewind.rs`):
 // refused while it works, its files refused while another session of its task works or in a
-// chat, and the files a rewind took back put back once.
+// chat, and the files a rewind took back put back once. A group task's session takes back every
+// member's files, refused while a session of the group task or of any member works, and counts
+// the commits made since in every member.
 
+import { membersOf } from "../groups";
 import { droppedRanges } from "../rewind";
 import type { Api } from "./client";
-import { sampleTurnFiles } from "./mockTurns";
+import { type MoreTurns, sampleTurnFiles } from "./mockTurns";
 import type { AgentEvent, Project, RewindCheck, RewindDone, Session } from "./types";
 
 /** What taking a sample session back needs of the rest of the mock. */
@@ -14,17 +17,30 @@ export interface RewindHost {
     publish(id: number, event: AgentEvent): void;
     /** Stops a session's agent: it goes on from the point chosen when it starts again. */
     stop(id: number): void;
+    /** Turns kept beside the sample's own: the group task's session's (`mockGroups.ts`). */
+    turns: MoreTurns;
 }
 
 const BUSY = new Set(["working", "waiting"]);
 
-/** The session `id`, its task's other sessions, and whether it is a chat. */
+/**
+ * The session `id`, the sessions whose work holds its files (its task's, and for a group task's
+ * every member's too), whether it is a chat, and the members of its group task, if any.
+ */
 function placeOf(host: RewindHost, id: number) {
-    for (const project of host.projects()) {
+    const projects = host.projects();
+    for (const project of projects) {
         for (const task of project.tasks) {
             const session = task.sessions.find((one) => one.id === id);
             if (session) {
-                return { session, sessions: task.sessions, chat: project.chats };
+                const members = project.group ? membersOf(projects, task.id) : [];
+                const kin = members.flatMap((member) => member.task.sessions);
+                return {
+                    session,
+                    sessions: [...task.sessions, ...kin],
+                    chat: project.chats,
+                    members,
+                };
             }
         }
     }
@@ -66,9 +82,10 @@ function checkOf(host: RewindHost, id: number, message: number): RewindCheck {
     const resumes = place.session.agent === "claude" && message > 0;
     const files_refused = refused === null ? filesRefusal(place) : null;
     const allowed = refused === null && files_refused === null;
-    const files = allowed ? sampleTurnFiles(id, message) : [];
-    // One sample session committed during its turns.
-    const commits_since = allowed ? (id === 1 ? 1 : 0) : null;
+    const files = allowed ? sampleTurnFiles(id, message, host.turns) : [];
+    // One sample session committed during its turns, and each member of the group's task.
+    const commits = place.members.length > 0 ? place.members.length : id === 1 ? 1 : 0;
+    const commits_since = allowed ? commits : null;
     return { refused, files_refused, resumes, files, commits_since };
 }
 
