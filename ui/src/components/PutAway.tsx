@@ -2,9 +2,9 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Descendant, Task } from "../api/types";
 import { alsoCloseElsewhereSaid, workerRows } from "../closing";
-import { groupTaskOf, memberOfSaid } from "../groups";
+import { groupTaskOf, memberOfSaid, memberPulls } from "../groups";
 import { kinKept, workersKept } from "../pinned";
-import { doneSaid, offersPutAway, putAwayDoes } from "../putAway";
+import { doneSaid, putAwayDoes, putAwayOfferSaid } from "../putAway";
 import { useStore } from "../store";
 import { usePull } from "../usePull";
 import { useWords } from "../useWords";
@@ -188,12 +188,15 @@ export function BringBackButton({ project, task }: Target) {
 
 /**
  * In the task panel: when the task was put away and why, with the way back; the offer to put it
- * away once its pull request merged; or else a quiet way to put it away, which an open pull
- * request holds in its own row of buttons (`PullSection`).
+ * away once its pull request merged, or a group task's once every member's did; or else a quiet
+ * way to put it away, which an open pull request holds in its own row of buttons
+ * (`PullSection`).
  */
 export function PutAwayPart({ project, task }: Target) {
     const words = useWords();
     const pull = usePull(task);
+    const projects = useStore((state) => state.projects);
+    const pulls = useStore((state) => state.pulls);
     const said = doneSaid(task, Date.now() / 1000);
     if (said !== null) {
         return (
@@ -203,12 +206,11 @@ export function PutAwayPart({ project, task }: Target) {
             </div>
         );
     }
-    if (offersPutAway(task, pull)) {
+    const offer = putAwayOfferSaid(task, pull, memberPulls(projects, pulls, task.id), words);
+    if (offer !== null) {
         return (
             <div className="put-away" data-offer="">
-                <p className="put-away-said">
-                    Its {words.terms.pullRequest} merged. Put this {words.terms.task} away?
-                </p>
+                <p className="put-away-said">{offer}</p>
                 <PutAwayButton project={project} task={task} primary={true} />
             </div>
         );

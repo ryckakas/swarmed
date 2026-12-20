@@ -73,6 +73,7 @@ import type {
     SessionEvent,
     Settings,
     SetupLog,
+    SiblingLink,
     SideAnswer,
     SignInStart,
     Skill,
@@ -267,6 +268,8 @@ export const tauriApi: Api = {
     taskPullCreate: (project, name, draft, asDraft) =>
         invoke<Pull>("task_pull_create", { project, name, draft, asDraft }),
     taskPull: (project, name) => invoke<Pull | null>("task_pull", { project, name }),
+    taskPullLinkSiblings: (project, name) =>
+        invoke<SiblingLink[]>("task_pull_link_siblings", { project, name }),
     taskPullFailure: (project, name) => invoke<string>("task_pull_failure", { project, name }),
     taskPullCheckSummaries: (project, name) =>
         invoke<Check[]>("task_pull_check_summaries", { project, name }),

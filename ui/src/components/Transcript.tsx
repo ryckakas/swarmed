@@ -4,6 +4,7 @@ import { api } from "../api";
 import type { AgentEvent, PullFix, TokenPhase, Tokens } from "../api/types";
 import { elementsApart, type ListedElement } from "../elements";
 import { type GitHubMentioned, githubApart } from "../githubMentions";
+import { memberPulls, pullNewsOf } from "../groups";
 import { memoriesRepository } from "../memories";
 import { type Mentioned, mentionedApart } from "../mentions";
 import { TYPED_OUTSIDE, takenInSaid } from "../outside";
@@ -11,7 +12,7 @@ import { regroupedSaid } from "../parents";
 import { type MessagePart, messageParts } from "../pastes";
 import { pullFixSaid } from "../pullFixes";
 import { offersSending, pullChangeSaid } from "../pulls";
-import { offersPutAway } from "../putAway";
+import { putAwayOfferSaid } from "../putAway";
 import { resetWhen } from "../rateLimit";
 import { commitsSaid, messageWords, rewoundSaid } from "../rewind";
 import { roleChangedSaid } from "../roles";
@@ -888,27 +889,35 @@ function PullLine(props: {
     const { sessionId, item, latest } = props;
     const words = useWords();
     const projects = useStore((state) => state.projects);
+    const pulls = useStore((state) => state.pulls);
     const session = findSession(projects, sessionId);
     const home = session && findSessionHome(projects, session);
-    const pull = useStore((state) => (home ? (state.pulls[home.task.id] ?? null) : null));
-    const offered =
-        latest && pull !== null && offersSending(item.change, item.number, pull) && home;
-    // Merged, the task can be put away, while it is not and that pull request is still its.
+    // In a group task's session, the news is of a member's pull request, named by its repository.
+    const of = home ? pullNewsOf(projects, pulls, home, item.url) : null;
+    const pull = of?.pull ?? null;
+    const offered = latest && of && pull && offersSending(item.change, item.number, pull);
+    // Merged, the task can be put away, while it is not and that pull request is still its; a
+    // group task once every member's merged.
     const finished =
         latest &&
         item.change.kind === "merged" &&
         pull?.number === item.number &&
         home &&
-        offersPutAway(home.task, pull);
+        putAwayOfferSaid(
+            home.task,
+            pulls[home.task.id] ?? null,
+            memberPulls(projects, pulls, home.task.id),
+            words,
+        ) !== null;
     return (
         <div className="pull-changed">
             <p className="asked" data-change={item.change.kind}>
-                {pullChangeSaid(item.number, item.change, words)}
+                {pullChangeSaid(item.number, item.change, words, of?.repository ?? null)}
             </p>
             {offered && (
                 <SendFailure
-                    project={home.project.name}
-                    task={home.task.name}
+                    project={of.project}
+                    task={of.task.name}
                     sessionId={sessionId}
                     pull={pull}
                 />

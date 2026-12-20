@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleProjects } from "./api/mock";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
-import type { Project, Session, Task } from "./api/types";
+import type { Project, Pull, Session, SiblingLink, Task } from "./api/types";
 import {
     inSidebarOrder,
     newTaskPlace,
@@ -15,13 +15,21 @@ import {
     groupsOf,
     groupTaskOf,
     hasRepository,
+    linkFailuresSaid,
+    linkSiblingsSaid,
+    type MemberTask,
     memberOfSaid,
+    memberPulls,
     memberRows,
     memberSetupSaid,
     membersOf,
     membersRemovedWith,
     memberTicked,
+    memberWithPull,
     namesSaid,
+    openSiblingPulls,
+    pullNamed,
+    pullNewsOf,
     removalTarget,
     repositoryNamed,
     sharedBranch,
@@ -230,6 +238,136 @@ describe("a group's task", () => {
                 failed: false,
             },
         ]);
+    });
+});
+
+/** A pull request of the sample's, numbered and in the state asked. */
+function pullAt(repository: string, number: number, state: Pull["state"] = "open"): Pull {
+    return {
+        number,
+        title: "Take payment",
+        url: `https://github.com/example/${repository}/pull/${number}`,
+        state,
+        draft: false,
+        review: null,
+        checks: [],
+        conflicts: false,
+        head: "0123456789abcdef",
+        base: "main",
+        auto_merge: null,
+        merge_state: null,
+        merged_at: null,
+    };
+}
+
+/** The sample group task's two members, fsum's then storefront's. */
+function twoMembers(projects: Project[], task: Task): [MemberTask, MemberTask] {
+    const [fsum, storefront] = membersOf(projects, task.id);
+    if (!(fsum && storefront)) {
+        throw new Error("two members");
+    }
+    return [fsum, storefront];
+}
+
+describe("a group's pull requests", () => {
+    it("are each member's, in the group's order, none where one has none", () => {
+        const { projects, task } = withGroup();
+        const [fsum, storefront] = twoMembers(projects, task);
+        const open = pullAt("storefront", 421);
+        const pulls = { [storefront.task.id]: open, [fsum.task.id]: null };
+        expect(memberPulls(projects, pulls, task.id)).toEqual([null, open]);
+        expect(memberPulls(projects, {}, task.id)).toEqual([null, null]);
+        expect(memberPulls(projects, pulls, storefront.task.id)).toEqual([]);
+        expect(pullNamed("storefront", 421)).toBe("storefront#421");
+    });
+
+    it("link a member's new one from its siblings' open ones, never from its own", () => {
+        const { projects, task } = withGroup();
+        const [fsum, storefront] = twoMembers(projects, task);
+        const open = pullAt("storefront", 421);
+        const pulls = { [storefront.task.id]: open };
+        const siblings = openSiblingPulls(projects, pulls, fsum.task);
+        expect(siblings).toEqual([{ repository: "storefront", task: storefront.task, pull: open }]);
+        expect(linkSiblingsSaid(siblings)).toBe("Link it from storefront#421 too");
+        // Its own is no sibling's, and a task in no group has none.
+        expect(openSiblingPulls(projects, pulls, storefront.task)).toEqual([]);
+        const plain = projects[0]?.tasks[0];
+        expect(plain && openSiblingPulls(projects, pulls, plain)).toEqual([]);
+    });
+
+    it("leave out a sibling's merged or closed one", () => {
+        const { projects, task } = withGroup();
+        const [fsum, storefront] = twoMembers(projects, task);
+        for (const state of ["merged", "closed"] as const) {
+            const pulls = { [storefront.task.id]: pullAt("storefront", 421, state) };
+            expect(openSiblingPulls(projects, pulls, fsum.task)).toEqual([]);
+        }
+    });
+
+    it("name each sibling in the box, as a sentence lists them", () => {
+        const one = { repository: "api", task: {} as Task, pull: pullAt("api", 12) };
+        const two = { repository: "web", task: {} as Task, pull: pullAt("web", 7) };
+        expect(linkSiblingsSaid([one, two])).toBe("Link it from api#12 and web#7 too");
+    });
+
+    it("say the siblings a new one could not be linked from, with gh's words", () => {
+        const link = (repository: string, number: number, outcome: SiblingLink["outcome"]) => ({
+            repository,
+            number,
+            url: `https://github.com/example/${repository}/pull/${number}`,
+            outcome,
+            why: outcome === "failed" ? "HTTP 403: Resource not accessible" : null,
+        });
+        expect(
+            linkFailuresSaid([link("api", 12, "linked"), link("web", 7, "already")], words),
+        ).toBeNull();
+        expect(linkFailuresSaid([link("api", 12, "failed"), link("web", 7, "linked")], words)).toBe(
+            "The pull request is open, but it could not be linked from api#12 (HTTP 403: Resource not accessible).",
+        );
+        const quiet = { ...link("web", 7, "failed"), why: null };
+        expect(linkFailuresSaid([link("api", 12, "failed"), quiet], wordsFor("colony"))).toBe(
+            "The offering is open, but it could not be linked from api#12 (HTTP 403: Resource not accessible) and web#7.",
+        );
+    });
+
+    it("tell whose a line of the group task's session is of, by the pull request's address", () => {
+        const { projects, group, task } = withGroup();
+        const [fsum, storefront] = twoMembers(projects, task);
+        const open = pullAt("storefront", 421);
+        const pulls = { [storefront.task.id]: open, [fsum.task.id]: null };
+        expect(memberWithPull(projects, pulls, task.id, open.url)).toEqual(storefront);
+        expect(memberWithPull(projects, pulls, task.id, pullAt("fsum", 18).url)).toBeNull();
+        expect(pullNewsOf(projects, pulls, { project: group, task }, open.url)).toEqual({
+            project: "storefront",
+            task: storefront.task,
+            repository: "storefront",
+            pull: open,
+        });
+        // Of no member, it is the group task's own, which has none.
+        const elsewhere = pullAt("fsum", 18).url;
+        expect(pullNewsOf(projects, pulls, { project: group, task }, elsewhere)).toEqual({
+            project: "shop",
+            task,
+            repository: null,
+            pull: null,
+        });
+    });
+
+    it("leave a repository's task's line its own", () => {
+        const { projects } = withGroup();
+        const [storefront] = projects;
+        const own = storefront?.tasks[0];
+        if (!(storefront && own)) {
+            throw new Error("the sample has a task");
+        }
+        const open = pullAt("storefront", 412);
+        const pulls = { [own.id]: open };
+        expect(pullNewsOf(projects, pulls, { project: storefront, task: own }, open.url)).toEqual({
+            project: "storefront",
+            task: own,
+            repository: null,
+            pull: open,
+        });
     });
 });
 

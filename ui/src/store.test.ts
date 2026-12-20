@@ -4,6 +4,7 @@ import { newSession, snoozeSession } from "./actions";
 import { api as moduleApi } from "./api";
 import type { Api } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
+import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
 import type {
     AccountUsage,
     Action,
@@ -65,6 +66,64 @@ beforeEach(() => {
         subView: null,
         reviewing: null,
         problem: null,
+    });
+});
+
+describe("counting edits", () => {
+    /** The sample, with the group shop of storefront and fsum, its task checkout in session 900. */
+    function withGroupSession() {
+        const projects = sampleProjects();
+        const base = projects[0]?.tasks[0];
+        const session = base?.sessions[0];
+        if (!(base && session)) {
+            throw new Error("the sample has a task with a session");
+        }
+        let id = 5000;
+        const host: GroupHost = {
+            projects: () => projects,
+            task: (project, name, branch, worktree) => {
+                id += 1;
+                const made = { ...structuredClone(base), id, project_id: project.id, name, branch };
+                return { ...made, worktree_path: worktree, sessions: [], pull: null };
+            },
+            branch: (name) => `you/${name}`,
+            newSession: () => session,
+        };
+        const group = sampleGroupAdd(projects, "shop", ["storefront", "fsum"]);
+        const { task, members } = sampleGroupTaskMade(host, group, "checkout");
+        task.sessions = [{ ...session, id: 900, task_id: task.id }];
+        return { projects, task, members: members.map((member) => member.task.id), own: base };
+    }
+    const turnDone: AgentEvent = {
+        type: "turn_done",
+        is_error: false,
+        result: null,
+        cost_usd: 0.01,
+        duration_ms: 1200,
+    };
+
+    it("counts an edit for a group task's session's task and each of its members", () => {
+        const { projects, task, members } = withGroupSession();
+        useStore.setState({ projects, edits: {} });
+        useStore.getState().apply(published(900, turnDone));
+        const [storefront, fsum] = members;
+        expect(useStore.getState().edits).toEqual({
+            [task.id]: 1,
+            [storefront ?? -1]: 1,
+            [fsum ?? -1]: 1,
+        });
+        // Text alone edits nothing.
+        useStore.getState().apply(published(900, text("Done.")));
+        expect(useStore.getState().edits[task.id]).toBe(1);
+    });
+
+    it("counts one for a repository's task alone", () => {
+        const { projects, task, own } = withGroupSession();
+        const session = own.sessions[0]?.id ?? -1;
+        useStore.setState({ projects, edits: {} });
+        useStore.getState().apply(published(session, turnDone));
+        expect(useStore.getState().edits).toEqual({ [own.id]: 1 });
+        expect(useStore.getState().edits[task.id]).toBeUndefined();
     });
 });
 

@@ -6,6 +6,7 @@
 import type { Project, Pull, Settings, Task } from "./api/types";
 import { age } from "./cleanup";
 import { findSession, findSessionHome } from "./tree";
+import type { Words } from "./wording";
 
 /** A repository's tasks listed with the others: neither removed nor put away. */
 export function openTasks(project: Project): Task[] {
@@ -25,6 +26,37 @@ export function doneTasks(project: Project): Task[] {
  */
 export function offersPutAway(task: Task, pull: Pull | null): boolean {
     return task.done_at === null && pull?.state === "merged";
+}
+
+/**
+ * Whether putting a group task away is offered: each of its members' pull requests, as last read
+ * (`memberPulls`, one for each member), merged, and it is not put away yet. A member's own card
+ * offers none beside its pull request, as that would put every member away.
+ */
+export function offersGroupPutAway(task: Task, memberPulls: (Pull | null)[]): boolean {
+    return (
+        task.done_at === null &&
+        memberPulls.length > 0 &&
+        memberPulls.every((pull) => pull?.state === "merged")
+    );
+}
+
+/**
+ * What the task panel says when it offers to put a task away: its pull request merged, or, for
+ * a group task, every member's; `null` while it offers nothing.
+ */
+export function putAwayOfferSaid(
+    task: Task,
+    pull: Pull | null,
+    memberPulls: (Pull | null)[],
+    words: Words,
+): string | null {
+    const { pullRequest } = words.terms;
+    const ask = `Put this ${words.terms.task} away?`;
+    if (offersPutAway(task, pull)) {
+        return `Its ${pullRequest} merged. ${ask}`;
+    }
+    return offersGroupPutAway(task, memberPulls) ? `Every ${pullRequest} merged. ${ask}` : null;
 }
 
 /**

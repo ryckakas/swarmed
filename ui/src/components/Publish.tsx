@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { PullDraft, Task, Unpublished } from "../api/types";
+import { linkFailuresSaid, linkSiblingsSaid, openSiblingPulls } from "../groups";
 import {
     type BranchNotice,
     branchesSaid,
@@ -10,7 +11,8 @@ import {
 } from "../publish";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { capitalized, withArticle } from "../wording";
+import { capitalized, type Words, withArticle } from "../wording";
+import { Skeleton } from "./Skeleton";
 
 interface Props {
     project: string;
@@ -38,8 +40,28 @@ function useUnpublished(project: string, task: Task, version: number): Unpublish
 }
 
 /**
+ * Opens a task's pull request, then, if asked, links it from each open pull request of its
+ * siblings in a group; a sibling it could not be linked from is reported, with `gh`'s words.
+ */
+async function openPull(
+    opening: { project: string; task: string; draft: PullDraft; asDraft: boolean; link: boolean },
+    words: Words,
+    report: (problem: unknown) => void,
+) {
+    const { project, task, draft, asDraft, link } = opening;
+    await api.taskPullCreate(project, task, draft, asDraft);
+    if (link) {
+        const failed = linkFailuresSaid(await api.taskPullLinkSiblings(project, task), words);
+        if (failed !== null) {
+            report(failed);
+        }
+    }
+}
+
+/**
  * The way out for a task's work, one step at a time: commit what changed, push the commits,
- * open a pull request. Each is done only when its button is pressed.
+ * open a pull request. Each is done only when its button is pressed. With nothing beside it, as
+ * in a member's card of a group task, a line holds its room while what is left is read.
  */
 export function Publish({ project, task, aside }: Props) {
     const words = useWords();
@@ -55,7 +77,7 @@ export function Publish({ project, task, aside }: Props) {
     const state = useUnpublished(project, task, edits + done);
     if (!state) {
         // Unread, or a worktree that cannot be read: what stands beside it stays.
-        return aside ? <div className="publish-head">{aside}</div> : null;
+        return aside ? <div className="publish-head">{aside}</div> : <PublishReading />;
     }
     const notice = branchNotice(state, task.branch);
     const step = nextStep(state, hasPull);
@@ -112,11 +134,29 @@ export function Publish({ project, task, aside }: Props) {
                     task={task}
                     busy={busy}
                     write={() => api.taskPullMessage(project, task.name, sessionId)}
-                    onOpen={(draft, asDraft) =>
-                        run(api.taskPullCreate(project, task.name, draft, asDraft))
+                    onOpen={(draft, asDraft, link) =>
+                        run(
+                            openPull(
+                                { project, task: task.name, draft, asDraft, link },
+                                words,
+                                report,
+                            ),
+                        )
                     }
                 />
             )}
+        </section>
+    );
+}
+
+/** The line that says what is left to publish, as a bar where it will stand while it is read. */
+function PublishReading() {
+    return (
+        <section className="publish" aria-label="Publish" aria-busy={true}>
+            <p className="publish-summary">
+                <span className="unseen">Reading what is left to publish…</span>
+                <Skeleton width="12em" />
+            </p>
         </section>
     );
 }
@@ -291,15 +331,24 @@ interface PullFormProps extends Props {
     busy: boolean;
     /** Has a title and a description written for the branch. */
     write(): Promise<PullDraft>;
-    onOpen(draft: PullDraft, asDraft: boolean): void;
+    /** Opens it, and with `link`, links it from its siblings' open pull requests too. */
+    onOpen(draft: PullDraft, asDraft: boolean, link: boolean): void;
 }
 
-/** The pull request's title and description, started from the task's commits, to edit first. */
+/**
+ * The pull request's title and description, started from the task's commits, to edit first. A
+ * member task's, while its siblings have pull requests open, has a box, ticked to begin with,
+ * that links the new one from each of theirs once it is open.
+ */
 function PullForm({ project, task, busy, write, onOpen }: PullFormProps) {
     const report = useStore((state) => state.report);
     const words = useWords();
+    const projects = useStore((state) => state.projects);
+    const pulls = useStore((state) => state.pulls);
+    const siblings = openSiblingPulls(projects, pulls, task);
     const [draft, setDraft] = useState<PullDraft | null>(null);
     const [asDraft, setAsDraft] = useState(false);
+    const [link, setLink] = useState(true);
     const [writing, setWriting] = useState(false);
     const generate = () => {
         setWriting(true);
@@ -323,7 +372,7 @@ function PullForm({ project, task, busy, write, onOpen }: PullFormProps) {
             className="publish-form publish-pull"
             onSubmit={(event) => {
                 event.preventDefault();
-                onOpen(draft, asDraft);
+                onOpen(draft, asDraft, link && siblings.length > 0);
             }}
         >
             <div className="publish-message">
@@ -360,6 +409,19 @@ function PullForm({ project, task, busy, write, onOpen }: PullFormProps) {
                 />
                 Open as a draft
             </label>
+            {siblings.length > 0 && (
+                <label
+                    className="publish-draft"
+                    title={`Adds a link to the new ${words.terms.pullRequest} at the end of each one's description`}
+                >
+                    <input
+                        type="checkbox"
+                        checked={link}
+                        onChange={(event) => setLink(event.target.checked)}
+                    />
+                    {linkSiblingsSaid(siblings)}
+                </label>
+            )}
             <div className="publish-actions">
                 <button type="button" className="button" onClick={() => setDraft(null)}>
                     Cancel

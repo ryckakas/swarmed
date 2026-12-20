@@ -92,6 +92,7 @@ import type {
     SessionSetup,
     Settings,
     SetupLog,
+    SiblingLink,
     SideAnswer,
     SideTurn,
     SignInStart,
@@ -514,6 +515,12 @@ export interface Api {
     ): Promise<Pull>;
     /** The pull request of a task's branch with its checks; `null` if it has none. */
     taskPull(project: string, name: string): Promise<Pull | null>;
+    /**
+     * Links a member task's pull request from each open pull request of its siblings, at the end
+     * of their descriptions, by the user's own `gh`, and says what became of each. Refused for a
+     * task in no group; one that failed is said in its outcome, never the whole call's.
+     */
+    taskPullLinkSiblings(project: string, name: string): Promise<SiblingLink[]>;
     /**
      * A message about what holds a task's pull request back, for the user to read and send to an
      * agent: its failed checks with the last lines of their logs, and, while it is open, a

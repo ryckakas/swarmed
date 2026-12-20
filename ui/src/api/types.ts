@@ -1187,6 +1187,24 @@ export interface Pull {
     merged_at: string | null;
 }
 
+/** What became of linking a new pull request from one sibling's description. */
+export type LinkOutcome = "linked" | "already" | "failed";
+
+/**
+ * One open pull request of a member task's siblings, after the new one was linked from its
+ * description (`task_pull_link_siblings`): linked now, linked already, or failed, with `gh`'s
+ * words in `why`.
+ */
+export interface SiblingLink {
+    /** The sibling's repository. */
+    repository: string;
+    number: number;
+    url: string;
+    outcome: LinkOutcome;
+    /** What `gh` said, for `failed`; `null` otherwise. */
+    why: string | null;
+}
+
 /** How a pull request's commits go into its base. */
 export type MergeMethod = "merge" | "squash" | "rebase";
 

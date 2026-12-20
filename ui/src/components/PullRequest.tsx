@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { api } from "../api";
 import type { Check, Pull, Task } from "../api/types";
 import { type CheckReports, failureReports, NO_REPORTS } from "../checkReports";
+import { membersOf } from "../groups";
 import { mergeable } from "../merging";
 import { pullFixesSaid } from "../pullFixes";
 import {
@@ -31,30 +32,54 @@ import { Skeleton } from "./Skeleton";
 
 /**
  * A task's pull request in the sidebar: its number, coloured by how its checks stand. What it
- * shows is what the core last read; the core follows it.
+ * shows is what the core last read; the core follows it. On a group task's row, `repository`
+ * names the member whose it is, before its number.
  */
-export function PullBadge({ project, task }: { project: string; task: Task }) {
+export function PullBadge(props: { project: string; task: Task; repository?: string }) {
+    const { project, task, repository } = props;
     const words = useWords();
     const pull = usePull(task);
     const report = useStore((state) => state.report);
     if (!pull) {
         return null;
     }
+    const said = pullTooltip(pull, words, repository ?? null);
     return (
         <button
             type="button"
             className="pull-badge"
             data-tone={pullTone(pull)}
             data-state={pull.state}
-            title={pullTooltip(pull, words)}
-            aria-label={pullTooltip(pull, words)}
+            title={said}
+            aria-label={said}
             onClick={() => api.taskPullOpen(project, task.name, null).catch(report)}
         >
             <PullMarkIcon mark={pullMark(pull)} />
-            {/* Left out in a narrow sidebar, where the number alone stands for it (#500). */}
+            {/* Both left out in a narrow sidebar, where the number alone stands for it (#500). */}
+            {repository !== undefined && <span className="pull-repository">{repository}</span>}
             <span className="pull-hash">#</span>
             {pull.number}
         </button>
+    );
+}
+
+/**
+ * On a group task's row, each member's pull request, by its repository, in the group's order:
+ * the group task has none of its own.
+ */
+export function MemberPullBadges({ task }: { task: Task }) {
+    const projects = useStore((state) => state.projects);
+    return (
+        <>
+            {membersOf(projects, task.id).map(({ repository, task: member }) => (
+                <PullBadge
+                    key={member.id}
+                    project={repository.name}
+                    task={member}
+                    repository={repository.name}
+                />
+            ))}
+        </>
     );
 }
 
@@ -89,9 +114,12 @@ const PULL_MARKS: Record<PullMark, ReactNode> = {
  * title, what holds it back (what failed and what that reported, a conflict with its base) with
  * one way to put all of it into the message box of the session on screen, its checks, and one row
  * of what to do next: read its guide, merge it, put the task away. Opening the panel asks for it
- * once, and a failure it shows for what it reported.
+ * once, and a failure it shows for what it reported. A member's card in its group task's panel
+ * leaves putting away out (`putAway`): that would put every member away, which the group's own
+ * card offers.
  */
-export function PullSection({ project, task }: { project: string; task: Task }) {
+export function PullSection(props: { project: string; task: Task; putAway?: boolean }) {
+    const { project, task, putAway = true } = props;
     const words = useWords();
     useReadPullOnce(project, task);
     const pull = usePull(task);
@@ -148,6 +176,7 @@ export function PullSection({ project, task }: { project: string; task: Task }) 
                 project={project}
                 task={task}
                 pull={pull}
+                putAway={putAway}
                 onMerge={() => setMerging(pull)}
             />
             {merging && (
@@ -255,6 +284,8 @@ interface ActionsProps {
     project: string;
     task: Task;
     pull: Pull;
+    /** Whether putting the task away stands in the row, as it does but in a group's member card. */
+    putAway: boolean;
     onMerge(): void;
 }
 
@@ -262,7 +293,7 @@ interface ActionsProps {
  * What to do next, in one row: read the guide, merge (the main step, while it can be), and put
  * the task away, which the panel offers apart once the pull request merged.
  */
-function PullActions({ project, task, pull, onMerge }: ActionsProps) {
+function PullActions({ project, task, pull, putAway, onMerge }: ActionsProps) {
     const words = useWords();
     const showReviews = useStore((state) => state.showReviews);
     const setReviewView = useStore((state) => state.setReviewView);
@@ -294,7 +325,9 @@ function PullActions({ project, task, pull, onMerge }: ActionsProps) {
                     Merge…
                 </button>
             )}
-            {putAwayBesidePull(task, pull) && <PutAwayButton project={project} task={task} />}
+            {putAway && putAwayBesidePull(task, pull) && (
+                <PutAwayButton project={project} task={task} />
+            )}
         </div>
     );
 }

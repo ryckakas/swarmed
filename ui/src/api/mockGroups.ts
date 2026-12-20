@@ -2,12 +2,31 @@
 // with no repository of its own, a task made in it a folder with a member task in each of its
 // repositories, on one branch, each worktree in that folder. The README's sample has none: the
 // word `group`, typed in any session's box, adds `shop` of storefront and fsum with one task,
-// `checkout`, whose fsum member holds uncommitted work, so removing it is refused until forced.
-// A member task cannot be removed, put away or brought back alone, as the core refuses it.
+// `checkout`, whose fsum member holds uncommitted work, so removing it is refused until forced,
+// and has no pull request; storefront's has its branch pushed and a pull request open, #421,
+// with a check running that fails `MEMBER_CHECK_FAILS_AFTER` later, said in the group task's
+// session. Each member commits, pushes and opens its pull request in its own repository
+// (`MemberPublishing`); a draft links its siblings' pull requests, and opening one links it from
+// theirs, as the core does (`groups/pulls.rs`). A member task cannot be removed, put away or
+// brought back alone, as the core refuses it.
 
-import { membersOf } from "../groups";
+import { type MemberTask, membersOf } from "../groups";
 import type { Api } from "./client";
-import type { AccountChoice, EnvironmentChoice, Project, Session, Task, TaskStart } from "./types";
+import type {
+    AccountChoice,
+    EnvironmentChoice,
+    FileChange,
+    FileDiff,
+    Project,
+    Pull,
+    PullChange,
+    PullDraft,
+    Session,
+    SiblingLink,
+    Task,
+    TaskStart,
+    Unpublished,
+} from "./types";
 
 /** The word that adds the sample group. */
 export const GROUP_WORD = "group";
@@ -19,6 +38,9 @@ export const SAMPLE_GROUP_TASK = "checkout";
 
 /** The member of the sample group task that holds uncommitted work. */
 const UNCOMMITTED_MEMBER = "fsum";
+
+/** The member of the sample group task with its branch pushed and a pull request open. */
+const PULL_MEMBER = "storefront";
 
 /** What the sample's groups need of the rest of the mock. */
 export interface GroupHost {
@@ -149,6 +171,10 @@ export function addSampleGroup(host: GroupHost) {
     for (const one of [task, ...members.map((member) => member.task)]) {
         one.setup = "ok";
         one.setting_up = null;
+    }
+    const pulled = members.find((member) => member.project === PULL_MEMBER);
+    if (pulled) {
+        pulled.task.pull = memberPull();
     }
     const first = host.newSession(task.id);
     first.title = "Take payment in the storefront through fsum's checksums";
@@ -409,4 +435,433 @@ export function groupStartRefused(
         return refused("an issue");
     }
     return null;
+}
+
+/** The sample member's check that runs at first and then fails. */
+const MEMBER_FAILING_CHECK = "Unit tests";
+
+/** How long after the sample group is added its storefront member's running check fails. */
+export const MEMBER_CHECK_FAILS_AFTER = 20_000;
+
+/** Where the sample storefront member's pull request is. */
+const MEMBER_PULL_URL = "https://github.com/example/storefront/pull/421";
+
+/** Its description on GitHub, as it was opened: before fsum's had one to link. */
+const MEMBER_PULL_BODY =
+    "**Checkout takes payment, its receipt checked by fsum.**\n\n- Add the payment step\n- Round the total the receipt's checksum is taken over";
+
+/** The sample storefront member's pull request, as the core last read it: a check still running. */
+function memberPull(): Pull {
+    return {
+        number: 421,
+        title: "Take payment at checkout",
+        url: MEMBER_PULL_URL,
+        state: "open",
+        draft: false,
+        review: "review_required",
+        checks: [
+            {
+                name: "Lint",
+                workflow: "CI",
+                outcome: "passed",
+                url: "https://github.com/example/storefront/runs/41",
+                required: true,
+            },
+            {
+                name: MEMBER_FAILING_CHECK,
+                workflow: "CI",
+                outcome: "running",
+                url: "https://github.com/example/storefront/runs/42",
+                required: true,
+            },
+        ],
+        conflicts: false,
+        head: "4e2d9c1b7a8f3e6d5c4b3a2f1e0d9c8b7a6f5e4d",
+        base: "main",
+        auto_merge: null,
+        merge_state: null,
+        merged_at: null,
+    };
+}
+
+/** What the sample storefront member's pull request comes to once its running check failed. */
+export interface MemberNews {
+    /** The member task whose pull request it is. */
+    taskId: number;
+    pull: Pull;
+    /** The session its news is recorded in: the group task's. */
+    sessionId: number;
+    change: PullChange;
+}
+
+/**
+ * The sample storefront member's running check fails, as the core's follower would find it: its
+ * pull request as read next, kept on the member task, and the session its news is recorded in,
+ * the group task's, written to last of its and its group task's sessions (`session_for_news`).
+ * `null` once the group, its session or an open pull request is gone.
+ */
+export function sampleMemberCheckFailed(projects: Project[]): MemberNews | null {
+    const group = projects.find((one) => one.name === SAMPLE_GROUP && one.group);
+    const home = group?.tasks.find((one) => one.name === SAMPLE_GROUP_TASK && !one.archived);
+    const member = home && membersOf(projects, home.id).find(isPullMember);
+    const pull = member?.task.pull;
+    const session = home?.sessions[0];
+    if (!(member && session && pull?.state === "open")) {
+        return null;
+    }
+    const failed: Pull = {
+        ...pull,
+        checks: pull.checks.map((check) =>
+            check.name === MEMBER_FAILING_CHECK ? { ...check, outcome: "failed" } : check,
+        ),
+    };
+    member.task.pull = failed;
+    const change: PullChange = { kind: "checks_failed", checks: [MEMBER_FAILING_CHECK] };
+    return { taskId: member.task.id, pull: failed, sessionId: session.id, change };
+}
+
+function isPullMember(member: MemberTask): boolean {
+    return member.repository.name === PULL_MEMBER;
+}
+
+/** The line a description's block of sibling links starts with, as the core writes it. */
+export const SIBLINGS_SAID = "Part of one change across repositories, with:";
+
+/**
+ * `body` with `url` linked at its end, as the core links a sibling's pull request: a line added
+ * to the block of sibling links, or the block added; `null` when `body` holds `url` already.
+ */
+export function linkedBody(body: string, url: string): string | null {
+    if (body.includes(url)) {
+        return null;
+    }
+    const kept = body.trimEnd();
+    if (kept.includes(SIBLINGS_SAID)) {
+        return `${kept}\n- ${url}`;
+    }
+    const block = `${SIBLINGS_SAID}\n- ${url}`;
+    return kept === "" ? block : `${kept}\n\n${block}`;
+}
+
+/** `body` with each of `urls` linked at its end, as a member's draft is; those it holds stay once. */
+export function withSiblings(body: string, urls: string[]): string {
+    return urls.reduce((linked, url) => linkedBody(linked, url) ?? linked, body);
+}
+
+/** The files each sample member changed, by repository. */
+const MEMBER_CHANGES: Record<string, FileChange[]> = {
+    storefront: [
+        { path: "src/checkout/pay.ts", kind: "added", added: 8, removed: 0 },
+        { path: "src/checkout/total.ts", kind: "modified", added: 3, removed: 1 },
+    ],
+    fsum: [
+        { path: "src/receipt.rs", kind: "added", added: 8, removed: 0 },
+        { path: "src/lib.rs", kind: "modified", added: 1, removed: 0 },
+    ],
+};
+
+/** Each sample member's diff of each file it changed, by path. */
+const MEMBER_DIFFS: Record<string, string> = {
+    "src/checkout/pay.ts": `diff --git a/src/checkout/pay.ts b/src/checkout/pay.ts
+new file mode 100644
+index 0000000..3c4d5e6
+--- /dev/null
++++ b/src/checkout/pay.ts
+@@ -0,0 +1,8 @@
++import { receipt } from "fsum";
++
++/** Takes payment for an order, its receipt checked by fsum. */
++export async function pay(order: Order): Promise<Receipt> {
++    const paid = await charge(order.total);
++    paid.checksum = receipt(paid.lines);
++    return paid;
++}
+`,
+    "src/checkout/total.ts": `diff --git a/src/checkout/total.ts b/src/checkout/total.ts
+index 7a8b9c0..1d2e3f4 100644
+--- a/src/checkout/total.ts
++++ b/src/checkout/total.ts
+@@ -4,3 +4,5 @@ export function total(order: Order): number {
+     const items = order.items.reduce((sum, item) => sum + item.price, 0);
+-    return items + order.shipping;
++    const shipping = order.items.length > 0 ? order.shipping : 0;
++    // What the receipt's checksum is taken over, in cents.
++    return Math.round((items + shipping) * 100) / 100;
+ }
+`,
+    "src/receipt.rs": `diff --git a/src/receipt.rs b/src/receipt.rs
+new file mode 100644
+index 0000000..9f8e7d6
+--- /dev/null
++++ b/src/receipt.rs
+@@ -0,0 +1,8 @@
++//! A receipt's checksum, as the storefront's checkout takes it.
++
++use crate::digest;
++
++/// The checksum of a receipt's lines, one after another.
++pub fn receipt(lines: &[&str]) -> String {
++    digest(lines.join("\\n").as_bytes())
++}
+`,
+    "src/lib.rs": `diff --git a/src/lib.rs b/src/lib.rs
+index 2b3c4d5..6e7f8a9 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,4 @@
+ mod digest;
++pub mod receipt;
+ 
+ pub use digest::digest;
+`,
+};
+
+/** A title and a description each sample member's pull request starts from, by repository. */
+const MEMBER_DRAFTS: Record<string, PullDraft> = {
+    storefront: { title: "Take payment at checkout", body: "- Add the payment step" },
+    fsum: { title: "Take a receipt's checksum", body: "- Add `receipt`, over a receipt's lines" },
+};
+
+/** The number each sample repository's next pull request takes. */
+const NEXT_NUMBERS: Record<string, number> = { storefront: 430, fsum: 18 };
+
+/** How a sample member task's work stands: files not committed, commits not pushed, pushed. */
+interface Work {
+    changed: number;
+    unpushed: number;
+    pushed: boolean;
+}
+
+/**
+ * The sample members' publishing, each in its own repository, as the core does it with that
+ * repository's git and `gh`: what is left, committing, pushing, a draft that links the siblings'
+ * pull requests, opening one, and linking it from each open sibling's description afterwards.
+ * Every other task is the rest of the mock's.
+ */
+export class MemberPublishing {
+    private readonly work = new Map<number, Work>();
+    /** Each pull request's description on GitHub, by its address, once written here. */
+    private readonly bodies = new Map<string, string>();
+    private opened = 0;
+
+    constructor(private readonly projects: () => Project[]) {}
+
+    /** Member task `name` of repository `project`; `null` for any task that is no member. */
+    member(project: string, name: string): MemberTask | null {
+        const repository = this.projects().find(
+            (one) => one.name === project && !(one.chats || one.group),
+        );
+        const task = repository?.tasks.find(
+            (one) => one.name === name && !one.archived && one.group_task !== null,
+        );
+        return repository && task ? { repository, task } : null;
+    }
+
+    /** What has not left a member's worktree. */
+    unpublished(member: MemberTask): Unpublished {
+        const { changed, unpushed, pushed } = this.workOf(member);
+        const branch = member.task.branch;
+        return {
+            changed,
+            unpushed,
+            pushed_before: pushed,
+            branch,
+            branches: [branch],
+            rebasing: false,
+        };
+    }
+
+    commit(member: MemberTask) {
+        const work = this.workOf(member);
+        work.changed = 0;
+        work.unpushed += 1;
+    }
+
+    push(member: MemberTask) {
+        const work = this.workOf(member);
+        work.unpushed = 0;
+        work.pushed = true;
+    }
+
+    /** What a member's pull request starts from, its siblings' pull requests linked at its end. */
+    draft(member: MemberTask, from?: PullDraft): PullDraft {
+        const draft = from ?? MEMBER_DRAFTS[member.repository.name] ?? DRAFT_OF_NONE;
+        return { ...draft, body: withSiblings(draft.body, this.siblingUrls(member)) };
+    }
+
+    /** Opens a member's pull request, kept on its task as the core keeps what it read. */
+    open(member: MemberTask, draft: PullDraft, asDraft: boolean): Pull {
+        const repository = member.repository.name;
+        const number = (NEXT_NUMBERS[repository] ?? 1) + this.opened;
+        this.opened += 1;
+        const pull: Pull = {
+            number,
+            title: draft.title,
+            url: `https://github.com/example/${repository}/pull/${number}`,
+            state: "open",
+            draft: asDraft,
+            review: asDraft ? null : "review_required",
+            // GitHub has started none yet.
+            checks: [],
+            conflicts: false,
+            head: "7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b",
+            base: "main",
+            auto_merge: null,
+            merge_state: asDraft ? "draft" : null,
+            merged_at: null,
+        };
+        this.bodies.set(pull.url, draft.body);
+        member.task.pull = pull;
+        return pull;
+    }
+
+    /**
+     * Links member task `name`'s pull request from each open sibling's description, as the core
+     * does: those that hold it already are left; a merged or closed one is not edited. Refused
+     * for a task in no group, or one with no pull request.
+     */
+    linkSiblings(project: string, name: string): SiblingLink[] {
+        const member = this.member(project, name);
+        if (!member) {
+            throw new Error(`task \`${name}\` of \`${project}\` is in no group`);
+        }
+        const own = member.task.pull;
+        if (!own) {
+            throw new Error(`task \`${name}\` of \`${project}\` has no pull request to link`);
+        }
+        return this.siblings(member).flatMap(({ repository, task }) => {
+            const pull = task.pull;
+            if (pull?.state !== "open") {
+                return [];
+            }
+            const linked = linkedBody(this.description(pull.url), own.url);
+            if (linked !== null) {
+                this.bodies.set(pull.url, linked);
+            }
+            const outcome = linked === null ? "already" : "linked";
+            const { number, url } = pull;
+            return [{ repository: repository.name, number, url, outcome, why: null }];
+        });
+    }
+
+    /** The description of the pull request at `url` on GitHub, as the sample has it. */
+    description(url: string): string {
+        return this.bodies.get(url) ?? (url === MEMBER_PULL_URL ? MEMBER_PULL_BODY : "");
+    }
+
+    /** The files a member changed: the sample group task's, by repository; none for another. */
+    changes({ repository, task }: MemberTask): FileChange[] {
+        return task.name === SAMPLE_GROUP_TASK ? (MEMBER_CHANGES[repository.name] ?? []) : [];
+    }
+
+    private siblings(member: MemberTask): MemberTask[] {
+        const all = membersOf(this.projects(), member.task.group_task ?? -1);
+        return all.filter(({ task }) => task.id !== member.task.id);
+    }
+
+    /** The addresses of a member's siblings' kept pull requests, open or merged, in order. */
+    private siblingUrls(member: MemberTask): string[] {
+        return this.siblings(member).flatMap(({ task }) =>
+            task.pull && task.pull.state !== "closed" ? [task.pull.url] : [],
+        );
+    }
+
+    /** How a member's work stands: the sample's as it was set up, until something is done. */
+    private workOf({ repository, task }: MemberTask): Work {
+        const kept = this.work.get(task.id);
+        if (kept) {
+            return kept;
+        }
+        const dirty = task.name === SAMPLE_GROUP_TASK && repository.name === UNCOMMITTED_MEMBER;
+        const changed = dirty ? (MEMBER_CHANGES[repository.name]?.length ?? 0) : 0;
+        const work = { changed, unpushed: 0, pushed: task.pull !== null };
+        this.work.set(task.id, work);
+        return work;
+    }
+}
+
+const DRAFT_OF_NONE: PullDraft = { title: "", body: "" };
+
+/** What publishing asks of the rest of the mock, for every task that is no member. */
+type Publishing = Pick<
+    Api,
+    | "taskUnpublished"
+    | "taskCommit"
+    | "taskPush"
+    | "taskPullDraft"
+    | "taskPullMessage"
+    | "taskPullCreate"
+    | "taskChanges"
+    | "taskDiff"
+>;
+
+/**
+ * Publishing as the core does it with groups: a member task's in its own repository
+ * (`MemberPublishing`), any other task's as the rest of the mock has it (`inner`); and linking a
+ * member's pull request from its siblings', refused for a task in no group.
+ */
+export function membersPublishing(
+    publishing: MemberPublishing,
+    inner: Publishing,
+): Publishing & Pick<Api, "taskPullLinkSiblings"> {
+    const either = async <T>(
+        [project, name]: [string, string],
+        mine: (member: MemberTask) => T | Promise<T>,
+        theirs: () => Promise<T>,
+    ): Promise<T> => {
+        const member = publishing.member(project, name);
+        return member ? mine(member) : theirs();
+    };
+    return {
+        taskUnpublished: (project, name) =>
+            either(
+                [project, name],
+                (member) => publishing.unpublished(member),
+                () => inner.taskUnpublished(project, name),
+            ),
+        taskCommit: (project, name, message) =>
+            either(
+                [project, name],
+                (member) => publishing.commit(member),
+                () => inner.taskCommit(project, name, message),
+            ),
+        taskPush: (project, name) =>
+            either(
+                [project, name],
+                (member) => publishing.push(member),
+                () => inner.taskPush(project, name),
+            ),
+        taskPullDraft: (project, name) =>
+            either(
+                [project, name],
+                (member) => publishing.draft(member),
+                () => inner.taskPullDraft(project, name),
+            ),
+        taskPullMessage: (project, name, session) =>
+            either(
+                [project, name],
+                async (member) =>
+                    publishing.draft(member, await inner.taskPullMessage(project, name, session)),
+                () => inner.taskPullMessage(project, name, session),
+            ),
+        taskPullCreate: (project, name, draft, asDraft) =>
+            either(
+                [project, name],
+                (member) => publishing.open(member, draft, asDraft),
+                () => inner.taskPullCreate(project, name, draft, asDraft),
+            ),
+        taskPullLinkSiblings: async (project, name) => publishing.linkSiblings(project, name),
+        taskChanges: (project, name) =>
+            either(
+                [project, name],
+                (member) => publishing.changes(member),
+                () => inner.taskChanges(project, name),
+            ),
+        taskDiff: (project, name, path) =>
+            either(
+                [project, name],
+                (): FileDiff => ({ text: MEMBER_DIFFS[path] ?? "", truncated: false }),
+                () => inner.taskDiff(project, name, path),
+            ),
+    };
 }

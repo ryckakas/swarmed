@@ -11,7 +11,7 @@ import { ActionBar } from "./ActionBar";
 import { Background, runningCount, useBackground } from "./Background";
 import { Changes } from "./Changes";
 import { Files } from "./Files";
-import { GroupMembers, MemberOf } from "./GroupParts";
+import { GroupChanges, GroupMembers, MemberOf } from "./GroupParts";
 import { CloseIcon, EditorIcon, GlobeIcon, IconButton, TerminalIcon } from "./IconButton";
 import { IssuePart } from "./IssuePart";
 import { editorName } from "./options";
@@ -65,17 +65,17 @@ type Tab = "files" | "changes" | "background";
 
 /**
  * The lower part of the panel, one tab at a time: the task's files, what the task changed, and
- * what its agents left running. The last tab says how many of those still run. A chat has no
- * repository, and so no changes, nor has a group's task, whose members each have theirs in
- * their own panel: their files come first.
+ * what its agents left running. The last tab says how many of those still run. A group's task
+ * shows its members' changes, one repository at a time. A chat has no repository, and so no
+ * changes: its files come first.
  */
 function Tabs({ project, task }: { project: Project; task: Task }) {
     const words = useWords();
-    const repository = hasRepository(project);
-    const [tab, setTab] = useState<Tab>(repository ? "changes" : "files");
+    const changing = hasRepository(project) || project.group;
+    const [tab, setTab] = useState<Tab>(changing ? "changes" : "files");
     const { tasks, read } = useBackground(project.name, task.name);
     const running = runningCount(tasks);
-    const changes: [Tab, string][] = repository ? [["changes", words.changes]] : [];
+    const changes: [Tab, string][] = changing ? [["changes", words.changes]] : [];
     const tabs: [Tab, string][] = [
         ["files", words.files],
         ...changes,
@@ -108,7 +108,12 @@ function Tabs({ project, task }: { project: Project; task: Task }) {
                 ))}
             </div>
             {tab === "files" && <Files project={project} task={task} />}
-            {tab === "changes" && <Changes project={project} task={task} />}
+            {tab === "changes" &&
+                (project.group ? (
+                    <GroupChanges task={task} />
+                ) : (
+                    <Changes project={project} task={task} />
+                ))}
             {tab === "background" && (
                 <section className="changes" aria-label={words.background}>
                     <div className="changes-scroll">
@@ -207,15 +212,18 @@ function PanelBranch({ project, task }: { project: Project; task: Task }) {
 }
 
 /**
- * What a group's task has in place of a repository's parts: its members' repositories, in a
- * card, then putting it away, which takes every member with it.
+ * What a group's task has in place of a repository's parts: a card for each member's repository,
+ * with its work and its pull request, then one for putting it away, which takes every member
+ * with it, offered once every member's pull request merged.
  */
 function GroupParts({ project, task }: { project: Project; task: Task }) {
     return (
-        <div className="panel-card">
+        <>
             <GroupMembers task={task} />
-            <PutAwayPart project={project.name} task={task} />
-        </div>
+            <div className="panel-card">
+                <PutAwayPart project={project.name} task={task} />
+            </div>
+        </>
     );
 }
 

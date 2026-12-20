@@ -62,7 +62,7 @@ import {
     stopped,
 } from "./dictation";
 import { withElementToken } from "./elements";
-import { removalTarget, throughGroupTask } from "./groups";
+import { membersOf, removalTarget, throughGroupTask } from "./groups";
 import {
     type GuideHeld,
     type GuideProblem,
@@ -1208,13 +1208,21 @@ function withSubAgents(
 
 const NO_SUB_AGENTS: SubAgent[] = [];
 
-/** The edit counts after an event: one more for the task of a session that may have edited. */
+/**
+ * The edit counts after an event: one more for the task of a session that may have edited, and,
+ * for a group task's session, for each of its members, whose worktrees its agent works in.
+ */
 function countEdit(state: State, published: SessionEvent): Record<number, number> {
     const taskId = taskIdOf(state.projects, published.session_id);
     if (taskId === undefined || !mayHaveEdited(published.event)) {
         return state.edits;
     }
-    return { ...state.edits, [taskId]: (state.edits[taskId] ?? 0) + 1 };
+    const members = membersOf(state.projects, taskId).map(({ task }) => task.id);
+    const edits = { ...state.edits };
+    for (const id of [taskId, ...members]) {
+        edits[id] = (edits[id] ?? 0) + 1;
+    }
+    return edits;
 }
 
 const PANEL_OPEN = "swarmed.panel-open";

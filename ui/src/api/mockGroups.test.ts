@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHATS, inSidebarOrder } from "../chats";
 import { membersOf } from "../groups";
 import { createMockApi } from "./mock";
-import { GROUP_WORD, SAMPLE_GROUP, SAMPLE_GROUP_TASK } from "./mockGroups";
+import {
+    GROUP_WORD,
+    linkedBody,
+    MEMBER_CHECK_FAILS_AFTER,
+    SAMPLE_GROUP,
+    SAMPLE_GROUP_TASK,
+    SIBLINGS_SAID,
+    withSiblings,
+} from "./mockGroups";
 import type { Project, TaskStart } from "./types";
 
 // The sample's groups (`mockGroups.ts`): the word that adds one, and what the core does with a
@@ -240,5 +248,145 @@ describe("the mock's groups", () => {
         await expect(api.taskUndone("fsum", SAMPLE_GROUP_TASK)).rejects.toThrow("part of");
         await api.taskUndone(SAMPLE_GROUP, SAMPLE_GROUP_TASK);
         expect(away(await api.overview())).toEqual([false, false, false]);
+    });
+
+    it("has storefront's member pushed with a pull request open, fsum's with work and none", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await addGroup(api);
+        const storefront = await api.taskUnpublished("storefront", SAMPLE_GROUP_TASK);
+        expect(storefront).toMatchObject({ changed: 0, unpushed: 0, pushed_before: true });
+        const fsum = await api.taskUnpublished("fsum", SAMPLE_GROUP_TASK);
+        expect(fsum).toMatchObject({ changed: 2, unpushed: 0, pushed_before: false });
+        expect(fsum.branch).toBe("you/checkout");
+        const pull = await api.taskPull("storefront", SAMPLE_GROUP_TASK);
+        expect(pull?.number).toBe(421);
+        expect(pull?.checks.map((check) => check.outcome)).toEqual(["passed", "running"]);
+        expect(await api.taskPull("fsum", SAMPLE_GROUP_TASK)).toBeNull();
+        // Each member's changes are its own repository's.
+        const changed = await api.taskChanges("fsum", SAMPLE_GROUP_TASK);
+        expect(changed.map((change) => change.path)).toEqual(["src/receipt.rs", "src/lib.rs"]);
+        const diff = await api.taskDiff("fsum", SAMPLE_GROUP_TASK, "src/lib.rs");
+        expect(diff.text).toContain("+pub mod receipt;");
+        // A repository's own task is as it was.
+        expect((await api.taskPull("storefront", "fix-login-redirect"))?.number).toBe(412);
+    });
+
+    it("commits, pushes and opens fsum's pull request, its draft linking storefront's", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await addGroup(api);
+        await api.taskCommit("fsum", SAMPLE_GROUP_TASK, "feat: take a receipt's checksum");
+        expect(await api.taskUnpublished("fsum", SAMPLE_GROUP_TASK)).toMatchObject({
+            changed: 0,
+            unpushed: 1,
+        });
+        await api.taskPush("fsum", SAMPLE_GROUP_TASK);
+        expect(await api.taskUnpublished("fsum", SAMPLE_GROUP_TASK)).toMatchObject({
+            unpushed: 0,
+            pushed_before: true,
+        });
+        const draft = await api.taskPullDraft("fsum", SAMPLE_GROUP_TASK);
+        const storefront = "https://github.com/example/storefront/pull/421";
+        expect(draft.body.endsWith(`${SIBLINGS_SAID}\n- ${storefront}`)).toBe(true);
+        const opened = await api.taskPullCreate("fsum", SAMPLE_GROUP_TASK, draft, false);
+        expect(opened.url).toBe("https://github.com/example/fsum/pull/18");
+        expect((await api.taskPull("fsum", SAMPLE_GROUP_TASK))?.number).toBe(18);
+        // Its tree says so too, as the core keeps what it read.
+        const member = named(await api.overview(), "fsum")?.tasks.find(
+            (one) => one.name === SAMPLE_GROUP_TASK,
+        );
+        expect(member?.pull?.number).toBe(18);
+    });
+
+    it("links a member's new pull request from each open sibling's, once", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await addGroup(api);
+        await expect(api.taskPullLinkSiblings("fsum", SAMPLE_GROUP_TASK)).rejects.toThrow(
+            "has no pull request to link",
+        );
+        const draft = await api.taskPullDraft("fsum", SAMPLE_GROUP_TASK);
+        await api.taskPullCreate("fsum", SAMPLE_GROUP_TASK, draft, false);
+        const storefront = {
+            repository: "storefront",
+            number: 421,
+            url: "https://github.com/example/storefront/pull/421",
+            why: null,
+        };
+        expect(await api.taskPullLinkSiblings("fsum", SAMPLE_GROUP_TASK)).toEqual([
+            { ...storefront, outcome: "linked" },
+        ]);
+        expect(await api.taskPullLinkSiblings("fsum", SAMPLE_GROUP_TASK)).toEqual([
+            { ...storefront, outcome: "already" },
+        ]);
+        // fsum's draft linked storefront's already.
+        expect(await api.taskPullLinkSiblings("storefront", SAMPLE_GROUP_TASK)).toEqual([
+            {
+                repository: "fsum",
+                number: 18,
+                url: "https://github.com/example/fsum/pull/18",
+                outcome: "already",
+                why: null,
+            },
+        ]);
+    });
+
+    it("refuses to link the pull request of a task in no group", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        await addGroup(api);
+        await expect(api.taskPullLinkSiblings("storefront", "fix-login-redirect")).rejects.toThrow(
+            "is in no group",
+        );
+        await expect(api.taskPullLinkSiblings(SAMPLE_GROUP, SAMPLE_GROUP_TASK)).rejects.toThrow(
+            "is in no group",
+        );
+    });
+
+    it("fails storefront's running check later, said in the group task's session", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        const projects = await addGroup(api);
+        const session = named(projects, SAMPLE_GROUP)?.tasks[0]?.sessions[0];
+        if (!session) {
+            throw new Error("the group task has a session");
+        }
+        await vi.advanceTimersByTimeAsync(MEMBER_CHECK_FAILS_AFTER);
+        const pull = await api.taskPull("storefront", SAMPLE_GROUP_TASK);
+        expect(pull?.checks.find((check) => check.name === "Unit tests")?.outcome).toBe("failed");
+        const said = (await api.sessionEvents(session.id)).filter(
+            (event) => event.type === "pull_changed",
+        );
+        expect(said).toEqual([
+            {
+                type: "pull_changed",
+                number: 421,
+                url: "https://github.com/example/storefront/pull/421",
+                change: { kind: "checks_failed", checks: ["Unit tests"] },
+            },
+        ]);
+        expect(await api.taskPullFailure("storefront", SAMPLE_GROUP_TASK)).toContain("Unit tests");
+    });
+});
+
+describe("a description's links to its siblings", () => {
+    const api = "https://github.com/example/api/pull/12";
+    const web = "https://github.com/example/web/pull/7";
+
+    it("adds the block at the end, then a line to it, and nothing for a link it holds", () => {
+        const one = linkedBody("Fix it.\n", api);
+        expect(one).toBe(`Fix it.\n\n${SIBLINGS_SAID}\n- ${api}`);
+        const two = one && linkedBody(one, web);
+        expect(two).toBe(`Fix it.\n\n${SIBLINGS_SAID}\n- ${api}\n- ${web}`);
+        expect(two && linkedBody(two, api)).toBeNull();
+        expect(linkedBody("", api)).toBe(`${SIBLINGS_SAID}\n- ${api}`);
+    });
+
+    it("links each sibling once in a draft, none when there is none", () => {
+        expect(withSiblings("Fix it.", [api, web, api])).toBe(
+            `Fix it.\n\n${SIBLINGS_SAID}\n- ${api}\n- ${web}`,
+        );
+        expect(withSiblings("Fix it.", [])).toBe("Fix it.");
     });
 });
