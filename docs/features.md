@@ -155,8 +155,8 @@ Everything Swarmed does, in short, with a link to where each part is explained i
 - **Messages queue while the agent works.** Send one now, or tell Claude Code without stopping
   it; ↑ brings back what you sent.
 - **How full the context is, and when it compacts.** A meter at the end of a session's top bar
-  shows how much of its context window is in use, turning red from 80%, and moves while the
-  agent compacts. Click it, or the status line's context badge, for its card: the breakdown,
+  shows how much of its context window is in use, following each of Claude Code's requests as a
+  turn goes on, turning red from 80%, and moves while the agent compacts. Click it, or the status line's context badge, for its card: the breakdown,
   near what Claude Code compacts ("Compacts near 967k"), **Compact at** and **Compact now**.
   Compact at is Auto, the window Claude Code picks for the model and your account, which can
   be the model's whole window, or 200K, 400K or 1M: for this session alone, saving nothing to

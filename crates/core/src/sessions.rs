@@ -164,6 +164,7 @@ impl SessionStatus {
             | AgentEvent::Artifact { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ContextUsage { .. }
+            | AgentEvent::ContextNow { .. }
             // A compaction runs inside a turn, the one `/compact` began or the agent's own.
             | AgentEvent::Compacted { .. }
             | AgentEvent::Compacting { .. }
@@ -2639,7 +2640,8 @@ enum Standing {
 
 /// Whether `event` is only ever shown, and not part of what a session keeps: the pieces of a
 /// reply, whose whole follows; the tokens a turn has used so far, a sub-agent's too, whose
-/// totals its end records; a queue; what only tells front ends to read something again; and
+/// totals its end records; how full the context is as each request goes out, which the next
+/// report says again; a queue; what only tells front ends to read something again; and
 /// where to show a session an agent started beside its own.
 fn shown_only(event: &AgentEvent) -> bool {
     if let AgentEvent::Sub { event, .. } = event {
@@ -2649,6 +2651,7 @@ fn shown_only(event: &AgentEvent) -> bool {
         event,
         AgentEvent::TextDelta { .. }
             | AgentEvent::TurnTokens { .. }
+            | AgentEvent::ContextNow { .. }
             | AgentEvent::Compacting { .. }
             | AgentEvent::Queue { .. }
             | AgentEvent::ConfigChanged { .. }
@@ -3582,7 +3585,8 @@ async fn record_and_publish(
 /// dropped: its end, and what it says back. What it reports of Remote Control too, which is
 /// about a connection that went with it: kept, it would stand as the session's latest word
 /// on the one the run in its place has. And the tokens its turn used so far, its sub-agents'
-/// too: with that turn's end dropped, nothing would take them off the screen.
+/// too: with that turn's end dropped, nothing would take them off the screen; and how full its
+/// context was, which would stand over the figure of the conversation in its place.
 fn dropped_when_late(event: &AgentEvent) -> bool {
     if let AgentEvent::Sub { event, .. } = event {
         return matches!(**event, AgentEvent::TurnTokens { .. });
@@ -3594,6 +3598,7 @@ fn dropped_when_late(event: &AgentEvent) -> bool {
             | AgentEvent::Heard { .. }
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::TurnTokens { .. }
+            | AgentEvent::ContextNow { .. }
     )
 }
 
@@ -3870,6 +3875,24 @@ mod tests {
         assert!(dropped_when_late(&so_far));
         assert!(dropped_when_late(&of_sub(so_far)));
         assert!(!dropped_when_late(&words));
+    }
+
+    #[test]
+    fn how_full_the_context_is_while_a_turn_runs_is_only_shown_and_never_late() {
+        let now = AgentEvent::ContextNow { used: 53_203 };
+        assert!(shown_only(&now));
+        assert!(dropped_when_late(&now));
+        assert_eq!(SessionStatus::after(&now, false), None);
+        // The report it stands in for until the next is kept, as ever.
+        let report = AgentEvent::ContextUsage {
+            used: 53_203,
+            max: 400_000,
+            categories: vec![],
+            compact_at: None,
+            auto_compact: None,
+        };
+        assert!(!shown_only(&report));
+        assert!(!dropped_when_late(&report));
     }
 
     #[test]

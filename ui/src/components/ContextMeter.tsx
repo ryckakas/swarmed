@@ -69,7 +69,8 @@ export function ContextMeter(props: { session: Session; events: AgentEvent[] | u
 
 /**
  * The meter's room before the first report, at its size, so that nothing beside it moves and
- * its row keeps its height when the report comes. Claude Code reports after every turn: while
+ * its row keeps its height when the report comes. Claude Code reports as a run's first turn
+ * starts, and its figure moves with each request until the turn's end reports again: while
  * its conversation is read, a `Skeleton`; once read, a still, empty bar and a quiet "–%", drawn
  * moving only while it compacts. Another agent may never report, so its room is held unseen.
  */

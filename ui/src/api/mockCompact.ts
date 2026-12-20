@@ -62,6 +62,37 @@ function usedNow(history: AgentEvent[]): number {
     return contextUsage(history)?.used ?? FIXED_USED + 6000;
 }
 
+/**
+ * The report as the core asks for it when a run's first turn starts, for a session that has
+ * none yet: what fills the window before any message, and the window. `null` once one came.
+ */
+export function sampleContextAtStart(
+    history: AgentEvent[],
+    window: number | null,
+): AgentEvent | null {
+    const reported = history.some((event) => event.type === "context_usage");
+    return reported ? null : sampleContext(usedNow(history), window);
+}
+
+/**
+ * Says how full the context is as each of the turn's own requests goes out, as the core does
+ * while a turn runs: for the first count of each request's answer, the context before the turn
+ * and what the turn's requests have read and written since. Nothing for any other event.
+ */
+export function contextCounter(history: AgentEvent[]): (event: AgentEvent) => AgentEvent | null {
+    const before = usedNow(history);
+    let answering = false;
+    return (event) => {
+        if (event.type !== "turn_tokens") {
+            return null;
+        }
+        const starts = event.phase === "response" && !answering;
+        answering = event.phase === "response";
+        const used = before + event.tokens.input + event.tokens.output;
+        return starts ? { type: "context_now", used } : null;
+    };
+}
+
 /** The report after one more ordinary turn: a little fuller than the last. */
 export function sampleContextAfterTurn(history: AgentEvent[], window: number | null): AgentEvent {
     return sampleContext(usedNow(history) + PER_TURN, window);

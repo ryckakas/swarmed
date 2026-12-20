@@ -36,10 +36,13 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
 /// The line an event is printed as: its session, or `-` for one that belongs to none, then
 /// what happened, and the session's status if the event changed it. Nothing for the pieces of
 /// a reply, whose whole follows, nor for the tokens a turn has used so far, a sub-agent's
-/// too, whose totals the turn's end says.
+/// too, whose totals the turn's end says, nor for how full the context is as each request
+/// goes out, which the report after the turn says.
 fn line_of(published: &SessionEvent) -> Option<String> {
     let said = match &published.event {
-        AgentEvent::TextDelta { .. } | AgentEvent::TurnTokens { .. } => return None,
+        AgentEvent::TextDelta { .. }
+        | AgentEvent::TurnTokens { .. }
+        | AgentEvent::ContextNow { .. } => return None,
         AgentEvent::Sub { event, .. } if matches!(**event, AgentEvent::TurnTokens { .. }) => {
             return None;
         }
@@ -118,5 +121,7 @@ mod tests {
             event: Box::new(so_far),
         };
         assert_eq!(line_of(&published(4, sub)), None);
+        let context = AgentEvent::ContextNow { used: 53_203 };
+        assert_eq!(line_of(&published(4, context)), None);
     }
 }

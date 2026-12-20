@@ -1061,6 +1061,31 @@ describe("the mock's agent", () => {
         expect(await turn("and the tests")).not.toContain("renamed");
     });
 
+    it("on Claude Code says how full the context is as a first turn starts, then as it goes", async () => {
+        vi.useFakeTimers();
+        const api = createMockApi();
+        expect(contextUsage(await api.sessionEvents(11))).toBeNull();
+        const heard: SessionEvent["event"][] = [];
+        await api.onSessionEvent((published) => {
+            if (published.session_id === 11) {
+                heard.push(published.event);
+            }
+        });
+        await api.sessionSend(11, "hello");
+        await vi.advanceTimersByTimeAsync(5000);
+        const ended = heard.findIndex((event) => event.type === "turn_done");
+        const during = heard.slice(0, ended);
+        const start = contextUsage(during.filter((event) => event.type === "context_usage"));
+        expect(start?.used).toBe(22_559);
+        // The request's count moves the figure before the turn's end reports again.
+        expect(during.some((event) => event.type === "context_now")).toBe(true);
+        expect(contextUsage(during)?.used).toBeGreaterThan(22_559);
+        // Never kept: the report after the turn's end stands for it.
+        const kept = await api.sessionEvents(11);
+        expect(kept.some((event) => event.type === "context_now")).toBe(false);
+        expect(kept.filter((event) => event.type === "context_usage")).toHaveLength(2);
+    });
+
     it("on Codex says what a plain reply used only at its end, counting nothing before", async () => {
         const api = createMockApi();
         expect((await sessionOf(api, 2))?.agent).toBe("codex");

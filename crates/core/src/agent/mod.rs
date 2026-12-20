@@ -850,7 +850,8 @@ pub enum AgentEvent {
         /// The waiting messages, first to be sent first.
         messages: Vec<QueuedMessage>,
     },
-    /// How full the agent's context window is, reported after a turn and after a compaction.
+    /// How full the agent's context window is, reported after a turn and after a compaction,
+    /// and by Claude Code as a run's first turn starts too (`agent/claude/context.rs`).
     ContextUsage {
         /// Tokens in use.
         used: u64,
@@ -870,6 +871,15 @@ pub enum AgentEvent {
         /// that do not say.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         auto_compact: Option<bool>,
+    },
+    /// How full the context window is as a request of the agent's own goes out, while its
+    /// turn runs: Claude Code's, counted from what each request was sent
+    /// (`agent/claude/context.rs`). Published as it comes and never stored, like
+    /// [`AgentEvent::TurnTokens`]: the next [`AgentEvent::ContextUsage`] stands for it, and the
+    /// window's size and breakdown are the last one's.
+    ContextNow {
+        /// Tokens in use.
+        used: u64,
     },
     /// The agent compacted its conversation: what came before is summarised, and the context
     /// holds the summary from here on (`compacting.rs`). Claude Code's `compact_boundary`.

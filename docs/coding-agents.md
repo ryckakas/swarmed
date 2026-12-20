@@ -553,6 +553,14 @@ again after it, and says how full the context is now. On a
 window lower than the model's own, Claude Code measures how full the context is against the
 window it compacts at, and says near how many tokens it compacts.
 
+Claude Code is asked how full its context is as its agent's first turn starts, after every turn
+and after a compaction. In between, the figure follows each request Claude Code makes, from what
+the request was sent, as Claude Code's own status line counts it, so a long turn moves the meter
+as it goes. The breakdown in the card stays the one Claude Code last gave; what came since is a
+part of its own, **Since the last breakdown**, taken from the free space. These counts are only
+shown, never kept: opened again in the middle of a turn, the meter shows the last report until
+the next request. A status line script is told the last report.
+
 Other agents keep their own ways. The meter shows wherever an agent reports how full its context
 is, and Compact now wherever the agent's own commands include `compact`. No other agent takes a
 compact window: Cursor's `context` option is left as the model has it, since setting it would

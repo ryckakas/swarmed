@@ -118,10 +118,40 @@ function modelRuns(source: StatusSource): StatusPart["runs"] | null {
 
 export type ContextUsage = Extract<AgentEvent, { type: "context_usage" }>;
 
-/** How full the context window was when the agent last said. */
+/** The part of a breakdown that came since the agent last gave it, while its turn runs. */
+export const SINCE_BREAKDOWN = "Since the last breakdown";
+
+/**
+ * How full the context window is: as the agent last reported it, or, while a Claude Code turn
+ * runs, as its latest request went out (`context_now`), counted since. The window's size, where
+ * it compacts and the breakdown stay the report's; what came since is a part of its own, taken
+ * from the free space, so the parts still fill the window. `null` before any report: a count
+ * alone has no window to measure against.
+ */
 export function contextUsage(events: AgentEvent[]): ContextUsage | null {
-    const latest = events.findLast((event) => event.type === "context_usage");
-    return latest?.type === "context_usage" ? latest : null;
+    let now: number | null = null;
+    for (let at = events.length - 1; at >= 0; at--) {
+        const event = events[at];
+        if (event?.type === "context_now") {
+            now ??= event.used;
+        } else if (event?.type === "context_usage") {
+            return now === null ? event : countedSince(event, now);
+        }
+    }
+    return null;
+}
+
+/** `report` with `used` in use: what came since as a part of its own, out of the free space. */
+function countedSince(report: ContextUsage, used: number): ContextUsage {
+    const since = used - report.used;
+    if (since <= 0 || report.categories.length === 0) {
+        return { ...report, used };
+    }
+    const parts = report.categories.map((part) =>
+        part.kind === "free" ? { ...part, tokens: Math.max(0, part.tokens - since) } : part,
+    );
+    const came = { name: SINCE_BREAKDOWN, tokens: since, kind: "used" };
+    return { ...report, used, categories: [...parts, came] };
 }
 
 /** A token count as people say it: 937, 29.6k, 1M. */
