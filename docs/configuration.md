@@ -1261,13 +1261,16 @@ Agents' browser tools open any site until you turn on **Ask before agents open a
   A frame loads with its page. After Swarmed starts again, a tab counts as an agent's once its
   tools act in it again. A tab only you used is never held, and in the pane a navigation
   within three seconds of your own click, key, text or address goes on, and lets the tab stay
-  on that site as Allow once does. Chrome in a window of its own (`browser_display = "window"`)
-  tells Swarmed nothing of what you do there, so a navigation you make in an agent's tab waits
-  like the agent's.
+  on that site as Allow once does, and so does the first page of a tab you open from it in that
+  moment. Chrome in a window of its own (`browser_display = "window"`) tells Swarmed nothing of
+  what you do there, so a navigation you make in an agent's tab waits like the agent's.
 - **The card** appears in the conversation of the session that last acted in the tab, with the
   site, the address without its query, and whether the site is on your local network; the
-  session needs you until it is answered. **Allow once** lets the navigation go on and the tab
-  stay on that site until it goes to another, and keeps nothing. **For this task** allows the
+  session needs you until it is answered. That holds back no message: one waiting for the agent
+  goes when its turn ends, as ever, one queued while the card is open after the turn goes once
+  the card closes, and one from another session goes at once. **Allow once** lets the
+  navigation go on and the tab stay on that site until it goes to another, and keeps nothing; a
+  site refused on a list is refused in that tab all the same. **For this task** allows the
   site in the task's list, and **Always** in the repository's or in everywhere's. **Refuse**
   fails the navigation and keeps nothing either, so the next visit asks again: to refuse a site
   for good, add it to a list as refused. An answer that puts the site on a list lets go on every
@@ -1308,9 +1311,8 @@ Agents' browser tools open any site until you turn on **Ask before agents open a
   navigation themselves, through CDP's `Fetch`; a tab its tools only read and ran scripts in is
   not counted as an agent's tab; and the settings file and the database are files it can write.
   Hosts are judged by name and never looked up, so a name that leads to your local network
-  counts as any other site. `swarmed sites` refuses to change the lists in a session's shell,
-  where `SWARMED_SESSION` is set; a chat's agent gets no `SWARMED_SESSION`, so in a chat's
-  shell it is not refused.
+  counts as any other site. `swarmed sites` refuses to change the lists in an agent's shell,
+  where `SWARMED_SESSION` or `SWARMED_BROWSER` is set, a chat's included.
 - **`configure` cannot reach** the setting, the local network's choice or the lists, not even
   as a proposal.
 

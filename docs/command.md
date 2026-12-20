@@ -165,8 +165,8 @@ a host kept there already is allowed or refused from then on. `sites remove ID` 
 A host is `example.com` alone, or `*.example.com` with every name under it, without scheme,
 path or port; a name in another script is written in punycode (`xn--…`). The lists count only
 while Settings asks before agents open a new site, which it says when it keeps one meanwhile.
-Only you change them: in a session's shell, where `SWARMED_SESSION` is set, `allow`, `refuse`
-and `remove` are refused, and listing still works. See
+Only you change them: in an agent's shell, where `SWARMED_SESSION` or `SWARMED_BROWSER` is
+set, a chat's too, `allow`, `refuse` and `remove` are refused, and listing still works. See
 [Sites agents may open](configuration.md#sites-agents-may-open).
 
 `task done` puts a finished task away: its agents and its stack are stopped and `task list`
@@ -351,7 +351,7 @@ on the role's defaults from the settings, if it has any
 | `costs`, `analytics`, `usage` | what agents report their work cost, turns by day and model, what Swarmed takes up |
 | `limits [--agent ID] [--account NAME\|main] [--refresh SESSION_ID]` | the last account usage figures for an agent (Claude Code by default, or `codex`), with their age: of `main`, your own sign-in, or of the account named, or the refreshed session's; asks nothing unless `--refresh` explicitly requests new figures through that agent's session, which runs on that account |
 | `cleanup` | list or delete tasks put away, what removed tasks left behind, and snapshots: tasks put away (removed with their branch), removed worktrees, branches of removed tasks, stale worktrees, checkpoints and browsers of tasks that are gone, with their caches, and the images pasted for schedules that are gone |
-| `sites` | list the sites agents may open in a task's browser and those they may not; allow, refuse or remove one, everywhere, in a repository or in a task, except from a session's shell: [Sites agents may open](configuration.md#sites-agents-may-open) |
+| `sites` | list the sites agents may open in a task's browser and those they may not; allow, refuse or remove one, everywhere, in a repository or in a task, except from an agent's shell: [Sites agents may open](configuration.md#sites-agents-may-open) |
 | `editor`, `auto-title`, `branch-prefix`, `layout`, `terminal` | settings: the editor, naming sessions by a model, what new tasks' branches start with, the custom layout and your own stylesheet (`layout stylesheet off`, for when it hides the switch in Settings), the terminal |
 
 Commands that take a secret or a long text, `key set`, `note --set` and `rules --set`, read it

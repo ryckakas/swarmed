@@ -294,6 +294,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   DevTools MCP, act in it instead of opening windows. See
   [The task's browser and your browser
   tools](coding-agents.md#the-tasks-browser-and-your-browser-tools).
+- **You choose the sites they open.** Turned on, a site on no list waits for your answer in a
+  card in the agent's conversation: once, for the task, the repository or everywhere, or
+  refused. See [Sites agents may open](configuration.md#sites-agents-may-open).
 - **Point at an element.** Pick one on the page to point the agent at exactly that one, with a
   picture of it. See
   [Pointing at an element of the page](coding-agents.md#pointing-at-an-element-of-the-page).
