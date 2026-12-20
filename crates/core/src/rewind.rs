@@ -16,10 +16,11 @@
 //! before any is written, and if git gives up in one, those written before it are written back
 //! as they were (`restore_all`). What refuses in a member names its repository. A rewind keeps
 //! a row for each member, naming it, and a put-back puts every one back. Who could write into a
-//! worktree counts every task that goes with its own: a member's is written by its own
-//! sessions and its group's task's, a group's task's by all of them. So while one of them is
-//! being taken back, no message goes to a session of any, and a member task's own rewind waits
-//! for the group's task's sessions too.
+//! worktree (`Core::writers_of`): a member's is written by its own sessions and its group's
+//! task's, a group's task's by all of them. So a member task's own rewind with its files is
+//! refused while a session of its group's task is at work, as while one of its own is. While
+//! any session of a group's task or its members is being taken back, no message goes to a
+//! session of any of them (`take_back` holds every task that goes with its own).
 
 use std::collections::HashSet;
 use std::ops::Range;
