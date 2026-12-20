@@ -29,6 +29,46 @@
 //! - **Agents act on it with their own browser tools** (#384), through an address of their
 //!   session's own that starts it on the first connection (`address.rs`, `agents.rs`). The pane
 //!   names the session that last acted in each tab, and follows the tab acted in.
+//!
+//! What a real Chrome does with a navigation held by CDP's `Fetch` (#712), as tried in Chrome
+//! 160.0.8195.44 without a window:
+//!
+//! - **It waits as long as it is held.** Eight minutes, and it still loaded once continued. The
+//!   `Page.navigate` that started it answers only then. Meanwhile the tab shows the page before,
+//!   its target already names the held address, and any client's command that goes to the page
+//!   (`Runtime.evaluate`) waits, then runs in the new page. What the browser answers itself
+//!   (`Page.captureScreenshot`, `Page.getNavigationHistory`) still answers. A refused one
+//!   answers `net::ERR_BLOCKED_BY_CLIENT` and shows Chrome's error page.
+//! - **A service worker's answer is never held**, whether it makes the page or fetches it, by
+//!   `Fetch` on the tab or on the browser. What it fetches shows on the worker's own target, as
+//!   `XHR`. `Network.setBypassServiceWorker` sends such a navigation to the network, where it is
+//!   held, but only with `Network` enabled on that session and only while it stays attached;
+//!   the page then runs without its worker.
+//! - **Each client's `Fetch` sees the request in turn**, and each must continue it: one that
+//!   never does holds it for all. Of the sessions on a tab, the last to attach sees it first and
+//!   the first to attach sees it last, at any address one before it rewrote. One that fails or
+//!   fulfills it ends the turn, and those after it never see it. `Fetch` on the browser session
+//!   sees it after every tab's.
+//! - **No held request is left stuck.** When its holder's connection closes, its session
+//!   detaches or it disables `Fetch`, the request goes on and the page loads. A newer
+//!   navigation in the tab, or the tab closed, ends it with `net::ERR_ABORTED`; continuing it
+//!   is then refused, and no event says so.
+//! - **A new tab waits for every client auto-attached with `waitForDebuggerOnStart`**, and runs
+//!   once the last has run it. While a popup waits, the page that opened it waits too.
+//! - **`Target.createTarget` with an address is not held.** Its request leaves before any client
+//!   is attached, and the page commits without being run; `/json/new` is the same. The
+//!   creator's answer comes just after an auto-attached client hears of the tab, without
+//!   waiting for it to run. A tab a page opens (`window.open`, a `target=_blank` link, with or
+//!   without `noopener`) names it in `openerId`, and its first navigation is held when `Fetch`
+//!   is on before it runs. `Fetch` on the browser session (no `sessionId`) holds every tab's
+//!   navigations, a created tab's first among them, and Chrome tells of the tab
+//!   (`Target.targetCreated`) before its first request pauses.
+//! - **Each hop of a redirect pauses again**, to another host or the same: a new `requestId`,
+//!   with `redirectedRequestId` naming the hop before. `networkId` stays the same along the
+//!   chain; a new navigation has no `redirectedRequestId` and a `networkId` of its own.
+//! - **A top-level navigation's `frameId` is its tab's target id.** A frame's navigation, of the
+//!   same site or of another in a process of its own, pauses on the page's session with the
+//!   frame's own `frameId`, with or without auto-attach.
 
 mod address;
 mod agents;
