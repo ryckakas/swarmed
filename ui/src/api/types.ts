@@ -2506,8 +2506,9 @@ export type AgentEvent =
       }
     /**
      * How full the agent's context window is, reported after a turn and after a compaction,
-     * and by Claude Code as a run's first turn starts. `max` is the window measured against: the lower one auto-compaction uses where one
-     * applies, so the share is how near compaction is. `compact_at` is the count Claude Code
+     * and by Claude Code as a run's first turn starts. `max` is the window measured against:
+     * the lower one auto-compaction uses where one applies, so the share is how near
+     * compaction is. `compact_at` is the count Claude Code
      * compacts at, while it compacts by itself; `auto_compact` whether it does, where it says.
      */
     | {
