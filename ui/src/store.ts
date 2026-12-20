@@ -796,6 +796,13 @@ interface State {
     secretsChanged: number;
     noteSecretsChanged(): void;
     /**
+     * Goes up whenever the lists of sites allowed and refused in the tasks' browsers were
+     * changed, from Settings, a site's card or another Swarmed, so what shows them reads them
+     * again.
+     */
+    browserSitesChanged: number;
+    noteBrowserSitesChanged(): void;
+    /**
      * The actions offered in each repository, by its name, as last read (`readActions`): those
      * for every repository, then its own. What the action bar shows and the palette lists, so
      * that the palette has them as it opens. In memory, and forgotten with the repository.
@@ -2847,6 +2854,9 @@ export const useStore = create<State>((set, get) => ({
     noteActionsChanged: () => set((state) => ({ actionsChanged: state.actionsChanged + 1 })),
     secretsChanged: 0,
     noteSecretsChanged: () => set((state) => ({ secretsChanged: state.secretsChanged + 1 })),
+    browserSitesChanged: 0,
+    noteBrowserSitesChanged: () =>
+        set((state) => ({ browserSitesChanged: state.browserSitesChanged + 1 })),
     actionsOf: {},
     readActions: (api, project) => actionsRead(api, project),
     renameAsked: null,
@@ -3392,9 +3402,10 @@ function heardApart(api: Api, event: SessionEvent): boolean {
 /**
  * The configuration changed: the schedules alone, read again, for a change of them or a run,
  * here or in another Swarmed (`schedule`), the watches alone for theirs or a look (`watch`),
- * a repository's secrets' names alone for a secret kept or removed (`secret`), and the agents
- * alone for an account's list of Claude Code's models read again (`models`), so that every
- * menu of models lists it; anything else, the configuration and the actions.
+ * a repository's secrets' names alone for a secret kept or removed (`secret`), the lists of
+ * sites alone for a site allowed or refused (`browser_sites`), and the agents alone for an
+ * account's list of Claude Code's models read again (`models`), so that every menu of models
+ * lists it; anything else, the configuration and the actions.
  */
 function heardOfChange(api: Api, kind: string) {
     if (kind === "models") {
@@ -3411,6 +3422,10 @@ function heardOfChange(api: Api, kind: string) {
     }
     if (kind === "secret") {
         useStore.getState().noteSecretsChanged();
+        return;
+    }
+    if (kind === "browser_sites") {
+        useStore.getState().noteBrowserSitesChanged();
         return;
     }
     readConfiguration(api);

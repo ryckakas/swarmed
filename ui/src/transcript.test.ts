@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentEvent, RemoteState } from "./api/types";
+import type { AgentEvent, RemoteState, SiteAnswer } from "./api/types";
 import {
     activity,
     compactedSaid,
@@ -23,6 +23,7 @@ import {
     sameToolCall,
     shownLines,
     shownTools,
+    siteOpen,
     splitFiles,
     summarize,
     toItems,
@@ -107,6 +108,91 @@ describe("toItems", () => {
         ]);
         expect(answered).toHaveLength(1);
         expect(answered[0]).toMatchObject({ kind: "proposal", accepted: true });
+    });
+
+    describe("a site an agent's navigation waits on", () => {
+        const asked: AgentEvent = {
+            type: "site_asked",
+            request_id: "w1",
+            host: "docs.example.com",
+            url: "https://docs.example.com/guide",
+            tab: "T1",
+            local: false,
+        };
+        const answer = (to: SiteAnswer): AgentEvent => ({
+            type: "site_answered",
+            request_id: "w1",
+            answer: to,
+        });
+
+        it("is open where it was asked, whatever ends a turn, until it is answered", () => {
+            const turnEnds: AgentEvent[] = [
+                { type: "user_message", text: "go on" },
+                {
+                    type: "turn_done",
+                    is_error: false,
+                    result: null,
+                    cost_usd: null,
+                    duration_ms: null,
+                },
+            ];
+            const items = toItems([asked, ...turnEnds]);
+            const site = items.find((item) => item.kind === "site");
+            expect(site).toEqual({
+                kind: "site",
+                key: 0,
+                requestId: "w1",
+                host: "docs.example.com",
+                url: "https://docs.example.com/guide",
+                tab: "T1",
+                local: false,
+                answer: null,
+            });
+            expect(site?.kind === "site" && siteOpen(site)).toBe(true);
+        });
+
+        it("says what came of it once answered, by the user or without them", () => {
+            const answers: SiteAnswer[] = [
+                "once",
+                "task",
+                "repository",
+                "everywhere",
+                "refused",
+                "not_answered",
+                "gone",
+                "nobody_to_ask",
+                "setting_off",
+            ];
+            for (const to of answers) {
+                const items = toItems([asked, answer(to)]);
+                expect(items, to).toHaveLength(1);
+                expect(items[0], to).toMatchObject({ kind: "site", answer: to });
+            }
+        });
+
+        it("keeps the first answer, draws a question asked twice once, and ignores answers to none", () => {
+            const items = toItems([asked, asked, answer("refused"), answer("once")]);
+            expect(items).toHaveLength(1);
+            expect(items[0]).toMatchObject({ answer: "refused" });
+            const stray: AgentEvent = { type: "site_answered", request_id: "x", answer: "once" };
+            expect(toItems([stray])).toEqual([]);
+        });
+
+        it("keeps each question apart, and whether its host is on the local network", () => {
+            const local: AgentEvent = {
+                ...asked,
+                request_id: "w2",
+                host: "192.168.1.20",
+                url: "http://192.168.1.20/admin",
+                local: true,
+            };
+            const items = toItems([asked, local, answer("task")]);
+            expect(items.map((item) => item.kind === "site" && [item.host, item.answer])).toEqual([
+                ["docs.example.com", "task"],
+                ["192.168.1.20", null],
+            ]);
+            expect(items[1]).toMatchObject({ local: true });
+        });
     });
 
     it("keeps the name a secret is asked for by, and no name on any other proposal", () => {

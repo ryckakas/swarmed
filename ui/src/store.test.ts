@@ -3594,6 +3594,36 @@ describe("voice input", () => {
     });
 });
 
+describe("the lists of sites in the tasks' browsers", () => {
+    it("are read again on a change of them, and nothing else is", async () => {
+        const counts = { settings: 0 };
+        let heard: (event: SessionEvent) => void = () => {};
+        const base = createMockApi();
+        const api: Api = {
+            ...base,
+            settings: async () => {
+                counts.settings += 1;
+                return base.settings();
+            },
+            onSessionEvent: async (listener) => {
+                heard = listener;
+                return () => {};
+            },
+        };
+        const disconnect = connect(api);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const { browserSitesChanged, secretsChanged, actionsChanged } = useStore.getState();
+        const settings = counts.settings;
+        heard(published(0, { type: "config_changed", kind: "browser_sites" }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const now = useStore.getState();
+        expect(now.browserSitesChanged).toBe(browserSitesChanged + 1);
+        expect([now.secretsChanged, now.actionsChanged]).toEqual([secretsChanged, actionsChanged]);
+        expect(counts.settings).toBe(settings);
+        disconnect();
+    });
+});
+
 describe("repository secrets", () => {
     it("are read again on a change of them, and nothing else is", async () => {
         const counts = { settings: 0 };

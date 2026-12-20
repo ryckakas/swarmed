@@ -7670,6 +7670,70 @@ button.diff-author:focus-visible {
 }
 
 /*
+ * A site an agent's navigation waits on (`SiteAsked.tsx`): the permission card, its host the
+ * loudest line, the address under it quieter, and a tag when it is on the local network.
+ */
+.site-host {
+    overflow-wrap: anywhere;
+}
+
+.site-url {
+    color: var(--muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+}
+
+.site-local {
+    justify-self: start;
+    margin-top: var(--space-1);
+    padding: 0 var(--space-2);
+    border: 1px solid color-mix(in srgb, var(--pollen) 50%, var(--line));
+    border-radius: 999px;
+    color: var(--pollen);
+    font-size: var(--text-xs);
+}
+
+/*
+ * Always, with its menu laid over the card above it: opening it moves nothing, and a card at the
+ * end of the conversation, just over the message box, still shows it whole.
+ */
+.site-always {
+    position: relative;
+    display: inline-flex;
+}
+
+.site-always-menu {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    min-width: 100%;
+    padding: var(--space-1);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--raised);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+}
+
+.site-always-item {
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.site-always-item:hover,
+.site-always-item:focus-visible {
+    background: var(--panel);
+}
+
+/*
  * Questions from the agent (QuestionPrompt.tsx): a card washed in pollen, in three bands. Its
  * head says who asks, with the questions as steps; its body the question on screen, under the
  * ones settled already; its foot the buttons and the keys. Options are chosen by number, arrows
@@ -14617,6 +14681,85 @@ kbd {
 
 .key-input:focus-visible {
     border-color: var(--faint);
+}
+
+/* What asking before agents open a new site changes, listed under its name. */
+.settings .browser-sites-changes {
+    margin: var(--space-1) 0;
+    padding-left: var(--space-4);
+}
+
+/*
+ * The sites allowed and refused (`BrowserSites.tsx`): a row to add one, then the lists by where
+ * they hold, a repository's tasks' set in under it.
+ */
+.browser-sites {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2) 0;
+}
+
+.browser-site-scope {
+    margin: var(--space-2) 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.browser-site-task {
+    padding-left: var(--space-4);
+}
+
+.settings .browser-site-task-name {
+    margin: var(--space-1) 0 0;
+    color: var(--faint);
+    font-size: var(--text-xs);
+}
+
+.browser-site-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.browser-site {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-1) 0;
+}
+
+.browser-site-host {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.browser-site-said {
+    flex: none;
+    width: 8ch;
+    color: var(--moss);
+    font-size: var(--text-xs);
+}
+
+.browser-site-said[data-allowed="false"] {
+    color: var(--clay);
+}
+
+/* A Remove button's room, while the lists are read. */
+.browser-site-skeleton-button {
+    width: 9ch;
+    height: calc(1lh + 12px);
+    border-radius: 6px;
+}
+
+.browser-site-problem {
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    border-left: 2px solid var(--clay);
+    background: color-mix(in srgb, var(--clay) 12%, transparent);
+    color: var(--text);
+    font-size: var(--text-xs);
 }
 
 /* A repository's secret by its variable name, which can be longer than a provider's. */

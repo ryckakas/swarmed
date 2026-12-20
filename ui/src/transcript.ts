@@ -5,6 +5,7 @@ import type {
     PullFix,
     Scheduled,
     ScreenSection,
+    SiteAnswer,
     Tokens,
     ToolCalls,
     Watched,
@@ -110,6 +111,7 @@ export type Item =
           secret: string | null;
           accepted: boolean | null;
       }
+    | SiteItem
     /** One of the agent's own screens, such as `/usage`, which the user asked to see. */
     | {
           kind: "screen";
@@ -197,6 +199,23 @@ export type Item =
     | { kind: "taken-in"; key: number; agent: string; from: string | null }
     | CompactedItem
     | RewoundItem;
+
+/**
+ * A site a navigation of the agent's in the task's browser waits on, which only the user can
+ * allow: its host, and its address with scheme, host and path alone; `local` when the host is on
+ * the local network. It stays where it was asked, and `answer` says what came of it once it is
+ * answered, by the user or without them; `null` while it is open.
+ */
+export interface SiteItem {
+    kind: "site";
+    key: number;
+    requestId: string;
+    host: string;
+    url: string;
+    tab: string;
+    local: boolean;
+    answer: SiteAnswer | null;
+}
 
 /**
  * Where the conversation was compacted: by the agent as its context filled up (`auto`), or as
@@ -571,6 +590,8 @@ interface Draft {
     proposals: Map<string, Extract<Item, { kind: "proposal" }>>;
     /** What commands asked the user, by request id. */
     asked: Map<string, Extract<Item, { kind: "asked" }>>;
+    /** The sites asked about, by request id. */
+    sites: Map<string, SiteItem>;
     /** The line that says a usage limit refused the turn under way, so that it is said once. */
     refused: LimitItem | null;
     /** Whether the session carries on another's work since its line said so, with no message since. */
@@ -610,6 +631,7 @@ export function toItems(events: AgentEvent[], words: Words = wordsFor("plain")):
         settled: new Set(),
         proposals: new Map(),
         asked: new Map(),
+        sites: new Map(),
         refused: null,
         switchedIn: false,
         remoteAt: null,
@@ -884,6 +906,10 @@ function add(draft: Draft, event: AgentEvent, key: number) {
             return addProposal(draft, event, key);
         case "config_answered":
             return answerProposal(draft.proposals.get(event.request_id), event.accepted);
+        case "site_asked":
+            return addSite(draft, event, key);
+        case "site_answered":
+            return answerSite(draft.sites.get(event.request_id), event.answer);
         case "command_asked":
             return addAsked(draft, event, key);
         case "command_answered":
@@ -1049,6 +1075,35 @@ function answerProposal(
     if (proposal) {
         proposal.accepted = accepted;
     }
+}
+
+/**
+ * A site asked about, open until it is answered. A question asked twice under one id, as a
+ * history read again could hold, is drawn once.
+ */
+function addSite(draft: Draft, event: Extract<AgentEvent, { type: "site_asked" }>, key: number) {
+    const { request_id: requestId, host, url, tab, local } = event;
+    if (draft.sites.has(requestId)) {
+        return;
+    }
+    const item: SiteItem = { kind: "site", key, requestId, host, url, tab, local, answer: null };
+    draft.sites.set(requestId, item);
+    draft.items.push(item);
+}
+
+/**
+ * A site stays where it was asked, and says what came of it. Only the first answer counts: the
+ * core sends one, and a later one could only say again that it is settled.
+ */
+function answerSite(site: SiteItem | undefined, answer: SiteAnswer) {
+    if (site && site.answer === null) {
+        site.answer = answer;
+    }
+}
+
+/** Whether a site asked about still waits for the user. */
+export function siteOpen(item: SiteItem): boolean {
+    return item.answer === null;
 }
 
 function addAsked(

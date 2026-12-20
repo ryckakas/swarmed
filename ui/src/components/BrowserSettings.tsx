@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { BrowserDisplay, BrowserSetup, Settings } from "../api/types";
+import type { BrowserDisplay, BrowserLocalNetwork, BrowserSetup, Settings } from "../api/types";
 import { MAX_IDLE_MINUTES, minutesWithin } from "../browser";
+import { askSitesLabel, LOCAL_NETWORK_LABEL, SITE_WAIT_MINUTES } from "../browserSites";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { BrowserSites } from "./BrowserSites";
 import { Picker } from "./Picker";
+import { Segmented } from "./Segmented";
 import { Row } from "./SettingsRow";
+import { Switch } from "./Switch";
 
 /** Where a task's browser can be shown, as the menu names each. */
 const DISPLAYS: [BrowserDisplay, string][] = [
@@ -13,7 +17,16 @@ const DISPLAYS: [BrowserDisplay, string][] = [
     ["window", "In a window of its own"],
 ];
 
-/** Which browser the tasks' own Chrome runs on, and when one that sits unused is stopped. */
+/** How a site on the local network is treated, as the choice names each. */
+const LOCAL_NETWORK: [BrowserLocalNetwork, string][] = [
+    ["ask", "Ask"],
+    ["allow", "Allow"],
+];
+
+/**
+ * Which browser the tasks' own Chrome runs on, and when one that sits unused is stopped; then
+ * which sites agents may open there without asking, and the lists of those allowed and refused.
+ */
 export function BrowserSettings({ settings }: { settings: Settings }) {
     const words = useWords();
     const change = useStore((state) => state.changeSettings);
@@ -94,6 +107,61 @@ export function BrowserSettings({ settings }: { settings: Settings }) {
                     <span className="rule-days-unit">minutes</span>
                 </span>
             </Row>
+            <AskBeforeSites settings={settings} />
+            <Row
+                label={LOCAL_NETWORK_LABEL}
+                hint={`With asking on, a site on your local network, such as a router's page or a machine at 192.168.1.20, is asked about like any new site, or allowed without asking. A ${words.terms.task}'s own addresses, localhost among them, always open.`}
+            >
+                <Segmented
+                    label={LOCAL_NETWORK_LABEL}
+                    value={settings.browser_local_network}
+                    onChange={(value) =>
+                        void change(api, { browser_local_network: value as BrowserLocalNetwork })
+                    }
+                    options={LOCAL_NETWORK}
+                />
+            </Row>
+            <BrowserSites />
         </section>
+    );
+}
+
+/**
+ * Asking before agents open a new site, off unless turned on, with what it changes: a trade-off,
+ * so each cost is said beside the switch.
+ */
+function AskBeforeSites({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const { agent, agents, task } = words.terms;
+    const label = askSitesLabel(words);
+    return (
+        <div className="settings-row">
+            <div>
+                <p className="settings-label">{label}</p>
+                <p className="settings-hint">
+                    The {agents}' browser tools open a site on no list only once you allow it, in a
+                    card in the session that went there. What this changes:
+                </p>
+                <ul className="settings-hint browser-sites-changes">
+                    <li>A first visit to a site waits for you.</li>
+                    <li>A page that redirects may ask more than once, a site at a time.</li>
+                    <li>
+                        The {agent}'s work in that tab waits until you answer, up to{" "}
+                        {SITE_WAIT_MINUTES} minutes; a site refused or not answered does not open.
+                    </li>
+                </ul>
+                <p className="settings-hint">
+                    A {task}'s own addresses, localhost among them, always open. This guards the{" "}
+                    {task}'s browser, what is signed in to there and the pages read through it, not
+                    the {agent}'s commands, which still reach any site.
+                </p>
+            </div>
+            <Switch
+                label={label}
+                checked={settings.browser_sites === "ask"}
+                onChange={(on) => void change(api, { browser_sites: on ? "ask" : "open" })}
+            />
+        </div>
     );
 }
