@@ -495,4 +495,24 @@ mod tests {
         let refused = matches!(large, Err(Error::ImageTooLarge(crate::MAX_IMAGE_MB)));
         assert!(refused, "{large:?}");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_named_as_an_image_but_is_no_file_is_refused_unread() {
+        // Reading a FIFO waits for something to write into it, which would never come.
+        let worktree = tempfile::tempdir().expect("temp dir");
+        let at = |name: &str| worktree.path().join(name);
+        let made = std::process::Command::new("mkfifo")
+            .arg(at("shot.png"))
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "{made}");
+        std::fs::create_dir(at("shots.png")).expect("dir");
+        let refused = |name: &str| match worktree_image(worktree.path(), &at(name)) {
+            Err(Error::ImageNotRead(what)) => what,
+            other => panic!("{name} not refused: {other:?}"),
+        };
+        assert_eq!(refused("shot.png"), "a special file");
+        assert_eq!(refused("shots.png"), "a folder");
+    }
 }
