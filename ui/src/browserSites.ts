@@ -158,7 +158,7 @@ export function siteAnswerSaid(host: string, answer: SiteAnswer, words: Words): 
         case "not_answered":
             return `${host} was not answered in time: the page did not open.`;
         case "gone":
-            return `${host} is no longer asked about: its tab closed or the browser stopped.`;
+            return `${host} is no longer asked about: the navigation went before it was answered.`;
         case "nobody_to_ask":
             return `${host} did not open: the command line runs this session, so nobody could be asked.`;
         case "setting_off":

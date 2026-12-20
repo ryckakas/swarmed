@@ -204,7 +204,7 @@ function workEntries(words: Words): SettingEntry[] {
         {
             tab: "sessions",
             label: askSitesLabel(words),
-            hint: "browser, sites, allow, refuse, ask first, allowlist, navigation",
+            hint: "browser, sites, allow, refuse, ask first, allowlist, navigation, service workers",
         },
         {
             tab: "sessions",

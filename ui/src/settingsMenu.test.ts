@@ -165,6 +165,8 @@ describe("findSettings", () => {
             tab: "sessions",
             label: `Ask before ${colony.terms.agents} open a new site`,
         });
+        const [workers] = findSettings(entries, "service worker", colony);
+        expect(workers).toEqual(asking);
         const [local] = findSettings(entries, "local network", colony);
         expect(local).toMatchObject({ tab: "sessions", label: "Sites on your local network" });
         const [lists] = findSettings(entries, "allowed and refused", colony);

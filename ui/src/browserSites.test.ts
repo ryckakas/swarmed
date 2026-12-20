@@ -98,7 +98,9 @@ describe("siteAnswerSaid", () => {
         expect(said("everywhere")).toBe("You allowed docs.example.com everywhere.");
         expect(said("refused")).toBe("You refused docs.example.com: the page did not open.");
         expect(said("not_answered")).toContain("not answered in time");
-        expect(said("gone")).toContain("its tab closed or the browser stopped");
+        expect(said("gone")).toBe(
+            "docs.example.com is no longer asked about: the navigation went before it was answered.",
+        );
         expect(said("nobody_to_ask")).toContain("the command line runs this session");
         expect(said("setting_off")).toContain("was turned off");
         expect(siteAnswerSaid("x.example", "task", colony)).toBe(

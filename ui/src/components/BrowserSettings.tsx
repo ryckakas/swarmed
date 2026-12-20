@@ -150,6 +150,10 @@ function AskBeforeSites({ settings }: { settings: Settings }) {
                         The {agent}'s work in that tab waits until you answer, up to{" "}
                         {SITE_WAIT_MINUTES} minutes; a site refused or not answered does not open.
                     </li>
+                    <li>
+                        Service workers are off in the tabs {agents} use, so a site that relies on
+                        one may behave differently there.
+                    </li>
                 </ul>
                 <p className="settings-hint">
                     A {task}'s own addresses, localhost among them, always open. This guards the{" "}

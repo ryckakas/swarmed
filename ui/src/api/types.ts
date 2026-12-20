@@ -1960,8 +1960,10 @@ export type SiteChoice = "once" | "task" | "repository" | "everywhere" | "refuse
 
 /**
  * What came of a site an agent's navigation waited on: allowed once, for the task, the
- * repository or everywhere; refused; not answered in time; gone, the tab closed or the browser
- * stopped; nobody to ask, in a session the command line runs; or the setting turned off.
+ * repository or everywhere; refused; not answered in time; gone, the navigation went before it
+ * was answered (its tab closed, the browser stopped, a newer navigation took its place, Swarmed
+ * quit, or Chrome no longer knows the request); nobody to ask, in a session the command line
+ * runs; or the setting turned off.
  */
 export type SiteAnswer =
     | "once"
